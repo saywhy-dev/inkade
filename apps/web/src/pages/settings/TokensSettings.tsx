@@ -34,6 +34,7 @@ import {
   FormMessage,
   HoldConfirmButton,
   Input,
+  ScopeSentence,
   ScopeTreePicker,
   Select,
   SelectItem,
@@ -355,6 +356,7 @@ export function TokensSettings(): React.ReactElement {
                       </Badge>
                     ) : null}
                   </div>
+                  <ScopeSentence scope={tok.scope} spaces={spaces} />
                   <p className="font-mono text-[11px] text-muted-foreground">
                     {t("settings.createdAt", { date: tok.createdAt.slice(0, 10) })}
                     {" · "}

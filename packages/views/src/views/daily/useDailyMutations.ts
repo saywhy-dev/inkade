@@ -513,10 +513,12 @@ export function useDailyMutations({
   const approveBindingMutation = useMutation({
     mutationFn: (vars: {
       readonly bindingId: ThreadBindingId;
+      readonly approvalId?: string | undefined;
       readonly decision: AgentApprovalDecision;
       readonly note?: string | undefined;
     }) =>
       client.threadBindings.approve(vars.bindingId, {
+        ...(vars.approvalId ? { approvalId: vars.approvalId } : {}),
         decision: vars.decision,
         ...(vars.note ? { note: vars.note } : {}),
       }),

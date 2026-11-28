@@ -95,7 +95,9 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
     selectedItem.kind === "blocking_question" ||
     selectedItem.kind === "conflict" ||
     selectedItem.kind === "failed" ||
-    selectedItem.kind === "briefing_failed"
+    selectedItem.kind === "briefing_failed" ||
+    selectedItem.kind === "completed" ||
+    selectedItem.kind === "attention"
   ) {
     return (
       <InboxThreadDetail

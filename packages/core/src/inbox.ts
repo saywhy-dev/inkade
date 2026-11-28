@@ -20,8 +20,61 @@ export type UnifiedInboxKind =
   | "conflict"
   | "failed"
   | "briefing_failed"
+  | "completed"
+  | "attention"
   | "digest"
   | "clip";
+
+export type BindingAttentionReason = "stalled" | "stuck" | "quiet";
+
+/** A batch of agent writes on the document that landed after the binding started. */
+export interface BindingCompletionEvidence {
+  readonly batchId: AuditBatchId;
+  readonly summary: string | null;
+  readonly at: string;
+}
+
+export const ATTENTION_STALLED_MS = 45 * 60 * 1000;
+export const ATTENTION_STUCK_MS = 2 * 60 * 60 * 1000;
+export const ATTENTION_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
+export interface BindingAttentionItem {
+  readonly binding: AdeThreadBinding;
+  readonly reason: BindingAttentionReason;
+}
+
+/**
+ * Derived attention conditions over thread bindings: running far too long, waiting with no question,
+ * or nothing at all for a week. Explicit statuses stay in their own buckets.
+ */
+export function deriveBindingAttention(
+  bindings: readonly AdeThreadBinding[],
+  nowMs: number = Date.now(),
+): readonly BindingAttentionItem[] {
+  const items: BindingAttentionItem[] = [];
+  for (const binding of bindings) {
+    if (
+      binding.status === "completed" ||
+      binding.status === "archived" ||
+      binding.status === "failed" ||
+      binding.pendingApproval
+    ) {
+      continue;
+    }
+    const lastActiveMs = Date.parse(
+      binding.runningSince ?? binding.lastSyncedAt ?? binding.createdAt,
+    );
+    if (!Number.isFinite(lastActiveMs)) continue;
+    const idleMs = nowMs - lastActiveMs;
+    if (binding.status === "running" && idleMs >= ATTENTION_STALLED_MS) {
+      items.push({ binding, reason: "stalled" });
+    } else if (binding.status === "waiting_input" && idleMs >= ATTENTION_STUCK_MS) {
+      items.push({ binding, reason: "stuck" });
+    } else if (idleMs >= ATTENTION_QUIET_MS) {
+      items.push({ binding, reason: "quiet" });
+    }
+  }
+  return items;
+}
 
 export interface UnifiedInboxCounts {
   readonly all: number;
@@ -75,6 +128,20 @@ export type UnifiedInboxEntry =
       readonly briefingRun: AgentBriefingRunRecord;
     })
   | (UnifiedInboxEntryBase & {
+      readonly kind: "completed";
+      readonly bucket: "exceptions";
+      readonly priority: 3;
+      readonly binding: AdeThreadBinding;
+      readonly evidence: BindingCompletionEvidence | null;
+    })
+  | (UnifiedInboxEntryBase & {
+      readonly kind: "attention";
+      readonly bucket: "exceptions";
+      readonly priority: 3;
+      readonly binding: AdeThreadBinding;
+      readonly attentionReason: BindingAttentionReason;
+    })
+  | (UnifiedInboxEntryBase & {
       readonly kind: "digest";
       readonly bucket: "digest";
       readonly priority: 3;
@@ -113,6 +180,8 @@ export function getUnifiedInboxBucket(kind: UnifiedInboxKind): UnifiedInboxActiv
     case "conflict":
     case "failed":
     case "briefing_failed":
+    case "completed":
+    case "attention":
       return "exceptions";
     case "digest":
       return "digest";
@@ -228,7 +297,8 @@ function sortInboxEntries(items: UnifiedInboxEntry[]): UnifiedInboxEntry[] {
 
 /**
  * Single source of truth for computing Quiet Autonomy Inbox 4-bucket queues and counts:
- * - `exceptions`: blocking questions (`request_human_decision`), conflicts, failed runs
+ * - `exceptions`: blocking questions, conflicts, failed runs, finished runs awaiting a look,
+ *   and derived attention (stalled, stuck, quiet)
  * - `digest`: passive background agent updates ready for calm inspection or 1-click batch undo
  * - `clips`: captures / drafts awaiting organization (never includes system backing docs)
  * - `snoozed`: deferred entries
@@ -249,6 +319,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   const visibleDocs = docs.filter((d) => !isSystemInternalDocument(d));
   const docsById = new Map(visibleDocs.map((d) => [d.id, d]));
   const active: UnifiedInboxEntry[] = [];
+  const claimedBindingIds = new Set<string>();
   const snoozed: UnifiedInboxEntry[] = [];
 
   const pushEntry = (entry: UnifiedInboxEntry): void => {
@@ -267,6 +338,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
         Boolean(recentApprovalIds?.has(binding.id)))
     ) {
       const targetDoc = docsById.get(binding.documentId);
+      claimedBindingIds.add(binding.id);
       const id = `apr:${binding.id}`;
       const questionTitle =
         binding.pendingApproval.question || binding.pendingApproval.action || binding.title;
@@ -293,6 +365,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   // 2) Exceptions: Concurrent Editing Conflicts
   const conflicts = detectBindingConflicts(bindings);
   for (const conflict of conflicts) {
+    for (const conflictBinding of conflict.bindings) claimedBindingIds.add(conflictBinding.id);
     const targetDoc = docsById.get(conflict.documentId);
     const latestAt = conflict.bindings.reduce(
       (max, b) => (b.lastSyncedAt > max ? b.lastSyncedAt : max),
@@ -316,6 +389,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   // 3) Exceptions: Failed Thread Bindings
   for (const binding of bindings) {
     if (binding.status === "failed") {
+      claimedBindingIds.add(binding.id);
       const targetDoc = docsById.get(binding.documentId);
       const id = `fail:${binding.id}`;
       pushEntry({
@@ -331,6 +405,53 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
         binding,
       });
     }
+  }
+
+  // 3c) Exceptions: Finished runs waiting for a look, with the agent batch that backs them
+  for (const binding of bindings) {
+    if (binding.status !== "completed" || !binding.unreadResult) continue;
+    claimedBindingIds.add(binding.id);
+    const targetDoc = docsById.get(binding.documentId);
+    const batch = docLatestBatchMap?.[binding.documentId];
+    const evidence =
+      batch && batch.createdAt >= binding.createdAt
+        ? { batchId: batch.batchId, summary: batch.summary ?? null, at: batch.createdAt }
+        : null;
+    const id = `done:${binding.id}`;
+    pushEntry({
+      id,
+      kind: "completed",
+      bucket: "exceptions",
+      priority: 3,
+      sortAt: binding.lastSyncedAt || binding.createdAt,
+      title: binding.title || targetDoc?.title || binding.externalThreadId,
+      subtitle: binding.lastSummary || targetDoc?.title || binding.adeKind,
+      unread: resolveUnreadOverride(id, binding.id, bindingUnreadMap, true),
+      snoozedUntil: resolveNonDocSnooze(id, binding.id, bindingSnoozeMap, nowMs),
+      binding,
+      evidence,
+    });
+  }
+
+  // 3d) Exceptions: runs that stall, wait with nothing to answer, or go quiet
+  for (const item of deriveBindingAttention(bindings, nowMs)) {
+    if (claimedBindingIds.has(item.binding.id)) continue;
+    const binding = item.binding;
+    const targetDoc = docsById.get(binding.documentId);
+    const id = `att:${binding.id}`;
+    pushEntry({
+      id,
+      kind: "attention",
+      bucket: "exceptions",
+      priority: 3,
+      sortAt: binding.lastSyncedAt || binding.createdAt,
+      title: binding.title || targetDoc?.title || binding.externalThreadId,
+      subtitle: targetDoc?.title || binding.adeKind,
+      unread: resolveUnreadOverride(id, binding.id, bindingUnreadMap, true),
+      snoozedUntil: resolveNonDocSnooze(id, binding.id, bindingSnoozeMap, nowMs),
+      binding,
+      attentionReason: item.reason,
+    });
   }
 
   // 3b) Exceptions: Failed Scheduled Agent Briefing Runs (undismissed)
@@ -418,23 +539,31 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
     }
   }
 
-  sortInboxEntries(active);
+  // A finished run whose document already has a pending change digest is the same event.
+  const digestedDocIds = new Set(
+    active.filter((entry) => entry.kind === "digest").map((entry) => entry.doc.id),
+  );
+  const finalActive = active.filter(
+    (entry) => entry.kind !== "completed" || !digestedDocIds.has(entry.binding.documentId),
+  );
+
+  sortInboxEntries(finalActive);
   sortInboxEntries(snoozed);
 
   let exceptions = 0;
   let digest = 0;
   let clips = 0;
-  for (const item of active) {
+  for (const item of finalActive) {
     if (item.bucket === "exceptions") exceptions += 1;
     else if (item.bucket === "digest") digest += 1;
     else clips += 1;
   }
 
   return {
-    active,
+    active: finalActive,
     snoozed,
     counts: {
-      all: active.length,
+      all: finalActive.length,
       exceptions,
       digest,
       clips,
@@ -452,7 +581,7 @@ export function countUnifiedInboxActive(options: BuildUnifiedInboxOptions): numb
 
 /**
  * Computes the Quiet Autonomy unread alert badge count for sidebar and mobile chrome.
- * Only true `exceptions` (blocking questions, conflicts, failed runs) surface red badges.
+ * Only `exceptions` (questions, conflicts, failures, finished runs, derived attention) surface badges.
  */
 export function countUnifiedInboxBadge(options: BuildUnifiedInboxOptions): number {
   return buildUnifiedInboxEntries(options).counts.exceptions;

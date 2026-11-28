@@ -48,6 +48,10 @@ export interface InboxQueuePaneProps {
   readonly onClearRead: () => void;
   readonly onOpenQuickCapture: () => void;
   readonly onSelectItem: (itemId: string) => void;
+  readonly approvePending?: boolean | undefined;
+  readonly onApproveItem?:
+    | ((item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void)
+    | undefined;
   readonly scrollToIndexRef: React.MutableRefObject<((index: number) => void) | null>;
 }
 
@@ -67,10 +71,16 @@ export function InboxQueuePane({
   onClearRead,
   onOpenQuickCapture,
   onSelectItem,
+  approvePending = false,
+  onApproveItem,
   scrollToIndexRef,
 }: InboxQueuePaneProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+  const selectedItem = filteredItems.find((item) => item.id === selectedItemId);
+  const selectedApproval =
+    selectedItem?.kind === "blocking_question" ? selectedItem.binding.pendingApproval : null;
+  const liveApproval = selectedApproval && selectedApproval.decision == null ? selectedApproval : null;
 
   const virtualizer = useListVirtualizer({
     count: filteredItems.length,
@@ -385,6 +395,41 @@ export function InboxQueuePane({
           </p>
         ) : null}
       </ScrollArea>
+
+      {liveApproval && selectedItem && onApproveItem ? (
+        <div
+          className="flex flex-col gap-1.5 border-t border-border/70 bg-background px-3 py-2.5"
+          data-slot="inbox-ask-bar"
+        >
+          <p className="line-clamp-1 text-xs font-medium text-foreground">
+            {liveApproval.question || liveApproval.action}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(liveApproval.options ?? []).slice(0, 4).map((option, index) => (
+              <Button
+                disabled={approvePending}
+                key={option}
+                onClick={() => onApproveItem(selectedItem, "approved", option)}
+                size="xs"
+                type="button"
+                variant="outline"
+              >
+                <span className="font-mono text-[10px] opacity-60">{index + 1}</span>
+                {option}
+              </Button>
+            ))}
+            <Button
+              disabled={approvePending}
+              onClick={() => onApproveItem(selectedItem, "denied")}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("agentControl.denyAction")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

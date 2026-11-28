@@ -166,11 +166,13 @@ export function useThreadsWorkspace({
   const approveBindingMutation = useMutation({
     mutationFn: (vars: {
       readonly id: ThreadBindingId;
+      readonly approvalId?: string | undefined;
       readonly decision: AgentApprovalDecision;
       readonly note?: string | undefined;
     }) => {
       if (isReadOnly) throw new Error("Read-only mode");
       return client.threadBindings.approve(vars.id, {
+        ...(vars.approvalId ? { approvalId: vars.approvalId } : {}),
         decision: vars.decision,
         ...(vars.note ? { note: vars.note } : {}),
       });
@@ -184,7 +186,11 @@ export function useThreadsWorkspace({
       invalidateThreadState();
       notifier.success(t("agentControl.approvalSuccessToast"));
     },
-    onError: (err) => notifier.error(t("agentControl.approvalFailedToast"), err),
+    onError: (err) => {
+      // The prompt moved on: refetch so the card shows the live one instead of a stale ask.
+      invalidateThreadState();
+      notifier.error(t("agentControl.approvalFailedToast"), err);
+    },
   });
 
   const undoApprovalMutation = useMutation({

@@ -281,40 +281,38 @@ export class ThreadBindingService {
     );
 
     const now = new Date().toISOString();
+    const pending = binding.pendingApproval;
+    if (pending) {
+      // A delayed decision must answer the prompt the caller saw, not one that replaced it.
+      if (!input.approvalId || input.approvalId !== pending.id) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Approval "${pending.id}" is no longer pending; reload the thread binding and answer the current prompt`,
+        );
+      }
+      if (pending.decision != null) {
+        throw new InkadeError("CONFLICT", `Approval "${pending.id}" was already answered`);
+      }
+      if (pending.expiresAt && Date.parse(pending.expiresAt) <= Date.parse(now)) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Approval "${pending.id}" expired at ${pending.expiresAt}`,
+        );
+      }
+    }
     const nextPendingApproval: AgentPendingApproval = {
-      id: binding.pendingApproval?.id ?? createId(ID_PREFIXES.approval),
-      action: binding.pendingApproval?.action ?? binding.title,
-      risk: binding.pendingApproval?.risk ?? "medium",
-      ...(binding.pendingApproval?.requestKind !== undefined
-        ? { requestKind: binding.pendingApproval.requestKind }
-        : {}),
-      ...(binding.pendingApproval?.question !== undefined
-        ? { question: binding.pendingApproval.question }
-        : {}),
-      ...(binding.pendingApproval?.context !== undefined
-        ? { context: binding.pendingApproval.context }
-        : {}),
-      ...(binding.pendingApproval?.options !== undefined
-        ? { options: binding.pendingApproval.options }
-        : {}),
-      ...(binding.pendingApproval?.urgency !== undefined
-        ? { urgency: binding.pendingApproval.urgency }
-        : {}),
-      ...(binding.pendingApproval?.diffPreview !== undefined
-        ? { diffPreview: binding.pendingApproval.diffPreview }
-        : {}),
-      ...(binding.pendingApproval?.expiresAt !== undefined
-        ? { expiresAt: binding.pendingApproval.expiresAt }
-        : {}),
+      ...(pending ?? { id: createId(ID_PREFIXES.approval), action: binding.title, risk: "medium" as const }),
       decision: input.decision,
       decisionNote: input.note ?? null,
       decidedAt: now,
     };
     const nextStatus: AdeThreadStatus = input.decision === "denied" ? "failed" : "running";
-    const isBlockingQuestion = binding.pendingApproval?.requestKind === "blocking_question";
+    const isBlockingQuestion = pending?.requestKind === "blocking_question";
     const wakeReason = isBlockingQuestion ? "blocking_reply" : "approval_decision";
     const wakeMessage = input.note?.trim()
-      ? `${input.decision}: ${input.note.trim()}`
+      ? isBlockingQuestion
+        ? input.note.trim()
+        : `${input.decision}: ${input.note.trim()}`
       : `Decision: ${input.decision}${input.alwaysAllow ? " (alwaysAllow)" : ""}`;
 
     await this.wakeService?.assertRateLimitAvailable(principal.workspaceId, {

@@ -290,4 +290,73 @@ describe("inbox core unification", () => {
     expect(digest?.kind === "digest" ? digest.batchId : null).toBe(batchId);
     expect(countUnifiedInboxBadge({ docs: [dailyDoc], bindings: [], briefingRuns: runs, nowMs })).toBe(1);
   });
+
+  test("surfaces finished runs with their agent batch and derives stalled, stuck and quiet attention", () => {
+    const nowMs = Date.parse("2026-11-24T12:00:00.000Z");
+    const docOf = (suffix: string) =>
+      makeDoc({ id: asDocumentId(`doc_${suffix}`), kind: "article", title: `Work ${suffix}` });
+    const doneDoc = docOf("done");
+    const stalledDoc = docOf("stalled");
+    const stuckDoc = docOf("stuck");
+    const quietDoc = docOf("quiet");
+    const batchId = asAuditBatchId("bat_work_1");
+    const bindings: AdeThreadBinding[] = [
+      makeBinding({
+        id: asThreadBindingId("bnd_done"),
+        documentId: doneDoc.id,
+        status: "completed",
+        unreadResult: true,
+        createdAt: "2026-11-24T09:00:00.000Z",
+        lastSyncedAt: "2026-11-24T11:00:00.000Z",
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_stalled"),
+        documentId: stalledDoc.id,
+        status: "running",
+        runningSince: "2026-11-24T10:30:00.000Z",
+        createdAt: "2026-11-24T10:00:00.000Z",
+        lastSyncedAt: "2026-11-24T10:30:00.000Z",
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_stuck"),
+        documentId: stuckDoc.id,
+        status: "waiting_input",
+        createdAt: "2026-11-24T07:00:00.000Z",
+        lastSyncedAt: "2026-11-24T07:00:00.000Z",
+      }),
+      makeBinding({
+        id: asThreadBindingId("bnd_quiet"),
+        documentId: quietDoc.id,
+        status: "queued",
+        createdAt: "2026-11-10T07:00:00.000Z",
+        lastSyncedAt: "2026-11-10T07:00:00.000Z",
+      }),
+    ];
+
+    const options = {
+      docs: [doneDoc, stalledDoc, stuckDoc, quietDoc],
+      bindings,
+      nowMs,
+      docLatestBatchMap: {
+        [doneDoc.id]: {
+          batchId,
+          summary: "Rewrote the intro",
+          createdAt: "2026-11-24T10:00:00.000Z",
+        },
+      },
+    };
+    const result = buildUnifiedInboxEntries(options);
+
+    const done = result.active.find((entry) => entry.kind === "completed");
+    expect(done?.id).toBe("done:bnd_done");
+    expect(done?.kind === "completed" ? done.evidence?.batchId : null).toBe(batchId);
+
+    const reasons = result.active
+      .filter((entry) => entry.kind === "attention")
+      .map((entry) => (entry.kind === "attention" ? entry.attentionReason : null))
+      .sort();
+    expect(reasons).toEqual(["quiet", "stalled", "stuck"]);
+    expect(result.counts.exceptions).toBe(4);
+    expect(countUnifiedInboxBadge(options)).toBe(4);
+  });
 });

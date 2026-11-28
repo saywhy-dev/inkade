@@ -92,7 +92,7 @@ export interface InkadeHostActions {
   }): void;
   openCreateSpace?(options?: { readonly defaultParentId?: SpaceId | null | undefined }): void;
   openEditSpace?(spaceId: SpaceId): void;
-  openInspectorTab?(tab: "threads" | "backlinks" | "revisions"): void;
+  openInspectorTab?(tab: "threads" | "backlinks" | "revisions" | "activity"): void;
   setInspectorOpen?(open: boolean): void;
   toggleInspector?(): void;
   setSidebarMode?(mode: "tree" | "doc"): void;

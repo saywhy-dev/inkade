@@ -2,7 +2,7 @@ import type { DocumentRecord } from "@inkade/core";
 import type React from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
-export type InspectorTab = "threads" | "backlinks" | "revisions";
+export type InspectorTab = "threads" | "backlinks" | "revisions" | "activity";
 
 export interface InspectorTarget {
   readonly document: DocumentRecord | null;

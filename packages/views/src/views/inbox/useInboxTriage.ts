@@ -280,7 +280,9 @@ export function useInboxTriage({
             item.kind === "blocking_question" ||
             item.kind === "conflict" ||
             item.kind === "failed" ||
-            item.kind === "briefing_failed"
+            item.kind === "briefing_failed" ||
+            item.kind === "completed" ||
+            item.kind === "attention"
           );
         }
         if (activeTab === "digest") return item.kind === "digest";
@@ -724,10 +726,12 @@ export function useInboxTriage({
   const approveBindingMutation = useMutation({
     mutationFn: (vars: {
       readonly bindingId: ThreadBindingId;
+      readonly approvalId?: string | undefined;
       readonly decision: AgentApprovalDecision;
       readonly note?: string | undefined;
     }) =>
       client.threadBindings.approve(vars.bindingId, {
+        ...(vars.approvalId ? { approvalId: vars.approvalId } : {}),
         decision: vars.decision,
         ...(vars.note ? { note: vars.note } : {}),
       }),
@@ -737,7 +741,11 @@ export function useInboxTriage({
       invalidateAllTriageQueries();
       notifier.success(t("agentControl.approvalSuccessToast"));
     },
-    onError: (err) => notifier.error(t("agentControl.approvalFailedToast"), err),
+    onError: (err) => {
+      // A stale prompt is the usual reason: refetch before the user answers again.
+      invalidateAllTriageQueries();
+      notifier.error(t("agentControl.approvalFailedToast"), err);
+    },
   });
 
   const undoApprovalMutation = useMutation({
@@ -913,6 +921,31 @@ export function useInboxTriage({
 
       if (!selectedItem) return;
 
+      // Answer a pending prompt without opening the detail: 1–6 pick an option, a/d decide.
+      if (selectedItem.kind === "blocking_question" && !isReadOnly) {
+        const pending = selectedItem.binding.pendingApproval;
+        if (pending && pending.decision == null && !approveBindingMutation.isPending) {
+          const optionCount = pending.options?.length ?? 0;
+          const digit = Number.parseInt(event.key, 10);
+          const option = Number.isFinite(digit) && digit >= 1 && digit <= optionCount
+            ? pending.options?.[digit - 1]
+            : undefined;
+          const decision = option ? "approved" : lowerKey === "a" ? "approved" : lowerKey === "d" ? "denied" : null;
+          if (decision) {
+            event.preventDefault();
+            void approveBindingMutation
+              .mutateAsync({
+                bindingId: selectedItem.binding.id,
+                approvalId: pending.id,
+                decision,
+                ...(option ? { note: option } : {}),
+              })
+              .catch(() => undefined);
+            return;
+          }
+        }
+      }
+
       if (lowerKey === "h") {
         event.preventDefault();
         setCustomSnoozeDate(todayStr);
@@ -929,6 +962,17 @@ export function useInboxTriage({
       }
 
       if (selectedItem.kind === "failed" && lowerKey === "e") {
+        event.preventDefault();
+        if (!archiveBindingMutation.isPending && !isReadOnly) {
+          archiveBindingMutation.mutate(selectedItem.binding.id);
+        }
+        return;
+      }
+
+      if (
+        (selectedItem.kind === "completed" || selectedItem.kind === "attention") &&
+        lowerKey === "e"
+      ) {
         event.preventDefault();
         if (!archiveBindingMutation.isPending && !isReadOnly) {
           archiveBindingMutation.mutate(selectedItem.binding.id);
@@ -978,6 +1022,7 @@ export function useInboxTriage({
       }
     },
     [
+      approveBindingMutation,
       archiveBindingMutation,
       archiveOutMutation,
       clearReadMutation,

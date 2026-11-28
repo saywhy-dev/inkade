@@ -194,7 +194,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
     const focusRail = page.getByTestId("daily-focus-rail");
     await expect(focusRail).toBeVisible();
-    await expect(focusRail.locator('[data-slot="approval-card"]')).toHaveCount(0);
+    // The rail answers a pending ask in place; the canvas above it stays calm.
+    await expect(focusRail.locator('[data-slot="approval-card"]')).toHaveCount(1);
     const steerInput = focusRail.getByPlaceholder("发送引导指令给运行中的 Agent…").first();
     await expect(steerInput).toBeVisible();
     await steerInput.fill(`优先验证微脉冲降级-${suffix}`);
@@ -716,10 +717,9 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(qRow).toBeVisible();
     await qRow.click();
 
-    const qCard = page.locator('[data-slot="inbox-blocking-question-card"]').first();
+    const qCard = page.locator('[data-slot="approval-card"]').first();
     await expect(qCard).toBeVisible();
     await qCard.getByRole("button", { name: "B. 发布外部摘要" }).click();
-    await qCard.getByRole("button", { name: "提交决策" }).click();
 
     await expect
       .poll(async () => {

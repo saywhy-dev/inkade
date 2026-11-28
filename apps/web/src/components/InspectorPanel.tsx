@@ -13,6 +13,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeAttachments,
+  useInkadeAuditLogs,
   useInkadeBacklinks,
   useInkadeDocumentGraph,
   useInkadeDocuments,
@@ -42,7 +43,14 @@ import {
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { BotIcon, HistoryIcon, Link2Icon, PanelRightCloseIcon, XIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  BotIcon,
+  HistoryIcon,
+  Link2Icon,
+  PanelRightCloseIcon,
+  XIcon,
+} from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { type InspectorTab, useInspector } from "../hooks/use-inspector.tsx";
@@ -51,6 +59,7 @@ import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 import { computeExpiryIso, insertWikilinkOnce, type ShareExpiryPreset } from "./inspector/helpers.ts";
 import { InspectorBacklinksTab } from "./inspector/InspectorBacklinksTab.tsx";
 import { InspectorDocumentExtras } from "./inspector/InspectorDocumentExtras.tsx";
+import { InspectorActivityTab } from "./inspector/InspectorActivityTab.tsx";
 import { InspectorRevisionsTab } from "./inspector/InspectorRevisionsTab.tsx";
 import { InspectorThreadsTab } from "./inspector/InspectorThreadsTab.tsx";
 
@@ -116,7 +125,11 @@ export function InspectorPanel({
     { enabled: Boolean(open && docId) },
   );
   const revisionsQuery = useInkadeRevisions(
-    open && activeTab === "revisions" ? (docId ?? undefined) : undefined,
+    open && (activeTab === "revisions" || activeTab === "activity") ? (docId ?? undefined) : undefined,
+  );
+  const auditLogsQuery = useInkadeAuditLogs(
+    docId ? { documentId: docId, limit: 100 } : {},
+    { enabled: Boolean(open && docId && activeTab === "activity") },
   );
   const shareLinksQuery = useInkadeShareLinks(docId ?? undefined, {
     enabled: Boolean(open && docId),
@@ -384,11 +397,16 @@ export function InspectorPanel({
                 <HistoryIcon />
                 {t("inspector.tabRevisions")}
               </TabsTab>
+              <TabsTab value="activity">
+                <ActivityIcon />
+                {t("inspector.tabActivity")}
+              </TabsTab>
             </TabsList>
           </div>
 
           <ScrollArea className="min-h-0 flex-1" scrollFade>
             <div className="flex flex-col gap-4 p-3.5">
+              {activeTab === "threads" ? (
               <InspectorThreadsTab
                 bindings={filteredBindings}
                 isError={bindingsQuery.isError}
@@ -398,7 +416,9 @@ export function InspectorPanel({
                 onRetry={() => void bindingsQuery.refetch()}
                 onUnbind={(bindingId) => unbindMutation.mutate(bindingId)}
               />
+              ) : null}
 
+              {activeTab === "backlinks" ? (
               <InspectorBacklinksTab
                 allDocs={allDocsQuery.data ?? []}
                 backlinks={backlinksQuery.data ?? []}
@@ -432,7 +452,9 @@ export function InspectorPanel({
                 spaces={spacesQuery.data ?? []}
                 unlinkedMentions={unlinkedMentionsQuery.data ?? []}
               />
+              ) : null}
 
+              {activeTab === "revisions" ? (
               <InspectorRevisionsTab
                 actorLabels={actorLabels}
                 diffData={diffQuery.data}
@@ -447,6 +469,20 @@ export function InspectorPanel({
                 revisions={revisionsQuery.data ?? []}
                 selectedRevision={selectedRevision}
               />
+              ) : null}
+
+              {activeTab === "activity" ? (
+                        <InspectorActivityTab
+                          auditLogs={auditLogsQuery.data ?? []}
+                          auditPending={auditLogsQuery.isPending}
+                          bindings={filteredBindings}
+                          onRetry={() => {
+                            void revisionsQuery.refetch();
+                            void auditLogsQuery.refetch();
+                          }}
+                          revisions={revisionsQuery.data ?? []}
+                        />
+              ) : null}
 
               <InspectorDocumentExtras
                 activeShareLinks={activeShareLinks}

@@ -192,6 +192,7 @@ export function ThreadBindingCard({
             onDecision={(decision, note) =>
               approveBindingMutation.mutateAsync({
                 id: binding.id,
+                approvalId: binding.pendingApproval?.id,
                 decision,
                 note,
               })

@@ -260,7 +260,6 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/daily");
     await expect(page.getByTestId("daily-body-container")).toBeVisible();
     await expect(page.locator('[data-slot="approval-card"]')).toHaveCount(0);
-    await expect(page.locator('[data-slot="inbox-blocking-question-card"]')).toHaveCount(0);
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
     // /inbox -> Digest ("静默动态") attributes batch and supports one-click batch rollback

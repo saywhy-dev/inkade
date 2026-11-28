@@ -214,6 +214,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
     // Admin approves with adjustment note -> status becomes running & decision persisted
     const approved = await adminSdk.threadBindings.approve(binding.id, {
+      approvalId: "apr_ctrl_1",
       decision: "adjusted",
       note: "Use concise headings",
       alwaysAllow: false,
@@ -223,6 +224,54 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     expect(approved.pendingApproval?.decision).toBe("adjusted");
     expect(approved.pendingApproval?.decisionNote).toBe("Use concise headings");
     expect(approved.pendingApproval?.decidedAt).toBeTruthy();
+
+    // A late decision answers only the prompt it saw: changed, missing, expired, or already answered
+    const staleBinding = await adminSdk.threadBindings.upsert({
+      documentId: researchDoc.id,
+      adeKind: "bb",
+      externalThreadId: "thr_ctrl_stale",
+      title: "Stale Prompt",
+      status: "waiting_input",
+      pendingApproval: { id: asApprovalId("apr_stale_1"), action: "Drop the table", risk: "high" },
+    });
+    await expectRejectsMatch(
+      adminSdk.threadBindings.approve(staleBinding.id, {
+        approvalId: "apr_stale_0",
+        decision: "approved",
+      }),
+      { status: 409, code: "CONFLICT" },
+    );
+    await expectRejectsMatch(
+      adminSdk.threadBindings.approve(staleBinding.id, { decision: "approved" }),
+      { status: 409, code: "CONFLICT" },
+    );
+    await expectRejectsMatch(
+      adminSdk.threadBindings.approve(binding.id, {
+        approvalId: "apr_ctrl_1",
+        decision: "approved",
+      }),
+      { status: 409, code: "CONFLICT" },
+    );
+    const expiredBinding = await adminSdk.threadBindings.upsert({
+      documentId: researchDoc.id,
+      adeKind: "bb",
+      externalThreadId: "thr_ctrl_expired",
+      title: "Expired Prompt",
+      status: "waiting_input",
+      pendingApproval: {
+        id: asApprovalId("apr_expired_1"),
+        action: "Ship it",
+        risk: "low",
+        expiresAt: "2020-01-01T00:00:00.000Z",
+      },
+    });
+    await expectRejectsMatch(
+      adminSdk.threadBindings.approve(expiredBinding.id, {
+        approvalId: "apr_expired_1",
+        decision: "approved",
+      }),
+      { status: 409, code: "CONFLICT" },
+    );
 
     // Admin denies inboxBinding -> status transitions cleanly to failed
     const denied = await adminSdk.threadBindings.approve(inboxBinding.id, {

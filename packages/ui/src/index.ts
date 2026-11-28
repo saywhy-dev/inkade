@@ -63,6 +63,7 @@ export * from "./patterns/command-highlight.ts";
 export * from "./patterns/CommandPalette.tsx";
 export * from "./patterns/DiffViewer.tsx";
 export * from "./patterns/outline-helpers.ts";
+export * from "./patterns/ScopeSentence.tsx";
 export * from "./patterns/ScopeTreePicker.tsx";
 
 // Phase 8 Exports

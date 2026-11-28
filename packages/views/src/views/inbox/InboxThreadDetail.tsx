@@ -31,13 +31,15 @@ import {
   SendHorizontalIcon,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { formatRelativeTime, type UnifiedInboxItem } from "./types.ts";
 
 export interface InboxThreadDetailProps {
   readonly item: Extract<
     UnifiedInboxItem,
-    { kind: "blocking_question" | "conflict" | "failed" | "briefing_failed" }
+    {
+      kind: "blocking_question" | "conflict" | "failed" | "briefing_failed" | "completed" | "attention";
+    }
   >;
   readonly docsById: ReadonlyMap<DocumentId, DocumentSummary>;
   readonly docTitlesRecord: Readonly<Record<string, string>>;
@@ -48,6 +50,7 @@ export interface InboxThreadDetailProps {
   readonly approvePending: boolean;
   readonly onApprove: (vars: {
     readonly bindingId: ThreadBindingId;
+    readonly approvalId?: string | undefined;
     readonly decision: AgentApprovalDecision;
     readonly note?: string | undefined;
   }) => Promise<unknown>;
@@ -99,19 +102,14 @@ export function InboxThreadDetail({
   onDismissBriefing,
 }: InboxThreadDetailProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [questionResponse, setQuestionResponse] = useState("");
 
   useEffect(() => {
-    setQuestionResponse("");
   }, [item.id]);
 
   if (item.kind === "blocking_question") {
     const binding = item.binding;
     const targetDoc = docsById.get(binding.documentId);
     const approval = binding.pendingApproval;
-    const isStructuredQuestion = Boolean(
-      approval && !approval.decision && (approval.requestKind === "blocking_question" || approval.question),
-    );
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
@@ -141,101 +139,13 @@ export function InboxThreadDetail({
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
-            {isStructuredQuestion && approval ? (
-              <div
-                className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
-                data-slot="inbox-blocking-question-card"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {binding.adeKind}
-                  </span>
-                  {approval.urgency === "high" && (
-                    <Badge size="sm" variant="error">
-                      {t("agentControl.riskHigh")}
-                    </Badge>
-                  )}
-                </div>
-
-                <p className="text-sm font-semibold leading-snug text-foreground">
-                  {approval.question || approval.action}
-                </p>
-
-                {approval.context && (
-                  <p className="rounded-md border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap">
-                    {approval.context}
-                  </p>
-                )}
-
-                {approval.options && approval.options.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {approval.options.map((opt) => (
-                      <Button
-                        key={opt}
-                        onClick={() => setQuestionResponse(opt)}
-                        size="xs"
-                        type="button"
-                        variant={questionResponse === opt ? "default" : "outline"}
-                      >
-                        {opt}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-
-                <form
-                  className="flex flex-wrap items-center gap-2 pt-1"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const trimmed = questionResponse.trim();
-                    if (!trimmed || approvePending) return;
-                    void onApprove({
-                      bindingId: binding.id,
-                      decision: "approved",
-                      note: trimmed,
-                    });
-                  }}
-                >
-                  <Input
-                    className="min-w-48 flex-1 text-xs"
-                    onChange={(e) => setQuestionResponse(e.target.value)}
-                    placeholder={t("inbox.questionResponsePlaceholder")}
-                    size="sm"
-                    value={questionResponse}
-                  />
-                  <Button
-                    disabled={!questionResponse.trim()}
-                    loading={approvePending}
-                    size="sm"
-                    type="submit"
-                    variant="default"
-                  >
-                    <SendHorizontalIcon />
-                    <span>{t("inbox.questionSubmit")}</span>
-                  </Button>
-                  <Button
-                    disabled={approvePending}
-                    onClick={() =>
-                      void onApprove({
-                        bindingId: binding.id,
-                        decision: "denied",
-                      })
-                    }
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {t("agentControl.denyAction")}
-                  </Button>
-                </form>
-              </div>
-            ) : approval ? (
+            {approval ? (
               <ApprovalCard
                 adeKind={binding.adeKind}
                 approval={approval}
                 createdAt={binding.createdAt}
                 onDecision={(decision, note) =>
-                  onApprove({ bindingId: binding.id, decision, note })
+                  onApprove({ bindingId: binding.id, approvalId: approval.id, decision, note })
                 }
                 onUndo={() => onUndoApproval(binding)}
                 pending={approvePending}
@@ -524,6 +434,17 @@ export function InboxThreadDetail({
 
   const binding = item.binding;
   const targetDoc = docsById.get(binding.documentId);
+  const isCompleted = item.kind === "completed";
+  const evidence = item.kind === "completed" ? item.evidence : null;
+  const attentionReason = item.kind === "attention" ? item.attentionReason : null;
+  const attentionText =
+    attentionReason === "stalled"
+      ? t("inbox.attentionStalled")
+      : attentionReason === "stuck"
+        ? t("inbox.attentionStuck")
+        : attentionReason === "quiet"
+          ? t("inbox.attentionQuiet")
+          : null;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
@@ -532,8 +453,12 @@ export function InboxThreadDetail({
             <ArrowLeftIcon />
             {t("inbox.backToQueue")}
           </Button>
-          <Badge size="sm" variant="outline">
-            {t("inbox.kindFailed")}
+          <Badge size="sm" variant={isCompleted ? "info" : attentionText ? "warning" : "outline"}>
+            {isCompleted
+              ? t("inbox.kindCompleted")
+              : attentionText
+                ? t("inbox.kindAttention")
+                : t("inbox.kindFailed")}
           </Badge>
           <span className="truncate text-sm font-medium text-foreground">
             {binding.title || binding.externalThreadId}
@@ -541,15 +466,17 @@ export function InboxThreadDetail({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {metaControls}
-          <Button
-            loading={retryPending}
-            onClick={() => onRetryBinding(binding.id)}
-            size="xs"
-            variant="outline"
-          >
-            <RotateCcwIcon />
-            <span>{t("inbox.retryRun")}</span>
-          </Button>
+          {!isCompleted && (
+            <Button
+              loading={retryPending}
+              onClick={() => onRetryBinding(binding.id)}
+              size="xs"
+              variant="outline"
+            >
+              <RotateCcwIcon />
+              <span>{t("inbox.retryRun")}</span>
+            </Button>
+          )}
           <Button
             loading={archivePending}
             onClick={() => onArchiveBinding(binding.id)}
@@ -564,20 +491,46 @@ export function InboxThreadDetail({
               <span>{t("inbox.openDocForConflict")}</span>
             </Button>
           )}
+          <Button onClick={() => onOpenThreads(false)} size="xs" variant="ghost">
+            <span>{t("inbox.openThreadsConsole")}</span>
+          </Button>
         </div>
       </div>
 
       <ScrollArea className="min-h-0 flex-1" scrollFade>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
-          <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4">
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span className="uppercase">{binding.adeKind}</span>
-              {targetDoc && <span>{targetDoc.title}</span>}
+          {isCompleted ? (
+            <div
+              className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4"
+              data-slot="inbox-completion-evidence"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="uppercase">{binding.adeKind}</span>
+                {targetDoc && <span>{targetDoc.title}</span>}
+              </div>
+              <p className="text-sm text-foreground">
+                {binding.lastSummary || t("inbox.completedSummaryEmpty")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {evidence
+                  ? t("inbox.completionEvidence", {
+                      time: evidence.at.slice(5, 16).replace("T", " "),
+                    })
+                  : t("inbox.completionClaimed")}
+              </p>
             </div>
-            <p className="text-sm text-foreground">
-              {binding.lastSummary || t("inbox.failedSummaryEmpty")}
-            </p>
-          </div>
+          ) : (
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="uppercase">{binding.adeKind}</span>
+                {targetDoc && <span>{targetDoc.title}</span>}
+              </div>
+              {attentionText && <p className="text-sm text-foreground">{attentionText}</p>}
+              {binding.lastSummary && (
+                <p className="text-xs text-muted-foreground">{binding.lastSummary}</p>
+              )}
+            </div>
+          )}
           {binding.progressSteps && binding.progressSteps.length > 0 && (
             <AgentStepsLog defaultExpanded steps={binding.progressSteps} />
           )}

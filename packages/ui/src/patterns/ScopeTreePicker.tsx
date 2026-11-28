@@ -31,6 +31,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../primitives/segmented-control.tsx";
+import { ScopeSentence } from "./ScopeSentence.tsx";
 import { Separator } from "../primitives/separator.tsx";
 import { Switch } from "../primitives/switch.tsx";
 
@@ -496,6 +497,7 @@ export function ScopeTreePicker({
           </Badge>
         )}
       </div>
+      <ScopeSentence spaces={spaces} scope={value} />
     </div>
   );
 }

@@ -42,6 +42,8 @@ export {
 export const DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024;
 
 export const approveThreadBindingInputSchema = z.object({
+  // Required while a prompt is pending: the server rejects a decision on a prompt that has since changed.
+  approvalId: z.string().trim().min(1).max(120).optional(),
   decision: agentApprovalDecisionSchema,
   note: z.string().trim().max(1000).optional(),
   alwaysAllow: z.boolean().optional(),

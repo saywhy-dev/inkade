@@ -88,6 +88,10 @@ export function getQueueDotClassName(item: UnifiedInboxItem): string {
     case "failed":
     case "briefing_failed":
       return "bg-destructive";
+    case "completed":
+      return "bg-emerald-500";
+    case "attention":
+      return "bg-orange-500";
     case "digest":
       return item.unread ? "bg-primary" : "bg-primary/50";
     case "clip":
@@ -108,6 +112,10 @@ export function getItemKindLabel(
       return t("inbox.kindFailed");
     case "briefing_failed":
       return t("inbox.kindBriefingFailed");
+    case "completed":
+      return t("inbox.kindCompleted");
+    case "attention":
+      return t("inbox.kindAttention");
     case "digest":
       return t("inbox.kindDigest");
     case "clip":

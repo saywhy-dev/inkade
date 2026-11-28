@@ -1,6 +1,7 @@
 import type { TaskPriority, TaskScheduleSlot } from "@inkade/core";
 import {
   ADE_STATUS_META,
+  ApprovalCard,
   Badge,
   Button,
   Checkbox,
@@ -316,6 +317,7 @@ export function DailyFocusRail({
                 const targetDoc = docsById.get(binding.documentId);
                 const isCurrentDaily = binding.documentId === dailyDoc?.id;
                 const isRunning = binding.status === "running";
+                const approval = binding.pendingApproval;
                 const steeringDraft = steeringDraftById[binding.id] ?? "";
                 const steeringMode = steeringModeById[binding.id] ?? "queued";
 
@@ -362,6 +364,27 @@ export function DailyFocusRail({
                         </span>
                       )}
                     </button>
+
+                    {approval && approval.decision == null ? (
+                      <ApprovalCard
+                        adeKind={binding.adeKind}
+                        approval={approval}
+                        createdAt={binding.createdAt}
+                        onDecision={(decision, note) =>
+                          void state.approveBindingMutation
+                            .mutateAsync({
+                              bindingId: binding.id,
+                              approvalId: approval.id,
+                              decision,
+                              ...(note ? { note } : {}),
+                            })
+                            .catch(() => undefined)
+                        }
+                        pending={state.approveBindingMutation.isPending}
+                        title={binding.title}
+                        variant="embedded"
+                      />
+                    ) : null}
 
                     {isRunning && (
                       <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">

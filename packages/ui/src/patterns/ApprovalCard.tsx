@@ -139,6 +139,7 @@ export function ApprovalCard({
   );
 
   const isPaused = isHovered || isFocusedWithin;
+  const expired = remainingMs === 0;
   const resolvedDecision = approval.decision ?? localDecision;
   const resolvedNote = approval.decisionNote ?? localNote;
 
@@ -165,7 +166,7 @@ export function ApprovalCard({
 
   const commitDecision = useCallback(
     (decision: AgentApprovalDecision, note?: string) => {
-      if (pending) return;
+      if (pending || expired) return;
       setLocalDecision(decision);
       setLocalNote(note ?? null);
       setAdjusting(false);
@@ -175,7 +176,7 @@ export function ApprovalCard({
         setLocalNote(null);
       });
     },
-    [adjustForm, onDecision, pending],
+    [adjustForm, expired, onDecision, pending],
   );
 
   const handleUndo = useCallback(() => {
@@ -373,15 +374,37 @@ export function ApprovalCard({
 
         <div className="min-w-0">
           <p className="text-xs font-semibold leading-snug text-foreground break-words">
-            {title || approval.action || t("agentControl.approvalTitleFallback")}
+            {approval.question || title || approval.action || t("agentControl.approvalTitleFallback")}
           </p>
-          {title && approval.action && title !== approval.action ? (
+          {approval.question && (title || approval.action) ? (
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
+              {title || approval.action}
+            </p>
+          ) : title && approval.action && title !== approval.action ? (
             <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
               {approval.action}
             </p>
           ) : null}
         </div>
       </div>
+
+      {approval.options && approval.options.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5" data-slot="approval-options">
+          {approval.options.map((option, index) => (
+            <Button
+              disabled={pending || expired}
+              key={option}
+              onClick={() => commitDecision("approved", option)}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <Kbd>{index + 1}</Kbd>
+              <span>{option}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       {approval.diffPreview ? (
         <div
@@ -472,7 +495,7 @@ export function ApprovalCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             className="border-foreground bg-foreground text-background hover:bg-foreground/90"
-            disabled={pending}
+            disabled={pending || expired}
             onClick={() => commitDecision("approved")}
             size="xs"
             type="button"
@@ -493,7 +516,7 @@ export function ApprovalCard({
         </div>
 
         <Button
-          disabled={pending}
+          disabled={pending || expired}
           onClick={() => commitDecision("denied")}
           size="xs"
           type="button"
