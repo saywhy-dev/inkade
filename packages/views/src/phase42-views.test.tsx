@@ -9,13 +9,12 @@ import {
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
-import { ToastProvider } from "@inkade/ui";
+import { Tabs, ToastProvider } from "@inkade/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { useForm } from "react-hook-form";
 import { SpaceSchemaEditor, validateSpaceSchemaDrafts } from "./components/SpaceSchemaEditor.tsx";
+import { InspectorPropertiesTab } from "./components/inspector/InspectorPropertiesTab.tsx";
 import { type InkadeNavigationAdapter, InkadeViewsProvider } from "./context.tsx";
-import { DocumentPropertiesPanel } from "./views/document-detail/DocumentPropertiesPanel.tsx";
 import { DocumentListView } from "./views/DocumentListView.tsx";
 
 beforeAll(() => {
@@ -97,9 +96,6 @@ const SAMPLE_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [
 ];
 
 function PropertiesProbe() {
-  const form = useForm<{ key: string; value: string }>({
-    defaultValues: { key: "", value: "" },
-  });
   const doc: ArticleDocument = {
     id: asDocumentId("doc_prop_test"),
     workspaceId: asWorkspaceId("ws_default"),
@@ -131,20 +127,31 @@ function PropertiesProbe() {
   };
 
   return (
-    <DocumentPropertiesPanel
-      addPropForm={form}
-      availablePresets={[]}
-      customProps={[["customKey", "customValue"]]}
+    <Tabs value="properties">
+      <InspectorPropertiesTab
+      activeShareLinks={[]}
+      attachmentBaseUrl=""
+      attachments={[]}
+      attachmentsOpen={false}
+      attachmentsPending={false}
+      buildShareUrl={(token) => `/share/${token}`}
+      creatingShare={false}
       doc={doc}
-      editingPropKey={null}
-      editingPropVal=""
-      onSetEditingProp={() => {}}
-      onSetEditingPropVal={() => {}}
+      onAttachmentsOpenChange={() => {}}
+      onCreateShare={() => {}}
+      onDownloadAttachment={() => {}}
+      onRevokeShare={() => {}}
+      onShareExpiryChange={() => {}}
+      onShareOpenChange={() => {}}
       onUpdateProps={() => {}}
-      open
+      readingStats={{ wordCount: 1, charCount: 5, minutes: 1 }}
       schemaFields={SAMPLE_SCHEMA_FIELDS}
+      shareExpiry="7d"
+      shareOpen={false}
+      spaces={[]}
       workspaceDocs={[]}
     />
+    </Tabs>
   );
 }
 
@@ -183,7 +190,7 @@ describe("Phase 42 Views: SpaceSchemaEditor, DocumentPropertiesPanel & Board/Tab
     });
   });
 
-  it("renders DocumentPropertiesPanel with all typed Space Schema controls and requiredByAgent indicator", () => {
+  it("renders InspectorPropertiesTab with all typed Space Schema controls and requiredByAgent indicator", () => {
     const html = renderToStaticMarkup(
       <InkadeI18nProvider>
         <PropertiesProbe />

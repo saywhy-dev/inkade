@@ -1,9 +1,15 @@
 import type { DocumentRecord } from "@inkade/core";
-import type { WorkspaceRightRailKind } from "@inkade/views";
+import {
+  type InspectorFocusSubTarget,
+  type InspectorOpenTarget,
+  type InspectorPrimaryTab,
+  mapInspectorOpenTarget,
+  type WorkspaceRightRailKind,
+} from "@inkade/views";
 import type React from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
-export type InspectorTab = "threads" | "backlinks" | "revisions" | "activity";
+export type InspectorTab = InspectorPrimaryTab;
 
 export interface InspectorTarget {
   readonly document: DocumentRecord | null;
@@ -21,9 +27,11 @@ interface InspectorContextValue {
   readonly toggleOpen: () => void;
   readonly activeTab: InspectorTab;
   readonly setActiveTab: (tab: InspectorTab) => void;
+  readonly focusSubTarget: InspectorFocusSubTarget | null;
+  readonly focusSeq: number;
   readonly target: InspectorTarget;
   readonly setTarget: (target: InspectorTarget) => void;
-  readonly openWithTab: (tab: InspectorTab) => void;
+  readonly openWithTab: (target: InspectorOpenTarget) => void;
 }
 
 const InspectorContext = createContext<InspectorContextValue | null>(null);
@@ -34,7 +42,9 @@ export function InspectorProvider({
   readonly children: React.ReactNode;
 }): React.ReactElement {
   const [activeRightRail, setActiveRightRail] = useState<WorkspaceRightRailKind | null>(null);
-  const [activeTab, setActiveTab] = useState<InspectorTab>("threads");
+  const [activeTab, setActiveTab] = useState<InspectorTab>("properties");
+  const [focusSubTarget, setFocusSubTarget] = useState<InspectorFocusSubTarget | null>(null);
+  const [focusSeq, setFocusSeq] = useState(0);
   const [target, setTarget] = useState<InspectorTarget>({ document: null, selectedNodeId: null });
 
   const open = activeRightRail === "inspector";
@@ -51,8 +61,11 @@ export function InspectorProvider({
     toggleRightRail("inspector");
   }, [toggleRightRail]);
 
-  const openWithTab = useCallback((tab: InspectorTab) => {
-    setActiveTab(tab);
+  const openWithTab = useCallback((nextTarget: InspectorOpenTarget) => {
+    const mapped = mapInspectorOpenTarget(nextTarget);
+    setActiveTab(mapped.tab);
+    setFocusSubTarget(mapped.subTarget);
+    setFocusSeq((prev) => prev + 1);
     setActiveRightRail("inspector");
   }, []);
 
@@ -66,6 +79,8 @@ export function InspectorProvider({
       toggleOpen,
       activeTab,
       setActiveTab,
+      focusSubTarget,
+      focusSeq,
       target,
       setTarget,
       openWithTab,
@@ -77,6 +92,8 @@ export function InspectorProvider({
       setOpen,
       toggleOpen,
       activeTab,
+      focusSubTarget,
+      focusSeq,
       target,
       openWithTab,
     ],

@@ -11,10 +11,22 @@ export {
   type InkadeViewsContextValue,
   type InkadeViewsEnvironment,
   type InkadeViewsProviderProps,
+  type InspectorFocusSubTarget,
+  type InspectorOpenTarget,
+  type InspectorPrimaryTab,
   type LibraryNavigationFilter,
   type ThreadsNavigationFilter,
   type WorkspaceRightRailKind,
 } from "./context.tsx";
+export {
+  DocumentInspectorPanel,
+  type DocumentInspectorPanelProps,
+  mapInspectorOpenTarget,
+} from "./components/DocumentInspectorPanel.tsx";
+export {
+  InspectorPropertiesTab,
+  type InspectorPropertiesTabProps,
+} from "./components/inspector/InspectorPropertiesTab.tsx";
 export {
   PageHeaderSlot,
   type PageHeaderSlotProps,

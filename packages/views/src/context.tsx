@@ -80,6 +80,20 @@ export interface InkadeNavigationAdapter {
 
 export type WorkspaceRightRailKind = "focus" | "inspector" | "toc" | "comments" | "ask";
 
+export type InspectorPrimaryTab = "properties" | "relations" | "activity";
+
+export type InspectorFocusSubTarget = "share" | "threads" | "revisions" | "all";
+
+export type InspectorOpenTarget =
+  | "properties"
+  | "info"
+  | "share"
+  | "relations"
+  | "threads"
+  | "backlinks"
+  | "revisions"
+  | "activity";
+
 export interface InkadeHostActions {
   dispatchThread?(target: DispatchThreadTarget): void | Promise<void>;
   openThread?(binding: AdeThreadBinding): void | Promise<void>;
@@ -95,7 +109,7 @@ export interface InkadeHostActions {
   }): void;
   openCreateSpace?(options?: { readonly defaultParentId?: SpaceId | null | undefined }): void;
   openEditSpace?(spaceId: SpaceId): void;
-  openInspectorTab?(tab: "threads" | "backlinks" | "revisions" | "activity"): void;
+  openInspectorTab?(tab: InspectorOpenTarget): void;
   setInspectorOpen?(open: boolean): void;
   toggleInspector?(): void;
   setActiveRightRail?(rail: WorkspaceRightRailKind | null): void;
