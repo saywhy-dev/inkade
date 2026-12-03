@@ -1,9 +1,10 @@
 import {
-  Badge,
   Button,
   cn,
   Collapsible,
   CollapsibleTrigger,
+  Dialog,
+  DialogPopup,
   DocumentKindIcon,
   Input,
   Menu,
@@ -16,7 +17,7 @@ import {
   MenuTrigger,
   SpaceIcon,
   TagPill,
-  TypographyPopover,
+  TypographySettingsPanel,
 } from "@inkade/ui";
 import {
   BookOpenIcon,
@@ -30,6 +31,7 @@ import {
   FileCode2Icon,
   FileTextIcon,
   FolderInputIcon,
+  GitCompareIcon,
   ListIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -43,11 +45,13 @@ import {
   Share2Icon,
   TagIcon,
   Trash2Icon,
+  TypeIcon,
   XIcon,
 } from "lucide-react";
 import type React from "react";
 import { useLayoutEffect, useRef } from "react";
 import { InlineDocumentTitle } from "../../components/InlineDocumentTitle.tsx";
+import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { DocumentPropertiesPanel } from "./DocumentPropertiesPanel.tsx";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
@@ -63,13 +67,15 @@ export function DocumentHeaderBar({
     isReadOnly,
     isLgUp,
     doc,
+    embeddedInList,
     hideHeaderActions,
     editing,
     editorMode,
     showFormatBar,
     setShowFormatBar,
-    findOpen,
     setFindOpen,
+    showAgentDiff,
+    setShowAgentDiff,
     isDirty,
     autosaveStatus,
     hasConflict,
@@ -79,6 +85,9 @@ export function DocumentHeaderBar({
     setViewModeOverride,
     typographyPrefs,
     handleTypographyChange,
+    typographyOpen,
+    setTypographyOpen,
+    readingStats,
     syncBacklinks,
     setSyncBacklinks,
     splitMode,
@@ -145,364 +154,383 @@ export function DocumentHeaderBar({
     setTagInputOpen(false);
   };
 
+  const headerTitle = (
+    <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      <button
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        onClick={() => navigation.openSpace(doc.spaceId)}
+        type="button"
+      >
+        {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
+        <span className="max-w-28 truncate">{spaceName}</span>
+      </button>
+      <span aria-hidden="true" className="text-muted-foreground/50">
+        /
+      </span>
+      <span className="min-w-0 truncate font-medium text-foreground">
+        {doc.title || t("document.untitledPlaceholder")}
+      </span>
+      {editing && autosaveStatus !== "idle" && (
+        <span
+          className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+          data-testid="document-autosave-status"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 rounded-full",
+              autosaveStatus === "saving"
+                ? "animate-pulse bg-info"
+                : autosaveStatus === "saved"
+                  ? "bg-success"
+                  : "bg-warning",
+            )}
+          />
+          <span className="hidden sm:inline">
+            {autosaveStatus === "saving"
+              ? t("editor.autosaveSaving")
+              : autosaveStatus === "saved"
+                ? t("editor.autosaveSaved")
+                : t("editor.autosaveUnsaved")}
+          </span>
+        </span>
+      )}
+    </div>
+  );
+
+  const headerActions = !hideHeaderActions ? (
+    <div
+      className="flex shrink-0 items-center gap-1"
+      data-testid="document-header-actions"
+    >
+      {doc.version > 1 && (doc.unreadAgentUpdate || showAgentDiff) && (
+        <Button
+          aria-pressed={showAgentDiff}
+          onClick={() => setShowAgentDiff((prev) => !prev)}
+          size="xs"
+          type="button"
+          variant={showAgentDiff ? "secondary" : "ghost"}
+        >
+          <GitCompareIcon />
+          <span className="hidden sm:inline">{t("reader.viewDiff")}</span>
+        </Button>
+      )}
+
+      {doc.kind !== "outline" && toc.length > 0 && (
+        <Button
+          aria-label={t("document.tocAria")}
+          className="lg:hidden"
+          onClick={() => setMobileTocOpen(true)}
+          size="xs"
+          title={t("document.tocAria")}
+          type="button"
+          variant="ghost"
+        >
+          <ListIcon />
+          <span className="hidden sm:inline">{t("document.tocLabel")}</span>
+        </Button>
+      )}
+
+      {doc.kind !== "outline" &&
+        !isReadOnly &&
+        editing &&
+        (editorMode === "source" ? (
+          <Button
+            aria-label={t("editor.richModeToggle")}
+            onClick={() => editorRef.current?.setMode("rich")}
+            size="xs"
+            title={t("editor.richModeToggle")}
+            type="button"
+            variant="secondary"
+          >
+            <Code2Icon />
+            <span className="hidden sm:inline">{t("editor.richModeToggle")}</span>
+          </Button>
+        ) : (
+          <Button
+            aria-label={t("editor.toggleFormatToolbar")}
+            aria-pressed={showFormatBar}
+            onClick={() => setShowFormatBar((prev) => !prev)}
+            onMouseDown={(e) => e.preventDefault()}
+            size="xs"
+            title={t("editor.toggleFormatToolbar")}
+            type="button"
+            variant={showFormatBar ? "secondary" : "ghost"}
+          >
+            <span className="font-serif text-xs font-semibold">
+              {t("editor.formatToolbarBadge")}
+            </span>
+          </Button>
+        ))}
+
+      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
+        <Button
+          disabled={hasConflict}
+          loading={saveMutation.isPending}
+          onClick={() =>
+            handleImmediateSave(
+              editorRef.current?.flushMarkdown() ?? draftMarkdown,
+              doc.version,
+            )
+          }
+          size="xs"
+          type="button"
+          variant="default"
+        >
+          <SaveIcon />
+          {t("common.save")}
+        </Button>
+      )}
+
+      {doc.kind !== "outline" && !isReadOnly && editing && (
+        <Button
+          onClick={() => {
+            if (isDirty) {
+              handleImmediateSave(
+                editorRef.current?.flushMarkdown() ?? draftMarkdown,
+                doc.version,
+              );
+            }
+            setViewModeOverride("read");
+          }}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <BookOpenIcon />
+          <span className="hidden sm:inline">{t("editor.readingLockMode")}</span>
+        </Button>
+      )}
+
+      {doc.kind !== "outline" && !isReadOnly && !editing && (
+        <Button
+          aria-label={
+            doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
+          }
+          onClick={() => setViewModeOverride("edit")}
+          size="xs"
+          title={
+            doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
+          }
+          type="button"
+          variant="outline"
+        >
+          <PencilIcon />
+          <span className="hidden sm:inline">
+            {doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
+          </span>
+        </Button>
+      )}
+
+      {!isReadOnly && (
+        <Button
+          aria-label={t("document.dispatchAde")}
+          onClick={() =>
+            openDispatch({
+              documentId: doc.id,
+              documentTitle: doc.title,
+              excerpt: doc.excerpt || doc.contentText.slice(0, 240),
+            })
+          }
+          size="xs"
+          title={t("document.dispatchAde")}
+          type="button"
+          variant="ghost"
+        >
+          <SendIcon />
+          <span className="hidden lg:inline">{t("document.dispatchAde")}</span>
+        </Button>
+      )}
+
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("document.moreActionsAria")}
+              size="icon-xs"
+              title={t("document.moreActionsAria")}
+              variant="ghost"
+            />
+          }
+        >
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={() => setTypographyOpen(true)}>
+            <TypeIcon />
+            <span>{t("document.readingTypographyMenu")}</span>
+          </MenuItem>
+
+          <MenuItem onClick={() => setFindOpen((prev) => !prev)}>
+            <SearchIcon />
+            <span>{t("editor.findActionAria")}</span>
+          </MenuItem>
+
+          {doc.version > 1 && (
+            <MenuItem onClick={() => setShowAgentDiff((prev) => !prev)}>
+              <GitCompareIcon />
+              <span>{t("reader.viewDiff")}</span>
+            </MenuItem>
+          )}
+
+          {doc.kind !== "outline" && (
+            <MenuItem
+              data-testid="document-presentation-btn"
+              onClick={() => setPresentationOpen(true)}
+            >
+              <PresentationIcon />
+              <span>{t("document.presentAction")}</span>
+            </MenuItem>
+          )}
+
+          {!isReadOnly && (
+            <MenuItem
+              data-testid="toggle-share-viewer-context"
+              onClick={() => setShareViewerContext((prev) => !prev)}
+            >
+              {shareViewerContext ? <EyeIcon /> : <EyeOffIcon />}
+              <span>
+                {shareViewerContext
+                  ? t("document.shareViewerContextActive")
+                  : t("document.shareViewerContext")}
+              </span>
+            </MenuItem>
+          )}
+
+          {doc.kind !== "outline" && !isReadOnly && editing && (
+            <>
+              <MenuSeparator />
+              <MenuItem
+                onClick={() =>
+                  editorRef.current?.setMode(editorMode === "rich" ? "source" : "rich")
+                }
+              >
+                <Code2Icon />
+                <span>
+                  {editorMode === "rich"
+                    ? t("editor.sourceModeToggle")
+                    : t("editor.richModeToggle")}
+                </span>
+              </MenuItem>
+              <MenuItem onClick={() => setSyncBacklinks((prev) => !prev)}>
+                <CheckIcon
+                  className={cn(
+                    "size-3.5 transition-opacity",
+                    syncBacklinks ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                <span>{t("document.syncBacklinksAuto")}</span>
+              </MenuItem>
+            </>
+          )}
+
+          <MenuSeparator />
+
+          {isLgUp && (
+            <MenuItem
+              onClick={() => {
+                if (splitMode === "closed") {
+                  setSplitMode(splitDocId ? "doc" : "daily");
+                  hostActions.setInspectorOpen?.(false);
+                } else {
+                  setSplitMode("closed");
+                  onExternalSplitClear?.();
+                }
+              }}
+            >
+              <Columns2Icon />
+              <span>
+                {splitMode !== "closed"
+                  ? t("document.splitPaneClose")
+                  : t("document.splitPaneOpen")}
+              </span>
+            </MenuItem>
+          )}
+
+          <MenuItem onClick={() => setShareOpen(true)}>
+            <Share2Icon />
+            <span>{t("document.shareAction")}</span>
+          </MenuItem>
+
+          <MenuItem onClick={() => pinMutation.mutate(!doc.pinned)}>
+            {doc.pinned ? <PinOffIcon /> : <PinIcon />}
+            <span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span>
+          </MenuItem>
+
+          <MenuSub>
+            <MenuSubTrigger>
+              <FolderInputIcon />
+              <span>{t("document.move")}</span>
+            </MenuSubTrigger>
+            <MenuSubPopup>
+              {activeSpaces.map((s) => (
+                <MenuItem
+                  disabled={s.id === doc.spaceId}
+                  key={s.id}
+                  onClick={() => moveSpaceMutation.mutate(s.id)}
+                >
+                  <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
+                  <span>{s.name}</span>
+                </MenuItem>
+              ))}
+            </MenuSubPopup>
+          </MenuSub>
+
+          <MenuItem onClick={() => void handleExportMd()}>
+            <DownloadIcon />
+            <span>{t("document.exportMarkdownLabel")}</span>
+          </MenuItem>
+
+          <MenuItem onClick={() => void handleExportHtml()}>
+            <FileCode2Icon />
+            <span>{t("editor.exportHtmlAction")}</span>
+          </MenuItem>
+
+          <MenuItem
+            data-testid="document-export-docx-item"
+            onClick={() => void handleExportDocx()}
+          >
+            <FileTextIcon />
+            <span>{t("document.exportDocxLabel")}</span>
+          </MenuItem>
+
+          <MenuItem onClick={handlePrintPdf}>
+            <PrinterIcon />
+            <span>{t("editor.exportPdfAction")}</span>
+          </MenuItem>
+
+          <MenuSeparator />
+
+          <MenuItem onClick={() => trashMutation.mutate()} variant="destructive">
+            <Trash2Icon />
+            <span>{t("document.trashAria")}</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
+  ) : null;
+
   return (
     <>
-      <div
-        className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-border/45 bg-background/95 px-4 py-2.5 backdrop-blur-sm lg:-mx-8 lg:px-8"
-        data-testid="document-sticky-topbar"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <button
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-foreground/85 transition-colors hover:bg-accent"
-            onClick={() => navigation.openSpace(doc.spaceId)}
-            type="button"
-          >
-            {spaceObj ? (
-              <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" />
-            ) : null}
-            <span>{spaceName}</span>
-          </button>
-          <Badge size="sm" variant="secondary">
-            <DocumentKindIcon kind={doc.kind} size="xs" />
-            {kindLabel}
-          </Badge>
-          {doc.pinned && (
-            <Badge size="sm" variant="info">
-              {t("common.pinned")}
-            </Badge>
-          )}
-          <span className="hidden tabular-nums sm:inline">
-            {t("document.updatedAtLabel", { time: updatedDisplay })}
-          </span>
-          {editing && autosaveStatus !== "idle" && (
-            <span
-              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground/85"
-              data-testid="document-autosave-status"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 rounded-full",
-                  autosaveStatus === "saving"
-                    ? "animate-pulse bg-info"
-                    : autosaveStatus === "saved"
-                      ? "bg-success"
-                      : "bg-warning",
-                )}
-              />
-              {autosaveStatus === "saving"
-                ? t("editor.autosaveSaving")
-                : autosaveStatus === "saved"
-                  ? t("editor.autosaveSaved")
-                  : t("editor.autosaveUnsaved")}
-            </span>
-          )}
+      {embeddedInList ? (
+        <div
+          className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3"
+          data-testid="document-header"
+        >
+          {headerTitle}
+          {headerActions}
         </div>
+      ) : (
+        <PageHeaderSlot actions={headerActions} testId="document-header" title={headerTitle} />
+      )}
 
-        {!hideHeaderActions && (
-          <div
-            className="flex shrink-0 items-center gap-1.5"
-            data-testid="document-header-actions"
-          >
-            <Button
-              aria-label={t("editor.findActionAria")}
-              onClick={() => setFindOpen((prev) => !prev)}
-              size="icon-xs"
-              title={t("editor.findActionAria")}
-              type="button"
-              variant={findOpen ? "secondary" : "ghost"}
-            >
-              <SearchIcon />
-            </Button>
-            {doc.kind !== "outline" && toc.length > 0 && (
-              <Button
-                aria-label={t("document.tocAria")}
-                className="lg:hidden"
-                onClick={() => setMobileTocOpen(true)}
-                size="xs"
-                title={t("document.tocAria")}
-                type="button"
-                variant="outline"
-              >
-                <ListIcon />
-                <span className="hidden sm:inline">{t("document.tocLabel")}</span>
-              </Button>
-            )}
-            <TypographyPopover
-              onChange={handleTypographyChange}
-              value={typographyPrefs}
-            />
-            {doc.kind !== "outline" && (
-              <Button
-                aria-label={t("document.presentActionAria")}
-                data-testid="document-presentation-btn"
-                onClick={() => setPresentationOpen(true)}
-                size="xs"
-                title={t("document.presentActionAria")}
-                type="button"
-                variant="ghost"
-              >
-                <PresentationIcon />
-                <span className="hidden sm:inline">{t("document.presentAction")}</span>
-              </Button>
-            )}
-            {doc.kind !== "outline" && !isReadOnly && editing && (
-              <>
-                {editorMode === "source" ? (
-                  <Button
-                    aria-label={t("editor.richModeToggle")}
-                    onClick={() => editorRef.current?.setMode("rich")}
-                    size="xs"
-                    title={t("editor.richModeToggle")}
-                    type="button"
-                    variant="secondary"
-                  >
-                    <Code2Icon />
-                    <span className="hidden sm:inline">{t("editor.richModeToggle")}</span>
-                  </Button>
-                ) : (
-                  <Button
-                    aria-label={t("editor.toggleFormatToolbar")}
-                    aria-pressed={showFormatBar}
-                    onClick={() => setShowFormatBar((prev) => !prev)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    size="xs"
-                    title={t("editor.toggleFormatToolbar")}
-                    type="button"
-                    variant={showFormatBar ? "secondary" : "ghost"}
-                  >
-                    <span className="font-serif text-xs font-semibold">
-                      {t("editor.formatToolbarBadge")}
-                    </span>
-                  </Button>
-                )}
+      <Dialog onOpenChange={setTypographyOpen} open={typographyOpen}>
+        <DialogPopup className="max-w-sm p-4" showCloseButton={false}>
+          <TypographySettingsPanel onChange={handleTypographyChange} value={typographyPrefs} />
+        </DialogPopup>
+      </Dialog>
 
-                {isDirty && (
-                  <Button
-                    disabled={hasConflict}
-                    loading={saveMutation.isPending}
-                    onClick={() =>
-                      handleImmediateSave(
-                        editorRef.current?.flushMarkdown() ?? draftMarkdown,
-                        doc.version,
-                      )
-                    }
-                    size="xs"
-                    type="button"
-                    variant="default"
-                  >
-                    <SaveIcon />
-                    {t("common.save")}
-                  </Button>
-                )}
-
-                <Button
-                  onClick={() => {
-                    if (isDirty) {
-                      handleImmediateSave(
-                        editorRef.current?.flushMarkdown() ?? draftMarkdown,
-                        doc.version,
-                      );
-                    }
-                    setViewModeOverride("read");
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <BookOpenIcon />
-                  <span className="hidden sm:inline">{t("editor.readingLockMode")}</span>
-                </Button>
-              </>
-            )}
-
-            {doc.kind !== "outline" && !isReadOnly && !editing && (
-              <Button
-                aria-label={
-                  doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
-                }
-                onClick={() => setViewModeOverride("edit")}
-                size="xs"
-                title={
-                  doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
-                }
-                type="button"
-                variant="outline"
-              >
-                <PencilIcon />
-                <span className="hidden sm:inline">
-                  {doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-                </span>
-              </Button>
-            )}
-
-            {!isReadOnly && (
-              <Button
-                aria-label={t("document.shareViewerContext")}
-                aria-pressed={shareViewerContext}
-                data-testid="toggle-share-viewer-context"
-                onClick={() => setShareViewerContext((prev) => !prev)}
-                size="xs"
-                title={t("document.shareViewerContextTooltip")}
-                type="button"
-                variant={shareViewerContext ? "secondary" : "ghost"}
-              >
-                {shareViewerContext ? <EyeIcon /> : <EyeOffIcon />}
-                <span className="hidden sm:inline">
-                  {shareViewerContext
-                    ? t("document.shareViewerContextActive")
-                    : t("document.shareViewerContext")}
-                </span>
-              </Button>
-            )}
-
-            {!isReadOnly && (
-              <Button
-                aria-label={t("document.dispatchAde")}
-                onClick={() =>
-                  openDispatch({
-                    documentId: doc.id,
-                    documentTitle: doc.title,
-                    excerpt: doc.excerpt || doc.contentText.slice(0, 240),
-                  })
-                }
-                size="xs"
-                title={t("document.dispatchAde")}
-                type="button"
-                variant="ghost"
-              >
-                <SendIcon />
-                <span className="hidden sm:inline">{t("document.dispatchAde")}</span>
-              </Button>
-            )}
-
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("document.moreActionsAria")}
-                    size="icon-xs"
-                    title={t("document.moreActionsAria")}
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {doc.kind !== "outline" && editing && (
-                  <>
-                    <MenuItem
-                      onClick={() =>
-                        editorRef.current?.setMode(editorMode === "rich" ? "source" : "rich")
-                      }
-                    >
-                      <Code2Icon />
-                      <span>
-                        {editorMode === "rich"
-                          ? t("editor.sourceModeToggle")
-                          : t("editor.richModeToggle")}
-                      </span>
-                    </MenuItem>
-                    <MenuItem onClick={() => setSyncBacklinks((prev) => !prev)}>
-                      <CheckIcon
-                        className={cn(
-                          "size-3.5 transition-opacity",
-                          syncBacklinks ? "opacity-100" : "opacity-0",
-                        )}
-                      />
-                      <span>{t("document.syncBacklinksAuto")}</span>
-                    </MenuItem>
-                    <MenuSeparator />
-                  </>
-                )}
-
-                {isLgUp && (
-                  <MenuItem
-                    onClick={() => {
-                      if (splitMode === "closed") {
-                        setSplitMode(splitDocId ? "doc" : "daily");
-                        hostActions.setInspectorOpen?.(false);
-                      } else {
-                        setSplitMode("closed");
-                        onExternalSplitClear?.();
-                      }
-                    }}
-                  >
-                    <Columns2Icon />
-                    <span>
-                      {splitMode !== "closed"
-                        ? t("document.splitPaneClose")
-                        : t("document.splitPaneOpen")}
-                    </span>
-                  </MenuItem>
-                )}
-
-                <MenuItem onClick={() => setShareOpen(true)}>
-                  <Share2Icon />
-                  <span>{t("document.shareAction")}</span>
-                </MenuItem>
-
-                <MenuItem onClick={() => pinMutation.mutate(!doc.pinned)}>
-                  {doc.pinned ? <PinOffIcon /> : <PinIcon />}
-                  <span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span>
-                </MenuItem>
-
-                <MenuSub>
-                  <MenuSubTrigger>
-                    <FolderInputIcon />
-                    <span>{t("document.move")}</span>
-                  </MenuSubTrigger>
-                  <MenuSubPopup>
-                    {activeSpaces.map((s) => (
-                      <MenuItem
-                        disabled={s.id === doc.spaceId}
-                        key={s.id}
-                        onClick={() => moveSpaceMutation.mutate(s.id)}
-                      >
-                        <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
-                        <span>{s.name}</span>
-                      </MenuItem>
-                    ))}
-                  </MenuSubPopup>
-                </MenuSub>
-
-                <MenuItem onClick={() => void handleExportMd()}>
-                  <DownloadIcon />
-                  <span>{t("document.exportMarkdownLabel")}</span>
-                </MenuItem>
-
-                <MenuItem onClick={() => void handleExportHtml()}>
-                  <FileCode2Icon />
-                  <span>{t("editor.exportHtmlAction")}</span>
-                </MenuItem>
-
-                <MenuItem
-                  data-testid="document-export-docx-item"
-                  onClick={() => void handleExportDocx()}
-                >
-                  <FileTextIcon />
-                  <span>{t("document.exportDocxLabel")}</span>
-                </MenuItem>
-
-                <MenuItem onClick={handlePrintPdf}>
-                  <PrinterIcon />
-                  <span>{t("editor.exportPdfAction")}</span>
-                </MenuItem>
-
-                <MenuSeparator />
-
-                <MenuItem onClick={() => trashMutation.mutate()} variant="destructive">
-                  <Trash2Icon />
-                  <span>{t("document.trashAria")}</span>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          </div>
-        )}
-      </div>
-
-      <header className="flex flex-col gap-2 pt-1 pb-1">
+      <header className="group/doc-hero flex flex-col gap-2 pb-1">
         <InlineDocumentTitle
           documentId={doc.id}
           onCommitTitle={(nextTitle) =>
@@ -516,6 +544,46 @@ export function DocumentHeaderBar({
           ref={titleRef}
           title={doc.title}
         />
+
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+          <button
+            className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
+            onClick={() => navigation.openSpace(doc.spaceId)}
+            type="button"
+          >
+            {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
+            <span>{spaceName}</span>
+          </button>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <DocumentKindIcon kind={doc.kind} size="xs" />
+            <span>{kindLabel}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="tabular-nums">
+            {t("document.updatedAtLabel", { time: updatedDisplay })}
+          </span>
+          {doc.kind !== "outline" && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {t("document.statusWordCharCount", {
+                  words: readingStats.wordCount,
+                  chars: readingStats.charCount,
+                })}
+              </span>
+            </>
+          )}
+          {doc.pinned && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                <PinIcon className="size-3" />
+                <span>{t("common.pinned")}</span>
+              </span>
+            </>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {doc.tags.map((tag) => (
@@ -576,6 +644,10 @@ export function DocumentHeaderBar({
               />
             ) : (
               <Button
+                className={cn(
+                  doc.tags.length === 0 &&
+                    "transition-opacity duration-[var(--duration-quick)] sm:opacity-0 sm:group-hover/doc-hero:opacity-100 sm:focus-within:opacity-100",
+                )}
                 onClick={() => setTagInputOpen(true)}
                 size="xs"
                 type="button"
@@ -586,7 +658,16 @@ export function DocumentHeaderBar({
               </Button>
             ))}
 
-          <Collapsible className="ml-auto" onOpenChange={setPropsOpen} open={propsOpen}>
+          <Collapsible
+            className={cn(
+              "ml-auto transition-opacity duration-[var(--duration-quick)]",
+              customProps.length === 0 &&
+                !propsOpen &&
+                "sm:opacity-0 sm:group-hover/doc-hero:opacity-100 sm:focus-within:opacity-100",
+            )}
+            onOpenChange={setPropsOpen}
+            open={propsOpen}
+          >
             <CollapsibleTrigger
               render={
                 <Button size="xs" type="button" variant="ghost">

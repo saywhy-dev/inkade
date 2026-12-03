@@ -540,7 +540,7 @@ export function CommandPalette({
                           <CommandItem
                             className={
                               entry.entryType === "url-clip"
-                                ? "rounded-xl border border-primary/25 bg-primary/8 px-3 py-2.5 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
+                                ? "rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
                                 : undefined
                             }
                             key={entry.id}
@@ -572,51 +572,53 @@ export function CommandPalette({
                             )}
 
                             {entry.entryType === "hit" && (
-                              <div className="flex w-full min-w-0 items-start gap-2.5 py-0.5">
-                                <span className="mt-0.5 shrink-0">
-                                  {KIND_ICONS[entry.hit.kind]}
-                                </span>
-                                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                  <div className="flex items-center gap-2">
+                              <div className="flex w-full min-w-0 items-center justify-between gap-3 py-0.5">
+                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                  <span className="mt-0.5 shrink-0">
+                                    {KIND_ICONS[entry.hit.kind]}
+                                  </span>
+                                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <span className="truncate font-medium text-foreground">
                                       {entry.hit.title}
                                     </span>
-                                    <Badge size="sm" variant="outline">
-                                      {entry.hit.entityType === "outline_node"
-                                        ? t("command.nodeBadge")
-                                        : kindLabels[entry.hit.kind]}
-                                    </Badge>
-                                    {(hitMatchSource === "hybrid" ||
-                                      hitMatchSource === "semantic") && (
-                                      <Badge
-                                        size="sm"
-                                        variant={hitMatchSource === "hybrid" ? "info" : "secondary"}
-                                      >
-                                        <SparklesIcon className="size-2.5" />
-                                        {hitMatchSource === "hybrid"
-                                          ? t("command.matchSourceHybrid")
-                                          : t("command.matchSourceSemantic")}
-                                      </Badge>
+                                    {entry.hit.snippet && (
+                                      <HighlightedSnippet snippet={entry.hit.snippet} />
                                     )}
                                   </div>
-                                  {entry.hit.snippet && (
-                                    <HighlightedSnippet snippet={entry.hit.snippet} />
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                                  {(hitMatchSource === "hybrid" ||
+                                    hitMatchSource === "semantic") && (
+                                    <Badge
+                                      size="sm"
+                                      variant={hitMatchSource === "hybrid" ? "info" : "secondary"}
+                                    >
+                                      <SparklesIcon className="size-2.5" />
+                                      {hitMatchSource === "hybrid"
+                                        ? t("command.matchSourceHybrid")
+                                        : t("command.matchSourceSemantic")}
+                                    </Badge>
                                   )}
+                                  <span className="font-normal text-muted-foreground/80">
+                                    {entry.hit.entityType === "outline_node"
+                                      ? t("command.nodeBadge")
+                                      : kindLabels[entry.hit.kind]}
+                                  </span>
                                 </div>
                               </div>
                             )}
 
                             {entry.entryType === "document" && (
-                              <div className="flex w-full min-w-0 items-center justify-between gap-2">
-                                <div className="flex min-w-0 items-center gap-2">
+                              <div className="flex w-full min-w-0 items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-2.5">
                                   {KIND_ICONS[entry.document.kind]}
-                                  <span className="truncate font-medium">
+                                  <span className="truncate font-medium text-foreground">
                                     {entry.document.title}
                                   </span>
                                 </div>
-                                <Badge size="sm" variant="secondary">
+                                <span className="shrink-0 text-[11px] text-muted-foreground/80">
                                   {kindLabels[entry.document.kind]}
-                                </Badge>
+                                </span>
                               </div>
                             )}
 
@@ -652,7 +654,7 @@ export function CommandPalette({
             </CommandList>
           </CommandPanel>
 
-          <CommandFooter className="flex-wrap gap-y-1.5">
+          <CommandFooter className="gap-y-1">
             <div className="flex min-w-0 items-center gap-2">
               <CommandIcon className="size-3.5 shrink-0" />
               <span className="truncate">

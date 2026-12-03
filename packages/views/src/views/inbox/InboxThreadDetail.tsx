@@ -112,7 +112,7 @@ export function InboxThreadDetail({
     const approval = binding.pendingApproval;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -126,7 +126,7 @@ export function InboxThreadDetail({
           <div className="flex flex-wrap items-center gap-1.5">
             {metaControls}
             {targetDoc && (
-              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="outline">
+              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="ghost">
                 <ExternalLinkIcon />
                 <span>{t("inbox.openDocForConflict")}</span>
               </Button>
@@ -138,7 +138,7 @@ export function InboxThreadDetail({
         </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
             {approval ? (
               <ApprovalCard
                 adeKind={binding.adeKind}
@@ -153,7 +153,7 @@ export function InboxThreadDetail({
               />
             ) : null}
             {binding.lastSummary && (
-              <div className="rounded-lg border border-border bg-muted/25 p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <div className="rounded-lg border border-border/60 bg-muted/20 p-3.5 text-xs leading-relaxed text-muted-foreground">
                 {binding.lastSummary}
               </div>
             )}
@@ -168,7 +168,7 @@ export function InboxThreadDetail({
     const targetDoc = docsById.get(conflict.documentId);
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -183,7 +183,7 @@ export function InboxThreadDetail({
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {metaControls}
-            <Button onClick={() => onOpenDocument(conflict.documentId)} size="xs" variant="outline">
+            <Button onClick={() => onOpenDocument(conflict.documentId)} size="xs" variant="secondary">
               <GitCompareIcon />
               <span>{t("inbox.openDocForConflict")}</span>
             </Button>
@@ -194,7 +194,7 @@ export function InboxThreadDetail({
         </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
             <ConflictRadarBanner
               conflicts={[conflict]}
               documentTitlesById={docTitlesRecord}
@@ -303,7 +303,7 @@ export function InboxThreadDetail({
     const targetDoc = run.documentId ? docsById.get(run.documentId) : undefined;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               aria-label={t("inbox.backToQueue")}
@@ -327,7 +327,7 @@ export function InboxThreadDetail({
                 loading={retryBriefingPending}
                 onClick={() => onRetryBriefing(run.jobId, item.id)}
                 size="xs"
-                variant="outline"
+                variant="secondary"
               >
                 <RotateCcwIcon />
                 <span>{t("inbox.retryBriefing")}</span>
@@ -345,7 +345,7 @@ export function InboxThreadDetail({
               </Button>
             ) : null}
             {targetDoc ? (
-              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="secondary">
+              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="ghost">
                 <span>{t("inbox.openDocForConflict")}</span>
               </Button>
             ) : null}
@@ -355,7 +355,7 @@ export function InboxThreadDetail({
           </div>
         </div>
         <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto flex w-full max-w-[740px] flex-col gap-4 px-5 py-6">
+          <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
             <div className="flex flex-col gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">
@@ -447,7 +447,7 @@ export function InboxThreadDetail({
           : null;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
             <ArrowLeftIcon />
@@ -471,7 +471,7 @@ export function InboxThreadDetail({
               loading={retryPending}
               onClick={() => onRetryBinding(binding.id)}
               size="xs"
-              variant="outline"
+              variant="secondary"
             >
               <RotateCcwIcon />
               <span>{t("inbox.retryRun")}</span>
@@ -487,7 +487,11 @@ export function InboxThreadDetail({
             <span>{t("inbox.dismissAlert")}</span>
           </Button>
           {targetDoc && (
-            <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="secondary">
+            <Button
+              onClick={() => onOpenDocument(targetDoc.id)}
+              size="xs"
+              variant={isCompleted ? "secondary" : "ghost"}
+            >
               <span>{t("inbox.openDocForConflict")}</span>
             </Button>
           )}
@@ -498,10 +502,10 @@ export function InboxThreadDetail({
       </div>
 
       <ScrollArea className="min-h-0 flex-1" scrollFade>
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
           {isCompleted ? (
             <div
-              className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4"
+              className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4"
               data-slot="inbox-completion-evidence"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -520,7 +524,7 @@ export function InboxThreadDetail({
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-4">
+            <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="uppercase">{binding.adeKind}</span>
                 {targetDoc && <span>{targetDoc.title}</span>}

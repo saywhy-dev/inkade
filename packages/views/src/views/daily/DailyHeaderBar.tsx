@@ -30,8 +30,10 @@ import {
   PanelRightOpenIcon,
   ScrollTextIcon,
   SendIcon,
+  SparklesIcon,
 } from "lucide-react";
 import type React from "react";
+import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
 import { formatDailyHeading, shiftDailyDate } from "../../lib/dates.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
@@ -44,7 +46,6 @@ export function DailyHeaderBar({
   const {
     t,
     locale,
-    isCompact,
     activeDate,
     todayStr,
     relBadge,
@@ -65,108 +66,32 @@ export function DailyHeaderBar({
     setDatePickerOpen,
     dateDraft,
     setDateDraft,
+    composerOpen,
+    setComposerOpen,
     summaryQuery,
     dailyDoc,
     activeNodes,
-    weekDays,
-    activeDayDatesSet,
     goDate,
     openDispatch,
     toggleReviewedMutation,
   } = state;
 
   return (
-    <header
-      className={cn(
-        "flex w-full flex-col gap-2 border-b border-border/60 bg-background",
-        isCompact ? "px-3 py-2" : "px-4 py-2.5 lg:px-6",
-      )}
-      data-testid="daily-header"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <Popover onOpenChange={setDatePickerOpen} open={datePickerOpen}>
-            <PopoverTrigger
-              render={
-                <button
-                  aria-label={t("daily.openCalendarAria")}
-                  className="group inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1.5 text-left transition-colors duration-[var(--duration-micro)] hover:bg-muted/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
-                  type="button"
-                />
-              }
-            >
-              <h1 className="truncate text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-                {formatDailyHeading(activeDate, locale)}
-              </h1>
-              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-            </PopoverTrigger>
-            <PopoverPopup align="start" className="w-[304px]" viewportClassName="gap-3 p-3.5">
-              <div>
-                <p className="mb-2 text-xs font-medium text-muted-foreground">
-                  {t("daily.heatmapTitle")}
-                </p>
-                <MiniCalendarHeatmap
-                  activeDate={activeDate}
-                  dailyActivity={summaryQuery.data?.dailyActivity ?? []}
-                  onSelectDate={(selectedDate) => {
-                    setDatePickerOpen(false);
-                    goDate(selectedDate);
-                  }}
-                  todayDate={todayStr}
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 border-t border-border/60 pt-3">
-                <Input
-                  onChange={(e) => setDateDraft(e.target.value)}
-                  size="sm"
-                  type="date"
-                  value={dateDraft}
-                />
-                <Button
-                  className="shrink-0"
-                  onClick={() => {
-                    setDatePickerOpen(false);
-                    if (dateDraft) goDate(dateDraft);
-                  }}
-                  size="sm"
-                  variant="secondary"
-                >
-                  {t("daily.openDayOutline")}
-                </Button>
-              </div>
-            </PopoverPopup>
-          </Popover>
-
-          {relBadge && (
-            <Badge
-              className={cn(isToday && "hidden sm:inline-flex")}
-              size="sm"
-              variant="outline"
-            >
-              {relBadge}
-            </Badge>
-          )}
-          {dailyDoc && (
-            <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">
-              {t("daily.nodeCountAndVersion", { count: activeNodes.length })}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1">
+    <PageHeaderSlot
+      actions={
+        <div className="flex items-center gap-1">
           <div className="flex items-center gap-0.5">
             <Button
               aria-label={t("daily.prevDay")}
               onClick={() => goDate(shiftDailyDate(activeDate, -1))}
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
             >
               <ChevronLeftIcon />
             </Button>
             <Button
               onClick={() => goDate(todayStr)}
-              size="sm"
+              size="xs"
               variant={isToday ? "secondary" : "ghost"}
             >
               {t("daily.todayButton")}
@@ -174,7 +99,7 @@ export function DailyHeaderBar({
             <Button
               aria-label={t("daily.nextDay")}
               onClick={() => goDate(shiftDailyDate(activeDate, 1))}
-              size="icon-sm"
+              size="icon-xs"
               variant="ghost"
             >
               <ChevronRightIcon />
@@ -193,40 +118,63 @@ export function DailyHeaderBar({
                   ? t("daily.reviewedAtTooltip", { time: reviewedAt.slice(0, 16).replace("T", " ") })
                   : t("daily.markReviewedLabel")
               }
-              variant={reviewedAt ? "secondary" : "outline"}
+              variant={reviewedAt ? "secondary" : "ghost"}
             >
               {reviewedAt ? (
                 <CheckCircle2Icon className="size-3.5 text-success-foreground" />
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
-              <span className="hidden sm:inline">
+              <span className="hidden xl:inline">
                 {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
+              </span>
+            </Button>
+          )}
+
+          {dailyDoc && (
+            <Button
+              aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
+              aria-pressed={composerOpen}
+              data-testid="daily-open-composer-btn"
+              onClick={() => setComposerOpen((prev) => !prev)}
+              size="xs"
+              title={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
+              variant={composerOpen ? "secondary" : "ghost"}
+            >
+              <SparklesIcon className="size-3.5" />
+              <span className="hidden 2xl:inline">
+                {composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               </span>
             </Button>
           )}
 
           <SegmentedControl size="sm">
             <SegmentedControlItem
+              aria-label={t("daily.viewModeOutline")}
               data-pressed={viewMode === "outline" ? "" : undefined}
               onClick={() => setViewMode("outline")}
+              title={t("daily.viewModeOutline")}
             >
               <ListTreeIcon />
-              <span className="hidden sm:inline">{t("daily.viewModeOutline")}</span>
+              <span className="hidden lg:inline">{t("daily.viewModeOutline")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
+              aria-label={t("daily.viewModeKanban")}
               data-pressed={viewMode === "kanban" ? "" : undefined}
               onClick={() => setViewMode("kanban")}
+              title={t("daily.viewModeKanban")}
             >
               <Columns3Icon />
-              <span className="hidden sm:inline">{t("daily.viewModeKanban")}</span>
+              <span className="hidden lg:inline">{t("daily.viewModeKanban")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
+              aria-label={t("daily.viewModeTasks")}
               data-pressed={viewMode === "tasks" ? "" : undefined}
               onClick={() => setViewMode("tasks")}
+              title={t("daily.viewModeTasks")}
             >
               <CheckSquareIcon />
-              <span className="hidden sm:inline">{t("daily.viewModeTasks")}</span>
+              <span className="hidden lg:inline">{t("daily.viewModeTasks")}</span>
             </SegmentedControlItem>
           </SegmentedControl>
 
@@ -234,7 +182,7 @@ export function DailyHeaderBar({
             aria-label={t("daily.focusRailToggleAria")}
             aria-pressed={focusRailOpen}
             onClick={() => setFocusRailOpen((prev) => !prev)}
-            size="icon-sm"
+            size="icon-xs"
             title={t("daily.focusRailToggleAria")}
             variant={focusRailOpen ? "secondary" : "ghost"}
           >
@@ -292,7 +240,7 @@ export function DailyHeaderBar({
               render={
                 <Button
                   aria-label={t("daily.moreActionsAria")}
-                  size="icon-sm"
+                  size="icon-xs"
                   variant="ghost"
                 />
               }
@@ -306,6 +254,14 @@ export function DailyHeaderBar({
                   {streamMode ? t("daily.streamModeContinuous") : t("daily.streamModeSingle")}
                 </span>
               </MenuItem>
+              {dailyDoc && (
+                <MenuItem onClick={() => setComposerOpen((prev) => !prev)}>
+                  <SparklesIcon />
+                  <span>
+                    {composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
+                  </span>
+                </MenuItem>
+              )}
               {dailyDoc && (
                 <MenuItem
                   onClick={() =>
@@ -331,53 +287,79 @@ export function DailyHeaderBar({
             </MenuPopup>
           </Menu>
         </div>
-      </div>
-
-      <nav
-        aria-label={t("daily.weekRibbonAria")}
-        className="grid w-full grid-cols-7 gap-1 rounded-lg bg-muted/40 p-1"
-        data-testid="daily-week-ribbon"
-      >
-        {weekDays.map((day) => {
-          const hasActivity = activeDayDatesSet.has(day.date);
-          return (
-            <button
-              aria-current={day.isSelected ? "date" : undefined}
-              className={cn(
-                "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[calc(var(--radius-md)-2px)] px-1 py-1.5 transition-colors sm:flex-row sm:gap-1.5 sm:px-1.5 sm:py-1",
-                day.isSelected
-                  ? "bg-background font-semibold text-foreground ring-1 ring-border/75"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                day.isToday &&
-                  !day.isSelected &&
-                  "ring-1 ring-inset ring-foreground/20 text-foreground",
-              )}
-              data-date={day.date}
-              key={day.date}
-              onClick={() => goDate(day.date)}
-              type="button"
-            >
-              <span className="whitespace-nowrap text-[10px] font-medium leading-none uppercase tracking-wide opacity-80">
-                {day.weekdayShort}
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold leading-tight tabular-nums">
-                <span>{day.dayOfMonth}</span>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "size-1 shrink-0 rounded-full",
-                    hasActivity
-                      ? day.isSelected
-                        ? "bg-primary/80"
-                        : "bg-foreground/55"
-                      : "bg-transparent",
-                  )}
+      }
+      testId="daily-header"
+      title={
+        <div className="flex min-w-0 items-center gap-2">
+          <Popover onOpenChange={setDatePickerOpen} open={datePickerOpen}>
+            <PopoverTrigger
+              render={
+                <button
+                  aria-label={t("daily.openCalendarAria")}
+                  className="group inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition-colors duration-[var(--duration-micro)] hover:bg-muted/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
+                  type="button"
                 />
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-    </header>
+              }
+            >
+              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
+                {formatDailyHeading(activeDate, locale)}
+              </h1>
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+            </PopoverTrigger>
+            <PopoverPopup align="start" className="w-[304px]" viewportClassName="gap-3 p-3.5">
+              <div>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">
+                  {t("daily.heatmapTitle")}
+                </p>
+                <MiniCalendarHeatmap
+                  activeDate={activeDate}
+                  dailyActivity={summaryQuery.data?.dailyActivity ?? []}
+                  onSelectDate={(selectedDate) => {
+                    setDatePickerOpen(false);
+                    goDate(selectedDate);
+                  }}
+                  todayDate={todayStr}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 border-t border-border/60 pt-3">
+                <Input
+                  onChange={(e) => setDateDraft(e.target.value)}
+                  size="sm"
+                  type="date"
+                  value={dateDraft}
+                />
+                <Button
+                  className="shrink-0"
+                  onClick={() => {
+                    setDatePickerOpen(false);
+                    if (dateDraft) goDate(dateDraft);
+                  }}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {t("daily.openDayOutline")}
+                </Button>
+              </div>
+            </PopoverPopup>
+          </Popover>
+
+          {relBadge && (
+            <Badge
+              className={cn(isToday && "hidden xl:inline-flex")}
+              size="sm"
+              variant="outline"
+            >
+              {relBadge}
+            </Badge>
+          )}
+          {dailyDoc && (
+            <span className="hidden text-xs text-muted-foreground tabular-nums 2xl:inline">
+              {t("daily.nodeCountAndVersion", { count: activeNodes.length })}
+            </span>
+          )}
+        </div>
+      }
+    />
   );
 }

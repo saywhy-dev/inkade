@@ -153,7 +153,7 @@ export function InboxQueuePane({
 
         <div
           aria-label={t("inbox.filterTabsAria")}
-          className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex items-center gap-3 overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           role="tablist"
         >
           {filterTabs.map((tab) => {
@@ -162,10 +162,10 @@ export function InboxQueuePane({
               <button
                 aria-selected={active}
                 className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors duration-[var(--duration-micro)]",
+                  "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-0.5 py-1.5 text-xs transition-colors duration-[var(--duration-micro)]",
                   active
-                    ? "bg-muted text-foreground"
-                    : "text-foreground/70 hover:bg-muted/50 hover:text-foreground",
+                    ? "border-foreground font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
                 )}
                 key={tab.id}
                 onClick={() => onChangeTab(tab.id)}
@@ -174,7 +174,7 @@ export function InboxQueuePane({
               >
                 <span>{tab.label}</span>
                 {tab.count > 0 && (
-                  <span className="font-mono text-[10px] text-foreground/75 tabular-nums">
+                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
                     {tab.count}
                   </span>
                 )}

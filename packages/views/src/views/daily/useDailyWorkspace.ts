@@ -36,7 +36,6 @@ import {
 import {
   filterDocumentsCreatedOnDate,
   getDailyReviewedAt,
-  getIsoWeekDays,
   isPendingAdeStatus,
 } from "../../lib/daily-studio.ts";
 import { getRelativeDailyBadge, getTodayDailyDate, shiftDailyDate } from "../../lib/dates.ts";
@@ -159,6 +158,7 @@ export function useDailyWorkspace({
   );
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [dateDraft, setDateDraft] = useState(activeDate);
+  const [composerOpen, setComposerOpen] = useState(false);
   const [dismissedRolloverDocIds, setDismissedRolloverDocIds] = useState<Set<DocumentId>>(
     () => new Set(),
   );
@@ -489,11 +489,6 @@ export function useDailyWorkspace({
   const isToday = activeDate === todayStr;
   const reviewedAt = getDailyReviewedAt(dailyDoc);
 
-  const weekDays = useMemo(
-    () => getIsoWeekDays(activeDate, todayStr, locale),
-    [activeDate, todayStr, locale],
-  );
-
   const activeDayDatesSet = useMemo(() => {
     const set = new Set<string>();
     for (const entry of summaryQuery.data?.dailyActivity ?? []) {
@@ -773,8 +768,9 @@ export function useDailyWorkspace({
     showManualTemplateOffer,
     rolloverTodos,
     dismissRollover,
-    weekDays,
     activeDayDatesSet,
+    composerOpen,
+    setComposerOpen,
     focusTasks,
     openFocusTasks,
     pendingAdeBindings,

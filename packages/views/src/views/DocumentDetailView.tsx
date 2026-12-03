@@ -130,6 +130,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     canonicalEditorBody,
     toc,
     readingStats,
+    embeddedInList,
     isSplitOpen,
     activeShareLinks,
     buildPublicShareUrl,
@@ -283,7 +284,8 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
         >
           <div
             className={cn(
-              "mx-auto flex w-full flex-col gap-3 px-4 pt-0 pb-3.5 lg:px-8",
+              "mx-auto flex w-full flex-col gap-3 px-4 pb-3.5 lg:px-8",
+              !pdfAsset && !embeddedInList ? "pt-8 sm:pt-12" : "pt-2.5",
               pdfAsset
                 ? "max-w-none"
                 : isSplitOpen

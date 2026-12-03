@@ -236,9 +236,8 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);
 
-    const trigger = page.getByTestId("typography-popover-trigger");
-    await expect(trigger).toBeVisible();
-    await trigger.click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "排版与阅读偏好" }).click();
 
     const panel = page.getByTestId("typography-popover-panel");
     await expect(panel).toBeVisible();

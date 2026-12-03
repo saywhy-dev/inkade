@@ -343,7 +343,6 @@ export const zhCN = {
     rolledOverBadge: "已结转",
     rolledOverToDateBadge: "已结转至 {{date}}",
     shortcutHintDays: "按 [ / ] 切换前一天 / 后一天",
-    weekRibbonAria: "本周日期快捷切换",
     reviewedLabel: "已回顾",
     markReviewedLabel: "标记已回顾",
     reviewedAtTooltip: "已于 {{time}} 完成日清回顾",
@@ -393,6 +392,8 @@ export const zhCN = {
     headerReviewedButton: "已回顾",
     headerMarkReviewedButton: "完成回顾",
     secondaryAlertsChip: "{{count}} 项提示",
+    composeAdeAction: "唤起 Agent",
+    composeAdeHideAction: "收起 Agent",
   },
   outline: {
     defaultTitle: "大纲",
@@ -1127,6 +1128,7 @@ export const zhCN = {
     untitledPlaceholder: "无标题文档",
     propertyValueEmptyPlaceholder: "点击填写…",
     syncBacklinksAuto: "重命名时自动同步 [[双链]]",
+    readingTypographyMenu: "排版与阅读偏好",
   },
   inspector: {
     title: "Inspector",
@@ -1413,6 +1415,7 @@ export const zhCN = {
     tagsUpdateFailed: "更新文档标签失败",
     priorityUpdatedToast: "已更新文档优先级",
     priorityUpdateFailed: "更新优先级失败",
+    openGraphLink: "打开知识图谱",
     props: {
       sourceUrl: "来源链接",
       author: "作者",
@@ -1699,6 +1702,9 @@ export const zhCN = {
     askViewFailed: "失败",
     briefingsButton: "简报任务",
     briefingsDialogDesc: "定时或手动运行的 Agent 简报，结果落在对应文档与 Inbox 里。",
+    emptyGuideHint: "在 Daily 大纲或任意文档中输入 /dispatch 或划词追问，即可将跨端 Agent 会话归并至此。",
+    auditDiffHeading: "Agent 变更摘要",
+    viewDocDiff: "查看修订 Diff",
   },
   trash: {
     title: "Trash",

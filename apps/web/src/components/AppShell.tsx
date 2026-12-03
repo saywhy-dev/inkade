@@ -232,6 +232,7 @@ function AppShellInner(): React.ReactElement {
     setTarget: setInspectorTarget,
     openWithTab: openInspectorTab,
   } = useInspector();
+  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const isAtLeast1440 = useMediaQuery("(min-width: 1440px)");
   const { effectiveTheme, toggleLightDark, setPreference: setThemePreference } =
@@ -731,6 +732,9 @@ function AppShellInner(): React.ReactElement {
       openAsk: () => {
         void navigate({ to: "/ask" });
       },
+      openGraph: () => {
+        void navigate({ to: "/graph" });
+      },
       openConnect: () => {
         void navigate({ to: "/connect" });
       },
@@ -871,7 +875,7 @@ function AppShellInner(): React.ReactElement {
       effectiveTheme,
       inspectorOpen: !hideInspector && inspectorOpen,
       activeRightRail: hideInspector ? null : activeRightRail,
-      headerSlotElement: hideTopbar || isSettingsRoute ? null : headerSlotElement,
+      headerSlotElement: isMdUp && !hideTopbar && !isSettingsRoute ? headerSlotElement : null,
       rightRailSlotElement: isDesktop ? desktopRailEl : mobileRailEl,
       readonly: embedConfig.readonly,
       density: embedConfig.density,
@@ -897,6 +901,7 @@ function AppShellInner(): React.ReactElement {
       hideTopbar,
       inspectorOpen,
       isDesktop,
+      isMdUp,
       isSettingsRoute,
       mobileRailEl,
     ],

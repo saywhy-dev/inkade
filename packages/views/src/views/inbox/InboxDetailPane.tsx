@@ -40,7 +40,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
     if (triage.isLoadingAll) {
       return (
         <div aria-busy="true" className="flex h-full min-h-0 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
             <div className="flex items-center gap-2">
               <Skeleton className="h-5 w-14 rounded-full" />
               <Skeleton className="h-4 w-48" />
@@ -50,7 +50,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
               <Skeleton className="h-6 w-20 rounded-md" />
             </div>
           </div>
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-5 lg:px-8">
+          <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-5 px-4 py-6 lg:px-8">
             <TrackChangesSkeleton />
             <div className="flex max-w-[72ch] flex-col gap-3">
               <Skeleton className="h-7 w-2/5 rounded-md" />

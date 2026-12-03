@@ -79,7 +79,6 @@ import {
   DOC_PRIORITY_BADGE_LABELS,
   extractDocPriority,
   formatRelativeDate,
-  getKindBadgeVariant,
   summarizeDocAde,
 } from "./types.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
@@ -394,11 +393,16 @@ export function LibraryPowerTable({
     setSorting([{ id: sortBy, desc: sortDir === "desc" }]);
   }, [tableSortRules, sortBy, sortDir]);
 
+  const hasAnyAde = useMemo(
+    () => filteredDocs.some((d) => (bindingsByDocId.get(d.id)?.length ?? 0) > 0),
+    [bindingsByDocId, filteredDocs],
+  );
+
   const columnVisibility = useMemo<VisibilityState>(() => {
     const stateMap: VisibilityState = {
       properties: displayOptions.showProperties,
       tags: displayOptions.showTags,
-      ade: displayOptions.showAdeBadge,
+      ade: displayOptions.showAdeBadge && hasAnyAde,
     };
     if (tableVisibleColumns) {
       const visibleSet = new Set(tableVisibleColumns);
@@ -415,6 +419,7 @@ export function LibraryPowerTable({
     displayOptions.showProperties,
     displayOptions.showTags,
     dynamicFields,
+    hasAnyAde,
     tableVisibleColumns,
   ]);
 
@@ -490,9 +495,10 @@ export function LibraryPowerTable({
         size: 96,
         header: t("library.colKind"),
         cell: ({ row }) => (
-          <Badge size="sm" variant={getKindBadgeVariant(row.original.kind)}>
-            {kindLabels[row.original.kind]}
-          </Badge>
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <DocumentKindIcon kind={row.original.kind} size="xs" />
+            <span>{kindLabels[row.original.kind]}</span>
+          </span>
         ),
       },
       {
@@ -1202,11 +1208,12 @@ export function LibraryPowerTable({
       </div>
 
       <Table
+        className="border-y border-border/60"
         style={{
           minWidth: "100%",
           ...(table.getTotalSize() > 1280 ? { width: table.getTotalSize() } : {}),
         }}
-        variant="card"
+        variant="default"
       >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (

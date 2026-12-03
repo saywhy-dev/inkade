@@ -33,6 +33,7 @@ export function PageHeaderSlot({
       <div
         className={cn("flex min-w-0 flex-1 items-center justify-between gap-2", className)}
         data-slot="page-header-slot-content"
+        data-testid={testId}
       >
         {title ? (
           <div className="flex min-w-0 items-center gap-2 truncate">{title}</div>
@@ -53,7 +54,7 @@ export function PageHeaderSlot({
   return (
     <header
       className={cn(
-        "flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background px-4",
+        "flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-3 py-1.5 sm:h-10 sm:flex-nowrap sm:px-4 sm:py-0",
         fallbackClassName,
       )}
       data-slot="page-header-slot-fallback"

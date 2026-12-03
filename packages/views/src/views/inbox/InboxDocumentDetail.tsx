@@ -154,7 +154,7 @@ export function InboxDocumentDetail({
         : null;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -178,7 +178,7 @@ export function InboxDocumentDetail({
                 onClick={() => item.batchId && onUndoBatch(item.batchId)}
                 size="xs"
                 title={t("inbox.undoBatch")}
-                variant="outline"
+                variant="ghost"
               >
                 <RotateCcwIcon />
                 <span className="hidden sm:inline">{t("inbox.undoBatch")}</span>
@@ -204,19 +204,25 @@ export function InboxDocumentDetail({
               onClick={() => onMarkRead(doc.id)}
               size="xs"
               title={t("reviewCenter.markReadAndNext")}
-              variant="outline"
+              variant="secondary"
             >
               <CheckIcon />
               <span className="hidden sm:inline">{t("reviewCenter.markReadAndNext")}</span>
             </Button>
-            <Button onClick={() => onOpenDocument(doc.id)} size="xs" variant="secondary">
+            <Button onClick={() => onOpenDocument(doc.id)} size="xs" variant="ghost">
               <span>{t("inbox.openFullDoc")}</span>
             </Button>
           </div>
         </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-5 lg:px-8">
+          <div
+            className={
+              hasReviewDiff
+                ? "mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 lg:px-8"
+                : "mx-auto flex w-full max-w-[72ch] flex-col gap-6 px-4 py-6 lg:px-8"
+            }
+          >
             {activeBatchConflict && onUndoBatch && (
               <div
                 className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3.5 text-xs"
@@ -274,7 +280,7 @@ export function InboxDocumentDetail({
                 onApplyResolvedMarkdown={(resolved) => onApplyReview(fullDoc, resolved)}
               />
             ) : (
-              <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/25 p-4 text-xs text-muted-foreground">
+              <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4 text-xs text-muted-foreground">
                 {latestReviewRevision?.changeSummary || item.batchSummary ? (
                   <p className="font-medium text-foreground">
                     {latestReviewRevision?.changeSummary === "Initial version"
@@ -324,7 +330,7 @@ export function InboxDocumentDetail({
   const clipDoc = item.doc;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-background px-4 py-2.5">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
             <ArrowLeftIcon />
@@ -338,7 +344,7 @@ export function InboxDocumentDetail({
                   aria-label={t("inbox.moveToSpace")}
                   size="xs"
                   title={t("inbox.moveToSpace")}
-                  variant="outline"
+                  variant="ghost"
                 />
               }
             >
@@ -362,7 +368,7 @@ export function InboxDocumentDetail({
             onClick={() => onConvertToArticle(clipDoc)}
             size="xs"
             title={t("inbox.convertToArticle")}
-            variant="outline"
+            variant="secondary"
           >
             <FileTextIcon />
             <span className="hidden sm:inline">{t("inbox.convertToArticle")}</span>
@@ -380,7 +386,7 @@ export function InboxDocumentDetail({
             }
             size="xs"
             title={t("inbox.dispatchAde")}
-            variant="outline"
+            variant="ghost"
           >
             <SendIcon />
             <span className="hidden sm:inline">{t("inbox.dispatchAde")}</span>
@@ -393,7 +399,7 @@ export function InboxDocumentDetail({
             onClick={() => onArchiveOut(clipDoc)}
             size="xs"
             title={t("inbox.archiveOut")}
-            variant="outline"
+            variant="ghost"
           >
             <ArchiveIcon />
             <span className="hidden sm:inline">{t("inbox.archiveOut")}</span>
@@ -425,14 +431,14 @@ export function InboxDocumentDetail({
               <span className="hidden sm:inline">{t("inbox.sourceOriginal")}</span>
             </Button>
           )}
-          <Button onClick={() => onOpenDocument(clipDoc.id)} size="xs" variant="secondary">
+          <Button onClick={() => onOpenDocument(clipDoc.id)} size="xs" variant="ghost">
             <span>{t("inbox.openFullDoc")}</span>
           </Button>
         </div>
       </div>
 
       <ScrollArea className="min-h-0 flex-1" scrollFade>
-        <div className="mx-auto w-full max-w-4xl px-4 py-5 lg:px-8">
+        <div className="mx-auto w-full max-w-[72ch] px-4 py-6 lg:px-8">
           {fullDoc ? (
             <ArticleReader
               document={fullDoc}

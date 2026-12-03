@@ -100,13 +100,13 @@ export function DailyFocusRail({
       aria-label={t("daily.focusRailTitle")}
       className={
         inRightRail
-          ? "flex h-full w-full flex-col gap-4 overflow-y-auto p-4"
-          : "flex w-full shrink-0 flex-col gap-4 lg:w-[296px]"
+          ? "flex h-full w-full flex-col divide-y divide-border/60 overflow-y-auto p-4"
+          : "flex w-full shrink-0 flex-col divide-y divide-border/60 lg:w-[296px]"
       }
       data-testid="daily-focus-rail"
     >
-      {/* Card 1: Today's Focus & Pending ADE */}
-      <section className="flex flex-col gap-3 rounded-lg border border-border bg-background p-3.5">
+      {/* Section 1: Today's Focus & Pending ADE */}
+      <section className="flex flex-col gap-3 pb-3.5">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {t("daily.focusRailTitle")}
         </h2>
@@ -486,7 +486,7 @@ export function DailyFocusRail({
       </section>
 
       {unreadAgentDocsCount > 0 && (
-        <section className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3.5">
+        <section className="flex flex-col gap-2 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold text-foreground">
               {t("agentControl.reviewSummaryCardTitle")}
@@ -511,8 +511,8 @@ export function DailyFocusRail({
         </section>
       )}
 
-      {/* Card 2: Created Today */}
-      <section className="flex flex-col gap-2.5 rounded-lg border border-border bg-background p-3.5">
+      {/* Section 2: Created Today */}
+      <section className="flex flex-col gap-2.5 py-3.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t("daily.createdTodayTitle")}
@@ -595,7 +595,7 @@ export function DailyFocusRail({
         )}
       </section>
 
-      <div ref={serendipitySectionRef}>
+      <div className="pt-3.5" ref={serendipitySectionRef}>
         <DailyReviewCard
           items={serendipityPicks}
           loading={allDocsQuery.isPending}

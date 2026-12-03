@@ -20,6 +20,7 @@ export interface DocumentDetailViewProps {
   readonly focusAnnotationId?: string | undefined;
   readonly readonly?: boolean | undefined;
   readonly hideHeaderActions?: boolean | undefined;
+  readonly embeddedInList?: boolean | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
   readonly externalSplitDocId?: DocumentId | null | undefined;

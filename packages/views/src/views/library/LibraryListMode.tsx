@@ -141,17 +141,17 @@ export function LibraryListMode({
               return (
                 <div
                   className={cn(
-                    "group absolute top-0 left-0 flex w-full cursor-pointer flex-col rounded-lg border px-3 text-left transition-colors duration-[var(--duration-quick)]",
+                    "group absolute top-0 left-0 flex w-full cursor-pointer flex-col rounded-md border-0 border-b border-border/45 px-2.5 text-left transition-colors duration-[var(--duration-micro)]",
                     isCompact ? "gap-1 py-1.5" : "gap-1.5 py-2.5",
                     isBulkSelected
-                      ? "border-primary/60 bg-accent/65"
+                      ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/45"
                       : isSelected
-                        ? "border-border bg-accent/80"
+                        ? "bg-surface-active"
                         : isSplitActive
-                          ? "border-info/45 bg-info/8"
+                          ? "bg-info/10 ring-1 ring-inset ring-info/35"
                           : doc.unreadAgentUpdate
-                            ? "border-primary/30 bg-brand-subtle/35 hover:border-primary/50 hover:bg-brand-subtle/50"
-                            : "border-transparent hover:border-border hover:bg-muted/50",
+                            ? "bg-brand-subtle/25 hover:bg-brand-subtle/40"
+                            : "hover:bg-accent",
                   )}
                   data-index={virtualRow.index}
                   key={doc.id}
@@ -217,7 +217,7 @@ export function LibraryListMode({
                           render={
                             <button
                               aria-label={t("library.quickMoveSpaceAria")}
-                              className="inline-flex max-w-28 cursor-pointer items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:border-border/90 hover:bg-muted"
+                              className="inline-flex max-w-28 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted"
                               type="button"
                             />
                           }
@@ -296,7 +296,7 @@ export function LibraryListMode({
                       }
                       size="icon-xs"
                       title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
-                      variant="outline"
+                      variant="ghost"
                     >
                       {doc.pinned ? <PinIcon className="text-amber-500" /> : <PinOffIcon />}
                     </Button>
@@ -307,7 +307,7 @@ export function LibraryListMode({
                         onClick={() => setSplitDocId(doc.id)}
                         size="icon-xs"
                         title={t("library.openInSplitPane")}
-                        variant="outline"
+                        variant="ghost"
                       >
                         <Columns2Icon />
                       </Button>

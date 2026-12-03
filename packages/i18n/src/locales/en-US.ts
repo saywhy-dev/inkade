@@ -345,7 +345,6 @@ export const enUS: InkadeTranslationSchema = {
     rolledOverBadge: "Rolled over",
     rolledOverToDateBadge: "Rolled over to {{date}}",
     shortcutHintDays: "Press [ / ] to shift days",
-    weekRibbonAria: "Week day switcher",
     reviewedLabel: "Reviewed",
     markReviewedLabel: "Mark Reviewed",
     reviewedAtTooltip: "Reviewed at {{time}}",
@@ -395,6 +394,8 @@ export const enUS: InkadeTranslationSchema = {
     headerReviewedButton: "Reviewed",
     headerMarkReviewedButton: "Mark Reviewed",
     secondaryAlertsChip: "{{count}} alert(s)",
+    composeAdeAction: "Ask Agent",
+    composeAdeHideAction: "Hide Agent",
   },
   outline: {
     defaultTitle: "Outline",
@@ -1130,6 +1131,7 @@ export const enUS: InkadeTranslationSchema = {
     untitledPlaceholder: "Untitled",
     propertyValueEmptyPlaceholder: "Empty…",
     syncBacklinksAuto: "Auto-sync [[wikilinks]] on rename",
+    readingTypographyMenu: "Typography & Reading",
   },
   inspector: {
     title: "Inspector",
@@ -1420,6 +1422,7 @@ export const enUS: InkadeTranslationSchema = {
     tagsUpdateFailed: "Failed to update tags",
     priorityUpdatedToast: "Updated priority",
     priorityUpdateFailed: "Failed to update priority",
+    openGraphLink: "Open Knowledge Graph",
     props: {
       sourceUrl: "Source URL",
       author: "Author",
@@ -1708,6 +1711,9 @@ export const enUS: InkadeTranslationSchema = {
     askViewFailed: "Failed",
     briefingsButton: "Briefings",
     briefingsDialogDesc: "Scheduled or manual agent briefings; results land on their document and in Inbox.",
+    emptyGuideHint: "Trigger /dispatch or ask on a selection in Daily or any document to track agent threads here.",
+    auditDiffHeading: "Agent change summary",
+    viewDocDiff: "View diff",
   },
   trash: {
     title: "Trash",

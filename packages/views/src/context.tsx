@@ -63,6 +63,7 @@ export interface InkadeNavigationAdapter {
   openSpace(spaceId: SpaceId): void;
   openLibrary(filter?: LibraryNavigationFilter): void;
   openThreads?(filter?: ThreadsNavigationFilter): void;
+  openGraph?(): void;
   openTasks?(): void;
   openInbox?(options?: { readonly tab?: string | undefined }): void;
   openTrash?(): void;

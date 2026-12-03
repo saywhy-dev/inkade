@@ -68,9 +68,9 @@ export function InspectorDocumentExtras({
 
   return (
     <>
-      {/* Read-Only Share Links Management Card */}
+      {/* Read-Only Share Links Management Section */}
       <Collapsible onOpenChange={onShareOpenChange} open={shareOpen}>
-        <div className="rounded-lg border border-border bg-card p-3 text-card-foreground">
+        <div className="border-t border-border/60 pt-3 text-card-foreground">
           <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
             <span className="flex items-center gap-1.5 text-xs font-semibold">
               <Share2Icon className="size-3.5 text-primary" />
@@ -89,7 +89,7 @@ export function InspectorDocumentExtras({
           </CollapsibleTrigger>
 
           <CollapsiblePanel>
-            <div className="mt-3 flex flex-col gap-2.5 border-t pt-3">
+            <div className="mt-2.5 flex flex-col gap-2.5">
               <div className="flex items-center gap-1.5">
                 <Select
                   onValueChange={(v) => onShareExpiryChange(v as ShareExpiryPreset)}
@@ -182,9 +182,9 @@ export function InspectorDocumentExtras({
         </div>
       </Collapsible>
 
-      {/* Document Attachments Collapsible Card */}
+      {/* Document Attachments Collapsible Section */}
       <Collapsible onOpenChange={onAttachmentsOpenChange} open={attachmentsOpen}>
-        <div className="rounded-lg border border-border bg-card p-3 text-card-foreground">
+        <div className="border-t border-border/60 pt-3 text-card-foreground">
           <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
             <span className="flex items-center gap-1.5 text-xs font-semibold">
               <PaperclipIcon className="size-3.5 text-primary" />
@@ -203,7 +203,7 @@ export function InspectorDocumentExtras({
           </CollapsibleTrigger>
 
           <CollapsiblePanel>
-            <div className="mt-3 flex flex-col gap-2 border-t pt-3">
+            <div className="mt-2.5 flex flex-col gap-2">
               {attachmentsPending ? (
                 <div aria-busy="true" className="flex flex-col gap-1.5">
                   {[0, 1].map((idx) => (

@@ -3,7 +3,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
-  Checkbox,
   cn,
   Empty,
   EmptyContent,
@@ -11,9 +10,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  Popover,
-  PopoverPopup,
-  PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
   Select,
@@ -33,13 +29,12 @@ import {
   LayoutGridIcon,
   LibraryIcon,
   ListIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   TableIcon,
 } from "lucide-react";
 import type React from "react";
 import type { DocumentSortField } from "../../lib/typed-properties.ts";
-import { ADE_STATUS_BADGE_VARIANT, type AdeSummary, type LibraryDisplayOptions } from "./types.ts";
+import { ADE_STATUS_BADGE_VARIANT, type AdeSummary } from "./types.ts";
 
 export function SortColumnHeader({
   label,
@@ -146,104 +141,6 @@ export function LibraryViewSwitcher({
         {!compact && <span>{t("library.viewBoard")}</span>}
       </SegmentedControlItem>
     </SegmentedControl>
-  );
-}
-
-export function LibraryDisplayOptionsMenu({
-  open,
-  onOpenChange,
-  displayOptions,
-  canvasWidth,
-  compact = false,
-  onUpdateDisplayOptions,
-  onUpdateCanvasWidth,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly displayOptions: LibraryDisplayOptions;
-  readonly canvasWidth: "fluid" | "centered";
-  readonly compact?: boolean | undefined;
-  readonly onUpdateDisplayOptions: (patch: Partial<LibraryDisplayOptions>) => void;
-  readonly onUpdateCanvasWidth: (next: "fluid" | "centered") => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <Popover onOpenChange={onOpenChange} open={open}>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={t("library.displayOptionsAria")}
-            size={compact ? "icon-xs" : "xs"}
-            title={t("library.displayOptionsAria")}
-            variant="outline"
-          />
-        }
-      >
-        <SlidersHorizontalIcon className="size-3.5" />
-        {!compact && <span>{t("library.displayOptions")}</span>}
-      </PopoverTrigger>
-      <PopoverPopup align="end" className="w-60" viewportClassName="p-3">
-        <div className="flex flex-col gap-2.5">
-          <p className="text-xs font-semibold text-foreground">{t("library.displayOptions")}</p>
-          <div className="flex flex-col gap-2">
-            {(
-              [
-                ["showExcerpt", t("library.showExcerpt")],
-                ["showTags", t("library.showTags")],
-                ["showAdeBadge", t("library.showAdeBadge")],
-                ["showProperties", t("library.showProperties")],
-                ["showEmptyDailies", t("library.showEmptyDailies")],
-              ] as const
-            ).map(([key, label]) => (
-              <label
-                className="flex cursor-pointer items-center justify-between gap-2 text-xs text-foreground"
-                key={key}
-              >
-                <span>{label}</span>
-                <Checkbox
-                  checked={displayOptions[key]}
-                  onCheckedChange={(checked) => onUpdateDisplayOptions({ [key]: Boolean(checked) })}
-                />
-              </label>
-            ))}
-          </div>
-          <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-            <span className="text-xs text-muted-foreground">{t("library.density")}</span>
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                data-pressed={displayOptions.density === "compact" ? "" : undefined}
-                onClick={() => onUpdateDisplayOptions({ density: "compact" })}
-              >
-                {t("library.densityCompact")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                data-pressed={displayOptions.density === "comfortable" ? "" : undefined}
-                onClick={() => onUpdateDisplayOptions({ density: "comfortable" })}
-              >
-                {t("library.densityComfortable")}
-              </SegmentedControlItem>
-            </SegmentedControl>
-          </div>
-          <div className="hidden items-center justify-between gap-2 border-t border-border/60 pt-2.5 sm:flex">
-            <span className="text-xs text-muted-foreground">{t("settings.workspaceWidthTitle")}</span>
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                data-pressed={canvasWidth === "fluid" ? "" : undefined}
-                onClick={() => onUpdateCanvasWidth("fluid")}
-              >
-                {t("common.canvasWidthFluid")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                data-pressed={canvasWidth === "centered" ? "" : undefined}
-                onClick={() => onUpdateCanvasWidth("centered")}
-              >
-                {t("common.canvasWidthCentered")}
-              </SegmentedControlItem>
-            </SegmentedControl>
-          </div>
-        </div>
-      </PopoverPopup>
-    </Popover>
   );
 }
 

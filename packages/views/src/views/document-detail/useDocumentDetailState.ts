@@ -96,6 +96,7 @@ export function useDocumentDetailState({
   focusAnnotationId,
   readonly: readonlyProp,
   hideHeaderActions = false,
+  embeddedInList = false,
   spaces: spacesProp,
   workspaceDocs: workspaceDocsProp,
   externalSplitDocId,
@@ -153,6 +154,7 @@ export function useDocumentDetailState({
   const [mobileTocOpen, setMobileTocOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [presentationOpen, setPresentationOpen] = useState(false);
+  const [typographyOpen, setTypographyOpen] = useState(false);
   const primaryScrollRef = useRef<HTMLDivElement>(null);
   const primaryContentRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<ArticleEditorHandle>(null);
@@ -1153,6 +1155,7 @@ export function useDocumentDetailState({
     documentId,
     isReadOnly,
     hideHeaderActions,
+    embeddedInList: Boolean(embeddedInList),
     onExternalSplitClear,
     inspectorOpen,
     effectiveTheme,
@@ -1200,6 +1203,8 @@ export function useDocumentDetailState({
     setShareOpen,
     presentationOpen,
     setPresentationOpen,
+    typographyOpen,
+    setTypographyOpen,
     primaryScrollRef,
     primaryContentRef,
     editorRef,

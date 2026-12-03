@@ -22,6 +22,7 @@ export function DailyAgentAndStreamSection({
     viewMode,
     streamMode,
     dailyDoc,
+    composerOpen,
     spaces,
     workspaceTags,
     rolloverDocDatesById,
@@ -99,10 +100,10 @@ export function DailyAgentAndStreamSection({
         </section>
       )}
 
-      {!isReadOnly && dailyDoc && (
+      {!isReadOnly && dailyDoc && composerOpen && (
         <AgentComposerPanel
           collapsible
-          defaultCollapsed
+          defaultCollapsed={false}
           documents={composerDocuments}
           initialMentionedDocs={initialDailyMentionDocs}
           key={dailyDoc.id}

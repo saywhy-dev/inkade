@@ -233,10 +233,9 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(pm).toContainText("replaced-token-v5 one and replaced-token-v5 two.");
     await findBar.getByPlaceholder("在文档中查找…").press("Escape");
 
-    // Craft Typography Popover + Whole-Sheet Sepia
-    const typoTrigger = page.getByTestId("typography-popover-trigger");
-    await expect(typoTrigger).toBeVisible();
-    await typoTrigger.click();
+    // Craft Typography settings opened via More menu + Whole-Sheet Sepia
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "排版与阅读偏好" }).click();
     const typoPanel = page.getByTestId("typography-popover-panel");
     await expect(typoPanel).toBeVisible();
     await typoPanel.getByRole("button", { name: "暖纸护眼" }).click();
@@ -341,7 +340,8 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.goto("/tasks");
     await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
 
-    // Quick-syntax live preview before submit
+    // Quick-syntax live preview before submit (V8: List quick-add collapsed by default until N / + Add)
+    await page.keyboard.press("n");
     const quickInput = page.getByPlaceholder("快速新增今日待办（按 N 聚焦，支持内联 #标签）…");
     const syntaxTaskTitle = `企业看板任务-${suffix}`;
     await quickInput.fill(`${syntaxTaskTitle} !p1 @tomorrow ~30m #release every weekdays`);

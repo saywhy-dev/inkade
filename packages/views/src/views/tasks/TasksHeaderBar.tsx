@@ -13,6 +13,7 @@ import {
   PlusIcon,
 } from "lucide-react";
 import type React from "react";
+import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
 import type { TasksBoardGroupMode } from "../TasksBoardView.tsx";
 import type { TaskGroupFilter, TaskKpiGroup, TasksStats, TasksWorkspaceMode } from "./types.ts";
@@ -43,7 +44,7 @@ export function TasksHeaderBar({
   groupFilter,
   isPending: _isPending,
   isReadOnly,
-  isWideMode,
+  isWideMode: _isWideMode,
   kpiGroups,
   onBoardGroupByChange,
   onCanvasWidthChange,
@@ -59,138 +60,145 @@ export function TasksHeaderBar({
   const { t } = useInkadeTranslation();
 
   return (
-    <header
-      className="flex w-full flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2.5 lg:px-6"
-      data-testid="tasks-header"
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h1 className="shrink-0 text-base font-semibold tracking-tight text-foreground">
-          {t("tasks.title")}
-        </h1>
-        <span aria-hidden="true" className="hidden h-3.5 w-px bg-border sm:inline-block" />
-        <div
-          aria-label={t("tasks.groupAll")}
-          className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)] sm:flex-wrap sm:pr-0 sm:[mask-image:none]"
-          role="group"
-        >
-          {kpiGroups.map((grp) => {
-            const active = groupFilter === grp.key;
-            return (
-              <button
-                aria-pressed={active}
-                className={cn(
-                  "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
-                  active
-                    ? "bg-surface-active font-semibold text-foreground"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-                )}
-                key={grp.key}
-                onClick={() => onGroupFilterChange(grp.key)}
-                type="button"
-              >
-                <span>{grp.label}</span>
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "font-mono text-[11px] leading-tight tabular-nums",
-                    active
-                      ? "text-foreground"
-                      : grp.tone === "warning" && grp.count > 0
-                        ? "text-warning-foreground"
-                        : grp.tone === "primary" && grp.count > 0
-                          ? "text-primary"
-                          : "text-muted-foreground",
-                  )}
-                >
-                  {grp.count}
-                </span>
-              </button>
-            );
-          })}
+    <PageHeaderSlot
+      actions={
+        <div className="flex items-center gap-1.5">
+          {!isReadOnly && (
+            <Button
+              aria-expanded={quickAddExpanded}
+              aria-label={t("tasks.quickAddToggleAria")}
+              onClick={onToggleQuickAdd}
+              size="xs"
+              title={t("tasks.quickSyntaxHint")}
+              variant={quickAddExpanded ? "secondary" : "outline"}
+            >
+              <PlusIcon className="size-3.5" />
+              <span>{t("tasks.quickAddSubmit")}</span>
+            </Button>
+          )}
+
+          <span
+            className="hidden text-[11px] font-medium text-muted-foreground tabular-nums xl:inline"
+            title={t("agentControl.tasksCompletionTitle")}
+          >
+            {stats.completed}/{stats.total} · {stats.completionPercent}%
+          </span>
+
+          <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
+            <SegmentedControlItem
+              aria-label={t("tasks.viewList")}
+              data-checked={viewMode === "list" ? "" : undefined}
+              onClick={() => onViewModeChange("list")}
+              title={t("tasks.viewList")}
+            >
+              <ListIcon className="size-3.5" />
+              <span className="hidden sm:inline">{t("tasks.viewList")}</span>
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              aria-label={t("tasks.viewBoard")}
+              data-checked={viewMode === "board" ? "" : undefined}
+              onClick={() => onViewModeChange("board")}
+              title={t("tasks.viewBoard")}
+            >
+              <Columns3Icon className="size-3.5" />
+              <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              aria-label={t("tasks.viewAgenda")}
+              data-checked={viewMode === "agenda" ? "" : undefined}
+              onClick={() => onViewModeChange("agenda")}
+              title={t("tasks.viewAgenda")}
+            >
+              <CalendarClockIcon className="size-3.5" />
+              <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
+            </SegmentedControlItem>
+          </SegmentedControl>
+
+          <ViewDisplayPopover
+            canvasWidth={canvasWidth}
+            compact
+            groupByOptions={
+              viewMode === "board"
+                ? [
+                    { value: "schedule", label: t("tasks.boardGroupSchedule") },
+                    { value: "priority", label: t("tasks.boardGroupPriority") },
+                  ]
+                : undefined
+            }
+            groupByValue={viewMode === "board" ? boardGroupBy : undefined}
+            layoutOptions={[
+              { value: "list", label: t("tasks.viewList") },
+              { value: "board", label: t("tasks.viewBoard") },
+              { value: "agenda", label: t("tasks.viewAgenda") },
+            ]}
+            layoutValue={viewMode}
+            onCanvasWidthChange={onCanvasWidthChange}
+            onGroupByChange={
+              viewMode === "board"
+                ? (next) => onBoardGroupByChange(next as TasksBoardGroupMode)
+                : undefined
+            }
+            onLayoutChange={(next) => onViewModeChange(next as TasksWorkspaceMode)}
+            toggles={[
+              {
+                key: "showCompletedInAll",
+                label: t("tasks.bucketCompleted"),
+                checked: showCompletedInAll,
+                onCheckedChange: onShowCompletedInAllChange,
+              },
+            ]}
+          />
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {isWideMode && !isReadOnly && (
-          <Button
-            aria-expanded={quickAddExpanded}
-            aria-label={t("tasks.quickAddToggleAria")}
-            onClick={onToggleQuickAdd}
-            size="xs"
-            title={t("tasks.quickSyntaxHint")}
-            variant={quickAddExpanded ? "secondary" : "outline"}
+      }
+      testId="tasks-header"
+      title={
+        <div className="flex min-w-0 items-center gap-2.5">
+          <h1 className="shrink-0 text-sm font-semibold tracking-tight text-foreground">
+            {t("tasks.title")}
+          </h1>
+          <span aria-hidden="true" className="hidden h-3.5 w-px bg-border sm:inline-block" />
+          <div
+            aria-label={t("tasks.groupAll")}
+            className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="group"
           >
-            <PlusIcon className="size-3.5" />
-            <span>{t("tasks.quickAddSubmit")}</span>
-          </Button>
-        )}
-
-        <span
-          className="hidden text-xs font-medium text-muted-foreground tabular-nums sm:inline"
-          title={t("agentControl.tasksCompletionTitle")}
-        >
-          {stats.completed}/{stats.total} · {stats.completionPercent}%
-        </span>
-
-        <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
-          <SegmentedControlItem
-            data-checked={viewMode === "list" ? "" : undefined}
-            onClick={() => onViewModeChange("list")}
-          >
-            <ListIcon className="size-3.5" />
-            <span>{t("tasks.viewList")}</span>
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            data-checked={viewMode === "board" ? "" : undefined}
-            onClick={() => onViewModeChange("board")}
-          >
-            <Columns3Icon className="size-3.5" />
-            <span>{t("tasks.viewBoard")}</span>
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            data-checked={viewMode === "agenda" ? "" : undefined}
-            onClick={() => onViewModeChange("agenda")}
-          >
-            <CalendarClockIcon className="size-3.5" />
-            <span>{t("tasks.viewAgenda")}</span>
-          </SegmentedControlItem>
-        </SegmentedControl>
-
-        <ViewDisplayPopover
-          canvasWidth={canvasWidth}
-          compact
-          groupByOptions={
-            viewMode === "board"
-              ? [
-                  { value: "schedule", label: t("tasks.boardGroupSchedule") },
-                  { value: "priority", label: t("tasks.boardGroupPriority") },
-                ]
-              : undefined
-          }
-          groupByValue={viewMode === "board" ? boardGroupBy : undefined}
-          layoutOptions={[
-            { value: "list", label: t("tasks.viewList") },
-            { value: "board", label: t("tasks.viewBoard") },
-            { value: "agenda", label: t("tasks.viewAgenda") },
-          ]}
-          layoutValue={viewMode}
-          onCanvasWidthChange={onCanvasWidthChange}
-          onGroupByChange={
-            viewMode === "board"
-              ? (next) => onBoardGroupByChange(next as TasksBoardGroupMode)
-              : undefined
-          }
-          onLayoutChange={(next) => onViewModeChange(next as TasksWorkspaceMode)}
-          toggles={[
-            {
-              key: "showCompletedInAll",
-              label: t("tasks.bucketCompleted"),
-              checked: showCompletedInAll,
-              onCheckedChange: onShowCompletedInAllChange,
-            },
-          ]}
-        />
-      </div>
-    </header>
+            {kpiGroups.map((grp) => {
+              const active = groupFilter === grp.key;
+              return (
+                <button
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-1.5 text-xs transition-colors duration-[var(--duration-micro)]",
+                    active
+                      ? "border-foreground font-medium text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
+                  )}
+                  key={grp.key}
+                  onClick={() => onGroupFilterChange(grp.key)}
+                  type="button"
+                >
+                  <span>{grp.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "font-mono text-[11px] leading-tight tabular-nums",
+                      active
+                        ? "text-foreground"
+                        : grp.tone === "warning" && grp.count > 0
+                          ? "text-warning-foreground"
+                          : grp.tone === "primary" && grp.count > 0
+                            ? "text-primary"
+                            : "text-muted-foreground/80",
+                    )}
+                  >
+                    {grp.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      }
+    />
   );
 }

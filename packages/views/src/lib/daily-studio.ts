@@ -1,6 +1,5 @@
 import {
   formatLocalIsoDate,
-  formatUtcIsoDate,
   parseIsoCalendarDate,
   type AdeThreadStatus,
   type DocumentRecord,
@@ -10,58 +9,14 @@ import {
   type OutlineNode,
   type TocEntry,
 } from "@inkade/core";
-import type { InkadeLocale } from "@inkade/i18n";
 import { getTodayDailyDate, shiftDailyDate } from "./dates.ts";
 
 export type OutlineDeferTarget = "tomorrow" | "next_monday";
-
-export interface WeekRibbonDay {
-  readonly date: string;
-  readonly dayOfMonth: number;
-  readonly weekdayShort: string;
-  readonly isToday: boolean;
-  readonly isSelected: boolean;
-}
 
 export interface DocumentReadingStats {
   readonly wordCount: number;
   readonly charCount: number;
   readonly minutes: number;
-}
-
-const MS_PER_DAY = 86_400_000;
-
-/**
- * Returns the 7 days (Monday through Sunday) of the ISO week containing `activeDate`.
- */
-export function getIsoWeekDays(
-  activeDate: string,
-  todayDate: string = getTodayDailyDate(),
-  locale: InkadeLocale = "zh-CN",
-): readonly WeekRibbonDay[] {
-  const parsed = parseIsoCalendarDate(activeDate) ?? parseIsoCalendarDate(todayDate) ?? new Date();
-  const normalizedActive = parseIsoCalendarDate(activeDate) ? activeDate : formatUtcIsoDate(parsed);
-  const utcDay = parsed.getUTCDay();
-  const offsetFromMonday = (utcDay + 6) % 7;
-  const mondayMs = parsed.getTime() - offsetFromMonday * MS_PER_DAY;
-  const weekdayFormatter = new Intl.DateTimeFormat(locale, {
-    weekday: "short",
-    timeZone: "UTC",
-  });
-
-  const days: WeekRibbonDay[] = [];
-  for (let i = 0; i < 7; i += 1) {
-    const dt = new Date(mondayMs + i * MS_PER_DAY);
-    const date = formatUtcIsoDate(dt);
-    days.push({
-      date,
-      dayOfMonth: dt.getUTCDate(),
-      weekdayShort: weekdayFormatter.format(dt),
-      isToday: date === todayDate,
-      isSelected: date === normalizedActive,
-    });
-  }
-  return days;
 }
 
 /**
@@ -121,12 +76,16 @@ export function filterDocumentsCreatedOnDate(
   targetDate: string,
   excludeDocumentId?: string | null,
 ): readonly DocumentSummary[] {
+  const seenIds = new Set<string>();
   return docs
     .filter((doc) => {
       if (doc.trashedAt !== null) return false;
       if (excludeDocumentId && doc.id === excludeDocumentId) return false;
       if (doc.kind === "outline" && doc.dailyDate === targetDate) return false;
-      return toLocalDailyDate(doc.createdAt) === targetDate;
+      if (toLocalDailyDate(doc.createdAt) !== targetDate) return false;
+      if (seenIds.has(doc.id)) return false;
+      seenIds.add(doc.id);
+      return true;
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

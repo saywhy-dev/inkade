@@ -12,7 +12,6 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   bindPragmaticDraggable,
   bindPragmaticDropTarget,
   Button,
@@ -230,27 +229,27 @@ function BoardColumn({
   return (
     <section
       className={cn(
-        "flex min-h-[380px] min-w-[248px] flex-1 flex-col gap-2 rounded-xl border border-border/65 bg-muted/30 p-2.5 transition-colors duration-[var(--duration-micro)] xl:min-w-0",
-        isOver && "border-primary/55 bg-primary/6",
+        "flex min-h-[240px] min-w-[268px] shrink-0 flex-1 flex-col gap-2 rounded-lg bg-muted/25 p-2 transition-colors duration-[var(--duration-micro)]",
+        isOver && "bg-primary/8 ring-1 ring-inset ring-primary/45",
       )}
       data-board-column={column.id}
       ref={colRef}
     >
-      <header className="flex items-center justify-between gap-2 px-1">
+      <header className="flex items-center justify-between gap-2 px-1 py-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("size-2 shrink-0 rounded-full", column.accentClass)} />
-          <h3 className="truncate text-sm font-semibold text-foreground">
+          <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
             {column.title}
           </h3>
         </div>
-        <Badge className="tabular-nums" size="sm" variant="secondary">
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
           {column.items.length}
-        </Badge>
+        </span>
       </header>
 
-      <div className="flex flex-1 flex-col gap-2">
+      <div className="flex flex-1 flex-col gap-1.5">
         {column.items.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed py-10 text-xs text-muted-foreground">
+          <div className="flex items-center justify-center rounded-md py-6 text-center text-xs text-muted-foreground/75">
             {t("tasks.boardEmptyColumn")}
           </div>
         ) : (
@@ -502,7 +501,7 @@ export function TasksBoardView({
         </SegmentedControl>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto pb-3 pr-2 xl:grid xl:auto-cols-fr xl:grid-flow-col xl:overflow-x-visible xl:pr-0">
+      <div className="flex gap-3 overflow-x-auto pb-3 pr-2">
         {columns.map((column) => (
           <BoardColumn
             activeTagFilter={activeTagFilter}

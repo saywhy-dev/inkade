@@ -416,10 +416,10 @@ export function TaskItemCard({
         "group relative flex flex-col gap-1.5 overflow-hidden transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
         compact
           ? "rounded-lg border p-2.5"
-          : "rounded-md border-b border-border/45 px-2.5 py-2",
+          : "min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2",
         recentlyCompleted
           ? compact
-            ? "border-border/60 bg-card opacity-55"
+            ? "border-border/60 bg-background opacity-55"
             : "bg-transparent opacity-55"
           : checkedForBatch
             ? compact
@@ -427,11 +427,11 @@ export function TaskItemCard({
               : "bg-primary/[0.05] ring-1 ring-inset ring-primary/35"
             : selected
               ? compact
-                ? "border-primary/60 bg-accent/30"
-                : "bg-accent/55"
+                ? "border-primary/60 bg-surface-active"
+                : "bg-surface-active"
               : compact
-                ? "border-border/80 bg-card hover:border-foreground/20"
-                : "bg-transparent hover:bg-muted/45",
+                ? "border-border/65 bg-background hover:border-foreground/20"
+                : "bg-transparent hover:bg-accent",
         draggable && !readonly && "cursor-grab active:cursor-grabbing",
         isDragging && "border-primary/60 opacity-45",
       )}

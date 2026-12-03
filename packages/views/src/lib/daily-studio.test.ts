@@ -17,7 +17,6 @@ import {
   extractDocumentHeadings,
   filterDocumentsCreatedOnDate,
   getDailyReviewedAt,
-  getIsoWeekDays,
   isPendingAdeStatus,
   withDailyReviewedAt,
 } from "./daily-studio.ts";
@@ -70,40 +69,6 @@ function makeOutlineNode(overrides: Partial<OutlineNode> & { readonly id: Outlin
 }
 
 describe("daily-studio helpers", () => {
-  test("getIsoWeekDays computes Mon-Sun ribbon across mid-week, month rollover, and year rollover", () => {
-    // 2026-11-24 is Tuesday -> Mon 2026-11-23 .. Sun 2026-11-29
-    const midWeek = getIsoWeekDays("2026-11-24", "2026-11-24", "en-US");
-    expect(midWeek).toHaveLength(7);
-    expect(midWeek.map((d) => d.date)).toEqual([
-      "2026-11-23",
-      "2026-11-24",
-      "2026-11-25",
-      "2026-11-26",
-      "2026-11-27",
-      "2026-11-28",
-      "2026-11-29",
-    ]);
-    expect(midWeek[0]?.weekdayShort).toBe("Mon");
-    expect(midWeek[6]?.weekdayShort).toBe("Sun");
-    expect(midWeek[1]?.isSelected).toBe(true);
-    expect(midWeek[1]?.isToday).toBe(true);
-    expect(midWeek[0]?.isSelected).toBe(false);
-
-    // Month rollover: 2026-12-01 (Tuesday) -> starts Mon 2026-11-30
-    const monthRoll = getIsoWeekDays("2026-12-01", "2026-11-24", "zh-CN");
-    expect(monthRoll[0]?.date).toBe("2026-11-30");
-    expect(monthRoll[1]?.date).toBe("2026-12-01");
-    expect(monthRoll[6]?.date).toBe("2026-12-06");
-    expect(monthRoll[0]?.dayOfMonth).toBe(30);
-    expect(monthRoll[1]?.dayOfMonth).toBe(1);
-
-    // Year rollover: 2025-01-01 (Wednesday) -> Mon 2024-12-30 .. Sun 2025-01-05
-    const yearRoll = getIsoWeekDays("2025-01-01", "2025-01-01", "en-US");
-    expect(yearRoll[0]?.date).toBe("2024-12-30");
-    expect(yearRoll[2]?.date).toBe("2025-01-01");
-    expect(yearRoll[6]?.date).toBe("2025-01-05");
-  });
-
   test("computeDeferTargetDate computes tomorrow and next Monday from Mon, Fri, and Sun", () => {
     // Monday 2026-11-23
     expect(computeDeferTargetDate("2026-11-23", "tomorrow")).toBe("2026-11-24");
@@ -146,6 +111,7 @@ describe("daily-studio helpers", () => {
     const prevDay = new Date(2026, 10, 23, 22, 0, 0);
     const docs: DocumentRecord[] = [
       makeDoc({ id: asDocumentId("doc_daily"), kind: "outline", dailyDate: "2026-11-24", createdAt: targetDay.toISOString() }),
+      makeDoc({ id: asDocumentId("doc_art"), kind: "article", createdAt: targetDay.toISOString() }),
       makeDoc({ id: asDocumentId("doc_art"), kind: "article", createdAt: targetDay.toISOString() }),
       makeDoc({ id: asDocumentId("doc_clip"), kind: "clip", createdAt: new Date(2026, 10, 24, 15, 0, 0).toISOString() }),
       makeDoc({ id: asDocumentId("doc_trashed"), kind: "article", trashedAt: targetDay.toISOString(), createdAt: targetDay.toISOString() }),

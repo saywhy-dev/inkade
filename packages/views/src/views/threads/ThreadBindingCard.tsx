@@ -19,6 +19,7 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   FileTextIcon,
+  GitCompareIcon,
   MoreHorizontalIcon,
   RotateCcwIcon,
   SendHorizontalIcon,
@@ -30,11 +31,13 @@ import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
 export interface ThreadBindingCardProps {
   readonly binding: AdeThreadBinding;
   readonly state: ThreadsWorkspaceState;
+  readonly variant?: "card" | "detail" | undefined;
 }
 
 export function ThreadBindingCard({
   binding,
   state,
+  variant = "card",
 }: ThreadBindingCardProps): React.ReactElement {
   const {
     t,
@@ -63,13 +66,18 @@ export function ThreadBindingCard({
     binding.pendingApproval &&
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
+  const isDetail = variant === "detail";
 
   return (
     <div
-      className="flex min-h-[9.5rem] flex-col justify-between gap-2.5 rounded-lg border border-border bg-card p-3.5 text-foreground shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] hover:border-foreground/25"
+      className={
+        isDetail
+          ? "flex flex-col divide-y divide-border/60 text-foreground"
+          : "flex min-h-[9.5rem] flex-col justify-between gap-2.5 rounded-lg border border-border bg-card p-3.5 text-foreground shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] hover:border-foreground/25"
+      }
       key={binding.id}
     >
-      <div className="flex flex-col gap-2.5">
+      <div className={isDetail ? "flex flex-col gap-3 pb-4" : "flex flex-col gap-2.5"}>
         <div className="flex min-h-[2rem] items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <AdeThreadChip
@@ -170,18 +178,51 @@ export function ThreadBindingCard({
           </div>
         </div>
 
-        <h3 className="text-sm font-semibold text-foreground">{binding.title}</h3>
+        <h3 className={isDetail ? "text-base font-semibold tracking-tight text-foreground" : "text-sm font-semibold text-foreground"}>
+          {binding.title}
+        </h3>
 
         {binding.selectionAnchor?.quote && (
-          <blockquote className="line-clamp-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs text-muted-foreground">
+          <blockquote
+            className={
+              isDetail
+                ? "border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground"
+                : "line-clamp-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs text-muted-foreground"
+            }
+          >
             {binding.selectionAnchor.quote}
           </blockquote>
         )}
+      </div>
 
+      <div className={isDetail ? "flex flex-col gap-3 py-4" : "flex flex-col gap-2.5"}>
         {binding.lastSummary && (
-          <p className="line-clamp-3 text-xs leading-relaxed text-foreground/85">
-            {binding.lastSummary}
-          </p>
+          <div className="flex flex-col gap-1.5">
+            {isDetail && binding.status === "completed" && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  {t("threads.auditDiffHeading")}
+                </span>
+                <Button
+                  onClick={() => navigation.openDocument(binding.documentId)}
+                  size="xs"
+                  variant="ghost"
+                >
+                  <GitCompareIcon className="size-3.5" />
+                  <span>{t("threads.viewDocDiff")}</span>
+                </Button>
+              </div>
+            )}
+            <p
+              className={
+                isDetail
+                  ? "text-xs leading-relaxed text-foreground/85"
+                  : "line-clamp-3 text-xs leading-relaxed text-foreground/85"
+              }
+            >
+              {binding.lastSummary}
+            </p>
+          </div>
         )}
 
         {hasPendingApproval && binding.pendingApproval && (
@@ -206,8 +247,8 @@ export function ThreadBindingCard({
 
         {((binding.progressSteps?.length ?? 0) > 0 || isRunning) && (
           <AgentStepsLog
-            collapseOnComplete
-            defaultExpanded={isRunning}
+            collapseOnComplete={!isDetail}
+            defaultExpanded={isRunning || isDetail}
             steps={binding.progressSteps ?? []}
             variant="embedded"
           />
@@ -301,7 +342,13 @@ export function ThreadBindingCard({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs">
+      <div
+        className={
+          isDetail
+            ? "flex flex-wrap items-center justify-between gap-2 pt-3.5 text-xs"
+            : "flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs"
+        }
+      >
         <button
           className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-muted-foreground hover:text-foreground hover:underline"
           onClick={() => navigation.openDocument(binding.documentId)}

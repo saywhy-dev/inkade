@@ -27,11 +27,10 @@ export interface TypographyPopoverProps {
   readonly className?: string | undefined;
 }
 
-export function TypographyPopover({
+export function TypographySettingsPanel({
   value,
   onChange,
-  className,
-}: TypographyPopoverProps): React.ReactElement {
+}: Pick<TypographyPopoverProps, "value" | "onChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   const updateField = <K extends keyof ReaderTypographyPrefs>(
@@ -91,6 +90,144 @@ export function TypographyPopover({
   ];
 
   return (
+    <div className="flex flex-col gap-3.5" data-testid="typography-popover-panel">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-foreground">
+          {t("reader.typographyPanelTitle")}
+        </span>
+        <Button
+          onClick={() => onChange(DEFAULT_TYPOGRAPHY_PREFS)}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("reader.typographyReset")}
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {t("reader.fontFamilyLabel")}
+        </span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {fontOptions.map((opt) => {
+            const active = value.fontFamily === opt.id;
+            return (
+              <button
+                aria-pressed={active}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-0.5 rounded-md border px-2 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
+                  active
+                    ? "border-primary bg-primary/10 font-semibold text-foreground"
+                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+                )}
+                key={opt.id}
+                onClick={() => updateField("fontFamily", opt.id)}
+                type="button"
+              >
+                <span className={cn("text-sm leading-none", opt.previewClass)}>
+                  {t("reader.typographySampleGlyph")}
+                </span>
+                <span className="whitespace-nowrap text-[11px]">{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {t("reader.fontSizeLabel")}
+        </span>
+        <div className="grid grid-cols-3 gap-1.5">
+          {sizeOptions.map((opt) => {
+            const active = value.fontSize === opt.id;
+            return (
+              <button
+                aria-pressed={active}
+                className={cn(
+                  "rounded-md border px-2 py-1 text-xs transition-colors duration-[var(--duration-quick)]",
+                  active
+                    ? "border-primary bg-primary/10 font-semibold text-foreground"
+                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+                )}
+                key={opt.id}
+                onClick={() => updateField("fontSize", opt.id)}
+                type="button"
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="hidden flex-col gap-1.5 sm:flex">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {t("reader.measureLabel")}
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {measureOptions.map((opt) => {
+            const active = value.measure === opt.id;
+            return (
+              <button
+                aria-pressed={active}
+                className={cn(
+                  "whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors duration-[var(--duration-quick)]",
+                  active
+                    ? "border-primary bg-primary/10 font-semibold text-foreground"
+                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+                )}
+                key={opt.id}
+                onClick={() => updateField("measure", opt.id)}
+                type="button"
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {t("reader.paperThemeLabel")}
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {paperOptions.map((opt) => {
+            const active = value.paper === opt.id;
+            return (
+              <button
+                aria-pressed={active}
+                className={cn(
+                  "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
+                  active
+                    ? "border-primary bg-primary/10 font-semibold text-foreground"
+                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+                )}
+                key={opt.id}
+                onClick={() => updateField("paper", opt.id)}
+                type="button"
+              >
+                <span className={cn("size-3.5 shrink-0 rounded-full border", opt.swatchClass)} />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function TypographyPopover({
+  value,
+  onChange,
+  className,
+}: TypographyPopoverProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
     <Popover>
       <PopoverTrigger
         aria-label={t("reader.typographyButtonAria")}
@@ -108,133 +245,7 @@ export function TypographyPopover({
       </PopoverTrigger>
 
       <PopoverPopup align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" sideOffset={8}>
-        <div className="flex flex-col gap-3.5" data-testid="typography-popover-panel">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">
-              {t("reader.typographyPanelTitle")}
-            </span>
-            <Button
-              onClick={() => onChange(DEFAULT_TYPOGRAPHY_PREFS)}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {t("reader.typographyReset")}
-            </Button>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("reader.fontFamilyLabel")}
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {fontOptions.map((opt) => {
-                const active = value.fontFamily === opt.id;
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "flex flex-col items-center justify-center gap-0.5 rounded-md border px-2 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
-                      active
-                        ? "border-primary bg-primary/10 font-semibold text-foreground"
-                        : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                    )}
-                    key={opt.id}
-                    onClick={() => updateField("fontFamily", opt.id)}
-                    type="button"
-                  >
-                    <span className={cn("text-sm leading-none", opt.previewClass)}>
-                      {t("reader.typographySampleGlyph")}
-                    </span>
-                    <span className="whitespace-nowrap text-[11px]">{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("reader.fontSizeLabel")}
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              {sizeOptions.map((opt) => {
-                const active = value.fontSize === opt.id;
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "rounded-md border px-2 py-1 text-xs transition-colors duration-[var(--duration-quick)]",
-                      active
-                        ? "border-primary bg-primary/10 font-semibold text-foreground"
-                        : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                    )}
-                    key={opt.id}
-                    onClick={() => updateField("fontSize", opt.id)}
-                    type="button"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="hidden flex-col gap-1.5 sm:flex">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("reader.measureLabel")}
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {measureOptions.map((opt) => {
-                const active = value.measure === opt.id;
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors duration-[var(--duration-quick)]",
-                      active
-                        ? "border-primary bg-primary/10 font-semibold text-foreground"
-                        : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                    )}
-                    key={opt.id}
-                    onClick={() => updateField("measure", opt.id)}
-                    type="button"
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t("reader.paperThemeLabel")}
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {paperOptions.map((opt) => {
-                const active = value.paper === opt.id;
-                return (
-                  <button
-                    aria-pressed={active}
-                    className={cn(
-                      "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
-                      active
-                        ? "border-primary bg-primary/10 font-semibold text-foreground"
-                        : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                    )}
-                    key={opt.id}
-                    onClick={() => updateField("paper", opt.id)}
-                    type="button"
-                  >
-                    <span className={cn("size-3.5 shrink-0 rounded-full border", opt.swatchClass)} />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <TypographySettingsPanel onChange={onChange} value={value} />
       </PopoverPopup>
     </Popover>
   );

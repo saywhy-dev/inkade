@@ -140,9 +140,9 @@ export function LibraryGridMode({
               return (
                 <Card
                   className={cn(
-                    "group cursor-pointer transition-colors duration-[var(--duration-quick)] hover:border-foreground/25",
+                    "group cursor-pointer shadow-none transition-colors duration-[var(--duration-quick)] border-border/60 bg-background hover:border-foreground/20 hover:bg-accent/35",
                     isBulkSelected || isCursor
-                      ? "border-primary/60 bg-accent/35"
+                      ? "border-primary/55 bg-surface-active"
                       : doc.unreadAgentUpdate && "border-primary/35 bg-brand-subtle/20",
                   )}
                   key={doc.id}
@@ -246,7 +246,7 @@ export function LibraryGridMode({
 
                     <div className="flex flex-col gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex max-w-36 items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground/85">
+                        <span className="inline-flex max-w-36 items-center gap-1 text-[11px] font-medium text-foreground/80">
                           <SpaceColorBadge color={space?.color} size="sm" />
                           <span className="truncate">
                             {space?.name ?? kindLabels[doc.kind]}

@@ -28,6 +28,7 @@ import {
   MessageSquareCodeIcon,
   SearchIcon,
 } from "lucide-react";
+import { PageHeaderSlot } from "../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../components/ViewDisplayPopover.tsx";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -175,69 +176,72 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
-      <header
-        className="flex w-full flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2.5 lg:px-6"
-        data-testid="threads-header"
-      >
-        <div className="flex items-center gap-2">
-          <h1 className="text-base font-semibold tracking-tight">{t("threads.title")}</h1>
-          <Badge className="tabular-nums" size="sm" variant="secondary">
-            {filteredBindings.length}
-          </Badge>
-        </div>
+      <PageHeaderSlot
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button onClick={() => setBriefingsOpen(true)} size="xs" variant="outline">
+              {t("threads.briefingsButton")}
+            </Button>
+            <SegmentedControl size="sm">
+              <SegmentedControlItem
+                data-pressed={viewMode === "status" ? "" : undefined}
+                onClick={() => {
+                  setFocusedConflictDocId(null);
+                  setViewMode("status");
+                }}
+              >
+                {t("agentControl.threadsModeStatus")}
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                data-pressed={viewMode === "conflicts" ? "" : undefined}
+                onClick={() => {
+                  setFocusedConflictDocId(null);
+                  setViewMode("conflicts");
+                }}
+              >
+                <span>{t("agentControl.threadsModeConflicts")}</span>
+                {conflicts.length > 0 && (
+                  <Badge className="ml-1 tabular-nums" size="sm" variant="warning">
+                    {conflicts.length}
+                  </Badge>
+                )}
+              </SegmentedControlItem>
+            </SegmentedControl>
 
-        <div className="flex items-center gap-2">
-          <Button onClick={() => setBriefingsOpen(true)} size="xs" variant="outline">
-            {t("threads.briefingsButton")}
-          </Button>
-          <SegmentedControl size="sm">
-            <SegmentedControlItem
-              data-pressed={viewMode === "status" ? "" : undefined}
-              onClick={() => {
+            <ViewDisplayPopover
+              canvasWidth={canvasWidth}
+              compact
+              layoutOptions={[
+                { value: "status", label: t("agentControl.threadsModeStatus") },
+                { value: "conflicts", label: t("agentControl.threadsModeConflicts") },
+              ]}
+              layoutValue={viewMode}
+              onCanvasWidthChange={(next) =>
+                updatePreferences({
+                  layout: {
+                    workspaceCanvasWidth: next,
+                  },
+                })
+              }
+              onLayoutChange={(next) => {
                 setFocusedConflictDocId(null);
-                setViewMode("status");
+                setViewMode(next as "status" | "conflicts");
               }}
-            >
-              {t("agentControl.threadsModeStatus")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-pressed={viewMode === "conflicts" ? "" : undefined}
-              onClick={() => {
-                setFocusedConflictDocId(null);
-                setViewMode("conflicts");
-              }}
-            >
-              <span>{t("agentControl.threadsModeConflicts")}</span>
-              {conflicts.length > 0 && (
-                <Badge className="ml-1 tabular-nums" size="sm" variant="warning">
-                  {conflicts.length}
-                </Badge>
-              )}
-            </SegmentedControlItem>
-          </SegmentedControl>
-
-          <ViewDisplayPopover
-            canvasWidth={canvasWidth}
-            compact
-            layoutOptions={[
-              { value: "status", label: t("agentControl.threadsModeStatus") },
-              { value: "conflicts", label: t("agentControl.threadsModeConflicts") },
-            ]}
-            layoutValue={viewMode}
-            onCanvasWidthChange={(next) =>
-              updatePreferences({
-                layout: {
-                  workspaceCanvasWidth: next,
-                },
-              })
-            }
-            onLayoutChange={(next) => {
-              setFocusedConflictDocId(null);
-              setViewMode(next as "status" | "conflicts");
-            }}
-          />
-        </div>
-      </header>
+            />
+          </div>
+        }
+        testId="threads-header"
+        title={
+          <div className="flex items-center gap-2">
+            <h1 className="text-sm font-semibold tracking-tight text-foreground">
+              {t("threads.title")}
+            </h1>
+            <Badge className="tabular-nums" size="sm" variant="secondary">
+              {filteredBindings.length}
+            </Badge>
+          </div>
+        }
+      />
 
       {viewMode === "conflicts" ? (
         <div
@@ -256,7 +260,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
           )}
           data-testid="threads-body-container"
         >
-          <section className="flex min-h-0 max-h-[55vh] flex-col border-b border-border/60 lg:max-h-none lg:w-[380px] lg:shrink-0 lg:border-b-0 lg:border-r">
+          <section className="flex min-h-0 max-h-[55vh] flex-col border-b border-border/60 lg:max-h-none lg:w-[340px] lg:shrink-0 lg:border-b-0 lg:border-r">
             <div className="flex flex-col gap-2 border-b border-border/60 px-3 py-2.5">
               <Input
                 onChange={(e) => setSearchText(e.target.value)}
@@ -332,10 +336,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                     <MessageSquareCodeIcon />
                   </EmptyMedia>
                   <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
-                  <EmptyDescription>
-                    {t("threads.emptyDescPrefix")} <code className="font-mono">/dispatch</code>{" "}
-                    {t("threads.emptyDescSuffix")}
-                  </EmptyDescription>
+                  <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : (
@@ -405,11 +406,12 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
           <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {selectedBinding ? (
               <ScrollArea className="min-h-0 flex-1" scrollFade>
-                <div className="flex flex-col gap-4 p-4 lg:p-6">
+                <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 p-4 lg:p-6">
                   <ThreadBindingCard
                     binding={selectedBinding}
                     key={selectedBinding.id}
                     state={state}
+                    variant="detail"
                   />
                   <BindingProperties binding={selectedBinding} />
                 </div>
@@ -451,7 +453,7 @@ function BindingProperties({ binding }: { readonly binding: AdeThreadBinding }):
   ];
   return (
     <section
-      className="rounded-lg border border-border/70 bg-muted/20 px-4 py-3"
+      className="border-t border-border/60 pt-4"
       data-slot="thread-binding-properties"
     >
       <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">

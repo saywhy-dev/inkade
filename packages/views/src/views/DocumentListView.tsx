@@ -26,11 +26,14 @@ import {
   FilePlus2Icon,
   FileTextIcon,
   FileUpIcon,
+  NetworkIcon,
   SearchIcon,
 } from "lucide-react";
 import type React from "react";
 import { useRef, useState } from "react";
+import { PageHeaderSlot } from "../components/PageHeaderSlot.tsx";
 import { SpaceSchemaDialog } from "../components/SpaceSchemaEditor.tsx";
+import { ViewDisplayPopover } from "../components/ViewDisplayPopover.tsx";
 import {
   DocumentDetailSkeleton,
   LibraryGridSkeleton,
@@ -44,7 +47,6 @@ import { LibraryListMode } from "./library/LibraryListMode.tsx";
 import { LibraryPowerTable } from "./library/LibraryPowerTable.tsx";
 import {
   LibraryActiveFilterBadges,
-  LibraryDisplayOptionsMenu,
   LibraryEmptyDailiesToggle,
   LibraryEmptyState,
   LibraryPaginationFooter,
@@ -158,35 +160,122 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     );
   };
 
+  const displayPopoverControl = (
+    <ViewDisplayPopover
+      canvasWidth={canvasWidth}
+      compact
+      densityValue={displayOptions.density}
+      footerActions={
+        navigation.openGraph
+          ? [
+              {
+                key: "open-graph",
+                label: t("library.openGraphLink"),
+                icon: <NetworkIcon className="size-3.5" />,
+                onClick: () => {
+                  setDisplayPopoverOpen(false);
+                  navigation.openGraph?.();
+                },
+              },
+            ]
+          : undefined
+      }
+      onCanvasWidthChange={(next) =>
+        updatePreferences({ layout: { workspaceCanvasWidth: next } })
+      }
+      onDensityChange={(next) => updateDisplayOptions({ density: next })}
+      onOpenChange={setDisplayPopoverOpen}
+      open={displayPopoverOpen}
+      toggles={[
+        {
+          key: "showExcerpt",
+          label: t("library.showExcerpt"),
+          checked: displayOptions.showExcerpt,
+          onCheckedChange: (checked) => updateDisplayOptions({ showExcerpt: checked }),
+        },
+        {
+          key: "showTags",
+          label: t("library.showTags"),
+          checked: displayOptions.showTags,
+          onCheckedChange: (checked) => updateDisplayOptions({ showTags: checked }),
+        },
+        {
+          key: "showAdeBadge",
+          label: t("library.showAdeBadge"),
+          checked: displayOptions.showAdeBadge,
+          onCheckedChange: (checked) => updateDisplayOptions({ showAdeBadge: checked }),
+        },
+        {
+          key: "showProperties",
+          label: t("library.showProperties"),
+          checked: displayOptions.showProperties,
+          onCheckedChange: (checked) => updateDisplayOptions({ showProperties: checked }),
+        },
+        {
+          key: "showEmptyDailies",
+          label: t("library.showEmptyDailies"),
+          checked: displayOptions.showEmptyDailies,
+          onCheckedChange: (checked) => updateDisplayOptions({ showEmptyDailies: checked }),
+        },
+      ]}
+      triggerAriaLabel={t("library.displayOptionsAria")}
+      triggerTitle={t("library.displayOptionsAria")}
+    />
+  );
+
+  const libraryTitleHeading = (
+    <div className="flex min-w-0 items-center gap-2">
+      {activeSpace && (
+        <SpaceIcon color={activeSpace.color} icon={activeSpace.icon} size="sm" withChip />
+      )}
+      <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+        {activeSavedView
+          ? activeSavedView.name
+          : activeSpace
+            ? activeSpace.name
+            : t("library.title")}
+      </h1>
+      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+        {filteredDocs.length}
+      </span>
+    </div>
+  );
+
   // --- Studio Mode (Grid Card Wall or Sortable Property Table) ---
   if (viewMode !== "list") {
     if (studioDocId) {
       return (
         <div className="flex h-full min-h-0 flex-col">
-          <div className="flex items-center justify-between gap-2 border-b bg-background/85 px-4 py-2">
-            <Button onClick={() => setStudioDocId(null)} size="xs" variant="ghost">
-              <ArrowLeftIcon />
-              {t("library.backToStudio")}
-            </Button>
-            <div className="flex items-center gap-1.5">
-              <LibraryViewSwitcher
-                compact
-                onViewModeChange={handleViewModeChange}
-                viewMode={viewMode}
-              />
-              <Button
-                onClick={() => navigation.openDocument(studioDocId)}
-                size="xs"
-                variant="outline"
-              >
-                <ExternalLinkIcon />
-                {t("library.openFullPage")}
+          <PageHeaderSlot
+            actions={
+              <div className="flex items-center gap-1.5">
+                <LibraryViewSwitcher
+                  compact
+                  onViewModeChange={handleViewModeChange}
+                  viewMode={viewMode}
+                />
+                <Button
+                  onClick={() => navigation.openDocument(studioDocId)}
+                  size="xs"
+                  variant="outline"
+                >
+                  <ExternalLinkIcon />
+                  {t("library.openFullPage")}
+                </Button>
+              </div>
+            }
+            testId="library-header"
+            title={
+              <Button onClick={() => setStudioDocId(null)} size="xs" variant="ghost">
+                <ArrowLeftIcon />
+                {t("library.backToStudio")}
               </Button>
-            </div>
-          </div>
+            }
+          />
           <div className="min-h-0 flex-1">
             <DocumentDetailView
               documentId={studioDocId}
+              embeddedInList
               externalSplitDocId={splitDocId}
               onExternalSplitClear={() => setSplitDocId(null)}
               readonly={isReadOnly}
@@ -200,52 +289,10 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
 
     return (
       <div className="flex h-full min-h-0 flex-col bg-background">
-        <header className="flex flex-col gap-2 border-b px-4 py-2.5 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              {activeSpace && (
-                <SpaceIcon
-                  color={activeSpace.color}
-                  icon={activeSpace.icon}
-                  size="sm"
-                  withChip
-                />
-              )}
-              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
-                {activeSavedView
-                  ? activeSavedView.name
-                  : activeSpace
-                    ? activeSpace.name
-                    : t("library.title")}
-              </h1>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                {filteredDocs.length}
-              </span>
-
-              <SegmentedControl size="sm">
-                {(["all", "article", "clip", "outline"] as const).map((k) => (
-                  <SegmentedControlItem
-                    data-pressed={kindFilter === k ? "" : undefined}
-                    key={k}
-                    onClick={() => setKindFilter(k)}
-                  >
-                    {k === "all" ? t("common.all") : kindLabels[k]}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-
-              <LibraryEmptyDailiesToggle
-                hiddenCount={hiddenEmptyDailyCount}
-                onToggle={() =>
-                  updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-                }
-                show={showEmptyDailiesPill}
-                showEmptyDailies={displayOptions.showEmptyDailies}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="min-w-0 basis-full sm:w-48 sm:basis-auto xl:w-56">
+        <PageHeaderSlot
+          actions={
+            <div className="flex items-center gap-1.5">
+              <div className="hidden w-36 md:block xl:w-52">
                 <Input
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder={t("library.filterPlaceholder")}
@@ -263,18 +310,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 sortBy={sortBy}
                 sortDir={sortDir}
               />
-              <LibraryDisplayOptionsMenu
-                canvasWidth={canvasWidth}
-                compact
-                displayOptions={displayOptions}
-                onOpenChange={setDisplayPopoverOpen}
-                onUpdateCanvasWidth={(next) =>
-                  updatePreferences({ layout: { workspaceCanvasWidth: next } })
-                }
-                onUpdateDisplayOptions={updateDisplayOptions}
-                open={displayPopoverOpen}
-              />
+              {displayPopoverControl}
               <LibraryViewSwitcher
+                compact
                 onViewModeChange={handleViewModeChange}
                 viewMode={viewMode}
               />
@@ -286,7 +324,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   variant="secondary"
                 >
                   <BookmarkCheckIcon />
-                  {t("library.saveViewLayout")}
+                  <span className="hidden xl:inline">{t("library.saveViewLayout")}</span>
                 </Button>
               )}
               {hasExtraFilters && (
@@ -303,7 +341,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   variant="outline"
                 >
                   <DatabaseIcon className="size-3.5" />
-                  <span className="hidden sm:inline">{t("library.schemaSettingsButton")}</span>
+                  <span className="hidden 2xl:inline">{t("library.schemaSettingsButton")}</span>
                 </Button>
               )}
               {!isReadOnly && (
@@ -352,7 +390,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     variant="outline"
                   >
                     <FileUpIcon />
-                    <span className="hidden sm:inline">{t("pdfStudy.uploadPdfBtn")}</span>
+                    <span className="hidden 2xl:inline">{t("pdfStudy.uploadPdfBtn")}</span>
                   </Button>
                 </>
               )}
@@ -371,23 +409,61 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 {t("library.newDoc")}
               </Button>
             </div>
-          </div>
+          }
+          testId="library-header"
+          title={
+            <div className="flex min-w-0 items-center gap-2">
+              {libraryTitleHeading}
+              <SegmentedControl size="sm">
+                {(["all", "article", "clip", "outline"] as const).map((k) => (
+                  <SegmentedControlItem
+                    data-pressed={kindFilter === k ? "" : undefined}
+                    key={k}
+                    onClick={() => setKindFilter(k)}
+                  >
+                    {k === "all" ? t("common.all") : kindLabels[k]}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+              <LibraryEmptyDailiesToggle
+                hiddenCount={hiddenEmptyDailyCount}
+                onToggle={() =>
+                  updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+                }
+                show={showEmptyDailiesPill}
+                showEmptyDailies={displayOptions.showEmptyDailies}
+              />
+            </div>
+          }
+        />
 
-          <LibraryActiveFilterBadges
-            activeSavedView={activeSavedView}
-            hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-            omitEmptyDailies
-            onClearTag={() => setTagFilter(null)}
-            onToggleEmptyDailies={() =>
-              updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-            }
-            pinnedOnly={pinnedOnly}
-            showEmptyDailies={displayOptions.showEmptyDailies}
-            showEmptyDailiesPill={showEmptyDailiesPill}
-            tagFilter={tagFilter}
-            unreadOnly={unreadOnly}
-          />
-        </header>
+        {(Boolean(activeSavedView) || pinnedOnly || unreadOnly || Boolean(tagFilter) || !isMdUp) && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-2 sm:px-6 md:[&>*:first-child:empty]:hidden">
+            <div className="min-w-0 flex-1 md:hidden">
+              <Input
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder={t("library.filterPlaceholder")}
+                size="sm"
+                startAddon={<SearchIcon />}
+                value={searchText}
+              />
+            </div>
+            <LibraryActiveFilterBadges
+              activeSavedView={activeSavedView}
+              hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+              omitEmptyDailies
+              onClearTag={() => setTagFilter(null)}
+              onToggleEmptyDailies={() =>
+                updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+              }
+              pinnedOnly={pinnedOnly}
+              showEmptyDailies={displayOptions.showEmptyDailies}
+              showEmptyDailiesPill={showEmptyDailiesPill}
+              tagFilter={tagFilter}
+              unreadOnly={unreadOnly}
+            />
+          </div>
+        )}
 
         <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
           <div
@@ -474,94 +550,70 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
 
   // --- Bear / Craft Split List Mode ---
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <section
-        className={`flex min-h-0 w-full flex-1 flex-col bg-background md:flex-none md:shrink-0 ${
-          selectedDocId ? "hidden md:flex" : "flex"
-        }`}
-        style={isMdUp ? { width: `${listPane.width}px` } : undefined}
-      >
-        <div className="flex flex-col gap-2 border-b p-2.5">
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex min-w-0 items-center gap-2">
-              {activeSpace && (
-                <SpaceIcon
-                  color={activeSpace.color}
-                  icon={activeSpace.icon}
-                  size="sm"
-                  withChip
-                />
-              )}
-              <h1 className="truncate text-sm font-semibold tracking-tight">
-                {activeSavedView
-                  ? activeSavedView.name
-                  : activeSpace
-                    ? activeSpace.name
-                    : t("library.title")}
-              </h1>
-              <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                {filteredDocs.length}
-              </span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {hasExtraFilters && (
-                <Button onClick={handleResetFilters} size="xs" variant="ghost">
-                  {t("library.clearFilters")}
-                </Button>
-              )}
-              <LibraryViewSwitcher
-                compact
-                onViewModeChange={handleViewModeChange}
-                viewMode={viewMode}
-              />
-              <LibraryDisplayOptionsMenu
-                canvasWidth={canvasWidth}
-                compact
-                displayOptions={displayOptions}
-                onOpenChange={setDisplayPopoverOpen}
-                onUpdateCanvasWidth={(next) =>
-                  updatePreferences({ layout: { workspaceCanvasWidth: next } })
-                }
-                onUpdateDisplayOptions={updateDisplayOptions}
-                open={displayPopoverOpen}
-              />
-              <Button
-                aria-label={t("library.newDoc")}
-                className="active:scale-[0.985] transition-[transform,colors]"
-                onClick={() =>
-                  hostActions.openNewDocument?.({
-                    spaceId: activeSpace?.id,
-                    kind: activeSpace?.defaultKind ?? "article",
-                  })
-                }
-                size="icon-xs"
-                title={t("library.newDoc")}
-                variant="outline"
-              >
-                <FilePlus2Icon />
-              </Button>
-            </div>
-          </div>
-
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeaderSlot
+        actions={
           <div className="flex items-center gap-1.5">
-            <Input
-              className="min-w-0 flex-1"
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder={t("library.filterPlaceholder")}
-              size="sm"
-              startAddon={<SearchIcon />}
-              value={searchText}
-            />
-            <LibrarySortControls
+            {hasExtraFilters && (
+              <Button onClick={handleResetFilters} size="xs" variant="ghost">
+                {t("library.clearFilters")}
+              </Button>
+            )}
+            <LibraryViewSwitcher
               compact
-              onSortByChange={setSortBy}
-              onToggleSortDir={() =>
-                setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
-              }
-              sortBy={sortBy}
-              sortDir={sortDir}
+              onViewModeChange={handleViewModeChange}
+              viewMode={viewMode}
             />
+            {displayPopoverControl}
+            <Button
+              aria-label={t("library.newDoc")}
+              className="active:scale-[0.985] transition-[transform,colors]"
+              onClick={() =>
+                hostActions.openNewDocument?.({
+                  spaceId: activeSpace?.id,
+                  kind: activeSpace?.defaultKind ?? "article",
+                })
+              }
+              size="xs"
+              title={t("library.newDoc")}
+              variant="outline"
+            >
+              <FilePlus2Icon />
+              <span className="hidden sm:inline">{t("library.newDoc")}</span>
+            </Button>
           </div>
+        }
+        testId="library-header"
+        title={libraryTitleHeading}
+      />
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <section
+          className={`flex min-h-0 w-full flex-1 flex-col bg-background md:flex-none md:shrink-0 ${
+            selectedDocId ? "hidden md:flex" : "flex"
+          }`}
+          style={isMdUp ? { width: `${listPane.width}px` } : undefined}
+        >
+          <div className="flex flex-col gap-2 border-b border-border/60 p-2.5">
+            <div className="flex items-center gap-1.5">
+              <Input
+                className="min-w-0 flex-1"
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder={t("library.filterPlaceholder")}
+                size="sm"
+                startAddon={<SearchIcon />}
+                value={searchText}
+              />
+              <LibrarySortControls
+                compact
+                onSortByChange={setSortBy}
+                onToggleSortDir={() =>
+                  setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
+                }
+                sortBy={sortBy}
+                sortDir={sortDir}
+              />
+            </div>
 
           <SegmentedControl className="w-full" size="sm">
             {(["all", "article", "clip", "outline"] as const).map((k) => (
@@ -640,6 +692,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             <div className="h-full min-h-0 flex-1 overflow-hidden">
               <DocumentDetailView
                 documentId={selectedDocId}
+                embeddedInList
                 externalSplitDocId={splitDocId}
                 onExternalSplitClear={() => setSplitDocId(null)}
                 readonly={isReadOnly}
@@ -668,6 +721,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       </section>
 
       {renderBulkBar()}
+      </div>
     </div>
   );
 }

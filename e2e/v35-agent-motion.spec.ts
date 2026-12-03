@@ -169,7 +169,10 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(stepsLog).toBeVisible();
     await expect(stepsLog).toContainText("扫描动效 Token 定义");
 
-    // 4) AgentComposerPanel @ mention pill + dispatch
+    // 4) AgentComposerPanel @ mention pill + dispatch (V8: opened on demand via header trigger)
+    const composerTrigger = page.getByTestId("daily-open-composer-btn");
+    await expect(composerTrigger).toBeVisible();
+    await composerTrigger.click();
     const composer = page.locator('[data-slot="agent-composer-panel"]').first();
     await expect(composer).toBeVisible();
     const expandBtn = composer.getByRole("button", { name: "展开派发面板" });

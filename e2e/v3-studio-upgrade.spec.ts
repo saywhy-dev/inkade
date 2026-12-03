@@ -149,7 +149,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       for (const route of ["/daily", "/library", `/docs/${docId}`]) {
         await page.goto(route);
-        await expect(page.locator("main h1").first()).toBeVisible();
+        await expect(page.locator("h1").first()).toBeVisible();
         await page.evaluate(
           () =>
             new Promise<void>((resolve) =>
@@ -403,24 +403,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
     await expect(page.locator('[data-slot="onboarding-guide-card"]')).toHaveCount(0);
 
-    // 7-day Mon-Sun Week Ribbon promoted directly onto Daily header + Calendar Heatmap Popover
-    const weekRibbon = page.getByTestId("daily-week-ribbon");
-    await expect(weekRibbon).toBeVisible();
-    const ribbonButtons = weekRibbon.locator("button[data-date]");
-    await expect(ribbonButtons).toHaveCount(7);
-    await expect(weekRibbon.locator(`button[data-date="${today}"]`)).toHaveAttribute(
-      "aria-current",
-      "date",
-    );
-
-    const otherWeekBtn = weekRibbon.locator('button[data-date]:not([aria-current="date"])').first();
-    const otherDate = await otherWeekBtn.getAttribute("data-date");
-    expect(otherDate).toBeTruthy();
-    await otherWeekBtn.click();
-    await expect(page).toHaveURL(new RegExp(`/daily/${otherDate}`));
-    await expect(
-      page.getByTestId("daily-week-ribbon").locator(`button[data-date="${otherDate}"]`),
-    ).toHaveAttribute("aria-current", "date");
+    // V8: daily-week-ribbon retired; date switching works via header Prev Day button & Calendar Heatmap Popover
+    await expect(page.getByTestId("daily-week-ribbon")).toHaveCount(0);
+    await page.getByRole("button", { name: "前一天" }).click();
+    await expect(page).toHaveURL(/\/daily\/\d{4}-\d{2}-\d{2}$/);
+    expect(page.url()).not.toContain(`/daily/${today}`);
 
     const calendarTrigger = page.getByRole("button", { name: "切换日期与热力图" });
     await calendarTrigger.click();

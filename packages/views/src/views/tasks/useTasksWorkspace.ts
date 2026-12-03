@@ -660,7 +660,7 @@ export function useTasksWorkspace({
     (sourceEngineFilter !== "all" ? 1 : 0) +
     (spaceFilter !== "__all__" ? 1 : 0) +
     (tagFilter ? 1 : 0);
-  const showQuickAddRow = !isReadOnly && (!isWideMode || quickAddExpanded || mutations.hasQuickTokens);
+  const showQuickAddRow = !isReadOnly && (quickAddExpanded || mutations.hasQuickTokens);
 
   return {
     t,

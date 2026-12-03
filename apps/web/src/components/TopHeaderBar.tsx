@@ -176,6 +176,15 @@ export function TopHeaderBar({
       ? Math.min(1, Math.max(0, scrollProgress))
       : undefined;
   const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
+  const isPageSlotRoute =
+    !isSettingsRoute &&
+    (pathname === "/daily" ||
+      pathname.startsWith("/daily/") ||
+      pathname === "/tasks" ||
+      pathname === "/library" ||
+      pathname.startsWith("/spaces/") ||
+      pathname.startsWith("/docs/") ||
+      pathname === "/threads");
 
   return (
     <TooltipProvider closeDelay={0} delay={80}>
@@ -241,18 +250,23 @@ export function TopHeaderBar({
           ) : null}
           <nav
             aria-label={t("nav.breadcrumbAria")}
-            className="min-w-0 max-w-[60%] shrink-0 overflow-hidden pl-0.5 md:max-w-[38%]"
+            className={cn(
+              "min-w-0 shrink-0 overflow-hidden pl-0.5",
+              isPageSlotRoute ? "max-w-[75%] md:w-0 md:flex-none md:p-0" : "max-w-[60%] md:max-w-[38%]",
+            )}
           >
-            <div className="hidden min-w-0 items-center md:flex">
-              <TopHeaderBreadcrumb
-                docs={docs}
-                inspectorDoc={inspectorDoc}
-                isSettingsRoute={isSettingsRoute}
-                pathname={pathname}
-                searchStr={searchStr}
-                spaces={spaces}
-              />
-            </div>
+            {!isPageSlotRoute ? (
+              <div className="hidden min-w-0 items-center md:flex">
+                <TopHeaderBreadcrumb
+                  docs={docs}
+                  inspectorDoc={inspectorDoc}
+                  isSettingsRoute={isSettingsRoute}
+                  pathname={pathname}
+                  searchStr={searchStr}
+                  spaces={spaces}
+                />
+              </div>
+            ) : null}
             <button
               aria-label={t("nav.mobileViewSwitcherAria")}
               className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent sm:gap-1.5 sm:px-2 md:hidden"
@@ -282,7 +296,7 @@ export function TopHeaderBar({
 
           {!isSettingsRoute ? (
             <div
-              className="flex min-w-0 flex-1 items-center justify-end gap-1.5"
+              className="hidden min-w-0 flex-1 items-center justify-between gap-2 md:flex"
               data-slot="topbar-page-slot"
               ref={onHeaderSlotRef}
             />
