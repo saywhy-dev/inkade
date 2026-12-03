@@ -221,7 +221,7 @@ function BoardColumnLane({
   return (
     <div
       className={cn(
-        "flex min-h-[220px] w-[82vw] max-w-[300px] shrink-0 snap-center flex-col gap-2 rounded-xl border p-2.5 transition-colors sm:w-72",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] shrink-0 snap-center flex-1 flex-col overflow-hidden rounded-xl border p-2.5 transition-colors sm:w-auto sm:min-w-[216px] sm:max-w-none sm:snap-align-none",
         dragOver
           ? "border-primary bg-brand-subtle/25"
           : colorStyle
@@ -231,7 +231,7 @@ function BoardColumnLane({
       data-testid={`board-column-${column.value}`}
       ref={colRef}
     >
-      <div className="flex items-center justify-between gap-2 px-0.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-0.5 pb-2">
         {column.color ? (
           <PropertyOptionPill color={column.color} label={column.label} />
         ) : (
@@ -242,24 +242,30 @@ function BoardColumnLane({
         </Badge>
       </div>
 
-      <div className="flex flex-col gap-2">
-        {docs.map((doc) => {
-          const sp = spaceById.get(doc.spaceId);
-          return (
-            <DraggableBoardCard
-              cardSchemaFields={cardSchemaFields}
-              doc={doc}
-              fromBucket={column.value}
-              groupFieldKey={groupFieldKey}
-              key={doc.id}
-              onOpen={onOpenDoc}
-              readOnly={readOnly}
-              spaceColor={sp?.color}
-              spaceIcon={sp?.icon}
-              spaceName={sp?.name}
-            />
-          );
-        })}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-2 pr-0.5">
+        {docs.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center px-3 py-8 text-center text-xs text-muted-foreground/60">
+            {t("board.emptyColumn")}
+          </div>
+        ) : (
+          docs.map((doc) => {
+            const sp = spaceById.get(doc.spaceId);
+            return (
+              <DraggableBoardCard
+                cardSchemaFields={cardSchemaFields}
+                doc={doc}
+                fromBucket={column.value}
+                groupFieldKey={groupFieldKey}
+                key={doc.id}
+                onOpen={onOpenDoc}
+                readOnly={readOnly}
+                spaceColor={sp?.color}
+                spaceIcon={sp?.icon}
+                spaceName={sp?.name}
+              />
+            );
+          })
+        )}
       </div>
     </div>
   );
@@ -424,8 +430,8 @@ export function LibraryBoardMode({
   }
 
   return (
-    <div className="flex flex-col gap-3" data-testid="library-board-mode">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3 py-2">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden pb-3" data-testid="library-board-mode">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-muted-foreground">
             {t("board.groupByFieldLabel")}
@@ -474,7 +480,7 @@ export function LibraryBoardMode({
         )}
       </div>
 
-      <div className="flex snap-x snap-mandatory items-start gap-3 overflow-x-auto pb-2 sm:snap-none">
+      <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none">
         {columns.map((column) => (
           <BoardColumnLane
             cardSchemaFields={cardSchemaFields}

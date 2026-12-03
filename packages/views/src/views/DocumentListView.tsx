@@ -464,20 +464,16 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           </div>
         )}
 
-        <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
+        {viewMode === "board" ? (
           <div
             className={cn(
-              "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
+              "flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4",
               canvasWidth === "centered" && "mx-auto max-w-[960px]",
             )}
             data-testid="library-body-container"
           >
             {docsQuery.isPending ? (
-              viewMode === "table" ? (
-                <LibraryTableSkeleton compact={isCompact} />
-              ) : (
-                <LibraryGridSkeleton compact={isCompact} />
-              )
+              <LibraryGridSkeleton compact={isCompact} />
             ) : filteredDocs.length === 0 ? (
               <LibraryEmptyState
                 onCreateArticle={() =>
@@ -487,51 +483,81 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   })
                 }
               />
-            ) : viewMode === "grid" ? (
-              <>
-                <LibraryGridMode
-                  scrollToDocIdRef={scrollToDocIdRef}
-                  scrollViewportRef={studioScrollRef}
-                  state={state}
-                />
-                <LibraryPaginationFooter
-                  hasNextPage={Boolean(docsQuery.hasNextPage)}
-                  isFetchingNextPage={docsQuery.isFetchingNextPage}
-                  isPending={docsQuery.isPending}
-                  onLoadMore={() => void docsQuery.fetchNextPage()}
-                  totalLoaded={filteredDocs.length}
-                />
-              </>
-            ) : viewMode === "board" ? (
-              <>
-                <LibraryBoardMode state={state} />
-                <LibraryPaginationFooter
-                  hasNextPage={Boolean(docsQuery.hasNextPage)}
-                  isFetchingNextPage={docsQuery.isFetchingNextPage}
-                  isPending={docsQuery.isPending}
-                  onLoadMore={() => void docsQuery.fetchNextPage()}
-                  totalLoaded={filteredDocs.length}
-                />
-              </>
             ) : (
               <>
-                <LibraryPowerTable
-                  scrollToDocIdRef={scrollToDocIdRef}
-                  scrollViewportRef={studioScrollRef}
-                  state={state}
-                />
-                <LibraryPaginationFooter
-                  className="mt-0 pt-2.5"
-                  hasNextPage={Boolean(docsQuery.hasNextPage)}
-                  isFetchingNextPage={docsQuery.isFetchingNextPage}
-                  isPending={docsQuery.isPending}
-                  onLoadMore={() => void docsQuery.fetchNextPage()}
-                  totalLoaded={filteredDocs.length}
-                />
+                <LibraryBoardMode state={state} />
+                {docsQuery.hasNextPage && (
+                  <LibraryPaginationFooter
+                    className="mt-0 shrink-0 border-t border-border/50 py-2"
+                    hasNextPage={Boolean(docsQuery.hasNextPage)}
+                    isFetchingNextPage={docsQuery.isFetchingNextPage}
+                    isPending={docsQuery.isPending}
+                    onLoadMore={() => void docsQuery.fetchNextPage()}
+                    totalLoaded={filteredDocs.length}
+                  />
+                )}
               </>
             )}
           </div>
-        </ScrollArea>
+        ) : (
+          <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
+            <div
+              className={cn(
+                "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
+                canvasWidth === "centered" && "mx-auto max-w-[960px]",
+              )}
+              data-testid="library-body-container"
+            >
+              {docsQuery.isPending ? (
+                viewMode === "table" ? (
+                  <LibraryTableSkeleton compact={isCompact} />
+                ) : (
+                  <LibraryGridSkeleton compact={isCompact} />
+                )
+              ) : filteredDocs.length === 0 ? (
+                <LibraryEmptyState
+                  onCreateArticle={() =>
+                    hostActions.openNewDocument?.({
+                      spaceId: activeSpace?.id,
+                      kind: activeSpace?.defaultKind ?? "article",
+                    })
+                  }
+                />
+              ) : viewMode === "grid" ? (
+                <>
+                  <LibraryGridMode
+                    scrollToDocIdRef={scrollToDocIdRef}
+                    scrollViewportRef={studioScrollRef}
+                    state={state}
+                  />
+                  <LibraryPaginationFooter
+                    hasNextPage={Boolean(docsQuery.hasNextPage)}
+                    isFetchingNextPage={docsQuery.isFetchingNextPage}
+                    isPending={docsQuery.isPending}
+                    onLoadMore={() => void docsQuery.fetchNextPage()}
+                    totalLoaded={filteredDocs.length}
+                  />
+                </>
+              ) : (
+                <>
+                  <LibraryPowerTable
+                    scrollToDocIdRef={scrollToDocIdRef}
+                    scrollViewportRef={studioScrollRef}
+                    state={state}
+                  />
+                  <LibraryPaginationFooter
+                    className="mt-0 pt-2.5"
+                    hasNextPage={Boolean(docsQuery.hasNextPage)}
+                    isFetchingNextPage={docsQuery.isFetchingNextPage}
+                    isPending={docsQuery.isPending}
+                    onLoadMore={() => void docsQuery.fetchNextPage()}
+                    totalLoaded={filteredDocs.length}
+                  />
+                </>
+              )}
+            </div>
+          </ScrollArea>
+        )}
 
         {activeSpace && (
           <SpaceSchemaDialog

@@ -89,13 +89,13 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
   } = state;
 
   return (
-    <div className="flex w-full flex-col">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       <DailyHeaderBar state={state} />
 
       <div
         className={cn(
-          "flex w-full flex-col",
-          isCompact ? "gap-2.5 px-3 py-2.5 pb-6 md:pb-2.5" : "gap-3 px-4 py-3 pb-6 md:pb-3 lg:px-6",
+          "flex min-h-0 w-full flex-1 flex-col overflow-hidden",
+          isCompact ? "gap-2.5 px-3 pt-2.5 pb-0" : "gap-3 px-4 pt-3 pb-0 lg:px-6",
           viewMode === "kanban"
             ? canvasWidth === "centered" && "mx-auto max-w-[960px]"
             : readerMeasure === "full"
@@ -106,141 +106,162 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         )}
         data-testid="daily-body-container"
       >
-        <DailyTemplateOfferBanner state={state} />
+        <div className="shrink-0">
+          <DailyTemplateOfferBanner state={state} />
+        </div>
 
-        <div className="flex flex-col items-start gap-6 lg:flex-row">
-          <div className="flex min-w-0 w-full flex-1 flex-col gap-3.5">
-            <DailyQuietTriageStrip state={state} />
-            <DailyTodayTodosStrip state={state} />
+        <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
+          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3.5 overflow-hidden">
+            <div className="shrink-0">
+              <DailyQuietTriageStrip state={state} />
+            </div>
+            <div className="shrink-0">
+              <DailyTodayTodosStrip state={state} />
+            </div>
 
             {dailyQuery.isPending ? (
-              viewMode === "kanban" ? (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                  {[0, 1, 2].map((col) => (
-                    <div
-                      className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3"
-                      key={col}
-                    >
-                      <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                        <Skeleton className="h-4 w-20" />
-                        <Skeleton className="h-4 w-6 rounded-full" />
+              <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+                {viewMode === "kanban" ? (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {[0, 1, 2].map((col) => (
+                      <div
+                        className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3"
+                        key={col}
+                      >
+                        <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                          <Skeleton className="h-4 w-20" />
+                          <Skeleton className="h-4 w-6 rounded-full" />
+                        </div>
+                        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5">
+                          <Skeleton className="h-3.5 w-4/5" />
+                          <Skeleton className="h-3 w-16 rounded-full" />
+                        </div>
+                        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5">
+                          <Skeleton className="h-3.5 w-2/3" />
+                          <Skeleton className="h-3 w-12 rounded-full" />
+                        </div>
                       </div>
-                      <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5">
-                        <Skeleton className="h-3.5 w-4/5" />
-                        <Skeleton className="h-3 w-16 rounded-full" />
+                    ))}
+                  </div>
+                ) : viewMode === "tasks" ? (
+                  <div
+                    className={cn(
+                      "mx-auto flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
+                      readerMeasure === "full" ? "max-w-none" : "max-w-[740px]",
+                    )}
+                  >
+                    {["w-3/4", "w-2/3", "w-4/5", "w-1/2", "w-5/6"].map((wClass, idx) => (
+                      <div className="flex items-start gap-3 px-3.5 py-2.5" key={idx}>
+                        <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                          <Skeleton className={`h-4 ${wClass}`} />
+                          <Skeleton className="h-3 w-28" />
+                        </div>
+                        <Skeleton className="size-6 shrink-0 rounded-md" />
                       </div>
-                      <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-background p-2.5">
-                        <Skeleton className="h-3.5 w-2/3" />
-                        <Skeleton className="h-3 w-12 rounded-full" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : viewMode === "tasks" ? (
-                <div
-                  className={cn(
-                    "mx-auto flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
-                    readerMeasure === "full" ? "max-w-none" : "max-w-[740px]",
-                  )}
-                >
-                  {["w-3/4", "w-2/3", "w-4/5", "w-1/2", "w-5/6"].map((wClass, idx) => (
-                    <div className="flex items-start gap-3 px-3.5 py-2.5" key={idx}>
-                      <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
-                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <Skeleton className={`h-4 ${wClass}`} />
-                        <Skeleton className="h-3 w-28" />
-                      </div>
-                      <Skeleton className="size-6 shrink-0 rounded-md" />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <OutlineTreeSkeleton rows={7} showToolbar />
-              )
+                    ))}
+                  </div>
+                ) : (
+                  <OutlineTreeSkeleton rows={7} showToolbar />
+                )}
+              </div>
             ) : dailyQuery.isError || !dailyDoc ? (
-              <Empty className="rounded-lg border border-dashed py-12">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <CalendarDaysIcon />
-                  </EmptyMedia>
-                  <EmptyTitle>{t("daily.loadFailedTitle", { date: activeDate })}</EmptyTitle>
-                  <EmptyDescription>
-                    {dailyQuery.error instanceof Error
-                      ? dailyQuery.error.message
-                      : t("daily.loadFailedFallback")}
-                  </EmptyDescription>
-                </EmptyHeader>
-                <Button onClick={() => void dailyQuery.refetch()} size="sm" variant="outline">
-                  {t("common.retry")}
-                </Button>
-              </Empty>
-            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+                <Empty className="rounded-lg border border-dashed py-12">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <CalendarDaysIcon />
+                    </EmptyMedia>
+                    <EmptyTitle>{t("daily.loadFailedTitle", { date: activeDate })}</EmptyTitle>
+                    <EmptyDescription>
+                      {dailyQuery.error instanceof Error
+                        ? dailyQuery.error.message
+                        : t("daily.loadFailedFallback")}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <Button onClick={() => void dailyQuery.refetch()} size="sm" variant="outline">
+                    {t("common.retry")}
+                  </Button>
+                </Empty>
+              </div>
+            ) : viewMode === "kanban" ? (
               <div
                 className={cn(
-                  "flex flex-col gap-4 transition-opacity duration-[var(--duration-quick)]",
+                  "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden transition-opacity duration-[var(--duration-quick)]",
                   dailyQuery.isPlaceholderData && "pointer-events-none opacity-70",
                 )}
               >
-                <ScrollArea
-                  className="w-full [&_[data-slot=scroll-area-viewport]]:max-h-[min(78vh,880px)]"
-                  opticalFade
-                  opticalFadeTone="background"
+                <OutlineKanbanBoard
+                  bindings={bindingsQuery.data ?? []}
+                  className="min-h-0 flex-1 pb-3"
+                  currentDate={activeDate}
+                  documentId={dailyDoc.id}
+                  groupBy={kanbanGroupBy}
+                  nodes={nodes}
+                  onCreateNode={(input) => createNodeMutation.mutate(input)}
+                  onDispatchToAde={(node) =>
+                    openDispatch({
+                      documentId: dailyDoc.id,
+                      documentTitle: dailyDoc.title,
+                      nodeId: node.id,
+                      excerpt: node.contentText || node.contentMarkdown,
+                    })
+                  }
+                  onFocusNode={(nodeId) => {
+                    setFocusRootId(nodeId);
+                    setViewMode("outline");
+                  }}
+                  onGroupByChange={setKanbanGroupBy}
+                  onMarkBindingRead={(binding) => markBindingReadMutation.mutate(binding.id)}
+                  onMoveNode={(nodeId, move) => moveNodeMutation.mutate({ nodeId, move })}
+                  onOpenBinding={openBindingTarget}
+                  onUnbindBinding={(binding) => unbindMutation.mutate(binding.id)}
+                  onUpdateNode={(nodeId, patch) => updateNodeMutation.mutate({ nodeId, patch })}
+                  renderCardScheduleTrigger={(node) => {
+                    if (isReadOnly || node.checked === true) return null;
+                    return (
+                      <TaskSchedulePopover
+                        compact
+                        onUpdate={(patch) =>
+                          updateTaskScheduleMutation.mutate({
+                            nodeId: node.id,
+                            patch,
+                          })
+                        }
+                        pending={
+                          updateTaskScheduleMutation.isPending &&
+                          updateTaskScheduleMutation.variables?.nodeId === node.id
+                        }
+                        todayDate={todayStr}
+                        value={{
+                          scheduledDate: node.scheduledDate ?? activeDate,
+                          scheduledSlot: node.scheduledSlot ?? null,
+                          durationMin: node.durationMin ?? null,
+                          priority: node.priority ?? null,
+                          recurrenceRule: node.recurrenceRule ?? null,
+                          dueDate: node.dueDate ?? null,
+                        }}
+                      />
+                    );
+                  }}
+                />
+                {(state.composerOpen ||
+                  state.currentDocActiveStepBindings.length > 0 ||
+                  state.currentDocCitationCards.length > 0) && (
+                  <div className="max-h-[36vh] shrink-0 overflow-y-auto pb-3">
+                    <DailyAgentAndStreamSection state={state} />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <ScrollArea className="min-h-0 flex-1" opticalFade opticalFadeTone="background">
+                <div
+                  className={cn(
+                    "flex flex-col gap-4 pb-8 transition-opacity duration-[var(--duration-quick)]",
+                    dailyQuery.isPlaceholderData && "pointer-events-none opacity-70",
+                  )}
                 >
-                  {viewMode === "kanban" ? (
-                    <OutlineKanbanBoard
-                      bindings={bindingsQuery.data ?? []}
-                      currentDate={activeDate}
-                      documentId={dailyDoc.id}
-                      groupBy={kanbanGroupBy}
-                      nodes={nodes}
-                      onCreateNode={(input) => createNodeMutation.mutate(input)}
-                      onDispatchToAde={(node) =>
-                        openDispatch({
-                          documentId: dailyDoc.id,
-                          documentTitle: dailyDoc.title,
-                          nodeId: node.id,
-                          excerpt: node.contentText || node.contentMarkdown,
-                        })
-                      }
-                      onFocusNode={(nodeId) => {
-                        setFocusRootId(nodeId);
-                        setViewMode("outline");
-                      }}
-                      onGroupByChange={setKanbanGroupBy}
-                      onMarkBindingRead={(binding) => markBindingReadMutation.mutate(binding.id)}
-                      onMoveNode={(nodeId, move) => moveNodeMutation.mutate({ nodeId, move })}
-                      onOpenBinding={openBindingTarget}
-                      onUnbindBinding={(binding) => unbindMutation.mutate(binding.id)}
-                      onUpdateNode={(nodeId, patch) => updateNodeMutation.mutate({ nodeId, patch })}
-                      renderCardScheduleTrigger={(node) => {
-                        if (isReadOnly || node.checked === true) return null;
-                        return (
-                          <TaskSchedulePopover
-                            compact
-                            onUpdate={(patch) =>
-                              updateTaskScheduleMutation.mutate({
-                                nodeId: node.id,
-                                patch,
-                              })
-                            }
-                            pending={
-                              updateTaskScheduleMutation.isPending &&
-                              updateTaskScheduleMutation.variables?.nodeId === node.id
-                            }
-                            todayDate={todayStr}
-                            value={{
-                              scheduledDate: node.scheduledDate ?? activeDate,
-                              scheduledSlot: node.scheduledSlot ?? null,
-                              durationMin: node.durationMin ?? null,
-                              priority: node.priority ?? null,
-                              recurrenceRule: node.recurrenceRule ?? null,
-                              dueDate: node.dueDate ?? null,
-                            }}
-                          />
-                        );
-                      }}
-                    />
-                  ) : viewMode === "tasks" ? (
+                  {viewMode === "tasks" ? (
                     <DailyFocusTasksList state={state} />
                   ) : (
                     <ProseMirrorOutlineEditor
@@ -295,10 +316,9 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                       workspaceTags={workspaceTags}
                     />
                   )}
-                </ScrollArea>
-
-                <DailyAgentAndStreamSection state={state} />
-              </div>
+                  <DailyAgentAndStreamSection state={state} />
+                </div>
+              </ScrollArea>
             )}
           </div>
 

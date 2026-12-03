@@ -275,8 +275,8 @@ export function OutlineKanbanBoard({
   };
 
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-hidden", className)}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <SegmentedControl size="sm">
           <SegmentedControlItem
             data-pressed={groupBy === "status" ? "" : undefined}
@@ -300,11 +300,11 @@ export function OutlineKanbanBoard({
       </div>
 
       {groupBy === "branch" && columns.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
+        <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed py-12 text-center text-sm text-muted-foreground">
           {t("outline.kanbanNoBranches")}
         </div>
       ) : (
-        <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:snap-none">
+        <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none">
           {columns.map((column) => (
             <KanbanColumn
               bindingsByNode={bindingsByNode}

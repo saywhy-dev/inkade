@@ -54,6 +54,7 @@ export function KanbanColumn({
   const { t } = useInkadeTranslation();
   const colRef = useRef<HTMLDivElement>(null);
   const [isOver, setIsOver] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [addingText, setAddingText] = useState("");
 
   useEffect(() => {
@@ -85,12 +86,12 @@ export function KanbanColumn({
   return (
     <div
       className={cn(
-        "flex min-h-[280px] w-[82vw] max-w-[320px] shrink-0 snap-center flex-1 flex-col gap-2.5 rounded-xl border border-transparent bg-muted/35 p-2.5 transition-colors sm:w-auto sm:min-w-[270px] sm:max-w-none",
-        isOver && "border-primary/50 bg-primary/6",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] min-w-[238px] shrink-0 snap-center flex-1 flex-col overflow-hidden rounded-xl border border-border/75 bg-muted/30 transition-colors sm:w-auto sm:max-w-none sm:snap-align-none",
+        isOver && "border-primary/50 bg-primary/8 ring-1 ring-inset ring-primary/45",
       )}
       ref={colRef}
     >
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("size-2 shrink-0 rounded-full", column.accentClass)} />
           <h3 className="truncate text-sm font-semibold text-foreground">{column.title}</h3>
@@ -100,9 +101,9 @@ export function KanbanColumn({
         </Badge>
       </div>
 
-      <div className="flex flex-1 flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
         {column.cards.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed py-8 text-xs text-muted-foreground">
+          <div className="flex flex-1 items-center justify-center px-3 py-8 text-center text-xs text-muted-foreground/60">
             {t("outline.kanbanEmptyColumn")}
           </div>
         ) : (
@@ -127,23 +128,63 @@ export function KanbanColumn({
       </div>
 
       {!readOnly && onQuickAdd && (
-        <form className="flex items-center gap-1.5 pt-1" onSubmit={handleSubmit}>
-          <Input
-            onChange={(e) => setAddingText(e.target.value)}
-            placeholder={t("outline.kanbanAddTodoPlaceholder")}
-            size="sm"
-            value={addingText}
-          />
-          <Button
-            aria-label={t("outline.kanbanAddTodoButton")}
-            disabled={!addingText.trim()}
-            size="icon-sm"
-            type="submit"
-            variant="outline"
-          >
-            <PlusIcon className="size-3.5" />
-          </Button>
-        </form>
+        <div className="shrink-0 border-t border-border/40 p-2">
+          {adding ? (
+            <form
+              className="flex flex-col gap-1.5"
+              onBlur={(e) => {
+                if (
+                  !addingText.trim() &&
+                  e.relatedTarget instanceof Node &&
+                  !e.currentTarget.contains(e.relatedTarget)
+                ) {
+                  setAdding(false);
+                }
+              }}
+              onSubmit={handleSubmit}
+            >
+              <Input
+                autoFocus
+                onChange={(e) => setAddingText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setAddingText("");
+                    setAdding(false);
+                  }
+                }}
+                placeholder={t("outline.kanbanAddTodoPlaceholder")}
+                size="sm"
+                value={addingText}
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <Button
+                  onClick={() => {
+                    setAddingText("");
+                    setAdding(false);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button disabled={!addingText.trim()} size="xs" type="submit">
+                  {t("outline.kanbanAddTodoButton")}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <button
+              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              onClick={() => setAdding(true)}
+              type="button"
+            >
+              <PlusIcon className="size-3.5 shrink-0" />
+              <span>{t("outline.kanbanAddTodoTrigger")}</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
