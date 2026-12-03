@@ -659,6 +659,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   </Menu>
                   <LibrarySortControls
                     compact
+                    iconOnly
                     onSortByChange={setSortBy}
                     onToggleSortDir={() =>
                       setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))

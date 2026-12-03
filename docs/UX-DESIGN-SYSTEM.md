@@ -18,26 +18,29 @@
 
 ## 2. 空间信息架构与响应式布局
 
-### 2.1 桌面端（`>= 1024px`）：克制的三段式自适应骨架
+### 2.1 桌面端：克制的三段 / 四段自适应骨架（V8.2）
 
 1. **左栏：全局导航与空间树（可折叠，默认 `228px`，`4` 段结构）**
    - 顶部紧凑工作区切换与新建文档/`⌘K` 命令入口；
    - 第一/二段核心导航与 Space 树：
      - **Inbox（收件箱）**：统一承接异常阻塞（红点角标由单一数据源 `WorkspaceSummary` / `useUnifiedWorkspaceBadges` 驱动）、静默变更与剪藏；
-     - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces / Views / Tags** 目录树；
+     - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces（`tone="tinted"` 轻量柔和图标） / Views / Tags** 目录树；
    - 底部常驻实用工具条（`SidebarFooterUtilities`：实时同步状态、主题切换、废纸篓、快捷键速查、设置弹窗；常驻大型引导卡不再长期占据侧栏）。
-2. **中栏：单层 `44px` 顶栏 + `PageHeaderSlot` 自适应画布**
-   - 桌面端顶部统一收敛为单层 `44px`（`h-11`）无缝顶栏：页面头部标题、核心筛选与操作通过 `PageHeaderSlot` Portal 直接注入顶栏中心插槽，不额外堆叠双层二级大顶栏；当处于 `< md` 窄屏或 `embed=1&hide=topbar` 宿主嵌入态时，`PageHeaderSlot` 自动退化回 `[data-slot="page-header-slot-fallback"]` 行内头部；
+2. **中栏：单层 `44px` 顶栏 + 等高 `40px` (`h-10`) 栏头对齐与自适应画布**
+   - 桌面端顶部统一收敛为单层 `44px`（`h-11`）无缝顶栏：页面头部标题、核心筛选与操作通过 `PageHeaderSlot` Portal 直接注入顶栏中心插槽，不额外堆叠双层二级大顶栏；当处于 `< md` 窄屏或 `embed=1&hide=topbar` 宿主嵌入态时，`PageHeaderSlot` 自动退化回 `[data-slot="page-header-slot-fallback"]` 行内头部；进入 `/docs/*` 时顶栏隐藏冗余 `+ 快记` 并统一文档右轨触发器为 `28×28`（`size="icon-sm"`）纯单色图标；
+   - 在 `Library` 列表双栏视图下：中间列表栏（默认 `288px`，`248–420px` 可拖拽）头部精简为单行 `40px`（`h-10`：`搜索 + 类型下拉过滤菜单 + 排序`），与右侧嵌入文档 `40px`（`h-10`）栏头边缘对齐；列表卡片将文档类型图标右移，左侧严格对齐标题与摘要，悬停或选中态平滑浮现复选框；
+   - 响应式 3/4 栏自适应规则：在 `2xl`（`>= 1536px`）宽屏下支持「左导航 + 中列表 + 正文 + 右 Inspector」四栏共存；在 `< 1536px`（`md`..`2xl`）打开右轨时自动折叠中栏列表（并通过文档左角标支持一键切换展开），避免挤压正文版心；
    - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`）收口，文档阅读排版配置收口至文档「更多 (`More ...`)」菜单中的弹窗，去掉冗杂的顶栏宽度切换与浮动滚动计数器；
    - `Daily`：沉浸居中的每日大纲画布（最大行宽 `760px`），按需展开 `AgentComposerPanel` 与 `DailyFocusRail`，已移除冗余周日历带；
    - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），无装饰性左侧优先级彩条（`TaskItemCard` 采用纯灰阶平铺与柔和 `--surface-active` 选中态）；
-   - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或直接进入无模式编辑态；
+   - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或点击工具栏图标进入编辑态；
    - `Threads`：`340px` 精简列表栏配三段式 `divide-y` 无框绑定详情与静态审计摘要。
-3. **右栏：互斥单轨上下文容器（`WorkspaceRightRailSlot` + `RightRailManager`，默认 `340px`）**
-   - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector（Bound Threads、Backlinks、Revisions） / Ask** 之间自动切换或让位：
-     - **Bound Threads**：当前文档/选中节点绑定的所有 ADE 会话摘要、操作按钮（跳回 ADE / 归档 / 复制提示）；
-     - **Backlinks**：引用当前文档的所有文章与每日大纲节点（精确显示源段落摘要与跳转）；
-     - **Revisions**：版本时间线，点击任意版本直接高亮展示与当前版本的行级 Diff 与一键恢复按钮。
+3. **右栏：互斥单轨上下文容器与三标签统一可编辑 Inspector（`DocumentInspectorPanel`，默认 `340px`）**
+   - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector / Ask** 之间自动切换或让位；无宿主 `toggleInspector` 的 Mode B/C 嵌入场景自动降级为右滑 `Drawer` 打开同一 `DocumentInspectorPanel`；
+   - `DocumentInspectorPanel` 位于 `@inkade/views`，收口文档全部元信息并采用 3 个正交极简文本 Tab：
+     - **属性（默认）**：可编辑 `所属空间 / 文档类型 / 标签 / 空间 Typed Schema`、自定义 KV 属性与快捷预设 → 分割线 → 只读信息矩阵（创建/更新时间、字数、阅读时长、版本）→ 单行折叠区（`只读分享链接`、`文档附件`）；
+     - **关联 `N`**：`链接 | 局部图谱` 切换，包含属性关联与双链正向引用、`← 反向引用`（含未链接提及）、`相关语义推荐` 与知识图谱；
+     - **动态 `•`**：当前活跃 `AdeThreadBinding`（空态为单行 `+ 派发给 Agent`）与时间序统一动态流（`全部 · 版本 · 审计` 筛选、行内 Diff 对比与一键恢复、Quiet Autonomy 审计批次标记）。
 
 ### 2.2 移动端响应式 PWA（`< 768px`）
 
@@ -74,9 +77,10 @@
 - **节点升格为文章**：选中一个主干及其若干子节点，一键执行「升格为独立文章」，系统在目标 Space（默认 `Research` 或 `Projects`）新建 `article` 并保留原位置的一句带 `[[新文章]]` 链接的大纲记录。
 - **批量拖拽与多选**：基于 `@atlaskit/pragmatic-drag-and-drop` 支持跨层级精准放置指示线（同级前 / 同级后 / 作为子级），并支持 `Shift+Click` / `Cmd+Click` 多选后批量缩进、移动、归档或删除。
 
-### 3.2 `Library` 长文调研阅读与编辑（`ArticleReader` & `ArticleEditor`）
+### 3.2 `Library` 纯净阅读画布与可编辑正文流（`ArticleReader` & `ArticleEditor`）
 
-- **默认阅读态，按需编辑**：Agent 产出的调研报告与剪藏文章默认以**只读沉浸阅读器**打开，避免误触光标打断阅读心流。按 `E` 或点击右上角 `Edit` 进入编辑模式。
+- **纯净 Hero 画布（V8.2）**：文档正文顶部（`[data-testid="document-hero"]`）仅保留可原地编辑 H1 标题与 `1px` 细分隔线，不堆叠内联 Space/Kind/时间戳元数据、Tag 条或展开式属性表（统一由右侧 `DocumentInspectorPanel` 承接）；仅当存在缺失 `requiredByAgent` 属性时，按 Tier 2 异常显现原则渲染单行琥珀色提醒并支持一键跳转右栏填写；正文区顶部工具栏统一采用右对齐 `28×28`（`size="icon-sm"`）纯单色图标。
+- **默认阅读态，按需编辑**：剪藏与只读视图默认以沉浸阅读器打开；文章支持流畅编辑，按 `E` 或点击工具栏锁定/编辑图标无感切换阅读批注与编辑态；桌面非只读非嵌入正文右下角提供克制的上下文 AI 图标菜单（`向 AI 提问` / `派发给 ADE 线程`）。
 - **出版级长文排版**：
   - 正文容器 `.inkade-prose` 锁定 `max-w-[70ch]`、正文字号 `16px`、行高 `1.75`，段落与标题间距克制清晰；
   - 代码块接入 `shiki`（自动随亮/暗主题切换）+ 一键复制 + 语言标签；
@@ -87,7 +91,7 @@
   - **追问 Agent**：携带该段落 `selectionAnchorJson` 派发至 ADE，并将新生成的 `AdeThreadBinding` 标为高亮挂在右侧；
   - **摘录至今日大纲**：一键在今日 `Daily` 末尾追加引用块并附上 `[[源文章#锚点]]`；
   - **复制引用链接**。
-- **Tiptap + 源码双模编辑**：编辑态头部提供 `SegmentedControl` 在 `富文本 (Tiptap)` 与 `Markdown 源码` 间零损切换；支持粘贴自动解析、行内 `AdeThreadChip` 与 `[[双链]]` 补全；右上角实时展示保存状态与版本号，冲突时明确提示 Diff 对比而非静默覆盖。
+- **Tiptap + 源码双模编辑**：支持在 `富文本 (Tiptap)` 与 `Markdown 源码` 间零损切换；支持粘贴自动解析、行内 `AdeThreadChip` 与 `[[双链]]` 补全；头部微点实时反馈同步状态、底部状态栏展示字数与版本号并直达右栏 `动态` 修订视图，并发冲突时明确提示 Diff 对比而非静默覆盖。
 
 ### 3.3 全局 `⌘K` 命令面板与 Scoped Token 后台
 

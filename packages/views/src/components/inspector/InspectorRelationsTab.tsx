@@ -207,7 +207,17 @@ export function InspectorRelationsTab({
           </section>
 
           {/* Backlinks & Unlinked Mentions */}
-          <div className="border-t border-border/60 pt-3">
+          <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {t("reader.graphLinksTab")}
+              </span>
+              {backlinks.length > 0 && (
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {backlinks.length}
+                </span>
+              )}
+            </div>
             {backlinksPending ? (
               <div aria-busy="true" className="flex flex-col gap-2">
                 {[0, 1].map((idx) => (
@@ -248,7 +258,7 @@ export function InspectorRelationsTab({
           <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <SparklesIcon className="size-3.5 text-primary" />
+                <SparklesIcon className="size-3.5 text-muted-foreground" />
                 <span>{t("inspector.relatedDocsTitle")}</span>
               </span>
               {relatedDocs.length > 0 && (

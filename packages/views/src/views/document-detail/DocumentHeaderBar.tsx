@@ -266,6 +266,7 @@ export function DocumentHeaderBar({
       {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
         <Button
           aria-label={t("common.save")}
+          className="text-foreground"
           disabled={hasConflict}
           loading={saveMutation.isPending}
           onClick={() =>
@@ -277,7 +278,7 @@ export function DocumentHeaderBar({
           size="icon-sm"
           title={t("common.save")}
           type="button"
-          variant="default"
+          variant="secondary"
         >
           <SaveIcon />
         </Button>
@@ -329,13 +330,13 @@ export function DocumentHeaderBar({
           aria-pressed={doc.pinned}
           className={cn(
             "text-muted-foreground hover:text-foreground",
-            doc.pinned && "text-amber-500 hover:text-amber-500",
+            doc.pinned && "text-foreground",
           )}
           onClick={() => pinMutation.mutate(!doc.pinned)}
           size="icon-sm"
           title={doc.pinned ? t("document.unpin") : t("document.pin")}
           type="button"
-          variant="ghost"
+          variant={doc.pinned ? "secondary" : "ghost"}
         >
           <PinIcon />
         </Button>

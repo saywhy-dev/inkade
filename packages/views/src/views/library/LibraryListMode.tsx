@@ -170,8 +170,12 @@ export function LibraryListMode({
                       {doc.title}
                     </span>
                     <div
-                      className="mt-0.5 flex shrink-0 items-center gap-1.5"
-                      onClick={(e) => e.stopPropagation()}
+                      className={cn(
+                        "mt-0.5 flex shrink-0 items-center gap-1.5 transition-opacity",
+                        selectedDocIds.size > 0 || isBulkSelected
+                          ? "opacity-0"
+                          : "opacity-100 [@media(hover:hover)]:group-hover:opacity-0 group-focus-within:opacity-0",
+                      )}
                     >
                       {doc.unreadAgentUpdate && (
                         <span
@@ -183,32 +187,9 @@ export function LibraryListMode({
                       {doc.pinned && (
                         <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
                       )}
-                      <div className="relative flex size-4 shrink-0 items-center justify-center">
-                        <span
-                          className={cn(
-                            "text-muted-foreground transition-opacity",
-                            selectedDocIds.size > 0 || isBulkSelected
-                              ? "opacity-0"
-                              : "opacity-100 [@media(hover:hover)]:group-hover:opacity-0",
-                          )}
-                        >
-                          <DocumentKindIcon kind={doc.kind} size="xs" />
-                        </span>
-                        <span
-                          className={cn(
-                            "absolute inset-0 flex items-center justify-center transition-opacity",
-                            selectedDocIds.size > 0 || isBulkSelected
-                              ? "inline-flex opacity-100"
-                              : "hidden [@media(hover:hover)]:inline-flex opacity-0 group-hover:opacity-100",
-                          )}
-                        >
-                          <Checkbox
-                            aria-label={t("library.selectItemAria", { title: doc.title })}
-                            checked={isBulkSelected}
-                            onCheckedChange={() => toggleDocSelection(doc.id)}
-                          />
-                        </span>
-                      </div>
+                      <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                        <DocumentKindIcon kind={doc.kind} size="xs" />
+                      </span>
                     </div>
                   </div>
 
@@ -291,36 +272,48 @@ export function LibraryListMode({
                   </div>
 
                   <div
-                    className="pointer-events-none absolute top-2 right-2 hidden items-center gap-1 rounded-md bg-card/95 opacity-0 shadow-xs backdrop-blur-xs transition-opacity [@media(hover:hover)]:flex group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                    className={cn(
+                      "absolute top-2 right-2 flex items-center gap-1 rounded-md bg-card/95 px-1 py-0.5 shadow-xs backdrop-blur-xs transition-opacity",
+                      selectedDocIds.size > 0 || isBulkSelected
+                        ? "pointer-events-auto opacity-100"
+                        : "pointer-events-none opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                    )}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <Button
-                      aria-label={
-                        doc.pinned ? t("library.unpinAction") : t("library.pinAction")
-                      }
-                      onClick={() =>
-                        togglePinMutation.mutate({
-                          docId: doc.id,
-                          pinned: !doc.pinned,
-                        })
-                      }
-                      size="icon-xs"
-                      title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
-                      variant="ghost"
-                    >
-                      {doc.pinned ? <PinOffIcon className="text-amber-500" /> : <PinIcon />}
-                    </Button>
-                    {isLgUp && selectedDocId && selectedDocId !== doc.id && (
+                    <Checkbox
+                      aria-label={t("library.selectItemAria", { title: doc.title })}
+                      checked={isBulkSelected}
+                      onCheckedChange={() => toggleDocSelection(doc.id)}
+                    />
+                    <div className="hidden items-center gap-0.5 [@media(hover:hover)]:flex">
                       <Button
-                        aria-label={t("library.openInSplitPane")}
-                        onClick={() => setSplitDocId(doc.id)}
+                        aria-label={
+                          doc.pinned ? t("library.unpinAction") : t("library.pinAction")
+                        }
+                        onClick={() =>
+                          togglePinMutation.mutate({
+                            docId: doc.id,
+                            pinned: !doc.pinned,
+                          })
+                        }
                         size="icon-xs"
-                        title={t("library.openInSplitPane")}
+                        title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
                         variant="ghost"
                       >
-                        <Columns2Icon />
+                        {doc.pinned ? <PinOffIcon className="text-amber-500" /> : <PinIcon />}
                       </Button>
-                    )}
+                      {isLgUp && selectedDocId && selectedDocId !== doc.id && (
+                        <Button
+                          aria-label={t("library.openInSplitPane")}
+                          onClick={() => setSplitDocId(doc.id)}
+                          size="icon-xs"
+                          title={t("library.openInSplitPane")}
+                          variant="ghost"
+                        >
+                          <Columns2Icon />
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

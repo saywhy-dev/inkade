@@ -129,8 +129,11 @@ export function AdeInlineActionMenu({
       void computePosition(virtualEl, floatingEl, {
         strategy: "fixed",
         placement: "bottom-start",
-        middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 })],
-      }).then(({ x, y }) => setCoords({ x, y }));
+        middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12, crossAxis: true })],
+      }).then(({ x, y }) => {
+        const maxY = Math.max(12, window.innerHeight - (floatingEl.offsetHeight || 220) - 12);
+        setCoords({ x, y: Math.min(Math.max(12, y), maxY) });
+      });
     };
 
     update();

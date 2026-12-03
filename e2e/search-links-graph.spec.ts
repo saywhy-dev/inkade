@@ -141,9 +141,9 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     await expect(page.locator("mark[data-highlight-id]").first()).toBeVisible();
     await expect(page.getByText(marginaliaNote).first()).toBeVisible();
 
-    // 4. Open Inspector -> Backlinks -> Local Graph SVG
+    // 4. Open Inspector -> Relations -> Local Graph SVG
     await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
-    await page.getByRole("tab", { name: "双链" }).click();
+    await page.getByRole("tab", { name: /^关联/ }).click();
     await page.getByRole("button", { name: "局部图谱" }).click();
 
     const graphPanel = page.locator("svg").filter({ hasText: sourceTitle.slice(0, 12) }).first();
@@ -152,7 +152,8 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     expect(await graphPanel.locator("line").count()).toBeGreaterThanOrEqual(1);
     await expect(graphPanel).toContainText(targetTitle.slice(0, 12));
 
-    // 5. Create Public Share Link and verify in a clean unauthenticated browser context
+    // 5. Switch to Properties tab -> Create Public Share Link and verify in a clean unauthenticated browser context
+    await page.getByRole("tab", { name: /^属性/ }).click();
     await page.getByRole("button", { name: /只读分享链接/ }).click();
     await page.getByRole("button", { name: "创建分享链接" }).click();
 

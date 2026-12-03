@@ -368,4 +368,132 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "DELETE", `/api/v1/documents/${docBId}?hard=true`);
     }
   });
+
+  test("V8.2 Pure Hero, 3-Tab Editable Inspector Persistence & Adaptive 3/4-Column Layout Gate", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v82gate");
+    const docTitle = `V8.2 纯净正文与三栏属性验证-${suffix}`;
+    const pageErrors: string[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: docTitle,
+          contentMarkdown: `# ${docTitle}\n\n正文保持极简纯白画布，属性与标签统一收口至右侧 Inspector。`,
+          tags: ["v82", "hero"],
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    const assertZeroHorizontalOverflow = async (label: string): Promise<void> => {
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `horizontal overflow on ${label} (${overflow.innerWidth}px)`,
+      ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+    };
+
+    try {
+      // 1. Pure Document Hero Gate
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${docId}`);
+      const hero = page.getByTestId("document-hero");
+      await expect(hero).toBeVisible();
+      await expect(hero).toContainText(docTitle);
+      await expect(
+        hero.getByRole("button", { name: /移除标签|添加标签|结构化属性/ }),
+      ).toHaveCount(0);
+      await expect(hero.getByText("v82", { exact: true })).toHaveCount(0);
+
+      // 2. Unified Editable 3-Tab Inspector Gate + Reload Persistence
+      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      const inspectorAside = page
+        .locator("aside")
+        .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+      await expect(inspectorAside).toBeVisible();
+
+      const propsTab = inspectorAside.getByRole("tab", { name: /^属性/ });
+      const relTab = inspectorAside.getByRole("tab", { name: /^关联/ });
+      const activityTab = inspectorAside.getByRole("tab", { name: /^动态/ });
+      await expect(propsTab).toHaveAttribute("aria-selected", "true");
+      await expect(relTab).toBeVisible();
+      await expect(activityTab).toBeVisible();
+
+      const tagPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await inspectorAside.getByRole("button", { name: "添加标签" }).click();
+      const tagInput = inspectorAside.getByPlaceholder("添加标签…");
+      await tagInput.fill("v82persisted");
+      await tagInput.press("Enter");
+      await tagPatch;
+      await expect(inspectorAside.getByText("v82persisted")).toBeVisible();
+
+      const propPatch = page.waitForResponse(
+        (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+      );
+      await inspectorAside.getByRole("button", { name: "添加属性" }).click();
+      await inspectorAside.getByPlaceholder("属性名，如 status").fill("reviewer");
+      await inspectorAside.getByPlaceholder("属性值，如 reviewed").fill("v82-ok");
+      await inspectorAside.getByRole("button", { name: "添加", exact: true }).click();
+      await propPatch;
+      await expect(inspectorAside.getByText("v82-ok")).toBeVisible();
+
+      await relTab.click();
+      await expect(relTab).toHaveAttribute("aria-selected", "true");
+      await activityTab.click();
+      await expect(activityTab).toHaveAttribute("aria-selected", "true");
+
+      await page.reload();
+      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await expect(inspectorAside.getByText("v82persisted")).toBeVisible();
+      await expect(inspectorAside.getByText("v82-ok")).toBeVisible();
+
+      // 3. Adaptive 3/4-Column Layout Gate
+      await page.setViewportSize({ width: 1600, height: 900 });
+      await page.goto(`/library?view=list&doc=${docId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      if ((await page.locator('[data-slot="app-right-rail"]').count()) === 0) {
+        await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      }
+      const sidebarAside = page
+        .locator("aside")
+        .filter({ has: page.getByRole("button", { name: "工作区菜单" }) });
+      await expect(sidebarAside).toBeVisible();
+      await expect(page.getByTestId("library-list-pane")).toBeVisible();
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toBeVisible();
+      await assertZeroHorizontalOverflow("1600x900 4-column list+doc+inspector");
+
+      // Shrink below 2xl (1536px) -> middle list pane auto-collapses to keep 3-column reading comfort
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(page.getByTestId("library-list-pane")).toHaveCount(0);
+      const toggleListBtn = page.getByTestId("toggle-list-pane-btn");
+      await expect(toggleListBtn).toBeVisible();
+      await assertZeroHorizontalOverflow("1280x800 auto-collapsed 3-column");
+
+      // Expanding middle list closes right rail cleanly
+      await toggleListBtn.click();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+      await expect(page.getByTestId("library-list-pane")).toBeVisible();
+      await assertZeroHorizontalOverflow("1280x800 restored 3-column");
+
+      expect(pageErrors).toEqual([]);
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`);
+    }
+  });
 });

@@ -10,6 +10,11 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
   SegmentedControl,
   SegmentedControlItem,
   Select,
@@ -24,6 +29,7 @@ import {
   ArrowUpDownIcon,
   ArrowUpIcon,
   BookmarkIcon,
+  CheckIcon,
   FilePlus2Icon,
   KanbanSquareIcon,
   LayoutGridIcon,
@@ -148,12 +154,14 @@ export function LibrarySortControls({
   sortBy,
   sortDir,
   compact = false,
+  iconOnly = false,
   onSortByChange,
   onToggleSortDir,
 }: {
   readonly sortBy: DocumentSortField;
   readonly sortDir: SortDirection;
   readonly compact?: boolean | undefined;
+  readonly iconOnly?: boolean | undefined;
   readonly onSortByChange: (field: DocumentSortField) => void;
   readonly onToggleSortDir: () => void;
 }): React.ReactElement {
@@ -165,6 +173,43 @@ export function LibrarySortControls({
     kind: t("library.sortKind"),
     space: t("library.sortSpace"),
   };
+
+  if (iconOnly) {
+    return (
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              aria-label={t("library.sortLabel")}
+              size="icon-xs"
+              title={`${t("library.sortLabel")}: ${sortLabels[sortBy]}`}
+              variant="ghost"
+            />
+          }
+        >
+          <ArrowUpDownIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {(["updatedAt", "createdAt", "title", "kind", "space"] as const).map((field) => (
+            <MenuItem key={field} onClick={() => onSortByChange(field)}>
+              <CheckIcon
+                className={cn(
+                  "size-3.5 transition-opacity",
+                  sortBy === field ? "opacity-100" : "opacity-0",
+                )}
+              />
+              <span>{sortLabels[field]}</span>
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem onClick={onToggleSortDir}>
+            {sortDir === "asc" ? <ArrowUpIcon /> : <ArrowDownIcon />}
+            <span>{sortDir === "asc" ? t("library.sortDirAsc") : t("library.sortDirDesc")}</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    );
+  }
 
   return (
     <div className="flex items-center gap-1">

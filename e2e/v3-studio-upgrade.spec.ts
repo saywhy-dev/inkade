@@ -741,7 +741,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(floatingToc).toContainText("第一章 双引擎架构总览");
     await expect(floatingToc).toContainText("第二章 混合检索与图谱验证");
 
-    // Bottom document-status-bar (word/char count, reading time, Yjs status, vN button opens Inspector Revisions)
+    // Bottom document-status-bar (word/char count, reading time, Yjs status, vN button opens Inspector Activity/Revisions)
     const statusBar = page.getByTestId("document-status-bar");
     await expect(statusBar).toBeVisible();
     await expect(statusBar).toContainText(/\d+ 词 · \d+ 字符/);
@@ -749,19 +749,22 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(statusBar).toContainText("Yjs/IndexedDB 本地同步");
 
     await statusBar.getByRole("button", { name: "v1" }).click();
-    const revisionsTab = page.getByRole("tab", { name: "版本" });
-    await expect(revisionsTab).toBeVisible();
-    await expect(revisionsTab).toHaveAttribute("aria-selected", "true");
+    const activityTab = page.getByRole("tab", { name: /^动态/ });
+    await expect(activityTab).toBeVisible();
+    await expect(activityTab).toHaveAttribute("aria-selected", "true");
 
-    // Switch Inspector to Backlinks tab -> verify Related via Semantic Embedding & Attachments
-    await page.getByRole("tab", { name: "双链" }).click();
     const inspectorAside = page
       .locator("aside")
       .filter({ has: page.getByRole("button", { name: "关闭 Inspector" }) });
+
+    // Switch Inspector to Relations tab -> verify Related via Semantic Embedding
+    await inspectorAside.getByRole("tab", { name: /^关联/ }).click();
     await expect(inspectorAside.getByText("相关语义推荐")).toBeVisible();
     await expect(inspectorAside.getByText(siblingTitle).first()).toBeVisible({ timeout: 10_000 });
     await expect(inspectorAside.getByText(/\d+%/).first()).toBeVisible();
 
+    // Switch Inspector to Properties tab -> verify Attachments collapsible
+    await inspectorAside.getByRole("tab", { name: /^属性/ }).click();
     const attachmentsTrigger = inspectorAside.getByRole("button", { name: /文档附件/ });
     await expect(attachmentsTrigger).toBeVisible();
     await attachmentsTrigger.click();

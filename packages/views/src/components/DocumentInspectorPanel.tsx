@@ -531,8 +531,8 @@ export function DocumentInspectorPanel({
           onValueChange={(val) => setActiveTab(val as InspectorPrimaryTab)}
           value={activeTab}
         >
-          <div className="border-b border-border/60 px-2.5">
-            <TabsList className="w-full" size="sm" variant="underline">
+          <div className="flex h-10 shrink-0 items-center border-b border-border/50 px-2.5">
+            <TabsList className="h-full w-full" size="sm" variant="underline">
               <TabsTab
                 className="gap-1 px-1.5"
                 data-inspector-tab="properties"
