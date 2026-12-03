@@ -1,7 +1,7 @@
 import type { SavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
-import type { NestedTagTreeNode } from "@inkade/views/lib/super-command-parser";
+import type { NestedTagTreeNode } from "../../features/shell/super-command-parser.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";

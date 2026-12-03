@@ -5,8 +5,9 @@ import {
   type AdeThreadBinding,
   type AdeThreadStatus,
   formatHostDisplayName,
+  formatRelativeTime,
 } from "@inkade/core";
-import { t as translate, useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { ArchiveIcon } from "@solar-icons/react/linear/archive";
 import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -88,21 +89,6 @@ export const ADE_STATUS_META: Readonly<Record<AdeThreadStatus, StatusMeta>> = {
   },
 };
 
-export function formatRelativeTime(isoDate: string, nowMs: number = Date.now()): string {
-  const parsed = Date.parse(isoDate);
-  if (Number.isNaN(parsed)) return isoDate;
-  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
-  if (diffSec < 10) return translate("common.justNow");
-  if (diffSec < 60) return translate("common.secondsAgo", { count: diffSec });
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return translate("common.minutesAgo", { count: diffMin });
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return translate("common.hoursAgo", { count: diffHr });
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay < 30) return translate("common.daysAgo", { count: diffDay });
-  return new Date(parsed).toISOString().slice(0, 10);
-}
-
 function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement {
   switch (status) {
     case "running":
@@ -138,6 +124,7 @@ export function AdeThreadChip({
   className,
 }: AdeThreadChipProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
   const statusMeta = ADE_STATUS_META[binding.status];
   const statusLabelMap: Readonly<Record<AdeThreadStatus, string>> = {
     queued: t("common.statusQueued"),
@@ -149,7 +136,10 @@ export function AdeThreadChip({
   };
   const kindLabel = formatAdeKindLabel(binding.adeKind, t);
   const statusLabel = statusLabelMap[binding.status];
-  const relTime = formatRelativeTime(binding.lastSyncedAt);
+  const relTime = formatRelativeTime(binding.lastSyncedAt, {
+    locale,
+    maxRelativeDays: 30,
+  });
 
   return (
     <PreviewCard>

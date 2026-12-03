@@ -1,0 +1,361 @@
+import type {
+  DocumentId,
+  DocumentKind,
+  InkadePlaceChangedPayload,
+  InkadeSaveStateChangedPayload,
+  PublicSiteSourceType,
+  SelectionAnchor,
+  Space,
+  SpaceId,
+} from "@inkade/core";
+import type { ActiveAgentToolCall } from "@inkade/sdk/react";
+import { create } from "zustand";
+import { isNativeMobileShell, postToNativeShell } from "../../lib/mobile-shell.ts";
+import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../../pages/settings/types.ts";
+import {
+  type InspectorFocusSubTarget,
+  type InspectorOpenTarget,
+  type InspectorPrimaryTab,
+  mapInspectorOpenTarget,
+  type WorkspaceRightRailKind,
+} from "./route-meta.ts";
+import { useWorkspaceTabsStore } from "./workspace-tabs-store.ts";
+
+export interface DispatchThreadTarget {
+  readonly documentId: DocumentId;
+  readonly documentTitle: string;
+  readonly nodeId?: import("@inkade/core").OutlineNodeId | null | undefined;
+  readonly selectionAnchor?: SelectionAnchor | null | undefined;
+  readonly excerpt: string;
+  readonly defaultTitle?: string | undefined;
+}
+
+export interface ShellQuickCapturePrefill {
+  readonly target?: "inbox" | "daily" | undefined;
+  readonly title?: string | undefined;
+  readonly text?: string | undefined;
+  readonly sourceUrl?: string | undefined;
+}
+
+export interface ShellGardenPresetSource {
+  readonly sourceType: PublicSiteSourceType;
+  readonly sourceId: string;
+  readonly suggestedTitle?: string | undefined;
+}
+
+export interface NavigationBlockerOptions {
+  readonly onSaveAndLeave?: (() => Promise<boolean> | boolean) | undefined;
+  readonly onDiscardAndLeave?: (() => void) | undefined;
+}
+
+export interface UnsavedBlockerRegistration {
+  readonly shouldBlock: boolean;
+  readonly confirmMessage: string;
+  readonly options?: NavigationBlockerOptions | undefined;
+}
+
+const EMPTY_BLOCKER: UnsavedBlockerRegistration = {
+  shouldBlock: false,
+  confirmMessage: "",
+};
+
+let activeUnsavedBlocker: UnsavedBlockerRegistration = EMPTY_BLOCKER;
+
+export function setUnsavedNavigationBlocker(next: UnsavedBlockerRegistration): void {
+  activeUnsavedBlocker = next;
+}
+
+export function clearUnsavedNavigationBlocker(): void {
+  activeUnsavedBlocker = EMPTY_BLOCKER;
+}
+
+export function getUnsavedNavigationBlocker(): UnsavedBlockerRegistration {
+  return activeUnsavedBlocker;
+}
+
+export interface WorkspaceShellState {
+  readonly activeRightRail: WorkspaceRightRailKind | null;
+  readonly inspectorTab: InspectorPrimaryTab;
+  readonly inspectorFocusSubTarget: InspectorFocusSubTarget | null;
+  readonly inspectorFocusSeq: number;
+
+  readonly realtimeState: string;
+  readonly reconnectAttempt: number;
+  readonly activeAgentTools: readonly ActiveAgentToolCall[];
+
+  readonly mobileNavOpen: boolean;
+  readonly peekOpen: boolean;
+  readonly commandOpen: boolean;
+  readonly shortcutsOpen: boolean;
+  readonly onboardingOpen: boolean;
+  readonly savedViewDialogOpen: boolean;
+  readonly settingsModalOpen: boolean;
+  readonly settingsModalSection: SettingsSectionId;
+  readonly quickCaptureOpen: boolean;
+  readonly quickCapturePrefill: ShellQuickCapturePrefill | null;
+  readonly newDocDialog: {
+    readonly open: boolean;
+    readonly spaceId?: SpaceId | undefined;
+    readonly kind?: DocumentKind | undefined;
+  };
+  readonly spaceDialog: {
+    readonly open: boolean;
+    readonly editingSpace?: Space | null | undefined;
+    readonly defaultParentId?: SpaceId | null | undefined;
+  };
+  readonly gardenDialog: {
+    readonly open: boolean;
+    readonly presetSource?: ShellGardenPresetSource | null | undefined;
+  };
+  readonly dispatchDialogTarget: DispatchThreadTarget | null;
+  readonly dailySerendipitySeq: number;
+
+  readonly reportedSaveState: InkadeSaveStateChangedPayload;
+  readonly reportedPlace: InkadePlaceChangedPayload | null;
+
+  readonly setActiveRightRail: (
+    next:
+      | WorkspaceRightRailKind
+      | null
+      | ((prev: WorkspaceRightRailKind | null) => WorkspaceRightRailKind | null),
+  ) => void;
+  readonly toggleRightRail: (kind: WorkspaceRightRailKind) => void;
+  readonly openInspectorTab: (target?: InspectorOpenTarget) => void;
+  readonly setInspectorTab: (tab: InspectorPrimaryTab) => void;
+  readonly setInspectorOpen: (open: boolean) => void;
+  readonly toggleInspector: () => void;
+
+  readonly setRealtimeSnapshot: (snapshot: {
+    readonly state: string;
+    readonly reconnectAttempt: number;
+    readonly activeTools: readonly ActiveAgentToolCall[];
+  }) => void;
+  readonly setMobileNavOpen: (open: boolean) => void;
+  readonly setPeekOpen: (open: boolean) => void;
+  readonly setCommandOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly setShortcutsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly setOnboardingOpen: (open: boolean) => void;
+  readonly setSavedViewDialogOpen: (open: boolean) => void;
+  readonly openSettingsModal: (section?: SettingsSectionId) => void;
+  readonly setSettingsModalOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  readonly openQuickCapture: (prefill?: ShellQuickCapturePrefill) => void;
+  readonly setQuickCaptureOpen: (open: boolean) => void;
+  readonly openNewDocumentDialog: (options?: {
+    readonly spaceId?: SpaceId | undefined;
+    readonly kind?: DocumentKind | undefined;
+  }) => void;
+  readonly setNewDocDialogOpen: (open: boolean) => void;
+  readonly openCreateSpaceDialog: (options?: {
+    readonly defaultParentId?: SpaceId | null | undefined;
+  }) => void;
+  readonly openEditSpaceDialog: (space: Space | null) => void;
+  readonly setSpaceDialogOpen: (open: boolean) => void;
+  readonly openGardenDialog: (presetSource?: ShellGardenPresetSource | null) => void;
+  readonly setGardenDialogOpen: (open: boolean) => void;
+  readonly openDispatchAdeDialog: (target: DispatchThreadTarget | null) => void;
+  readonly openSplitDocument: (docId: DocumentId) => void;
+  readonly triggerDailySerendipity: () => void;
+  readonly setReportedSaveState: (payload: InkadeSaveStateChangedPayload) => void;
+  readonly setReportedPlace: (payload: InkadePlaceChangedPayload | null) => void;
+}
+
+export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
+  activeRightRail: null,
+  inspectorTab: "properties",
+  inspectorFocusSubTarget: null,
+  inspectorFocusSeq: 0,
+
+  realtimeState: "connecting",
+  reconnectAttempt: 0,
+  activeAgentTools: [],
+
+  mobileNavOpen: false,
+  peekOpen: false,
+  commandOpen: false,
+  shortcutsOpen: false,
+  onboardingOpen: false,
+  savedViewDialogOpen: false,
+  settingsModalOpen: false,
+  settingsModalSection: DEFAULT_SETTINGS_SECTION,
+  quickCaptureOpen: false,
+  quickCapturePrefill: null,
+  newDocDialog: { open: false },
+  spaceDialog: { open: false },
+  gardenDialog: { open: false },
+  dispatchDialogTarget: null,
+  dailySerendipitySeq: 0,
+
+  reportedSaveState: { state: "saved", leaveLosesWork: false },
+  reportedPlace: null,
+
+  setActiveRightRail: (next) =>
+    set((state) => ({
+      activeRightRail: typeof next === "function" ? next(state.activeRightRail) : next,
+    })),
+
+  toggleRightRail: (kind) =>
+    set((state) => ({
+      activeRightRail: state.activeRightRail === kind ? null : kind,
+    })),
+
+  openInspectorTab: (target = "properties") =>
+    set((state) => {
+      const mapped = mapInspectorOpenTarget(target);
+      return {
+        inspectorTab: mapped.tab,
+        inspectorFocusSubTarget: mapped.subTarget,
+        inspectorFocusSeq: state.inspectorFocusSeq + 1,
+        activeRightRail: "inspector",
+      };
+    }),
+
+  setInspectorTab: (tab) => set({ inspectorTab: tab }),
+
+  setInspectorOpen: (open) =>
+    set((state) => ({
+      activeRightRail: open
+        ? "inspector"
+        : state.activeRightRail === "inspector"
+          ? null
+          : state.activeRightRail,
+    })),
+
+  toggleInspector: () =>
+    set((state) => ({
+      activeRightRail: state.activeRightRail === "inspector" ? null : "inspector",
+    })),
+
+  setRealtimeSnapshot: ({ state: realtimeState, reconnectAttempt, activeTools }) =>
+    set({
+      realtimeState,
+      reconnectAttempt,
+      activeAgentTools: activeTools,
+    }),
+
+  setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
+  setPeekOpen: (open) => set({ peekOpen: open }),
+
+  setCommandOpen: (next) =>
+    set((state) => ({
+      commandOpen: typeof next === "function" ? next(state.commandOpen) : next,
+    })),
+
+  setShortcutsOpen: (next) =>
+    set((state) => ({
+      shortcutsOpen: typeof next === "function" ? next(state.shortcutsOpen) : next,
+    })),
+
+  setOnboardingOpen: (open) => set({ onboardingOpen: open }),
+  setSavedViewDialogOpen: (open) => set({ savedViewDialogOpen: open }),
+
+  openSettingsModal: (section) =>
+    set((state) => ({
+      settingsModalOpen: true,
+      settingsModalSection: section ?? state.settingsModalSection,
+    })),
+
+  setSettingsModalOpen: (next) =>
+    set((state) => ({
+      settingsModalOpen: typeof next === "function" ? next(state.settingsModalOpen) : next,
+    })),
+
+  openQuickCapture: (prefill) => {
+    if (
+      isNativeMobileShell() &&
+      postToNativeShell({
+        kind: "open_native_capture",
+        ...(prefill?.target ? { target: prefill.target } : {}),
+        ...(prefill?.text ? { text: prefill.text } : {}),
+        ...(prefill?.sourceUrl ? { url: prefill.sourceUrl } : {}),
+        ...(prefill?.title ? { title: prefill.title } : {}),
+      })
+    ) {
+      return;
+    }
+    set({
+      mobileNavOpen: false,
+      quickCapturePrefill: prefill ?? null,
+      quickCaptureOpen: true,
+    });
+  },
+
+  setQuickCaptureOpen: (open) =>
+    set((state) => ({
+      quickCaptureOpen: open,
+      ...(open ? {} : { quickCapturePrefill: null }),
+      ...(open
+        ? {
+            mobileNavOpen: false,
+            activeRightRail: state.activeRightRail === "ask" ? null : state.activeRightRail,
+          }
+        : {}),
+    })),
+
+  openNewDocumentDialog: (options) =>
+    set({
+      newDocDialog: {
+        open: true,
+        spaceId: options?.spaceId,
+        kind: options?.kind,
+      },
+    }),
+
+  setNewDocDialogOpen: (open) =>
+    set((state) => ({
+      newDocDialog: { ...state.newDocDialog, open },
+    })),
+
+  openCreateSpaceDialog: (options) =>
+    set({
+      spaceDialog: {
+        open: true,
+        ...(options?.defaultParentId !== undefined
+          ? { defaultParentId: options.defaultParentId }
+          : {}),
+      },
+    }),
+
+  openEditSpaceDialog: (editingSpace) =>
+    set({
+      spaceDialog: {
+        open: true,
+        editingSpace,
+      },
+    }),
+
+  setSpaceDialogOpen: (open) =>
+    set((state) => ({
+      spaceDialog: { ...state.spaceDialog, open },
+    })),
+
+  openGardenDialog: (presetSource) =>
+    set({
+      gardenDialog: {
+        open: true,
+        presetSource: presetSource ?? null,
+      },
+    }),
+
+  setGardenDialogOpen: (open) =>
+    set((state) => ({
+      gardenDialog: {
+        open,
+        ...(open ? { presetSource: state.gardenDialog.presetSource } : {}),
+      },
+    })),
+
+  openDispatchAdeDialog: (target) => set({ dispatchDialogTarget: target }),
+
+  openSplitDocument: (docId) => {
+    set({ activeRightRail: null });
+    useWorkspaceTabsStore.getState().openSplitDoc(docId);
+  },
+
+  triggerDailySerendipity: () =>
+    set((state) => ({
+      dailySerendipitySeq: state.dailySerendipitySeq + 1,
+    })),
+
+  setReportedSaveState: (reportedSaveState) => set({ reportedSaveState }),
+  setReportedPlace: (reportedPlace) => set({ reportedPlace }),
+}));

@@ -1,9 +1,10 @@
-import { asDocumentId, type DocumentId, type DocumentKind, type DocumentRecord } from "@inkade/core";
+import { type DocumentId, type DocumentKind, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeDocuments } from "@inkade/sdk/react";
 import { Button, cn, ListTreeIcon } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ChatSquareLineIcon } from "@solar-icons/react/linear/chat-square-line";
@@ -20,12 +21,15 @@ import { ShareIcon } from "@solar-icons/react/linear/share";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import {
+  buildWorkspaceTabFromMatches,
+  type WorkspaceTabTitleKey,
+} from "../features/shell/route-meta.ts";
+import {
   shouldShowWorkspaceTabStrip,
   useWorkspaceTabsStore,
-  type WorkspaceTabInput,
   type WorkspaceTabItem,
   type WorkspaceTabRouteKind,
-} from "@inkade/views/lib/workspace-tabs-store";
+} from "../features/shell/workspace-tabs-store.ts";
 
 export interface WorkspaceTabStripProps {
   readonly enabled: boolean;
@@ -34,79 +38,6 @@ export interface WorkspaceTabStripProps {
   readonly searchStr: string;
   readonly onNavigatePath: (path: string) => void;
   readonly onOpenCommandPalette: () => void;
-}
-
-type WorkspaceTabTitleKey =
-  | "tabs.daily"
-  | "tabs.tasks"
-  | "tabs.inbox"
-  | "tabs.ask"
-  | "tabs.graph"
-  | "tabs.library"
-  | "tabs.threads"
-  | "tabs.connectAi"
-  | "tabs.settings"
-  | "tabs.untitled";
-
-function classifyRouteTab(
-  pathname: string,
-  searchStr: string,
-  t: (key: WorkspaceTabTitleKey) => string,
-  docLookup: ReadonlyMap<DocumentId, { readonly title: string; readonly kind: DocumentKind }>,
-): WorkspaceTabInput | null {
-  if (pathname.startsWith("/share/") || pathname.startsWith("/site/") || pathname === "/pair") {
-    return null;
-  }
-
-  const fullPath = searchStr ? `${pathname}${searchStr}` : pathname;
-  if (pathname === "/" || pathname === "/daily" || pathname.startsWith("/daily/")) {
-    const suffix = pathname.startsWith("/daily/")
-      ? pathname.slice("/daily/".length).split("/")[0]
-      : undefined;
-    return {
-      path: fullPath,
-      routeKind: "daily",
-      title: suffix ? `${t("tabs.daily")} · ${suffix}` : t("tabs.daily"),
-    };
-  }
-  if (pathname.startsWith("/tasks")) {
-    return { path: fullPath, routeKind: "tasks", title: t("tabs.tasks") };
-  }
-  if (pathname.startsWith("/inbox")) {
-    return { path: fullPath, routeKind: "inbox", title: t("tabs.inbox") };
-  }
-  if (pathname.startsWith("/ask")) {
-    return { path: fullPath, routeKind: "ask", title: t("tabs.ask") };
-  }
-  if (pathname.startsWith("/graph")) {
-    return { path: fullPath, routeKind: "graph", title: t("tabs.graph") };
-  }
-  if (pathname.startsWith("/library") || pathname.startsWith("/spaces/")) {
-    return { path: fullPath, routeKind: "library", title: t("tabs.library") };
-  }
-  if (pathname.startsWith("/threads")) {
-    return { path: fullPath, routeKind: "threads", title: t("tabs.threads") };
-  }
-  if (pathname.startsWith("/connect")) {
-    return { path: fullPath, routeKind: "connect-ai", title: t("tabs.connectAi") };
-  }
-  if (pathname.startsWith("/settings")) {
-    return { path: fullPath, routeKind: "settings", title: t("tabs.settings") };
-  }
-  if (pathname.startsWith("/docs/")) {
-    const rawId = decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
-    const docId = rawId ? asDocumentId(rawId) : undefined;
-    const matched = docId ? docLookup.get(docId) : undefined;
-    return {
-      path: fullPath,
-      routeKind: "doc",
-      docId,
-      kind: matched?.kind,
-      title: matched?.title ?? rawId ?? t("tabs.untitled"),
-    };
-  }
-
-  return { path: fullPath, routeKind: "other", title: t("tabs.untitled") };
 }
 
 function renderTabIcon(tab: WorkspaceTabItem): React.ReactElement {
@@ -146,6 +77,7 @@ export function WorkspaceTabStrip({
 }: WorkspaceTabStripProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+  const matches = useRouterState({ select: (s) => s.matches });
   const docsQuery = useInkadeDocuments({ limit: 300 }, { enabled });
   const tabs = useWorkspaceTabsStore((s) => s.tabs);
   const activeTabId = useWorkspaceTabsStore((s) => s.activeTabId);
@@ -167,7 +99,7 @@ export function WorkspaceTabStrip({
   useEffect(() => {
     if (!enabled) return;
     const translated = (key: WorkspaceTabTitleKey): string => t(key);
-    const tabInput = classifyRouteTab(pathname, searchStr, translated, docLookup);
+    const tabInput = buildWorkspaceTabFromMatches(matches, pathname, searchStr, translated, docLookup);
     if (!tabInput) return;
 
     let resolvedTabInput = tabInput;
@@ -214,7 +146,7 @@ export function WorkspaceTabStrip({
     }
 
     syncRouteToActiveTab(resolvedTabInput);
-  }, [docLookup, enabled, openTab, pathname, queryClient, searchStr, syncRouteToActiveTab, t]);
+  }, [docLookup, enabled, matches, openTab, pathname, queryClient, searchStr, syncRouteToActiveTab, t]);
 
   const showStrip = isDesktop && shouldShowWorkspaceTabStrip(enabled, tabs.length);
   if (!showStrip) {

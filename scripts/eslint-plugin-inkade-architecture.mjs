@@ -375,5 +375,136 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-feature-cycle": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow circular dependencies between feature slices under apps/web/src/features.",
+        },
+        schema: [],
+        messages: {
+          featureCycle:
+            "Circular dependency detected across web features: {{cycle}}. Extract shared helpers into apps/web/src/features/shell or apps/web/src/lib.",
+        },
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        const matchFeature = normalized.match(/(?:^|\/)apps\/web\/src\/features\/([^/]+)\//);
+        if (!matchFeature || isTestFilePath(normalized)) {
+          return {};
+        }
+
+        const currentFeature = matchFeature[1];
+        const marker = "/apps/web/src/features/";
+        const idx = normalized.indexOf(marker);
+        const featuresRoot =
+          idx >= 0
+            ? normalized.slice(0, idx + marker.length - 1)
+            : path.resolve(path.dirname(filename));
+        const fileDir = path.dirname(filename);
+
+        const resolveTargetFeature = (fromDir, specifier) => {
+          if (typeof specifier !== "string" || !specifier.startsWith(".")) return null;
+          const resolved = path.resolve(fromDir, specifier).replace(/\\/g, "/");
+          const normRoot = featuresRoot.replace(/\\/g, "/");
+          if (!resolved.startsWith(`${normRoot}/`)) return null;
+          const sub = resolved.slice(normRoot.length + 1);
+          const featureName = sub.split("/")[0];
+          return featureName && featureName !== "" ? featureName : null;
+        };
+
+        const collectFiles = (dir) => {
+          const files = [];
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+              files.push(...collectFiles(full));
+            } else if (/\.[cm]?tsx?$/.test(entry.name) && !isTestFilePath(entry.name)) {
+              files.push(full);
+            }
+          }
+          return files;
+        };
+
+        let featureGraph = null;
+        const ensureFeatureGraph = () => {
+          if (featureGraph) return featureGraph;
+          featureGraph = new Map();
+          for (const featureEntry of fs.readdirSync(featuresRoot, { withFileTypes: true })) {
+            if (!featureEntry.isDirectory()) continue;
+            const featureName = featureEntry.name;
+            const featureDir = path.join(featuresRoot, featureName);
+            const edges = new Set();
+            for (const filePath of collectFiles(featureDir)) {
+              let source = "";
+              try {
+                source = fs.readFileSync(filePath, "utf8");
+              } catch {
+                continue;
+              }
+              const stripped = source
+                .replace(/\/\*[\s\S]*?\*\//g, "")
+                .replace(/(^|[^:])\/\/.*$/gm, "$1");
+              const fDir = path.dirname(filePath);
+              const re = /\b(?:import|export)\b[\s\S]*?\bfrom\s*["'](\.[^"']+)["']/g;
+              let m;
+              while ((m = re.exec(stripped)) !== null) {
+                const targetFeature = resolveTargetFeature(fDir, m[1]);
+                if (targetFeature && targetFeature !== featureName) {
+                  edges.add(targetFeature);
+                }
+              }
+            }
+            featureGraph.set(featureName, edges);
+          }
+          return featureGraph;
+        };
+
+        const findFeaturePathBack = (startFeature, goalFeature) => {
+          const adj = ensureFeatureGraph();
+          const visited = new Set();
+          const stack = [[startFeature, [startFeature]]];
+          while (stack.length > 0) {
+            const [node, trail] = stack.pop();
+            if (node === goalFeature) return trail;
+            if (visited.has(node)) continue;
+            visited.add(node);
+            for (const next of adj.get(node) ?? []) {
+              if (!visited.has(next)) {
+                stack.push([next, [...trail, next]]);
+              }
+            }
+          }
+          return null;
+        };
+
+        const checkSourceNode = (astNode, sourceNode) => {
+          const targetFeature = resolveTargetFeature(fileDir, sourceNode?.value);
+          if (!targetFeature || targetFeature === currentFeature) return;
+          const back = findFeaturePathBack(targetFeature, currentFeature);
+          if (back) {
+            context.report({
+              node: sourceNode ?? astNode,
+              messageId: "featureCycle",
+              data: { cycle: [currentFeature, ...back].join(" -> ") },
+            });
+          }
+        };
+
+        return {
+          ImportDeclaration(node) {
+            checkSourceNode(node, node.source);
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source) checkSourceNode(node, node.source);
+          },
+          ExportAllDeclaration(node) {
+            checkSourceNode(node, node.source);
+          },
+        };
+      },
+    },
   },
 };

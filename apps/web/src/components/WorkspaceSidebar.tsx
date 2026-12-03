@@ -22,10 +22,11 @@ import {
   GlideHighlight,
   ScrollArea,
 } from "@inkade/ui";
-import { useShellStyle } from "@inkade/views/lib/preferences-store";
-import { buildNestedTagTree } from "@inkade/views/lib/super-command-parser";
-import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
-import { SpaceTreeView } from "@inkade/views/views/SpaceTreeView";
+import { useShellStyle } from "../features/shell/preferences-store.ts";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
+import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
+import { SpaceTreeView } from "../features/shell/SpaceTreeView.tsx";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarIcon as CalendarNavIcon } from "@solar-icons/react/bold-duotone/calendar";
@@ -443,17 +444,11 @@ export function WorkspaceSidebar({
                 }}
                 onPublishGarden={(space) => {
                   onCloseDrawers();
-                  if (typeof window !== "undefined") {
-                    window.dispatchEvent(
-                      new CustomEvent("inkade:open-garden-dialog", {
-                        detail: {
-                          sourceType: "space",
-                          sourceId: space.id,
-                          suggestedTitle: space.name,
-                        },
-                      }),
-                    );
-                  }
+                  useWorkspaceShellStore.getState().openGardenDialog({
+                    sourceType: "space",
+                    sourceId: space.id,
+                    suggestedTitle: space.name,
+                  });
                 }}
                 onSelectSpace={onCloseDrawers}
                 spaceDocCountMap={spaceDocCountMap}
@@ -471,17 +466,11 @@ export function WorkspaceSidebar({
               onOpenSavedViewDialog={onOpenSavedViewDialog}
               onPublishSavedView={(view) => {
                 onCloseDrawers();
-                if (typeof window !== "undefined") {
-                  window.dispatchEvent(
-                    new CustomEvent("inkade:open-garden-dialog", {
-                      detail: {
-                        sourceType: "saved_view",
-                        sourceId: view.id,
-                        suggestedTitle: view.name,
-                      },
-                    }),
-                  );
-                }
+                useWorkspaceShellStore.getState().openGardenDialog({
+                  sourceType: "saved_view",
+                  sourceId: view.id,
+                  suggestedTitle: view.name,
+                });
               }}
               onSelectTag={(tagPath) => {
                 onCloseDrawers();

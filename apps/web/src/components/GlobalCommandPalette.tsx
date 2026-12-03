@@ -1,6 +1,6 @@
 import type { DocumentSummary } from "@inkade/core";
 import { CommandPalette } from "@inkade/ui";
-import { DispatchAdeDialog } from "@inkade/views/components/DispatchAdeDialog";
+import { DispatchAdeDialog } from "../features/shell/DispatchAdeDialog.tsx";
 import type React from "react";
 import { useCommandPaletteActions } from "./command-palette/useCommandPaletteActions.tsx";
 import { useCommandPaletteState } from "./command-palette/useCommandPaletteState.ts";

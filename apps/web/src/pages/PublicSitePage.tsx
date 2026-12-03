@@ -26,7 +26,7 @@ import {
   usePaperMode,
   useReaderTypography,
   useThemePreference,
-} from "@inkade/views/lib/preferences-store";
+} from "../features/shell/preferences-store.ts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";

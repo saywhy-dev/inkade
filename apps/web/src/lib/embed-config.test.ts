@@ -15,10 +15,10 @@ describe("parseEmbedConfigFromSearch", () => {
     expect(minimal.readonly).toBe(true);
     expect(minimal.hostId).toBe("cursor");
 
-    const custom = parseEmbedConfigFromSearch("?embed=1&hide=sidebar,topbar,fab");
+    const custom = parseEmbedConfigFromSearch("?embed=1&hide=sidebar,topbar,quickCapture");
     expect(custom.hideSidebar).toBe(true);
     expect(custom.hideTopbar).toBe(true);
-    expect(custom.hideFab).toBe(true);
+    expect(custom.hideQuickCapture).toBe(true);
     expect(custom.hideInspector).toBe(false);
 
     const none = parseEmbedConfigFromSearch("?chrome=none");

@@ -2,8 +2,7 @@
 
 import {
   type DocumentId,
-  type SerendipityDocCandidate,
-  type SerendipityPick,
+  type DocumentKind,
   trimReadableExcerpt,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -18,10 +17,32 @@ import { Button } from "../primitives/button.tsx";
 import { Skeleton } from "../primitives/skeleton.tsx";
 import { DocumentKindIcon, TagPill } from "../primitives/tag-pill.tsx";
 
-export interface DailyReviewCardProps<
-  TDoc extends SerendipityDocCandidate = SerendipityDocCandidate,
+export interface DailyReviewDocCandidate {
+  readonly id: DocumentId;
+  readonly title: string;
+  readonly kind: DocumentKind;
+  readonly tags: readonly string[];
+  readonly excerpt: string;
+  readonly pinned: boolean;
+  readonly trashedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly dailyDate: string | null;
+  readonly contentText?: string | undefined;
+}
+
+export interface DailyReviewPick<
+  TDoc extends DailyReviewDocCandidate = DailyReviewDocCandidate,
 > {
-  readonly items: readonly SerendipityPick<TDoc>[];
+  readonly doc: TDoc;
+  readonly ageDays: number;
+  readonly reason: "aged" | "pinned" | "tagged" | "random";
+}
+
+export interface DailyReviewCardProps<
+  TDoc extends DailyReviewDocCandidate = DailyReviewDocCandidate,
+> {
+  readonly items: readonly DailyReviewPick<TDoc>[];
   readonly onOpenDoc: (docId: DocumentId) => void;
   readonly onQuoteToToday?: ((doc: TDoc) => void) | undefined;
   readonly onShuffle?: (() => void) | undefined;
@@ -30,7 +51,7 @@ export interface DailyReviewCardProps<
   readonly className?: string | undefined;
 }
 
-export function DailyReviewCard<TDoc extends SerendipityDocCandidate>({
+export function DailyReviewCard<TDoc extends DailyReviewDocCandidate>({
   items,
   onOpenDoc,
   onQuoteToToday,

@@ -46,7 +46,7 @@ import {
 } from "../lib/api.ts";
 import { consumeEmbedTicketFromUrl, useEmbedConfig } from "../lib/embed-config.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
-import { usePreferencesStore } from "@inkade/views/lib/preferences-store";
+import { usePreferencesStore } from "../features/shell/preferences-store.ts";
 
 function readAuthSkeletonChrome(): {
   readonly isInset: boolean;
@@ -57,19 +57,16 @@ function readAuthSkeletonChrome(): {
     return { isInset: true, sidebarCollapsed: false, sidebarWidth: 276 };
   }
   try {
-    const shell = usePreferencesStore.getState().shellStyle;
-    const collapsedRaw = window.localStorage.getItem("inkade:sidebar:collapsed");
-    const widthRawV2 = Number(window.localStorage.getItem("inkade:pane:sidebar:v2"));
-    const widthRawLegacy = Number(window.localStorage.getItem("inkade:pane:sidebar"));
+    const prefState = usePreferencesStore.getState();
+    const shell = prefState.shellStyle;
+    const widthRaw = prefState.paneWidths.sidebar;
     const resolvedWidth =
-      Number.isFinite(widthRawV2) && widthRawV2 >= 224 && widthRawV2 <= 320
-        ? widthRawV2
-        : Number.isFinite(widthRawLegacy) && widthRawLegacy >= 224 && widthRawLegacy <= 320
-          ? widthRawLegacy
-          : 244;
+      typeof widthRaw === "number" && Number.isFinite(widthRaw) && widthRaw >= 224 && widthRaw <= 320
+        ? widthRaw
+        : 244;
     return {
       isInset: shell !== "flush",
-      sidebarCollapsed: collapsedRaw === "true" || collapsedRaw === "1",
+      sidebarCollapsed: prefState.sidebarCollapsed,
       sidebarWidth: resolvedWidth,
     };
   } catch {

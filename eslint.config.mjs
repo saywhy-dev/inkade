@@ -13,7 +13,6 @@ const WORKSPACE_TS_FILES = [
 
 const UI_I18N_FILES = [
   "packages/ui/src/patterns/**/*.{ts,tsx}",
-  "packages/views/src/**/*.{ts,tsx}",
   "apps/web/src/**/*.{ts,tsx}",
   "apps/clipper/src/**/*.{ts,tsx}",
   "apps/mobile/app/**/*.{ts,tsx}",
@@ -72,7 +71,6 @@ export default [
         { type: "ade-kit", pattern: "packages/ade-kit/src/**" },
         { type: "cli", pattern: "packages/cli/src/**" },
         { type: "ui", pattern: "packages/ui/src/**" },
-        { type: "views", pattern: "packages/views/src/**" },
         { type: "server-routes", pattern: "apps/server/src/routes/**" },
         { type: "server-mcp", pattern: "apps/server/src/mcp/**" },
         { type: "server-services", pattern: "apps/server/src/services/**" },
@@ -112,6 +110,7 @@ export default [
       "react-hooks/exhaustive-deps": "error",
       "inkade-arch/no-reexport-shim": "error",
       "inkade-arch/no-service-cycle": "error",
+      "inkade-arch/no-feature-cycle": "error",
       "inkade-arch/no-priority-left-stripe": "error",
       "inkade-arch/no-toolbar-odometer": "error",
       "boundaries/dependencies": [
@@ -147,7 +146,6 @@ export default [
                     "ade-kit",
                     "cli",
                     "ui",
-                    "views",
                     "server-routes",
                     "server-mcp",
                     "server-services",
@@ -205,25 +203,6 @@ export default [
                   module: {
                     origin: "external",
                     source: ["@inkade/core", "@inkade/i18n", "@inkade/sdk", "@inkade/sdk/*"],
-                  },
-                },
-              },
-            },
-            {
-              from: { element: { type: "views" } },
-              allow: {
-                to: {
-                  module: {
-                    origin: "external",
-                    source: [
-                      "@inkade/core",
-                      "@inkade/i18n",
-                      "@inkade/sdk",
-                      "@inkade/sdk/*",
-                      "@inkade/ade-kit",
-                      "@inkade/ui",
-                      "@inkade/ui/*",
-                    ],
                   },
                 },
               },
@@ -326,8 +305,6 @@ export default [
                       "@inkade/ade-kit",
                       "@inkade/ui",
                       "@inkade/ui/*",
-                      "@inkade/views",
-                      "@inkade/views/*",
                     ],
                   },
                 },

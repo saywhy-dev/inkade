@@ -37,7 +37,7 @@ import {
   usePaperMode,
   useSurfaceTheme,
   useThemePreference,
-} from "@inkade/views/lib/preferences-store";
+} from "../features/shell/preferences-store.ts";
 import {
   SigmaContainer,
   useCamera,
@@ -63,7 +63,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DEPTH_LAYERS } from "sigma";
 import { layerDashed, layerPlain, pathLine, pathLoop } from "sigma/rendering";
 import { DEFAULT_NODE_PRIMITIVES, DEFAULT_STYLES } from "sigma/types";
-import { useAppActions } from "../components/AppShell.tsx";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 
 interface GraphThemePalette {
@@ -523,7 +523,7 @@ function GraphCanvasController({
 export function GraphPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
-  const { requestOpenSplitDoc } = useAppActions();
+  const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
   const { surfaceTheme } = useSurfaceTheme();
   const { paper } = usePaperMode();
   const { effectiveTheme } = useThemePreference();

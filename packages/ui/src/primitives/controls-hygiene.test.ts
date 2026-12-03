@@ -233,7 +233,19 @@ describe("controls-hygiene", () => {
         .map((f) => readFileSync(join(outlineEditorDir, f), "utf8")),
     ].join("\n");
     const libraryPageSource = readFileSync(
-      join(primitivesDir, "..", "..", "..", "views", "src", "views", "DocumentListView.tsx"),
+      join(
+        primitivesDir,
+        "..",
+        "..",
+        "..",
+        "..",
+        "apps",
+        "web",
+        "src",
+        "features",
+        "library",
+        "DocumentListView.tsx",
+      ),
       "utf8",
     );
 

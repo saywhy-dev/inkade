@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   asAgentStepId,
-  buildUnifiedInboxEntries,
-  countUnifiedInboxBadge,
   todayLocalDateString,
   type InkadeEvent,
 } from "@inkade/core";
@@ -294,27 +292,7 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     const combinedNodesText = daily.nodes.map((n) => n.contentMarkdown).join("\n");
     expect(combinedNodesText).toContain("Morning Agent Digest");
     expect(combinedNodesText).toContain("[1]");
-
-    // Surfaces in Unified Inbox Digest with batch attribution
-    const allDocs = await sdk.documents.list({ limit: 100 });
-    const inboxEntries = buildUnifiedInboxEntries({
-      docs: allDocs,
-      bindings: [],
-      briefingRuns: [dailyRun],
-      inboxSpaceId: DEFAULT_SPACE_IDS.inbox,
-      docLatestBatchMap: {
-        [dailyRun.documentId!]: {
-          batchId: dailyRun.batchId!,
-          summary: dailyRun.summary!,
-          createdAt: dailyRun.finishedAt!,
-        },
-      },
-    });
-    const digestEntry = inboxEntries.active.find(
-      (entry) => entry.kind === "digest" && entry.doc.id === dailyRun.documentId,
-    );
-    expect(digestEntry).toBeDefined();
-    expect(digestEntry?.kind === "digest" ? digestEntry.batchId : null).toBe(dailyRun.batchId);
+    expect(dailyRun.batchId).toBeTruthy();
 
     // Undo Batch rewinds Daily outline completely back before briefing nodes
     const dailyRollback = await sdk.auditLogs.rollbackBatch(dailyRun.batchId!, { force: true });
@@ -420,37 +398,15 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     const runs = await sdk.briefings.listRuns({ jobId: job.id, undismissedOnly: true });
     expect(runs.filter((r) => r.status === "failed")).toHaveLength(2);
 
-    // Inbox Exceptions surfaces both failed briefing runs and badge counts them
-    const inboxBuild = buildUnifiedInboxEntries({
-      docs: [],
-      bindings: [],
-      briefingRuns: runs,
-      inboxSpaceId: DEFAULT_SPACE_IDS.inbox,
-    });
-    expect(inboxBuild.counts.exceptions).toBe(2);
-    expect(inboxBuild.active.filter((i) => i.kind === "briefing_failed")).toHaveLength(2);
-    expect(
-      countUnifiedInboxBadge({
-        docs: [],
-        bindings: [],
-        briefingRuns: runs,
-        inboxSpaceId: DEFAULT_SPACE_IDS.inbox,
-      }),
-    ).toBe(2);
-
-    // Dismissing one clears it from Exceptions & badge
+    // Dismissing one leaves 1 undismissed failed run
     const dismissed = await sdk.briefings.dismissRun(simFailedRun.id);
     expect(dismissed.dismissedAt).toBeTruthy();
 
-    const remainingRuns = await sdk.briefings.listRuns({ jobId: job.id });
-    expect(
-      countUnifiedInboxBadge({
-        docs: [],
-        bindings: [],
-        briefingRuns: remainingRuns,
-        inboxSpaceId: DEFAULT_SPACE_IDS.inbox,
-      }),
-    ).toBe(1);
+    const remainingRuns = await sdk.briefings.listRuns({
+      jobId: job.id,
+      undismissedOnly: true,
+    });
+    expect(remainingRuns.filter((r) => r.status === "failed")).toHaveLength(1);
 
     // Dismiss second & retry when LLM recovers
     await sdk.briefings.dismissRun(llmFailedRun.id);

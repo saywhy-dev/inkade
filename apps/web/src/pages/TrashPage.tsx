@@ -8,7 +8,7 @@ import {
   useInkadeWhoami,
   useRestoreDocumentMutation,
 } from "@inkade/sdk/react";
-import { useUserPreferences } from "@inkade/views/lib/preferences-store";
+import { useUserPreferences } from "../features/shell/preferences-store.ts";
 import {
   Badge,
   Button,

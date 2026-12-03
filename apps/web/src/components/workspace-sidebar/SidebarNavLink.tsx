@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, Kbd } from "@inkade/ui";
-import { useHoverPeekPreference } from "@inkade/views/lib/preferences-store";
+import { useHoverPeekPreference } from "../../features/shell/preferences-store.ts";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";

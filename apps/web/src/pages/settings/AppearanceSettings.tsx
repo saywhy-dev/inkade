@@ -25,7 +25,7 @@ import {
   useThemePreference,
   useTypesetPreset,
   useUserPreferences,
-} from "@inkade/views/lib/preferences-store";
+} from "../../features/shell/preferences-store.ts";
 import {
   Badge,
   Button,

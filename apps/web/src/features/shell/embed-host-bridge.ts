@@ -1,0 +1,156 @@
+import { buildDispatchPrompt } from "@inkade/ade-kit";
+import type { AdeThreadBinding, SelectionAnchor } from "@inkade/core";
+import { create } from "zustand";
+import { getApiBaseUrl } from "../../lib/api.ts";
+import { useEmbedConfig } from "../../lib/embed-config.ts";
+import { useThemePreference } from "./preferences-store.ts";
+import {
+  type DispatchThreadTarget,
+  useWorkspaceShellStore,
+} from "./workspace-shell-store.ts";
+
+export interface EmbedHostBridgeAdapter {
+  readonly connected: boolean;
+  readonly hostId: string | null;
+  readonly canSpawnThread: boolean;
+  readonly canOpenThread: boolean;
+  readonly canCopyClipboard: boolean;
+  readonly canOpenExternalUrl: boolean;
+  readonly requestSpawnThread: (payload: {
+    readonly documentId: string;
+    readonly documentTitle: string;
+    readonly nodeId?: string | null | undefined;
+    readonly selectionAnchor?: SelectionAnchor | null | undefined;
+    readonly prompt: string;
+    readonly title: string;
+    readonly projectRuleId?: string | undefined;
+  }) => Promise<unknown>;
+  readonly requestOpenThread: (binding: AdeThreadBinding) => Promise<unknown>;
+  readonly requestCopy: (text: string) => Promise<boolean>;
+  readonly requestOpenUrl: (url: string) => Promise<void>;
+}
+
+interface EmbedHostBridgeStoreState {
+  readonly adapter: EmbedHostBridgeAdapter | null;
+  readonly setAdapter: (adapter: EmbedHostBridgeAdapter | null) => void;
+}
+
+const useEmbedHostBridgeStore = create<EmbedHostBridgeStoreState>()((set) => ({
+  adapter: null,
+  setAdapter: (adapter) => set({ adapter }),
+}));
+
+export function registerEmbedHostBridge(adapter: EmbedHostBridgeAdapter | null): void {
+  useEmbedHostBridgeStore.getState().setAdapter(adapter);
+}
+
+export interface ShellEnvironmentSnapshot {
+  readonly embed: boolean;
+  readonly readonly: boolean;
+  readonly density: "comfortable" | "compact";
+  readonly hostId: string | null;
+  readonly effectiveTheme: "light" | "dark";
+  readonly canSpawnThreadHost: boolean;
+  readonly canOpenThreadHost: boolean;
+  readonly documentBaseUrl: string;
+  readonly activeRightRail: ReturnType<typeof useWorkspaceShellStore.getState>["activeRightRail"];
+}
+
+export function useShellEnvironment(): ShellEnvironmentSnapshot {
+  const embedConfig = useEmbedConfig();
+  const { effectiveTheme } = useThemePreference();
+  const adapter = useEmbedHostBridgeStore((s) => s.adapter);
+  const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
+
+  return {
+    embed: embedConfig.embed,
+    readonly: embedConfig.readonly,
+    density: embedConfig.density,
+    hostId: adapter?.hostId ?? embedConfig.hostId,
+    effectiveTheme,
+    canSpawnThreadHost: embedConfig.embed && Boolean(adapter?.canSpawnThread),
+    canOpenThreadHost: embedConfig.embed && Boolean(adapter?.canOpenThread),
+    documentBaseUrl: getApiBaseUrl(),
+    activeRightRail: embedConfig.hideInspector ? null : activeRightRail,
+  };
+}
+
+export function dispatchOrOpenThreadDialog(
+  target: DispatchThreadTarget,
+  openDialog: (target: DispatchThreadTarget) => void,
+): void {
+  const adapter = useEmbedHostBridgeStore.getState().adapter;
+  if (adapter?.canSpawnThread) {
+    const prompt = buildDispatchPrompt({
+      adeKind: adapter.hostId ?? "any",
+      document: {
+        id: target.documentId,
+        title: target.documentTitle,
+        kind: target.nodeId ? "outline" : "article",
+      },
+      node: target.nodeId
+        ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
+        : null,
+      selectionAnchor: target.selectionAnchor,
+      excerpt: target.excerpt,
+    });
+    const title =
+      target.defaultTitle?.trim() ||
+      (target.nodeId || target.selectionAnchor
+        ? target.excerpt.replace(/\s+/g, " ").trim().slice(0, 80)
+        : "") ||
+      target.documentTitle;
+    void adapter.requestSpawnThread({
+      documentId: target.documentId,
+      documentTitle: target.documentTitle,
+      ...(target.nodeId !== undefined ? { nodeId: target.nodeId } : {}),
+      ...(target.selectionAnchor !== undefined
+        ? { selectionAnchor: target.selectionAnchor }
+        : {}),
+      prompt,
+      title,
+    });
+    return;
+  }
+  openDialog(target);
+}
+
+export function openBindingInHostOrTab(binding: AdeThreadBinding): void {
+  const adapter = useEmbedHostBridgeStore.getState().adapter;
+  if (adapter?.canOpenThread) {
+    void adapter.requestOpenThread(binding);
+    return;
+  }
+  if (binding.deepLink) {
+    openExternalUrlWithHostFallback(binding.deepLink);
+    return;
+  }
+  useWorkspaceShellStore.getState().openInspectorTab("threads");
+}
+
+export async function copyTextWithHostFallback(text: string): Promise<boolean> {
+  const adapter = useEmbedHostBridgeStore.getState().adapter;
+  if (adapter?.canCopyClipboard) {
+    return adapter.requestCopy(text);
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function openExternalUrlWithHostFallback(url: string): void {
+  const adapter = useEmbedHostBridgeStore.getState().adapter;
+  if (adapter?.canOpenExternalUrl) {
+    void adapter.requestOpenUrl(url);
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}

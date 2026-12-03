@@ -24,7 +24,7 @@ import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import { isEditableEventTarget, isImeEvent } from "@inkade/views/lib/shortcuts";
+import { isEditableEventTarget, isImeEvent } from "../../features/shell/shortcuts.ts";
 import {
   filterSettingsSections,
   formatByteSize,

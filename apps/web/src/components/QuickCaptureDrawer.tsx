@@ -58,9 +58,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useMediaQuery } from "usehooks-ts";
 import { z } from "zod";
-import { getTodayDailyDate } from "@inkade/views/lib/dates";
-import { isImeEvent } from "@inkade/views/lib/shortcuts";
-import { extractDetectedUrl } from "@inkade/views/lib/super-command-parser";
+import { getTodayDailyDate } from "../features/shell/dates.ts";
+import { isImeEvent } from "../features/shell/shortcuts.ts";
+import { extractDetectedUrl } from "../features/shell/super-command-parser.ts";
 import { getInkadeClient } from "../lib/api.ts";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 

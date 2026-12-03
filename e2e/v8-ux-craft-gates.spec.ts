@@ -78,7 +78,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     for (const route of mainRoutes) {
       await page.goto(route);
       await expect(
-        page.locator('[data-testid="daily-open-composer-btn"], main h1, main h2, main table, main [data-slot="task-item-card"], [data-slot="page-header-slot-content"]').first(),
+        page.locator('[data-testid="daily-open-composer-btn"], main h1, main h2, main table, main [data-slot="task-item-card"], [data-slot="view-header-bar"]').first(),
       ).toBeVisible();
 
       const topbar = page
@@ -91,7 +91,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       expect(topbarBox!.height, `topbar height on ${route}`).toBeLessThanOrEqual(48);
 
       // No stacked desktop fallback header inside main
-      await expect(page.locator('[data-slot="page-header-slot-fallback"]')).toHaveCount(0);
+      await expect(page.locator('[data-slot="view-header-bar-inline"]')).toHaveCount(0);
 
       // Zero removed V7 clutter elements
       await expect(page.locator('[data-testid="daily-week-ribbon"]')).toHaveCount(0);
@@ -157,7 +157,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       }
     }
 
-    // 5. Mode B/C Embed with hide=topbar renders inline PageHeaderSlot fallback cleanly
+    // 5. Mode B Embed with hide=topbar renders inline ViewHeaderBar cleanly
     await page.setViewportSize({ width: 1440, height: 900 });
     for (const embedRoute of [
       "/daily?embed=1&hide=sidebar,topbar,mobileNav",
@@ -165,7 +165,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     ]) {
       await page.goto(embedRoute);
       await expect(page.locator('nav[aria-label="当前位置面包屑"]')).toHaveCount(0);
-      await expect(page.locator('[data-slot="page-header-slot-fallback"]')).toBeVisible();
+      await expect(page.locator('[data-slot="view-header-bar-inline"]')).toBeVisible();
       await assertZeroHorizontalOverflow(embedRoute);
     }
   });
@@ -494,6 +494,204 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       expect(pageErrors).toEqual([]);
     } finally {
       await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`);
+    }
+  });
+
+  test("Wave 4D geometric gates: Inbox tabs & Open Full Doc fit without clipping, Library list uses blocky SegmentedControl, and Threads row selection causes zero horizontal shift", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("w4dgeom");
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `W4D Clip-${suffix}`,
+          sourceUrl: `https://example.com/${suffix}`,
+          contentMarkdown: `Clip body for Wave 4D geometric verification (${suffix}).`,
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+
+    const articleRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `W4D Article-${suffix}`,
+          contentMarkdown: `# W4D Article-${suffix}\n\nSeeded article for Library filter gate.`,
+        },
+      },
+    );
+    expect(articleRes.status).toBe(201);
+    const articleId = articleRes.body.document.id;
+
+    const hostDocRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "outline",
+          title: `W4D Threads Doc-${suffix}`,
+          contentMarkdown: `# W4D Threads Doc-${suffix}`,
+        },
+      },
+    );
+    expect(hostDocRes.status).toBe(201);
+    const hostDocId = hostDocRes.body.document.id;
+
+    const b1 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
+      data: {
+        documentId: hostDocId,
+        adeKind: "bb",
+        externalThreadId: `w4d-t1-${suffix}`,
+        title: `W4D Alpha-${suffix}`,
+        status: "running",
+      },
+    });
+    const b2 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
+      data: {
+        documentId: hostDocId,
+        adeKind: "paseo",
+        externalThreadId: `w4d-t2-${suffix}`,
+        title: `W4D Beta-${suffix}`,
+        status: "waiting_input",
+      },
+    });
+    expect(b1.status).toBe(201);
+    expect(b2.status).toBe(201);
+
+    try {
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 1280, height: 800 },
+      ]) {
+        await page.setViewportSize(vp);
+
+        // 1. Inbox 4-tab zero clipping + "打开全文" button fully visible inside viewport & detail pane
+        await page.goto("/inbox?tab=clips");
+        const inboxPane = page.getByTestId("inbox-list-pane");
+        await expect(inboxPane).toBeVisible();
+        const tablist = inboxPane.getByRole("tablist");
+        await expect(tablist).toBeVisible();
+        const tabMetrics = await tablist.evaluate((el) => {
+          const listRect = el.getBoundingClientRect();
+          const tabs = Array.from(el.querySelectorAll('[role="tab"]'));
+          return {
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            listLeft: listRect.left,
+            listRight: listRect.right,
+            tabRects: tabs.map((tab) => {
+              const r = tab.getBoundingClientRect();
+              return { left: r.left, right: r.right, width: r.width };
+            }),
+          };
+        });
+        expect(tabMetrics.tabRects).toHaveLength(4);
+        expect(tabMetrics.scrollWidth).toBeLessThanOrEqual(tabMetrics.clientWidth + 1);
+        for (const rect of tabMetrics.tabRects) {
+          expect(rect.width).toBeGreaterThan(24);
+          expect(rect.left).toBeGreaterThanOrEqual(tabMetrics.listLeft - 1);
+          expect(rect.right).toBeLessThanOrEqual(tabMetrics.listRight + 1);
+        }
+
+        await inboxPane.getByText(`W4D Clip-${suffix}`).first().click();
+        const openFullBtn = page.getByTestId("inbox-open-full-doc-btn");
+        await expect(openFullBtn).toBeVisible();
+        const btnBox = await openFullBtn.boundingBox();
+        expect(btnBox).not.toBeNull();
+        expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(vp.width - 1);
+
+        // 2. Library list blocky SegmentedControl always visible & 1-click switchable
+        await page.goto("/library?view=list");
+        const listPane = page.getByTestId("library-list-pane");
+        await expect(listPane).toBeVisible();
+        const kindSegmented = page.getByTestId("library-list-kind-segmented");
+        await expect(kindSegmented).toBeVisible();
+        await page.getByTestId("library-kind-tab-article").click();
+        await expect(page.getByTestId("library-kind-tab-article")).toHaveAttribute(
+          "data-pressed",
+          "",
+        );
+        await expect(page).toHaveURL(/kind=article/);
+        await page.getByTestId("library-kind-tab-clip").click();
+        await expect(page.getByTestId("library-kind-tab-clip")).toHaveAttribute(
+          "data-pressed",
+          "",
+        );
+        await page.getByTestId("library-kind-tab-all").click();
+        await expect(page.getByTestId("library-kind-tab-all")).toHaveAttribute(
+          "data-pressed",
+          "",
+        );
+
+        // 3. Threads symmetric p-2 margins & zero horizontal shift on row selection
+        await page.goto("/threads");
+        const threadsPane = page.getByTestId("threads-list-pane");
+        await expect(threadsPane).toBeVisible();
+
+        const alphaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+          hasText: `W4D Alpha-${suffix}`,
+        });
+        const betaRow = threadsPane.locator('[data-testid="thread-list-row"]', {
+          hasText: `W4D Beta-${suffix}`,
+        });
+        await expect(alphaRow).toBeVisible();
+        await expect(betaRow).toBeVisible();
+
+        // Pick whichever row is currently unselected so we measure real unselected -> selected transition
+        const alphaSelected = await alphaRow.getAttribute("data-selected");
+        const targetRow = alphaSelected === "true" ? betaRow : alphaRow;
+        const targetTitleSpan = targetRow.locator("span.truncate").first();
+
+        const beforeTitleBox = await targetTitleSpan.boundingBox();
+        expect(beforeTitleBox).not.toBeNull();
+
+        await targetRow.click();
+        await expect(targetRow).toHaveAttribute("data-selected", "true");
+
+        const afterTitleBox = await targetTitleSpan.boundingBox();
+        const selectedRowBox = await targetRow.boundingBox();
+        const paneBox = await threadsPane.boundingBox();
+        expect(afterTitleBox).not.toBeNull();
+        expect(selectedRowBox).not.toBeNull();
+        expect(paneBox).not.toBeNull();
+
+        expect(Math.abs(afterTitleBox!.x - beforeTitleBox!.x)).toBeLessThanOrEqual(1);
+        const leftGap = selectedRowBox!.x - paneBox!.x;
+        const rightGap = paneBox!.x + paneBox!.width - (selectedRowBox!.x + selectedRowBox!.width);
+        expect(leftGap).toBeGreaterThanOrEqual(6);
+        expect(rightGap).toBeGreaterThanOrEqual(6);
+        expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(3);
+      }
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${b1.body.binding.id}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${b2.body.binding.id}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${articleId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${hostDocId}?hard=true`).catch(
+        () => undefined,
+      );
     }
   });
 });

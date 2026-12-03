@@ -6,7 +6,6 @@ export type EmbedHideTarget =
   | "topbar"
   | "inspector"
   | "mobileNav"
-  | "fab"
   | "quickCapture";
 export type EmbedDensity = "comfortable" | "compact";
 export type EmbedThemeOverride = "light" | "dark" | "system";
@@ -19,7 +18,6 @@ export interface EmbedConfig {
   readonly hideTopbar: boolean;
   readonly hideInspector: boolean;
   readonly hideMobileNav: boolean;
-  readonly hideFab: boolean;
   readonly hideQuickCapture: boolean;
   readonly themeOverride: EmbedThemeOverride | null;
   readonly density: EmbedDensity;
@@ -36,7 +34,6 @@ const VALID_HIDE_TARGETS = new Set<EmbedHideTarget>([
   "topbar",
   "inspector",
   "mobileNav",
-  "fab",
   "quickCapture",
 ]);
 
@@ -54,7 +51,6 @@ const DEFAULT_EMBED_CONFIG: EmbedConfig = {
   hideTopbar: false,
   hideInspector: false,
   hideMobileNav: false,
-  hideFab: false,
   hideQuickCapture: false,
   themeOverride: null,
   density: "comfortable",
@@ -80,7 +76,6 @@ function computeHiddenFlags(
   readonly hideTopbar: boolean;
   readonly hideInspector: boolean;
   readonly hideMobileNav: boolean;
-  readonly hideFab: boolean;
   readonly hideQuickCapture: boolean;
 } {
   const set = new Set<EmbedHideTarget>(explicitHidden);
@@ -92,7 +87,6 @@ function computeHiddenFlags(
     set.add("topbar");
     set.add("inspector");
     set.add("mobileNav");
-    set.add("fab");
     set.add("quickCapture");
   }
   const hidden = [...set];
@@ -102,7 +96,6 @@ function computeHiddenFlags(
     hideTopbar: set.has("topbar"),
     hideInspector: set.has("inspector"),
     hideMobileNav: set.has("mobileNav"),
-    hideFab: set.has("fab"),
     hideQuickCapture: set.has("quickCapture"),
   };
 }

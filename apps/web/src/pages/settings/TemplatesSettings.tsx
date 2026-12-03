@@ -12,7 +12,7 @@ import {
   useInkadeTemplates,
   useUpsertSpaceSchemaMutation,
 } from "@inkade/sdk/react";
-import { SpaceSchemaEditor } from "@inkade/views";
+import { SpaceSchemaEditor } from "../../features/shell/SpaceSchemaEditor.tsx";
 import {
   AlertDialog,
   AlertDialogClose,

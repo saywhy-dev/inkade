@@ -1,3 +1,4 @@
+import type { AttachmentRecord, DocumentRecord, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -8,20 +9,26 @@ import {
   DrawerTitle,
   ResizeHandle,
   ScrollArea,
-  cn,
 } from "@inkade/ui";
-import type { WorkspaceRightRailKind } from "@inkade/views";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
+import { useCallback, useEffect } from "react";
+import { DocumentInspectorPanel } from "../../features/docs/DocumentInspectorPanel.tsx";
+import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
+import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
+import { showErrorToast } from "../../lib/undo.ts";
 import { AskInkadePanel } from "../ask/AskInkadePanel.tsx";
-import { InspectorPanel } from "../InspectorPanel.tsx";
 
 export interface RightRailManagerProps {
   readonly activeRightRail: WorkspaceRightRailKind | null;
   readonly isDesktop: boolean;
   readonly isSettingsRoute: boolean;
   readonly hideInspector: boolean;
-  readonly docSidebarPanel: React.ReactNode | null;
+  readonly focusPanel?: React.ReactNode | undefined;
+  readonly tocPanel?: React.ReactNode | undefined;
+  readonly inspectorDocument?: DocumentRecord | null | undefined;
+  readonly inspectorNodeId?: OutlineNodeId | null | undefined;
   readonly railWidth: number;
   readonly onResizeDelta: (delta: number) => void;
   readonly onResizeStart: () => void;
@@ -29,8 +36,6 @@ export interface RightRailManagerProps {
   readonly onResetWidth: () => void;
   readonly onCloseRightRail: () => void;
   readonly onMobileOpenChange: (open: boolean) => void;
-  readonly onDesktopContainerChange: (el: HTMLElement | null) => void;
-  readonly onMobileContainerChange: (el: HTMLElement | null) => void;
 }
 
 export function RightRailManager({
@@ -38,7 +43,10 @@ export function RightRailManager({
   isDesktop,
   isSettingsRoute,
   hideInspector,
-  docSidebarPanel,
+  focusPanel,
+  tocPanel,
+  inspectorDocument = null,
+  inspectorNodeId = null,
   railWidth,
   onResizeDelta,
   onResizeStart,
@@ -46,24 +54,79 @@ export function RightRailManager({
   onResetWidth,
   onCloseRightRail,
   onMobileOpenChange,
-  onDesktopContainerChange,
-  onMobileContainerChange,
 }: RightRailManagerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const inspectorTab = useWorkspaceShellStore((s) => s.inspectorTab);
+  const setInspectorTab = useWorkspaceShellStore((s) => s.setInspectorTab);
+  const inspectorFocusSubTarget = useWorkspaceShellStore((s) => s.inspectorFocusSubTarget);
+  const inspectorFocusSeq = useWorkspaceShellStore((s) => s.inspectorFocusSeq);
+  const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
+
+  // Clear route-scoped rail modes ("focus", "toc") declaratively when the route owning them unmounts.
+  useEffect(() => {
+    if (activeRightRail === "focus" && !focusPanel) {
+      setActiveRightRail(null);
+    } else if (activeRightRail === "toc" && !tocPanel) {
+      setActiveRightRail(null);
+    }
+  }, [activeRightRail, focusPanel, setActiveRightRail, tocPanel]);
+
+  const handleDownloadAttachment = useCallback(
+    async (event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord): Promise<void> => {
+      if (!getStoredBearerToken()) {
+        return;
+      }
+      event.preventDefault();
+      try {
+        const bytes = await getInkadeClient().attachments.download(att.id);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        const blob = new Blob([copy], { type: att.mimeType || "application/octet-stream" });
+        const blobUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = blobUrl;
+        anchor.download = att.filename;
+        anchor.click();
+        URL.revokeObjectURL(blobUrl);
+      } catch (err) {
+        showErrorToast(t("inspector.downloadAttachmentFailed"), err);
+      }
+    },
+    [t],
+  );
 
   if (isSettingsRoute || hideInspector) {
     return null;
   }
 
-  const isPortalKind = activeRightRail === "focus" || activeRightRail === "comments";
   const hasVisibleRightRail =
-    activeRightRail !== null && (activeRightRail !== "toc" || Boolean(docSidebarPanel));
+    (activeRightRail === "inspector") ||
+    (activeRightRail === "ask") ||
+    (activeRightRail === "focus" && Boolean(focusPanel)) ||
+    (activeRightRail === "toc" && Boolean(tocPanel));
 
-  const renderContent = (isDrawer: boolean) => {
+  const renderContent = (isDrawer: boolean): React.ReactNode => {
     if (activeRightRail === "inspector") {
-      return <InspectorPanel isDrawer={isDrawer} />;
+      return (
+        <DocumentInspectorPanel
+          activeTab={inspectorTab}
+          documentId={inspectorDocument?.id ?? null}
+          fallbackDoc={inspectorDocument}
+          focusSeq={inspectorFocusSeq}
+          focusSubTarget={inspectorFocusSubTarget}
+          isDrawer={isDrawer}
+          onActiveTabChange={setInspectorTab}
+          onClose={onCloseRightRail}
+          onDownloadAttachment={(event, att) => void handleDownloadAttachment(event, att)}
+          open
+          selectedNodeId={inspectorNodeId}
+        />
+      );
     }
-    if (activeRightRail === "toc" && docSidebarPanel) {
+    if (activeRightRail === "focus" && focusPanel) {
+      return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{focusPanel}</div>;
+    }
+    if (activeRightRail === "toc" && tocPanel) {
       return (
         <div className="flex h-full flex-col bg-sidebar text-foreground">
           <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5">
@@ -80,7 +143,7 @@ export function RightRailManager({
             </Button>
           </div>
           <ScrollArea className="min-h-0 flex-1" scrollFade>
-            <div className="p-2.5">{docSidebarPanel}</div>
+            <div className="p-2.5">{tocPanel}</div>
           </ScrollArea>
         </div>
       );
@@ -113,13 +176,6 @@ export function RightRailManager({
             style={{ width: `${railWidth}px` }}
           >
             {renderContent(false)}
-            <div
-              className={cn(
-                "min-h-0 flex-1 overflow-hidden",
-                isPortalKind ? "flex flex-col" : "hidden",
-              )}
-              ref={onDesktopContainerChange}
-            />
           </aside>
         </>
       ) : null}
@@ -140,13 +196,6 @@ export function RightRailManager({
             </DrawerHeader>
             <DrawerPanel className="flex h-full flex-col p-0" scrollable={false}>
               {renderContent(true)}
-              <div
-                className={cn(
-                  "min-h-0 flex-1 overflow-hidden",
-                  isPortalKind ? "flex flex-col" : "hidden",
-                )}
-                ref={onMobileContainerChange}
-              />
             </DrawerPanel>
           </DrawerPopup>
         </Drawer>

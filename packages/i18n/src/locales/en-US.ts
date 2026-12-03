@@ -1261,6 +1261,10 @@ export const enUS: InkadeTranslationSchema = {
     tabConflicts: "Alerts",
     tabClips: "Captures",
     tabSnoozed: "Snoozed",
+    tabExceptionsShort: "Alerts",
+    tabDigestShort: "Digest",
+    tabClipsShort: "Clips",
+    tabSnoozedShort: "Snoozed",
     filterTabsAria: "Filter inbox by quiet bucket",
     kindBlockingQuestion: "Decision Needed",
     kindDigest: "Agent Digest",
@@ -1687,6 +1691,7 @@ export const enUS: InkadeTranslationSchema = {
     subtitle:
       "Unified ADE thread overview across all connected ADE and MCP hosts, prioritized by human attention.",
     searchPlaceholder: "Search threads, summaries, docs…",
+    resizeListAria: "Drag to resize threads list, double-click to reset",
     emptyTitle: "No ADE thread bindings",
     emptyDescPrefix: "Type",
     emptyDescSuffix:

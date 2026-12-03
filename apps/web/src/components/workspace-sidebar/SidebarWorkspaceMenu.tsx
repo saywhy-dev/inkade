@@ -19,7 +19,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@inkade/ui";
-import { useAccentPreset } from "@inkade/views/lib/preferences-store";
+import { useAccentPreset } from "../../features/shell/preferences-store.ts";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { DownloadIcon } from "@solar-icons/react/linear/download";

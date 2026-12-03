@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useSyncExternalStore } from "react";
-import { InspectorProvider } from "./hooks/use-inspector.tsx";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { router } from "./router.tsx";
@@ -42,9 +41,7 @@ export function App(): React.ReactElement {
       <QueryClientProvider client={queryClient}>
         <InkadeSdkProvider client={inkadeClient}>
           <ToastProvider position="bottom-right">
-            <InspectorProvider>
-              <RouterProvider router={router} />
-            </InspectorProvider>
+            <RouterProvider router={router} />
           </ToastProvider>
         </InkadeSdkProvider>
       </QueryClientProvider>

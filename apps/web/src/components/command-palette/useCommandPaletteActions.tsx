@@ -13,9 +13,9 @@ import {
   type CommandPaletteGroup,
   SpaceIcon,
 } from "@inkade/ui";
-import { getTodayDailyDate, shiftDailyDate } from "@inkade/views/lib/dates";
-import { useAccentPreset, useSurfaceTheme } from "@inkade/views/lib/preferences-store";
-import type { ParsedSuperCommandQuery } from "@inkade/views/lib/super-command-parser";
+import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
+import { useAccentPreset, useSurfaceTheme } from "../../features/shell/preferences-store.ts";
+import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import type { useNavigate } from "@tanstack/react-router";
 import { BoltIcon } from "@solar-icons/react/linear/bolt";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
@@ -43,7 +43,7 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import { useCallback, useMemo } from "react";
-import { useInspector } from "../../hooks/use-inspector.tsx";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 
 export interface UseCommandPaletteActionsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -92,7 +92,7 @@ export function useCommandPaletteActions({
   onCreateArticle,
   onExportZip,
 }: UseCommandPaletteActionsOptions) {
-  const { toggleOpen: toggleInspector } = useInspector();
+  const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
   const { accent, setAccent } = useAccentPreset();
 
@@ -307,7 +307,7 @@ export function useCommandPaletteActions({
             icon: <PanelRightCloseIcon className="size-4" />,
             keywords: ["focus", "rail", "kanban", "daily", "schedule"],
             onSelect: () => {
-              window.dispatchEvent(new CustomEvent("inkade:toggle-daily-focus-rail"));
+              useWorkspaceShellStore.getState().toggleRightRail("focus");
             },
           },
         ]
@@ -350,10 +350,10 @@ export function useCommandPaletteActions({
           if (!pathname.startsWith("/daily")) {
             void navigate({ to: "/daily" });
             window.setTimeout(() => {
-              window.dispatchEvent(new CustomEvent("inkade:open-daily-serendipity"));
+              useWorkspaceShellStore.getState().triggerDailySerendipity();
             }, 120);
           } else {
-            window.dispatchEvent(new CustomEvent("inkade:open-daily-serendipity"));
+            useWorkspaceShellStore.getState().triggerDailySerendipity();
           }
         },
       },

@@ -1,16 +1,14 @@
-import type { WorkspaceRightRailKind } from "@inkade/views";
+import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import {
   isEditableEventTarget,
   isImeEvent,
   isInsideOutlineEditor,
-} from "@inkade/views/lib/shortcuts";
-import { useWorkspaceTabsStore } from "@inkade/views/lib/workspace-tabs-store";
+} from "../../features/shell/shortcuts.ts";
+import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import type React from "react";
 import { useCallback, useEffect } from "react";
 import { tinykeys } from "tinykeys";
 import { useEventListener } from "usehooks-ts";
-import type { SettingsSectionId } from "../../pages/settings/types.ts";
-import type { DigitalGardenPresetSource } from "../DigitalGardenDialog.tsx";
 
 export interface ShellShortcutsBridgeProps {
   readonly pathname: string;
@@ -23,13 +21,9 @@ export interface ShellShortcutsBridgeProps {
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onToggleCommandPalette: () => void;
   readonly onToggleSettingsModal: () => void;
-  readonly onOpenSettingsModal: (section?: SettingsSectionId) => void;
   readonly onToggleRightRail: (kind: WorkspaceRightRailKind) => void;
-  readonly onSetRightRail: (kind: WorkspaceRightRailKind | null) => void;
   readonly onOpenShortcuts: () => void;
   readonly onOpenQuickCapture: () => void;
-  readonly onOpenSplitFromEvent: (docId: string) => void;
-  readonly onOpenGardenDialog: (preset: DigitalGardenPresetSource | null) => void;
   readonly onNavigate: (to: string) => void;
   readonly onNavigateRawPath: (rawPath: string) => void;
 }
@@ -45,40 +39,12 @@ export function ShellShortcutsBridge({
   onSetSidebarCollapsed,
   onToggleCommandPalette,
   onToggleSettingsModal,
-  onOpenSettingsModal,
   onToggleRightRail,
-  onSetRightRail,
   onOpenShortcuts,
   onOpenQuickCapture,
-  onOpenSplitFromEvent,
-  onOpenGardenDialog,
   onNavigate,
   onNavigateRawPath,
 }: ShellShortcutsBridgeProps): React.ReactNode {
-  useEffect(() => {
-    const onOpenSettings = (event: Event) => {
-      const custom = event as CustomEvent<{ readonly section?: SettingsSectionId | undefined }>;
-      onOpenSettingsModal(custom.detail?.section);
-    };
-    const onSplitEvent = (event: Event) => {
-      const custom = event as CustomEvent<{ readonly documentId?: string | undefined }>;
-      if (custom.detail?.documentId && custom.detail.documentId.trim().length > 0) {
-        onOpenSplitFromEvent(custom.detail.documentId);
-      }
-    };
-    const onOpenGarden = (event: Event) => {
-      const custom = event as CustomEvent<DigitalGardenPresetSource | undefined>;
-      onOpenGardenDialog(custom.detail ?? null);
-    };
-    window.addEventListener("inkade:open-settings-modal", onOpenSettings);
-    window.addEventListener("inkade:open-split-doc", onSplitEvent);
-    window.addEventListener("inkade:open-garden-dialog", onOpenGarden);
-    return () => {
-      window.removeEventListener("inkade:open-settings-modal", onOpenSettings);
-      window.removeEventListener("inkade:open-split-doc", onSplitEvent);
-      window.removeEventListener("inkade:open-garden-dialog", onOpenGarden);
-    };
-  }, [onOpenGardenDialog, onOpenSettingsModal, onOpenSplitFromEvent]);
 
   useEffect(() => {
     return tinykeys(window, {
@@ -174,7 +140,6 @@ export function ShellShortcutsBridge({
     isSettingsRoute,
     onNavigate,
     onOpenQuickCapture,
-    onSetRightRail,
     onSetSidebarCollapsed,
     onToggleCommandPalette,
     onToggleRightRail,

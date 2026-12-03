@@ -59,28 +59,3 @@ export function formatWeekdayShort(weekdayIndex: number, locale: "zh-CN" | "en-U
   const list = locale === "zh-CN" ? zh : en;
   return list[weekdayIndex] ?? "";
 }
-
-export type RelativeTimeTranslateFn = {
-  (key: "common.justNow"): string;
-  (
-    key: "common.secondsAgo" | "common.minutesAgo" | "common.hoursAgo" | "common.daysAgo",
-    opts: { readonly count: number },
-  ): string;
-};
-
-export function formatRelativeTime(
-  isoTimestamp: string,
-  t: RelativeTimeTranslateFn,
-): string {
-  const ts = Date.parse(isoTimestamp);
-  if (!Number.isFinite(ts)) return isoTimestamp;
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 15) return t("common.justNow");
-  if (diffSec < 60) return t("common.secondsAgo", { count: diffSec });
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return t("common.minutesAgo", { count: diffMin });
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return t("common.hoursAgo", { count: diffHours });
-  const diffDays = Math.floor(diffHours / 24);
-  return t("common.daysAgo", { count: diffDays });
-}

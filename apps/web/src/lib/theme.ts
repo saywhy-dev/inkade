@@ -16,17 +16,17 @@ let themeSwapRaf2: number | null = null;
  * Temporarily suppresses CSS transitions during surface theme swaps so background
  * colors switch crisp-to-crisp across panels without mismatched lag.
  */
-export function freezeTransitionsForThemeSwap(): void {
+export function freezeTransitionsForThemeSwap(root?: HTMLElement): void {
   if (typeof document === "undefined") return;
-  const root = document.documentElement;
+  const target = root ?? document.documentElement;
   if (
-    !root?.classList ||
-    typeof root.classList.add !== "function" ||
-    typeof root.classList.remove !== "function"
+    !target?.classList ||
+    typeof target.classList.add !== "function" ||
+    typeof target.classList.remove !== "function"
   ) {
     return;
   }
-  root.classList.add("inkade-theme-switching");
+  target.classList.add("inkade-theme-switching");
 
   if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
     if (themeSwapRaf1 !== null) window.cancelAnimationFrame(themeSwapRaf1);
@@ -35,11 +35,11 @@ export function freezeTransitionsForThemeSwap(): void {
       themeSwapRaf1 = null;
       themeSwapRaf2 = window.requestAnimationFrame(() => {
         themeSwapRaf2 = null;
-        root.classList.remove("inkade-theme-switching");
+        target.classList.remove("inkade-theme-switching");
       });
     });
   } else {
-    root.classList.remove("inkade-theme-switching");
+    target.classList.remove("inkade-theme-switching");
   }
 }
 

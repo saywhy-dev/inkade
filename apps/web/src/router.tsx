@@ -1,6 +1,9 @@
 import {
   asDocumentId,
   asSpaceId,
+  type OutlineNodeId,
+} from "@inkade/core";
+import {
   clipperPairSearchSchema,
   type ClipperPairSearchParams,
   dailySearchSchema,
@@ -17,17 +20,12 @@ import {
   type TasksSearchParams,
   threadsSearchSchema,
   type ThreadsSearchParams,
-  type OutlineNodeId,
-} from "@inkade/core";
-import type {
-  DailyViewUrlState,
-  DocumentListViewProps,
-  InboxViewUrlState,
-  LibraryViewUrlState,
-  ShareTargetParams,
-  TasksViewUrlState,
-  ThreadsViewUrlState,
-} from "@inkade/views";
+} from "./features/shell/route-search.ts";
+import type { DailyViewUrlState } from "./features/daily/DailyOutlineView.tsx";
+import type { DocumentListViewProps, LibraryViewUrlState } from "./features/library/DocumentListView.tsx";
+import type { InboxViewUrlState, ShareTargetParams } from "./features/inbox/InboxView.tsx";
+import type { TasksViewUrlState } from "./features/tasks/TasksView.tsx";
+import type { ThreadsViewUrlState } from "./features/threads/ThreadsView.tsx";
 import {
   createRootRoute,
   createRoute,
@@ -48,6 +46,7 @@ import { lazy, Suspense, useCallback } from "react";
 import { AppShell } from "./components/AppShell.tsx";
 import { AuthGate } from "./components/AuthGate.tsx";
 import { RouteContentFallback } from "./components/RouteContentFallback.tsx";
+import type {} from "./features/shell/route-meta.ts";
 import { getAppBasePath } from "./lib/base-path.ts";
 import { resolveSettingsSection } from "./pages/settings/types.ts";
 
@@ -70,23 +69,23 @@ function lazyNamed<TModule extends Record<string, unknown>, TKey extends keyof T
 }
 
 const LazyDailyOutlineView = lazyNamed(
-  () => import("@inkade/views/views/DailyOutlineView"),
+  () => import("./features/daily/DailyOutlineView.tsx"),
   "DailyOutlineView",
 );
 const LazyTasksView = lazyNamed(
-  () => import("@inkade/views/views/TasksView"),
+  () => import("./features/tasks/TasksView.tsx"),
   "TasksView",
 );
 const LazyDocumentListView = lazyNamed(
-  () => import("@inkade/views/views/DocumentListView"),
+  () => import("./features/library/DocumentListView.tsx"),
   "DocumentListView",
 );
 const LazyDocumentDetailView = lazyNamed(
-  () => import("@inkade/views/views/DocumentDetailView"),
+  () => import("./features/docs/DocumentDetailView.tsx"),
   "DocumentDetailView",
 );
 const LazyThreadsView = lazyNamed(
-  () => import("@inkade/views/views/ThreadsView"),
+  () => import("./features/threads/ThreadsView.tsx"),
   "ThreadsView",
 );
 const LazyAskPage = lazyNamed(() => import("./pages/AskPage.tsx"), "AskPage");
@@ -94,7 +93,7 @@ const LazyConnectAiPage = lazyNamed(
   () => import("./pages/ConnectAiPage.tsx"),
   "ConnectAiPage",
 );
-const LazyInboxView = lazyNamed(() => import("@inkade/views/views/inbox"), "InboxView");
+const LazyInboxView = lazyNamed(() => import("./features/inbox/InboxView.tsx"), "InboxView");
 const LazyTrashPage = lazyNamed(() => import("./pages/TrashPage.tsx"), "TrashPage");
 const LazySettingsPage = lazyNamed(
   () => import("./pages/SettingsPage.tsx"),
@@ -171,10 +170,11 @@ function LibraryRouteView(props: DocumentListViewProps) {
   const handleUrlStateChange = useCallback(
     (patch: Partial<LibraryViewUrlState>) => {
       const nextKind =
-        patch.kind === "all"
-          ? undefined
-          : patch.kind ??
-            (props.urlState?.kind === "all" ? undefined : props.urlState?.kind) ??
+        "kind" in patch
+          ? patch.kind === "all"
+            ? undefined
+            : patch.kind
+          : (props.urlState?.kind === "all" ? undefined : props.urlState?.kind) ??
             props.initialKind;
       const mergedSearch = {
         ...(props.initialTag ? { tag: props.initialTag } : {}),
@@ -386,12 +386,26 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["focus", "inspector", "ask"],
+    tabKind: "daily",
+    tabTitleKey: "tabs.daily",
+  },
   component: () => <Navigate to="/daily" />,
 });
 
 const dailyIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/daily",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["focus", "inspector", "ask"],
+    tabKind: "daily",
+    tabTitleKey: "tabs.daily",
+  },
   validateSearch: (search: Record<string, unknown>): DailySearchParams =>
     dailySearchSchema.parse(search),
   component: function DailyIndexRouteComponent() {
@@ -403,6 +417,13 @@ const dailyIndexRoute = createRoute({
 const dailyDateRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/daily/$date",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["focus", "inspector", "ask"],
+    tabKind: "daily",
+    tabTitleKey: "tabs.daily",
+  },
   validateSearch: (search: Record<string, unknown>): DailySearchParams =>
     dailySearchSchema.parse(search),
   component: function DailyDateRouteComponent() {
@@ -415,6 +436,13 @@ const dailyDateRoute = createRoute({
 const tasksRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tasks",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "tasks",
+    tabTitleKey: "tabs.tasks",
+  },
   validateSearch: (search: Record<string, unknown>): TasksSearchParams =>
     tasksSearchSchema.parse(search),
   component: function TasksRouteComponent() {
@@ -426,6 +454,13 @@ const tasksRoute = createRoute({
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/inbox",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "inbox",
+    tabTitleKey: "tabs.inbox",
+  },
   validateSearch: (search: Record<string, unknown>): InboxSearchParams =>
     inboxSearchSchema.parse(search),
   component: function InboxRouteComponent() {
@@ -446,6 +481,13 @@ const inboxRoute = createRoute({
 const libraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "library",
+    tabTitleKey: "tabs.library",
+  },
   validateSearch: (search: Record<string, unknown>): LibrarySearchParams =>
     librarySearchSchema.parse(search),
   component: function LibraryRouteComponent() {
@@ -468,6 +510,13 @@ const libraryRoute = createRoute({
 const spaceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/spaces/$spaceId",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "library",
+    tabTitleKey: "tabs.library",
+  },
   validateSearch: (search: Record<string, unknown>): LibrarySearchParams =>
     librarySearchSchema.parse(search),
   component: function SpaceRouteComponent() {
@@ -491,22 +540,27 @@ const spaceRoute = createRoute({
 const docRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/docs/$docId",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["toc", "inspector", "ask"],
+    tabKind: "doc",
+    tabTitleKey: "tabs.untitled",
+  },
   validateSearch: (search: Record<string, unknown>): DocDetailSearchParams =>
     docDetailSearchSchema.parse(search),
   component: function DocRouteComponent() {
     const { docId } = docRoute.useParams();
     const { nodeId, heading, highlight, page, annotation } = docRoute.useSearch();
     return (
-      <div className="h-full min-h-0 overflow-hidden">
-        <LazyDocumentDetailView
-          documentId={asDocumentId(docId)}
-          focusAnnotationId={annotation}
-          focusHeading={heading}
-          focusHighlightId={highlight}
-          focusNodeId={nodeId}
-          focusPage={page}
-        />
-      </div>
+      <LazyDocumentDetailView
+        documentId={asDocumentId(docId)}
+        focusAnnotationId={annotation}
+        focusHeading={heading}
+        focusHighlightId={highlight}
+        focusNodeId={nodeId}
+        focusPage={page}
+      />
     );
   },
 });
@@ -514,24 +568,52 @@ const docRoute = createRoute({
 const askRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ask",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: true,
+    rightRailCapabilities: ["ask"],
+    tabKind: "ask",
+    tabTitleKey: "tabs.ask",
+  },
   component: () => <LazyAskPage />,
 });
 
 const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/connect",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    rightRailCapabilities: ["ask"],
+    tabKind: "connect-ai",
+    tabTitleKey: "tabs.connectAi",
+  },
   component: () => <LazyConnectAiPage />,
 });
 
 const graphRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/graph",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "graph",
+    tabTitleKey: "tabs.graph",
+  },
   component: () => <LazyGraphPage />,
 });
 
 const threadsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/threads",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["inspector", "ask"],
+    tabKind: "threads",
+    tabTitleKey: "tabs.threads",
+  },
   validateSearch: (search: Record<string, unknown>): ThreadsSearchParams =>
     threadsSearchSchema.parse(search),
   component: function ThreadsRouteComponent() {
@@ -543,12 +625,27 @@ const threadsRoute = createRoute({
 const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/trash",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    rightRailCapabilities: ["ask"],
+    tabKind: "other",
+    tabTitleKey: "tabs.untitled",
+  },
   component: () => <LazyTrashPage />,
 });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isSettings: true,
+    rightRailCapabilities: [],
+    tabKind: "settings",
+    tabTitleKey: "tabs.settings",
+  },
   validateSearch: (search: Record<string, unknown>): SettingsSearchParams =>
     settingsSearchSchema.parse(search),
   component: function SettingsIndexRouteComponent() {
@@ -566,6 +663,14 @@ const settingsRoute = createRoute({
 const settingsSectionRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/settings/$section",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isSettings: true,
+    rightRailCapabilities: [],
+    tabKind: "settings",
+    tabTitleKey: "tabs.settings",
+  },
   component: function SettingsSectionRouteComponent() {
     const { section } = settingsSectionRoute.useParams();
     const resolved = resolveSettingsSection(section);
@@ -579,6 +684,12 @@ const settingsSectionRoute = createRoute({
 const publicShareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/share/$token",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isPublic: true,
+    rightRailCapabilities: [],
+  },
   component: function PublicShareRouteComponent() {
     const { token } = publicShareRoute.useParams();
     return <LazyPublicSharePage token={token} />;
@@ -588,6 +699,12 @@ const publicShareRoute = createRoute({
 const publicSiteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/site/$slug",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isPublic: true,
+    rightRailCapabilities: [],
+  },
   component: function PublicSiteRouteComponent() {
     const { slug } = publicSiteRoute.useParams();
     return <LazyPublicSitePage slug={slug} />;
@@ -597,6 +714,12 @@ const publicSiteRoute = createRoute({
 const publicSiteDocRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/site/$slug/$docSlug",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isPublic: true,
+    rightRailCapabilities: [],
+  },
   component: function PublicSiteDocRouteComponent() {
     const { slug, docSlug } = publicSiteDocRoute.useParams();
     return <LazyPublicSitePage docSlug={docSlug} slug={slug} />;
@@ -606,6 +729,12 @@ const publicSiteDocRoute = createRoute({
 const clipperPairRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/clipper/pair",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isPublic: true,
+    rightRailCapabilities: [],
+  },
   validateSearch: (search: Record<string, unknown>): ClipperPairSearchParams =>
     clipperPairSearchSchema.parse(search),
   component: function ClipperPairRouteComponent() {

@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { buildDispatchPrompt } from "@inkade/ade-kit";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import { setInkadeLocale } from "@inkade/i18n";
-import { formatDailyHeading, getRelativeDailyBadge, shiftDailyDate } from "@inkade/views/lib/dates";
-import { buildMcpConfigSnippet } from "@inkade/views/lib/mcp-snippet";
-import { isImeEvent } from "@inkade/views/lib/shortcuts";
+import { formatDailyHeading, getRelativeDailyBadge, shiftDailyDate } from "../features/shell/dates.ts";
+import { buildMcpConfigSnippet } from "../features/connect/mcp-snippet.ts";
+import { isImeEvent } from "../features/shell/shortcuts.ts";
 
 describe("apps/web helpers", () => {
   test("buildMcpConfigSnippet produces valid Streamable HTTP config JSON", () => {

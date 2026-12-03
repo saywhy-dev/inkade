@@ -15,9 +15,8 @@ import {
   TooltipTrigger,
   ListTreeIcon,
 } from "@inkade/ui";
-import type { WorkspaceRightRailKind } from "@inkade/views";
-import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
-import { useNavigate } from "@tanstack/react-router";
+import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
+import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
@@ -41,6 +40,8 @@ export interface TopHeaderBarProps {
   readonly inspectorOpen: boolean;
   readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
   readonly hasDocToc?: boolean | undefined;
+  readonly hasViewHeader?: boolean | undefined;
+  readonly viewHeader?: React.ReactNode | undefined;
   readonly scrolled?: boolean | undefined;
   readonly scrollProgress?: number | undefined;
   readonly inspectorDoc: DocumentRecord | null;
@@ -50,7 +51,6 @@ export interface TopHeaderBarProps {
   readonly hideSidebarTrigger?: boolean | undefined;
   readonly hideQuickCapture?: boolean | undefined;
   readonly hideInspector?: boolean | undefined;
-  readonly onHeaderSlotRef?: ((el: HTMLElement | null) => void) | undefined;
   readonly onOpenMobileNav: () => void;
   readonly onExpandSidebar: () => void;
   readonly onOpenCommandPalette: () => void;
@@ -68,6 +68,8 @@ export function TopHeaderBar({
   inspectorOpen,
   activeRightRail,
   hasDocToc = false,
+  hasViewHeader = false,
+  viewHeader,
   scrolled = false,
   scrollProgress,
   inspectorDoc,
@@ -77,7 +79,6 @@ export function TopHeaderBar({
   hideSidebarTrigger = false,
   hideQuickCapture = false,
   hideInspector = false,
-  onHeaderSlotRef,
   onOpenMobileNav,
   onExpandSidebar,
   onOpenCommandPalette,
@@ -87,7 +88,6 @@ export function TopHeaderBar({
   onBackToWorkspace,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const navigate = useNavigate();
   const headerRef = useRef<HTMLElement | null>(null);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
@@ -100,14 +100,6 @@ export function TopHeaderBar({
   useEffect(() => {
     headerTooltipHandle.close();
   }, [headerTooltipHandle, pathname, searchStr]);
-
-  useEffect(() => {
-    const onOpenReview = (): void => {
-      void navigate({ to: "/inbox", search: { tab: "digest" } });
-    };
-    window.addEventListener("inkade:open-review-center", onOpenReview);
-    return () => window.removeEventListener("inkade:open-review-center", onOpenReview);
-  }, [navigate]);
 
   useEffect(() => {
     const headerEl = headerRef.current;
@@ -179,16 +171,6 @@ export function TopHeaderBar({
       ? Math.min(1, Math.max(0, scrollProgress))
       : undefined;
   const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
-  const isPageSlotRoute =
-    !isSettingsRoute &&
-    (pathname === "/daily" ||
-      pathname.startsWith("/daily/") ||
-      pathname === "/tasks" ||
-      pathname === "/inbox" ||
-      pathname === "/library" ||
-      pathname.startsWith("/spaces/") ||
-      pathname.startsWith("/docs/") ||
-      pathname === "/threads");
 
   return (
     <TooltipProvider closeDelay={0} delay={80}>
@@ -256,10 +238,10 @@ export function TopHeaderBar({
             aria-label={t("nav.breadcrumbAria")}
             className={cn(
               "min-w-0 shrink-0 overflow-hidden pl-0.5",
-              isPageSlotRoute ? "max-w-[75%] md:w-0 md:flex-none md:p-0" : "max-w-[60%] md:max-w-[38%]",
+              hasViewHeader ? "max-w-[75%] md:w-0 md:flex-none md:p-0" : "max-w-[60%] md:max-w-[38%]",
             )}
           >
-            {!isPageSlotRoute ? (
+            {!hasViewHeader ? (
               <div className="hidden min-w-0 items-center md:flex">
                 <TopHeaderBreadcrumb
                   docs={docs}
@@ -299,8 +281,9 @@ export function TopHeaderBar({
             <div
               className="hidden min-w-0 flex-1 items-center justify-between gap-2 md:flex"
               data-slot="topbar-page-slot"
-              ref={onHeaderSlotRef}
-            />
+            >
+              {viewHeader}
+            </div>
           ) : (
             <div className="flex-1" />
           )}

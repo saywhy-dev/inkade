@@ -45,14 +45,14 @@ describe("eslint-plugin-inkade-architecture", () => {
     const invalid = await lintSnippet(
       "inkade-arch/no-reexport-shim",
       `export { WorkspaceBadge } from "./WorkspaceBadge.tsx";\n`,
-      "packages/views/src/components/WorkspaceBadgeShim.tsx",
+      "apps/web/src/features/shell/WorkspaceBadgeShim.tsx",
     );
     expect(invalid.length).toBe(1);
 
     const validIndex = await lintSnippet(
       "inkade-arch/no-reexport-shim",
       `export { WorkspaceBadge } from "./WorkspaceBadge.tsx";\n`,
-      "packages/views/src/components/index.ts",
+      "apps/web/src/features/shell/index.ts",
     );
     expect(validIndex).toEqual([]);
   });
@@ -61,35 +61,35 @@ describe("eslint-plugin-inkade-architecture", () => {
     const barPropInvalid = await lintSnippet(
       "inkade-arch/no-priority-left-stripe",
       `export const PRIORITY_STYLE = { barClass: "bg-red-500" };\n`,
-      "packages/views/src/components/TaskItemCard.tsx",
+      "apps/web/src/features/tasks/TaskItemCard.tsx",
     );
     expect(barPropInvalid.length).toBe(1);
 
     const barAccessInvalid = await lintSnippet(
       "inkade-arch/no-priority-left-stripe",
       `export function readBar(x: { barClass?: string }) { return x.barClass; }\n`,
-      "packages/views/src/components/TaskItemCard.tsx",
+      "apps/web/src/features/tasks/TaskItemCard.tsx",
     );
     expect(barAccessInvalid.length).toBe(1);
 
     const borderClassInvalid = await lintSnippet(
       "inkade-arch/no-priority-left-stripe",
       `export function Row() { return <div className="border-l-4 border-amber-500 px-3" />; }\n`,
-      "packages/views/src/components/TaskItemCard.tsx",
+      "apps/web/src/features/tasks/TaskItemCard.tsx",
     );
     expect(borderClassInvalid.length).toBe(1);
 
     const indentGuideValid = await lintSnippet(
       "inkade-arch/no-priority-left-stripe",
       `export function Subtasks() { return <div className="mt-2 border-l-2 border-border/70 pl-3" />; }\n`,
-      "packages/views/src/components/TaskItemCard.tsx",
+      "apps/web/src/features/tasks/TaskItemCard.tsx",
     );
     expect(indentGuideValid).toEqual([]);
 
     const blockquoteValid = await lintSnippet(
       "inkade-arch/no-priority-left-stripe",
       `export function QuoteCard() { return <blockquote className="border-l-2 border-primary/40 pl-2">Quote</blockquote>; }\n`,
-      "packages/views/src/components/ThreadCard.tsx",
+      "apps/web/src/features/threads/ThreadCard.tsx",
     );
     expect(blockquoteValid).toEqual([]);
   });
@@ -98,7 +98,7 @@ describe("eslint-plugin-inkade-architecture", () => {
     const headerInvalid = await lintSnippet(
       "inkade-arch/no-toolbar-odometer",
       `import { NumberTicker } from "@inkade/ui";\nexport function TasksHeaderBar() { return <NumberTicker value={12} />; }\n`,
-      "packages/views/src/views/tasks/TasksHeaderBar.tsx",
+      "apps/web/src/features/tasks/TasksHeaderBar.tsx",
     );
     expect(headerInvalid.length).toBe(2);
 
@@ -112,7 +112,7 @@ describe("eslint-plugin-inkade-architecture", () => {
     const dashboardValid = await lintSnippet(
       "inkade-arch/no-toolbar-odometer",
       `import { NumberTicker } from "@inkade/ui";\nexport function AnalyticsSummaryWidget() { return <NumberTicker value={42} />; }\n`,
-      "packages/views/src/views/AnalyticsSummaryWidget.tsx",
+      "apps/web/src/features/shell/AnalyticsSummaryWidget.tsx",
     );
     expect(dashboardValid).toEqual([]);
   });

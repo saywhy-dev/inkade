@@ -56,7 +56,7 @@ import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { getApiBaseUrl, getInkadeClient } from "../../lib/api.ts";
-import { buildMcpConfigSnippet } from "@inkade/views/lib/mcp-snippet";
+import { buildMcpConfigSnippet } from "../../features/connect/mcp-snippet.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import {
   DangerZone,

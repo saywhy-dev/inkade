@@ -1,7 +1,7 @@
 import { MOTION_PROFILES, type MotionProfile } from "@inkade/core";
 import { useInkadeTranslation, type InkadeTranslationSchema } from "@inkade/i18n";
 import { Badge, Input, Kbd, SegmentedControl, SegmentedControlItem, Switch } from "@inkade/ui";
-import { useHoverPeekPreference, useMotionProfile } from "@inkade/views/lib/preferences-store";
+import { useHoverPeekPreference, useMotionProfile } from "../../features/shell/preferences-store.ts";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useMemo, useState } from "react";

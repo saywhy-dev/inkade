@@ -1,11 +1,10 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
-@import "@inkade/views/calendar-skeleton.css";
-@import "@inkade/views/calendar-palette.css";
-@import "@inkade/views/calendar-theme.css";
+@import "@fullcalendar/react/skeleton.css";
+@import "@fullcalendar/react/themes/classic/palette.css";
+@import "@fullcalendar/react/themes/classic/theme.css";
 
 @source "../../../packages/ui/src";
-@source "../../../packages/views/src";
 @source "./";
 
 @layer base {
@@ -89,24 +88,7 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
   height: 2.1rem;
 }
 
-.inkade-fc-container .fc-R7 {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important;
-  clip-path: inset(50%) !important;
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
-
 .inkade-fc-container [data-today="true"],
 .inkade-fc-container .fc-day-today {
   background-color: color-mix(in srgb, var(--primary) 6%, transparent);
-}
-
-.inkade-fc-container .fc-classic-JIC.fc-classic-k3f {
-  padding-bottom: 0;
-  border-bottom: 0;
-  background-color: transparent;
 }

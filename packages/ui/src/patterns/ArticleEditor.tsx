@@ -439,8 +439,9 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
             return false;
           },
         },
-        onUpdate({ editor: activeEditor }) {
+        onUpdate({ editor: activeEditor, transaction }) {
           updateTrigger(activeEditor);
+          if (!transaction.docChanged) return;
           noopDebounce.current?.(activeEditor);
         },
         onSelectionUpdate({ editor: activeEditor }) {

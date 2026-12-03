@@ -1,7 +1,7 @@
 import type { DocumentRecord, DocumentSummary, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DocumentKindIcon, SpaceIcon, TagPill } from "@inkade/ui";
-import { getRelativeDailyBadge, getTodayDailyDate } from "@inkade/views/lib/dates";
+import { getRelativeDailyBadge, getTodayDailyDate } from "../../features/shell/dates.ts";
 import { Link } from "@tanstack/react-router";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";

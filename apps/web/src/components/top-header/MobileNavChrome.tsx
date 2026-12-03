@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
-import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
+import { useUnifiedWorkspaceBadges } from "../../features/inbox/use-unified-badges.ts";
 import { Link } from "@tanstack/react-router";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";

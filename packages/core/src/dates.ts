@@ -59,3 +59,66 @@ export function parseIsoToLocalCalendarDate(
   const [year = 1970, month = 1, day = 1] = isoDate.split("-").map(Number);
   return new Date(year, month - 1, day);
 }
+
+export interface FormatRelativeTimeOptions {
+  readonly nowMs?: number | undefined;
+  readonly maxRelativeDays?: number | undefined;
+  readonly locale?: string | undefined;
+}
+
+const rtfCache = new Map<string, Intl.RelativeTimeFormat>();
+
+function getRelativeTimeFormatter(locale: string): Intl.RelativeTimeFormat | null {
+  if (typeof Intl === "undefined" || typeof Intl.RelativeTimeFormat !== "function") {
+    return null;
+  }
+  const cached = rtfCache.get(locale);
+  if (cached) return cached;
+  const created = new Intl.RelativeTimeFormat(locale, {
+    numeric: "auto",
+    style: "narrow",
+  });
+  rtfCache.set(locale, created);
+  return created;
+}
+
+/**
+ * Formats an ISO timestamp as a concise localized relative string via `Intl.RelativeTimeFormat`,
+ * falling back to `YYYY-MM-DD` beyond `maxRelativeDays` (default 14) or when parsing fails.
+ */
+export function formatRelativeTime(
+  isoDate: string,
+  options?: FormatRelativeTimeOptions,
+): string {
+  const parsed = Date.parse(isoDate);
+  if (!Number.isFinite(parsed)) {
+    return isoDate;
+  }
+  const nowMs = options?.nowMs ?? Date.now();
+  const maxRelativeDays = options?.maxRelativeDays ?? 14;
+  const locale = options?.locale ?? "en-US";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
+  const rtf = getRelativeTimeFormatter(locale);
+
+  if (diffSec < 15) {
+    return rtf ? rtf.format(0, "second") : locale.startsWith("zh") ? "现在" : "now";
+  }
+  if (diffSec < 60) {
+    return rtf ? rtf.format(-diffSec, "second") : `${diffSec}s`;
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return rtf ? rtf.format(-diffMin, "minute") : `${diffMin}m`;
+  }
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) {
+    return rtf ? rtf.format(-diffHour, "hour") : `${diffHour}h`;
+  }
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < maxRelativeDays) {
+    return rtf ? rtf.format(-diffDay, "day") : `${diffDay}d`;
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(isoDate)
+    ? isoDate.slice(0, 10)
+    : formatLocalIsoDate(new Date(parsed));
+}

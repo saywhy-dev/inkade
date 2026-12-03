@@ -14,25 +14,27 @@ import {
   useInkadeSpaces,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
-import type {
-  CommandPaletteEntry,
-  CommandPaletteFilterChip,
-  CommandPaletteScopeLockChip,
-  CommandPaletteSearchHit,
-  CommandPaletteUrlClipAction,
-  CommandSearchMode,
+import {
+  type CommandPaletteEntry,
+  type CommandPaletteFilterChip,
+  type CommandPaletteScopeLockChip,
+  type CommandPaletteSearchHit,
+  type CommandPaletteUrlClipAction,
+  type CommandSearchMode,
+  INKADE_MEDIA_QUERIES,
 } from "@inkade/ui";
-import type { DispatchAdeTarget } from "@inkade/views/components/DispatchAdeDialog";
-import { getTodayDailyDate } from "@inkade/views/lib/dates";
+import type { DispatchAdeTarget } from "../../features/shell/DispatchAdeDialog.tsx";
+import { getTodayDailyDate } from "../../features/shell/dates.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import {
   matchesDocumentSuperFilters,
   parseSuperCommandQuery,
   tagMatchesFilter,
-} from "@inkade/views/lib/super-command-parser";
+} from "../../features/shell/super-command-parser.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useDebounceValue } from "usehooks-ts";
+import { useDebounceValue, useMediaQuery } from "usehooks-ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import {
   isBlankDailyDoc,
@@ -52,6 +54,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const queryClient = useQueryClient();
+  const isDesktopViewport = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
 
   const [query, setQuery] = useState("");
   const [debouncedQuery] = useDebounceValue(open ? query.trim() : "", 180);
@@ -462,30 +465,20 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     (documentId: DocumentId) => {
       recordRecentDocVisit(documentId);
       setRecentVisitsVersion((v) => v + 1);
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("inkade:open-split-doc", { detail: { documentId } }),
-        );
-        const isDesktopViewport = window.matchMedia("(min-width: 1024px)").matches;
-        if (isDesktopViewport) {
-          return;
-        }
+      useWorkspaceShellStore.getState().openSplitDocument(documentId);
+      if (isDesktopViewport) {
+        return;
       }
       if (!pathname.startsWith("/docs/")) {
         void navigate({ to: "/docs/$docId", params: { docId: documentId } });
       }
     },
-    [navigate, pathname],
+    [isDesktopViewport, navigate, pathname],
   );
 
   const handleDispatchAde = useCallback(
     (documentId: DocumentId, title: string) => {
       const existingDoc = docById.get(documentId);
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("inkade:dispatch-ade", { detail: { documentId, title } }),
-        );
-      }
       if (existingDoc?.kind === "outline" && existingDoc.dailyDate) {
         void navigate({
           to: "/daily/$date",

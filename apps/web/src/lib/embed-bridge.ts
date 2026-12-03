@@ -14,7 +14,7 @@ import {
   parseHostToInkadeMessage,
   type SelectionAnchor,
 } from "@inkade/core";
-import { usePreferencesStore } from "@inkade/views/lib/preferences-store";
+import { usePreferencesStore } from "../features/shell/preferences-store.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getEmbedSessionId, getInkadeClient } from "./api.ts";
 import { getAppBasePath } from "./base-path.ts";

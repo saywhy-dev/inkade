@@ -22,6 +22,7 @@ import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizonta
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 
 export const ONBOARDING_DISMISSED_STORAGE_KEY = "inkade:onboarding:dismissed";
 export const ONBOARDING_STEPS_STORAGE_KEY = "inkade:onboarding:completed-steps";
@@ -75,35 +76,11 @@ function persistCompletedSteps(next: ReadonlySet<OnboardingStepId>): void {
 }
 
 function defaultOpenCommandPalette(): void {
-  if (typeof window === "undefined") return;
-  try {
-    const isMac =
-      typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform);
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "k",
-        metaKey: isMac,
-        ctrlKey: !isMac,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  } catch {
-    // ignore synthetic event errors in restricted environments
-  }
+  useWorkspaceShellStore.getState().setCommandOpen(true);
 }
 
 function defaultOpenSettings(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.dispatchEvent(
-      new CustomEvent("inkade:open-settings-modal", {
-        detail: { section: "appearance" },
-      }),
-    );
-  } catch {
-    // ignore event errors
-  }
+  useWorkspaceShellStore.getState().openSettingsModal("appearance");
 }
 
 function defaultNavigate(to: string): void {
