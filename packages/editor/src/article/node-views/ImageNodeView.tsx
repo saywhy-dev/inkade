@@ -107,7 +107,7 @@ export function ImageNodeView({
           {/* Floating Hover / Selected Toolbar (outside overflow-hidden frame so narrow images never clip controls) */}
           <div
             className={cn(
-              "not-typeset absolute top-2 right-2 z-10 flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-1 text-popover-foreground shadow-[var(--shadow-overlay)] backdrop-blur-sm transition-opacity",
+              "not-typeset absolute top-2 right-2 z-10 flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-sm transition-opacity",
               selected
                 ? "opacity-100"
                 : "pointer-events-none opacity-0 group-hover/img:pointer-events-auto group-hover/img:opacity-100",

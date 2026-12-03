@@ -197,7 +197,7 @@ export function EditorBubbleMenu({
   const drawerContent =
     activeDrawer === "turn" ? (
       <div
-        className="w-44 max-w-[calc(100vw-24px)] rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--shadow-overlay)]"
+        className="w-44 max-w-[calc(100vw-24px)] rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
         data-slot="editor-bubble-turn-panel"
       >
         <GlideHighlight
@@ -288,7 +288,7 @@ export function EditorBubbleMenu({
       </div>
     ) : activeDrawer === "highlight" ? (
       <div
-        className="flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover px-2.5 py-1.5 text-popover-foreground shadow-[var(--shadow-overlay)]"
+        className="flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover px-2.5 py-1.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
         data-slot="editor-bubble-highlight-panel"
       >
         {HIGHLIGHT_COLOR_SWATCHES.map((sw) => (
@@ -336,7 +336,7 @@ export function EditorBubbleMenu({
       </div>
     ) : activeDrawer === "link" ? (
       <form
-        className="flex max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-1.5 text-popover-foreground shadow-[var(--shadow-overlay)]"
+        className="flex max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-1.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
         data-slot="editor-bubble-link-panel"
         noValidate
         onSubmit={(e) => {
@@ -397,7 +397,7 @@ export function EditorBubbleMenu({
       </form>
     ) : activeDrawer === "note" && onCreateHighlight && noteRange ? (
       <form
-        className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--shadow-overlay)]"
+        className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
         data-slot="editor-bubble-note-panel"
         noValidate
         onSubmit={(e) => {

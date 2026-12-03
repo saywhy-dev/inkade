@@ -252,7 +252,7 @@ export function AdeInlineActionMenu({
 
   const content = (
     <div
-      className="not-typeset fixed z-50 flex w-[26rem] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--shadow-overlay)]"
+      className="not-typeset fixed z-50 flex w-[26rem] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
       data-inkade-ui-overlay="true"
       data-slot="ade-inline-action-menu"
       data-testid="editor-ade-action-menu"

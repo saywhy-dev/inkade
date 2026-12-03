@@ -370,12 +370,14 @@
       "version": "0.1.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
+        "@ctrl-ui/react": "^0.15.0",
         "@inkade/i18n": "workspace:*",
         "@lobehub/icons-static-svg": "^1.107.0",
         "@solar-icons/react": "^2.8.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "kubai-icons-react": "^0.21.1",
+        "lucide-react": "^1.87.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "react-hook-form": "^7.92.0",
@@ -665,6 +667,8 @@
     "@braintree/sanitize-url": ["@braintree/sanitize-url@7.1.2", "https://registry.npmmirror.com/@braintree/sanitize-url/-/sanitize-url-7.1.2.tgz", {}, "sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA=="],
 
     "@chevrotain/types": ["@chevrotain/types@11.1.2", "https://registry.npmmirror.com/@chevrotain/types/-/types-11.1.2.tgz", {}, "sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw=="],
+
+    "@ctrl-ui/react": ["@ctrl-ui/react@0.15.0", "https://registry.npmmirror.com/@ctrl-ui/react/-/react-0.15.0.tgz", { "peerDependencies": { "@base-ui/react": "^1.9.0", "@biomejs/biome": ">=2.5.0", "@codemirror/commands": "6.11.1", "@codemirror/lang-markdown": "6.5.2", "@codemirror/language": "6.13.1", "@codemirror/state": "6.7.6", "@codemirror/view": "6.43.15", "@lezer/common": "1.5.6", "@lezer/markdown": "1.8.1", "@tanstack/charts": "^1.5.0", "@tanstack/react-virtual": "^3.14.28", "@tiptap/core": "3.35.0", "@tiptap/extension-image": "3.35.0", "@tiptap/extension-list": "3.35.0", "@tiptap/extension-paragraph": "3.35.0", "@tiptap/extension-table": "3.35.0", "@tiptap/markdown": "3.35.0", "@tiptap/pm": "3.35.0", "@tiptap/react": "3.35.0", "@tiptap/starter-kit": "3.35.0", "@xyflow/react": "^13.0.3", "class-variance-authority": "^0.7.1", "clsx": "^2.1.1", "cmdk": "^1.1.1", "diff": "^9.0.0", "frimousse": "^0.4.0", "libphonenumber-js": "^1.13.17", "lucide-react": "^1.78.0", "prosemirror-commands": "^1.7.2", "prosemirror-history": "^1.5.2", "prosemirror-keymap": "^1.2.3", "prosemirror-model": "^1.25.13", "prosemirror-state": "^1.4.4", "prosemirror-view": "^1.43.1", "react": "^19.2.8", "react-day-picker": "^10.0.2", "react-dom": "^19.2.8", "react-email": "^6.11.16", "react-phone-number-input": "^3.4.18", "react-resizable-panels": "^4.24.1", "shiki": "^4.6.0", "streamdown": "^2.8.0", "tailwind-merge": "^3.7.1", "zod": "^4.6.7" }, "optionalPeers": ["@biomejs/biome", "@codemirror/commands", "@codemirror/lang-markdown", "@codemirror/language", "@codemirror/state", "@codemirror/view", "@lezer/common", "@lezer/markdown", "@tanstack/charts", "@tanstack/react-virtual", "@tiptap/core", "@tiptap/extension-image", "@tiptap/extension-list", "@tiptap/extension-paragraph", "@tiptap/extension-table", "@tiptap/markdown", "@tiptap/pm", "@tiptap/react", "@tiptap/starter-kit", "@xyflow/react", "cmdk", "diff", "frimousse", "libphonenumber-js", "prosemirror-commands", "prosemirror-history", "prosemirror-keymap", "prosemirror-model", "prosemirror-state", "prosemirror-view", "react-day-picker", "react-email", "react-phone-number-input", "react-resizable-panels", "shiki", "streamdown", "zod"], "bin": { "control-ui-grit": "lint/write-grit-rules.mjs" } }, "sha512-5Sc40eVXzSIaS1PGOOHjwdZ6BSjvdTL9DzZngWWMkn7U4SqKMBwT1TJmyJO1+JonjfisT60ffqVTcTf26Se0mw=="],
 
     "@drizzle-team/brocli": ["@drizzle-team/brocli@0.10.2", "https://registry.npmmirror.com/@drizzle-team/brocli/-/brocli-0.10.2.tgz", {}, "sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w=="],
 
@@ -2375,6 +2379,8 @@
     "loose-envify": ["loose-envify@1.4.0", "https://registry.npmmirror.com/loose-envify/-/loose-envify-1.4.0.tgz", { "dependencies": { "js-tokens": "^3.0.0 || ^4.0.0" }, "bin": { "loose-envify": "cli.js" } }, "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q=="],
 
     "lru-cache": ["lru-cache@11.5.3", "https://registry.npmmirror.com/lru-cache/-/lru-cache-11.5.3.tgz", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
+
+    "lucide-react": ["lucide-react@1.87.0", "https://registry.npmmirror.com/lucide-react/-/lucide-react-1.87.0.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-SknCZh7z3kMrElgPqccejETuS8GQwm69UoISu9XyeyXZIXdVUmrBukvbfAsy81JwrrojoiyZmnYRo/uzABIpFw=="],
 
     "magic-string": ["magic-string@0.30.21", "https://registry.npmmirror.com/magic-string/-/magic-string-0.30.21.tgz", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.5" } }, "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="],
 

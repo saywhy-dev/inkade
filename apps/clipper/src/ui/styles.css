@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui-clipper.css";
 
 @source "../../../../packages/ui/src/primitives/*.tsx";
 @source "../../../../packages/ui/src/lib/*.ts";

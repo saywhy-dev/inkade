@@ -60,7 +60,7 @@ export function MenuPopup({
       >
         <MenuPrimitive.Popup
           className={cn(
-            "relative flex min-w-32 origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--shadow-overlay)] outline-none transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] focus:outline-none data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-ending-style:duration-[var(--duration-quick)] data-ending-style:ease-out data-starting-style:scale-[0.97] data-starting-style:opacity-96",
+            "relative flex min-w-32 origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--inkade-shadow-overlay)] outline-none transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] focus:outline-none data-ending-style:scale-[0.97] data-ending-style:opacity-0 data-ending-style:duration-[var(--duration-quick)] data-ending-style:ease-out data-starting-style:scale-[0.97] data-starting-style:opacity-96",
             className,
           )}
           data-slot="menu-popup"

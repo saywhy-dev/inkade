@@ -65,7 +65,7 @@ export function OutlineNodeActionMenu({
 
   return (
     <div
-      className="fixed z-50 w-60 rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--shadow-overlay)]"
+      className="fixed z-50 w-60 rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
       data-inkade-node-menu="true"
       data-inkade-ui-overlay="true"
       ref={floatingRef}

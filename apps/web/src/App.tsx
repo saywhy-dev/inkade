@@ -1,6 +1,6 @@
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
-import { ToastProvider } from "@inkade/ui";
+import { InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
@@ -38,13 +38,15 @@ export function App(): React.ReactElement {
 
   return (
     <InkadeI18nProvider>
-      <QueryClientProvider client={queryClient}>
-        <InkadeSdkProvider client={inkadeClient}>
-          <ToastProvider position="bottom-right">
-            <RouterProvider router={router} />
-          </ToastProvider>
-        </InkadeSdkProvider>
-      </QueryClientProvider>
+      <InkadeSkinBoundary>
+        <QueryClientProvider client={queryClient}>
+          <InkadeSdkProvider client={inkadeClient}>
+            <ToastProvider position="bottom-right">
+              <RouterProvider router={router} />
+            </ToastProvider>
+          </InkadeSdkProvider>
+        </QueryClientProvider>
+      </InkadeSkinBoundary>
     </InkadeI18nProvider>
   );
 }

@@ -874,7 +874,7 @@ export function MarginaliaOverlay({
                         />
                         <PopoverPopup
                           align="end"
-                          className="w-72 bg-popover p-1.5 shadow-[var(--shadow-overlay)]"
+                          className="w-72 bg-popover p-1.5 shadow-[var(--inkade-shadow-overlay)]"
                           sideOffset={6}
                         >
                           <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">

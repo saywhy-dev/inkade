@@ -1,0 +1,102 @@
+/*
+ * Control UI — Web closed on-demand stylesheet.
+ *
+ * theme.css must stay the first @import: it declares the @theme layers and the
+ * --z-* stack every popup recipe consumes. Recipes are imported as a dependency
+ * closure (never the full 109-recipe bundle, ~816 KB).
+ */
+
+@import "@ctrl-ui/react/styles/theme.css";
+@import "@ctrl-ui/react/styles/effects.css";
+@import "@ctrl-ui/react/styles/code.css";
+
+/* Form + control closure */
+@import "@ctrl-ui/react/styles/recipes/button.css";
+@import "@ctrl-ui/react/styles/recipes/button-states.css";
+@import "@ctrl-ui/react/styles/recipes/button-group.css";
+@import "@ctrl-ui/react/styles/recipes/swap.css";
+@import "@ctrl-ui/react/styles/recipes/badge.css";
+@import "@ctrl-ui/react/styles/recipes/card.css";
+@import "@ctrl-ui/react/styles/recipes/table.css";
+@import "@ctrl-ui/react/styles/recipes/separator.css";
+@import "@ctrl-ui/react/styles/recipes/choice.css";
+@import "@ctrl-ui/react/styles/recipes/switch.css";
+@import "@ctrl-ui/react/styles/recipes/collapsible.css";
+@import "@ctrl-ui/react/styles/recipes/skeleton.css";
+@import "@ctrl-ui/react/styles/recipes/kbd.css";
+@import "@ctrl-ui/react/styles/recipes/spinner.css";
+@import "@ctrl-ui/react/styles/recipes/field.css";
+@import "@ctrl-ui/react/styles/recipes/field-parts.css";
+@import "@ctrl-ui/react/styles/recipes/field-select.css";
+@import "@ctrl-ui/react/styles/recipes/label.css";
+@import "@ctrl-ui/react/styles/recipes/toolbar.css";
+@import "@ctrl-ui/react/styles/recipes/empty.css";
+@import "@ctrl-ui/react/styles/recipes/item.css";
+
+/* Popup closure (dialog / alert-dialog / drawer / popover / menu / select / command / tooltip / toast) */
+@import "@ctrl-ui/react/styles/recipes/popup.css";
+@import "@ctrl-ui/react/styles/recipes/popup-controls.css";
+@import "@ctrl-ui/react/styles/recipes/popup-lists.css";
+@import "@ctrl-ui/react/styles/recipes/popup-motion.css";
+@import "@ctrl-ui/react/styles/recipes/popup-drawer.css";
+@import "@ctrl-ui/react/styles/recipes/popup-toast.css";
+@import "@ctrl-ui/react/styles/recipes/track-highlight.css";
+
+/* Navigation, scrolling and high-level closures */
+@import "@ctrl-ui/react/styles/recipes/scroll-area.css";
+@import "@ctrl-ui/react/styles/recipes/progressive-blur.css";
+@import "@ctrl-ui/react/styles/recipes/tabs.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+@import "@ctrl-ui/react/styles/recipes/tree.css";
+@import "@ctrl-ui/react/styles/recipes/timeline.css";
+@import "@ctrl-ui/react/styles/recipes/resizable.css";
+@import "@ctrl-ui/react/styles/recipes/code.css";
+@import "@ctrl-ui/react/styles/recipes/code-diff.css";
+@import "@ctrl-ui/react/styles/recipes/activity.css";
+@import "@ctrl-ui/react/styles/recipes/tool-approval.css";
+
+/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
+@source "../../node_modules/@ctrl-ui/react/dist";
+@source not "../../node_modules/@ctrl-ui/react/dist/docs";
+
+/* 1) Reclaim the Inkade font stack and fill CU's missing base variables. */
+:root {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-body: var(--font-sans);
+  --font-display: var(--font-sans);
+  --canvas: var(--background);
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-overlay: 70;
+  --z-modal: calc(var(--z-overlay) + 1);
+  --z-popup: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+  --scale-neutral-seed: var(--muted-foreground);
+  --scale-primary-seed: var(--primary);
+}
+
+/* 2) Inkade skin subtree: opaque fill surfaces + --radius seed algebra (never the 6px result). */
+[data-skin="inkade"] {
+  --radius: 3px;
+  --radius-control: 6px;
+  --radius-field: 6px;
+  --radius-panel: 10px;
+  --radius-scene: 12px;
+  --radius-popup-item-fit: 6px;
+  --radius-composer: 12px;
+  --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --canvas: var(--background);
+}
+
+.dark [data-skin="inkade"],
+[data-skin="inkade"].dark {
+  --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+}

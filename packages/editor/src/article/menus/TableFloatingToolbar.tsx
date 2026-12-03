@@ -149,7 +149,7 @@ export function TableFloatingToolbar({
     >
       <div
         aria-label={t("editor.tableToolbarAria")}
-        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/98 p-1 text-popover-foreground shadow-[var(--shadow-overlay)] backdrop-blur-md"
+        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/98 p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
         data-slot="editor-table-toolbar"
         data-testid="editor-table-toolbar"
         onMouseDown={(e) => e.preventDefault()}

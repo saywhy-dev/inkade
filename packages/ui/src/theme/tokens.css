@@ -77,7 +77,7 @@
   --shadow-control: var(--elevation-control);
   --shadow-card: var(--elevation-card);
   --shadow-raised: var(--elevation-raised);
-  --shadow-overlay: var(--elevation-overlay);
+  --inkade-shadow-overlay: var(--elevation-overlay);
   --shadow-inset-field: var(--elevation-inset-field);
 
   --animate-skeleton: skeleton 2s -1s infinite linear;

@@ -1,0 +1,96 @@
+/*
+ * Control UI — Clipper (browser extension) closed on-demand stylesheet.
+ * Only the recipes reachable from the primitives the clipper imports.
+ * Never import the full Control UI bundle.
+ */
+
+@import "@ctrl-ui/react/styles/theme.css";
+@import "@ctrl-ui/react/styles/effects.css";
+
+@import "@ctrl-ui/react/styles/recipes/button.css";
+@import "@ctrl-ui/react/styles/recipes/button-states.css";
+@import "@ctrl-ui/react/styles/recipes/badge.css";
+@import "@ctrl-ui/react/styles/recipes/card.css";
+@import "@ctrl-ui/react/styles/recipes/choice.css";
+@import "@ctrl-ui/react/styles/recipes/collapsible.css";
+@import "@ctrl-ui/react/styles/recipes/field.css";
+@import "@ctrl-ui/react/styles/recipes/field-parts.css";
+@import "@ctrl-ui/react/styles/recipes/field-select.css";
+@import "@ctrl-ui/react/styles/recipes/item.css";
+@import "@ctrl-ui/react/styles/recipes/kbd.css";
+@import "@ctrl-ui/react/styles/recipes/label.css";
+@import "@ctrl-ui/react/styles/recipes/popup.css";
+@import "@ctrl-ui/react/styles/recipes/popup-controls.css";
+@import "@ctrl-ui/react/styles/recipes/popup-lists.css";
+@import "@ctrl-ui/react/styles/recipes/popup-motion.css";
+@import "@ctrl-ui/react/styles/recipes/progressive-blur.css";
+@import "@ctrl-ui/react/styles/recipes/scroll-area.css";
+@import "@ctrl-ui/react/styles/recipes/separator.css";
+@import "@ctrl-ui/react/styles/recipes/skeleton.css";
+@import "@ctrl-ui/react/styles/recipes/spinner.css";
+@import "@ctrl-ui/react/styles/recipes/switch.css";
+@import "@ctrl-ui/react/styles/recipes/tabs.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+
+/* Scan only the Control UI modules the clipper can reach. */
+@source "../../node_modules/@ctrl-ui/react/dist/ui/button.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/badge.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/card.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/checkbox.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/collapsible.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/field.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/input.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/input-group.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/item.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/kbd.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/label.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/radio-group.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/scroll-area.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/select.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/separator.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/skeleton.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/spinner.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/switch.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/tabs.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/textarea.js";
+
+/* Reclaim the Inkade font stack and fill CU's missing base variables. */
+:root {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-body: var(--font-sans);
+  --font-display: var(--font-sans);
+  --canvas: var(--background);
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-overlay: 70;
+  --z-modal: calc(var(--z-overlay) + 1);
+  --z-popup: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+  --scale-neutral-seed: var(--muted-foreground);
+  --scale-primary-seed: var(--primary);
+}
+
+[data-skin="inkade"] {
+  --radius: 3px;
+  --radius-control: 6px;
+  --radius-field: 6px;
+  --radius-panel: 10px;
+  --radius-scene: 12px;
+  --radius-popup-item-fit: 6px;
+  --radius-composer: 12px;
+  --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --canvas: var(--background);
+}
+
+.dark [data-skin="inkade"],
+[data-skin="inkade"].dark {
+  --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+}

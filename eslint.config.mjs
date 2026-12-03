@@ -12,6 +12,8 @@ const WORKSPACE_TS_FILES = [
 ];
 
 const UI_I18N_FILES = [
+  "packages/ui/src/control-ui/**/*.{ts,tsx}",
+  "packages/ui/src/composites/**/*.{ts,tsx}",
   "packages/editor/src/**/*.{ts,tsx}",
   "apps/web/src/**/*.{ts,tsx}",
   "apps/clipper/src/**/*.{ts,tsx}",

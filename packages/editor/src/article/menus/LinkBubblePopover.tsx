@@ -117,7 +117,7 @@ export function LinkBubblePopover({
       updateDelay={80}
     >
       <div
-        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-[var(--border-overlay)] bg-popover/98 px-2 py-1 text-popover-foreground shadow-[var(--shadow-overlay)] backdrop-blur-md"
+        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-[var(--border-overlay)] bg-popover/98 px-2 py-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
         data-slot="editor-link-popover"
         data-testid="editor-link-popover"
         onMouseDown={(e) => {

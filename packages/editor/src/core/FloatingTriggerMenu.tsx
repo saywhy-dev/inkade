@@ -136,7 +136,7 @@ export function FloatingTriggerMenu({
   const content = (
     <div
       className={cn(
-        "not-typeset fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--shadow-overlay)]",
+        "not-typeset fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
         className,
       )}
       data-inkade-ui-overlay="true"

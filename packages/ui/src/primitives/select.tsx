@@ -111,7 +111,7 @@ export function SelectPopup({
           </SelectPrimitive.ScrollUpArrow>
           <div
             className={cn(
-              "relative h-full min-w-(--anchor-width) max-w-[min(var(--available-width),20rem)] rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--shadow-overlay)]",
+              "relative h-full min-w-(--anchor-width) max-w-[min(var(--available-width),20rem)] rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--inkade-shadow-overlay)]",
             )}
           >
             <SelectPrimitive.List

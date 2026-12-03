@@ -60,7 +60,7 @@ export function PopoverPopup({
       >
         <PopoverPrimitive.Popup
           className={cn(
-            "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--shadow-overlay)] outline-none transition-[width,height,scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] has-data-[slot=calendar]:rounded-lg data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-[var(--duration-quick)] data-ending-style:ease-out motion-safe:data-starting-style:scale-98",
+            "relative flex h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)] outline-none transition-[width,height,scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] has-data-[slot=calendar]:rounded-lg data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-[var(--duration-quick)] data-ending-style:ease-out motion-safe:data-starting-style:scale-98",
             tooltipStyle &&
               "w-fit text-balance rounded-lg text-xs shadow-[var(--shadow-raised)]",
             className,

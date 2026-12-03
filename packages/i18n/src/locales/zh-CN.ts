@@ -3831,6 +3831,22 @@ export const zhCN = {
     densityComfortable: "宽松",
     openGraphLabel: "打开知识图谱",
   },
+  controlUi: {
+    close: "关闭",
+    commandNoResults: "没有匹配结果",
+    commandTryDifferentSearch: "换个关键词试试",
+    previous: "上一页",
+    next: "下一页",
+    copied: "已复制",
+    copy: "复制",
+    copyFailed: "复制失败",
+    loading: "加载中…",
+    notifications: "通知",
+    dismissNotification: "关闭通知",
+    emptyDiff: "无变更",
+    expandLines: "展开 {{count}} 行",
+    hiddenLines: "已隐藏 {{count}} 行",
+  },
   mobile: mobileZhCN,
 } as const;
 

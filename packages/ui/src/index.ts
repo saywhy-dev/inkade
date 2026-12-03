@@ -436,3 +436,18 @@ export {
   TooltipProvider,
   TooltipTrigger,
 } from "./primitives/tooltip.tsx";
+export {
+  buildControlUiLabels,
+  CONTROL_UI_LABEL_KEYS,
+  type ControlUiLabelName,
+  type ControlUiLabels,
+  useControlUiLabels,
+} from "./control-ui/labels.ts";
+export {
+  createInkadeSkin,
+  DEFAULT_INKADE_SKIN_ID,
+  INKADE_SKIN_ICONS,
+  InkadeSkinBoundary,
+  inkadeSkin,
+  type InkadeSkin,
+} from "./control-ui/skin.tsx";

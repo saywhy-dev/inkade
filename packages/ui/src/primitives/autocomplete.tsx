@@ -118,7 +118,7 @@ export function AutocompletePopup({
       >
         <span
           className={cn(
-            "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--shadow-overlay)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
+            "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--inkade-shadow-overlay)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
             className,
           )}
         >
