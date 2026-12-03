@@ -176,7 +176,7 @@ describe("@inkade/clipper UX V2 unified pipeline, pairing & helpers", () => {
     };
 
     const client = createInkadeClient({
-      baseUrl: "http://127.0.0.1:4100",
+      baseUrl: "http://127.0.0.1:3456",
       token: "ink_test",
       fetch: apiFetch,
     });
@@ -264,7 +264,7 @@ describe("@inkade/clipper UX V2 unified pipeline, pairing & helpers", () => {
     });
     const retryRes = await retryOfflineQueueItem(
       createInkadeClient({
-        baseUrl: "http://127.0.0.1:4100",
+        baseUrl: "http://127.0.0.1:3456",
         token: "ink_test",
         fetch: () => Promise.resolve(jsonResponse({ document: { id: "doc_1" }, mirroredImages: 0 })),
       }),

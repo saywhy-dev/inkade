@@ -586,6 +586,9 @@ export class OutlineService {
       {
         ...(allowedSpaceIdList ? { spaceIds: allowedSpaceIdList } : {}),
         ...(principal.scope?.allowedKinds ? { allowedKinds: principal.scope.allowedKinds } : {}),
+        ...(principal.scope?.tagAllowlist && principal.scope.tagAllowlist.length > 0
+          ? { tagAllowlist: principal.scope.tagAllowlist }
+          : {}),
         limit: Math.min(Math.max(limit * 2, 10), 100),
       },
     );

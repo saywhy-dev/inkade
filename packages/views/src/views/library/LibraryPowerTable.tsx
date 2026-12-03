@@ -5,6 +5,7 @@ import {
   type PropertyFieldDefinition,
   TASK_PRIORITIES,
 } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
@@ -120,7 +121,7 @@ function SchemaInlineCellEditor({
   readonly readOnly: boolean;
   readonly onSaveValue: (next: unknown) => void;
 }): React.ReactElement {
-  const { t } = useInkadeViewsT();
+  const { t } = useInkadeTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const raw = doc.properties?.[field.key];
@@ -295,9 +296,6 @@ function SchemaInlineCellEditor({
   );
 }
 
-// Local bridge cleanly resolved by React Compiler / hooks in LibraryPowerTable
-let useInkadeViewsT: () => { readonly t: LibraryWorkspaceState["t"] };
-
 export function LibraryPowerTable({
   state,
   scrollViewportRef,
@@ -345,8 +343,6 @@ export function LibraryPowerTable({
     quickUpdateTagsMutation,
     quickUpdatePropertiesMutation,
   } = state;
-
-  useInkadeViewsT = () => ({ t });
 
   const effectiveSchemaFields = useMemo(
     () => (activeSchemaFields.length > 0 ? activeSchemaFields : allSchemaFields),

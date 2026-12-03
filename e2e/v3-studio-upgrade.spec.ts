@@ -204,31 +204,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await settingsNav.getByRole("button", { name: "离线缓存与同步" }).click();
     await expect(modal.getByRole("heading", { name: "离线缓存与同步" })).toBeVisible();
 
-    const offlineSwitch = modal.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" });
-    await expect(offlineSwitch).toBeVisible();
-    await expect(offlineSwitch).toBeChecked();
-    await expect(modal.getByText("已启用", { exact: true })).toBeVisible();
-
-    await offlineSwitch.click();
-    await expect(offlineSwitch).not.toBeChecked();
-    await expect(modal.getByText("已暂停", { exact: true })).toBeVisible();
-    expect(
-      await page.evaluate(() => {
-        const raw = window.localStorage.getItem("inkade:preferences:v1");
-        const parsed = raw ? (JSON.parse(raw) as { state?: { yjsOfflineEnabled?: boolean } }) : null;
-        return parsed?.state?.yjsOfflineEnabled;
-      }),
-    ).toBe(false);
-
-    await offlineSwitch.click();
-    await expect(offlineSwitch).toBeChecked();
-    expect(
-      await page.evaluate(() => {
-        const raw = window.localStorage.getItem("inkade:preferences:v1");
-        const parsed = raw ? (JSON.parse(raw) as { state?: { yjsOfflineEnabled?: boolean } }) : null;
-        return parsed?.state?.yjsOfflineEnabled;
-      }),
-    ).toBe(true);
+    // Misleading Yjs offline sync switch & status indicator were removed in Phase 0
+    await expect(modal.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
+    await expect(modal.getByRole("button", { name: "立即校验" })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "复制同步状态" })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "按住 1.5s 确认清理缓存" })).toBeVisible();
 
     // Esc closes SettingsModal cleanly
     await page.keyboard.press("Escape");
@@ -741,12 +721,12 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(floatingToc).toContainText("第一章 双引擎架构总览");
     await expect(floatingToc).toContainText("第二章 混合检索与图谱验证");
 
-    // Bottom document-status-bar (word/char count, reading time, Yjs status, vN button opens Inspector Activity/Revisions)
+    // Bottom document-status-bar (word/char count, reading time, vN button; misleading Yjs green dot removed in Phase 0)
     const statusBar = page.getByTestId("document-status-bar");
     await expect(statusBar).toBeVisible();
     await expect(statusBar).toContainText(/\d+ 词 · \d+ 字符/);
     await expect(statusBar).toContainText(/约 \d+ 分钟阅读/);
-    await expect(statusBar).toContainText("Yjs/IndexedDB 本地同步");
+    await expect(statusBar).not.toContainText("Yjs/IndexedDB 本地同步");
 
     await statusBar.getByRole("button", { name: "v1" }).click();
     const activityTab = page.getByRole("tab", { name: /^动态/ });

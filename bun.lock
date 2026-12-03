@@ -110,7 +110,6 @@
         "@ai-sdk/anthropic": "^4.0.108",
         "@ai-sdk/openai": "^4.0.123",
         "@ai-sdk/openai-compatible": "^3.0.94",
-        "@hono/mcp": "^0.2.0",
         "@hono/zod-validator": "^0.7.0",
         "@inkade/clipper-core": "workspace:*",
         "@inkade/core": "workspace:*",
@@ -120,7 +119,6 @@
         "ai": "^7.0.181",
         "better-auth": "^1.5.0",
         "croner": "^11.0.1",
-        "drizzle-orm": "^0.45.4",
         "feed": "^6.0.0",
         "feedsmith": "^3.1.0",
         "fflate": "^0.8.2",
@@ -851,8 +849,6 @@
     "@fullcalendar/core": ["@fullcalendar/core@7.1.5", "https://registry.npmmirror.com/@fullcalendar/core/-/core-7.1.5.tgz", { "peerDependencies": { "@full-ui/headless-calendar": "7.1.5", "temporal-polyfill": "^1.0.7" } }, "sha512-adUp5YFeQmEJ5MAF0Qs3U0cNNvxQQ+dmAXiG5FFzrHULMkdB0ktnyTkcGcfM9ZlDlO4cxrRLXFiBwALJ13+Utg=="],
 
     "@fullcalendar/react": ["@fullcalendar/react@7.1.5", "https://registry.npmmirror.com/@fullcalendar/react/-/react-7.1.5.tgz", { "dependencies": { "@full-ui/headless-calendar": "7.1.5", "@fullcalendar/core": "7.1.5" }, "peerDependencies": { "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19", "temporal-polyfill": "^1.0.7" } }, "sha512-us8Hggc1g6vxK3jQvIAtJOcGltSh/Y7wiqB5hT3+S5XkELHS5vFMfecayxprlLcCtV/BzK+Ot2VgeFUmA62JXg=="],
-
-    "@hono/mcp": ["@hono/mcp@0.2.5", "https://registry.npmmirror.com/@hono/mcp/-/mcp-0.2.5.tgz", { "dependencies": { "pkce-challenge": "^5.0.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.1", "hono": "*", "hono-rate-limiter": "^0.4.2", "zod": "^3.25.0 || ^4.0.0" } }, "sha512-JsaJes7VlNvUrUQ9j2b9C13xjFLvyKQY515aWtsdJ9cwhBmWz5od2yUCbDu7cX38GeADmlLmpu4BKNNAV6G27w=="],
 
     "@hono/node-server": ["@hono/node-server@2.1.11", "https://registry.npmmirror.com/@hono/node-server/-/node-server-2.1.11.tgz", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog=="],
 
@@ -2143,8 +2139,6 @@
     "hermes-parser": ["hermes-parser@0.25.1", "https://registry.npmmirror.com/hermes-parser/-/hermes-parser-0.25.1.tgz", { "dependencies": { "hermes-estree": "0.25.1" } }, "sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA=="],
 
     "hono": ["hono@4.13.21", "https://registry.npmmirror.com/hono/-/hono-4.13.21.tgz", {}, "sha512-h9UsguqfVk4kjUwLvQpHOmOaJpW10jz9lp8bvKUUa04wJG/fabKFBqXZ06D6LFaeKQZtUZRVeg0gfkTTEsX7Mw=="],
-
-    "hono-rate-limiter": ["hono-rate-limiter@0.4.2", "https://registry.npmmirror.com/hono-rate-limiter/-/hono-rate-limiter-0.4.2.tgz", { "peerDependencies": { "hono": "^4.1.1" } }, "sha512-AAtFqgADyrmbDijcRTT/HJfwqfvhalya2Zo+MgfdrMPas3zSMD8SU03cv+ZsYwRU1swv7zgVt0shwN059yzhjw=="],
 
     "hosted-git-info": ["hosted-git-info@7.0.2", "https://registry.npmmirror.com/hosted-git-info/-/hosted-git-info-7.0.2.tgz", { "dependencies": { "lru-cache": "^10.0.1" } }, "sha512-puUZAUKT5m8Zzvs72XWy3HtvVbTWljRE66cP60bxJzAqf2DgICo7lYTY2IHUmLnNpjYvw5bvmoHvPc0QO2a62w=="],
 

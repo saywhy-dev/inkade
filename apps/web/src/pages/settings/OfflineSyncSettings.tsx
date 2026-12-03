@@ -1,14 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
-  Badge,
   BucketMeter,
   type BucketMeterSegment,
   Button,
   CopyButton,
   HoldConfirmButton,
   Skeleton,
-  Switch,
 } from "@inkade/ui";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -18,7 +16,6 @@ import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { useYjsOfflineEnabled } from "@inkade/views/lib/preferences-store";
 import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
 import { formatByteSize } from "./types.ts";
 
@@ -82,7 +79,6 @@ function deleteIndexedDbByName(name: string): Promise<void> {
 export function OfflineSyncSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const { yjsOfflineEnabled, setYjsOfflineEnabled } = useYjsOfflineEnabled();
   const [snapshot, setSnapshot] = useState<StorageSnapshot>({
     supported: false,
     usage: 0,
@@ -200,7 +196,6 @@ export function OfflineSyncSettings(): React.ReactElement {
     () =>
       JSON.stringify(
         {
-          yjsOfflineEnabled,
           browserQuotaSupported: snapshot.supported,
           browserUsageBytes: snapshot.usage,
           browserQuotaBytes: snapshot.quota,
@@ -210,7 +205,7 @@ export function OfflineSyncSettings(): React.ReactElement {
         null,
         2,
       ),
-    [bucketsQuery.data, snapshot, yjsOfflineEnabled],
+    [bucketsQuery.data, snapshot],
   );
 
   return (
@@ -221,24 +216,6 @@ export function OfflineSyncSettings(): React.ReactElement {
       />
 
       <SettingsGroup>
-        <SettingRow
-          badge={
-            <Badge size="sm" variant={yjsOfflineEnabled ? "secondary" : "outline"}>
-              {yjsOfflineEnabled
-                ? t("settings.syncEnabledBadge")
-                : t("settings.syncDisabledBadge")}
-            </Badge>
-          }
-          description={t("settings.syncPersistenceDesc")}
-          title={t("settings.syncPersistenceTitle")}
-        >
-          <Switch
-            aria-label={t("settings.syncPersistenceTitle")}
-            checked={yjsOfflineEnabled}
-            onCheckedChange={setYjsOfflineEnabled}
-          />
-        </SettingRow>
-
         <SettingRow
           description={t("settings.syncQuotaDesc")}
           layout="vertical"

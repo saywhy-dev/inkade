@@ -6,6 +6,9 @@ import { z } from "zod";
  */
 export const HOST_KIND_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
+export const DEFAULT_SERVER_PORT = 3456 as const;
+export const DEFAULT_SERVER_URL = "http://127.0.0.1:3456" as const;
+
 /**
  * Default neutral host identifier when a thread binding is unclaimed or host-agnostic.
  */

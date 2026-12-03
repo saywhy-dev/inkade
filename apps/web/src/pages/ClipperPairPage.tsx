@@ -1,4 +1,4 @@
-import type { TokenScope } from "@inkade/core";
+import { DEFAULT_SERVER_URL, type TokenScope } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -109,7 +109,7 @@ export function ClipperPairPage({
     resolver: zodResolver(schema),
     defaultValues: {
       tokenName: t("clipper.webPairDefaultTokenName", { date: formatTodayIso() }),
-      serverUrl: (initialServerUrl || getApiBaseUrl() || "http://127.0.0.1:4100").replace(
+      serverUrl: (initialServerUrl || getApiBaseUrl() || DEFAULT_SERVER_URL).replace(
         /\/+$/,
         "",
       ),

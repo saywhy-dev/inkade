@@ -183,7 +183,7 @@ describe("apps/mobile thin-shell core logic", () => {
     });
 
     const client = new InkadeClient({
-      baseUrl: "http://127.0.0.1:4100",
+      baseUrl: "http://127.0.0.1:3456",
       fetch: () =>
         Promise.resolve(
           new Response(

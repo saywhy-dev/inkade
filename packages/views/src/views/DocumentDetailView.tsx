@@ -75,7 +75,6 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     isReadOnly,
     inspectorOpen,
     effectiveTheme,
-    yjsOfflineEnabled,
     typographyPrefs,
     readerMeasure,
     isLgUp,
@@ -894,30 +893,8 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               <span className="hidden sm:inline">
                 {t("reader.readingTime", { minutes: readingStats.minutes })}
               </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
             </>
           )}
-          <span
-            className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
-            title={
-              yjsOfflineEnabled
-                ? t("document.statusYjsLocalEnabled")
-                : t("document.statusYjsLocalDisabled")
-            }
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 rounded-full",
-                yjsOfflineEnabled ? "bg-success-foreground" : "bg-muted-foreground/50",
-              )}
-            />
-            <span className="hidden sm:inline">
-              {yjsOfflineEnabled
-                ? t("document.statusYjsLocalEnabled")
-                : t("document.statusYjsLocalDisabled")}
-            </span>
-          </span>
         </div>
 
         <button

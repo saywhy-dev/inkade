@@ -1,4 +1,10 @@
-import { asSpaceId, todayLocalDateString, type Space, type SpaceId } from "@inkade/core";
+import {
+  asSpaceId,
+  DEFAULT_SERVER_URL,
+  todayLocalDateString,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import {
   InkadeI18nProvider,
   setInkadeLocale,
@@ -68,7 +74,7 @@ export function QuickCaptureMiniView() {
   const { locale, setLocale } = useInkadeLocale();
 
   const [serverUrl, setServerUrl] = useState(() =>
-    readStorage(STORAGE_KEYS.serverUrl, "http://127.0.0.1:4100"),
+    readStorage(STORAGE_KEYS.serverUrl, DEFAULT_SERVER_URL),
   );
   const [token, setToken] = useState(() => readStorage(STORAGE_KEYS.token, ""));
   const [spaceId, setSpaceId] = useState<SpaceId | "">(() => {
@@ -91,7 +97,7 @@ export function QuickCaptureMiniView() {
   const client = useMemo(
     () =>
       createInkadeClient({
-        baseUrl: serverUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:4100",
+        baseUrl: serverUrl.trim().replace(/\/+$/, "") || DEFAULT_SERVER_URL,
         token: token.trim(),
       }),
     [serverUrl, token],

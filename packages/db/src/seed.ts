@@ -1,5 +1,8 @@
 import { asSpaceId, asUserId, asWorkspaceId, todayLocalDateString, type Workspace } from "@inkade/core";
+import { DEFAULT_LOCAL_OWNER_ID } from "./constants.ts";
 import type { InkadeRepositories } from "./repositories/ports/index.ts";
+
+export { DEFAULT_LOCAL_OWNER_ID };
 
 export type SeedRepositories = Pick<
   InkadeRepositories,
@@ -51,7 +54,7 @@ export async function seedDefaultWorkspace(
     id: DEFAULT_WORKSPACE_ID,
     slug: DEFAULT_WORKSPACE_SLUG,
     name: "Personal Knowledge Hub",
-    ownerUserId: asUserId(options?.ownerUserId ?? "usr_local_owner"),
+    ownerUserId: asUserId(options?.ownerUserId ?? DEFAULT_LOCAL_OWNER_ID),
   });
 
   const existingSpaces = await repos.space.listSpaces(workspace.id, { includeArchived: true });

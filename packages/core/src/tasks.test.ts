@@ -5,6 +5,8 @@ import {
   parseQuickTaskSyntax,
   resolveEffectiveScheduledDate,
 } from "./tasks.ts";
+import { outlineSnapshotSchema } from "./json.ts";
+import { parseJsonWithSchema } from "./json.ts";
 
 describe("Enterprise Todo Core Helpers (Phase 31)", () => {
   const refFriday = new Date(2026, 10, 27); // 2026-11-27 (Friday)
@@ -70,5 +72,60 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe("tomorrow");
     expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-30" }, "2026-11-25")).toBe("week");
     expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-10" }, "2026-11-25")).toBe("upcoming");
+  });
+
+  it("preserves scheduledStartMin and custom RRULE strings in outlineSnapshotSchema", () => {
+    const raw = JSON.stringify([
+      {
+        id: "nod_sched_1",
+        documentId: "doc_daily_1",
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "- [ ] Standup",
+        contentText: "Standup",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+        authorId: null,
+        sourceBindingId: null,
+        scheduledDate: "2026-11-27",
+        scheduledSlot: "morning",
+        scheduledStartMin: 540,
+        durationMin: 30,
+        recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,WE",
+        createdAt: "2026-11-27T00:00:00.000Z",
+        updatedAt: "2026-11-27T00:00:00.000Z",
+        deletedAt: null,
+      },
+    ]);
+    const parsed = parseJsonWithSchema(raw, outlineSnapshotSchema, []);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.scheduledStartMin).toBe(540);
+    expect(parsed[0]?.recurrenceRule).toBe("FREQ=WEEKLY;BYDAY=MO,WE");
+
+    const invalid = parseJsonWithSchema(
+      JSON.stringify([
+        {
+          id: "nod_bad",
+          documentId: "doc_daily_1",
+          parentNodeId: null,
+          orderKey: "a0",
+          contentMarkdown: "- [ ] Bad",
+          contentText: "Bad",
+          checked: false,
+          collapsed: false,
+          authorType: "human",
+          authorId: null,
+          sourceBindingId: null,
+          recurrenceRule: "NOT_AN_RRULE",
+          createdAt: "2026-11-27T00:00:00.000Z",
+          updatedAt: "2026-11-27T00:00:00.000Z",
+          deletedAt: null,
+        },
+      ]),
+      outlineSnapshotSchema,
+      null,
+    );
+    expect(invalid).toBeNull();
   });
 });

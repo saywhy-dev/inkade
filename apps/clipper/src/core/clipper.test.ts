@@ -172,7 +172,7 @@ describe("@inkade/clipper Phase C1 engine", () => {
     expect(rules.some((r) => r.condition.requestDomains?.includes("qpic.cn"))).toBe(true);
     expect(parseTagsCsv(" #ai, reading，#ai ")).toEqual(["ai", "reading"]);
     expect(
-      resolveWebAppDocUrl({ serverUrl: "http://127.0.0.1:4100", webAppUrl: "http://localhost:5173/" }, "doc_1"),
+      resolveWebAppDocUrl({ serverUrl: "http://127.0.0.1:3456", webAppUrl: "http://localhost:5173/" }, "doc_1"),
     ).toBe("http://localhost:5173/docs/doc_1");
   });
 
@@ -223,7 +223,7 @@ describe("@inkade/clipper Phase C1 engine", () => {
       );
 
     const client = createInkadeClient({
-      baseUrl: "http://127.0.0.1:4100",
+      baseUrl: "http://127.0.0.1:3456",
       token: "ink_test",
       fetch: apiFetch,
     });
@@ -413,7 +413,7 @@ describe("@inkade/clipper Phase C1 engine", () => {
       );
 
     const client = createInkadeClient({
-      baseUrl: "http://127.0.0.1:4100",
+      baseUrl: "http://127.0.0.1:3456",
       token: "ink_test",
       fetch: apiFetch,
     });

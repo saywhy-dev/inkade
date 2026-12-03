@@ -121,6 +121,8 @@ export interface WorkspaceOutlineNodeMatch {
 export interface SearchOutlineNodesOptions {
   readonly spaceIds?: readonly string[] | undefined;
   readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly includeSystem?: boolean | undefined;
   readonly limit?: number | undefined;
 }
 

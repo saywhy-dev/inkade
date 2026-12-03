@@ -72,6 +72,8 @@ export interface YjsRoom {
   readonly peers: Map<string, YjsPeerData>;
   dirty: boolean;
   destroyed: boolean;
+  closing: boolean;
+  pendingFlush: Promise<void> | null;
   persistCount: number;
   debounceTimer: ReturnType<typeof setTimeout> | null;
   maxWaitTimer: ReturnType<typeof setTimeout> | null;
@@ -126,15 +128,6 @@ export function decodeYjsSyncMessage(
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
-}
-
-function base64ToBytes(base64: string): Uint8Array {
-  const buf = Buffer.from(base64, "base64");
-  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-}
-
 const SYNC_ROUTE_REGEX = /^\/api\/v1\/sync\/([^/]+)$/;
 
 export function parseSyncRouteDocumentId(pathname: string): DocumentId | null {
@@ -181,7 +174,8 @@ export class YjsSyncHub {
         documentId,
       );
       if (savedBase64) {
-        const bytes = base64ToBytes(savedBase64);
+        const buf = Buffer.from(savedBase64, "base64");
+        const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
         if (bytes.byteLength > 0) {
           Y.applyUpdate(ydoc, bytes, DB_BOOTSTRAP_ORIGIN);
         }
@@ -198,6 +192,8 @@ export class YjsSyncHub {
         peers: new Map(),
         dirty: false,
         destroyed: false,
+        closing: false,
+        pendingFlush: null,
         persistCount: 0,
         debounceTimer: null,
         maxWaitTimer: null,
@@ -315,20 +311,46 @@ export class YjsSyncHub {
 
   flushRoom(room: YjsRoom): Promise<void> {
     this.clearRoomTimers(room);
-    if (!room.dirty || room.destroyed) {
+    if (room.destroyed) {
       return Promise.resolve();
     }
-    room.dirty = false;
-    room.persistCount++;
-    const state = Y.encodeStateAsUpdate(room.ydoc);
-    const stateBase64 = bytesToBase64(state);
-    // Triggers underlying SQLite write synchronously before Promise microtask settles.
-    return this.deps.searchConfigRepo
-      .upsertDocumentYjsState(room.workspaceId, room.documentId, stateBase64)
-      .catch((err) => {
-        room.dirty = true;
-        this.deps.logger?.error({ err, documentId: room.documentId }, "Failed to persist Yjs room");
-      });
+    const previous = room.pendingFlush;
+    if (!room.dirty) {
+      return previous ?? Promise.resolve();
+    }
+
+    const flushLoop = async (waitFirst: Promise<void> | null): Promise<void> => {
+      if (waitFirst) {
+        await waitFirst;
+      }
+      while (room.dirty && !room.destroyed) {
+        room.dirty = false;
+        room.persistCount++;
+        const state = Y.encodeStateAsUpdate(room.ydoc);
+        const stateBase64 = Buffer.from(state.buffer, state.byteOffset, state.byteLength).toString(
+          "base64",
+        );
+        try {
+          await this.deps.searchConfigRepo.upsertDocumentYjsState(
+            room.workspaceId,
+            room.documentId,
+            stateBase64,
+          );
+        } catch (err) {
+          room.dirty = true;
+          this.deps.logger?.error({ err, documentId: room.documentId }, "Failed to persist Yjs room");
+          break;
+        }
+      }
+    };
+
+    const runFlush = flushLoop(previous).finally(() => {
+      if (room.pendingFlush === runFlush) {
+        room.pendingFlush = null;
+      }
+    });
+    room.pendingFlush = runFlush;
+    return runFlush;
   }
 
   private broadcastUpdate(room: YjsRoom, update: Uint8Array, originPeerId?: string): void {
@@ -342,7 +364,9 @@ export class YjsSyncHub {
       if (peer.prefersJson) {
         jsonFrame ??= JSON.stringify({
           type: "update",
-          updateBase64: bytesToBase64(update),
+          updateBase64: Buffer.from(update.buffer, update.byteOffset, update.byteLength).toString(
+            "base64",
+          ),
         } satisfies YjsWsJsonMessage);
         peer.sendText(jsonFrame);
       } else {
@@ -465,12 +489,16 @@ export class YjsSyncHub {
       }
 
       if (parsed.type === "sync-step-1") {
-        const sv = parsed.stateVectorBase64 ? base64ToBytes(parsed.stateVectorBase64) : undefined;
+        const sv = parsed.stateVectorBase64
+          ? new Uint8Array(Buffer.from(parsed.stateVectorBase64, "base64"))
+          : undefined;
         const diff = Y.encodeStateAsUpdate(room.ydoc, sv);
         peer.sendText(
           JSON.stringify({
             type: "sync-step-2",
-            updateBase64: bytesToBase64(diff),
+            updateBase64: Buffer.from(diff.buffer, diff.byteOffset, diff.byteLength).toString(
+              "base64",
+            ),
           } satisfies YjsWsJsonMessage),
         );
         return;
@@ -478,7 +506,7 @@ export class YjsSyncHub {
 
       if (parsed.type === "update" || parsed.type === "sync-step-2") {
         if (!(await this.ensurePeerCanWrite(peer))) return;
-        Y.applyUpdate(room.ydoc, base64ToBytes(parsed.updateBase64), peer.peerId);
+        Y.applyUpdate(room.ydoc, new Uint8Array(Buffer.from(parsed.updateBase64, "base64")), peer.peerId);
       }
       return;
     }
@@ -546,7 +574,9 @@ export class YjsSyncHub {
     this.rooms.delete(key);
   }
 
-  handlePeerClose(peer: Pick<YjsPeerData, "peerId" | "documentId" | "principal">): void {
+  async handlePeerClose(
+    peer: Pick<YjsPeerData, "peerId" | "documentId" | "principal">,
+  ): Promise<void> {
     const key = `${peer.principal.workspaceId}:${peer.documentId}`;
     const room = this.rooms.get(key);
     if (!room) return;
@@ -562,8 +592,10 @@ export class YjsSyncHub {
     }
 
     if (room.peers.size === 0) {
-      void this.flushRoom(room);
-      this.destroyRoom(key, room);
+      await this.flushRoom(room);
+      if (room.peers.size === 0 && !room.closing && this.rooms.get(key) === room) {
+        this.destroyRoom(key, room);
+      }
     }
   }
 
@@ -575,11 +607,20 @@ export class YjsSyncHub {
     return Promise.all(pending).then(() => undefined);
   }
 
-  close(): void {
-    for (const [key, room] of this.rooms.entries()) {
-      void this.flushRoom(room);
-      this.destroyRoom(key, room);
+  close(): Promise<void> {
+    const entries = [...this.rooms.entries()];
+    this.rooms.clear();
+    const pending: Promise<void>[] = [];
+    for (const [key, room] of entries) {
+      room.closing = true;
+      this.clearRoomTimers(room);
+      pending.push(
+        this.flushRoom(room).finally(() => {
+          this.destroyRoom(key, room);
+        }),
+      );
     }
+    return Promise.all(pending).then(() => undefined);
   }
 
   async connectProgrammaticPeer(
@@ -608,7 +649,7 @@ export class YjsSyncHub {
       sendText: handlers.onText,
       awarenessClientIds: new Set<number>(),
       close: (code, reason) => {
-        this.handlePeerClose(peer);
+        void this.handlePeerClose(peer);
         handlers.onClose?.(code, reason);
       },
     };
@@ -617,7 +658,9 @@ export class YjsSyncHub {
     return {
       peerId,
       send: (msg) => this.handlePeerMessage(peer, msg),
-      close: () => this.handlePeerClose(peer),
+      close: () => {
+        void this.handlePeerClose(peer);
+      },
     };
   }
 
@@ -653,9 +696,9 @@ export class YjsSyncHub {
         const peer = activePeers.get(ws.data.peerId);
         if (peer) {
           activePeers.delete(ws.data.peerId);
-          this.handlePeerClose(peer);
+          void this.handlePeerClose(peer);
         } else {
-          this.handlePeerClose(ws.data);
+          void this.handlePeerClose(ws.data);
         }
       },
     };

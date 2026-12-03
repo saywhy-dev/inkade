@@ -12,6 +12,9 @@ import {
 import { readSyncMessage, writeSyncStep1, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import {
+  ADMIN_USER_SCOPE,
+  asDocumentId,
+  asUserId,
   asWorkspaceId,
   evaluateScopeAccess,
 } from "@inkade/core";
@@ -379,7 +382,7 @@ describe("Phase 2 refactor verification suite", () => {
     });
 
     cleanups.push(() => {
-      yjsHub.close();
+      void yjsHub.close();
       void server.stop(true);
       bundle.sqlite.close();
       rmSync(dir, { recursive: true, force: true });
@@ -471,7 +474,7 @@ describe("Phase 2 refactor verification suite", () => {
     const writesBeforeHubClose = persistCount;
     peer2.ydoc.getText("markdown").insert(peer2.ydoc.getText("markdown").length, "_END");
     await Bun.sleep(25);
-    yjsHub.close();
+    await yjsHub.close();
     expect(persistCount).toBe(writesBeforeHubClose + 1);
     expect(yjsHub.getActiveRoomCount()).toBe(0);
 
@@ -484,6 +487,132 @@ describe("Phase 2 refactor verification suite", () => {
     peer2.ydoc.destroy();
     peer1.awareness.destroy();
     peer1.ydoc.destroy();
+  });
+
+  test("YjsSyncHub awaits async flush before destroying ydoc on peer close and hub.close()", async () => {
+    const dir = createTempDir();
+    const bundle = createSqliteDatabase(join(dir, "yjs-async.db"));
+    const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
+    await seedDefaultWorkspace(repos);
+
+    const auth = createInkadeAuth({ db: bundle.db });
+    const spacesCache = new WorkspaceSpacesCache(repos.space);
+    const tokenScopeCache = new TokenScopeCache(repos.tokenRule);
+
+    const article = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Async Flush Ordering Spec",
+      contentMarkdown: "",
+      tags: [],
+      pinned: false,
+    });
+
+    const flushState: { finished: boolean; ydocDestroyedDuringPersist: boolean | null } = {
+      finished: false,
+      ydocDestroyedDuringPersist: null,
+    };
+    let hubRef: YjsSyncHub | null = null;
+
+    const delayedSearchRepo = {
+      ...repos.searchConfig,
+      getDocumentYjsState: (wsId: string, docId: string) =>
+        repos.searchConfig.getDocumentYjsState(wsId, docId),
+      upsertDocumentYjsState: async (wsId: string, docId: string, stateBase64: string) => {
+        await Bun.sleep(25);
+        const room = hubRef?.getRoom(asWorkspaceId(wsId), asDocumentId(docId));
+        if (room) {
+          flushState.ydocDestroyedDuringPersist = room.ydoc.isDestroyed;
+        }
+        await repos.searchConfig.upsertDocumentYjsState(wsId, docId, stateBase64);
+        flushState.finished = true;
+      },
+    };
+
+    const yjsHub = new YjsSyncHub({
+      documentRepo: repos.document,
+      searchConfigRepo: delayedSearchRepo,
+      spaceRepo: repos.space,
+      tokenRuleRepo: repos.tokenRule,
+      spacesCache,
+      tokenScopeCache,
+      principalDeps: {
+        tokenRuleRepo: repos.tokenRule,
+        tokenScopeCache,
+        auth,
+        embedTickets: new EmbedTicketManager(),
+        defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
+        localAutoAuth: true,
+      },
+      persistDebounceMs: 5000,
+    });
+    hubRef = yjsHub;
+
+    try {
+      const ownerId = asUserId("usr_local_owner");
+      const peer = await yjsHub.connectProgrammaticPeer(
+        {
+          kind: "user",
+          userId: ownerId,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          scope: ADMIN_USER_SCOPE,
+          actorType: "human",
+          actorId: ownerId,
+        },
+        article.id,
+        { onBinary: () => {}, onText: () => {} },
+      );
+
+      const clientDoc = new Y.Doc();
+      clientDoc.getText("markdown").insert(0, "ASYNC_SAFE");
+      const enc = encoding.createEncoder();
+      writeUpdate(enc, Y.encodeStateAsUpdate(clientDoc));
+      await peer.send(encoding.toUint8Array(enc));
+
+      const room = yjsHub.getRoom(DEFAULT_WORKSPACE_ID, article.id)!;
+      expect(room.ydoc.isDestroyed).toBe(false);
+
+      peer.close();
+      // While async upsert is in flight, room & ydoc must remain alive
+      expect(room.ydoc.isDestroyed).toBe(false);
+      await waitFor(() => yjsHub.getActiveRoomCount() === 0);
+      expect(flushState.finished).toBe(true);
+      expect(flushState.ydocDestroyedDuringPersist).toBe(false);
+      expect(room.ydoc.isDestroyed).toBe(true);
+
+      // Verify close() awaits in-flight flush before destroying ydoc
+      flushState.finished = false;
+      const peer2 = await yjsHub.connectProgrammaticPeer(
+        {
+          kind: "user",
+          userId: ownerId,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          scope: ADMIN_USER_SCOPE,
+          actorType: "human",
+          actorId: ownerId,
+        },
+        article.id,
+        { onBinary: () => {}, onText: () => {} },
+      );
+      const clientDoc2 = new Y.Doc();
+      clientDoc2.getText("markdown").insert(0, "HUB_CLOSE");
+      const enc2 = encoding.createEncoder();
+      writeUpdate(enc2, Y.encodeStateAsUpdate(clientDoc2));
+      await peer2.send(encoding.toUint8Array(enc2));
+
+      const room2 = yjsHub.getRoom(DEFAULT_WORKSPACE_ID, article.id)!;
+      const closePromise = yjsHub.close();
+      expect(room2.ydoc.isDestroyed).toBe(false);
+      await closePromise;
+      expect(flushState.finished).toBe(true);
+      expect(room2.ydoc.isDestroyed).toBe(true);
+
+      clientDoc.destroy();
+      clientDoc2.destroy();
+    } finally {
+      bundle.sqlite.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("WorkspaceSpacesCache & TokenScopeCache serve hot hits and invalidate immediately on mutations", async () => {

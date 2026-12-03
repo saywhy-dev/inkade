@@ -56,7 +56,7 @@ describe("packages/sdk root & offline entrypoints", () => {
       "daily",
       "2026-11-24",
     ]);
-    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:4100" });
+    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:3456" });
     expect(client.documents).toBeDefined();
     expect(client.ai).toBeDefined();
     expect(client.search).toBeDefined();
@@ -140,7 +140,7 @@ describe("packages/sdk root & offline entrypoints", () => {
 
     const sub = subscribeInkadeEvents(
       {
-        baseUrl: "http://127.0.0.1:4100",
+        baseUrl: "http://127.0.0.1:3456",
         fetch: fakeFetch,
         initialRetryDelayMs: 500,
         maxRetryDelayMs: 5000,
@@ -235,7 +235,7 @@ describe("packages/sdk root & offline entrypoints", () => {
     };
 
     const conflicts: OfflineMutationConflict[] = [];
-    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:4100", fetch: fakeFetch });
+    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:3456", fetch: fakeFetch });
     const result = await flushOfflineMutationQueue(backend, client, {
       onConflict: (c) => conflicts.push(c),
     });
@@ -316,7 +316,7 @@ describe("packages/sdk root & offline entrypoints", () => {
       return Promise.resolve(new Response("Not Found", { status: 404 }));
     };
 
-    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:4100", fetch: fakeFetch });
+    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:3456", fetch: fakeFetch });
     const result = await flushOfflineMutationQueue(backend, client);
 
     expect(result.applied).toEqual(["mut_daily_1"]);

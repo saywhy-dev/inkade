@@ -169,23 +169,25 @@ export class CalendarService {
     principal: Principal,
     action: "read" | "write",
   ): Promise<void> {
-    if (action === "read") return;
     if (principal.kind === "user") return;
     const allSpaces = await getAllWorkspaceSpaces(
       this.repos.spacesCache ?? this.repos.spaceRepo,
       principal.workspaceId,
     );
-    const hasWrite = allSpaces.some(
-      (space) =>
-        evaluateScopeAccess(
-          principal.scope,
-          "write",
-          { spaceId: space.id, resourceType: "space" },
-          allSpaces,
-        ).allowed,
+    const decision = evaluateScopeAccess(
+      principal.scope,
+      action,
+      { spaceId: "*", resourceType: "space" },
+      allSpaces,
     );
-    if (!hasWrite) {
-      throw new InkadeError("FORBIDDEN", "Token lacks write permission to manage calendar subscriptions");
+    if (!decision.allowed) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        decision.reason ??
+          (action === "read"
+            ? "Token lacks workspace-wide read permission for calendar subscriptions"
+            : "Token lacks workspace-wide write permission to manage calendar subscriptions"),
+      );
     }
   }
 

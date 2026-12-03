@@ -7,7 +7,9 @@ import {
   asApiTokenId,
   asApprovalId,
   asDocumentId,
+  asSpaceId,
   asSteeringNoteId,
+  asUserId,
   computeRevisionDiff,
   InkadeError,
   patchMarkdownSection,
@@ -15,7 +17,9 @@ import {
 import {
   createSqliteDatabase,
   createSqliteRepositories,
+  DEFAULT_LOCAL_OWNER_ID,
   DEFAULT_SPACE_IDS,
+  DEFAULT_WORKSPACE_ID,
   seedDefaultWorkspace,
 } from "./index.ts";
 
@@ -568,6 +572,108 @@ describe("Narrow SQLite Repositories", () => {
         expect(item.kind).toBe("article");
         expect(item.tags).toContain("priority-tag");
       }
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("claimWorkspaceOwnerIfUnset claims seeded usr_local_owner once and searchOutlineNodes enforces system isolation + tagAllowlist", async () => {
+    const { sqlite, repos } = setupMemoryRepos();
+    try {
+      const seeded = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+      expect(seeded.workspace.ownerUserId).toBe(DEFAULT_LOCAL_OWNER_ID);
+
+      const claimed = await repos.workspace.claimWorkspaceOwnerIfUnset(
+        DEFAULT_WORKSPACE_ID,
+        asUserId("usr_real_owner"),
+      );
+      expect(claimed.ownerUserId).toBe(asUserId("usr_real_owner"));
+
+      const unclaimedSecond = await repos.workspace.claimWorkspaceOwnerIfUnset(
+        DEFAULT_WORKSPACE_ID,
+        asUserId("usr_other_owner"),
+      );
+      expect(unclaimedSecond.ownerUserId).toBe(asUserId("usr_real_owner"));
+
+      // System space and isSystemInternal outline docs must not leak in searchOutlineNodes
+      await repos.space.createSpace(
+        DEFAULT_WORKSPACE_ID,
+        {
+          parentId: null,
+          name: "System Internal",
+          slug: "system",
+        },
+        { id: "_system" },
+      );
+      const sysSpaceDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: asSpaceId("_system"),
+        kind: "outline",
+        title: "Internal Context",
+        contentMarkdown: "",
+        tags: ["allowed-tag"],
+        pinned: false,
+      });
+      await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: sysSpaceDoc.id,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Confidential system-space bullet",
+        checked: null,
+      });
+
+      const hiddenFlagDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "outline",
+        title: "Hidden Internal Flag Doc",
+        contentMarkdown: "",
+        tags: ["allowed-tag"],
+        pinned: false,
+        properties: { isSystemInternal: true },
+      });
+      await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: hiddenFlagDoc.id,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Confidential flagged bullet",
+        checked: null,
+      });
+
+      const allowedDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "outline",
+        title: "Public Outline Doc",
+        contentMarkdown: "",
+        tags: ["allowed-tag"],
+        pinned: false,
+      });
+      await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: allowedDoc.id,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Confidential public-tag bullet",
+        checked: null,
+      });
+
+      const otherTagDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "outline",
+        title: "Other Tag Outline Doc",
+        contentMarkdown: "",
+        tags: ["other-tag"],
+        pinned: false,
+      });
+      await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: otherTagDoc.id,
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Confidential other-tag bullet",
+        checked: null,
+      });
+
+      const hits = await repos.outline.searchOutlineNodes(DEFAULT_WORKSPACE_ID, "Confidential", {
+        tagAllowlist: ["allowed-tag"],
+      });
+      expect(hits.map((h) => h.documentId)).toEqual([allowedDoc.id]);
     } finally {
       sqlite.close();
     }

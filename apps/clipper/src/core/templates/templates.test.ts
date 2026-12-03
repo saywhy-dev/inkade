@@ -199,7 +199,7 @@ describe("@inkade/clipper declarative templates & filters", () => {
     };
 
     const client = createInkadeClient({
-      baseUrl: "http://127.0.0.1:4100",
+      baseUrl: "http://127.0.0.1:3456",
       token: "ink_test",
       fetch: tplFetch,
     });

@@ -247,4 +247,180 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       "2026-11-27T10:00:00Z",
     ]);
   });
+
+  test("enforces workspace-wide scope on calendar subscription reads and writes", async () => {
+    const sampleIcs = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Inkade Test//EN",
+      "BEGIN:VEVENT",
+      "UID:scoped-sync-1",
+      "DTSTAMP:20261125T000000Z",
+      "DTSTART:20261124T100000Z",
+      "DURATION:PT1H",
+      "SUMMARY:Scoped Event",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const { app, services, ready } = createInkadeApp({
+      dbPath: ":memory:",
+      localAutoAuth: false,
+      calendarResolveDns: () => Promise.resolve(["93.184.216.34"]),
+      calendarFetch: () =>
+        Promise.resolve(
+          new Response(sampleIcs, {
+            status: 200,
+            headers: { "Content-Type": "text/calendar" },
+          }),
+        ),
+    });
+    await ready;
+
+    const ownerUserId = asUserId("usr_local_owner");
+    const adminPrincipal = {
+      kind: "user" as const,
+      userId: ownerUserId,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "admin" as const,
+        spaceIds: "*" as const,
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      actorType: "human" as const,
+      actorId: ownerUserId,
+    };
+
+    const singleSpaceWriteToken = await services.token.createToken(adminPrincipal, {
+      name: "Single Space Write Token",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    const globalReadToken = await services.token.createToken(adminPrincipal, {
+      name: "Global Read Token",
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    const globalWriteToken = await services.token.createToken(adminPrincipal, {
+      name: "Global Write Token",
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    // Narrow single-space write token cannot read or write workspace-global calendars
+    expect(
+      (
+        await app.request("/api/v1/calendar-subscriptions", {
+          headers: { Authorization: `Bearer ${singleSpaceWriteToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request("/api/v1/calendar-events?start=2026-11-24&end=2026-11-25", {
+          headers: { Authorization: `Bearer ${singleSpaceWriteToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request("/api/v1/calendar-subscriptions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${singleSpaceWriteToken.rawToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: "Blocked ICS",
+            url: "https://calendar.example.com/blocked.ics",
+          }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Workspace-wide read token can read subscriptions/events but cannot write
+    expect(
+      (
+        await app.request("/api/v1/calendar-subscriptions", {
+          headers: { Authorization: `Bearer ${globalReadToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request("/api/v1/calendar-events?start=2026-11-24&end=2026-11-25", {
+          headers: { Authorization: `Bearer ${globalReadToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request("/api/v1/calendar-subscriptions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${globalReadToken.rawToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: "Readonly Blocked ICS",
+            url: "https://calendar.example.com/blocked.ics",
+          }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Workspace-wide write token can create, refresh, update, and delete
+    const createdRes = await app.request("/api/v1/calendar-subscriptions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${globalWriteToken.rawToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Global ICS",
+        url: "https://calendar.example.com/global.ics",
+      }),
+    });
+    expect(createdRes.status).toBe(201);
+    const { subscription } = (await createdRes.json()) as { subscription: { id: string } };
+    expect(
+      (
+        await app.request(`/api/v1/calendar-subscriptions/${subscription.id}/refresh`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${globalReadToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request(`/api/v1/calendar-subscriptions/${subscription.id}/refresh`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${globalWriteToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(`/api/v1/calendar-subscriptions/${subscription.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${globalWriteToken.rawToken}` },
+        })
+      ).status,
+    ).toBe(200);
+  });
 });

@@ -70,7 +70,6 @@ import {
   useReaderTypography,
   useResolvedColorScheme,
   useUserPreferences,
-  useYjsOfflineEnabled,
 } from "../../lib/preferences-store.ts";
 import { isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { useWorkspaceTabsStore } from "../../lib/workspace-tabs-store.ts";
@@ -110,7 +109,6 @@ export function useDocumentDetailState({
   const inspectorOpen = environment.inspectorOpen ?? false;
   const effectiveTheme = useResolvedColorScheme(environment.effectiveTheme);
   const queryClient = useQueryClient();
-  const { yjsOfflineEnabled } = useYjsOfflineEnabled();
   const { preferences: userPrefs, updatePreferences } = useUserPreferences();
   const { typography: typographyPrefs, setTypography: handleTypographyChange } =
     useReaderTypography();
@@ -1152,7 +1150,6 @@ export function useDocumentDetailState({
     onExternalSplitClear,
     inspectorOpen,
     effectiveTheme,
-    yjsOfflineEnabled,
     typographyPrefs,
     handleTypographyChange,
     readerFont,

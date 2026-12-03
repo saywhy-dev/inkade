@@ -1,5 +1,6 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import {
+  DEFAULT_SERVER_URL,
   todayLocalDateString,
   type AdeKind,
   type AdeThreadBinding,
@@ -55,10 +56,10 @@ export interface LocalInkadeProbeResult {
 }
 
 const DEFAULT_LOCAL_SERVER_CANDIDATES = [
-  "http://127.0.0.1:4100",
-  "http://127.0.0.1:3456",
-  "http://localhost:4100",
+  DEFAULT_SERVER_URL,
   "http://localhost:3456",
+  "http://127.0.0.1:4100",
+  "http://localhost:4100",
 ] as const;
 
 export async function probeLocalInkadeServers(

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -554,11 +554,27 @@ export class SqliteOutlineRepo implements OutlineRepo {
         isNull(documents.trashedAt),
         isNull(outlineNodes.deletedAt),
       ];
+      if (!options?.includeSystem) {
+        conds.push(
+          sql`(${documents.propertiesJson} IS NULL OR (json_extract(${documents.propertiesJson}, '$.systemRole') IS NULL AND coalesce(json_extract(${documents.propertiesJson}, '$.isSystemInternal'), 0) != 1))`,
+          sql`${documents.spaceId} != '_system'`,
+          sql`${documents.spaceId} NOT LIKE 'spc\\_\\_system%' ESCAPE '\\'`,
+        );
+      }
       if (options?.spaceIds && options.spaceIds.length > 0) {
         conds.push(inArray(documents.spaceId, [...options.spaceIds]));
       }
       if (options?.allowedKinds && options.allowedKinds.length > 0) {
         conds.push(inArray(documents.kind, [...options.allowedKinds]));
+      }
+      if (options?.tagAllowlist && options.tagAllowlist.length > 0) {
+        const allowedList = sql.join(
+          options.tagAllowlist.map((tag) => sql`${tag}`),
+          sql`, `,
+        );
+        conds.push(
+          sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag IN (${allowedList}))`,
+        );
       }
 
       const rows = this.ctx.db
@@ -568,7 +584,6 @@ export class SqliteOutlineRepo implements OutlineRepo {
           documentTitle: documents.title,
           spaceId: documents.spaceId,
           documentKind: documents.kind,
-          propertiesJson: documents.propertiesJson,
         })
         .from(outlineNodes)
         .innerJoin(documents, eq(outlineNodes.documentId, documents.id))
@@ -577,7 +592,6 @@ export class SqliteOutlineRepo implements OutlineRepo {
 
       const matches: WorkspaceOutlineNodeMatch[] = [];
       for (const row of rows) {
-        if (row.propertiesJson && row.propertiesJson.includes('"systemRole"')) continue;
         if (
           cleanQ &&
           !row.node.contentText.toLowerCase().includes(cleanQ) &&

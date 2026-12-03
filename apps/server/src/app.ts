@@ -830,7 +830,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     close: () => {
       closed = true;
       services.briefing.stopScheduler();
-      yjsHub.close();
+      void yjsHub.close();
       if (ownsSqlite) {
         try {
           bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");

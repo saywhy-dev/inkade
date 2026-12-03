@@ -1,3 +1,4 @@
+export * from "./constants.ts";
 export * from "./schema/sqlite.ts";
 export * from "./schema/auth-sqlite.ts";
 export * from "./client.ts";

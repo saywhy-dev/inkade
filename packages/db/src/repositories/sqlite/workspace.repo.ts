@@ -15,6 +15,9 @@ import {
   type UserId,
   type Workspace,
 } from "@inkade/core";
+import {
+  DEFAULT_LOCAL_OWNER_ID,
+} from "../../constants.ts";
 import { users } from "../../schema/auth-sqlite.ts";
 import { documentTemplates, savedViews, workspaces } from "../../schema/sqlite.ts";
 import type { CreateWorkspaceInput, WorkspaceRepo } from "../ports/workspace.port.ts";
@@ -91,7 +94,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         if (!current) {
           throw new InkadeError("NOT_FOUND", `Workspace "${workspaceId}" not found`);
         }
-        if (current.ownerUserId === "usr_default" || current.ownerUserId === "") {
+        if (current.ownerUserId === DEFAULT_LOCAL_OWNER_ID || current.ownerUserId === "") {
           const ts = nowIso();
           this.ctx.db
             .update(workspaces)

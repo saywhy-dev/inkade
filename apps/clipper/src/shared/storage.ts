@@ -6,6 +6,7 @@ import {
   type ClipperTemplate,
   type ClipperTemplateBehavior,
   DEFAULT_HOST_KIND,
+  DEFAULT_SERVER_URL,
   type DocumentId,
   type HighlightColor,
   normalizeHostKind,
@@ -188,7 +189,7 @@ export const DEFAULT_AI_PROVIDER: ClipperAiProviderConfig = {
 };
 
 export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
-  serverUrl: "http://127.0.0.1:4100",
+  serverUrl: DEFAULT_SERVER_URL,
   webAppUrl: "",
   token: "",
   defaultSpaceId: "",

@@ -27,6 +27,55 @@ CREATE TABLE `ade_thread_bindings` (
 CREATE INDEX `idx_ade_bindings_doc` ON `ade_thread_bindings` (`workspace_id`,`document_id`);--> statement-breakpoint
 CREATE INDEX `idx_ade_bindings_status` ON `ade_thread_bindings` (`workspace_id`,`status`);--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_ade_bindings_external` ON `ade_thread_bindings` (`workspace_id`,`ade_kind`,`external_thread_id`);--> statement-breakpoint
+CREATE TABLE `agent_briefing_jobs` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`name` text NOT NULL,
+	`description` text DEFAULT '' NOT NULL,
+	`cron_expr` text NOT NULL,
+	`timezone` text DEFAULT 'UTC' NOT NULL,
+	`execution_path` text DEFAULT 'builtin_rag' NOT NULL,
+	`binding_id` text,
+	`token_rule_id` text,
+	`target_space_id` text,
+	`prompt_template` text NOT NULL,
+	`sources_json` text DEFAULT '{}' NOT NULL,
+	`target_json` text DEFAULT '{}' NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`last_run_at` text,
+	`last_status` text,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`binding_id`) REFERENCES `ade_thread_bindings`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`token_rule_id`) REFERENCES `api_tokens`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`target_space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE set null
+);
+--> statement-breakpoint
+CREATE INDEX `idx_agent_briefing_jobs_workspace_enabled` ON `agent_briefing_jobs` (`workspace_id`,`enabled`);--> statement-breakpoint
+CREATE TABLE `agent_briefing_runs` (
+	`id` text PRIMARY KEY NOT NULL,
+	`job_id` text NOT NULL,
+	`workspace_id` text NOT NULL,
+	`trigger_kind` text DEFAULT 'schedule' NOT NULL,
+	`status` text NOT NULL,
+	`batch_id` text,
+	`document_id` text,
+	`summary` text,
+	`citations_json` text DEFAULT '[]' NOT NULL,
+	`error_message` text,
+	`dismissed_at` text,
+	`duration_ms` integer,
+	`started_at` text NOT NULL,
+	`finished_at` text,
+	FOREIGN KEY (`job_id`) REFERENCES `agent_briefing_jobs`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE set null
+);
+--> statement-breakpoint
+CREATE INDEX `idx_agent_briefing_runs_workspace_started` ON `agent_briefing_runs` (`workspace_id`,`started_at`);--> statement-breakpoint
+CREATE INDEX `idx_agent_briefing_runs_job_started` ON `agent_briefing_runs` (`job_id`,`started_at`);--> statement-breakpoint
+CREATE INDEX `idx_agent_briefing_runs_workspace_status` ON `agent_briefing_runs` (`workspace_id`,`status`,`dismissed_at`);--> statement-breakpoint
 CREATE TABLE `ai_settings` (
 	`workspace_id` text PRIMARY KEY NOT NULL,
 	`enabled` integer DEFAULT false NOT NULL,
@@ -35,6 +84,10 @@ CREATE TABLE `ai_settings` (
 	`model` text DEFAULT 'gpt-4o-mini' NOT NULL,
 	`api_key` text DEFAULT '' NOT NULL,
 	`temperature` real DEFAULT 0.3 NOT NULL,
+	`embedding_provider` text DEFAULT 'local' NOT NULL,
+	`embedding_base_url` text DEFAULT '' NOT NULL,
+	`embedding_model` text DEFAULT 'local-ngram-128' NOT NULL,
+	`embedding_api_key` text DEFAULT '' NOT NULL,
 	`updated_at` text NOT NULL,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
@@ -91,12 +144,157 @@ CREATE TABLE `audit_logs` (
 	`diff_preview_json` text,
 	`reversible` integer DEFAULT false NOT NULL,
 	`irreversible_reason` text,
+	`batch_id` text,
+	`execution_mode` text DEFAULT 'autonomous' NOT NULL,
+	`reversed_by_audit_id` text,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE INDEX `idx_audit_logs_workspace_created` ON `audit_logs` (`workspace_id`,`created_at`);--> statement-breakpoint
 CREATE INDEX `idx_audit_logs_token` ON `audit_logs` (`workspace_id`,`token_id`);--> statement-breakpoint
 CREATE INDEX `idx_audit_logs_document` ON `audit_logs` (`workspace_id`,`document_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `idx_audit_logs_workspace_batch` ON `audit_logs` (`workspace_id`,`batch_id`,`created_at`);--> statement-breakpoint
+CREATE TABLE `bridge_sessions` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`harness_name` text NOT NULL,
+	`ade_kind` text NOT NULL,
+	`external_thread_id` text NOT NULL,
+	`workspace_path` text,
+	`pid` integer,
+	`capabilities_json` text DEFAULT '{}' NOT NULL,
+	`status` text DEFAULT 'online' NOT NULL,
+	`last_seen_at` text NOT NULL,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_bridge_sessions_unique` ON `bridge_sessions` (`workspace_id`,`harness_name`,`external_thread_id`);--> statement-breakpoint
+CREATE INDEX `idx_bridge_sessions_ws_status` ON `bridge_sessions` (`workspace_id`,`status`,`last_seen_at`);--> statement-breakpoint
+CREATE TABLE `calendar_events_cache` (
+	`id` text PRIMARY KEY NOT NULL,
+	`subscription_id` text NOT NULL,
+	`workspace_id` text NOT NULL,
+	`uid` text NOT NULL,
+	`title` text NOT NULL,
+	`description` text,
+	`location` text,
+	`start_at` text NOT NULL,
+	`end_at` text NOT NULL,
+	`all_day` integer DEFAULT false NOT NULL,
+	`timezone` text,
+	`rrule` text,
+	`exdates_json` text DEFAULT '[]' NOT NULL,
+	`raw_summary_json` text DEFAULT '{}' NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`subscription_id`) REFERENCES `calendar_subscriptions`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_calendar_events_cache_sub_uid` ON `calendar_events_cache` (`subscription_id`,`uid`);--> statement-breakpoint
+CREATE INDEX `idx_calendar_events_cache_workspace_range` ON `calendar_events_cache` (`workspace_id`,`start_at`,`end_at`);--> statement-breakpoint
+CREATE TABLE `calendar_subscriptions` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`name` text NOT NULL,
+	`url` text NOT NULL,
+	`color` text DEFAULT '#3b82f6' NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`etag` text,
+	`last_modified` text,
+	`last_synced_at` text,
+	`last_error` text,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_calendar_subscriptions_workspace` ON `calendar_subscriptions` (`workspace_id`,`enabled`);--> statement-breakpoint
+CREATE TABLE `chunk_embeddings` (
+	`chunk_id` text NOT NULL,
+	`workspace_id` text NOT NULL,
+	`model_key` text NOT NULL,
+	`dimensions` integer NOT NULL,
+	`vector_blob` blob NOT NULL,
+	`updated_at` text NOT NULL,
+	PRIMARY KEY(`chunk_id`, `model_key`),
+	FOREIGN KEY (`chunk_id`) REFERENCES `document_chunks`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_chunk_embeddings_workspace_model` ON `chunk_embeddings` (`workspace_id`,`model_key`);--> statement-breakpoint
+CREATE TABLE `context_packs` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`slug` text NOT NULL,
+	`name` text NOT NULL,
+	`description` text DEFAULT '' NOT NULL,
+	`rules_json` text DEFAULT '{}' NOT NULL,
+	`max_tokens` integer DEFAULT 12000 NOT NULL,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_context_packs_workspace_slug` ON `context_packs` (`workspace_id`,`slug`);--> statement-breakpoint
+CREATE INDEX `idx_context_packs_workspace_updated` ON `context_packs` (`workspace_id`,`updated_at`);--> statement-breakpoint
+CREATE TABLE `document_artifacts` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`document_id` text NOT NULL,
+	`title` text NOT NULL,
+	`html_source` text NOT NULL,
+	`capabilities_json` text DEFAULT '{}' NOT NULL,
+	`sources_json` text DEFAULT '[]' NOT NULL,
+	`fallback_markdown` text NOT NULL,
+	`height_px` integer DEFAULT 420 NOT NULL,
+	`sha256` text NOT NULL,
+	`version` integer DEFAULT 1 NOT NULL,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	`deleted_at` text,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_document_artifacts_ws_doc` ON `document_artifacts` (`workspace_id`,`document_id`,`deleted_at`,`updated_at`);--> statement-breakpoint
+CREATE INDEX `idx_document_artifacts_ws_updated` ON `document_artifacts` (`workspace_id`,`updated_at`);--> statement-breakpoint
+CREATE TABLE `document_assets` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`attachment_id` text NOT NULL,
+	`companion_document_id` text,
+	`asset_kind` text NOT NULL,
+	`page_count` integer DEFAULT 0 NOT NULL,
+	`annotations_json` text DEFAULT '[]' NOT NULL,
+	`extracted_pages_json` text DEFAULT '[]' NOT NULL,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`attachment_id`) REFERENCES `attachments`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`companion_document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE set null
+);
+--> statement-breakpoint
+CREATE INDEX `idx_document_assets_workspace_doc` ON `document_assets` (`workspace_id`,`companion_document_id`);--> statement-breakpoint
+CREATE INDEX `idx_document_assets_workspace_att` ON `document_assets` (`workspace_id`,`attachment_id`);--> statement-breakpoint
+CREATE TABLE `document_chunks` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`doc_id` text NOT NULL,
+	`chunk_index` integer NOT NULL,
+	`heading_path` text,
+	`node_id` text,
+	`token_count` integer NOT NULL,
+	`snippet` text DEFAULT '' NOT NULL,
+	`content_text` text NOT NULL,
+	`content_hash` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`doc_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_document_chunks_workspace_doc` ON `document_chunks` (`workspace_id`,`doc_id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_document_chunks_doc_idx` ON `document_chunks` (`doc_id`,`chunk_index`);--> statement-breakpoint
 CREATE TABLE `document_embeddings` (
 	`document_id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -120,6 +318,9 @@ CREATE TABLE `document_highlights` (
 	`color` text DEFAULT 'amber' NOT NULL,
 	`note_markdown` text DEFAULT '' NOT NULL,
 	`binding_id` text,
+	`status` text DEFAULT 'open' NOT NULL,
+	`resolved_at` text,
+	`resolved_by_type` text,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -128,6 +329,7 @@ CREATE TABLE `document_highlights` (
 );
 --> statement-breakpoint
 CREATE INDEX `idx_document_highlights_doc` ON `document_highlights` (`workspace_id`,`document_id`);--> statement-breakpoint
+CREATE INDEX `idx_document_highlights_doc_status` ON `document_highlights` (`workspace_id`,`document_id`,`status`);--> statement-breakpoint
 CREATE TABLE `document_links` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -156,11 +358,15 @@ CREATE TABLE `document_revisions` (
 	`change_summary` text,
 	`actor_type` text NOT NULL,
 	`actor_id` text,
+	`batch_id` text,
+	`execution_mode` text DEFAULT 'autonomous' NOT NULL,
+	`reversed_by_audit_id` text,
 	`created_at` text NOT NULL,
 	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `idx_document_revisions_doc_ver` ON `document_revisions` (`document_id`,`version`);--> statement-breakpoint
+CREATE INDEX `idx_document_revisions_batch` ON `document_revisions` (`batch_id`);--> statement-breakpoint
 CREATE TABLE `document_tags` (
 	`document_id` text NOT NULL,
 	`tag` text NOT NULL,
@@ -169,6 +375,34 @@ CREATE TABLE `document_tags` (
 );
 --> statement-breakpoint
 CREATE INDEX `idx_document_tags_tag` ON `document_tags` (`tag`);--> statement-breakpoint
+CREATE TABLE `document_tasks` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`source_engine` text NOT NULL,
+	`doc_id` text NOT NULL,
+	`block_key` text NOT NULL,
+	`line_index` integer,
+	`title` text NOT NULL,
+	`completed` integer DEFAULT false NOT NULL,
+	`priority` text,
+	`scheduled_date` text,
+	`scheduled_start_min` integer,
+	`duration_min` integer,
+	`due_date` text,
+	`recurrence_rule` text,
+	`space_id` text NOT NULL,
+	`tags_json` text DEFAULT '[]' NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`doc_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_document_tasks_workspace_scheduled` ON `document_tasks` (`workspace_id`,`scheduled_date`,`scheduled_start_min`);--> statement-breakpoint
+CREATE INDEX `idx_document_tasks_workspace_due` ON `document_tasks` (`workspace_id`,`due_date`);--> statement-breakpoint
+CREATE INDEX `idx_document_tasks_workspace_completed` ON `document_tasks` (`workspace_id`,`completed`);--> statement-breakpoint
+CREATE INDEX `idx_document_tasks_doc_block` ON `document_tasks` (`doc_id`,`block_key`);--> statement-breakpoint
+CREATE INDEX `idx_document_tasks_workspace_space` ON `document_tasks` (`workspace_id`,`space_id`);--> statement-breakpoint
 CREATE TABLE `document_templates` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -223,6 +457,44 @@ CREATE INDEX `idx_documents_workspace_space` ON `documents` (`workspace_id`,`spa
 CREATE INDEX `idx_documents_workspace_kind` ON `documents` (`workspace_id`,`kind`,`updated_at`);--> statement-breakpoint
 CREATE INDEX `idx_documents_workspace_slug` ON `documents` (`workspace_id`,`slug`);--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_documents_workspace_daily_date` ON `documents` (`workspace_id`,`daily_date`) WHERE daily_date IS NOT NULL AND trashed_at IS NULL;--> statement-breakpoint
+CREATE TABLE `highlight_comments` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`highlight_id` text NOT NULL,
+	`document_id` text NOT NULL,
+	`author_type` text NOT NULL,
+	`author_id` text,
+	`author_name` text NOT NULL,
+	`body_markdown` text NOT NULL,
+	`sent_to_agent_at` text,
+	`wake_event_id` text,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`highlight_id`) REFERENCES `document_highlights`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`wake_event_id`) REFERENCES `thread_wake_events`(`id`) ON UPDATE no action ON DELETE set null
+);
+--> statement-breakpoint
+CREATE INDEX `idx_highlight_comments_highlight` ON `highlight_comments` (`workspace_id`,`highlight_id`,`created_at`);--> statement-breakpoint
+CREATE INDEX `idx_highlight_comments_doc` ON `highlight_comments` (`workspace_id`,`document_id`,`created_at`);--> statement-breakpoint
+CREATE TABLE `ingest_webhooks` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`name` text NOT NULL,
+	`token_hash` text NOT NULL,
+	`token_prefix` text NOT NULL,
+	`target_space_id` text NOT NULL,
+	`default_kind` text DEFAULT 'clip' NOT NULL,
+	`tags_json` text DEFAULT '[]' NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`last_used_at` text,
+	`created_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`target_space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `ingest_webhooks_token_hash_unique` ON `ingest_webhooks` (`token_hash`);--> statement-breakpoint
+CREATE INDEX `idx_ingest_webhooks_workspace` ON `ingest_webhooks` (`workspace_id`,`enabled`);--> statement-breakpoint
 CREATE TABLE `outline_nodes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`document_id` text NOT NULL,
@@ -242,6 +514,7 @@ CREATE TABLE `outline_nodes` (
 	`task_priority` text,
 	`task_scheduled_date` text,
 	`task_scheduled_slot` text,
+	`task_scheduled_start_min` integer,
 	`task_due_date` text,
 	`task_duration_min` integer,
 	`task_recurrence_rule` text,
@@ -275,6 +548,42 @@ CREATE TABLE `project_scope_rules` (
 );
 --> statement-breakpoint
 CREATE INDEX `idx_project_scope_rules_workspace` ON `project_scope_rules` (`workspace_id`,`priority`);--> statement-breakpoint
+CREATE TABLE `public_sites` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`slug` text NOT NULL,
+	`title` text NOT NULL,
+	`subtitle` text DEFAULT '' NOT NULL,
+	`source_type` text NOT NULL,
+	`source_id` text NOT NULL,
+	`exposed_fields_json` text DEFAULT '[]' NOT NULL,
+	`enable_rss` integer DEFAULT true NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_public_sites_slug` ON `public_sites` (`slug`);--> statement-breakpoint
+CREATE INDEX `idx_public_sites_workspace_updated` ON `public_sites` (`workspace_id`,`updated_at`);--> statement-breakpoint
+CREATE TABLE `rss_feeds` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`url` text NOT NULL,
+	`title` text NOT NULL,
+	`target_space_id` text NOT NULL,
+	`enabled` integer DEFAULT true NOT NULL,
+	`etag` text,
+	`last_modified` text,
+	`last_fetched_at` text,
+	`last_error` text,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`target_space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_rss_feeds_workspace_enabled` ON `rss_feeds` (`workspace_id`,`enabled`);--> statement-breakpoint
 CREATE TABLE `saved_views` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -282,6 +591,11 @@ CREATE TABLE `saved_views` (
 	`icon` text,
 	`color` text,
 	`filter_json` text NOT NULL,
+	`display_mode` text DEFAULT 'grid' NOT NULL,
+	`group_by_field` text,
+	`visible_columns_json` text,
+	`column_widths_json` text,
+	`sort_rules_json` text,
 	`sort_order` integer DEFAULT 0 NOT NULL,
 	`created_at` text NOT NULL,
 	`updated_at` text NOT NULL,
@@ -304,6 +618,20 @@ CREATE TABLE `share_links` (
 CREATE UNIQUE INDEX `share_links_token_unique` ON `share_links` (`token`);--> statement-breakpoint
 CREATE INDEX `idx_share_links_doc` ON `share_links` (`workspace_id`,`document_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_share_links_token` ON `share_links` (`token`);--> statement-breakpoint
+CREATE TABLE `space_property_schemas` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`space_id` text,
+	`template_id` text,
+	`fields_json` text DEFAULT '[]' NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`space_id`) REFERENCES `spaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`template_id`) REFERENCES `document_templates`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_space_property_schemas_space` ON `space_property_schemas` (`workspace_id`,`space_id`) WHERE space_id IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_space_property_schemas_template` ON `space_property_schemas` (`workspace_id`,`template_id`) WHERE template_id IS NOT NULL;--> statement-breakpoint
 CREATE TABLE `spaces` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -322,6 +650,37 @@ CREATE TABLE `spaces` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `idx_spaces_workspace_slug` ON `spaces` (`workspace_id`,`slug`);--> statement-breakpoint
 CREATE INDEX `idx_spaces_workspace_parent` ON `spaces` (`workspace_id`,`parent_id`);--> statement-breakpoint
+CREATE TABLE `thread_wake_events` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`binding_id` text,
+	`document_id` text NOT NULL,
+	`target_ade_kind` text,
+	`target_external_thread_id` text,
+	`target_workspace_path` text,
+	`sender_kind` text NOT NULL,
+	`sender_name` text NOT NULL,
+	`reason` text NOT NULL,
+	`summary` text NOT NULL,
+	`formatted_prompt_text` text NOT NULL,
+	`source_payload_json` text NOT NULL,
+	`delivery_status` text DEFAULT 'pending' NOT NULL,
+	`dedupe_key` text,
+	`attempt_count` integer DEFAULT 0 NOT NULL,
+	`last_error` text,
+	`created_at` text NOT NULL,
+	`delivered_at` text,
+	`acked_at` text,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`binding_id`) REFERENCES `ade_thread_bindings`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_thread_wake_events_ws_status` ON `thread_wake_events` (`workspace_id`,`delivery_status`,`created_at`);--> statement-breakpoint
+CREATE INDEX `idx_thread_wake_events_binding` ON `thread_wake_events` (`workspace_id`,`binding_id`,`delivery_status`);--> statement-breakpoint
+CREATE INDEX `idx_thread_wake_events_target` ON `thread_wake_events` (`workspace_id`,`target_external_thread_id`,`delivery_status`);--> statement-breakpoint
+CREATE INDEX `idx_thread_wake_events_doc` ON `thread_wake_events` (`workspace_id`,`document_id`,`delivery_status`);--> statement-breakpoint
+CREATE INDEX `idx_thread_wake_events_dedupe` ON `thread_wake_events` (`workspace_id`,`dedupe_key`,`created_at`);--> statement-breakpoint
 CREATE TABLE `user_preferences` (
 	`workspace_id` text NOT NULL,
 	`principal_key` text NOT NULL,
