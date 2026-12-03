@@ -548,7 +548,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
     );
     expect(publicSite.activeDocument?.contentMarkdown).not.toContain("inkade-artifact");
 
-    const feedRes = await fetch(`${baseUrl}/api/v1/public/sites/research-garden/feed.xml`);
+    const feedRes = await fetch(`${baseUrl}/site/research-garden/feed.xml`);
     expect(feedRes.status).toBe(200);
     const feedXml = await feedRes.text();
     expect(feedXml).toContain("Revenue +24% YoY");

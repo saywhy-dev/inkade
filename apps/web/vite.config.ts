@@ -72,7 +72,7 @@ const plugins: PluginOption[] = [
       clientsClaim: true,
       cleanupOutdatedCaches: true,
       navigateFallback: "index.html",
-      navigateFallbackDenylist: [/^\/api\//, /^\/mcp$/],
+      navigateFallbackDenylist: [/^\/api\//, /^\/mcp$/, /^\/site\/[^/]+\/feed\.xml$/],
       maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
     },
@@ -94,6 +94,10 @@ export default defineConfig({
         ws: true,
       },
       "/mcp": {
+        target: "http://localhost:3456",
+        changeOrigin: true,
+      },
+      "^/site/[^/]+/feed\\.xml$": {
         target: "http://localhost:3456",
         changeOrigin: true,
       },

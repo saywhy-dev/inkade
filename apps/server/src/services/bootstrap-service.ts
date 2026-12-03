@@ -5,7 +5,6 @@ import {
   type SeedRepositories,
   type WorkspaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 
 export interface BootstrapStatusResult {
@@ -29,7 +28,6 @@ export interface BootstrapServiceDeps {
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
   readonly allowSignup?: boolean | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export class BootstrapService {
@@ -89,7 +87,6 @@ export class BootstrapService {
     const seeded = await seedDefaultWorkspace(this.deps.seedRepos, {
       ownerUserId: payload.user.id,
     });
-    this.deps.spacesCache?.invalidate(seeded.workspace.id);
 
     const headers = new Headers();
     const setCookies = authResponse.headers.getSetCookie?.() ?? [];

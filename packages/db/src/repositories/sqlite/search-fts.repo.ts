@@ -14,6 +14,7 @@ import type {
   UpsertFtsEntryInput,
 } from "../ports/search-fts.port.ts";
 import {
+  deleteFtsByEntityKeyPrefixSync,
   loadTagsForDocumentsSync,
   nowIso,
   syncToPromise,
@@ -134,5 +135,9 @@ export class SqliteSearchFtsRepo implements SearchFtsRepo {
 
   upsertFtsEntry(entry: UpsertFtsEntryInput): Promise<void> {
     return syncToPromise(() => upsertFtsEntrySync(this.ctx.sqlite, entry));
+  }
+
+  deleteFtsByEntityKeyPrefix(prefix: string): Promise<void> {
+    return syncToPromise(() => deleteFtsByEntityKeyPrefixSync(this.ctx.sqlite, prefix));
   }
 }

@@ -324,7 +324,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const recurRes = await apiJson<{ node: { id: string } }>(
       request,
       "POST",
-      "/api/v1/outline-nodes/tasks",
+      "/api/v1/tasks",
       {
         data: {
           title: recurTitle,
@@ -369,7 +369,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
           checked: boolean | null;
         };
       }>;
-    }>(request, "GET", `/api/v1/outline-nodes/tasks?status=open`);
+    }>(request, "GET", `/api/v1/tasks?status=open`);
     const nextWeekDate = shiftDateString(today, 7);
     expect(
       tasksAfterComplete.body.tasks.some(
@@ -699,7 +699,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     });
     expect(roTokenRes.status).toBe(201);
 
-    const deniedTask = await apiJson(request, "POST", "/api/v1/outline-nodes/tasks", {
+    const deniedTask = await apiJson(request, "POST", "/api/v1/tasks", {
       token: roTokenRes.body.rawToken,
       data: { title: "Should Be Blocked", documentId: docId },
     });
@@ -790,7 +790,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // 4) Daily Focus Rail Amie scheduling & IME guard
     const today = getTodayLocalDate();
     const focusTaskTitle = `Focus时间块任务-${suffix}`;
-    await apiJson(request, "POST", "/api/v1/outline-nodes/tasks", {
+    await apiJson(request, "POST", "/api/v1/tasks", {
       data: { title: focusTaskTitle, scheduledDate: today },
     });
     await page.goto("/daily");

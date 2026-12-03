@@ -29,7 +29,6 @@ import type {
   ShareRepo,
   SpaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -42,7 +41,6 @@ export class ShareService {
     private readonly documentRepo: DocumentRepo,
     private readonly outlineRepo: OutlineRepo,
     private readonly sseHub: SseHub,
-    private readonly spacesCache?: WorkspaceSpacesCache,
     private readonly attachmentRepo?: AttachmentRepo,
   ) {}
 
@@ -51,7 +49,7 @@ export class ShareService {
     documentId?: DocumentId,
   ): Promise<readonly ShareLink[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
 
@@ -98,7 +96,7 @@ export class ShareService {
     assertGovernanceAllowed(principal.kind, principal.scope, "share_link.create");
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
@@ -146,7 +144,7 @@ export class ShareService {
     }
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc) {
       throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);

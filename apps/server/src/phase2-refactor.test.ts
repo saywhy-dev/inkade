@@ -28,8 +28,6 @@ import {
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeAuth } from "./auth/better-auth.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
-import { TokenScopeCache } from "./cache/token-scope-cache.ts";
-import { WorkspaceSpacesCache } from "./cache/workspace-spaces-cache.ts";
 import { createInkadeApp } from "./app.ts";
 import { YJS_MSG_AWARENESS, YJS_MSG_ERROR, YjsSyncHub } from "./realtime/yjs-sync.ts";
 
@@ -322,8 +320,6 @@ describe("Phase 2 refactor verification suite", () => {
     await seedDefaultWorkspace(repos);
 
     const auth = createInkadeAuth({ db: bundle.db });
-    const spacesCache = new WorkspaceSpacesCache(repos.space);
-    const tokenScopeCache = new TokenScopeCache(repos.tokenRule);
 
     const article = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -352,11 +348,8 @@ describe("Phase 2 refactor verification suite", () => {
       yjsStateRepo: trackedYjsRepo,
       spaceRepo: repos.space,
       tokenRuleRepo: repos.tokenRule,
-      spacesCache,
-      tokenScopeCache,
       principalDeps: {
         tokenRuleRepo: repos.tokenRule,
-        tokenScopeCache,
         auth,
         embedTickets: new EmbedTicketManager(),
         defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
@@ -495,8 +488,6 @@ describe("Phase 2 refactor verification suite", () => {
     await seedDefaultWorkspace(repos);
 
     const auth = createInkadeAuth({ db: bundle.db });
-    const spacesCache = new WorkspaceSpacesCache(repos.space);
-    const tokenScopeCache = new TokenScopeCache(repos.tokenRule);
 
     const article = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -533,11 +524,8 @@ describe("Phase 2 refactor verification suite", () => {
       yjsStateRepo: delayedYjsRepo,
       spaceRepo: repos.space,
       tokenRuleRepo: repos.tokenRule,
-      spacesCache,
-      tokenScopeCache,
       principalDeps: {
         tokenRuleRepo: repos.tokenRule,
-        tokenScopeCache,
         auth,
         embedTickets: new EmbedTicketManager(),
         defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
@@ -614,29 +602,11 @@ describe("Phase 2 refactor verification suite", () => {
     }
   });
 
-  test("WorkspaceSpacesCache & TokenScopeCache serve hot hits and invalidate immediately on mutations", async () => {
-    const { instance, baseUrl } = await startTestApp();
+  test("token scope hot-reload & revocation take effect immediately on mutations", async () => {
+    const { baseUrl } = await startTestApp();
     const adminSdk = createInkadeClient({ baseUrl });
 
-    // Unit verify WorkspaceSpacesCache call coalescing + invalidation
-    let listSpacesCalls = 0;
-    const origListSpaces = instance.repos.space.listSpaces.bind(instance.repos.space);
-    const countingSpaceRepo = {
-      ...instance.repos.space,
-      listSpaces: async (wsId: string, opts?: { includeArchived?: boolean }) => {
-        listSpacesCalls++;
-        return origListSpaces(wsId, opts);
-      },
-    };
-    const spacesCache = new WorkspaceSpacesCache(countingSpaceRepo);
-    await spacesCache.getAll(DEFAULT_WORKSPACE_ID);
-    await spacesCache.getAll(DEFAULT_WORKSPACE_ID);
-    expect(listSpacesCalls).toBe(1);
-    spacesCache.invalidate(DEFAULT_WORKSPACE_ID);
-    await spacesCache.getAll(DEFAULT_WORKSPACE_ID);
-    expect(listSpacesCalls).toBe(2);
-
-    // Live server token hot-reload + revocation invalidation (must take effect immediately, well within 3s cache TTL)
+    // Live server token hot-reload + revocation invalidation (must take effect immediately)
     const doc = await adminSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -655,7 +625,7 @@ describe("Phase 2 refactor verification suite", () => {
     });
     const tokenSdk = createInkadeClient({ baseUrl, token: rawToken });
 
-    // Populate TokenScopeCache via multiple rapid requests (< 50ms)
+    // Verify fresh token scope DB lookup rejects forbidden access right away
     let forbiddenErr: unknown = null;
     try {
       await tokenSdk.documents.get(doc.id);
@@ -766,7 +736,7 @@ describe("Phase 2 refactor verification suite", () => {
     expect(dbClip?.properties).toBeNull();
   });
 
-  test("WorkspaceService.getWorkspaceGraph produces semantic edges strictly from chunk_embeddings", async () => {
+  test("GraphService.getWorkspaceGraph produces semantic edges strictly from chunk_embeddings", async () => {
     const { instance, baseUrl } = await startTestApp();
     const adminSdk = createInkadeClient({ baseUrl });
 

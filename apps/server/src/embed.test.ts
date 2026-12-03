@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
-import { createInkadeApp, sanitizeForwardedPrefix } from "./app.ts";
+import { createInkadeApp } from "./app.ts";
+import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import type { Principal } from "./types.ts";
 
 describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", () => {

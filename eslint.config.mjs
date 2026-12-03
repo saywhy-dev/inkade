@@ -111,6 +111,7 @@ export default [
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
       "inkade-arch/no-reexport-shim": "error",
+      "inkade-arch/no-service-cycle": "error",
       "inkade-arch/no-priority-left-stripe": "error",
       "inkade-arch/no-toolbar-odometer": "error",
       "boundaries/dependencies": [
@@ -394,6 +395,34 @@ export default [
               group: ["drizzle-orm", "drizzle-orm/*"],
               message:
                 "Routes and services must delegate persistence to @inkade/db repositories rather than importing drizzle-orm directly.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["apps/server/src/services/**/*.{ts,tsx,mts,cts}"],
+    ignores: [
+      "apps/server/src/services/index.ts",
+      "apps/server/src/services/clipper-service.ts",
+      "**/*.test.ts",
+      "**/*.test.tsx",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["drizzle-orm", "drizzle-orm/*"],
+              message:
+                "Routes and services must delegate persistence to @inkade/db repositories rather than importing drizzle-orm directly.",
+            },
+            {
+              group: ["./clipper-service", "./clipper-service.*"],
+              message:
+                "Do not import SSRF or HTML helpers from clipper-service.ts; import from ../lib/ssrf-fetch.ts or ../lib/clip-html-parser.ts.",
             },
           ],
         },

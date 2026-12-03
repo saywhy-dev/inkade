@@ -12,6 +12,7 @@ import {
   updateCalendarSubscriptionInputSchema,
   updateTaskInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -27,14 +28,24 @@ const calendarSubParamSchema = z.object({
 export function registerTaskRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/tasks", zValidate("query", listTasksQuerySchema), async (c) => {
-    const tasks = await services.workspace.listTasks(c.get("principal"), c.req.valid("query"));
-    return c.json({ tasks });
+    const result = await dispatcher.dispatch({
+      op: "list_tasks",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/tasks", zValidate("json", createTaskInputSchema), async (c) => {
-    const result = await services.task.createTask(c.get("principal"), c.req.valid("json"));
+    const result = await services.task.createTask(
+      c.get("principal"),
+      c.req.valid("json"),
+      c.get("execCtx"),
+    );
     return c.json(result, 201);
   });
 
@@ -48,6 +59,7 @@ export function registerTaskRoutes(
         c.get("principal"),
         taskId,
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result);
     },
@@ -57,10 +69,12 @@ export function registerTaskRoutes(
     "/tasks/reschedule",
     zValidate("json", rescheduleTaskInputSchema),
     async (c) => {
-      const result = await services.task.rescheduleTask(
-        c.get("principal"),
-        c.req.valid("json"),
-      );
+      const result = await dispatcher.dispatch({
+        op: "reschedule_task",
+        principal: c.get("principal"),
+        input: c.req.valid("json"),
+        ctx: c.get("execCtx"),
+      });
       return c.json(result);
     },
   );
@@ -72,28 +86,7 @@ export function registerTaskRoutes(
       const result = await services.task.batchUpdateTasks(
         c.get("principal"),
         c.req.valid("json"),
-      );
-      return c.json(result);
-    },
-  );
-
-  router.get("/outline-nodes/tasks", zValidate("query", listTasksQuerySchema), async (c) => {
-    const tasks = await services.workspace.listTasks(c.get("principal"), c.req.valid("query"));
-    return c.json({ tasks });
-  });
-
-  router.post("/outline-nodes/tasks", zValidate("json", createTaskInputSchema), async (c) => {
-    const result = await services.task.createTask(c.get("principal"), c.req.valid("json"));
-    return c.json(result, 201);
-  });
-
-  router.post(
-    "/outline-nodes/tasks/batch-update",
-    zValidate("json", batchUpdateTasksInputSchema),
-    async (c) => {
-      const result = await services.task.batchUpdateTasks(
-        c.get("principal"),
-        c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result);
     },

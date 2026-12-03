@@ -14,7 +14,6 @@ import {
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import {
   createChatLanguageModel,
@@ -23,7 +22,7 @@ import {
   validateAiEndpointUrl,
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
+import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
 import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 import type { SemanticSearchService } from "./semantic-search-service.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
@@ -122,7 +121,6 @@ export class AskService {
       };
       readonly semanticSearch: SemanticSearchService;
       readonly viewQuery: ViewQueryService;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
     },
     private readonly audit?: AuditService,
     transport?: AskServiceTransport,
@@ -145,7 +143,7 @@ export class AskService {
     const context = rawInput.context;
     const mode = context?.mode ?? "all";
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
 
@@ -222,7 +220,6 @@ export class AskService {
         {
           documentRepo: this.deps.documentRepo,
           spaceRepo: this.deps.spaceRepo,
-          spacesCache: this.deps.spacesCache,
         },
         principal,
         {

@@ -15,19 +15,13 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { DocumentRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 
-export type WorkspaceSpacesSource = WorkspaceSpacesCache | SpaceRepo;
-
 export async function getAllWorkspaceSpaces(
-  source: WorkspaceSpacesSource,
+  spaceRepo: SpaceRepo,
   workspaceId: WorkspaceId,
 ): Promise<readonly Space[]> {
-  if ("getAll" in source) {
-    return source.getAll(workspaceId);
-  }
-  return source.listSpaces(workspaceId, { includeArchived: true });
+  return spaceRepo.listSpaces(workspaceId, { includeArchived: true });
 }
 
 export function assertScope(
@@ -73,7 +67,6 @@ export async function resolveOutlineNodeDocumentId(
 export interface ListAuthorizedSummariesDeps {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export interface ListAuthorizedSummariesQuery {
@@ -102,7 +95,7 @@ export async function listAuthorizedSummaries(
 ): Promise<ListAuthorizedSummariesResult> {
   const allSpaces =
     query.allSpaces ??
-    (await getAllWorkspaceSpaces(deps.spacesCache ?? deps.spaceRepo, principal.workspaceId));
+    (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
 
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   let resolvedSpaceIds: readonly SpaceId[] | undefined;

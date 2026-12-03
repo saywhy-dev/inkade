@@ -9,6 +9,7 @@ import {
 } from "@inkade/core";
 import { z } from "zod";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
+import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
 
@@ -483,52 +484,30 @@ export interface McpAppCardEntry {
   readonly html: string;
   readonly meta: Record<string, unknown>;
   readonly principalKey: string;
-  readonly expiresAtMs: number;
 }
 
 const DEFAULT_MAX_CARDS = 500;
 const DEFAULT_CARD_TTL_MS = 5 * 60_000;
 
 export class McpAppsCardStore {
-  private readonly cards = new Map<string, McpAppCardEntry>();
-  private readonly maxCards: number;
-  private readonly ttlMs: number;
+  private readonly cards: EphemeralTicketStore<McpAppCardEntry>;
 
   constructor(options?: { readonly maxCards?: number; readonly ttlMs?: number }) {
-    this.maxCards = Math.max(1, options?.maxCards ?? DEFAULT_MAX_CARDS);
-    this.ttlMs = Math.max(1_000, options?.ttlMs ?? DEFAULT_CARD_TTL_MS);
+    this.cards = new EphemeralTicketStore<McpAppCardEntry>({
+      maxEntries: Math.max(1, options?.maxCards ?? DEFAULT_MAX_CARDS),
+      ttlMs: Math.max(1_000, options?.ttlMs ?? DEFAULT_CARD_TTL_MS),
+      pruneThrottleMs: 0,
+    });
   }
 
-  private prune(nowMs: number): void {
-    for (const [id, entry] of this.cards) {
-      if (entry.expiresAtMs <= nowMs) {
-        this.cards.delete(id);
-      }
-    }
-  }
-
-  save(entry: Omit<McpAppCardEntry, "expiresAtMs">): McpAppCardEntry {
-    const nowMs = Date.now();
-    this.prune(nowMs);
-    while (this.cards.size >= this.maxCards) {
-      const oldest = this.cards.keys().next().value;
-      if (oldest === undefined) break;
-      this.cards.delete(oldest);
-    }
-    const stored: McpAppCardEntry = {
-      ...entry,
-      expiresAtMs: nowMs + this.ttlMs,
-    };
-    this.cards.set(entry.cardId, stored);
-    return stored;
+  save(entry: McpAppCardEntry): McpAppCardEntry {
+    this.cards.set(entry.cardId, entry);
+    return entry;
   }
 
   get(cardId: string, principalKey: string): McpAppCardEntry | null {
-    const nowMs = Date.now();
-    this.prune(nowMs);
     const entry = this.cards.get(cardId);
-    if (!entry) return null;
-    if (entry.principalKey !== principalKey) {
+    if (!entry || entry.principalKey !== principalKey) {
       return null;
     }
     return entry;

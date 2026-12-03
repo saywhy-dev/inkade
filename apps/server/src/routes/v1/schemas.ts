@@ -2,10 +2,12 @@ import { z } from "zod";
 import {
   adeKindSchema,
   adeThreadStatusSchema,
+  asBriefingJobId,
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
   asThreadBindingId,
+  briefingRunStatusSchema,
   bridgeSessionStatusSchema,
   documentKindSchema,
   searchQueryInputSchema,
@@ -125,3 +127,68 @@ export const waitWakeEventsQuerySchema = z.object({
   timeoutMs: z.coerce.number().int().min(0).max(30000).optional(),
   markDelivered: booleanQuerySchema.optional(),
 });
+
+const emptyStringToUndefined = (val: unknown) =>
+  typeof val === "string" && val.trim().length === 0 ? undefined : val;
+
+export const booleanFlagQuerySchema = z
+  .enum(["true", "false", "1", "0"])
+  .transform((value) => value === "true" || value === "1");
+
+export const outlineNodeSearchQuerySchema = z.object({
+  q: z.string().default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const readContextPackQuerySchema = z.object({
+  maxTokens: z.preprocess(emptyStringToUndefined, z.coerce.number().int().positive().optional()),
+});
+
+export const listAuditBatchesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(20),
+});
+
+export const getThreadBindingQuerySchema = z.object({
+  consumeSteering: z.preprocess(emptyStringToUndefined, booleanFlagQuerySchema.optional()),
+});
+
+export const listCommentThreadsQuerySchema = z.object({
+  status: z.enum(["open", "resolved", "all"]).default("all"),
+});
+
+export const runBriefingJobQuerySchema = z.object({
+  simulateError: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).optional()),
+});
+
+export const listBriefingRunsQuerySchema = z.object({
+  jobId: z.preprocess(
+    emptyStringToUndefined,
+    z.string().trim().min(1).transform(asBriefingJobId).optional(),
+  ),
+  status: z.preprocess(emptyStringToUndefined, briefingRunStatusSchema.optional()),
+  undismissedOnly: z.preprocess(emptyStringToUndefined, booleanFlagQuerySchema.optional()),
+  limit: z.preprocess(emptyStringToUndefined, z.coerce.number().int().positive().max(200).optional()),
+  offset: z.preprocess(emptyStringToUndefined, z.coerce.number().int().min(0).optional()),
+});
+
+export const multipartTagsFieldSchema = z.preprocess((raw) => {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        const tags = parsed.map((v) => String(v).trim()).filter(Boolean);
+        return tags.length > 0 ? tags : undefined;
+      }
+    } catch {
+      // Fall back to delimited tokens
+    }
+  }
+  const tags = trimmed
+    .split(/[,\s]+/)
+    .map((t) => t.trim().replace(/^#+/, ""))
+    .filter(Boolean);
+  return tags.length > 0 ? tags : undefined;
+}, z.array(z.string()).optional());

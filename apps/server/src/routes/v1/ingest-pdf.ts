@@ -23,27 +23,9 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+import { multipartTagsFieldSchema } from "./schemas.ts";
 
 const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
-
-function parseTagsCsvOrJson(raw: FormDataEntryValue | null): string[] | undefined {
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.startsWith("[")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (Array.isArray(parsed)) {
-        return parsed.map((v) => String(v).trim()).filter(Boolean);
-      }
-    } catch {
-      // fall back to comma split
-    }
-  }
-  return trimmed
-    .split(/[,\s]+/)
-    .map((t) => t.trim().replace(/^#+/, ""))
-    .filter(Boolean);
-}
 
 async function parseImportMultipartOrJson(c: {
   req: {
@@ -84,7 +66,7 @@ async function parseImportMultipartOrJson(c: {
       typeof conflictRaw === "string" && conflictRaw.trim()
         ? importConflictPolicySchema.parse(conflictRaw.trim())
         : "rename";
-    const defaultTags = parseTagsCsvOrJson(fd.get("defaultTags"));
+    const defaultTags = multipartTagsFieldSchema.parse(fd.get("defaultTags"));
 
     return importPreviewInputSchema.parse({
       format: formatParsed.data,
@@ -206,15 +188,16 @@ export function registerIngestAndPdfRoutes(
   const handleImportCommit = async (c: Context<InkadeAppEnv>) => {
     const input = await parseImportMultipartOrJson(c);
     const parsed = importCommitInputSchema.parse(input);
-    const result = await services.importHub.commitImport(c.get("principal"), parsed);
+    const result = await services.importHub.commitImport(
+      c.get("principal"),
+      parsed,
+      c.get("execCtx"),
+    );
     return c.json(result, 201);
   };
 
   router.post("/import/preview", handleImportPreview);
-  router.post("/imports/preview", handleImportPreview);
-
   router.post("/import/commit", handleImportCommit);
-  router.post("/imports/commit", handleImportCommit);
 
   // -------------------------------------------------------------------------
   // Native PDF Workspace & Coordinate Annotations
@@ -242,21 +225,25 @@ export function registerIngestAndPdfRoutes(
       const spaceIdRaw = fd.get("spaceId");
       const titleRaw = fd.get("title");
       const docIdRaw = fd.get("documentId");
-      const tags = parseTagsCsvOrJson(fd.get("tags"));
+      const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
 
-      const result = await services.pdf.uploadPdfWorkspace(principal, {
-        filename,
-        mimeType: fileEntry.type || "application/pdf",
-        bytes,
-        ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-          ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
-          : {}),
-        ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
-        ...(typeof docIdRaw === "string" && docIdRaw.trim()
-          ? { documentId: asDocumentId(docIdRaw.trim()) }
-          : {}),
-        ...(tags ? { tags } : {}),
-      });
+      const result = await services.pdf.uploadPdfWorkspace(
+        principal,
+        {
+          filename,
+          mimeType: fileEntry.type || "application/pdf",
+          bytes,
+          ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
+            ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
+            : {}),
+          ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
+          ...(typeof docIdRaw === "string" && docIdRaw.trim()
+            ? { documentId: asDocumentId(docIdRaw.trim()) }
+            : {}),
+          ...(tags ? { tags } : {}),
+        },
+        c.get("execCtx"),
+      );
       return c.json(result, 201);
     }
 
@@ -276,14 +263,18 @@ export function registerIngestAndPdfRoutes(
       : rawJson.contentBase64;
     const buf = Buffer.from(cleanB64, "base64");
     const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    const result = await services.pdf.uploadPdfWorkspace(principal, {
-      filename: rawJson.filename?.trim() || "document.pdf",
-      bytes,
-      ...(rawJson.spaceId ? { spaceId: asSpaceId(rawJson.spaceId) } : {}),
-      ...(rawJson.title ? { title: rawJson.title } : {}),
-      ...(rawJson.documentId ? { documentId: asDocumentId(rawJson.documentId) } : {}),
-      ...(rawJson.tags ? { tags: rawJson.tags } : {}),
-    });
+    const result = await services.pdf.uploadPdfWorkspace(
+      principal,
+      {
+        filename: rawJson.filename?.trim() || "document.pdf",
+        bytes,
+        ...(rawJson.spaceId ? { spaceId: asSpaceId(rawJson.spaceId) } : {}),
+        ...(rawJson.title ? { title: rawJson.title } : {}),
+        ...(rawJson.documentId ? { documentId: asDocumentId(rawJson.documentId) } : {}),
+        ...(rawJson.tags ? { tags: rawJson.tags } : {}),
+      },
+      c.get("execCtx"),
+    );
     return c.json(result, 201);
   });
 
@@ -344,6 +335,7 @@ export function registerIngestAndPdfRoutes(
         c.get("principal"),
         asDocumentAssetId(c.req.param("assetId")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result, 201);
     },
@@ -380,6 +372,7 @@ export function registerIngestAndPdfRoutes(
         c.get("principal"),
         asDocumentAssetId(c.req.param("assetId")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result, 201);
     },
@@ -417,12 +410,16 @@ export function registerIngestAndPdfRoutes(
     const result = await services.ingest.syncFeed(
       c.get("principal"),
       asRssFeedId(c.req.param("id")),
+      c.get("execCtx"),
     );
     return c.json(result);
   });
 
   router.post("/rss-feeds/sync", async (c) => {
-    const results = await services.ingest.syncAllEnabledFeeds(c.get("principal"));
+    const results = await services.ingest.syncAllEnabledFeeds(
+      c.get("principal"),
+      c.get("execCtx"),
+    );
     return c.json({ results });
   });
 
@@ -487,34 +484,38 @@ export function registerIngestAndPdfRoutes(
         targetRaw === "daily" || targetRaw === "document" || targetRaw === "clip"
           ? targetRaw
           : "clip";
-      const result = await services.ingest.transcribeAudioAndSave(principal, {
-        filename,
-        mimeType: fileEntry.type || "audio/webm",
-        bytes,
-        target,
-        ...(typeof fd.get("language") === "string" ? { language: fd.get("language") as string } : {}),
-        ...(typeof fd.get("title") === "string" ? { title: fd.get("title") as string } : {}),
-        ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-          ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
-          : {}),
-        ...(typeof docIdRaw === "string" && docIdRaw.trim()
-          ? { documentId: asDocumentId(docIdRaw.trim()) }
-          : {}),
-        ...(typeof fd.get("dailyDate") === "string"
-          ? { dailyDate: fd.get("dailyDate") as string }
-          : {}),
-        ...(parseTagsCsvOrJson(fd.get("tags"))
-          ? { tags: parseTagsCsvOrJson(fd.get("tags")) }
-          : {}),
-        ...(typeof fd.get("transcriptionEndpoint") === "string" &&
-        (fd.get("transcriptionEndpoint") as string).trim()
-          ? { transcriptionEndpoint: (fd.get("transcriptionEndpoint") as string).trim() }
-          : {}),
-        ...(typeof fd.get("transcriptionModel") === "string" &&
-        (fd.get("transcriptionModel") as string).trim()
-          ? { transcriptionModel: (fd.get("transcriptionModel") as string).trim() }
-          : {}),
-      });
+      const result = await services.ingest.transcribeAudioAndSave(
+        principal,
+        {
+          filename,
+          mimeType: fileEntry.type || "audio/webm",
+          bytes,
+          target,
+          ...(typeof fd.get("language") === "string" ? { language: fd.get("language") as string } : {}),
+          ...(typeof fd.get("title") === "string" ? { title: fd.get("title") as string } : {}),
+          ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
+            ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
+            : {}),
+          ...(typeof docIdRaw === "string" && docIdRaw.trim()
+            ? { documentId: asDocumentId(docIdRaw.trim()) }
+            : {}),
+          ...(typeof fd.get("dailyDate") === "string"
+            ? { dailyDate: fd.get("dailyDate") as string }
+            : {}),
+          ...(multipartTagsFieldSchema.parse(fd.get("tags"))
+            ? { tags: multipartTagsFieldSchema.parse(fd.get("tags")) }
+            : {}),
+          ...(typeof fd.get("transcriptionEndpoint") === "string" &&
+          (fd.get("transcriptionEndpoint") as string).trim()
+            ? { transcriptionEndpoint: (fd.get("transcriptionEndpoint") as string).trim() }
+            : {}),
+          ...(typeof fd.get("transcriptionModel") === "string" &&
+          (fd.get("transcriptionModel") as string).trim()
+            ? { transcriptionModel: (fd.get("transcriptionModel") as string).trim() }
+            : {}),
+        },
+        c.get("execCtx"),
+      );
       return c.json(result, 201);
     }
 
@@ -530,10 +531,14 @@ export function registerIngestAndPdfRoutes(
       : parsed.data.contentBase64;
     const buf = Buffer.from(cleanB64, "base64");
     const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    const result = await services.ingest.transcribeAudioAndSave(principal, {
-      ...parsed.data,
-      bytes,
-    });
+    const result = await services.ingest.transcribeAudioAndSave(
+      principal,
+      {
+        ...parsed.data,
+        bytes,
+      },
+      c.get("execCtx"),
+    );
     return c.json(result, 201);
   });
 }

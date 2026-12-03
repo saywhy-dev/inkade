@@ -14,8 +14,6 @@ import {
 } from "@inkade/core";
 import type { SpaceRepo, TokenRuleRepo } from "@inkade/db";
 import { generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -41,13 +39,11 @@ export class TokenService {
     private readonly tokenRuleRepo: TokenRuleRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly sseHub: SseHub,
-    private readonly spacesCache?: WorkspaceSpacesCache,
-    private readonly tokenScopeCache?: TokenScopeCache,
   ) {}
 
   async whoamiScope(principal: Principal): Promise<WhoAmIScopeResult> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
@@ -75,7 +71,7 @@ export class TokenService {
 
   async listTokens(principal: Principal): Promise<readonly ApiTokenRecord[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -88,7 +84,7 @@ export class TokenService {
   ): Promise<CreateApiTokenResult> {
     assertGovernanceAllowed(principal.kind, principal.scope, "token.create");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -119,13 +115,12 @@ export class TokenService {
   ): Promise<ApiTokenRecord> {
     assertGovernanceAllowed(principal.kind, principal.scope, "token.update");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
 
     const token = await this.tokenRuleRepo.updateApiToken(principal.workspaceId, tokenId, input);
-    this.tokenScopeCache?.invalidateToken(tokenId, principal.workspaceId);
     this.sseHub.publish({
       type: "token.updated",
       workspaceId: principal.workspaceId,
@@ -140,13 +135,12 @@ export class TokenService {
   async revokeToken(principal: Principal, tokenId: ApiTokenId): Promise<ApiTokenRecord> {
     assertGovernanceAllowed(principal.kind, principal.scope, "token.revoke");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
 
     const token = await this.tokenRuleRepo.revokeApiToken(principal.workspaceId, tokenId);
-    this.tokenScopeCache?.invalidateToken(tokenId, principal.workspaceId);
     this.sseHub.publish({
       type: "token.updated",
       workspaceId: principal.workspaceId,

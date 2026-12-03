@@ -2,26 +2,23 @@ import {
   buildCompactDiffPreview,
   computeNextRecurrenceDate,
   evaluateScopeAccess,
+  formatUtcWeekdayName,
   InkadeError,
   isValidDailyDate,
-  parseIsoToLocalCalendarDate,
-  parseQuickTaskSyntax,
+  parseMarkdownListToOutlineOps,
+  renderTemplateVariables,
   resolveAllowedSpaceIds,
-  slotForScheduledStartMin,
   todayLocalDateString,
   type BatchOutlineNodesInput,
   type BatchOutlineNodesRequestInput,
   type BatchOutlineNodesResult,
-  type BatchUpdateTasksInput,
   type CreateMirrorNodeInput,
   type CreateOutlineNodeInput,
-  type CreateTaskInput,
   type DocumentId,
   type DocumentRecord,
   type MoveOutlineNodeInput,
   type OutlineNode,
   type OutlineNodeId,
-  type RescheduleTaskInput,
   type RevisionId,
   type ScopeAction,
   type SpaceId,
@@ -41,7 +38,7 @@ import {
   type WorkspaceOutlineNodeMatch,
   type WorkspaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -55,8 +52,6 @@ import {
   getAllWorkspaceSpaces,
   resolveOutlineNodeDocumentId,
 } from "./scope-guard.ts";
-import { getOrCreateTasksInboxDocument } from "./outline-task-helpers.ts";
-import { parseMarkdownListToOutlineOps, renderTemplateVariables } from "./template-service.ts";
 import type { WakeService } from "./wake-service.ts";
 
 export interface OutlineServiceRepos {
@@ -67,23 +62,12 @@ export interface OutlineServiceRepos {
   readonly workspaceRepo: WorkspaceRepo;
   readonly spaceRepo: SpaceRepo;
   readonly searchFtsRepo: SearchFtsRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export interface DailyOutlineResult {
   readonly document: DocumentRecord;
   readonly nodes: readonly OutlineNode[];
   readonly created: boolean;
-}
-
-export interface CreateTaskResult {
-  readonly node: OutlineNode;
-  readonly document: DocumentRecord;
-}
-
-export interface BatchUpdateTasksResult {
-  readonly updated: readonly OutlineNode[];
-  readonly spawned: readonly OutlineNode[];
 }
 
 export class OutlineService {
@@ -101,30 +85,35 @@ export class OutlineService {
     preVersion: number,
     summary: string,
     fallbackAction: string,
+    ctx?: ExecutionContext,
   ): Promise<void> {
     if (!this.auditService) return;
     const [beforeRev, afterRev] = await Promise.all([
       this.repos.revisionLinkRepo.getRevision(doc.id, preVersion),
       this.repos.revisionLinkRepo.getLatestRevision(doc.id),
     ]);
-    await this.auditService.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      beforeRevisionId: beforeRev?.id ?? null,
-      afterRevisionId: afterRev?.id ?? null,
-      diffPreview: buildCompactDiffPreview(
-        beforeRev?.contentMarkdown ?? "",
-        afterRev?.contentMarkdown ?? "",
-      ),
-      reversible: Boolean(beforeRev && afterRev && beforeRev.id !== afterRev.id),
-      irreversibleReason:
-        beforeRev && afterRev && beforeRev.id !== afterRev.id
-          ? null
-          : "Missing outline before/after revision snapshot",
-      summary,
-      fallbackAction,
-      fallbackResource: `document:${doc.id}`,
-    });
+    await this.auditService.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        beforeRevisionId: beforeRev?.id ?? null,
+        afterRevisionId: afterRev?.id ?? null,
+        diffPreview: buildCompactDiffPreview(
+          beforeRev?.contentMarkdown ?? "",
+          afterRev?.contentMarkdown ?? "",
+        ),
+        reversible: Boolean(beforeRev && afterRev && beforeRev.id !== afterRev.id),
+        irreversibleReason:
+          beforeRev && afterRev && beforeRev.id !== afterRev.id
+            ? null
+            : "Missing outline before/after revision snapshot",
+        summary,
+        fallbackAction,
+        fallbackResource: `document:${doc.id}`,
+      },
+      ctx,
+    );
   }
 
   private async getActiveDocumentOrThrow(
@@ -150,7 +139,7 @@ export class OutlineService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const dailySpace =
@@ -204,18 +193,9 @@ export class OutlineService {
       );
       if (defaultTemplate && defaultTemplate.contentMarkdown.trim().length > 0) {
         const parsedDate = new Date(`${dailyDate}T00:00:00Z`);
-        const weekdayNames = [
-          "Sunday",
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-          "Saturday",
-        ];
         const rendered = renderTemplateVariables(defaultTemplate.contentMarkdown, {
           date: dailyDate,
-          weekday: weekdayNames[parsedDate.getUTCDay()] ?? "Monday",
+          weekday: formatUtcWeekdayName(parsedDate),
           space: dailySpace.name,
           title: document.title,
         });
@@ -252,7 +232,7 @@ export class OutlineService {
   async listNodes(principal: Principal, documentId: DocumentId): Promise<readonly OutlineNode[]> {
     const doc = await this.getActiveDocumentOrThrow(principal.workspaceId, documentId);
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -335,7 +315,7 @@ export class OutlineService {
     if (targets.length === 0) return;
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
 
@@ -408,10 +388,14 @@ export class OutlineService {
     }
   }
 
-  async createNode(principal: Principal, input: CreateOutlineNodeInput): Promise<OutlineNode> {
+  async createNode(
+    principal: Principal,
+    input: CreateOutlineNodeInput,
+    ctx?: ExecutionContext,
+  ): Promise<OutlineNode> {
     const doc = await this.getActiveDocumentOrThrow(principal.workspaceId, input.documentId);
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -452,7 +436,7 @@ export class OutlineService {
       };
     }
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const authorType = principal.kind === "token" ? "agent" : (effectiveInput.authorType ?? "human");
     const created = await this.repos.outlineRepo.createOutlineNode(
       principal.workspaceId,
@@ -473,6 +457,7 @@ export class OutlineService {
       doc.version,
       `Created outline node in "${doc.title}"`,
       "outline.node.create",
+      ctx,
     );
 
     this.sseHub.publish({
@@ -493,7 +478,7 @@ export class OutlineService {
       await this.syncMirrorCluster(principal, created);
     }
 
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
     return created;
   }
@@ -502,13 +487,14 @@ export class OutlineService {
     principal: Principal,
     sourceNodeId: OutlineNodeId,
     input: CreateMirrorNodeInput,
+    ctx?: ExecutionContext,
   ): Promise<{
     readonly node: OutlineNode;
     readonly canonicalSourceNodeId: OutlineNodeId;
     readonly sourceDocumentId: DocumentId;
   }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const canonical = await this.resolveCanonicalMirrorSource(
@@ -543,23 +529,27 @@ export class OutlineService {
       allSpaces,
     );
 
-    const created = await this.createNode(principal, {
-      documentId: targetDoc.id,
-      parentNodeId: input.parentNodeId ?? null,
-      afterNodeId: input.afterNodeId ?? undefined,
-      beforeNodeId: input.beforeNodeId ?? undefined,
-      contentMarkdown: canonical.node.contentMarkdown,
-      noteMarkdown: canonical.node.noteMarkdown,
-      checked: canonical.node.checked,
-      mirrorOfNodeId: canonical.node.id,
-      priority: canonical.node.priority ?? null,
-      scheduledDate: canonical.node.scheduledDate ?? null,
-      scheduledSlot: canonical.node.scheduledSlot ?? null,
-      scheduledStartMin: canonical.node.scheduledStartMin ?? null,
-      dueDate: canonical.node.dueDate ?? null,
-      durationMin: canonical.node.durationMin ?? null,
-      recurrenceRule: canonical.node.recurrenceRule ?? null,
-    });
+    const created = await this.createNode(
+      principal,
+      {
+        documentId: targetDoc.id,
+        parentNodeId: input.parentNodeId ?? null,
+        afterNodeId: input.afterNodeId ?? undefined,
+        beforeNodeId: input.beforeNodeId ?? undefined,
+        contentMarkdown: canonical.node.contentMarkdown,
+        noteMarkdown: canonical.node.noteMarkdown,
+        checked: canonical.node.checked,
+        mirrorOfNodeId: canonical.node.id,
+        priority: canonical.node.priority ?? null,
+        scheduledDate: canonical.node.scheduledDate ?? null,
+        scheduledSlot: canonical.node.scheduledSlot ?? null,
+        scheduledStartMin: canonical.node.scheduledStartMin ?? null,
+        dueDate: canonical.node.dueDate ?? null,
+        durationMin: canonical.node.durationMin ?? null,
+        recurrenceRule: canonical.node.recurrenceRule ?? null,
+      },
+      ctx,
+    );
 
     return {
       node: created,
@@ -574,7 +564,7 @@ export class OutlineService {
     limit = 20,
   ): Promise<readonly WorkspaceOutlineNodeMatch[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const scopedSpaceIds = resolveAllowedSpaceIds(principal.scope, allSpaces);
@@ -620,8 +610,15 @@ export class OutlineService {
     nodeId: OutlineNodeId,
     input: UpdateOutlineNodeInput,
     documentIdHint?: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<OutlineNode> {
-    const result = await this.updateNodeWithResult(principal, nodeId, input, documentIdHint);
+    const result = await this.updateNodeWithResult(
+      principal,
+      nodeId,
+      input,
+      documentIdHint,
+      ctx,
+    );
     return result.node;
   }
 
@@ -630,6 +627,7 @@ export class OutlineService {
     nodeId: OutlineNodeId,
     input: UpdateOutlineNodeInput,
     documentIdHint?: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<UpdateOutlineNodeResult> {
     const documentId =
       documentIdHint ??
@@ -637,7 +635,7 @@ export class OutlineService {
     const [doc, previous, allSpaces] = await Promise.all([
       this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
       this.repos.outlineRepo.getOutlineNodeById(documentId, nodeId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     assertScope(
       principal.scope,
@@ -659,7 +657,7 @@ export class OutlineService {
       };
     }
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     let updated = await this.repos.outlineRepo.updateOutlineNode(
       principal.workspaceId,
       documentId,
@@ -679,6 +677,7 @@ export class OutlineService {
       doc.version,
       `Updated outline node "${nodeId}"`,
       "outline.node.update",
+      ctx,
     );
 
     this.sseHub.publish({
@@ -828,7 +827,7 @@ export class OutlineService {
     }
 
     await this.syncMirrorCluster(principal, updated);
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
     return {
       node: updated,
@@ -837,167 +836,18 @@ export class OutlineService {
     };
   }
 
-  async createTask(principal: Principal, input: CreateTaskInput): Promise<CreateTaskResult> {
-    const rawText = (input.title ?? input.contentMarkdown ?? "").trim();
-    if (!rawText) {
-      throw new InkadeError("VALIDATION_ERROR", "Task title or contentMarkdown is required");
-    }
-
-    const useQuickSyntax = input.parseQuickSyntax !== false;
-    const parsed = useQuickSyntax
-      ? parseQuickTaskSyntax(rawText, parseIsoToLocalCalendarDate(input.referenceDate))
-      : { title: rawText };
-
-    const effectiveScheduledDate =
-      input.scheduledDate !== undefined ? input.scheduledDate : (parsed.scheduledDate ?? null);
-    const effectiveScheduledStartMin =
-      input.scheduledStartMin !== undefined
-        ? input.scheduledStartMin
-        : (parsed.scheduledStartMin ?? null);
-    const effectivePriority =
-      input.priority !== undefined ? input.priority : (parsed.priority ?? null);
-    const effectiveSlot =
-      input.scheduledSlot !== undefined
-        ? input.scheduledSlot
-        : parsed.scheduledSlot !== undefined
-          ? parsed.scheduledSlot
-          : effectiveScheduledStartMin !== null
-            ? slotForScheduledStartMin(effectiveScheduledStartMin)
-            : null;
-    const effectiveDuration =
-      input.durationMin !== undefined ? input.durationMin : (parsed.durationMin ?? null);
-    const effectiveDueDate =
-      input.dueDate !== undefined ? input.dueDate : (parsed.dueDate ?? null);
-    const effectiveRecurrence =
-      input.recurrenceRule !== undefined ? input.recurrenceRule : (parsed.recurrenceRule ?? null);
-
-    let targetDoc: DocumentRecord;
-    if (input.documentId) {
-      targetDoc = await this.getActiveDocumentOrThrow(principal.workspaceId, input.documentId);
-      const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
-      assertScope(
-        principal.scope,
-        "append",
-        { spaceId: targetDoc.spaceId, kind: targetDoc.kind, tags: targetDoc.tags },
-        allSpaces,
-      );
-    } else if (effectiveScheduledDate) {
-      const daily = await this.getOrCreateDailyOutline(principal, effectiveScheduledDate);
-      targetDoc = daily.document;
-    } else {
-      targetDoc = await getOrCreateTasksInboxDocument(
-        this.repos.documentRepo,
-        this.repos.spacesCache ?? this.repos.spaceRepo,
-        this.sseHub,
-        principal,
-        input.spaceId,
-      );
-    }
-
-    const node = await this.createNode(principal, {
-      documentId: targetDoc.id,
-      parentNodeId: input.parentNodeId ?? null,
-      contentMarkdown: parsed.title,
-      noteMarkdown: input.noteMarkdown,
-      checked: false,
-      collapsed: false,
-      authorType: principal.kind === "token" ? "agent" : "human",
-      authorId: principal.actorId,
-      priority: effectivePriority,
-      scheduledDate: effectiveScheduledDate,
-      scheduledSlot: effectiveSlot,
-      scheduledStartMin: effectiveScheduledStartMin,
-      dueDate: effectiveDueDate,
-      durationMin: effectiveDuration,
-      recurrenceRule: effectiveRecurrence,
-    });
-
-    return { node, document: targetDoc };
-  }
-
-  async batchUpdateTasks(
-    principal: Principal,
-    input: BatchUpdateTasksInput,
-  ): Promise<BatchUpdateTasksResult> {
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
-    const uniqueIds = [...new Set(input.nodeIds)];
-
-    // Pre-verify scope & existence across ALL nodes before mutating any row
-    const resolvedTargets: { readonly nodeId: OutlineNodeId; readonly documentId: DocumentId }[] = [];
-    const checkedDocIds = new Set<DocumentId>();
-    for (const nodeId of uniqueIds) {
-      const outlineTargetId = nodeId as OutlineNodeId;
-      const documentId = await resolveOutlineNodeDocumentId(
-        this.repos.outlineRepo,
-        principal.workspaceId,
-        outlineTargetId,
-      );
-      if (!checkedDocIds.has(documentId)) {
-        const doc = await this.getActiveDocumentOrThrow(principal.workspaceId, documentId);
-        assertScope(
-          principal.scope,
-          "write",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        );
-        checkedDocIds.add(documentId);
-      }
-      resolvedTargets.push({ nodeId: outlineTargetId, documentId });
-    }
-
-    const patch: UpdateOutlineNodeInput = {
-      ...(input.checked !== undefined ? { checked: input.checked } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-      ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
-      ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-      ...(input.scheduledStartMin !== undefined
-        ? { scheduledStartMin: input.scheduledStartMin }
-        : {}),
-      ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
-      ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-      ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
-    };
-
-    const updated: OutlineNode[] = [];
-    const spawned: OutlineNode[] = [];
-    for (const target of resolvedTargets) {
-      const res = await this.updateNodeWithResult(
-        principal,
-        target.nodeId,
-        patch,
-        target.documentId,
-      );
-      updated.push(res.node);
-      if (res.spawnedNextNode) {
-        spawned.push(res.spawnedNextNode);
-      }
-    }
-
-    return { updated, spawned };
-  }
-
-  async rescheduleTask(principal: Principal, input: RescheduleTaskInput): Promise<OutlineNode> {
-    return this.updateNode(principal, input.nodeId as OutlineNodeId, {
-      scheduledDate: input.scheduledDate,
-      ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-      ...(input.scheduledStartMin !== undefined
-        ? { scheduledStartMin: input.scheduledStartMin }
-        : {}),
-      ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-    });
-  }
-
   async moveNode(
     principal: Principal,
     nodeId: OutlineNodeId,
     input: MoveOutlineNodeInput,
     documentIdHint?: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<OutlineNode> {
     const documentId =
       documentIdHint ??
       (await resolveOutlineNodeDocumentId(this.repos.outlineRepo, principal.workspaceId, nodeId));
     const doc = await this.getActiveDocumentOrThrow(principal.workspaceId, documentId);
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "write",
@@ -1005,7 +855,7 @@ export class OutlineService {
       allSpaces,
     );
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const moved = await this.repos.outlineRepo.moveOutlineNode(
       principal.workspaceId,
       documentId,
@@ -1025,6 +875,7 @@ export class OutlineService {
       doc.version,
       `Moved outline node "${nodeId}"`,
       "outline.node.move",
+      ctx,
     );
 
     this.sseHub.publish({
@@ -1037,7 +888,7 @@ export class OutlineService {
       actorType: principal.actorType,
       payload: { node: moved },
     });
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
     return moved;
   }
@@ -1046,12 +897,13 @@ export class OutlineService {
     principal: Principal,
     nodeId: OutlineNodeId,
     documentIdHint?: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<readonly OutlineNode[]> {
     const documentId =
       documentIdHint ??
       (await resolveOutlineNodeDocumentId(this.repos.outlineRepo, principal.workspaceId, nodeId));
     const doc = await this.getActiveDocumentOrThrow(principal.workspaceId, documentId);
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "soft_delete",
@@ -1059,7 +911,7 @@ export class OutlineService {
       allSpaces,
     );
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const deleted = await this.repos.outlineRepo.softDeleteOutlineNode(
       principal.workspaceId,
       documentId,
@@ -1078,6 +930,7 @@ export class OutlineService {
       doc.version,
       `Deleted outline subtree (${deleted.length} nodes)`,
       "outline.node.delete",
+      ctx,
     );
 
     this.sseHub.publish({
@@ -1103,7 +956,7 @@ export class OutlineService {
     const [fromDoc, toDoc, allSpaces] = await Promise.all([
       this.getActiveDocumentOrThrow(principal.workspaceId, fromDocumentId),
       this.getActiveDocumentOrThrow(principal.workspaceId, toDocumentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
 
     assertScope(
@@ -1158,6 +1011,7 @@ export class OutlineService {
   async batchMutate(
     principal: Principal,
     input: BatchOutlineNodesInput | BatchOutlineNodesRequestInput,
+    ctx?: ExecutionContext,
   ): Promise<BatchOutlineNodesResult> {
     let documentId = input.documentId;
     if (!documentId) {
@@ -1195,7 +1049,7 @@ export class OutlineService {
 
     const [doc, allSpaces] = await Promise.all([
       this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
 
     const requiredActions = new Set<ScopeAction>();
@@ -1214,7 +1068,7 @@ export class OutlineService {
       );
     }
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const result = await batchMutateOutlineInTx(
       this.repos,
       principal.workspaceId,
@@ -1234,6 +1088,7 @@ export class OutlineService {
       doc.version,
       `Batch mutated outline (${input.operations.length} ops)`,
       "outline.batch_mutate",
+      ctx,
     );
 
     this.sseHub.publish({
@@ -1258,7 +1113,7 @@ export class OutlineService {
     for (const node of [...result.created, ...result.updated]) {
       await this.syncMirrorCluster(principal, node);
     }
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
     return result;
   }
@@ -1268,10 +1123,11 @@ export class OutlineService {
     documentId: DocumentId,
     targetRevisionId: RevisionId,
     changeSummary?: string,
+    options?: { readonly suppressSse?: boolean | undefined },
   ): Promise<OutlineRevisionRestoreResult> {
     const [doc, allSpaces] = await Promise.all([
       this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     assertScope(
       principal.scope,
@@ -1292,34 +1148,36 @@ export class OutlineService {
       },
     );
 
-    this.sseHub.publish({
-      type: "document.updated",
-      workspaceId: principal.workspaceId,
-      spaceId: restored.document.spaceId,
-      documentId: restored.document.id,
-      documentKind: restored.document.kind,
-      tags: restored.document.tags,
-      actorType: principal.actorType,
-      payload: { document: restored.document },
-    });
-    this.sseHub.publish({
-      type: "outline.batch_mutated",
-      workspaceId: principal.workspaceId,
-      spaceId: restored.document.spaceId,
-      documentId: restored.document.id,
-      documentKind: restored.document.kind,
-      tags: restored.document.tags,
-      actorType: principal.actorType,
-      payload: {
+    if (!options?.suppressSse) {
+      this.sseHub.publish({
+        type: "document.updated",
+        workspaceId: principal.workspaceId,
+        spaceId: restored.document.spaceId,
         documentId: restored.document.id,
-        tempIdMap: {},
-        createdIds: [],
-        updatedIds: restored.nodes.map((n) => n.id),
-        movedIds: [],
-        deletedIds: [],
-      },
-    });
-    this.onDocumentChanged?.(principal.workspaceId, restored.document.id);
+        documentKind: restored.document.kind,
+        tags: restored.document.tags,
+        actorType: principal.actorType,
+        payload: { document: restored.document },
+      });
+      this.sseHub.publish({
+        type: "outline.batch_mutated",
+        workspaceId: principal.workspaceId,
+        spaceId: restored.document.spaceId,
+        documentId: restored.document.id,
+        documentKind: restored.document.kind,
+        tags: restored.document.tags,
+        actorType: principal.actorType,
+        payload: {
+          documentId: restored.document.id,
+          tempIdMap: {},
+          createdIds: [],
+          updatedIds: restored.nodes.map((n) => n.id),
+          movedIds: [],
+          deletedIds: [],
+        },
+      });
+      this.onDocumentChanged?.(principal.workspaceId, restored.document.id);
+    }
 
     return restored;
   }

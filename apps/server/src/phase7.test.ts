@@ -8,7 +8,7 @@ import { asOutlineNodeId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
-import type { DnsResolver, FetchFn } from "./services/clipper-service.ts";
+import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 
 interface Phase7Harness {
   readonly baseUrl: string;

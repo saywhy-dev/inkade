@@ -42,12 +42,15 @@ import {
   type RevisionLinkRepo,
   type SpaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import {
+  createExecutionContext,
+  type ExecutionContext,
+} from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
-import { parseClipHtml } from "./clipper-service.ts";
+import { parseClipHtml } from "../lib/clip-html-parser.ts";
 import { decodeDocxArchive } from "./docx-codec.ts";
 import type { DocumentService } from "./document-service.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -868,7 +871,6 @@ export class ImportService {
       readonly revisionLinkRepo: RevisionLinkRepo;
       readonly spaceRepo: SpaceRepo;
       readonly propertySchemaRepo: PropertySchemaRepo;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
       readonly documentService: DocumentService;
       readonly attachmentService: AttachmentService;
       readonly auditService: AuditService;
@@ -920,7 +922,7 @@ export class ImportService {
     format: ImportFormat,
   ): Promise<{ readonly space: Space; readonly allSpaces: readonly Space[] }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const active = allSpaces.filter((s) => s.archivedAt === null);
@@ -1002,7 +1004,7 @@ export class ImportService {
       limit: null,
     });
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
 
@@ -1088,8 +1090,9 @@ export class ImportService {
   async commitImport(
     principal: Principal,
     input: ImportCommitInput,
+    ctx?: ExecutionContext,
   ): Promise<ImportCommitResult> {
-    return this.commitImportInternal(principal, input);
+    return this.commitImportInternal(principal, input, undefined, ctx);
   }
 
   async importSingleDocx(
@@ -1102,6 +1105,7 @@ export class ImportService {
       readonly tags?: readonly string[] | undefined;
       readonly conflictPolicy?: ImportConflictPolicy | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<{
     readonly document: DocumentRecord;
     readonly attachmentIds: readonly AttachmentId[];
@@ -1121,6 +1125,7 @@ export class ImportService {
         ...(options.tags && options.tags.length > 0 ? { defaultTags: [...options.tags] } : {}),
       },
       options.title?.trim() || undefined,
+      ctx,
     );
     const targetDocId = result.createdDocumentIds[0] ?? result.updatedDocumentIds[0];
     if (!targetDocId) {
@@ -1139,7 +1144,9 @@ export class ImportService {
     principal: Principal,
     input: ImportCommitInput,
     titleOverride?: string,
+    ctx?: ExecutionContext,
   ): Promise<ImportCommitResult> {
+    const transport = ctx?.transport ?? "system";
     const bundle = this.parseBundle(input);
     const { space: rootSpace } = await this.resolveTargetSpace(
       principal,
@@ -1148,6 +1155,13 @@ export class ImportService {
     );
     const policy: ImportConflictPolicy = input.conflictPolicy ?? "rename";
     const batchId: AuditBatchId = createId(ID_PREFIXES.auditBatch);
+    const suppressedCtx = createExecutionContext({
+      transport,
+      batchId,
+      executionMode: "autonomous",
+      suppressAudit: true,
+      ...(ctx?.bridgeContext ? { bridgeContext: ctx.bridgeContext } : {}),
+    });
 
     const existingDocs = [
       ...(await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
@@ -1158,7 +1172,7 @@ export class ImportService {
     ];
     const allSpaces = [
       ...(await getAllWorkspaceSpaces(
-        this.deps.spacesCache ?? this.deps.spaceRepo,
+        this.deps.spaceRepo,
         principal.workspaceId,
       )),
     ];
@@ -1205,21 +1219,24 @@ export class ImportService {
           defaultKind: "article",
         });
         allSpaces.push(created);
-        this.deps.spacesCache?.invalidate(principal.workspaceId);
         spaceByFolderPath.set(key, created);
         createdSpaceIds.push(created.id);
 
-        await this.deps.auditService.recordPrincipalEvent(principal, {
-          transport: "rest",
-          action: "import.space.create",
-          resource: `space:${created.id}`,
-          spaceId: created.id,
-          decision: "allowed",
-          summary: `Imported folder space "${created.name}" (${input.format})`,
-          reversible: true,
-          batchId,
-          executionMode: "autonomous",
-        });
+        await this.deps.auditService.recordPrincipalEvent(
+          principal,
+          {
+            transport,
+            action: "import.space.create",
+            resource: `space:${created.id}`,
+            spaceId: created.id,
+            decision: "allowed",
+            summary: `Imported folder space "${created.name}" (${input.format})`,
+            reversible: true,
+            batchId,
+            executionMode: "autonomous",
+          },
+          ctx,
+        );
         this.deps.sseHub.publish({
           type: "space.created",
           workspaceId: principal.workspaceId,
@@ -1254,21 +1271,30 @@ export class ImportService {
         { spaceId: targetSpace.id, fields: mergedFields },
       );
       schemaUpdatedSpaceIds.push(targetSpace.id);
-      await this.deps.auditService.recordPrincipalEvent(principal, {
-        transport: "rest",
-        action: "import.schema.update",
-        resource: `space-schema:${targetSpace.id}`,
-        spaceId: targetSpace.id,
-        decision: "allowed",
-        diffPreview: {
-          oldSnippet: JSON.stringify(priorFields),
-          newSnippet: JSON.stringify(savedSchema.fields),
+      await this.deps.auditService.recordPrincipalEvent(
+        principal,
+        {
+          transport,
+          action: "import.schema.update",
+          resource: `space-schema:${targetSpace.id}`,
+          spaceId: targetSpace.id,
+          decision: "allowed",
+          diffPreview: {
+            oldSnippet: `${priorFields.length} schema fields`,
+            newSnippet: `${savedSchema.fields.length} schema fields`,
+          },
+          undoPayload: {
+            kind: "space_schema_restore",
+            spaceId: targetSpace.id,
+            priorFields: [...priorFields],
+          },
+          summary: `Imported schema (${schemaPlan.fields.length} fields) into "${targetSpace.name}"`,
+          reversible: true,
+          batchId,
+          executionMode: "autonomous",
         },
-        summary: `Imported schema (${schemaPlan.fields.length} fields) into "${targetSpace.name}"`,
-        reversible: true,
-        batchId,
-        executionMode: "autonomous",
-      });
+        ctx,
+      );
       this.deps.sseHub.publish({
         type: "space_schema.updated",
         workspaceId: principal.workspaceId,
@@ -1307,8 +1333,7 @@ export class ImportService {
 
     const matchFingerprint = this.createFingerprintMatcher(principal.workspaceId, existingDocs);
 
-    await this.deps.auditService.runSuppressed(async () => {
-      for (const candidate of bundle.docs) {
+    for (const candidate of bundle.docs) {
         const effectiveCandidate =
           titleOverride && bundle.docs.length === 1
             ? { ...candidate, title: titleOverride }
@@ -1346,28 +1371,37 @@ export class ImportService {
                   existingMarkdown: fullExisting?.contentMarkdown,
                 })
               : resolvedBody;
-          const updated = await this.deps.documentService.updateDocument(principal, existing.id, {
-            contentMarkdown: mergedContent,
-            tags: [...new Set([...existing.tags, ...effectiveCandidate.tags])],
-            properties: { ...(existing.properties ?? {}), ...effectiveCandidate.properties },
-            ...(effectiveCandidate.sourceUrl ? { sourceUrl: effectiveCandidate.sourceUrl } : {}),
-            changeSummary: `Imported overwrite (${input.format})`,
-          });
+          const updated = await this.deps.documentService.updateDocument(
+            principal,
+            existing.id,
+            {
+              contentMarkdown: mergedContent,
+              tags: [...new Set([...existing.tags, ...effectiveCandidate.tags])],
+              properties: { ...(existing.properties ?? {}), ...effectiveCandidate.properties },
+              ...(effectiveCandidate.sourceUrl ? { sourceUrl: effectiveCandidate.sourceUrl } : {}),
+              changeSummary: `Imported overwrite (${input.format})`,
+            },
+            suppressedCtx,
+          );
           const postRev = await this.deps.revisionLinkRepo.getLatestRevision(updated.id);
-          await this.deps.auditService.recordPrincipalEvent(principal, {
-            transport: "rest",
-            action: "import.document.update",
-            resource: `document:${updated.id}`,
-            spaceId: updated.spaceId,
-            documentId: updated.id,
-            decision: "allowed",
-            beforeRevisionId: preRev?.id ?? null,
-            afterRevisionId: postRev?.id ?? null,
-            summary: `Imported overwrite "${updated.title}" (${input.format})`,
-            reversible: Boolean(preRev),
-            batchId,
-            executionMode: "autonomous",
-          });
+          await this.deps.auditService.recordPrincipalEvent(
+            principal,
+            {
+              transport,
+              action: "import.document.update",
+              resource: `document:${updated.id}`,
+              spaceId: updated.spaceId,
+              documentId: updated.id,
+              decision: "allowed",
+              beforeRevisionId: preRev?.id ?? null,
+              afterRevisionId: postRev?.id ?? null,
+              summary: `Imported overwrite "${updated.title}" (${input.format})`,
+              reversible: Boolean(preRev),
+              batchId,
+              executionMode: "autonomous",
+            },
+            ctx,
+          );
           updatedDocumentIds.push(updated.id);
           importedDocMap.set(updated.id, { doc: updated, candidate: effectiveCandidate });
           const cleanStem = basename(effectiveCandidate.sourcePath, extname(effectiveCandidate.sourcePath));
@@ -1434,20 +1468,24 @@ export class ImportService {
           },
         );
         const afterRev = await this.deps.revisionLinkRepo.getRevision(created.id, created.version);
-        await this.deps.auditService.recordPrincipalEvent(principal, {
-          transport: "rest",
-          action: "import.document.create",
-          resource: `document:${created.id}`,
-          spaceId: created.spaceId,
-          documentId: created.id,
-          decision: "allowed",
-          beforeRevisionId: null,
-          afterRevisionId: afterRev?.id ?? null,
-          summary: `Imported "${created.title}" (${input.format})`,
-          reversible: true,
-          batchId,
-          executionMode: "autonomous",
-        });
+        await this.deps.auditService.recordPrincipalEvent(
+          principal,
+          {
+            transport,
+            action: "import.document.create",
+            resource: `document:${created.id}`,
+            spaceId: created.spaceId,
+            documentId: created.id,
+            decision: "allowed",
+            beforeRevisionId: null,
+            afterRevisionId: afterRev?.id ?? null,
+            summary: `Imported "${created.title}" (${input.format})`,
+            reversible: true,
+            batchId,
+            executionMode: "autonomous",
+          },
+          ctx,
+        );
 
         this.deps.sseHub.publish({
           type: "document.created",
@@ -1543,7 +1581,10 @@ export class ImportService {
 
         this.deps.onDocumentChanged?.(principal.workspaceId, doc.id);
       }
-    });
+
+    if (ctx?.auditSink) {
+      ctx.auditSink.recorded = true;
+    }
 
     this.deps.sseHub.publish({
       type: "import.committed",

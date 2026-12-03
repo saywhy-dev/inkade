@@ -7,19 +7,39 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { TokenRuleRepo } from "@inkade/db";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
 import { sha256Hex } from "./tokens.ts";
 
+const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
+const lastTouchedByTokenId = new Map<string, number>();
+
+function shouldTouchLastUsed(tokenId: string): boolean {
+  const now = Date.now();
+  const prev = lastTouchedByTokenId.get(tokenId) ?? 0;
+  if (now - prev < LAST_USED_TOUCH_INTERVAL_MS) {
+    return false;
+  }
+  if (lastTouchedByTokenId.size >= 1000 && !lastTouchedByTokenId.has(tokenId)) {
+    const oldest = lastTouchedByTokenId.keys().next().value;
+    if (oldest !== undefined) lastTouchedByTokenId.delete(oldest);
+  }
+  lastTouchedByTokenId.set(tokenId, now);
+  return true;
+}
+
 export interface PrincipalResolverDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
-  readonly tokenScopeCache?: TokenScopeCache | undefined;
   readonly auth: InkadeAuth;
   readonly embedTickets?: EmbedTicketManager | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
+}
+
+export interface PrincipalResolutionResult {
+  readonly principal: Principal;
+  readonly embedSessionId?: string | null | undefined;
 }
 
 function parseBearerHeader(authorization: string | null): string | null {
@@ -39,29 +59,28 @@ function parseBearerHeader(authorization: string | null): string | null {
 }
 
 /**
- * Resolves the authenticated Principal using short-TTL invalidated TokenScopeCache + TokenRuleRepo.
+ * Resolves the authenticated Principal (plus optional embed session ID) directly from SQLite/session/embed state.
  */
-export async function resolvePrincipalFromRequest(
+export async function resolvePrincipalContextFromRequest(
   req: Request,
   deps: PrincipalResolverDeps,
-): Promise<Principal> {
+): Promise<PrincipalResolutionResult> {
   const bearerToken = parseBearerHeader(req.headers.get("authorization"));
 
   if (bearerToken !== null) {
     if (bearerToken.startsWith("ink_emb_")) {
-      const embedPrincipal = deps.embedTickets
-        ? await deps.embedTickets.resolveSessionToken(bearerToken)
+      const details = deps.embedTickets
+        ? await deps.embedTickets.resolveSessionDetails(bearerToken)
         : null;
-      if (!embedPrincipal) {
+      if (!details) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session token");
       }
+      const embedPrincipal = details.principal;
       if (embedPrincipal.kind === "token") {
-        const latest = deps.tokenScopeCache
-          ? await deps.tokenScopeCache.getById(embedPrincipal.workspaceId, embedPrincipal.tokenId)
-          : await deps.tokenRuleRepo.getApiTokenById(
-              embedPrincipal.workspaceId,
-              embedPrincipal.tokenId,
-            );
+        const latest = await deps.tokenRuleRepo.getApiTokenById(
+          embedPrincipal.workspaceId,
+          embedPrincipal.tokenId,
+        );
         if (
           !latest ||
           latest.revokedAt !== null ||
@@ -70,17 +89,21 @@ export async function resolvePrincipalFromRequest(
           throw new InkadeError("UNAUTHORIZED", "Underlying API token is no longer active");
         }
         return {
-          ...embedPrincipal,
-          scope: latest.scope,
+          principal: {
+            ...embedPrincipal,
+            scope: latest.scope,
+          },
+          embedSessionId: details.embedSessionId,
         };
       }
-      return embedPrincipal;
+      return {
+        principal: embedPrincipal,
+        embedSessionId: details.embedSessionId,
+      };
     }
 
     const tokenHash = await sha256Hex(bearerToken);
-    const found = deps.tokenScopeCache
-      ? await deps.tokenScopeCache.findByHash(tokenHash)
-      : await deps.tokenRuleRepo.findApiTokenByHash(tokenHash);
+    const found = await deps.tokenRuleRepo.findApiTokenByHash(tokenHash);
     if (!found) {
       throw new InkadeError("UNAUTHORIZED", "Invalid API token");
     }
@@ -92,18 +115,20 @@ export async function resolvePrincipalFromRequest(
       throw new InkadeError("UNAUTHORIZED", "API token has expired");
     }
 
-    if (!deps.tokenScopeCache || deps.tokenScopeCache.shouldTouchLastUsed(token.id)) {
+    if (shouldTouchLastUsed(token.id)) {
       void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch(() => {});
     }
 
     return {
-      kind: "token",
-      tokenId: token.id,
-      tokenName: token.name,
-      workspaceId: token.workspaceId,
-      scope: token.scope,
-      actorType: "agent",
-      actorId: token.id,
+      principal: {
+        kind: "token",
+        tokenId: token.id,
+        tokenName: token.name,
+        workspaceId: token.workspaceId,
+        scope: token.scope,
+        actorType: "agent",
+        actorId: token.id,
+      },
     };
   }
 
@@ -111,28 +136,64 @@ export async function resolvePrincipalFromRequest(
   if (sessionResult?.user) {
     const userId = asUserId(sessionResult.user.id);
     return {
-      kind: "user",
-      userId,
-      workspaceId: deps.defaultWorkspaceId,
-      scope: ADMIN_USER_SCOPE,
-      actorType: "human",
-      actorId: userId,
+      principal: {
+        kind: "user",
+        userId,
+        workspaceId: deps.defaultWorkspaceId,
+        scope: ADMIN_USER_SCOPE,
+        actorType: "human",
+        actorId: userId,
+      },
     };
+  }
+
+  if (
+    req.method.toUpperCase() === "POST" &&
+    new URL(req.url).pathname.endsWith("/embed/command")
+  ) {
+    const clonedBody = (await req.clone().json().catch(() => null)) as {
+      readonly embedSessionId?: unknown;
+    } | null;
+    const rawEmbedSessionId =
+      typeof clonedBody?.embedSessionId === "string" ? clonedBody.embedSessionId.trim() : "";
+    if (rawEmbedSessionId) {
+      const embedSession = deps.embedTickets?.resolveSessionById(rawEmbedSessionId);
+      if (!embedSession) {
+        throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
+      }
+      return {
+        principal: embedSession.principal,
+        embedSessionId: embedSession.embedSessionId,
+      };
+    }
   }
 
   if (deps.localAutoAuth) {
     const ownerId = asUserId("usr_local_owner");
     return {
-      kind: "user",
-      userId: ownerId,
-      workspaceId: deps.defaultWorkspaceId,
-      scope: ADMIN_USER_SCOPE,
-      actorType: "human",
-      actorId: ownerId,
+      principal: {
+        kind: "user",
+        userId: ownerId,
+        workspaceId: deps.defaultWorkspaceId,
+        scope: ADMIN_USER_SCOPE,
+        actorType: "human",
+        actorId: ownerId,
+      },
     };
   }
 
   throw new InkadeError("UNAUTHORIZED", "Authentication required");
+}
+
+/**
+ * Resolves the authenticated Principal directly from SQLite/session/embed state.
+ */
+export async function resolvePrincipalFromRequest(
+  req: Request,
+  deps: PrincipalResolverDeps,
+): Promise<Principal> {
+  const resolved = await resolvePrincipalContextFromRequest(req, deps);
+  return resolved.principal;
 }
 
 /**
@@ -142,15 +203,12 @@ export async function resolvePrincipalFromRequest(
 export async function resolveCurrentPrincipalScope(
   principal: Principal,
   tokenRuleRepo: TokenRuleRepo,
-  tokenScopeCache?: TokenScopeCache,
 ): Promise<TokenScope | null> {
   if (principal.kind === "user") {
     return ADMIN_USER_SCOPE;
   }
 
-  const latest = tokenScopeCache
-    ? await tokenScopeCache.getById(principal.workspaceId, principal.tokenId)
-    : await tokenRuleRepo.getApiTokenById(principal.workspaceId, principal.tokenId);
+  const latest = await tokenRuleRepo.getApiTokenById(principal.workspaceId, principal.tokenId);
   if (!latest) return null;
   if (latest.revokedAt !== null) return null;
   if (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now()) {
@@ -163,9 +221,10 @@ export function createPrincipalMiddleware(
   deps: PrincipalResolverDeps,
 ): MiddlewareHandler<InkadeAppEnv> {
   return async (c, next) => {
-    const principal = await resolvePrincipalFromRequest(c.req.raw, deps);
+    const { principal, embedSessionId } = await resolvePrincipalContextFromRequest(c.req.raw, deps);
     c.set("principal", principal);
     c.set("workspaceId", principal.workspaceId);
+    c.set("embedSessionId", embedSessionId ?? null);
     await next();
   };
 }

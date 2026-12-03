@@ -45,7 +45,6 @@ import type {
   SpaceRepo,
   WorkspaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { buildStaticGardenZip, renderGardenMarkdownToHtml } from "./garden-export.ts";
@@ -60,7 +59,6 @@ export interface PublicSiteServiceRepos {
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 function collectSpaceSubtreeIds(rootId: SpaceId, allSpaces: readonly Space[]): Set<SpaceId> {
@@ -213,7 +211,7 @@ export class PublicSiteService {
 
   async listPublicSites(principal: Principal): Promise<readonly PublicSite[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -226,7 +224,7 @@ export class PublicSiteService {
   ): Promise<PublicSite> {
     assertGovernanceAllowed(principal.kind, principal.scope, "public_site.create");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -249,7 +247,7 @@ export class PublicSiteService {
   ): Promise<PublicSite> {
     assertGovernanceAllowed(principal.kind, principal.scope, "public_site.update");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -280,7 +278,7 @@ export class PublicSiteService {
   async deletePublicSite(principal: Principal, siteId: PublicSiteId): Promise<void> {
     assertGovernanceAllowed(principal.kind, principal.scope, "public_site.delete");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -578,8 +576,8 @@ export class PublicSiteService {
       generator: "Inkade Digital Garden",
       copyright: "",
       feedLinks: {
-        rss: `${cleanOrigin}/api/v1/public/sites/${ctx.meta.slug}/feed.xml`,
-        atom: `${cleanOrigin}/api/v1/public/sites/${ctx.meta.slug}/feed.xml?format=atom`,
+        rss: `${cleanOrigin}/site/${ctx.meta.slug}/feed.xml`,
+        atom: `${cleanOrigin}/site/${ctx.meta.slug}/feed.xml?format=atom`,
       },
     });
 
@@ -638,7 +636,7 @@ export class PublicSiteService {
     options?: { readonly origin?: string | undefined },
   ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);

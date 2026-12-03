@@ -23,6 +23,7 @@ export function registerAiRoutes(
     const settings = await services.aiRewrite.updateSettings(
       c.get("principal"),
       c.req.valid("json"),
+      c.get("execCtx"),
     );
     return c.json({ settings });
   });

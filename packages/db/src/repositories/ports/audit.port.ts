@@ -6,9 +6,12 @@ import type {
   AuditLogRecord,
   AuditPrincipalKind,
   AuditTransport,
+  AuditUndoPayload,
   DiffPreview,
   DocumentId,
   ExecutionMode,
+  MutationBatchRecord,
+  MutationBatchStatus,
   RevisionId,
   SpaceId,
 } from "@inkade/core";
@@ -33,6 +36,17 @@ export interface CreateAuditLogInput {
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
   readonly reversedByAuditId?: AuditLogId | null | undefined;
+  readonly undoPayload?: AuditUndoPayload | null | undefined;
+}
+
+export interface EnsureMutationBatchInput {
+  readonly batchId: AuditBatchId | string;
+  readonly principalKind: AuditPrincipalKind;
+  readonly tokenId?: ApiTokenId | null | undefined;
+  readonly tokenName?: string | null | undefined;
+  readonly transport: AuditTransport;
+  readonly executionMode?: ExecutionMode | undefined;
+  readonly summary?: string | null | undefined;
 }
 
 export interface ListAuditLogsOptions {
@@ -64,5 +78,23 @@ export interface AuditRepo {
     workspaceId: string,
     auditLogIds: readonly (AuditLogId | string)[],
     reversedByAuditId: AuditLogId | string,
+  ): Promise<void>;
+  ensureMutationBatch(
+    workspaceId: string,
+    input: EnsureMutationBatchInput,
+  ): Promise<MutationBatchRecord>;
+  getMutationBatchById(
+    workspaceId: string,
+    batchId: AuditBatchId | string,
+  ): Promise<MutationBatchRecord | null>;
+  listMutationBatches(
+    workspaceId: string,
+    options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
+  ): Promise<readonly MutationBatchRecord[]>;
+  markMutationBatchReversed(
+    workspaceId: string,
+    batchId: AuditBatchId | string,
+    reversedByAuditId: AuditLogId | string,
+    status?: MutationBatchStatus,
   ): Promise<void>;
 }

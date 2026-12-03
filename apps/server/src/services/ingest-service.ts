@@ -33,21 +33,24 @@ import {
   type IngestRepo,
   type SpaceRepo,
 } from "@inkade/db";
+import {
+  createExecutionContext,
+  type ExecutionContext,
+} from "../application/execution-context.ts";
 import { sha256Hex } from "../auth/tokens.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
+import { parseClipHtml } from "../lib/clip-html-parser.ts";
 import {
   assertSafeExternalUrl,
   defaultDnsResolver,
-  parseClipHtml,
   readBytesWithLimit,
   type DnsResolver,
   type FetchFn,
-} from "./clipper-service.ts";
+} from "../lib/ssrf-fetch.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -193,7 +196,6 @@ export class IngestService {
       readonly attachmentRepo: AttachmentRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
       readonly documentService: DocumentService;
       readonly outlineService: OutlineService;
       readonly attachmentService: AttachmentService;
@@ -219,7 +221,7 @@ export class IngestService {
     requestedSpaceId?: SpaceId,
   ): Promise<SpaceId> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const active = allSpaces.filter((s) => s.archivedAt === null);
@@ -246,7 +248,7 @@ export class IngestService {
 
   async listWebhooks(principal: Principal): Promise<readonly IngestWebhookRecord[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -258,7 +260,7 @@ export class IngestService {
     input: CreateIngestWebhookInput,
   ): Promise<CreateIngestWebhookResponse> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -301,7 +303,7 @@ export class IngestService {
     patch: UpdateIngestWebhookInput,
   ): Promise<IngestWebhookRecord> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -325,7 +327,7 @@ export class IngestService {
 
   async deleteWebhook(principal: Principal, webhookId: IngestWebhookId): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -396,22 +398,27 @@ export class IngestService {
     const tags = [...new Set([...webhook.tags, ...(payload.tags ?? [])])];
     const batchId: AuditBatchId = createId(ID_PREFIXES.auditBatch);
 
-    const created = await this.deps.auditService.runWithBatchContext({ batchId }, async () => {
-      const doc = await this.deps.documentService.createDocument(scopedPrincipal, {
-        spaceId: webhook.targetSpaceId,
-        kind,
-        title: inferredTitle,
-        contentMarkdown: kind === "outline" ? "" : body || inferredTitle,
-        tags,
-        sourceUrl: payload.url,
-        sourceMeta: {
-          ...(payload.sourceMeta ?? {}),
-          ingestChannel: "webhook",
-          webhookId: webhook.id,
-          webhookName: webhook.name,
+    const webhookCtx = createExecutionContext({ transport: "system", batchId });
+    const created = await (async () => {
+      const doc = await this.deps.documentService.createDocument(
+        scopedPrincipal,
+        {
+          spaceId: webhook.targetSpaceId,
+          kind,
+          title: inferredTitle,
+          contentMarkdown: kind === "outline" ? "" : body || inferredTitle,
+          tags,
+          sourceUrl: payload.url,
+          sourceMeta: {
+            ...(payload.sourceMeta ?? {}),
+            ingestChannel: "webhook",
+            webhookId: webhook.id,
+            webhookName: webhook.name,
+          },
+          properties: payload.properties,
         },
-        properties: payload.properties,
-      });
+        webhookCtx,
+      );
 
       if (kind === "outline" && body) {
         const lines = body
@@ -419,17 +426,21 @@ export class IngestService {
           .map((l) => l.replace(/^\s*[-*]\s+/, "").trim())
           .filter(Boolean);
         for (const line of lines.slice(0, 100)) {
-          await this.deps.outlineService.createNode(scopedPrincipal, {
-            documentId: doc.id,
-            parentNodeId: null,
-            contentMarkdown: line,
-            checked: null,
-            collapsed: false,
-          });
+          await this.deps.outlineService.createNode(
+            scopedPrincipal,
+            {
+              documentId: doc.id,
+              parentNodeId: null,
+              contentMarkdown: line,
+              checked: null,
+              collapsed: false,
+            },
+            webhookCtx,
+          );
         }
       }
       return doc;
-    });
+    })();
 
     await this.deps.ingestRepo.touchIngestWebhookLastUsed(
       webhook.id,
@@ -516,7 +527,7 @@ export class IngestService {
 
   async listFeeds(principal: Principal): Promise<readonly RssFeedRecord[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const feeds = await this.deps.ingestRepo.listRssFeeds(principal.workspaceId);
@@ -569,7 +580,7 @@ export class IngestService {
       throw new InkadeError("NOT_FOUND", `RSS feed "${feedId}" not found`);
     }
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -605,7 +616,7 @@ export class IngestService {
       throw new InkadeError("NOT_FOUND", `RSS feed "${feedId}" not found`);
     }
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -624,13 +635,17 @@ export class IngestService {
     });
   }
 
-  async syncFeed(principal: Principal, feedId: RssFeedId): Promise<RssSyncResult> {
+  async syncFeed(
+    principal: Principal,
+    feedId: RssFeedId,
+    ctx?: ExecutionContext,
+  ): Promise<RssSyncResult> {
     const feed = await this.deps.ingestRepo.getRssFeedById(principal.workspaceId, feedId);
     if (!feed) {
       throw new InkadeError("NOT_FOUND", `RSS feed "${feedId}" not found`);
     }
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -704,21 +719,25 @@ export class IngestService {
         }
       }
 
-      const created = await this.deps.documentService.createDocument(principal, {
-        spaceId: feed.targetSpaceId,
-        kind: "clip",
-        title: item.title,
-        contentMarkdown: item.markdown,
-        tags: ["rss"],
-        sourceUrl: item.url ?? undefined,
-        sourceMeta: {
-          ingestChannel: "rss",
-          feedId: feed.id,
-          feedTitle,
-          publishedAt: item.publishedAt,
-          author: item.author,
+      const created = await this.deps.documentService.createDocument(
+        principal,
+        {
+          spaceId: feed.targetSpaceId,
+          kind: "clip",
+          title: item.title,
+          contentMarkdown: item.markdown,
+          tags: ["rss"],
+          sourceUrl: item.url ?? undefined,
+          sourceMeta: {
+            ingestChannel: "rss",
+            feedId: feed.id,
+            feedTitle,
+            publishedAt: item.publishedAt,
+            author: item.author,
+          },
         },
-      });
+        ctx,
+      );
       createdDocumentIds.push(created.id);
     }
 
@@ -752,11 +771,14 @@ export class IngestService {
     };
   }
 
-  async syncAllEnabledFeeds(principal: Principal): Promise<readonly RssSyncResult[]> {
+  async syncAllEnabledFeeds(
+    principal: Principal,
+    ctx?: ExecutionContext,
+  ): Promise<readonly RssSyncResult[]> {
     const feeds = (await this.listFeeds(principal)).filter((f) => f.enabled);
     const results: RssSyncResult[] = [];
     for (const feed of feeds) {
-      results.push(await this.syncFeed(principal, feed.id));
+      results.push(await this.syncFeed(principal, feed.id, ctx));
     }
     return results;
   }
@@ -781,6 +803,7 @@ export class IngestService {
       readonly transcriptionEndpoint?: string | undefined;
       readonly transcriptionModel?: string | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<AudioTranscribeResult> {
     if (input.bytes.byteLength === 0) {
       throw new InkadeError("VALIDATION_ERROR", "Audio payload is empty");
@@ -872,13 +895,17 @@ export class IngestService {
     if (target === "daily") {
       const dateStr = input.dailyDate ?? todayLocalDateString();
       const daily = await this.deps.outlineService.getOrCreateDailyOutline(principal, dateStr);
-      createdNode = await this.deps.outlineService.createNode(principal, {
-        documentId: daily.document.id,
-        parentNodeId: null,
-        contentMarkdown: `${transcript} (${audioLinkMd})`,
-        checked: null,
-        collapsed: false,
-      });
+      createdNode = await this.deps.outlineService.createNode(
+        principal,
+        {
+          documentId: daily.document.id,
+          parentNodeId: null,
+          contentMarkdown: `${transcript} (${audioLinkMd})`,
+          checked: null,
+          collapsed: false,
+        },
+        ctx,
+      );
       savedDoc = daily.document;
     } else if (target === "document" && input.documentId) {
       const doc = await this.deps.documentRepo.getDocumentById(
@@ -889,20 +916,29 @@ export class IngestService {
         throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
       }
       if (doc.kind === "outline") {
-        createdNode = await this.deps.outlineService.createNode(principal, {
-          documentId: doc.id,
-          parentNodeId: null,
-          contentMarkdown: `${transcript} (${audioLinkMd})`,
-          checked: null,
-          collapsed: false,
-        });
+        createdNode = await this.deps.outlineService.createNode(
+          principal,
+          {
+            documentId: doc.id,
+            parentNodeId: null,
+            contentMarkdown: `${transcript} (${audioLinkMd})`,
+            checked: null,
+            collapsed: false,
+          },
+          ctx,
+        );
         savedDoc = doc;
       } else {
         const nextMd = `${doc.contentMarkdown.trimEnd()}\n\n${transcript}\n\n${audioLinkMd}`.trim();
-        savedDoc = await this.deps.documentService.updateDocument(principal, doc.id, {
-          contentMarkdown: nextMd,
-          changeSummary: "Appended voice transcription",
-        });
+        savedDoc = await this.deps.documentService.updateDocument(
+          principal,
+          doc.id,
+          {
+            contentMarkdown: nextMd,
+            changeSummary: "Appended voice transcription",
+          },
+          ctx,
+        );
       }
     } else {
       const targetSpaceId = await this.resolveDefaultCaptureSpaceId(principal, input.spaceId);
@@ -910,19 +946,23 @@ export class IngestService {
         input.title?.trim() ||
         transcript.split(/[。！？.!?\r\n]/)[0]?.trim().slice(0, 80) ||
         `Voice Note (${new Date().toISOString().slice(0, 10)})`;
-      savedDoc = await this.deps.documentService.createDocument(principal, {
-        spaceId: targetSpaceId,
-        kind: "clip",
-        title: docTitle,
-        contentMarkdown: `${transcript}\n\n---\n${audioLinkMd}`,
-        tags: [...new Set(["voice", ...(input.tags ?? [])])],
-        sourceMeta: {
-          ingestChannel: "audio",
-          attachmentId: uploadRes.attachment.id,
-          assetId: asset.id,
-          language: typeof json.language === "string" ? json.language : (input.language ?? null),
+      savedDoc = await this.deps.documentService.createDocument(
+        principal,
+        {
+          spaceId: targetSpaceId,
+          kind: "clip",
+          title: docTitle,
+          contentMarkdown: `${transcript}\n\n---\n${audioLinkMd}`,
+          tags: [...new Set(["voice", ...(input.tags ?? [])])],
+          sourceMeta: {
+            ingestChannel: "audio",
+            attachmentId: uploadRes.attachment.id,
+            assetId: asset.id,
+            language: typeof json.language === "string" ? json.language : (input.language ?? null),
+          },
         },
-      });
+        ctx,
+      );
     }
 
     if (savedDoc && asset.companionDocumentId !== savedDoc.id) {

@@ -5,23 +5,83 @@ import {
   type AuditBatchId,
   type AuditLogId,
   type AuditLogRecord,
+  type MutationBatchRecord,
+  type MutationBatchStatus,
 } from "@inkade/core";
-import { auditLogs } from "../../schema/sqlite.ts";
+import { auditLogs, mutationBatches } from "../../schema/sqlite.ts";
 import type {
   AuditRepo,
   CreateAuditLogInput,
+  EnsureMutationBatchInput,
   ListAuditLogsOptions,
 } from "../ports/audit.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapAuditLogRow } from "./mappers.ts";
+import { mapAuditLogRow, mapMutationBatchRow } from "./mappers.ts";
 
 export class SqliteAuditRepo implements AuditRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
+
+  private ensureMutationBatchSync(
+    workspaceId: string,
+    input: EnsureMutationBatchInput,
+    ts = nowIso(),
+  ): MutationBatchRecord {
+    const row: typeof mutationBatches.$inferSelect = {
+      id: input.batchId,
+      workspaceId,
+      principalKind: input.principalKind,
+      tokenId: input.tokenId ?? null,
+      tokenName: input.tokenName ?? null,
+      transport: input.transport,
+      executionMode: input.executionMode ?? "autonomous",
+      summary: input.summary ?? null,
+      status: "active",
+      reversedByAuditId: null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    this.ctx.db
+      .insert(mutationBatches)
+      .values(row)
+      .onConflictDoUpdate({
+        target: mutationBatches.id,
+        set: {
+          updatedAt: ts,
+          ...(input.summary !== undefined && input.summary !== null ? { summary: input.summary } : {}),
+        },
+      })
+      .run();
+    const stored = this.ctx.db
+      .select()
+      .from(mutationBatches)
+      .where(and(eq(mutationBatches.workspaceId, workspaceId), eq(mutationBatches.id, input.batchId)))
+      .get();
+    return mapMutationBatchRow(stored ?? row);
+  }
 
   createAuditLog(workspaceId: string, input: CreateAuditLogInput): Promise<AuditLogRecord> {
     return syncToPromise(() => {
       const id = createId(ID_PREFIXES.auditLog);
       const ts = nowIso();
+      if (
+        input.batchId &&
+        input.action !== "audit.rollback" &&
+        input.action !== "audit.batch_rollback"
+      ) {
+        this.ensureMutationBatchSync(
+          workspaceId,
+          {
+            batchId: input.batchId,
+            principalKind: input.principalKind,
+            tokenId: input.tokenId,
+            tokenName: input.tokenName,
+            transport: input.transport,
+            executionMode: input.executionMode,
+            ...(input.summary ? { summary: input.summary } : {}),
+          },
+          ts,
+        );
+      }
       const row: typeof auditLogs.$inferSelect = {
         id,
         workspaceId,
@@ -45,6 +105,7 @@ export class SqliteAuditRepo implements AuditRepo {
         batchId: input.batchId ?? null,
         executionMode: input.executionMode ?? "autonomous",
         reversedByAuditId: input.reversedByAuditId ?? null,
+        undoPayloadJson: input.undoPayload ? JSON.stringify(input.undoPayload) : null,
       };
       this.ctx.db.insert(auditLogs).values(row).run();
       return mapAuditLogRow(row);
@@ -124,6 +185,65 @@ export class SqliteAuditRepo implements AuditRepo {
             inArray(auditLogs.id, [...auditLogIds]),
           ),
         )
+        .run();
+    });
+  }
+
+  ensureMutationBatch(
+    workspaceId: string,
+    input: EnsureMutationBatchInput,
+  ): Promise<MutationBatchRecord> {
+    return syncToPromise(() => this.ensureMutationBatchSync(workspaceId, input));
+  }
+
+  getMutationBatchById(
+    workspaceId: string,
+    batchId: AuditBatchId | string,
+  ): Promise<MutationBatchRecord | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select()
+        .from(mutationBatches)
+        .where(and(eq(mutationBatches.workspaceId, workspaceId), eq(mutationBatches.id, batchId)))
+        .get();
+      return row ? mapMutationBatchRow(row) : null;
+    });
+  }
+
+  listMutationBatches(
+    workspaceId: string,
+    options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
+  ): Promise<readonly MutationBatchRecord[]> {
+    return syncToPromise(() => {
+      const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+      const offset = Math.max(options?.offset ?? 0, 0);
+      const rows = this.ctx.db
+        .select()
+        .from(mutationBatches)
+        .where(eq(mutationBatches.workspaceId, workspaceId))
+        .orderBy(desc(mutationBatches.updatedAt), desc(sql`rowid`))
+        .limit(limit)
+        .offset(offset)
+        .all();
+      return rows.map(mapMutationBatchRow);
+    });
+  }
+
+  markMutationBatchReversed(
+    workspaceId: string,
+    batchId: AuditBatchId | string,
+    reversedByAuditId: AuditLogId | string,
+    status: MutationBatchStatus = "rolled_back",
+  ): Promise<void> {
+    return syncToPromise(() => {
+      this.ctx.db
+        .update(mutationBatches)
+        .set({
+          status,
+          reversedByAuditId,
+          updatedAt: nowIso(),
+        })
+        .where(and(eq(mutationBatches.workspaceId, workspaceId), eq(mutationBatches.id, batchId)))
         .run();
     });
   }

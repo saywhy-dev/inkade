@@ -4,7 +4,6 @@ import {
   type SearchQueryInput,
 } from "@inkade/core";
 import type { SearchFtsRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
@@ -12,12 +11,11 @@ export class SearchService {
   constructor(
     private readonly searchFtsRepo: SearchFtsRepo,
     private readonly spaceRepo: SpaceRepo,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   async search(principal: Principal, input: SearchQueryInput): Promise<readonly SearchHit[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
 

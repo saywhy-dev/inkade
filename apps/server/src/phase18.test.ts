@@ -476,7 +476,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const articleLogs = await adminSdk.auditLogs.list({ documentId: article.id });
     const firstEditLog = articleLogs.find((l) => l.summary === "First edit");
     const secondEditLog = articleLogs.find((l) => l.summary === "Second edit");
-    const createLog = articleLogs.find((l) => l.action === "POST /api/v1/documents");
+    const createLog = articleLogs.find((l) => l.action === "create_document");
 
     expect(firstEditLog?.reversible).toBe(true);
     expect(firstEditLog?.beforeRevisionId).toBeTruthy();

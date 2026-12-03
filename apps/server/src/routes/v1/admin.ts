@@ -11,13 +11,16 @@ import {
   projectScopeRuleInputSchema,
   updateApiTokenInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+import { listAuditBatchesQuerySchema } from "./schemas.ts";
 
 export function registerAdminRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/tokens", async (c) => {
     const tokens = await services.token.listTokens(c.get("principal"));
@@ -85,21 +88,26 @@ export function registerAdminRoutes(
   });
 
   router.get("/audit-logs", zValidate("query", listAuditLogsQuerySchema), async (c) => {
-    const auditLogs = await services.audit.listLogs(c.get("principal"), c.req.valid("query"));
-    return c.json({ auditLogs });
+    const result = await dispatcher.dispatch({
+      op: "get_audit_logs",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/audit-logs/:id/rollback", async (c) => {
     const result = await services.auditRollback.rollback(
       c.get("principal"),
       asAuditLogId(c.req.param("id")),
+      c.get("execCtx"),
     );
     return c.json(result);
   });
 
-  router.get("/audit-batches", async (c) => {
-    const rawLimit = Number(c.req.query("limit") ?? 20);
-    const limit = Number.isFinite(rawLimit) ? rawLimit : 20;
+  router.get("/audit-batches", zValidate("query", listAuditBatchesQuerySchema), async (c) => {
+    const { limit } = c.req.valid("query");
     const batches = await services.audit.listBatchSummaries(c.get("principal"), limit);
     return c.json({ batches });
   });
@@ -119,6 +127,7 @@ export function registerAdminRoutes(
       c.get("principal"),
       asAuditBatchId(c.req.param("batchId")),
       parsed,
+      c.get("execCtx"),
     );
     return c.json(result);
   });

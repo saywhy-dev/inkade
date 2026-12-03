@@ -17,7 +17,6 @@ import type {
   SpaceRepo,
 } from "@inkade/db";
 import { sha256Hex } from "../auth/tokens.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
@@ -50,7 +49,6 @@ export class AttachmentService {
     private readonly documentRepo: DocumentRepo,
     private readonly spaceRepo: SpaceRepo,
     dataDir: string,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {
     this.attachmentsRoot = resolve(dataDir, "attachments");
   }
@@ -73,7 +71,7 @@ export class AttachmentService {
     if (documentId) {
       const [doc, allSpaces] = await Promise.all([
         this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-        getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+        getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       ]);
       if (!doc || doc.trashedAt !== null) {
         throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -156,7 +154,7 @@ export class AttachmentService {
     if (attachment.documentId) {
       const [doc, allSpaces] = await Promise.all([
         this.documentRepo.getDocumentById(principal.workspaceId, attachment.documentId),
-        getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+        getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       ]);
       if (doc) {
         assertScope(
@@ -199,7 +197,7 @@ export class AttachmentService {
     options?: ListAttachmentsOptions,
   ): Promise<readonly AttachmentRecord[]> {
     const [allSpaces, items] = await Promise.all([
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       this.attachmentRepo.listAttachments(principal.workspaceId, options),
     ]);
     if (items.length === 0) return [];
@@ -234,13 +232,25 @@ export class AttachmentService {
     });
   }
 
+  async deleteBlobsByStorageKeys(storageKeys: readonly string[]): Promise<void> {
+    const uniqueKeys = [...new Set(storageKeys.filter((k) => k.trim().length > 0))];
+    for (const key of uniqueKeys) {
+      try {
+        const blobPath = this.resolveSafeBlobPath(key);
+        await rm(blobPath, { force: true }).catch(() => {});
+      } catch {
+        // Best-effort post-commit blob deletion
+      }
+    }
+  }
+
   async cleanupOrphans(principal: Principal): Promise<{
     readonly deletedCount: number;
     readonly freedBytes: number;
     readonly deletedIds: readonly AttachmentId[];
   }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);

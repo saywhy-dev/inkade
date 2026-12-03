@@ -249,5 +249,131 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-service-cycle": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow direct or transitive circular imports between apps/server/src/services modules.",
+        },
+        schema: [],
+        messages: {
+          serviceCycle:
+            "Circular dependency detected across server services: {{cycle}}. Extract shared primitives to @inkade/core, ../lib/*, or ./scope-guard.ts.",
+        },
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        if (
+          !/(?:^|\/)apps\/server\/src\/services\/[^/]+\.ts$/.test(normalized) ||
+          isTestFilePath(normalized) ||
+          normalized.endsWith("/index.ts")
+        ) {
+          return {};
+        }
+
+        const servicesDir = path.dirname(filename);
+        const currentFile = path.basename(filename);
+
+        const resolveSiblingService = (specifier) => {
+          if (typeof specifier !== "string" || !specifier.startsWith("./")) {
+            return null;
+          }
+          const rawRel = specifier.slice(2);
+          if (rawRel.includes("/")) return null;
+          const candidate = rawRel.endsWith(".ts") ? rawRel : `${rawRel}.ts`;
+          if (candidate === "index.ts" || isTestFilePath(candidate)) return null;
+          return fs.existsSync(path.join(servicesDir, candidate)) ? candidate : null;
+        };
+
+        const parseFileImports = (targetPath) => {
+          let source = "";
+          try {
+            source = fs.readFileSync(targetPath, "utf8");
+          } catch {
+            return [];
+          }
+          const stripped = source
+            .replace(/\/\*[\s\S]*?\*\//g, "")
+            .replace(/(^|[^:])\/\/.*$/gm, "$1");
+          const deps = new Set();
+          const re = /\b(?:import|export)\b[\s\S]*?\bfrom\s*["'](\.[^"']+)["']/g;
+          let match;
+          while ((match = re.exec(stripped)) !== null) {
+            const resolved = resolveSiblingService(match[1]);
+            if (resolved) deps.add(resolved);
+          }
+          return [...deps];
+        };
+
+        let graph = null;
+        const ensureGraph = () => {
+          if (graph) return graph;
+          graph = new Map();
+          for (const entry of fs.readdirSync(servicesDir)) {
+            if (!entry.endsWith(".ts") || entry === "index.ts" || isTestFilePath(entry)) {
+              continue;
+            }
+            graph.set(entry, parseFileImports(path.join(servicesDir, entry)));
+          }
+          return graph;
+        };
+
+        const findPathBack = (startNode, targetNode) => {
+          const adj = ensureGraph();
+          const visited = new Set();
+          const stack = [[startNode, [startNode]]];
+          while (stack.length > 0) {
+            const [node, trail] = stack.pop();
+            if (node === targetNode) {
+              return trail;
+            }
+            if (visited.has(node)) continue;
+            visited.add(node);
+            const nextList = adj.get(node) ?? [];
+            for (const next of nextList) {
+              if (!visited.has(next)) {
+                stack.push([next, [...trail, next]]);
+              }
+            }
+          }
+          return null;
+        };
+
+        const checkSourceNode = (astNode, sourceNode) => {
+          const target = resolveSiblingService(sourceNode?.value);
+          if (!target) return;
+          if (target === currentFile) {
+            context.report({
+              node: sourceNode ?? astNode,
+              messageId: "serviceCycle",
+              data: { cycle: `${currentFile} -> ${currentFile}` },
+            });
+            return;
+          }
+          const pathBack = findPathBack(target, currentFile);
+          if (pathBack) {
+            context.report({
+              node: sourceNode ?? astNode,
+              messageId: "serviceCycle",
+              data: { cycle: [currentFile, ...pathBack].join(" -> ") },
+            });
+          }
+        };
+
+        return {
+          ImportDeclaration(node) {
+            checkSourceNode(node, node.source);
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source) checkSourceNode(node, node.source);
+          },
+          ExportAllDeclaration(node) {
+            checkSourceNode(node, node.source);
+          },
+        };
+      },
+    },
   },
 };

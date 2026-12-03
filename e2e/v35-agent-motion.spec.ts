@@ -617,7 +617,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const taskTitle = `静默自治待办验证-${suffix}`;
 
     // 1) Create a task so Tasks Inbox backing document is ensured, then verify NumberTicker DOM & system doc isolation
-    const taskRes = await apiJson(request, "POST", "/api/v1/outline-nodes/tasks", {
+    const taskRes = await apiJson(request, "POST", "/api/v1/tasks", {
       data: { title: taskTitle, priority: "p2" },
     });
     expect(taskRes.status).toBe(201);

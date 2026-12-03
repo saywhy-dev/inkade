@@ -7,7 +7,6 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
@@ -22,7 +21,6 @@ interface StoredViewerContextEntry {
 export interface ViewerContextStoreDeps {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly ttlMs?: number | undefined;
   readonly maxEntries?: number | undefined;
   readonly now?: (() => number) | undefined;
@@ -74,7 +72,7 @@ export class ViewerContextStore {
 
     const [doc, allSpaces] = await Promise.all([
       this.deps.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
@@ -123,7 +121,7 @@ export class ViewerContextStore {
 
     const [doc, allSpaces] = await Promise.all([
       this.deps.documentRepo.getDocumentById(principal.workspaceId, entry.snapshot.documentId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       this.entries.delete(principal.workspaceId);

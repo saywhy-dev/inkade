@@ -13,7 +13,6 @@ import {
   type UpdateCalendarSubscriptionInput,
 } from "@inkade/core";
 import type { CalendarRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -21,7 +20,7 @@ import {
   defaultDnsResolver,
   type DnsResolver,
   type FetchFn,
-} from "./clipper-service.ts";
+} from "../lib/ssrf-fetch.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 const MAX_ICS_BYTES = 5 * 1024 * 1024;
@@ -144,7 +143,6 @@ function parseIcsEventToCacheRecord(
 export interface CalendarServiceRepos {
   readonly calendarRepo: CalendarRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export interface CalendarServiceOptions {
@@ -171,7 +169,7 @@ export class CalendarService {
   ): Promise<void> {
     if (principal.kind === "user") return;
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const decision = evaluateScopeAccess(

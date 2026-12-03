@@ -31,8 +31,6 @@ import {
   resolvePrincipalFromRequest,
   type PrincipalResolverDeps,
 } from "../auth/principal.ts";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 
@@ -100,8 +98,6 @@ export interface YjsSyncHubDeps {
   readonly yjsStateRepo: YjsStateRepo;
   readonly spaceRepo: SpaceRepo;
   readonly tokenRuleRepo: TokenRuleRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
-  readonly tokenScopeCache?: TokenScopeCache | undefined;
   readonly principalDeps: PrincipalResolverDeps;
   readonly logger?: ServerLogger | undefined;
   readonly persistDebounceMs?: number | undefined;
@@ -258,7 +254,6 @@ export class YjsSyncHub {
     const scope = await resolveCurrentPrincipalScope(
       principal,
       this.deps.tokenRuleRepo,
-      this.deps.tokenScopeCache,
     );
     if (!scope) {
       return { allowed: false, doc: null, scope: null, reason: "Token is revoked or expired" };
@@ -269,9 +264,9 @@ export class YjsSyncHub {
       return { allowed: false, doc: null, scope, reason: `Document "${documentId}" not found` };
     }
 
-    const allSpaces = this.deps.spacesCache
-      ? await this.deps.spacesCache.getAll(principal.workspaceId)
-      : await this.deps.spaceRepo.listSpaces(principal.workspaceId, { includeArchived: true });
+    const allSpaces = await this.deps.spaceRepo.listSpaces(principal.workspaceId, {
+      includeArchived: true,
+    });
     const decision = evaluateScopeAccess(
       scope,
       action,

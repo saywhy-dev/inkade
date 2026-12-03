@@ -11,7 +11,6 @@ import {
   type UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
 import type { ListSpacesOptions, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -21,7 +20,6 @@ export class SpaceService {
     private readonly spaceRepo: SpaceRepo,
     private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly sseHub: SseHub,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   async listSpaces(
@@ -29,7 +27,7 @@ export class SpaceService {
     options?: ListSpacesOptions,
   ): Promise<readonly Space[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const spaces = options?.includeArchived
@@ -49,7 +47,7 @@ export class SpaceService {
 
   async getSpace(principal: Principal, spaceId: SpaceId): Promise<Space> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const space = allSpaces.find((item) => item.id === spaceId);
@@ -62,7 +60,7 @@ export class SpaceService {
 
   async createSpace(principal: Principal, input: CreateSpaceInput): Promise<Space> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
 
@@ -78,7 +76,6 @@ export class SpaceService {
     }
 
     const created = await this.spaceRepo.createSpace(principal.workspaceId, input);
-    this.spacesCache?.invalidate(principal.workspaceId);
     this.sseHub.publish({
       type: "space.created",
       workspaceId: principal.workspaceId,
@@ -95,7 +92,7 @@ export class SpaceService {
     input: UpdateSpaceInput,
   ): Promise<Space> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const current = allSpaces.find((item) => item.id === spaceId);
@@ -119,7 +116,6 @@ export class SpaceService {
     }
 
     const updated = await this.spaceRepo.updateSpace(principal.workspaceId, spaceId, input);
-    this.spacesCache?.invalidate(principal.workspaceId);
     this.sseHub.publish({
       type: "space.updated",
       workspaceId: principal.workspaceId,
@@ -132,7 +128,7 @@ export class SpaceService {
 
   async archiveSpace(principal: Principal, spaceId: SpaceId): Promise<Space> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const current = allSpaces.find((item) => item.id === spaceId);
@@ -142,7 +138,6 @@ export class SpaceService {
     assertScope(principal.scope, "soft_delete", { spaceId, resourceType: "space" }, allSpaces);
 
     const archived = await this.spaceRepo.archiveSpace(principal.workspaceId, spaceId);
-    this.spacesCache?.invalidate(principal.workspaceId);
     this.sseHub.publish({
       type: "space.archived",
       workspaceId: principal.workspaceId,
@@ -155,7 +150,7 @@ export class SpaceService {
 
   async listSpaceSchemas(principal: Principal): Promise<readonly SpacePropertySchema[]> {
     const [allSpaces, schemas] = await Promise.all([
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId),
     ]);
     return schemas.filter((schema) => {
@@ -177,7 +172,7 @@ export class SpaceService {
     options?: { readonly templateId?: TemplateId | undefined },
   ): Promise<SpacePropertySchema | null> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     if (options?.templateId) {
@@ -200,7 +195,7 @@ export class SpaceService {
     input: UpsertSpacePropertySchemaInput,
   ): Promise<SpacePropertySchema> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     if (input.templateId) {

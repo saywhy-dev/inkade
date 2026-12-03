@@ -50,7 +50,11 @@ import {
 } from "@inkade/db";
 import { generateText } from "ai";
 import { Cron } from "croner";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import {
+  createExecutionContext,
+  withSuppressedAudit,
+  type ExecutionContext,
+} from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -59,7 +63,7 @@ import {
   validateAiEndpointUrl,
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
+import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
 import type { ContextPackService } from "./context-pack-service.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
@@ -107,7 +111,6 @@ export interface BriefingServiceDeps {
   readonly threadBindingService: ThreadBindingService;
   readonly auditService: AuditService;
   readonly sseHub: SseHub;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly logger?: {
     readonly warn?: (msg: string, meta?: unknown) => void;
     readonly error?: (msg: string, meta?: unknown) => void;
@@ -510,7 +513,7 @@ export class BriefingService {
   async listJobs(principal: Principal): Promise<ListBriefingJobsResult> {
     const [jobs, allSpaces] = await Promise.all([
       this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
 
     const visibleJobs = jobs
@@ -534,7 +537,7 @@ export class BriefingService {
   ): Promise<AgentBriefingJobRecord> {
     const [job, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!job) {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
@@ -557,7 +560,7 @@ export class BriefingService {
     validateScheduleConfig(input.cronExpr, input.timezone);
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const targetSpaceId = this.resolveTargetSpaceId({ target: input.target }, allSpaces);
@@ -608,7 +611,7 @@ export class BriefingService {
     const input = updateBriefingJobInputSchema.parse(rawInput);
     const [existing, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
@@ -658,7 +661,7 @@ export class BriefingService {
   async deleteJob(principal: Principal, jobId: BriefingJobId): Promise<void> {
     const [existing, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
@@ -697,7 +700,7 @@ export class BriefingService {
     const [runs, jobs, allSpaces] = await Promise.all([
       this.deps.briefingRepo.listBriefingRuns(principal.workspaceId, options),
       this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
 
     if (principal.scope.spaceIds === "*") {
@@ -720,7 +723,7 @@ export class BriefingService {
   ): Promise<AgentBriefingRunRecord> {
     const [existing, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingRunById(principal.workspaceId, runId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Briefing run "${runId}" not found`);
@@ -759,10 +762,11 @@ export class BriefingService {
       readonly simulateError?: string | undefined;
       readonly triggerKind?: BriefingTriggerKind | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<AgentBriefingRunRecord> {
     const [job, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!job) {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
@@ -785,6 +789,7 @@ export class BriefingService {
     return this.executeJob(principal, job, allSpaces, targetSpaceId, {
       triggerKind: options?.triggerKind ?? "manual",
       simulateError: options?.simulateError,
+      ctx,
     });
   }
 
@@ -795,7 +800,7 @@ export class BriefingService {
     try {
       const [job, allSpaces] = await Promise.all([
         this.deps.briefingRepo.getBriefingJobById(workspaceId, jobId),
-        getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, workspaceId),
+        getAllWorkspaceSpaces(this.deps.spaceRepo, workspaceId),
       ]);
       if (!job || !job.enabled) {
         return;
@@ -867,11 +872,14 @@ export class BriefingService {
     options: {
       readonly triggerKind: BriefingTriggerKind;
       readonly simulateError?: string | undefined;
+      readonly ctx?: ExecutionContext | undefined;
     },
   ): Promise<AgentBriefingRunRecord> {
     const startedMs = Date.now();
     const startedAt = new Date(startedMs).toISOString();
     const batchId = createId(ID_PREFIXES.auditBatch);
+    const execCtx = options.ctx;
+    const transport = execCtx?.transport ?? "system";
 
     const { effectiveScope, tokenPolicyError } = await this.resolveExecutionScope(
       callerPrincipal,
@@ -931,15 +939,33 @@ export class BriefingService {
         lastStatus: "failed",
       });
 
-      const activeCapture = this.deps.auditService.getActiveAuditCapture();
-      if (activeCapture) {
-        activeCapture.action = "briefing.run.failed";
-        activeCapture.resource = `briefing-job:${job.id}`;
-        activeCapture.spaceId = targetSpaceId;
-        activeCapture.batchId = batchId;
-        activeCapture.executionMode = "autonomous";
-        activeCapture.summary = `Briefing "${job.name}" failed: ${errorMessage}`;
-        activeCapture.reversible = false;
+      const activeSink = execCtx?.auditSink;
+      if (activeSink) {
+        activeSink.action = "briefing.run.failed";
+        activeSink.resource = `briefing-job:${job.id}`;
+        activeSink.spaceId = targetSpaceId;
+        activeSink.batchId = batchId;
+        activeSink.executionMode = "autonomous";
+        activeSink.summary = `Briefing "${job.name}" failed: ${errorMessage}`;
+        activeSink.reversible = false;
+      } else {
+        await this.deps.auditService
+          .recordPrincipalEvent(
+            executionPrincipal,
+            {
+              transport,
+              action: "briefing.run.failed",
+              resource: `briefing-job:${job.id}`,
+              spaceId: targetSpaceId,
+              decision: "allowed",
+              summary: `Briefing "${job.name}" failed: ${errorMessage}`,
+              reversible: false,
+              batchId,
+              executionMode: "autonomous",
+            },
+            execCtx,
+          )
+          .catch(() => {});
       }
 
       this.deps.sseHub.publish({
@@ -981,6 +1007,7 @@ export class BriefingService {
           evidence,
           options.triggerKind,
           startedMs,
+          execCtx,
         );
       }
 
@@ -993,6 +1020,7 @@ export class BriefingService {
         allSpaces,
         evidence,
         startedMs,
+        execCtx,
       );
     } catch (err) {
       return recordFailedRun(extractUpstreamErrorMessage(err, "Briefing execution failed"));
@@ -1336,8 +1364,18 @@ export class BriefingService {
     allSpaces: readonly Space[],
     evidence: GatheredBriefingEvidence,
     startedMs: number,
+    ctx?: ExecutionContext,
   ): Promise<AgentBriefingRunRecord> {
     const workspaceId = principal.workspaceId;
+    const transport = ctx?.transport ?? "system";
+    const suppressedCtx = withSuppressedAudit(
+      createExecutionContext({
+        transport,
+        batchId,
+        executionMode: "autonomous",
+        ...(ctx?.bridgeContext ? { bridgeContext: ctx.bridgeContext } : {}),
+      }),
+    );
     const rawMarkdown = await this.synthesizeMarkdown(workspaceId, job, evidence);
 
     let targetDocumentId: DocumentId;
@@ -1347,17 +1385,7 @@ export class BriefingService {
 
     if (job.target.mode === "daily_section") {
       const dateStr = todayLocalDateString();
-      const runWithSuppressedAudit = async <T>(fn: () => Promise<T>): Promise<T> =>
-        this.deps.auditService.getActiveAuditCapture()
-          ? this.deps.auditService.runSuppressed(fn)
-          : this.deps.auditService.runWithAuditCapture("rest", (state) => {
-              state.suppressed = true;
-              return fn();
-            });
-
-      const daily = await runWithSuppressedAudit(() =>
-        this.deps.outlineService.getOrCreateDailyOutline(principal, dateStr),
-      );
+      const daily = await this.deps.outlineService.getOrCreateDailyOutline(principal, dateStr);
       assertScope(
         principal.scope,
         "append",
@@ -1378,15 +1406,13 @@ export class BriefingService {
         evidence.citations,
       );
 
-      await runWithSuppressedAudit(() =>
-        this.deps.auditService.runWithBatchContext(
-          { batchId, executionMode: "autonomous" },
-          async () =>
-            this.deps.outlineService.batchMutate(principal, {
-              documentId: daily.document.id,
-              operations: ops,
-            }),
-        ),
+      await this.deps.outlineService.batchMutate(
+        principal,
+        {
+          documentId: daily.document.id,
+          operations: ops,
+        },
+        suppressedCtx,
       );
 
       await this.deps.documentRepo.setDocumentUnreadAgentUpdate(workspaceId, daily.document.id, true);
@@ -1409,25 +1435,23 @@ export class BriefingService {
       this.deps.onDocumentChanged?.(workspaceId, daily.document.id);
 
       const afterRev = await this.deps.revisionLinkRepo.getLatestRevision(daily.document.id);
-      await this.deps.auditService.recordPrincipalEvent(principal, {
-        transport: "rest",
-        action: "briefing.daily_section.append",
-        resource: `document:${daily.document.id}`,
-        spaceId: daily.document.spaceId,
-        documentId: daily.document.id,
-        decision: "allowed",
-        beforeRevisionId: beforeRev?.id ?? null,
-        afterRevisionId: afterRev?.id ?? null,
-        summary: `Briefing "${job.name}" wrote section to "${daily.document.title}" (${evidence.citations.length} citations)`,
-        reversible: Boolean(beforeRev),
-        batchId,
-        executionMode: "autonomous",
-      });
-
-      const activeCapture = this.deps.auditService.getActiveAuditCapture();
-      if (activeCapture) {
-        activeCapture.recorded = true;
-      }
+      await this.deps.auditService.recordCapturedEvent(
+        principal,
+        {
+          transport,
+          action: "briefing.daily_section.append",
+          resource: `document:${daily.document.id}`,
+          spaceId: daily.document.spaceId,
+          documentId: daily.document.id,
+          beforeRevisionId: beforeRev?.id ?? null,
+          afterRevisionId: afterRev?.id ?? null,
+          summary: `Briefing "${job.name}" wrote section to "${daily.document.title}" (${evidence.citations.length} citations)`,
+          reversible: Boolean(beforeRev),
+          batchId,
+          executionMode: "autonomous",
+        },
+        ctx,
+      );
 
       targetDocumentId = daily.document.id;
       targetDocumentSpaceId = daily.document.spaceId;
@@ -1453,21 +1477,17 @@ export class BriefingService {
       );
       const tags = [...new Set(["briefing", ...job.target.tags])];
 
-      const createDoc = async () =>
-        this.deps.documentService.createDocument(principal, {
+      const createdDoc = await this.deps.documentService.createDocument(
+        principal,
+        {
           spaceId: targetSpaceId,
           kind: "article",
           title,
           contentMarkdown: fullMarkdown,
           tags,
-        });
-
-      const createdDoc = await (this.deps.auditService.getActiveAuditCapture()
-        ? this.deps.auditService.runSuppressed(createDoc)
-        : this.deps.auditService.runWithAuditCapture("rest", async (state) => {
-            state.suppressed = true;
-            return createDoc();
-          }));
+        },
+        suppressedCtx,
+      );
 
       await this.deps.documentRepo.setDocumentUnreadAgentUpdate(workspaceId, createdDoc.id, true);
       const refreshedDoc = await this.deps.documentRepo.getDocumentById(workspaceId, createdDoc.id);
@@ -1489,25 +1509,23 @@ export class BriefingService {
         createdDoc.id,
         createdDoc.version,
       );
-      await this.deps.auditService.recordPrincipalEvent(principal, {
-        transport: "rest",
-        action: "briefing.document.create",
-        resource: `document:${createdDoc.id}`,
-        spaceId: createdDoc.spaceId,
-        documentId: createdDoc.id,
-        decision: "allowed",
-        beforeRevisionId: null,
-        afterRevisionId: afterRev?.id ?? null,
-        summary: `Briefing "${job.name}" created "${createdDoc.title}" (${evidence.citations.length} citations)`,
-        reversible: true,
-        batchId,
-        executionMode: "autonomous",
-      });
-
-      const activeCapture = this.deps.auditService.getActiveAuditCapture();
-      if (activeCapture) {
-        activeCapture.recorded = true;
-      }
+      await this.deps.auditService.recordCapturedEvent(
+        principal,
+        {
+          transport,
+          action: "briefing.document.create",
+          resource: `document:${createdDoc.id}`,
+          spaceId: createdDoc.spaceId,
+          documentId: createdDoc.id,
+          beforeRevisionId: null,
+          afterRevisionId: afterRev?.id ?? null,
+          summary: `Briefing "${job.name}" created "${createdDoc.title}" (${evidence.citations.length} citations)`,
+          reversible: true,
+          batchId,
+          executionMode: "autonomous",
+        },
+        ctx,
+      );
 
       targetDocumentId = createdDoc.id;
       targetDocumentSpaceId = createdDoc.spaceId;
@@ -1564,8 +1582,10 @@ export class BriefingService {
     evidence: GatheredBriefingEvidence,
     triggerKind: BriefingTriggerKind,
     startedMs: number,
+    ctx?: ExecutionContext,
   ): Promise<AgentBriefingRunRecord> {
     const workspaceId = principal.workspaceId;
+    const transport = ctx?.transport ?? "system";
     let eventSpaceId = targetSpaceId;
 
     if (job.bindingId) {
@@ -1587,9 +1607,12 @@ export class BriefingService {
           status: "running",
         };
         const updatedSteps = [...(binding.progressSteps ?? []).slice(-99), nextStep];
-        await this.deps.threadBindingService.updateBinding(principal, binding.id, {
-          progressSteps: updatedSteps,
-        });
+        await this.deps.threadBindingService.updateBinding(
+          principal,
+          binding.id,
+          { progressSteps: updatedSteps },
+          withSuppressedAudit(ctx),
+        );
       }
     }
 
@@ -1611,23 +1634,21 @@ export class BriefingService {
       lastStatus: "dispatched",
     });
 
-    await this.deps.auditService.recordPrincipalEvent(principal, {
-      transport: "rest",
-      action: "briefing.wakeup",
-      resource: `briefing-job:${job.id}`,
-      spaceId: eventSpaceId,
-      decision: "allowed",
-      summary: summaryText,
-      reversible: false,
-      irreversibleReason: "External ADE wakeup signal dispatch",
-      batchId,
-      executionMode: "autonomous",
-    });
-
-    const activeCapture = this.deps.auditService.getActiveAuditCapture();
-    if (activeCapture) {
-      activeCapture.recorded = true;
-    }
+    await this.deps.auditService.recordCapturedEvent(
+      principal,
+      {
+        transport,
+        action: "briefing.wakeup",
+        resource: `briefing-job:${job.id}`,
+        spaceId: eventSpaceId,
+        summary: summaryText,
+        reversible: false,
+        irreversibleReason: "External ADE wakeup signal dispatch",
+        batchId,
+        executionMode: "autonomous",
+      },
+      ctx,
+    );
 
     this.deps.sseHub.publish({
       type: "briefing.wakeup",

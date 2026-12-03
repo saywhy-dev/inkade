@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { applyUnownedWakeTransferNotice, formatWakePromptText } from "../lib/wake-prompt.ts";
 import {
   asDocumentId,
@@ -34,7 +33,7 @@ import type {
   ThreadBindingRepo,
   WakeRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { BridgeRequestContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -45,18 +44,11 @@ export const WAKE_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_WAIT_TIMEOUT_MS = 25_000;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
 
-export interface BridgeRequestContext {
-  readonly host?: AdeKind | undefined;
-  readonly sessionId?: string | undefined;
-  readonly workspacePath?: string | undefined;
-}
-
 export interface WakeServiceRepos {
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly wakeRepo: WakeRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export interface EnqueueWakeInput {
@@ -101,7 +93,6 @@ function readHeaderValue(
 }
 
 export class WakeService {
-  private readonly bridgeContextStorage = new AsyncLocalStorage<BridgeRequestContext | undefined>();
   private readonly recentDispatchMsByTarget = new Map<string, number[]>();
   private readonly workspaceWaiters = new Map<string, Set<() => void>>();
 
@@ -124,17 +115,6 @@ export class WakeService {
       ...(rawSessionId ? { sessionId: rawSessionId } : {}),
       ...(rawWorkspacePath ? { workspacePath: rawWorkspacePath } : {}),
     };
-  }
-
-  runWithBridgeContext<T>(
-    context: BridgeRequestContext | undefined,
-    fn: () => Promise<T>,
-  ): Promise<T> {
-    return this.bridgeContextStorage.run(context, fn);
-  }
-
-  getBridgeContext(): BridgeRequestContext | undefined {
-    return this.bridgeContextStorage.getStore();
   }
 
   private rateLimitKey(
@@ -232,7 +212,7 @@ export class WakeService {
   async enqueueWake(principal: Principal, input: EnqueueWakeInput): Promise<WakeEnvelope> {
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
@@ -458,9 +438,10 @@ export class WakeService {
   async pollWakeEvents(
     principal: Principal,
     input: PollWakeEventsInput = {},
+    bridgeContext?: BridgeRequestContext,
   ): Promise<readonly WakeEnvelope[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
 
@@ -503,7 +484,7 @@ export class WakeService {
       );
     }
 
-    const ctx = this.getBridgeContext();
+    const ctx = bridgeContext;
     const candidates = await this.repos.wakeRepo.listPendingWakeEvents(
       principal.workspaceId,
       {
@@ -559,8 +540,9 @@ export class WakeService {
     principal: Principal,
     input: PollWakeEventsInput = {},
     signal?: AbortSignal,
+    bridgeContext?: BridgeRequestContext,
   ): Promise<readonly WakeEnvelope[]> {
-    const immediate = await this.pollWakeEvents(principal, input);
+    const immediate = await this.pollWakeEvents(principal, input, bridgeContext);
     if (immediate.length > 0) {
       return immediate;
     }
@@ -613,7 +595,7 @@ export class WakeService {
         return [];
       }
 
-      const polled = await this.pollWakeEvents(principal, input);
+      const polled = await this.pollWakeEvents(principal, input, bridgeContext);
       if (polled.length > 0) {
         return polled;
       }
@@ -637,7 +619,7 @@ export class WakeService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
@@ -720,8 +702,9 @@ export class WakeService {
   async claimUnownedForDocumentWrite(
     principal: Principal,
     documentId: DocumentId,
+    bridgeContext?: BridgeRequestContext,
   ): Promise<readonly WakeEnvelope[]> {
-    const ctx = this.getBridgeContext();
+    const ctx = bridgeContext;
     if (principal.kind !== "token" && !ctx?.sessionId) {
       return [];
     }

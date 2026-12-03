@@ -1,19 +1,17 @@
 import {
   formatUtcIsoDate,
+  formatUtcWeekdayName,
   InkadeError,
+  parseMarkdownListToOutlineOps,
   renderTemplateVariables,
-  type ApiTokenId,
   type ApplyDocumentTemplateInput,
   type CreateDocumentTemplateInput,
-  type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type DocumentTemplate,
-  type OutlineBatchOperation,
   type OutlineNode,
   type TemplateId,
   type UpdateDocumentTemplateInput,
-  type UserId,
 } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
@@ -22,7 +20,10 @@ import {
   type SpaceRepo,
   type WorkspaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import {
+  withSuppressedAudit,
+  type ExecutionContext,
+} from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -35,66 +36,6 @@ export interface TemplateServiceRepos {
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
-}
-
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-] as const;
-
-export { renderTemplateVariables };
-
-export function parseMarkdownListToOutlineOps(
-  documentId: DocumentId,
-  markdown: string,
-  actorType: "human" | "agent",
-  actorId: UserId | ApiTokenId,
-): OutlineBatchOperation[] {
-  const lines = markdown.split(/\r?\n/);
-  const ops: OutlineBatchOperation[] = [];
-  const stack: Array<{ indent: number; tempId: string }> = [];
-  let seq = 0;
-
-  for (const rawLine of lines) {
-    if (!rawLine.trim()) continue;
-    const match = /^(\s*)(?:[-*+]|\d+\.)\s+(.*)$/.exec(rawLine);
-    const indent = match ? (match[1]?.length ?? 0) : 0;
-    let body = (match ? match[2] : rawLine.trim()) ?? "";
-    let checked: boolean | null = null;
-
-    const todoMatch = /^\[([ xX])\]\s+(.*)$/.exec(body);
-    if (todoMatch) {
-      checked = todoMatch[1]?.toLowerCase() === "x";
-      body = todoMatch[2] ?? "";
-    }
-
-    while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? 0) >= indent) {
-      stack.pop();
-    }
-
-    const tempId = `tpl_nod_${++seq}`;
-    const parentNodeId = stack.length > 0 ? (stack[stack.length - 1]?.tempId ?? null) : null;
-    ops.push({
-      op: "create",
-      tempId,
-      documentId,
-      parentNodeId,
-      contentMarkdown: body,
-      checked,
-      collapsed: false,
-      authorType: actorType,
-      authorId: actorId,
-    });
-    stack.push({ indent, tempId });
-  }
-
-  return ops;
 }
 
 export class TemplateService {
@@ -118,7 +59,7 @@ export class TemplateService {
     input: CreateDocumentTemplateInput,
   ): Promise<DocumentTemplate> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -142,7 +83,7 @@ export class TemplateService {
     input: UpdateDocumentTemplateInput,
   ): Promise<DocumentTemplate> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -163,7 +104,7 @@ export class TemplateService {
 
   async deleteTemplate(principal: Principal, templateId: TemplateId): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -181,6 +122,7 @@ export class TemplateService {
     principal: Principal,
     templateId: TemplateId,
     input: ApplyDocumentTemplateInput,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly document: DocumentRecord; readonly nodes?: readonly OutlineNode[] | undefined }> {
     const template = await this.repos.workspaceRepo.getDocumentTemplateById(
       principal.workspaceId,
@@ -191,7 +133,7 @@ export class TemplateService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const defaultSpaceId =
@@ -226,7 +168,7 @@ export class TemplateService {
 
     const dateStr = input.dailyDate ?? formatUtcIsoDate(new Date());
     const parsedDate = new Date(`${dateStr}T00:00:00Z`);
-    const weekday = WEEKDAY_NAMES[parsedDate.getUTCDay()] ?? "Monday";
+    const weekday = formatUtcWeekdayName(parsedDate);
     const resolvedTitle =
       input.title ??
       (template.kind === "outline" && input.dailyDate
@@ -251,14 +193,18 @@ export class TemplateService {
               resolvedTitle,
             )
           ).document
-        : await this.documentService.createDocument(principal, {
-            spaceId: targetSpaceId,
-            kind: "outline",
-            title: resolvedTitle,
-            contentMarkdown: "",
-            tags,
-            pinned: false,
-          });
+        : await this.documentService.createDocument(
+            principal,
+            {
+              spaceId: targetSpaceId,
+              kind: "outline",
+              title: resolvedTitle,
+              contentMarkdown: "",
+              tags,
+              pinned: false,
+            },
+            ctx,
+          );
 
       const ops = parseMarkdownListToOutlineOps(
         doc.id,
@@ -268,25 +214,31 @@ export class TemplateService {
       );
       let nodes: readonly OutlineNode[] = await this.repos.outlineRepo.listOutlineNodes(doc.id);
       if (ops.length > 0) {
-        const mutate = () =>
-          this.outlineService.batchMutate(principal, {
+        const batchRes = await this.outlineService.batchMutate(
+          principal,
+          {
             documentId: doc.id,
             operations: ops,
-          });
-        const batchRes = this.auditService ? await this.auditService.runSuppressed(mutate) : await mutate();
+          },
+          withSuppressedAudit(ctx),
+        );
         nodes = batchRes.nodes;
       }
       return { document: doc, nodes };
     }
 
-    const document = await this.documentService.createDocument(principal, {
-      spaceId: targetSpaceId,
-      kind: template.kind,
-      title: resolvedTitle,
-      contentMarkdown: renderedMarkdown,
-      tags,
-      pinned: false,
-    });
+    const document = await this.documentService.createDocument(
+      principal,
+      {
+        spaceId: targetSpaceId,
+        kind: template.kind,
+        title: resolvedTitle,
+        contentMarkdown: renderedMarkdown,
+        tags,
+        pinned: false,
+      },
+      ctx,
+    );
     return { document };
   }
 }

@@ -28,12 +28,12 @@ import {
   type SearchFtsRepo,
   type SpaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AttachmentService } from "./attachment-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
+import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -82,7 +82,6 @@ export class PdfService {
       readonly documentService: DocumentService;
       readonly outlineService: OutlineService;
       readonly sseHub: SseHub;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
       readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
     },
     transport?: PdfServiceTransport,
@@ -153,6 +152,7 @@ export class PdfService {
       readonly documentId?: DocumentId | undefined;
       readonly tags?: readonly string[] | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<UploadPdfWorkspaceResult> {
     if (input.bytes.byteLength === 0) {
       throw new InkadeError("VALIDATION_ERROR", "PDF payload is empty");
@@ -168,7 +168,7 @@ export class PdfService {
       "PDF Study";
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
 
@@ -197,14 +197,18 @@ export class PdfService {
       if (!targetSpace) {
         throw new InkadeError("NOT_FOUND", "No target space available for PDF workspace");
       }
-      companionDoc = await this.deps.documentService.createDocument(principal, {
-        spaceId: targetSpace.id,
-        kind: "outline",
-        title: defaultTitle,
-        contentMarkdown: "",
-        tags: [...new Set(["pdf", ...(input.tags ?? [])])],
-        properties: { pdfPageCount: 1 },
-      });
+      companionDoc = await this.deps.documentService.createDocument(
+        principal,
+        {
+          spaceId: targetSpace.id,
+          kind: "outline",
+          title: defaultTitle,
+          contentMarkdown: "",
+          tags: [...new Set(["pdf", ...(input.tags ?? [])])],
+          properties: { pdfPageCount: 1 },
+        },
+        ctx,
+      );
     }
 
     const uploaded = await this.deps.attachmentService.uploadAttachment(principal, {
@@ -224,25 +228,34 @@ export class PdfService {
       extractedPages: extracted.pages,
     });
 
-    const updatedDoc = await this.deps.documentService.updateDocument(principal, companionDoc.id, {
-      properties: {
-        ...(companionDoc.properties ?? {}),
-        pdfAssetId: asset.id,
-        pdfAttachmentId: uploaded.attachment.id,
-        pdfPageCount: extracted.totalPages,
+    const updatedDoc = await this.deps.documentService.updateDocument(
+      principal,
+      companionDoc.id,
+      {
+        properties: {
+          ...(companionDoc.properties ?? {}),
+          pdfAssetId: asset.id,
+          pdfAttachmentId: uploaded.attachment.id,
+          pdfPageCount: extracted.totalPages,
+        },
+        changeSummary: `Attached PDF "${cleanFilename}" (${extracted.totalPages} pages)`,
       },
-      changeSummary: `Attached PDF "${cleanFilename}" (${extracted.totalPages} pages)`,
-    });
+      ctx,
+    );
 
     let nodes = await this.deps.outlineRepo.listOutlineNodes(updatedDoc.id);
     if (nodes.length === 0) {
-      await this.deps.outlineService.createNode(principal, {
-        documentId: updatedDoc.id,
-        parentNodeId: null,
-        contentMarkdown: `${cleanFilename} (${extracted.totalPages}p)`,
-        checked: null,
-        collapsed: false,
-      });
+      await this.deps.outlineService.createNode(
+        principal,
+        {
+          documentId: updatedDoc.id,
+          parentNodeId: null,
+          contentMarkdown: `${cleanFilename} (${extracted.totalPages}p)`,
+          checked: null,
+          collapsed: false,
+        },
+        ctx,
+      );
       nodes = await this.deps.outlineRepo.listOutlineNodes(updatedDoc.id);
     }
 
@@ -278,7 +291,7 @@ export class PdfService {
     action: "read" | "write",
   ): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     if (asset.companionDocumentId) {
@@ -304,7 +317,7 @@ export class PdfService {
   async listPdfAssets(principal: Principal): Promise<readonly DocumentAsset[]> {
     const [assets, allSpaces] = await Promise.all([
       this.deps.attachmentRepo.listDocumentAssets(principal.workspaceId, { assetKind: "pdf" }),
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     const results: DocumentAsset[] = [];
     for (const asset of assets) {
@@ -357,7 +370,7 @@ export class PdfService {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertScope(
@@ -393,6 +406,7 @@ export class PdfService {
     principal: Principal,
     assetId: DocumentAssetId,
     input: CreatePdfAnnotationInput,
+    ctx?: ExecutionContext,
   ): Promise<PdfAnnotationMutationResult> {
     const asset = await this.getPdfAssetById(principal, assetId);
     await this.assertAssetAccess(principal, asset, "write");
@@ -404,14 +418,18 @@ export class PdfService {
     if (input.createCompanionNode !== false && asset.companionDocumentId) {
       const citationUri = buildPdfCitationUri(asset.companionDocumentId, input.page, input.rects);
       const cleanQuote = input.quote.replace(/\s+/g, " ").trim();
-      createdNode = await this.deps.outlineService.createNode(principal, {
-        documentId: asset.companionDocumentId,
-        parentNodeId: input.parentNodeId ?? null,
-        contentMarkdown: `> ${cleanQuote} ([Page ${input.page}](${citationUri}))`,
-        noteMarkdown: citationUri,
-        checked: null,
-        collapsed: false,
-      });
+      createdNode = await this.deps.outlineService.createNode(
+        principal,
+        {
+          documentId: asset.companionDocumentId,
+          parentNodeId: input.parentNodeId ?? null,
+          contentMarkdown: `> ${cleanQuote} ([Page ${input.page}](${citationUri}))`,
+          noteMarkdown: citationUri,
+          checked: null,
+          collapsed: false,
+        },
+        ctx,
+      );
     }
 
     const annotation: PdfAnnotation = {
@@ -509,6 +527,7 @@ export class PdfService {
     principal: Principal,
     assetId: DocumentAssetId,
     input: PdfDistillPageInput,
+    ctx?: ExecutionContext,
   ): Promise<PdfDistillPageResult> {
     const asset = await this.getPdfAssetById(principal, assetId);
     await this.assertAssetAccess(principal, asset, "write");
@@ -578,15 +597,19 @@ export class PdfService {
     }
 
     const citationUri = buildPdfCitationUri(asset.companionDocumentId, input.page);
-    const createdNode = await this.deps.outlineService.createNode(principal, {
-      documentId: asset.companionDocumentId,
-      parentNodeId: null,
-      contentMarkdown: `[Page ${input.page}](${citationUri}) · ${summaryMarkdown.replace(/\s+/g, " ").trim()}`,
-      noteMarkdown: citationUri,
-      checked: null,
-      collapsed: false,
-      authorType: usedFallback ? "human" : "agent",
-    });
+    const createdNode = await this.deps.outlineService.createNode(
+      principal,
+      {
+        documentId: asset.companionDocumentId,
+        parentNodeId: null,
+        contentMarkdown: `[Page ${input.page}](${citationUri}) · ${summaryMarkdown.replace(/\s+/g, " ").trim()}`,
+        noteMarkdown: citationUri,
+        checked: null,
+        collapsed: false,
+        authorType: usedFallback ? "human" : "agent",
+      },
+      ctx,
+    );
 
     return {
       assetId: asset.id,

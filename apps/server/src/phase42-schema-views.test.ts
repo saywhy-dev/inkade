@@ -179,7 +179,7 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
 
     // Export Markdown preserves YAML Frontmatter with schema key ordering & skips internal keys
     const exportRes = await fetch(
-      `${baseUrl}/api/v1/documents/${partialJson.document.id}/export.md`,
+      `${baseUrl}/api/v1/documents/${partialJson.document.id}/export?format=markdown`,
     );
     expect(exportRes.status).toBe(200);
     const exportedMd = await exportRes.text();

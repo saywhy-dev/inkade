@@ -1,13 +1,4 @@
-import { lookup as dnsLookup } from "node:dns/promises";
-import { isIP } from "node:net";
-import {
-  extractArticleFromDocument,
-  extractArticleFromDocumentAsync,
-  inferClipImageFilename,
-  type ClipperFetchLike,
-  type ExtractedArticle,
-} from "@inkade/clipper-core/extractor";
-import { parseHTML } from "linkedom";
+import { inferClipImageFilename, type ClipperFetchLike } from "@inkade/clipper-core/extractor";
 import {
   evaluateScopeAccess,
   InkadeError,
@@ -24,7 +15,15 @@ import {
   type SpaceRepo,
   type ThreadBindingRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
+import {
+  assertSafeExternalUrl,
+  defaultDnsResolver,
+  readBytesWithLimit,
+  type DnsResolver,
+  type FetchFn,
+} from "../lib/ssrf-fetch.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
@@ -37,261 +36,11 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_MIRRORED_IMAGES = 20;
 const FETCH_TIMEOUT_MS = 15_000;
 
-export type DnsResolver = (hostname: string) => Promise<readonly string[]>;
-export type FetchFn = (input: string | URL, init?: RequestInit) => Promise<Response>;
-
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "localhost.localdomain",
-  "metadata.google.internal",
-  "metadata",
-  "0.0.0.0",
-]);
-
-function normalizeIpv4Mapped(ip: string): string {
-  const lower = ip.toLowerCase();
-  if (lower.startsWith("::ffff:")) {
-    const rest = lower.slice(7);
-    if (isIP(rest) === 4) return rest;
-    // Handle hex representation like ::ffff:7f00:0001
-    const parts = rest.split(":");
-    if (parts.length === 2) {
-      const hi = Number.parseInt(parts[0] ?? "", 16);
-      const lo = Number.parseInt(parts[1] ?? "", 16);
-      if (Number.isFinite(hi) && Number.isFinite(lo)) {
-        return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      }
-    }
-  }
-  return lower;
-}
-
-export function isPrivateOrReservedIp(rawIp: string): boolean {
-  const ip = normalizeIpv4Mapped(rawIp.trim().replace(/^\[|\]$/g, ""));
-  const version = isIP(ip);
-  if (version === 4) {
-    const octets = ip.split(".").map((n) => Number.parseInt(n, 10));
-    if (octets.length !== 4 || octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
-      return true;
-    }
-    const [a = 0, b = 0, c = 0] = octets;
-    if (a === 0) return true; // 0.0.0.0/8
-    if (a === 10) return true; // 10.0.0.0/8
-    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-    if (a === 127) return true; // 127.0.0.0/8 loopback
-    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
-    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24
-    if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 TEST-NET-1
-    if (a === 192 && b === 168) return true; // 192.168.0.0/16
-    if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
-    if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24
-    if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24
-    if (a >= 224) return true; // 224.0.0.0/4 multicast & 240.0.0.0/4 reserved
-    return false;
-  }
-
-  if (version === 6) {
-    const clean = ip.split("%")[0] ?? ip;
-    if (clean === "::" || clean === "::1") return true;
-    if (/^0+:0+:0+:0+:0+:0+:0+:[01]$/.test(clean)) return true;
-    // fc00::/7 (fc.. or fd..)
-    if (/^f[cd]/i.test(clean)) return true;
-    // fe80::/10 (fe8..feb)
-    if (/^fe[89ab]/i.test(clean)) return true;
-    // ff00::/8 multicast
-    if (/^ff/i.test(clean)) return true;
-    return false;
-  }
-
-  return true;
-}
-
-export async function defaultDnsResolver(hostname: string): Promise<readonly string[]> {
-  const entries = await dnsLookup(hostname, { all: true });
-  return entries.map((e) => e.address);
-}
-
-export async function assertSafeExternalUrl(
-  rawUrl: string,
-  resolveDns: DnsResolver = defaultDnsResolver,
-): Promise<URL> {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new InkadeError("VALIDATION_ERROR", `Invalid URL: "${rawUrl}"`);
-  }
-
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new InkadeError(
-      "FORBIDDEN",
-      `URL protocol "${parsed.protocol}" is blocked by SSRF policy`,
-    );
-  }
-
-  if (parsed.username || parsed.password) {
-    throw new InkadeError("FORBIDDEN", "URLs with embedded credentials are not allowed");
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-  const bareHost = hostname.replace(/^\[|\]$/g, "");
-  if (!bareHost) {
-    throw new InkadeError("VALIDATION_ERROR", "URL hostname is empty");
-  }
-
-  if (
-    BLOCKED_HOSTNAMES.has(bareHost) ||
-    bareHost.endsWith(".localhost") ||
-    bareHost.endsWith(".local") ||
-    bareHost.endsWith(".internal")
-  ) {
-    throw new InkadeError(
-      "FORBIDDEN",
-      `Target host "${bareHost}" is blocked by SSRF policy`,
-    );
-  }
-
-  if (isIP(bareHost) !== 0) {
-    if (isPrivateOrReservedIp(bareHost)) {
-      throw new InkadeError(
-        "FORBIDDEN",
-        `Target IP "${bareHost}" is in a private or reserved network range`,
-      );
-    }
-    return parsed;
-  }
-
-  let resolvedIps: readonly string[];
-  try {
-    resolvedIps = await resolveDns(bareHost);
-  } catch (err) {
-    throw new InkadeError(
-      "VALIDATION_ERROR",
-      `Failed to resolve hostname "${bareHost}": ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-
-  if (resolvedIps.length === 0) {
-    throw new InkadeError("VALIDATION_ERROR", `Hostname "${bareHost}" resolved to no addresses`);
-  }
-
-  for (const ip of resolvedIps) {
-    if (isPrivateOrReservedIp(ip)) {
-      throw new InkadeError(
-        "FORBIDDEN",
-        `Target host "${bareHost}" resolved to blocked IP "${ip}"`,
-      );
-    }
-  }
-
-  return parsed;
-}
-
-export async function readBytesWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {
-  const contentLength = response.headers.get("content-length");
-  if (contentLength) {
-    const declared = Number(contentLength);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
-      );
-    }
-  }
-
-  const reader = response.body?.getReader();
-  if (!reader) {
-    const buf = new Uint8Array(await response.arrayBuffer());
-    if (buf.byteLength > maxBytes) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
-      );
-    }
-    return buf;
-  }
-
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,
-        );
-      }
-      chunks.push(value);
-    }
-  }
-
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
-export type ParsedClipExtractorTier = "tier0-site-adapter" | "tier1-defuddle" | "fallback";
-
-export interface ParsedClipResult {
-  readonly title: string;
-  readonly markdown: string;
-  readonly meta: Record<string, unknown>;
-  readonly extractor: ParsedClipExtractorTier;
-  readonly adapterId?: string | undefined;
-}
-
-function mapExtractedToParsedClip(extracted: ExtractedArticle): ParsedClipResult {
-  if (extracted.extractor.startsWith("adapter:")) {
-    return {
-      title: extracted.title,
-      markdown: extracted.markdown,
-      meta: { ...extracted.meta },
-      extractor: "tier0-site-adapter",
-      adapterId: extracted.extractor.slice("adapter:".length),
-    };
-  }
-  return {
-    title: extracted.title,
-    markdown: extracted.markdown,
-    meta: { ...extracted.meta },
-    extractor: extracted.extractor === "fallback" ? "fallback" : "tier1-defuddle",
-  };
-}
-
-export function parseClipHtml(html: string, pageUrl: string): ParsedClipResult {
-  const { document } = parseHTML(html);
-  const extracted = extractArticleFromDocument(document, pageUrl, { useAsync: false });
-  return mapExtractedToParsedClip(extracted);
-}
-
-export async function parseClipHtmlAsync(
-  html: string,
-  pageUrl: string,
-  options?: { readonly fetchFn?: ClipperFetchLike | undefined },
-): Promise<ParsedClipResult> {
-  const { document } = parseHTML(html);
-  const extracted = await extractArticleFromDocumentAsync(document, pageUrl, {
-    useAsync: Boolean(options?.fetchFn),
-    fetchFn: options?.fetchFn,
-  });
-  return mapExtractedToParsedClip(extracted);
-}
-
 export interface ClipperServiceDeps {
   readonly spaceRepo: SpaceRepo;
   readonly documentRepo: DocumentRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly threadBindingRepo: ThreadBindingRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly documentService: DocumentService;
   readonly attachmentService: AttachmentService;
@@ -382,7 +131,7 @@ export class ClipperService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
@@ -439,9 +188,10 @@ export class ClipperService {
   async ingestUrl(
     principal: Principal,
     input: IngestClipUrlInput,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly document: DocumentRecord; readonly mirroredImages: number }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const targetSpace =
@@ -527,16 +277,20 @@ export class ClipperService {
     };
 
     const finalTitle = input.title?.trim() || parsed.title;
-    let doc = await this.deps.documentService.createDocument(principal, {
-      spaceId: targetSpace.id,
-      kind: "clip",
-      title: finalTitle,
-      contentMarkdown: parsed.markdown,
-      tags,
-      sourceUrl: fetched.finalUrl,
-      sourceMeta: cleanBaseMeta,
-      pinned: false,
-    });
+    let doc = await this.deps.documentService.createDocument(
+      principal,
+      {
+        spaceId: targetSpace.id,
+        kind: "clip",
+        title: finalTitle,
+        contentMarkdown: parsed.markdown,
+        tags,
+        sourceUrl: fetched.finalUrl,
+        sourceMeta: cleanBaseMeta,
+        pinned: false,
+      },
+      ctx,
+    );
 
     let snapshotAttachmentId: string | undefined;
     if (input.saveHtmlSnapshot !== false && html.length > 0) {
@@ -604,18 +358,23 @@ export class ClipperService {
       snapshotAttachmentId ||
       mirroredCoverUrl !== safeExternalCoverUrl
     ) {
-      doc = await this.deps.documentService.updateDocument(principal, doc.id, {
-        ...(updatedMarkdown !== parsed.markdown
-          ? { contentMarkdown: updatedMarkdown, changeSummary: "Mirrored clip images" }
-          : {}),
-        sourceMeta: {
-          ...cleanBaseMeta,
-          image: mirroredCoverUrl,
-          coverImageUrl: mirroredCoverUrl,
-          ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
-          mirroredImages,
+      doc = await this.deps.documentService.updateDocument(
+        principal,
+        doc.id,
+        {
+          ...(updatedMarkdown !== parsed.markdown
+            ? { contentMarkdown: updatedMarkdown, changeSummary: "Mirrored clip images" }
+            : {}),
+          sourceMeta: {
+            ...cleanBaseMeta,
+            image: mirroredCoverUrl,
+            coverImageUrl: mirroredCoverUrl,
+            ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
+            mirroredImages,
+          },
         },
-      });
+        ctx,
+      );
     }
 
     return { document: doc, mirroredImages };

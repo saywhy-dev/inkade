@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import type { ApiTokenId, TokenScope, UserId, WorkspaceId } from "@inkade/core";
 import type { InkadeSqliteDb, SqliteDatabaseBundle } from "@inkade/db";
-import type { DnsResolver, FetchFn } from "./services/clipper-service.ts";
+import type { ExecutionContext } from "./application/execution-context.ts";
+import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
 import type { EmbeddingFetchFn, EmbeddingProvider } from "./services/semantic-search-service.ts";
 
@@ -27,6 +28,8 @@ export type Principal =
 export interface AppVariables {
   principal: Principal;
   workspaceId: WorkspaceId;
+  execCtx: ExecutionContext;
+  embedSessionId?: string | null | undefined;
 }
 
 export interface InkadeAppEnv {

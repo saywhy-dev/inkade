@@ -2,7 +2,6 @@ import {
   buildCompactDiffPreview,
   computeLedgerCascade,
   InkadeError,
-  propertyFieldDefinitionSchema,
   type AuditBatchId,
   type AuditLogId,
   type AuditRollbackResult,
@@ -17,52 +16,55 @@ import {
   type PropertyFieldDefinition,
   type RevisionId,
   type SpaceId,
+  type WorkspaceId,
 } from "@inkade/core";
 import type {
-  AttachmentRepo,
   AuditRepo,
   DocumentRepo,
   PropertySchemaRepo,
-  RagIndexRepo,
   RevisionLinkRepo,
   SpaceRepo,
+  TransactionRunner,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import { withSuppressedAudit, type ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import type { DocumentService } from "./document-service.ts";
-import type { OramaIndexService } from "./orama-index-service.ts";
+import type { DocumentService, PurgedDocumentResources } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export interface AuditRollbackServiceDeps {
+  readonly tx: TransactionRunner;
   readonly auditRepo: AuditRepo;
   readonly documentRepo: DocumentRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly spaceRepo: SpaceRepo;
   readonly propertySchemaRepo: PropertySchemaRepo;
-  readonly attachmentRepo?: AttachmentRepo | undefined;
-  readonly ragIndexRepo?: RagIndexRepo | undefined;
-  readonly oramaIndex?: OramaIndexService | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly auditService: AuditService;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
   readonly sseHub?: SseHub | undefined;
+  readonly onDocumentChanged?: ((workspaceId: WorkspaceId, documentId: DocumentId) => void) | undefined;
 }
+
+type PendingSseEvent = Parameters<SseHub["publish"]>[0];
 
 export class AuditRollbackService {
   constructor(private readonly deps: AuditRollbackServiceDeps) {}
 
-  async rollback(principal: Principal, auditLogId: AuditLogId): Promise<AuditRollbackResult> {
+  async rollback(
+    principal: Principal,
+    auditLogId: AuditLogId,
+    ctx?: ExecutionContext,
+  ): Promise<AuditRollbackResult> {
     const record = await this.deps.auditRepo.getAuditLogById(principal.workspaceId, auditLogId);
     if (!record) {
       throw new InkadeError("NOT_FOUND", `Audit log "${auditLogId}" not found`);
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     let doc: DocumentRecord | null = null;
@@ -142,16 +144,48 @@ export class AuditRollbackService {
       readonly beforeRevId: RevisionId | null;
       readonly afterRevId: RevisionId | null;
       readonly diffPreview: DiffPreview | null;
+      readonly rollbackAuditLog: AuditRollbackResult["rollbackAuditLog"];
     }
 
-    const outcome: RollbackOutcome = await this.deps.auditService.runSuppressed(async () => {
+    const suppressedCtx = withSuppressedAudit(ctx, { suppressSse: true });
+    const outcome = await this.deps.tx.runInTx<RollbackOutcome>(async () => {
       if (doc.kind === "outline") {
         const res = await this.deps.outlineService.restoreRevisionSnapshot(
           principal,
           doc.id,
           targetRevision.id,
           `Rolled back "${record.action}" (${record.id}) to v${targetRevision.version}`,
+          { suppressSse: true },
         );
+        const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(
+          principal,
+          {
+            action: "audit.rollback",
+            resource: `audit:${record.id}`,
+            spaceId: res.document.spaceId,
+            documentId: res.document.id,
+            summary: `Rolled back "${record.action}" to revision v${targetRevision.version}`,
+            beforeRevisionId: res.beforeRevision?.id ?? null,
+            afterRevisionId: res.afterRevision.id,
+            diffPreview: buildCompactDiffPreview(
+              res.beforeRevision?.contentMarkdown ?? "",
+              res.afterRevision.contentMarkdown,
+            ),
+            reversible: Boolean(res.beforeRevision && res.afterRevision),
+          },
+          ctx,
+        );
+        await this.deps.auditRepo.markAuditLogsReversed(
+          principal.workspaceId,
+          [record.id],
+          rollbackAuditLog.id,
+        );
+        if (record.afterRevisionId) {
+          await this.deps.revisionLinkRepo.markRevisionsReversed(
+            [record.afterRevisionId],
+            rollbackAuditLog.id,
+          );
+        }
         return {
           restoredDoc: res.document,
           restoredNodes: res.nodes,
@@ -161,6 +195,7 @@ export class AuditRollbackService {
             res.beforeRevision?.contentMarkdown ?? "",
             res.afterRevision.contentMarkdown,
           ),
+          rollbackAuditLog,
         };
       }
 
@@ -170,44 +205,81 @@ export class AuditRollbackService {
         principal,
         doc.id,
         targetRevision.version,
+        suppressedCtx,
       );
       const postRevision = await this.deps.revisionLinkRepo.getRevision(
         doc.id,
         updatedDoc.version,
       );
+      const diffPreview = buildCompactDiffPreview(preMarkdown, updatedDoc.contentMarkdown);
+      const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(
+        principal,
+        {
+          action: "audit.rollback",
+          resource: `audit:${record.id}`,
+          spaceId: updatedDoc.spaceId,
+          documentId: updatedDoc.id,
+          summary: `Rolled back "${record.action}" to revision v${targetRevision.version}`,
+          beforeRevisionId: preRevision?.id ?? null,
+          afterRevisionId: postRevision?.id ?? null,
+          diffPreview,
+          reversible: Boolean(preRevision && postRevision),
+        },
+        ctx,
+      );
+      await this.deps.auditRepo.markAuditLogsReversed(
+        principal.workspaceId,
+        [record.id],
+        rollbackAuditLog.id,
+      );
+      if (record.afterRevisionId) {
+        await this.deps.revisionLinkRepo.markRevisionsReversed(
+          [record.afterRevisionId],
+          rollbackAuditLog.id,
+        );
+      }
       return {
         restoredDoc: updatedDoc,
         beforeRevId: preRevision?.id ?? null,
         afterRevId: postRevision?.id ?? null,
-        diffPreview: buildCompactDiffPreview(preMarkdown, updatedDoc.contentMarkdown),
+        diffPreview,
+        rollbackAuditLog,
       };
     });
 
     const finalDoc = outcome.restoredDoc;
+    const rollbackAuditLog = outcome.rollbackAuditLog;
 
-    const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(principal, {
-      action: "audit.rollback",
-      resource: `audit:${record.id}`,
+    this.deps.sseHub?.publish({
+      type: "document.updated",
+      workspaceId: principal.workspaceId,
       spaceId: finalDoc.spaceId,
       documentId: finalDoc.id,
-      summary: `Rolled back "${record.action}" to revision v${targetRevision.version}`,
-      beforeRevisionId: outcome.beforeRevId,
-      afterRevisionId: outcome.afterRevId,
-      diffPreview: outcome.diffPreview,
-      reversible: Boolean(outcome.beforeRevId && outcome.afterRevId),
+      documentKind: finalDoc.kind,
+      tags: finalDoc.tags,
+      actorType: principal.actorType,
+      payload: { document: finalDoc },
     });
-
-    await this.deps.auditRepo.markAuditLogsReversed(
-      principal.workspaceId,
-      [record.id],
-      rollbackAuditLog.id,
-    );
-    if (record.afterRevisionId) {
-      await this.deps.revisionLinkRepo.markRevisionsReversed(
-        [record.afterRevisionId],
-        rollbackAuditLog.id,
-      );
+    if (outcome.restoredNodes) {
+      this.deps.sseHub?.publish({
+        type: "outline.batch_mutated",
+        workspaceId: principal.workspaceId,
+        spaceId: finalDoc.spaceId,
+        documentId: finalDoc.id,
+        documentKind: finalDoc.kind,
+        tags: finalDoc.tags,
+        actorType: principal.actorType,
+        payload: {
+          documentId: finalDoc.id,
+          tempIdMap: {},
+          createdIds: [],
+          updatedIds: outcome.restoredNodes.map((n) => n.id),
+          movedIds: [],
+          deletedIds: [],
+        },
+      });
     }
+    this.deps.onDocumentChanged?.(principal.workspaceId, finalDoc.id);
 
     this.deps.sseHub?.publish({
       type: "audit.rolled_back",
@@ -244,6 +316,7 @@ export class AuditRollbackService {
     principal: Principal,
     batchId: AuditBatchId,
     input: BatchRollbackInput = {},
+    execCtx?: ExecutionContext,
   ): Promise<BatchRollbackResult> {
     const batchEntries = await this.deps.auditRepo.listAuditLogsByBatch(
       principal.workspaceId,
@@ -254,7 +327,7 @@ export class AuditRollbackService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
 
@@ -394,46 +467,157 @@ export class AuditRollbackService {
       };
     }
 
-    const items: BatchRollbackItemResult[] = [];
-    const deletedDocumentIds: DocumentId[] = [];
-    const deletedSpaceIds: SpaceId[] = [];
-    const restoredSchemaSpaceIds: SpaceId[] = [];
+    const suppressedCtx = withSuppressedAudit(execCtx, { suppressSse: true });
+    const {
+      batchResult,
+      purgedResources,
+      pendingEvents,
+      changedDocIds,
+    } = await this.deps.tx.runInTx(async () => {
+      const items: BatchRollbackItemResult[] = [];
+      const deletedDocumentIds: DocumentId[] = [];
+      const deletedSpaceIds: SpaceId[] = [];
+      const restoredSchemaSpaceIds: SpaceId[] = [];
+      const purgedResources: PurgedDocumentResources[] = [];
+      const pendingEvents: PendingSseEvent[] = [];
+      const changedDocIds: DocumentId[] = [];
+      let lastRollbackAuditId: AuditLogId | null = null;
 
-    for (const ctx of docContexts) {
-      if (ctx.isCreatedImport) {
-        const linkedAsset = await this.deps.attachmentRepo?.getDocumentAssetByDocumentId(
-          principal.workspaceId,
-          ctx.doc.id,
-        );
-        if (linkedAsset) {
-          await this.deps.attachmentRepo?.deleteDocumentAsset(principal.workspaceId, linkedAsset.id);
-        }
-        const attached = await this.deps.attachmentRepo?.listAttachmentsByDocument(
-          principal.workspaceId,
-          ctx.doc.id,
-        );
-        if (attached) {
-          for (const item of attached) {
-            await this.deps.attachmentRepo?.deleteAttachment(principal.workspaceId, item.id);
+      for (const ctx of docContexts) {
+        if (ctx.isCreatedImport) {
+          const purged = await this.deps.documentService.purgeDocumentWithinTx(
+            principal.workspaceId,
+            ctx.doc.id,
+          );
+          purgedResources.push(purged);
+
+          const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(
+            principal,
+            {
+              action: "audit.batch_rollback",
+              resource: `audit-batch:${batchId}`,
+              spaceId: ctx.doc.spaceId,
+              documentId: ctx.doc.id,
+              summary: `Batch-undid imported document "${ctx.doc.title}" (removed)`,
+              beforeRevisionId: null,
+              afterRevisionId: null,
+              reversible: false,
+              irreversibleReason: "Imported document creation was undone cleanly",
+              batchId: null,
+              executionMode: "autonomous",
+            },
+            execCtx,
+          );
+          lastRollbackAuditId = rollbackAuditLog.id;
+
+          await this.deps.auditRepo.markAuditLogsReversed(
+            principal.workspaceId,
+            ctx.docBatchAuditIds,
+            rollbackAuditLog.id,
+          );
+          if (ctx.docBatchAfterRevIds.length > 0) {
+            await this.deps.revisionLinkRepo.markRevisionsReversed(
+              ctx.docBatchAfterRevIds,
+              rollbackAuditLog.id,
+            );
           }
-        }
-        await this.deps.ragIndexRepo?.deleteDocumentChunks(principal.workspaceId, ctx.doc.id);
-        await this.deps.oramaIndex?.removeDocument(principal.workspaceId, ctx.doc.id);
-        await this.deps.documentRepo.hardDeleteDocument(principal.workspaceId, ctx.doc.id);
 
-        const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(principal, {
-          action: "audit.batch_rollback",
-          resource: `audit-batch:${batchId}`,
-          spaceId: ctx.doc.spaceId,
-          documentId: ctx.doc.id,
-          summary: `Batch-undid imported document "${ctx.doc.title}" (removed)`,
-          beforeRevisionId: null,
-          afterRevisionId: null,
-          reversible: false,
-          irreversibleReason: "Imported document creation was undone cleanly",
-          batchId: null,
-          executionMode: "autonomous",
-        });
+          pendingEvents.push({
+            type: "document.deleted",
+            workspaceId: principal.workspaceId,
+            spaceId: ctx.doc.spaceId,
+            documentId: ctx.doc.id,
+            documentKind: ctx.doc.kind,
+            tags: ctx.doc.tags,
+            actorType: principal.actorType,
+            payload: { documentId: ctx.doc.id },
+          });
+          deletedDocumentIds.push(ctx.doc.id);
+          continue;
+        }
+
+        const targetRevId = ctx.earliestEntry.beforeRevisionId!;
+        const targetRevision = await this.deps.revisionLinkRepo.getRevisionById(targetRevId);
+        if (!targetRevision) continue;
+
+        let outcome: {
+          readonly restoredDoc: DocumentRecord;
+          readonly restoredNodes: readonly OutlineNode[] | undefined;
+          readonly beforeRevId: RevisionId | null;
+          readonly afterRevId: RevisionId | null;
+          readonly diffPreview: DiffPreview | null;
+        };
+        if (ctx.doc.kind === "outline") {
+          const res = await this.deps.outlineService.restoreRevisionSnapshot(
+            principal,
+            ctx.doc.id,
+            targetRevision.id,
+            `Batch rollback (${batchId}) to v${targetRevision.version}`,
+            { suppressSse: true },
+          );
+          let finalDoc = res.document;
+          if (finalDoc.unreadAgentUpdate) {
+            finalDoc = await this.deps.documentRepo.markDocumentAgentUpdateRead(
+              principal.workspaceId,
+              ctx.doc.id,
+            );
+          }
+          outcome = {
+            restoredDoc: finalDoc,
+            restoredNodes: res.nodes,
+            beforeRevId: res.beforeRevision?.id ?? null,
+            afterRevId: res.afterRevision.id,
+            diffPreview: buildCompactDiffPreview(
+              res.beforeRevision?.contentMarkdown ?? "",
+              res.afterRevision.contentMarkdown,
+            ),
+          };
+        } else {
+          const preRevision = await this.deps.revisionLinkRepo.getLatestRevision(ctx.doc.id);
+          const preMarkdown = ctx.doc.contentMarkdown;
+          let updatedDoc = await this.deps.documentService.restoreRevision(
+            principal,
+            ctx.doc.id,
+            targetRevision.version,
+            suppressedCtx,
+          );
+          if (updatedDoc.unreadAgentUpdate) {
+            updatedDoc = await this.deps.documentRepo.markDocumentAgentUpdateRead(
+              principal.workspaceId,
+              ctx.doc.id,
+            );
+          }
+          const postRevision = await this.deps.revisionLinkRepo.getRevision(
+            ctx.doc.id,
+            updatedDoc.version,
+          );
+          outcome = {
+            restoredDoc: updatedDoc,
+            restoredNodes: undefined,
+            beforeRevId: preRevision?.id ?? null,
+            afterRevId: postRevision?.id ?? null,
+            diffPreview: buildCompactDiffPreview(preMarkdown, updatedDoc.contentMarkdown),
+          };
+        }
+
+        const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(
+          principal,
+          {
+            action: "audit.batch_rollback",
+            resource: `audit-batch:${batchId}`,
+            spaceId: outcome.restoredDoc.spaceId,
+            documentId: outcome.restoredDoc.id,
+            summary: `Batch-undid ${ctx.docBatchAuditIds.length} changes on "${outcome.restoredDoc.title}" to v${targetRevision.version}`,
+            beforeRevisionId: outcome.beforeRevId,
+            afterRevisionId: outcome.afterRevId,
+            diffPreview: outcome.diffPreview,
+            reversible: Boolean(outcome.beforeRevId && outcome.afterRevId),
+            batchId: null,
+            executionMode: "autonomous",
+          },
+          execCtx,
+        );
+        lastRollbackAuditId = rollbackAuditLog.id;
 
         await this.deps.auditRepo.markAuditLogsReversed(
           principal.workspaceId,
@@ -447,230 +631,190 @@ export class AuditRollbackService {
           );
         }
 
-        this.deps.sseHub?.publish({
-          type: "document.deleted",
+        pendingEvents.push({
+          type: "document.updated",
           workspaceId: principal.workspaceId,
-          spaceId: ctx.doc.spaceId,
-          documentId: ctx.doc.id,
-          documentKind: ctx.doc.kind,
-          tags: ctx.doc.tags,
+          spaceId: outcome.restoredDoc.spaceId,
+          documentId: outcome.restoredDoc.id,
+          documentKind: outcome.restoredDoc.kind,
+          tags: outcome.restoredDoc.tags,
           actorType: principal.actorType,
-          payload: { documentId: ctx.doc.id },
+          payload: { document: outcome.restoredDoc },
         });
-        deletedDocumentIds.push(ctx.doc.id);
-        continue;
-      }
-
-      const targetRevId = ctx.earliestEntry.beforeRevisionId!;
-      const targetRevision = await this.deps.revisionLinkRepo.getRevisionById(targetRevId);
-      if (!targetRevision) continue;
-
-      const outcome = await this.deps.auditService.runSuppressed(async () => {
-        if (ctx.doc.kind === "outline") {
-          const res = await this.deps.outlineService.restoreRevisionSnapshot(
-            principal,
-            ctx.doc.id,
-            targetRevision.id,
-            `Batch rollback (${batchId}) to v${targetRevision.version}`,
-          );
-          let finalDoc = res.document;
-          if (finalDoc.unreadAgentUpdate) {
-            finalDoc = await this.deps.documentRepo.markDocumentAgentUpdateRead(
-              principal.workspaceId,
-              ctx.doc.id,
-            );
-          }
-          return {
-            restoredDoc: finalDoc,
-            restoredNodes: res.nodes,
-            beforeRevId: res.beforeRevision?.id ?? null,
-            afterRevId: res.afterRevision.id,
-            diffPreview: buildCompactDiffPreview(
-              res.beforeRevision?.contentMarkdown ?? "",
-              res.afterRevision.contentMarkdown,
-            ),
-          };
+        if (outcome.restoredNodes) {
+          pendingEvents.push({
+            type: "outline.batch_mutated",
+            workspaceId: principal.workspaceId,
+            spaceId: outcome.restoredDoc.spaceId,
+            documentId: outcome.restoredDoc.id,
+            documentKind: outcome.restoredDoc.kind,
+            tags: outcome.restoredDoc.tags,
+            actorType: principal.actorType,
+            payload: {
+              documentId: outcome.restoredDoc.id,
+              tempIdMap: {},
+              createdIds: [],
+              updatedIds: outcome.restoredNodes.map((n) => n.id),
+              movedIds: [],
+              deletedIds: [],
+            },
+          });
         }
+        changedDocIds.push(outcome.restoredDoc.id);
 
-        const preRevision = await this.deps.revisionLinkRepo.getLatestRevision(ctx.doc.id);
-        const preMarkdown = ctx.doc.contentMarkdown;
-        let updatedDoc = await this.deps.documentService.restoreRevision(
-          principal,
-          ctx.doc.id,
-          targetRevision.version,
-        );
-        if (updatedDoc.unreadAgentUpdate) {
-          updatedDoc = await this.deps.documentRepo.markDocumentAgentUpdateRead(
-            principal.workspaceId,
-            ctx.doc.id,
-          );
-        }
-        const postRevision = await this.deps.revisionLinkRepo.getRevision(
-          ctx.doc.id,
-          updatedDoc.version,
-        );
-        return {
-          restoredDoc: updatedDoc,
-          restoredNodes: undefined,
-          beforeRevId: preRevision?.id ?? null,
-          afterRevId: postRevision?.id ?? null,
-          diffPreview: buildCompactDiffPreview(preMarkdown, updatedDoc.contentMarkdown),
-        };
-      });
+        pendingEvents.push({
+          type: "audit.rolled_back",
+          workspaceId: principal.workspaceId,
+          spaceId: outcome.restoredDoc.spaceId,
+          documentId: outcome.restoredDoc.id,
+          documentKind: outcome.restoredDoc.kind,
+          tags: outcome.restoredDoc.tags,
+          actorType: principal.actorType,
+          payload: {
+            restoredRevisionId: targetRevision.id,
+            rollbackAuditLog,
+            affectedAuditIds: [],
+            document: outcome.restoredDoc,
+            ...(outcome.restoredNodes ? { nodes: outcome.restoredNodes } : {}),
+          },
+        });
 
-      const rollbackAuditLog = await this.deps.auditService.recordCapturedEvent(principal, {
-        action: "audit.batch_rollback",
-        resource: `audit-batch:${batchId}`,
-        spaceId: outcome.restoredDoc.spaceId,
-        documentId: outcome.restoredDoc.id,
-        summary: `Batch-undid ${ctx.docBatchAuditIds.length} changes on "${outcome.restoredDoc.title}" to v${targetRevision.version}`,
-        beforeRevisionId: outcome.beforeRevId,
-        afterRevisionId: outcome.afterRevId,
-        diffPreview: outcome.diffPreview,
-        reversible: Boolean(outcome.beforeRevId && outcome.afterRevId),
-        batchId: null,
-        executionMode: "autonomous",
-      });
-
-      await this.deps.auditRepo.markAuditLogsReversed(
-        principal.workspaceId,
-        ctx.docBatchAuditIds,
-        rollbackAuditLog.id,
-      );
-      if (ctx.docBatchAfterRevIds.length > 0) {
-        await this.deps.revisionLinkRepo.markRevisionsReversed(
-          ctx.docBatchAfterRevIds,
-          rollbackAuditLog.id,
-        );
-      }
-
-      this.deps.sseHub?.publish({
-        type: "audit.rolled_back",
-        workspaceId: principal.workspaceId,
-        spaceId: outcome.restoredDoc.spaceId,
-        documentId: outcome.restoredDoc.id,
-        documentKind: outcome.restoredDoc.kind,
-        tags: outcome.restoredDoc.tags,
-        actorType: principal.actorType,
-        payload: {
+        items.push({
+          auditLogId: ctx.earliestEntry.id,
+          documentId: outcome.restoredDoc.id,
           restoredRevisionId: targetRevision.id,
           rollbackAuditLog,
-          affectedAuditIds: [],
           document: outcome.restoredDoc,
           ...(outcome.restoredNodes ? { nodes: outcome.restoredNodes } : {}),
-        },
-      });
-
-      items.push({
-        auditLogId: ctx.earliestEntry.id,
-        documentId: outcome.restoredDoc.id,
-        restoredRevisionId: targetRevision.id,
-        rollbackAuditLog,
-        document: outcome.restoredDoc,
-        ...(outcome.restoredNodes ? { nodes: outcome.restoredNodes } : {}),
-      });
-    }
-
-    // Restore schema updates before attempting empty folder-space cleanup
-    const schemaEntries = reversibleSpaceEntries.filter(
-      (e) => e.action === "import.schema.update",
-    );
-    for (const entry of schemaEntries) {
-      if (!entry.spaceId) continue;
-      let priorFields: PropertyFieldDefinition[] = [];
-      try {
-        if (entry.diffPreview?.oldSnippet) {
-          priorFields = propertyFieldDefinitionSchema.array().parse(
-            JSON.parse(entry.diffPreview.oldSnippet),
-          );
-        }
-      } catch {
-        priorFields = [];
+        });
       }
-      const restoredSchema = await this.deps.propertySchemaRepo.upsertSpacePropertySchema(
-        principal.workspaceId,
-        { spaceId: entry.spaceId, fields: priorFields },
+
+      // Restore schema updates from structured undoPayload before empty folder-space cleanup
+      const schemaEntries = reversibleSpaceEntries.filter(
+        (e) => e.action === "import.schema.update",
       );
-      const schemaRollbackLog = await this.deps.auditService.recordCapturedEvent(principal, {
-        action: "audit.batch_rollback",
-        resource: `audit-batch:${batchId}`,
-        spaceId: entry.spaceId,
-        summary: `Restored space property schema after rolling back batch ${batchId}`,
-        reversible: false,
-        batchId: null,
-        executionMode: "autonomous",
-      });
-      await this.deps.auditRepo.markAuditLogsReversed(
-        principal.workspaceId,
-        [entry.id],
-        schemaRollbackLog.id,
-      );
-      this.deps.sseHub?.publish({
-        type: "space_schema.updated",
-        workspaceId: principal.workspaceId,
-        spaceId: entry.spaceId,
-        actorType: principal.actorType,
-        payload: { spaceId: entry.spaceId, schema: restoredSchema },
-      });
-      restoredSchemaSpaceIds.push(entry.spaceId);
+      for (const entry of schemaEntries) {
+        if (!entry.spaceId) continue;
+        const priorFields: readonly PropertyFieldDefinition[] =
+          entry.undoPayload?.kind === "space_schema_restore" &&
+          entry.undoPayload.spaceId === entry.spaceId
+            ? entry.undoPayload.priorFields
+            : [];
+        const restoredSchema = await this.deps.propertySchemaRepo.upsertSpacePropertySchema(
+          principal.workspaceId,
+          { spaceId: entry.spaceId, fields: priorFields },
+        );
+        const schemaRollbackLog = await this.deps.auditService.recordCapturedEvent(
+          principal,
+          {
+            action: "audit.batch_rollback",
+            resource: `audit-batch:${batchId}`,
+            spaceId: entry.spaceId,
+            summary: `Restored space property schema after rolling back batch ${batchId}`,
+            reversible: false,
+            batchId: null,
+            executionMode: "autonomous",
+          },
+          execCtx,
+        );
+        lastRollbackAuditId = schemaRollbackLog.id;
+        await this.deps.auditRepo.markAuditLogsReversed(
+          principal.workspaceId,
+          [entry.id],
+          schemaRollbackLog.id,
+        );
+        pendingEvents.push({
+          type: "space_schema.updated",
+          workspaceId: principal.workspaceId,
+          spaceId: entry.spaceId,
+          actorType: principal.actorType,
+          payload: { spaceId: entry.spaceId, schema: restoredSchema },
+        });
+        restoredSchemaSpaceIds.push(entry.spaceId);
+      }
+
+      const createdSpaceEntries = reversibleSpaceEntries
+        .filter((e) => e.action === "import.space.create")
+        .reverse();
+      for (const entry of createdSpaceEntries) {
+        if (!entry.spaceId) continue;
+        const spaceRecord = await this.deps.spaceRepo.getSpaceById(
+          principal.workspaceId,
+          entry.spaceId,
+        );
+        if (!spaceRecord) continue;
+        const deleted = await this.deps.spaceRepo.deleteSpaceIfEmpty(
+          principal.workspaceId,
+          entry.spaceId,
+        );
+        if (!deleted) continue;
+        const spaceRollbackLog = await this.deps.auditService.recordCapturedEvent(
+          principal,
+          {
+            action: "audit.batch_rollback",
+            resource: `audit-batch:${batchId}`,
+            spaceId: entry.spaceId,
+            summary: `Removed imported empty space "${spaceRecord.name}"`,
+            reversible: false,
+            batchId: null,
+            executionMode: "autonomous",
+          },
+          execCtx,
+        );
+        lastRollbackAuditId = spaceRollbackLog.id;
+        await this.deps.auditRepo.markAuditLogsReversed(
+          principal.workspaceId,
+          [entry.id],
+          spaceRollbackLog.id,
+        );
+        pendingEvents.push({
+          type: "space.archived",
+          workspaceId: principal.workspaceId,
+          spaceId: spaceRecord.id,
+          actorType: principal.actorType,
+          payload: { space: spaceRecord },
+        });
+        deletedSpaceIds.push(spaceRecord.id);
+      }
+
+      if (lastRollbackAuditId) {
+        await this.deps.auditRepo.markMutationBatchReversed(
+          principal.workspaceId,
+          batchId,
+          lastRollbackAuditId,
+          "rolled_back",
+        );
+      }
+
+      const result: BatchRollbackResult = {
+        batchId,
+        rolledBackCount:
+          items.length +
+          deletedDocumentIds.length +
+          deletedSpaceIds.length +
+          restoredSchemaSpaceIds.length,
+        skippedAlreadyReversedCount,
+        conflicts: [],
+        items,
+        ...(deletedDocumentIds.length > 0 ? { deletedDocumentIds } : {}),
+        ...(deletedSpaceIds.length > 0 ? { deletedSpaceIds } : {}),
+        ...(restoredSchemaSpaceIds.length > 0 ? { restoredSchemaSpaceIds } : {}),
+      };
+
+      return {
+        batchResult: result,
+        purgedResources,
+        pendingEvents,
+        changedDocIds,
+      };
+    });
+
+    await this.deps.documentService.cleanupPurgedResourcesAfterCommit(purgedResources);
+    for (const evt of pendingEvents) {
+      this.deps.sseHub?.publish(evt);
     }
 
-    const createdSpaceEntries = reversibleSpaceEntries
-      .filter((e) => e.action === "import.space.create")
-      .reverse();
-    for (const entry of createdSpaceEntries) {
-      if (!entry.spaceId) continue;
-      const spaceRecord = await this.deps.spaceRepo.getSpaceById(
-        principal.workspaceId,
-        entry.spaceId,
-      );
-      if (!spaceRecord) continue;
-      const deleted = await this.deps.spaceRepo.deleteSpaceIfEmpty(
-        principal.workspaceId,
-        entry.spaceId,
-      );
-      if (!deleted) continue;
-      this.deps.spacesCache?.invalidate(principal.workspaceId);
-      const spaceRollbackLog = await this.deps.auditService.recordCapturedEvent(principal, {
-        action: "audit.batch_rollback",
-        resource: `audit-batch:${batchId}`,
-        spaceId: entry.spaceId,
-        summary: `Removed imported empty space "${spaceRecord.name}"`,
-        reversible: false,
-        batchId: null,
-        executionMode: "autonomous",
-      });
-      await this.deps.auditRepo.markAuditLogsReversed(
-        principal.workspaceId,
-        [entry.id],
-        spaceRollbackLog.id,
-      );
-      this.deps.sseHub?.publish({
-        type: "space.archived",
-        workspaceId: principal.workspaceId,
-        spaceId: spaceRecord.id,
-        actorType: principal.actorType,
-        payload: { space: spaceRecord },
-      });
-      deletedSpaceIds.push(spaceRecord.id);
-    }
-
-    const batchResult: BatchRollbackResult = {
-      batchId,
-      rolledBackCount:
-        items.length +
-        deletedDocumentIds.length +
-        deletedSpaceIds.length +
-        restoredSchemaSpaceIds.length,
-      skippedAlreadyReversedCount,
-      conflicts: [],
-      items,
-      ...(deletedDocumentIds.length > 0 ? { deletedDocumentIds } : {}),
-      ...(deletedSpaceIds.length > 0 ? { deletedSpaceIds } : {}),
-      ...(restoredSchemaSpaceIds.length > 0 ? { restoredSchemaSpaceIds } : {}),
-    };
-
-    const primaryDoc = items[0]?.document;
+    const primaryDoc = batchResult.items[0]?.document;
     this.deps.sseHub?.publish({
       type: "audit.batch_rolled_back",
       workspaceId: principal.workspaceId,
@@ -681,6 +825,9 @@ export class AuditRollbackService {
       actorType: principal.actorType,
       payload: batchResult,
     });
+    for (const docId of changedDocIds) {
+      this.deps.onDocumentChanged?.(principal.workspaceId, docId);
+    }
 
     return batchResult;
   }

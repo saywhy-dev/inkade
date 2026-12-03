@@ -4,6 +4,7 @@ import {
   INKADE_ARTIFACT_CHANNEL,
   type ArtifactSandboxResolvedPayload,
 } from "@inkade/core";
+import { resolveForwardedHost, resolveForwardedOrigin } from "../lib/forwarded-origin.ts";
 import {
   isLoopbackHostname,
   matchesSandboxHostname,
@@ -13,9 +14,8 @@ import type { SandboxRuntimeConfig } from "../services/artifact-service.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
 
-function extractRequestHostname(req: Request, headerHost?: string): string {
-  const raw = headerHost?.trim() || new URL(req.url).host;
-  return normalizeHostnameInput(raw);
+function extractRequestHostname(req: Request): string {
+  return normalizeHostnameInput(resolveForwardedHost(req));
 }
 
 function isSandboxPath(pathname: string): boolean {
@@ -321,10 +321,7 @@ export function createSandboxIsolationMiddleware(
   runtimeConfig: SandboxRuntimeConfig,
 ): MiddlewareHandler<InkadeAppEnv> {
   return async (c, next) => {
-    const reqHostname = extractRequestHostname(
-      c.req.raw,
-      c.req.header("x-forwarded-host") ?? c.req.header("host"),
-    );
+    const reqHostname = extractRequestHostname(c.req.raw);
     const pathname = c.req.path;
     const onSandboxPath = isSandboxPath(pathname);
     const isSandboxHost = matchesSandboxHostname(
@@ -411,12 +408,9 @@ export function createSandboxIsolationMiddleware(
         const hasAuthorization = Boolean(c.req.header("authorization")?.trim());
         const hasCookie = Boolean(c.req.header("cookie")?.trim());
 
-        const reqUrl = new URL(c.req.url);
-        const forwardedProto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
-        const forwardedHost = c.req.header("x-forwarded-host")?.split(",")[0]?.trim();
         const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
           ? runtimeConfig.appOrigin
-          : `${forwardedProto || reqUrl.protocol.replace(":", "")}://${forwardedHost || c.req.header("host") || reqUrl.host}`;
+          : resolveForwardedOrigin(c.req.raw);
 
         if (hasAuthorization) {
           if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
@@ -518,10 +512,7 @@ export function registerSandboxHostRoutes(
       );
     }
 
-    const reqHostname = extractRequestHostname(
-      c.req.raw,
-      c.req.header("x-forwarded-host") ?? c.req.header("host"),
-    );
+    const reqHostname = extractRequestHostname(c.req.raw);
     const expectedSandboxHostname = normalizeHostnameInput(new URL(payload.sandboxOrigin).hostname);
     const hasPerArtifactHost =
       !payload.sameSite ||

@@ -138,20 +138,20 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const taskRes = await apiJson<{
       node: { id: string };
-      document: { id: string; title: string; properties?: Record<string, unknown> | null };
+      document: { id: string; title: string; visibility: string; properties?: Record<string, unknown> | null };
     }>(request, "POST", "/api/v1/tasks", {
       data: { title: standaloneTitle },
     });
     expect(taskRes.status).toBe(201);
-    expect(taskRes.body.document.properties?.systemRole).toBe("tasks_inbox");
+    expect(taskRes.body.document.visibility).toBe("tasks_inbox");
 
     const listedDocs = await apiJson<{
-      documents: Array<{ id: string; title: string; properties?: Record<string, unknown> | null }>;
+      documents: Array<{ id: string; title: string; visibility: string; properties?: Record<string, unknown> | null }>;
     }>(request, "GET", "/api/v1/documents?limit=200");
     expect(listedDocs.status).toBe(200);
     expect(
       listedDocs.body.documents.some(
-        (d) => d.title === "Tasks Inbox" || d.properties?.systemRole === "tasks_inbox",
+        (d) => d.title === "Tasks Inbox" || d.visibility === "tasks_inbox",
       ),
     ).toBe(false);
 
@@ -544,7 +544,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(viewBlock).toBeVisible();
     await expect(viewBlock).toContainText(`SchemaDocA-${suffix}`);
 
-    const exportedResp = await request.get(`/api/v1/documents/${viewDoc.body.document.id}/export.md`);
+    const exportedResp = await request.get(`/api/v1/documents/${viewDoc.body.document.id}/export?format=markdown`);
     expect(exportedResp.status()).toBe(200);
     const exportedMd = await exportedResp.text();
     expect(exportedMd.startsWith("---\n")).toBe(true);

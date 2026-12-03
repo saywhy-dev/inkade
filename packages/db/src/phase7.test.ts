@@ -41,6 +41,7 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
         "document_highlights",
         "highlight_comments",
         "audit_logs",
+        "mutation_batches",
         "document_templates",
         "share_links",
         "saved_views",

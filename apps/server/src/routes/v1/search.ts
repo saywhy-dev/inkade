@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { semanticSearchInputSchema } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -8,17 +9,25 @@ import { searchRouteQuerySchema } from "./schemas.ts";
 export function registerSearchRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/search", zValidate("query", searchRouteQuerySchema), async (c) => {
-    const hits = await services.search.search(c.get("principal"), c.req.valid("query"));
-    return c.json({ hits });
+    const result = await dispatcher.dispatch({
+      op: "search_documents",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/search/semantic", zValidate("json", semanticSearchInputSchema), async (c) => {
-    const result = await services.semanticSearch.hybridSearch(
-      c.get("principal"),
-      c.req.valid("json"),
-    );
+    const result = await dispatcher.dispatch({
+      op: "semantic_search",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
     return c.json(result);
   });
 

@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import {
   asBriefingJobId,
   asBriefingRunId,
-  briefingRunStatusSchema,
   createBriefingJobInputSchema,
   InkadeError,
   runBriefingJobInputSchema,
@@ -11,6 +10,7 @@ import {
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+import { listBriefingRunsQuerySchema, runBriefingJobQuerySchema } from "./schemas.ts";
 
 export function registerBriefingRoutes(
   router: Hono<InkadeAppEnv>,
@@ -49,77 +49,63 @@ export function registerBriefingRoutes(
     return c.json({ deleted: true, id });
   });
 
-  router.post("/briefings/jobs/:id/run", async (c) => {
-    const querySimulateError = c.req.query("simulateError")?.trim() || undefined;
-    let bodySimulateError: string | undefined;
+  router.post(
+    "/briefings/jobs/:id/run",
+    zValidate("query", runBriefingJobQuerySchema),
+    async (c) => {
+      const querySimulateError = c.req.valid("query").simulateError;
+      let bodySimulateError: string | undefined;
 
-    const rawBody = await c.req.text();
-    if (rawBody.trim().length > 0) {
-      let parsedJson: unknown;
-      try {
-        parsedJson = JSON.parse(rawBody);
-      } catch {
-        throw new InkadeError("VALIDATION_ERROR", "Invalid JSON body");
+      const rawBody = await c.req.text();
+      if (rawBody.trim().length > 0) {
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(rawBody);
+        } catch {
+          throw new InkadeError("VALIDATION_ERROR", "Invalid JSON body");
+        }
+        const parsed = runBriefingJobInputSchema.safeParse(parsedJson);
+        if (!parsed.success) {
+          throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
+            target: "json",
+            issues: parsed.error.issues.map((issue) => ({
+              path: issue.path.join("."),
+              message: issue.message,
+              code: issue.code,
+            })),
+          });
+        }
+        bodySimulateError = parsed.data.simulateError;
       }
-      const parsed = runBriefingJobInputSchema.safeParse(parsedJson);
-      if (!parsed.success) {
-        throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
-          target: "json",
-          issues: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-            code: issue.code,
-          })),
-        });
-      }
-      bodySimulateError = parsed.data.simulateError;
-    }
 
-    const run = await services.briefing.runJobNow(
-      c.get("principal"),
-      asBriefingJobId(c.req.param("id")),
-      {
-        simulateError: querySimulateError ?? bodySimulateError,
-        triggerKind: "manual",
-      },
-    );
-    return c.json({ run });
-  });
+      const run = await services.briefing.runJobNow(
+        c.get("principal"),
+        asBriefingJobId(c.req.param("id")),
+        {
+          simulateError: querySimulateError ?? bodySimulateError,
+          triggerKind: "manual",
+        },
+        c.get("execCtx"),
+      );
+      return c.json({ run });
+    },
+  );
 
-  router.get("/briefings/runs", async (c) => {
-    const rawJobId = c.req.query("jobId")?.trim();
-    const rawStatus = c.req.query("status")?.trim();
-    const rawUndismissedOnly = c.req.query("undismissedOnly")?.trim();
-    const rawLimit = c.req.query("limit")?.trim();
-    const rawOffset = c.req.query("offset")?.trim();
-
-    let status: ReturnType<typeof briefingRunStatusSchema.parse> | undefined;
-    if (rawStatus) {
-      const parsedStatus = briefingRunStatusSchema.safeParse(rawStatus);
-      if (!parsedStatus.success) {
-        throw new InkadeError("VALIDATION_ERROR", `Invalid briefing run status "${rawStatus}"`);
-      }
-      status = parsedStatus.data;
-    }
-
-    const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : undefined;
-    const parsedOffset = rawOffset ? Number.parseInt(rawOffset, 10) : undefined;
-
-    const runs = await services.briefing.listRuns(c.get("principal"), {
-      ...(rawJobId ? { jobId: asBriefingJobId(rawJobId) } : {}),
-      ...(status ? { status } : {}),
-      ...(rawUndismissedOnly === "true" || rawUndismissedOnly === "1"
-        ? { includeDismissed: false }
-        : {}),
-      ...(parsedLimit !== undefined && Number.isFinite(parsedLimit) && parsedLimit > 0
-        ? { limit: parsedLimit }
-        : {}),
-      ...(parsedOffset !== undefined && Number.isFinite(parsedOffset) && parsedOffset >= 0
-        ? { offset: parsedOffset }
-        : {}),
-    });
-    return c.json({ runs });
-  });
+  router.get(
+    "/briefings/runs",
+    zValidate("query", listBriefingRunsQuerySchema),
+    async (c) => {
+      const query = c.req.valid("query");
+      const runs = await services.briefing.listRuns(c.get("principal"), {
+        ...(query.jobId ? { jobId: query.jobId } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.undismissedOnly === true ? { includeDismissed: false } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        ...(query.offset !== undefined ? { offset: query.offset } : {}),
+      });
+      return c.json({ runs });
+    },
+  );
 
   router.post("/briefings/runs/:runId/dismiss", async (c) => {
     const run = await services.briefing.dismissRun(

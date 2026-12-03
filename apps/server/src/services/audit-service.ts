@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import {
   asAuditBatchId,
   createId,
@@ -18,27 +17,9 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { AuditRepo, CreateAuditLogInput, ListAuditLogsOptions, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
-
-export interface AuditCaptureState {
-  readonly transport: AuditTransport;
-  batchId?: AuditBatchId | null | undefined;
-  executionMode?: ExecutionMode | undefined;
-  spaceId?: SpaceId | null | undefined;
-  documentId?: DocumentId | null | undefined;
-  beforeRevisionId?: RevisionId | null | undefined;
-  afterRevisionId?: RevisionId | null | undefined;
-  diffPreview?: DiffPreview | null | undefined;
-  reversible?: boolean | undefined;
-  irreversibleReason?: string | null | undefined;
-  summary?: string | null | undefined;
-  action?: string | undefined;
-  resource?: string | undefined;
-  recorded?: boolean | undefined;
-  suppressed?: boolean | undefined;
-}
 
 export interface AuditCapturePayload {
   readonly batchId?: AuditBatchId | null | undefined;
@@ -55,19 +36,10 @@ export interface AuditCapturePayload {
   readonly resource?: string | undefined;
 }
 
-export interface BatchContextValue {
-  readonly batchId?: AuditBatchId | null | undefined;
-  readonly executionMode?: ExecutionMode | undefined;
-}
-
 export class AuditService {
-  private readonly captureStorage = new AsyncLocalStorage<AuditCaptureState>();
-  private readonly batchContextStorage = new AsyncLocalStorage<BatchContextValue>();
-
   constructor(
     private readonly auditRepo: AuditRepo,
     private readonly spaceRepo: SpaceRepo,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   resolveRequestBatchHeader(rawHeader?: string | null): AuditBatchId | undefined {
@@ -80,100 +52,36 @@ export class AuditService {
     return sanitized ? asAuditBatchId(`bat_${sanitized}`) : undefined;
   }
 
-  runWithBatchContext<T>(context: BatchContextValue, fn: () => Promise<T>): Promise<T> {
-    return this.batchContextStorage.run(context, fn);
-  }
-
-  getActiveBatchContext(): BatchContextValue | undefined {
-    return this.batchContextStorage.getStore();
-  }
-
-  ensureActiveBatchContext(principal: Principal): {
+  ensureActiveBatchContext(
+    principal: Principal,
+    ctx?: ExecutionContext,
+  ): {
     readonly batchId: AuditBatchId | null;
     readonly executionMode: ExecutionMode;
   } {
-    const active = this.captureStorage.getStore();
-    const batchStore = this.batchContextStorage.getStore();
+    const sink = ctx?.auditSink;
     const executionMode: ExecutionMode =
-      active?.executionMode ??
-      batchStore?.executionMode ??
+      sink?.executionMode ??
+      ctx?.executionMode ??
       (principal.kind === "token"
         ? deriveQuietGovernanceSummary(principal.scope).mode
         : "autonomous");
 
     let batchId: AuditBatchId | null =
-      active?.batchId !== undefined
-        ? active.batchId
-        : batchStore?.batchId !== undefined
-          ? batchStore.batchId
+      sink?.batchId !== undefined
+        ? sink.batchId
+        : ctx?.batchId !== undefined
+          ? ctx.batchId
           : null;
 
     if (!batchId && principal.kind === "token") {
       batchId = createId(ID_PREFIXES.auditBatch);
     }
-    if (active) {
-      if (active.batchId === undefined) active.batchId = batchId;
-      if (active.executionMode === undefined) active.executionMode = executionMode;
+    if (sink) {
+      if (sink.batchId === undefined) sink.batchId = batchId;
+      if (sink.executionMode === undefined) sink.executionMode = executionMode;
     }
-    return { batchId: active?.batchId ?? batchId, executionMode };
-  }
-
-  runWithAuditCapture<T>(
-    transport: AuditTransport,
-    fn: (state: AuditCaptureState) => Promise<T>,
-    options?: {
-      readonly principal?: Principal | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
-  ): Promise<T> {
-    const batchStore = this.batchContextStorage.getStore();
-    const principal = options?.principal;
-    const defaultMode: ExecutionMode | undefined =
-      options?.executionMode ??
-      batchStore?.executionMode ??
-      (principal
-        ? principal.kind === "token"
-          ? deriveQuietGovernanceSummary(principal.scope).mode
-          : "autonomous"
-        : undefined);
-    const defaultBatchId =
-      options?.batchId !== undefined
-        ? options.batchId
-        : batchStore?.batchId !== undefined
-          ? batchStore.batchId
-          : principal?.kind === "token"
-            ? createId(ID_PREFIXES.auditBatch)
-            : undefined;
-
-    const state: AuditCaptureState = {
-      transport,
-      ...(defaultBatchId !== undefined ? { batchId: defaultBatchId } : {}),
-      ...(defaultMode !== undefined ? { executionMode: defaultMode } : {}),
-    };
-    return this.captureStorage.run(state, () => fn(state));
-  }
-
-  getActiveAuditCapture(): AuditCaptureState | undefined {
-    return this.captureStorage.getStore();
-  }
-
-  /**
-   * Suppresses downstream `captureOrRecord` side effects inside nested service calls
-   * (used by rollback workflows so they record a single dedicated `audit.rollback` entry).
-   */
-  async runSuppressed<T>(fn: () => Promise<T>): Promise<T> {
-    const active = this.captureStorage.getStore();
-    if (!active) {
-      return fn();
-    }
-    const previousSuppressed = active.suppressed;
-    active.suppressed = true;
-    try {
-      return await fn();
-    } finally {
-      active.suppressed = previousSuppressed;
-    }
+    return { batchId: sink?.batchId ?? batchId, executionMode };
   }
 
   async captureOrRecord(
@@ -182,48 +90,61 @@ export class AuditService {
       readonly fallbackAction: string;
       readonly fallbackResource: string;
     },
+    ctx?: ExecutionContext,
   ): Promise<void> {
     const { batchId: fallbackBatchId, executionMode: fallbackMode } =
-      this.ensureActiveBatchContext(principal);
-    const active = this.captureStorage.getStore();
-    if (active) {
-      if (active.suppressed) return;
-      if (data.batchId !== undefined) active.batchId = data.batchId;
-      if (data.executionMode !== undefined) active.executionMode = data.executionMode;
-      if (data.spaceId !== undefined) active.spaceId = data.spaceId;
-      if (data.documentId !== undefined) active.documentId = data.documentId;
-      if (data.beforeRevisionId !== undefined) active.beforeRevisionId = data.beforeRevisionId;
-      if (data.afterRevisionId !== undefined) active.afterRevisionId = data.afterRevisionId;
-      if (data.diffPreview !== undefined) active.diffPreview = data.diffPreview;
-      if (data.reversible !== undefined) active.reversible = data.reversible;
+      this.ensureActiveBatchContext(principal, ctx);
+    if (ctx?.suppressAudit) {
+      return;
+    }
+    const sink = ctx?.auditSink;
+    if (sink) {
+      if (data.batchId !== undefined) sink.batchId = data.batchId;
+      if (data.executionMode !== undefined) sink.executionMode = data.executionMode;
+      if (data.spaceId !== undefined) sink.spaceId = data.spaceId;
+      if (data.documentId !== undefined) sink.documentId = data.documentId;
+      if (data.beforeRevisionId !== undefined) sink.beforeRevisionId = data.beforeRevisionId;
+      if (data.afterRevisionId !== undefined) sink.afterRevisionId = data.afterRevisionId;
+      if (data.diffPreview !== undefined) sink.diffPreview = data.diffPreview;
+      if (data.reversible !== undefined) sink.reversible = data.reversible;
       if (data.irreversibleReason !== undefined) {
-        active.irreversibleReason = data.irreversibleReason;
+        sink.irreversibleReason = data.irreversibleReason;
       }
-      if (data.summary !== undefined) active.summary = data.summary;
+      if (data.summary !== undefined) sink.summary = data.summary;
+      if (data.action !== undefined) sink.action = data.action;
+      if (data.resource !== undefined) {
+        sink.resource = data.resource;
+      } else if (sink.resource === undefined) {
+        sink.resource = data.fallbackResource;
+      }
       return;
     }
 
-    await this.recordPrincipalEvent(principal, {
-      transport: "system",
-      action: data.action ?? data.fallbackAction,
-      resource: data.resource ?? data.fallbackResource,
-      spaceId: data.spaceId ?? null,
-      documentId: data.documentId ?? null,
-      decision: "allowed",
-      summary: data.summary ?? null,
-      beforeRevisionId: data.beforeRevisionId ?? null,
-      afterRevisionId: data.afterRevisionId ?? null,
-      diffPreview: data.diffPreview ?? null,
-      reversible: data.reversible ?? false,
-      irreversibleReason: data.irreversibleReason ?? null,
-      batchId: data.batchId !== undefined ? data.batchId : fallbackBatchId,
-      executionMode: data.executionMode ?? fallbackMode,
-    }).catch(() => {});
+    await this.recordPrincipalEvent(
+      principal,
+      {
+        transport: ctx?.transport ?? "system",
+        action: data.action ?? data.fallbackAction,
+        resource: data.resource ?? data.fallbackResource,
+        spaceId: data.spaceId ?? null,
+        documentId: data.documentId ?? null,
+        decision: "allowed",
+        summary: data.summary ?? null,
+        beforeRevisionId: data.beforeRevisionId ?? null,
+        afterRevisionId: data.afterRevisionId ?? null,
+        diffPreview: data.diffPreview ?? null,
+        reversible: data.reversible ?? false,
+        irreversibleReason: data.irreversibleReason ?? null,
+        batchId: data.batchId !== undefined ? data.batchId : fallbackBatchId,
+        executionMode: data.executionMode ?? fallbackMode,
+      },
+      ctx,
+    ).catch(() => {});
   }
 
   /**
-   * Records a dedicated audit event (using the active transport if inside REST/MCP) and marks
-   * the active request capture as already recorded to avoid duplicate middleware rows.
+   * Records a dedicated audit event (using explicit ExecutionContext transport) and marks
+   * the request AuditSink as recorded to prevent duplicate middleware audit entries.
    */
   async recordCapturedEvent(
     principal: Principal,
@@ -231,22 +152,28 @@ export class AuditService {
       CreateAuditLogInput,
       "principalKind" | "tokenId" | "tokenName" | "transport" | "decision"
     > & {
+      readonly transport?: AuditTransport | undefined;
       readonly decision?: AuditDecision | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<AuditLogRecord> {
-    const { batchId, executionMode } = this.ensureActiveBatchContext(principal);
-    const active = this.captureStorage.getStore();
-    const transport = active?.transport ?? "system";
-    if (active) {
-      active.recorded = true;
+    const { batchId, executionMode } = this.ensureActiveBatchContext(principal, ctx);
+    const sink = ctx?.auditSink;
+    const transport = input.transport ?? ctx?.transport ?? "system";
+    if (sink) {
+      sink.recorded = true;
     }
-    return this.recordPrincipalEvent(principal, {
-      ...input,
-      transport,
-      decision: input.decision ?? "allowed",
-      batchId: input.batchId !== undefined ? input.batchId : batchId,
-      executionMode: input.executionMode ?? executionMode,
-    });
+    return this.recordPrincipalEvent(
+      principal,
+      {
+        ...input,
+        transport,
+        decision: input.decision ?? "allowed",
+        batchId: input.batchId !== undefined ? input.batchId : batchId,
+        executionMode: input.executionMode ?? executionMode,
+      },
+      ctx,
+    );
   }
 
   async record(workspaceId: WorkspaceId, input: CreateAuditLogInput): Promise<AuditLogRecord> {
@@ -256,17 +183,17 @@ export class AuditService {
   async recordPrincipalEvent(
     principal: Principal,
     input: Omit<CreateAuditLogInput, "principalKind" | "tokenId" | "tokenName">,
+    ctx?: ExecutionContext,
   ): Promise<AuditLogRecord> {
-    const active = this.captureStorage.getStore();
-    const batchStore = this.batchContextStorage.getStore();
+    const sink = ctx?.auditSink;
     const resolvedBatchId =
       input.batchId !== undefined
         ? input.batchId
-        : (active?.batchId ?? batchStore?.batchId ?? null);
+        : (sink?.batchId ?? ctx?.batchId ?? null);
     const resolvedMode: ExecutionMode =
       input.executionMode ??
-      active?.executionMode ??
-      batchStore?.executionMode ??
+      sink?.executionMode ??
+      ctx?.executionMode ??
       (principal.kind === "token"
         ? deriveQuietGovernanceSummary(principal.scope).mode
         : "autonomous");
@@ -286,7 +213,7 @@ export class AuditService {
     query?: ListAuditLogsOptions,
   ): Promise<readonly AuditLogRecord[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -298,7 +225,7 @@ export class AuditService {
     limit = 20,
   ): Promise<readonly AuditBatchDigestSummary[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);

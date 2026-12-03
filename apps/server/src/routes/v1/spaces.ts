@@ -16,6 +16,7 @@ import {
   upsertSpacePropertySchemaInputSchema,
   viewQueryRequestSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -28,13 +29,16 @@ import {
 export function registerSpaceRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/spaces", zValidate("query", listSpacesQuerySchema), async (c) => {
-    const query = c.req.valid("query");
-    const items = await services.space.listSpaces(c.get("principal"), {
-      includeArchived: query.includeArchived,
+    const result = await dispatcher.dispatch({
+      op: "list_spaces",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
     });
-    return c.json({ spaces: items });
+    return c.json(result);
   });
 
   router.get("/spaces/schemas", async (c) => {
@@ -54,24 +58,32 @@ export function registerSpaceRoutes(
 
   router.get("/spaces/:id/schema", zValidate("query", spaceSchemaQuerySchema), async (c) => {
     const query = c.req.valid("query");
-    const schema = await services.space.getSpaceSchema(
-      c.get("principal"),
-      asSpaceId(c.req.param("id")),
-      { templateId: query.templateId },
-    );
-    return c.json({ schema });
+    const result = await dispatcher.dispatch({
+      op: "get_space_schema",
+      principal: c.get("principal"),
+      input: {
+        spaceId: asSpaceId(c.req.param("id")),
+        templateId: query.templateId,
+      },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.put(
     "/spaces/:id/schema",
     zValidate("json", upsertSpacePropertySchemaInputSchema),
     async (c) => {
-      const schema = await services.space.upsertSpaceSchema(
-        c.get("principal"),
-        asSpaceId(c.req.param("id")),
-        c.req.valid("json"),
-      );
-      return c.json({ schema });
+      const result = await dispatcher.dispatch({
+        op: "upsert_space_schema",
+        principal: c.get("principal"),
+        input: {
+          spaceId: asSpaceId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
     },
   );
 
@@ -93,11 +105,13 @@ export function registerSpaceRoutes(
   });
 
   router.get("/templates", zValidate("query", listTemplatesQuerySchema), async (c) => {
-    const templates = await services.template.listTemplates(
-      c.get("principal"),
-      c.req.valid("query").kind,
-    );
-    return c.json({ templates });
+    const result = await dispatcher.dispatch({
+      op: "list_templates",
+      principal: c.get("principal"),
+      input: { kind: c.req.valid("query").kind },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/templates", zValidate("json", createDocumentTemplateInputSchema), async (c) => {
@@ -131,11 +145,15 @@ export function registerSpaceRoutes(
     "/templates/:id/apply",
     zValidate("json", applyDocumentTemplateInputSchema),
     async (c) => {
-      const result = await services.template.applyTemplate(
-        c.get("principal"),
-        asTemplateId(c.req.param("id")),
-        c.req.valid("json"),
-      );
+      const result = await dispatcher.dispatch({
+        op: "create_from_template",
+        principal: c.get("principal"),
+        input: {
+          templateId: asTemplateId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
       return c.json(result, 201);
     },
   );

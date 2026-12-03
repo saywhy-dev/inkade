@@ -129,7 +129,7 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     expect(docXml).toContain("[Interactive Artifact] ROI Model");
     expect(docXml).toContain("Estimated savings 120 hours/year.");
 
-    // 2. Existing export.md route and ?format=markdown remain intact
+    // 2. Canonical Markdown export (?format=markdown) remains intact
     const mdExport = await sdk.documents.exportMarkdown(doc.id);
     expect(mdExport).toContain("Phase 54 Architecture & Office Interop");
     const mdViaExportQuery = await fetch(
@@ -138,8 +138,8 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     expect(mdViaExportQuery.status).toBe(200);
     expect(await mdViaExportQuery.text()).toContain("Phase 54 Architecture & Office Interop");
 
-    // 3. Import Hub preview & commit using exported .docx (including /api/v1/imports/preview alias & sourceType)
-    const previewRes = await fetch(`${baseUrl}/api/v1/imports/preview`, {
+    // 3. Import Hub preview & commit using exported .docx (including /api/v1/import/preview & sourceType)
+    const previewRes = await fetch(`${baseUrl}/api/v1/import/preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({

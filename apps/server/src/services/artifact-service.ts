@@ -38,8 +38,9 @@ import {
 import type { AttachmentRepo, DocumentRepo, SpaceRepo, TokenRuleRepo } from "@inkade/db";
 import { resolveCurrentPrincipalScope } from "../auth/principal.ts";
 import { sha256Hex } from "../auth/tokens.ts";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import { randomBase64Url } from "../lib/crypto-tokens.ts";
+import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
@@ -142,16 +143,6 @@ export function resolveSandboxRuntimeConfig(
   };
 }
 
-function randomBase64Url(byteLength: number): string {
-  const bytes = new Uint8Array(byteLength);
-  crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
 interface SandboxTicketEntry {
   readonly principal: Principal;
   readonly artifactId: DocumentArtifactId;
@@ -160,7 +151,6 @@ interface SandboxTicketEntry {
   readonly sandboxOrigin: string;
   readonly mode: SandboxIsolationMode;
   readonly sameSite: boolean;
-  readonly expiresAtMs: number;
 }
 
 export interface ArtifactServiceRepos {
@@ -168,8 +158,6 @@ export interface ArtifactServiceRepos {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
   readonly tokenRuleRepo?: TokenRuleRepo | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
-  readonly tokenScopeCache?: TokenScopeCache | undefined;
 }
 
 export interface ArtifactServiceDeps {
@@ -196,7 +184,7 @@ export interface ArtifactUpdateResult {
 }
 
 export class ArtifactService {
-  private readonly tickets = new Map<string, SandboxTicketEntry>();
+  private readonly tickets: EphemeralTicketStore<SandboxTicketEntry>;
   private readonly ticketTtlMs: number;
 
   constructor(
@@ -204,6 +192,11 @@ export class ArtifactService {
     private readonly deps: ArtifactServiceDeps,
   ) {
     this.ticketTtlMs = deps.ticketTtlMs ?? DEFAULT_SANDBOX_TICKET_TTL_MS;
+    this.tickets = new EphemeralTicketStore<SandboxTicketEntry>({
+      ttlMs: this.ticketTtlMs,
+      maxEntries: DEFAULT_MAX_SANDBOX_TICKETS,
+      pruneThrottleMs: 0,
+    });
   }
 
   getRuntimeConfigStatus(): SandboxRuntimeConfigStatus {
@@ -246,7 +239,7 @@ export class ArtifactService {
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId),
       getAllWorkspaceSpaces(
-        this.repos.spacesCache ?? this.repos.spaceRepo,
+        this.repos.spaceRepo,
         principal.workspaceId,
       ),
     ]);
@@ -284,7 +277,7 @@ export class ArtifactService {
   ): Promise<void> {
     if (!sources || sources.length === 0) return;
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     for (const src of sources) {
@@ -331,6 +324,7 @@ export class ArtifactService {
     principal: Principal,
     documentId: DocumentId,
     input: ParsedCreateDocumentArtifactInput,
+    ctx?: ExecutionContext,
   ): Promise<ArtifactCreationResult> {
     const doc = await this.loadAuthorizedDocument(principal, documentId, "write");
     const validation = this.validateArtifact({
@@ -371,23 +365,32 @@ export class ArtifactService {
     if (input.appendFenceToDocument === true && this.deps.documentService) {
       const base = doc.contentMarkdown.trimEnd();
       const nextMarkdown = base ? `${base}\n\n${fenceMarkdown}\n` : `${fenceMarkdown}\n`;
-      updatedDoc = await this.deps.documentService.updateDocument(principal, doc.id, {
-        contentMarkdown: nextMarkdown,
-        expectedVersion: doc.version,
-        changeSummary: `Embedded interactive artifact "${artifact.title}" (${artifact.id})`,
-      });
+      updatedDoc = await this.deps.documentService.updateDocument(
+        principal,
+        doc.id,
+        {
+          contentMarkdown: nextMarkdown,
+          expectedVersion: doc.version,
+          changeSummary: `Embedded interactive artifact "${artifact.title}" (${artifact.id})`,
+        },
+        ctx,
+      );
     }
 
-    await this.deps.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      diffPreview: buildCompactDiffPreview("", artifact.fallbackMarkdown),
-      reversible: false,
-      irreversibleReason: "Interactive artifact record created",
-      summary: `Created artifact "${artifact.title}" (${artifact.id})`,
-      fallbackAction: "artifact.create",
-      fallbackResource: `artifact:${artifact.id}`,
-    });
+    await this.deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        diffPreview: buildCompactDiffPreview("", artifact.fallbackMarkdown),
+        reversible: false,
+        irreversibleReason: "Interactive artifact record created",
+        summary: `Created artifact "${artifact.title}" (${artifact.id})`,
+        fallbackAction: "artifact.create",
+        fallbackResource: `artifact:${artifact.id}`,
+      },
+      ctx,
+    );
 
     this.deps.sseHub.publish({
       type: "document_artifact.updated",
@@ -416,7 +419,10 @@ export class ArtifactService {
     principal: Principal,
     artifactId: DocumentArtifactId,
     input: ParsedUpdateDocumentArtifactInput,
-    options?: { readonly requireIfMatch?: boolean | undefined },
+    options?: {
+      readonly requireIfMatch?: boolean | undefined;
+      readonly ctx?: ExecutionContext | undefined;
+    },
   ): Promise<ArtifactUpdateResult> {
     const { artifact: existing, doc } = await this.loadAuthorizedArtifact(
       principal,
@@ -481,16 +487,20 @@ export class ArtifactService {
       },
     );
 
-    await this.deps.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      diffPreview: buildCompactDiffPreview(existing.fallbackMarkdown, updated.fallbackMarkdown),
-      reversible: false,
-      irreversibleReason: "Interactive artifact revision updated",
-      summary: `Updated artifact "${updated.title}" (${updated.id} v${updated.version})`,
-      fallbackAction: "artifact.update",
-      fallbackResource: `artifact:${updated.id}`,
-    });
+    await this.deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        diffPreview: buildCompactDiffPreview(existing.fallbackMarkdown, updated.fallbackMarkdown),
+        reversible: false,
+        irreversibleReason: "Interactive artifact revision updated",
+        summary: `Updated artifact "${updated.title}" (${updated.id} v${updated.version})`,
+        fallbackAction: "artifact.update",
+        fallbackResource: `artifact:${updated.id}`,
+      },
+      options?.ctx,
+    );
 
     this.deps.sseHub.publish({
       type: "document_artifact.updated",
@@ -513,6 +523,7 @@ export class ArtifactService {
   async deleteArtifact(
     principal: Principal,
     artifactId: DocumentArtifactId,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly deleted: boolean; readonly id: DocumentArtifactId }> {
     const { doc } = await this.loadAuthorizedArtifact(principal, artifactId, "soft_delete");
     const deleted = await this.repos.attachmentRepo.softDeleteDocumentArtifact(
@@ -520,15 +531,19 @@ export class ArtifactService {
       artifactId,
     );
 
-    await this.deps.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Soft-deleted interactive artifact",
-      summary: `Deleted artifact "${deleted.title}" (${deleted.id})`,
-      fallbackAction: "artifact.delete",
-      fallbackResource: `artifact:${deleted.id}`,
-    });
+    await this.deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Soft-deleted interactive artifact",
+        summary: `Deleted artifact "${deleted.title}" (${deleted.id})`,
+        fallbackAction: "artifact.delete",
+        fallbackResource: `artifact:${deleted.id}`,
+      },
+      ctx,
+    );
 
     this.deps.sseHub.publish({
       type: "document_artifact.updated",
@@ -546,19 +561,6 @@ export class ArtifactService {
     });
 
     return { deleted: true, id: artifactId };
-  }
-
-  private pruneExpiredTickets(nowMs: number): void {
-    for (const [hash, entry] of this.tickets) {
-      if (entry.expiresAtMs <= nowMs) {
-        this.tickets.delete(hash);
-      }
-    }
-    while (this.tickets.size >= DEFAULT_MAX_SANDBOX_TICKETS) {
-      const oldest = this.tickets.keys().next().value;
-      if (oldest === undefined) break;
-      this.tickets.delete(oldest);
-    }
   }
 
   private resolveTicketOrigins(
@@ -633,14 +635,9 @@ export class ArtifactService {
     const { artifact } = await this.loadAuthorizedArtifact(principal, artifactId, "read");
     const origins = this.resolveTicketOrigins(artifact.id, requestContext);
 
-    const nowMs = Date.now();
-    this.pruneExpiredTickets(nowMs);
-
     const ticket = `sbx_${randomBase64Url(24)}`;
     const hash = await sha256Hex(ticket);
-    const expiresAtMs = nowMs + this.ticketTtlMs;
-
-    this.tickets.set(hash, {
+    const { expiresAtMs } = this.tickets.set(hash, {
       principal,
       artifactId: artifact.id,
       documentId: artifact.documentId,
@@ -648,7 +645,6 @@ export class ArtifactService {
       sandboxOrigin: origins.sandboxOrigin,
       mode: origins.mode,
       sameSite: origins.sameSite,
-      expiresAtMs,
     });
 
     return {
@@ -680,7 +676,7 @@ export class ArtifactService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const refreshedAt = new Date().toISOString();
@@ -825,14 +821,9 @@ export class ArtifactService {
       return null;
     }
 
-    const nowMs = Date.now();
-    this.pruneExpiredTickets(nowMs);
     const hash = await sha256Hex(trimmed);
     const entry = this.tickets.get(hash);
-    if (!entry || entry.expiresAtMs <= nowMs) {
-      if (entry) {
-        this.tickets.delete(hash);
-      }
+    if (!entry) {
       return null;
     }
 
@@ -841,7 +832,6 @@ export class ArtifactService {
       const liveScope = await resolveCurrentPrincipalScope(
         effectivePrincipal,
         this.repos.tokenRuleRepo,
-        this.repos.tokenScopeCache,
       );
       if (!liveScope) {
         this.tickets.delete(hash);
@@ -901,6 +891,7 @@ export class ArtifactService {
     principal: Principal,
     artifactId: DocumentArtifactId,
     input: SubmitArtifactCommentInput,
+    ctx?: ExecutionContext,
   ): Promise<SendHighlightToAgentResult> {
     if (!this.deps.highlightService) {
       throw new InkadeError("INTERNAL_ERROR", "HighlightService is unavailable");
@@ -946,15 +937,19 @@ export class ArtifactService {
       },
     );
 
-    await this.deps.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Collaborator artifact comment routed to wake bus",
-      summary: `Submitted collaborator comment from artifact "${artifact.title}" (${artifact.id})`,
-      fallbackAction: "artifact.comment",
-      fallbackResource: `artifact:${artifact.id}`,
-    });
+    await this.deps.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Collaborator artifact comment routed to wake bus",
+        summary: `Submitted collaborator comment from artifact "${artifact.title}" (${artifact.id})`,
+        fallbackAction: "artifact.comment",
+        fallbackResource: `artifact:${artifact.id}`,
+      },
+      ctx,
+    );
 
     return result;
   }

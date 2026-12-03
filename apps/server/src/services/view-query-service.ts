@@ -6,7 +6,6 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import type { DocumentRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
@@ -15,12 +14,11 @@ export class ViewQueryService {
     private readonly documentRepo: DocumentRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly propertySchemaRepo: PropertySchemaRepo,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   async queryView(principal: Principal, input: ViewQueryRequest): Promise<ViewQueryResponse> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
 
@@ -49,7 +47,6 @@ export class ViewQueryService {
       {
         documentRepo: this.documentRepo,
         spaceRepo: this.spaceRepo,
-        spacesCache: this.spacesCache,
       },
       principal,
       {

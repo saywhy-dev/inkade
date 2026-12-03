@@ -418,6 +418,7 @@ export const auditLogs = sqliteTable(
     batchId: text("batch_id"),
     executionMode: text("execution_mode").notNull().default("autonomous"),
     reversedByAuditId: text("reversed_by_audit_id"),
+    undoPayloadJson: text("undo_payload_json"),
   },
   (table) => [
     index("idx_audit_logs_workspace_created").on(table.workspaceId, table.createdAt),
@@ -1002,4 +1003,25 @@ export const documentArtifacts = sqliteTable(
     ),
     index("idx_document_artifacts_ws_updated").on(table.workspaceId, table.updatedAt),
   ],
+);
+
+export const mutationBatches = sqliteTable(
+  "mutation_batches",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    principalKind: text("principal_kind").notNull(),
+    tokenId: text("token_id"),
+    tokenName: text("token_name"),
+    transport: text("transport").notNull(),
+    executionMode: text("execution_mode").notNull().default("autonomous"),
+    summary: text("summary"),
+    status: text("status").notNull().default("active"),
+    reversedByAuditId: text("reversed_by_audit_id"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_mutation_batches_workspace_created").on(table.workspaceId, table.createdAt)],
 );

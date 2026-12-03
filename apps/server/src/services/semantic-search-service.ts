@@ -36,7 +36,6 @@ import type {
   SpaceRepo,
 } from "@inkade/db";
 import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import {
   averageVectors,
   computeLocalTextEmbedding,
@@ -44,13 +43,14 @@ import {
   cosineSimilarity,
 } from "../lib/rag.ts";
 import type { ServerLogger } from "../logger.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import {
   createAiSdkEmbeddingModel,
   validateAiEndpointUrl,
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
+import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
 import { OramaIndexService, type OramaChunkEntry } from "./orama-index-service.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
@@ -81,7 +81,6 @@ export interface SemanticSearchServiceOptions {
   readonly fetchFn?: EmbeddingFetchFn | undefined;
   readonly resolveDns?: DnsResolver | undefined;
   readonly allowLocalForTest?: boolean | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly auditService?: AuditService | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly oramaIndex?: OramaIndexService | undefined;
@@ -216,7 +215,6 @@ export class SemanticSearchService {
   private fetchFn: FetchFn;
   private resolveDns: DnsResolver;
   private allowLocalForTest: boolean;
-  private readonly spacesCache: WorkspaceSpacesCache | undefined;
   private readonly auditService: AuditService | undefined;
   private readonly logger: ServerLogger | undefined;
   readonly oramaIndex: OramaIndexService;
@@ -240,7 +238,6 @@ export class SemanticSearchService {
     this.resolveDns = options?.resolveDns ?? defaultDnsResolver;
     this.allowLocalForTest = options?.allowLocalForTest ?? false;
     this.envFallbackProvider = createEmbeddingProviderFromEnv(this.fetchFn as EmbeddingFetchFn);
-    this.spacesCache = options?.spacesCache;
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
@@ -367,7 +364,7 @@ export class SemanticSearchService {
     input: TestEmbeddingInput = {},
   ): Promise<TestEmbeddingResult> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -671,7 +668,7 @@ export class SemanticSearchService {
 
   async reindexWorkspace(principal: Principal): Promise<ReindexSearchResult> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -884,7 +881,7 @@ export class SemanticSearchService {
     readonly authorizedDocs: readonly DocumentSummary[];
   }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
 
@@ -904,7 +901,6 @@ export class SemanticSearchService {
         {
           documentRepo: this.repos.documentRepo,
           spaceRepo: this.repos.spaceRepo,
-          spacesCache: this.spacesCache,
         },
         principal,
         {
@@ -921,7 +917,6 @@ export class SemanticSearchService {
         {
           documentRepo: this.repos.documentRepo,
           spaceRepo: this.repos.spaceRepo,
-          spacesCache: this.spacesCache,
         },
         principal,
         {
@@ -1142,19 +1137,24 @@ export class SemanticSearchService {
   async hybridSearch(
     principal: Principal,
     input: SemanticSearchInput,
+    ctx?: ExecutionContext,
   ): Promise<SemanticSearchResult> {
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
 
     if (principal.kind === "token" && this.auditService) {
       await this.auditService
-        .recordPrincipalEvent(principal, {
-          transport: "rest",
-          action: "semantic_search",
-          resource: "search:semantic",
-          spaceId: input.spaceId ?? null,
-          decision: "allowed",
-          summary: `Semantic search (${input.mode}): ${input.q.slice(0, 80)}`,
-        })
+        .recordPrincipalEvent(
+          principal,
+          {
+            transport: ctx?.transport ?? "rest",
+            action: "semantic_search",
+            resource: "search:semantic",
+            spaceId: input.spaceId ?? null,
+            decision: "allowed",
+            summary: `Semantic search (${input.mode}): ${input.q.slice(0, 80)}`,
+          },
+          ctx,
+        )
         .catch(() => {});
     }
 
@@ -1212,7 +1212,7 @@ export class SemanticSearchService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     assertScope(

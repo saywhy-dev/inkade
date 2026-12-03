@@ -8,17 +8,26 @@ import {
   InkadeError,
   updateContextPackInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+import { readContextPackQuerySchema } from "./schemas.ts";
 
 export function registerContextPackRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/context-packs", async (c) => {
-    const packs = await services.contextPack.listPacks(c.get("principal"));
-    return c.json({ packs });
+    const result = await dispatcher.dispatch({
+      op: "list_context_packs",
+      principal: c.get("principal"),
+      input: {},
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/context-packs", zValidate("json", createContextPackInputSchema), async (c) => {
@@ -26,21 +35,22 @@ export function registerContextPackRoutes(
     return c.json({ pack }, 201);
   });
 
-  router.get("/context-packs/:slug", async (c) => {
-    const rawMax = c.req.query("maxTokens");
-    const parsedMax = rawMax ? Number.parseInt(rawMax, 10) : undefined;
-    const maxTokens =
-      parsedMax !== undefined && Number.isFinite(parsedMax) && parsedMax > 0
-        ? parsedMax
-        : undefined;
-
-    const rendered = await services.contextPack.renderPackBySlug(
-      c.get("principal"),
-      c.req.param("slug"),
-      maxTokens,
-    );
-    return c.json(rendered);
-  });
+  router.get(
+    "/context-packs/:slug",
+    zValidate("query", readContextPackQuerySchema),
+    async (c) => {
+      const result = await dispatcher.dispatch({
+        op: "read_context_pack",
+        principal: c.get("principal"),
+        input: {
+          slug: c.req.param("slug"),
+          maxTokens: c.req.valid("query").maxTokens,
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
+    },
+  );
 
   router.patch(
     "/context-packs/:id",
@@ -62,12 +72,7 @@ export function registerContextPackRoutes(
   });
 
   router.get("/connect/status", async (c) => {
-    const url = new URL(c.req.url);
-    const forwardedProto = c.req.header("x-forwarded-proto");
-    const forwardedHost = c.req.header("x-forwarded-host") ?? c.req.header("host");
-    const origin = forwardedHost
-      ? `${forwardedProto || url.protocol.replace(":", "")}://${forwardedHost}`
-      : url.origin;
+    const origin = resolveForwardedOrigin(c.req.raw);
     const status = await services.contextPack.getConnectStatus(c.get("principal"), origin);
     return c.json(status);
   });

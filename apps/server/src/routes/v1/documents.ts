@@ -12,7 +12,6 @@ import {
   createShareLinkInputSchema,
   dailyDateSchema,
   DOCX_MIME_TYPE,
-  highlightStatusSchema,
   importConflictPolicySchema,
   InkadeError,
   linkDocumentTargetInputSchema,
@@ -22,6 +21,7 @@ import {
   updateDocumentHighlightInputSchema,
   updateDocumentInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -31,8 +31,10 @@ import {
   documentGraphQuerySchema,
   exportDocumentQuerySchema,
   listAttachmentsQuerySchema,
+  listCommentThreadsQuerySchema,
   listDocumentsQuerySchema,
   listShareLinksQuerySchema,
+  multipartTagsFieldSchema,
   relatedDocumentsQuerySchema,
   revisionDiffQuerySchema,
 } from "./schemas.ts";
@@ -40,33 +42,36 @@ import {
 export function registerDocumentRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/documents", zValidate("query", listDocumentsQuerySchema), async (c) => {
-    const query = c.req.valid("query");
-    const items = await services.document.listDocuments(c.get("principal"), query);
-    return c.json({ documents: items });
+    const result = await dispatcher.dispatch({
+      op: "list_documents",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/documents", zValidate("json", createDocumentInputSchema), async (c) => {
-    const principal = c.get("principal");
-    const doc = await services.document.createDocument(principal, c.req.valid("json"));
-    const schemaValidation = await services.document.getSchemaValidationHints(
-      principal,
-      doc.spaceId,
-      doc.properties,
-    );
-    return c.json({ document: doc, ...(schemaValidation ? { schemaValidation } : {}) }, 201);
+    const result = await dispatcher.dispatch({
+      op: "create_document",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result, 201);
   });
 
   router.post("/documents/scaffold", zValidate("json", scaffoldDocumentInputSchema), async (c) => {
-    const principal = c.get("principal");
-    const doc = await services.document.scaffoldDocument(principal, c.req.valid("json"));
-    const schemaValidation = await services.document.getSchemaValidationHints(
-      principal,
-      doc.spaceId,
-      doc.properties,
-    );
-    return c.json({ document: doc, ...(schemaValidation ? { schemaValidation } : {}) }, 201);
+    const result = await dispatcher.dispatch({
+      op: "scaffold_document",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result, 201);
   });
 
   router.get(
@@ -74,64 +79,80 @@ export function registerDocumentRoutes(
     zValidate("param", z.object({ date: dailyDateSchema })),
     async (c) => {
       const { date } = c.req.valid("param");
-      const result = await services.outline.getOrCreateDailyOutline(c.get("principal"), date);
+      const result = await dispatcher.dispatch({
+        op: "get_daily_outline",
+        principal: c.get("principal"),
+        input: { date },
+        ctx: c.get("execCtx"),
+      });
       return c.json(result);
     },
   );
 
   router.get("/documents/:id", async (c) => {
-    const doc = await services.document.getDocument(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ document: doc });
+    const result = await dispatcher.dispatch({
+      op: "get_document",
+      principal: c.get("principal"),
+      input: { documentId: asDocumentId(c.req.param("id")) },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.patch("/documents/:id", zValidate("json", updateDocumentInputSchema), async (c) => {
-    const principal = c.get("principal");
-    const doc = await services.document.updateDocument(
-      principal,
-      asDocumentId(c.req.param("id")),
-      c.req.valid("json"),
-    );
-    const schemaValidation = await services.document.getSchemaValidationHints(
-      principal,
-      doc.spaceId,
-      doc.properties,
-    );
-    return c.json({ document: doc, ...(schemaValidation ? { schemaValidation } : {}) });
+    const result = await dispatcher.dispatch({
+      op: "update_document",
+      principal: c.get("principal"),
+      input: {
+        documentId: asDocumentId(c.req.param("id")),
+        ...c.req.valid("json"),
+      },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.delete("/documents/:id", zValidate("query", deleteDocumentQuerySchema), async (c) => {
     const { hard } = c.req.valid("query");
     const id = asDocumentId(c.req.param("id"));
     if (hard) {
-      await services.document.hardDeleteDocument(c.get("principal"), id);
+      await services.document.hardDeleteDocument(c.get("principal"), id, c.get("execCtx"));
       return c.json({ deleted: true, id });
     }
-    const document = await services.document.trashDocument(c.get("principal"), id);
-    return c.json({ document });
+    const result = await dispatcher.dispatch({
+      op: "trash_document",
+      principal: c.get("principal"),
+      input: { documentId: id },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post(
     "/documents/:id/patch-section",
     zValidate("json", patchDocumentSectionInputSchema),
     async (c) => {
-      const document = await services.document.patchDocumentSection(
-        c.get("principal"),
-        asDocumentId(c.req.param("id")),
-        c.req.valid("json"),
-      );
-      return c.json({ document });
+      const result = await dispatcher.dispatch({
+        op: "patch_document_section",
+        principal: c.get("principal"),
+        input: {
+          documentId: asDocumentId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
     },
   );
 
   router.get("/documents/:id/revisions", async (c) => {
-    const revisions = await services.document.listRevisions(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ revisions });
+    const result = await dispatcher.dispatch({
+      op: "list_revisions",
+      principal: c.get("principal"),
+      input: { documentId: asDocumentId(c.req.param("id")) },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.get(
@@ -139,12 +160,16 @@ export function registerDocumentRoutes(
     zValidate("query", revisionDiffQuerySchema),
     async (c) => {
       const { from, to } = c.req.valid("query");
-      const result = await services.document.getRevisionDiff(
-        c.get("principal"),
-        asDocumentId(c.req.param("id")),
-        from,
-        to,
-      );
+      const result = await dispatcher.dispatch({
+        op: "get_revision_diff",
+        principal: c.get("principal"),
+        input: {
+          documentId: asDocumentId(c.req.param("id")),
+          fromVersion: from,
+          toVersion: to,
+        },
+        ctx: c.get("execCtx"),
+      });
       return c.json(result);
     },
   );
@@ -158,23 +183,27 @@ export function registerDocumentRoutes(
         c.get("principal"),
         asDocumentId(id),
         version,
+        c.get("execCtx"),
       );
       return c.json({ document });
     },
   );
 
   router.post("/documents/:id/trash", async (c) => {
-    const document = await services.document.trashDocument(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ document });
+    const result = await dispatcher.dispatch({
+      op: "trash_document",
+      principal: c.get("principal"),
+      input: { documentId: asDocumentId(c.req.param("id")) },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/documents/:id/restore", async (c) => {
     const document = await services.document.restoreDocument(
       c.get("principal"),
       asDocumentId(c.req.param("id")),
+      c.get("execCtx"),
     );
     return c.json({ document });
   });
@@ -204,7 +233,7 @@ export function registerDocumentRoutes(
   });
 
   router.get("/documents/:id/unlinked-mentions", async (c) => {
-    const mentions = await services.workspace.findUnlinkedMentions(
+    const mentions = await services.graph.findUnlinkedMentions(
       c.get("principal"),
       asDocumentId(c.req.param("id")),
     );
@@ -213,7 +242,7 @@ export function registerDocumentRoutes(
 
   router.get("/documents/:id/graph", zValidate("query", documentGraphQuerySchema), async (c) => {
     const { depth } = c.req.valid("query");
-    const graph = await services.workspace.getDocumentGraph(
+    const graph = await services.graph.getDocumentGraph(
       c.get("principal"),
       asDocumentId(c.req.param("id")),
       depth,
@@ -229,6 +258,7 @@ export function registerDocumentRoutes(
         c.get("principal"),
         asDocumentId(c.req.param("id")),
         c.req.valid("json").targetDocumentId,
+        c.get("execCtx"),
       );
       return c.json(result);
     },
@@ -249,23 +279,29 @@ export function registerDocumentRoutes(
   );
 
   router.get("/documents/:id/highlights", async (c) => {
-    const highlights = await services.highlight.listHighlights(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ highlights });
+    const result = await dispatcher.dispatch({
+      op: "list_highlights",
+      principal: c.get("principal"),
+      input: { documentId: asDocumentId(c.req.param("id")) },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post(
     "/documents/:id/highlights",
     zValidate("json", createDocumentHighlightInputSchema),
     async (c) => {
-      const highlight = await services.highlight.createHighlight(
-        c.get("principal"),
-        asDocumentId(c.req.param("id")),
-        c.req.valid("json"),
-      );
-      return c.json({ highlight }, 201);
+      const result = await dispatcher.dispatch({
+        op: "create_highlight",
+        principal: c.get("principal"),
+        input: {
+          documentId: asDocumentId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result, 201);
     },
   );
 
@@ -288,21 +324,22 @@ export function registerDocumentRoutes(
     return c.json({ deleted: true, id });
   });
 
-  router.get("/documents/:id/comment-threads", async (c) => {
-    const rawStatus = c.req.query("status");
-    const statusParsed =
-      rawStatus === "all"
-        ? "all"
-        : rawStatus
-          ? highlightStatusSchema.parse(rawStatus)
-          : "all";
-    const threads = await services.highlight.listCommentThreads(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-      statusParsed,
-    );
-    return c.json({ threads });
-  });
+  router.get(
+    "/documents/:id/comment-threads",
+    zValidate("query", listCommentThreadsQuerySchema),
+    async (c) => {
+      const result = await dispatcher.dispatch({
+        op: "list_comment_threads",
+        principal: c.get("principal"),
+        input: {
+          documentId: asDocumentId(c.req.param("id")),
+          status: c.req.valid("query").status,
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
+    },
+  );
 
   router.get("/highlights/:id/comments", async (c) => {
     const thread = await services.highlight.listComments(
@@ -354,20 +391,6 @@ export function registerDocumentRoutes(
     return c.json({ highlight });
   });
 
-  router.get("/documents/:id/export.md", async (c) => {
-    const { filename, markdown } = await services.export.exportDocumentMarkdown(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return new Response(markdown, {
-      status: 200,
-      headers: {
-        "content-type": "text/markdown; charset=utf-8",
-        "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"`,
-      },
-    });
-  });
-
   router.get(
     "/documents/:id/export",
     zValidate("query", exportDocumentQuerySchema),
@@ -378,6 +401,7 @@ export function registerDocumentRoutes(
         const { filename, bytes } = await services.export.exportDocumentDocx(
           c.get("principal"),
           docId,
+          c.get("execCtx"),
         );
         const body = new Uint8Array(bytes.byteLength);
         body.set(bytes);
@@ -398,6 +422,7 @@ export function registerDocumentRoutes(
       const { filename, markdown } = await services.export.exportDocumentMarkdown(
         c.get("principal"),
         docId,
+        c.get("execCtx"),
       );
       const asciiFallback =
         filename
@@ -432,42 +457,26 @@ export function registerDocumentRoutes(
       const spaceIdRaw = fd.get("spaceId") ?? fd.get("targetSpaceId");
       const titleRaw = fd.get("title");
       const conflictRaw = fd.get("conflictPolicy");
-      const tagsRaw = fd.get("tags");
-      let tags: string[] | undefined;
-      if (typeof tagsRaw === "string" && tagsRaw.trim()) {
-        const trimmed = tagsRaw.trim();
-        if (trimmed.startsWith("[")) {
-          try {
-            const parsed: unknown = JSON.parse(trimmed);
-            if (Array.isArray(parsed)) {
-              tags = parsed.map((v) => String(v).trim()).filter(Boolean);
-            }
-          } catch {
-            tags = undefined;
-          }
-        }
-        if (!tags) {
-          tags = trimmed
-            .split(/[,\s]+/)
-            .map((t) => t.trim().replace(/^#+/, ""))
-            .filter(Boolean);
-        }
-      }
+      const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
       const conflictPolicy =
         typeof conflictRaw === "string" && conflictRaw.trim()
           ? importConflictPolicySchema.parse(conflictRaw.trim())
           : undefined;
 
-      const result = await services.importHub.importSingleDocx(principal, {
-        filename,
-        bytes,
-        ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-          ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
-          : {}),
-        ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
-        ...(tags && tags.length > 0 ? { tags } : {}),
-        ...(conflictPolicy ? { conflictPolicy } : {}),
-      });
+      const result = await services.importHub.importSingleDocx(
+        principal,
+        {
+          filename,
+          bytes,
+          ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
+            ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
+            : {}),
+          ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
+          ...(tags && tags.length > 0 ? { tags } : {}),
+          ...(conflictPolicy ? { conflictPolicy } : {}),
+        },
+        c.get("execCtx"),
+      );
       return c.json(result, 201);
     }
 
@@ -510,24 +519,31 @@ export function registerDocumentRoutes(
         ? importConflictPolicySchema.parse(rawJson.conflictPolicy)
         : undefined;
 
-    const result = await services.importHub.importSingleDocx(principal, {
-      filename:
-        typeof rawJson?.filename === "string" && rawJson.filename.trim()
-          ? rawJson.filename.trim()
-          : "document.docx",
-      bytes,
-      ...(spaceRaw && spaceRaw.trim() ? { spaceId: asSpaceId(spaceRaw.trim()) } : {}),
-      ...(typeof rawJson?.title === "string" && rawJson.title.trim()
-        ? { title: rawJson.title.trim() }
-        : {}),
-      ...(tags && tags.length > 0 ? { tags } : {}),
-      ...(conflictPolicy ? { conflictPolicy } : {}),
-    });
+    const result = await services.importHub.importSingleDocx(
+      principal,
+      {
+        filename:
+          typeof rawJson?.filename === "string" && rawJson.filename.trim()
+            ? rawJson.filename.trim()
+            : "document.docx",
+        bytes,
+        ...(spaceRaw && spaceRaw.trim() ? { spaceId: asSpaceId(spaceRaw.trim()) } : {}),
+        ...(typeof rawJson?.title === "string" && rawJson.title.trim()
+          ? { title: rawJson.title.trim() }
+          : {}),
+        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(conflictPolicy ? { conflictPolicy } : {}),
+      },
+      c.get("execCtx"),
+    );
     return c.json(result, 201);
   });
 
   router.get("/export/zip", async (c) => {
-    const { filename, bytes } = await services.export.exportWorkspaceZip(c.get("principal"));
+    const { filename, bytes } = await services.export.exportWorkspaceZip(
+      c.get("principal"),
+      c.get("execCtx"),
+    );
     const body = new Uint8Array(bytes.byteLength);
     body.set(bytes);
     return new Response(body, {

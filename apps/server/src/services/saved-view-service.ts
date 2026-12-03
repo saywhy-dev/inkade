@@ -5,7 +5,6 @@ import type {
   UpdateSavedViewInput,
 } from "@inkade/core";
 import type { SpaceRepo, WorkspaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -15,7 +14,6 @@ export class SavedViewService {
     private readonly workspaceRepo: WorkspaceRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly sseHub: SseHub,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   async listViews(principal: Principal): Promise<readonly SavedView[]> {
@@ -24,7 +22,7 @@ export class SavedViewService {
 
   async createView(principal: Principal, input: CreateSavedViewInput): Promise<SavedView> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -45,7 +43,7 @@ export class SavedViewService {
     input: UpdateSavedViewInput,
   ): Promise<SavedView> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -62,7 +60,7 @@ export class SavedViewService {
 
   async deleteView(principal: Principal, viewId: SavedViewId): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);

@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isInkadeError } from "@inkade/core";
@@ -18,10 +19,11 @@ import {
   isPlaceholderAuthSecret,
   type InkadeAuth,
 } from "./auth/better-auth.ts";
+import { createUseCaseDispatcher } from "./application/dispatcher.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { createPrincipalMiddleware } from "./auth/principal.ts";
-import { TokenScopeCache } from "./cache/token-scope-cache.ts";
-import { WorkspaceSpacesCache } from "./cache/workspace-spaces-cache.ts";
+import { EphemeralTicketStore } from "./lib/ephemeral-ticket-store.ts";
+import { resolveForwardedBaseUrl, sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import {
   MCP_APPS_UI_EXTENSION,
@@ -253,17 +255,6 @@ export function isAllowedCorsOrigin(
   );
 }
 
-export function sanitizeForwardedPrefix(raw?: string | null): string {
-  if (!raw) return "";
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "/") return "";
-  const normalized = trimmed.replace(/\/+$/, "");
-  if (!normalized || normalized.includes("//") || !/^\/[a-zA-Z0-9/_-]+$/.test(normalized)) {
-    return "";
-  }
-  return normalized;
-}
-
 function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
   const baseHref = prefix ? `${prefix}/` : "/";
   const injection = `<base href="${baseHref}" /><script>window.__INKADE_BASE_PATH__=${JSON.stringify(prefix)};</script>`;
@@ -307,8 +298,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const bundle = options.dbBundle ?? createSqliteDatabase(dbPath);
   const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
   const logger = createServerLogger();
-  const spacesCache = new WorkspaceSpacesCache(repos.space);
-  const tokenScopeCache = new TokenScopeCache(repos.tokenRule);
   const effectiveAuthSecret =
     options.authSecret ??
     process.env.INKADE_AUTH_SECRET ??
@@ -334,8 +323,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const sseHub = new SseHub({
     spaceRepo: repos.space,
-    spacesCache,
-    tokenScopeCache,
   });
   const services = createInkadeServices({
     repos,
@@ -346,8 +333,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     localAutoAuth,
     allowSignup,
     sandboxRuntimeConfig: runtimeConfig,
-    spacesCache,
-    tokenScopeCache,
     logger,
     clipperResolveDns: options.clipperResolveDns,
     clipperFetch: options.clipperFetch,
@@ -362,9 +347,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const ready = (options.skipSeed
     ? Promise.resolve()
-    : seedDefaultWorkspace(repos).then(() => {
-        spacesCache.invalidate(defaultWorkspaceId);
-      })
+    : seedDefaultWorkspace(repos)
   ).then(async () => {
     if (!closed && options.enableBriefingScheduler) {
       await services.briefing.startScheduler();
@@ -375,7 +358,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const principalDeps = {
     tokenRuleRepo: repos.tokenRule,
-    tokenScopeCache,
     auth,
     embedTickets,
     defaultWorkspaceId,
@@ -387,8 +369,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     yjsStateRepo: repos.yjsState,
     spaceRepo: repos.space,
     tokenRuleRepo: repos.tokenRule,
-    spacesCache,
-    tokenScopeCache,
     principalDeps,
     logger,
   });
@@ -425,21 +405,26 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     corsOrigins: options.corsOrigins,
   });
 
-  const allowedMethods = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
-  const allowedHeaders = [
-    "Content-Type",
-    "Authorization",
-    "Last-Event-ID",
-    "Mcp-Session-Id",
-    "Mcp-Protocol-Version",
-    "X-Forwarded-Prefix",
-    "X-Inkade-Host",
-    "X-Inkade-Mcp-Ui",
-    "X-Inkade-Session-Id",
-    "X-Inkade-Workspace",
-  ].join(",");
+  const honoCors = cors({
+    origin: (origin) => (isAllowedCorsOrigin(origin, corsAllowlist) ? origin : ""),
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: [
+      "Content-Type",
+      "Authorization",
+      "Last-Event-ID",
+      "Mcp-Session-Id",
+      "Mcp-Protocol-Version",
+      "X-Forwarded-Prefix",
+      "X-Inkade-Host",
+      "X-Inkade-Mcp-Ui",
+      "X-Inkade-Session-Id",
+      "X-Inkade-Workspace",
+    ],
+    exposeHeaders: ["Mcp-Session-Id"],
+    credentials: true,
+  });
 
-  app.use("*", async (c, next) => {
+  app.use("*", async (c: Context<InkadeAppEnv, "*">, next) => {
     if (c.req.path === "/sandbox" || c.req.path.startsWith("/sandbox/")) {
       await next();
       return;
@@ -457,19 +442,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       await next();
       return;
     }
-
-    c.header("Access-Control-Allow-Origin", origin);
-    c.header("Access-Control-Allow-Credentials", "true");
-    c.header("Access-Control-Expose-Headers", "Mcp-Session-Id");
-    c.header("Vary", "Origin", { append: true });
-
-    if (c.req.method === "OPTIONS") {
-      c.header("Access-Control-Allow-Methods", allowedMethods);
-      c.header("Access-Control-Allow-Headers", allowedHeaders);
-      return c.body(null, 204);
-    }
-
-    await next();
+    return honoCors(c, next);
   });
 
   app.onError((err, c) => {
@@ -538,42 +511,32 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   // Mount REST + SSE routes.
+  const dispatcher = createUseCaseDispatcher({
+    services,
+    documentRepo: repos.document,
+  });
   const apiV1 = createApiV1Router({
     dialect: repos.dialect,
     tokenRuleRepo: repos.tokenRule,
-    tokenScopeCache,
     embedTickets,
     sseHub,
     services,
+    dispatcher,
     principalMiddleware,
-    principalDeps,
   });
   app.route("/api/v1", apiV1);
 
   const mcpAppCardStore = new McpAppsCardStore();
-  const mcpClientSessions = new Map<
-    string,
-    {
-      readonly principalKey: string;
-      readonly clientCapabilities: unknown;
-      readonly expiresAtMs: number;
-    }
-  >();
   const MCP_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
   const MAX_MCP_SESSIONS = 2000;
-
-  function pruneMcpSessions(nowMs: number): void {
-    for (const [sid, entry] of mcpClientSessions) {
-      if (entry.expiresAtMs <= nowMs) {
-        mcpClientSessions.delete(sid);
-      }
-    }
-    while (mcpClientSessions.size >= MAX_MCP_SESSIONS) {
-      const oldest = mcpClientSessions.keys().next().value;
-      if (oldest === undefined) break;
-      mcpClientSessions.delete(oldest);
-    }
-  }
+  const mcpClientSessions = new EphemeralTicketStore<{
+    readonly principalKey: string;
+    readonly clientCapabilities: unknown;
+  }>({
+    ttlMs: MCP_SESSION_TTL_MS,
+    maxEntries: MAX_MCP_SESSIONS,
+    pruneThrottleMs: 0,
+  });
 
   function extractInitializeCapabilities(
     body: unknown,
@@ -623,10 +586,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       }
     }
 
-    const nowMs = Date.now();
-    const uiHeader = c.req.header("x-inkade-mcp-ui")?.trim().toLowerCase();
+    const nowUiHeader = c.req.header("x-inkade-mcp-ui")?.trim().toLowerCase();
     const headerCapabilities =
-      uiHeader === "1" || uiHeader === "true"
+      nowUiHeader === "1" || nowUiHeader === "true"
         ? { experimental: { [MCP_APPS_UI_EXTENSION]: {} } }
         : undefined;
 
@@ -637,81 +599,64 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       const init = extractInitializeCapabilities(parsedBody);
       if (init.isInitialize) {
         clientCapabilities = headerCapabilities ?? init.capabilities;
-        pruneMcpSessions(nowMs);
         issuedMcpSessionId = `ink_mcp_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
         mcpClientSessions.set(issuedMcpSessionId, {
           principalKey,
           clientCapabilities,
-          expiresAtMs: nowMs + MCP_SESSION_TTL_MS,
         });
       } else if (reqMcpSessionId && !headerCapabilities) {
         const existing = mcpClientSessions.get(reqMcpSessionId);
-        if (existing && existing.expiresAtMs > nowMs && existing.principalKey === principalKey) {
+        if (existing && existing.principalKey === principalKey) {
           clientCapabilities = existing.clientCapabilities;
-          mcpClientSessions.set(reqMcpSessionId, {
-            ...existing,
-            expiresAtMs: nowMs + MCP_SESSION_TTL_MS,
-          });
+          mcpClientSessions.set(reqMcpSessionId, existing);
         }
       }
     } else if (reqMcpSessionId && !headerCapabilities) {
       const existing = mcpClientSessions.get(reqMcpSessionId);
-      if (existing && existing.expiresAtMs > nowMs && existing.principalKey === principalKey) {
+      if (existing && existing.principalKey === principalKey) {
         clientCapabilities = existing.clientCapabilities;
       }
     }
 
-    const reqUrl = new URL(c.req.url);
-    const forwardedProto = c.req.header("x-forwarded-proto");
-    const forwardedHost = c.req.header("x-forwarded-host") ?? c.req.header("host");
-    const origin = forwardedHost
-      ? `${forwardedProto || reqUrl.protocol.replace(":", "")}://${forwardedHost}`
-      : reqUrl.origin;
-    const reqPrefix = sanitizeForwardedPrefix(
-      c.req.header("x-forwarded-prefix") ?? configuredBasePath,
-    );
-    const requestOrigin = `${origin.replace(/\/+$/, "")}${reqPrefix}`;
+    const requestOrigin = resolveForwardedBaseUrl(c.req.raw, configuredBasePath).baseUrl;
 
     const explicitBatchId =
       services.audit.resolveRequestBatchHeader(c.req.header("x-inkade-batch-id")) ??
       services.audit.resolveRequestBatchHeader(reqMcpSessionId);
     const bridgeContext = services.wake.parseBridgeHeaders(c.req.raw.headers);
-    return services.audit.runWithBatchContext({ batchId: explicitBatchId }, () =>
-      services.wake.runWithBridgeContext(bridgeContext, async () => {
-        const mcpServer = createInkadeMcpServer(principal, services, {
-          sseHub,
-          spaceRepo: repos.space,
-          documentRepo: repos.document,
-          spacesCache,
-          bridgeContext,
-          embedTickets,
-          clientCapabilities,
-          requestOrigin,
-          mcpAppCardStore,
-        });
-        const transport = new WebStandardStreamableHTTPServerTransport({
-          enableJsonResponse: true,
-        });
-        await mcpServer.connect(transport);
-        const response = await transport.handleRequest(
-          c.req.raw,
-          hasParsedBody ? { parsedBody } : undefined,
-        );
-        if (issuedMcpSessionId && !response.headers.has("mcp-session-id")) {
-          const headers = new Headers(response.headers);
-          headers.set("mcp-session-id", issuedMcpSessionId);
-          return new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers,
-          });
-        }
-        return response;
-      }),
+    const mcpServer = createInkadeMcpServer(principal, services, {
+      dispatcher,
+      sseHub,
+      spaceRepo: repos.space,
+      documentRepo: repos.document,
+      batchId: explicitBatchId,
+      bridgeContext,
+      embedTickets,
+      clientCapabilities,
+      requestOrigin,
+      mcpAppCardStore,
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      enableJsonResponse: true,
+    });
+    await mcpServer.connect(transport);
+    const response = await transport.handleRequest(
+      c.req.raw,
+      hasParsedBody ? { parsedBody } : undefined,
     );
+    if (issuedMcpSessionId && !response.headers.has("mcp-session-id")) {
+      const headers = new Headers(response.headers);
+      headers.set("mcp-session-id", issuedMcpSessionId);
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    return response;
   });
 
-  // Public Digital Garden RSS/Atom feed at canonical /site/:slug/feed.xml alongside /api/v1/public/sites/:slug/feed.xml.
+  // Canonical Public Digital Garden RSS/Atom feed.
   app.get("/site/:slug/feed.xml", async (c) => {
     return servePublicSiteFeedResponse(services, c.req.param("slug"), c.req.url);
   });

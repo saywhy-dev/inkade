@@ -68,7 +68,7 @@ export function buildGardenPublicUrl(slug: string): string {
 
 export function buildGardenRssUrl(slug: string): string {
   const base = getApiBaseUrl();
-  const path = `/api/v1/public/sites/${encodeURIComponent(slug)}/feed.xml`;
+  const path = `/site/${encodeURIComponent(slug)}/feed.xml`;
   return base ? `${base}${path}` : path;
 }
 

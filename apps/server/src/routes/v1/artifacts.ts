@@ -7,37 +7,19 @@ import {
   updateDocumentArtifactInputSchema,
   validateDocumentArtifactInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import {
+  extractClientOriginFromHeaders,
+  resolveForwardedOrigin,
+} from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 
-function resolveServerOriginFromRequest(req: Request, forwardedHost?: string, forwardedProto?: string): string {
-  const reqUrl = new URL(req.url);
-  if (forwardedHost) {
-    const proto = forwardedProto?.trim() || reqUrl.protocol.replace(":", "");
-    return `${proto}://${forwardedHost.trim()}`;
-  }
-  return reqUrl.origin;
-}
-
-function extractClientOriginFromHeaders(originHeader?: string, refererHeader?: string): string | undefined {
-  const direct = originHeader?.trim();
-  if (direct && direct !== "null") {
-    return direct;
-  }
-  const ref = refererHeader?.trim();
-  if (!ref) return undefined;
-  try {
-    const parsed = new URL(ref);
-    return parsed.origin;
-  } catch {
-    return undefined;
-  }
-}
-
 export function registerArtifactRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/documents/:id/artifacts", async (c) => {
     const artifacts = await services.artifact.listArtifacts(
@@ -51,11 +33,15 @@ export function registerArtifactRoutes(
     "/documents/:id/artifacts",
     zValidate("json", createDocumentArtifactInputSchema),
     async (c) => {
-      const result = await services.artifact.createArtifact(
-        c.get("principal"),
-        asDocumentId(c.req.param("id")),
-        c.req.valid("json"),
-      );
+      const result = await dispatcher.dispatch({
+        op: "create_document_artifact",
+        principal: c.get("principal"),
+        input: {
+          documentId: asDocumentId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
       return c.json(result, 201);
     },
   );
@@ -67,8 +53,13 @@ export function registerArtifactRoutes(
   router.post(
     "/artifacts/validate",
     zValidate("json", validateDocumentArtifactInputSchema),
-    (c) => {
-      const result = services.artifact.validateArtifact(c.req.valid("json"));
+    async (c) => {
+      const result = await dispatcher.dispatch({
+        op: "validate_document_artifact",
+        principal: c.get("principal"),
+        input: c.req.valid("json"),
+        ctx: c.get("execCtx"),
+      });
       return c.json(result);
     },
   );
@@ -85,11 +76,15 @@ export function registerArtifactRoutes(
     "/artifacts/:id",
     zValidate("json", updateDocumentArtifactInputSchema),
     async (c) => {
-      const result = await services.artifact.updateArtifact(
-        c.get("principal"),
-        asDocumentArtifactId(c.req.param("id")),
-        c.req.valid("json"),
-      );
+      const result = await dispatcher.dispatch({
+        op: "update_document_artifact",
+        principal: c.get("principal"),
+        input: {
+          artifactId: asDocumentArtifactId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
       return c.json(result);
     },
   );
@@ -98,16 +93,13 @@ export function registerArtifactRoutes(
     const result = await services.artifact.deleteArtifact(
       c.get("principal"),
       asDocumentArtifactId(c.req.param("id")),
+      c.get("execCtx"),
     );
     return c.json(result);
   });
 
   router.post("/artifacts/:id/sandbox-ticket", async (c) => {
-    const serverOrigin = resolveServerOriginFromRequest(
-      c.req.raw,
-      c.req.header("x-forwarded-host") ?? c.req.header("host"),
-      c.req.header("x-forwarded-proto"),
-    );
+    const serverOrigin = resolveForwardedOrigin(c.req.raw);
     const clientOrigin = extractClientOriginFromHeaders(
       c.req.header("origin"),
       c.req.header("referer"),
@@ -128,6 +120,7 @@ export function registerArtifactRoutes(
         c.get("principal"),
         asDocumentArtifactId(c.req.param("id")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result, 201);
     },

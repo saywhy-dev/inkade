@@ -8,10 +8,12 @@ import {
   moveOutlineNodeInputSchema,
   updateOutlineNodeInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 import {
+  outlineNodeSearchQuerySchema,
   promoteOutlineNodeBodySchema,
   rolloverOutlineNodesBodySchema,
 } from "./schemas.ts";
@@ -19,6 +21,7 @@ import {
 export function registerOutlineRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/documents/:id/nodes", async (c) => {
     const nodes = await services.outline.listNodes(
@@ -29,12 +32,22 @@ export function registerOutlineRoutes(
   });
 
   router.post("/outline-nodes", zValidate("json", createOutlineNodeInputSchema), async (c) => {
-    const node = await services.outline.createNode(c.get("principal"), c.req.valid("json"));
-    return c.json({ node }, 201);
+    const result = await dispatcher.dispatch({
+      op: "append_outline_node",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result, 201);
   });
 
   router.post("/outline-nodes/batch", zValidate("json", batchOutlineNodesInputSchema), async (c) => {
-    const result = await services.outline.batchMutate(c.get("principal"), c.req.valid("json"));
+    const result = await dispatcher.dispatch({
+      op: "batch_mutate_outline",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
     return c.json(result);
   });
 
@@ -52,13 +65,15 @@ export function registerOutlineRoutes(
     },
   );
 
-  router.get("/outline-nodes/search", async (c) => {
-    const q = c.req.query("q") ?? "";
-    const rawLimit = Number.parseInt(c.req.query("limit") ?? "20", 10);
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 20;
-    const matches = await services.outline.searchWorkspaceNodes(c.get("principal"), q, limit);
-    return c.json({ matches });
-  });
+  router.get(
+    "/outline-nodes/search",
+    zValidate("query", outlineNodeSearchQuerySchema),
+    async (c) => {
+      const { q, limit } = c.req.valid("query");
+      const matches = await services.outline.searchWorkspaceNodes(c.get("principal"), q, limit);
+      return c.json({ matches });
+    },
+  );
 
   router.post(
     "/outline-nodes/:id/mirror",
@@ -68,17 +83,22 @@ export function registerOutlineRoutes(
         c.get("principal"),
         asOutlineNodeId(c.req.param("id")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result, 201);
     },
   );
 
   router.patch("/outline-nodes/:id", zValidate("json", updateOutlineNodeInputSchema), async (c) => {
-    const result = await services.outline.updateNodeWithResult(
-      c.get("principal"),
-      asOutlineNodeId(c.req.param("id")),
-      c.req.valid("json"),
-    );
+    const result = await dispatcher.dispatch({
+      op: "update_outline_node",
+      principal: c.get("principal"),
+      input: {
+        nodeId: asOutlineNodeId(c.req.param("id")),
+        ...c.req.valid("json"),
+      },
+      ctx: c.get("execCtx"),
+    });
     return c.json(result);
   });
 
@@ -86,6 +106,8 @@ export function registerOutlineRoutes(
     const deleted = await services.outline.softDeleteNode(
       c.get("principal"),
       asOutlineNodeId(c.req.param("id")),
+      undefined,
+      c.get("execCtx"),
     );
     return c.json({ deleted });
   });
@@ -98,6 +120,8 @@ export function registerOutlineRoutes(
         c.get("principal"),
         asOutlineNodeId(c.req.param("id")),
         c.req.valid("json"),
+        undefined,
+        c.get("execCtx"),
       );
       return c.json({ node });
     },
@@ -111,6 +135,7 @@ export function registerOutlineRoutes(
         c.get("principal"),
         asOutlineNodeId(c.req.param("id")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json(result, 201);
     },

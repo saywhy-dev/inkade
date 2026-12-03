@@ -144,6 +144,12 @@ export function deleteDocumentFtsSync(sqlite: Database, documentId: string): voi
   sqlite.query("DELETE FROM search_fts WHERE document_id = ?").run(documentId);
 }
 
+export function deleteFtsByEntityKeyPrefixSync(sqlite: Database, prefix: string): void {
+  if (!prefix) return;
+  const escaped = prefix.replace(/[\\%_]/g, "\\$&");
+  sqlite.query("DELETE FROM search_fts WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
+}
+
 export function resolveTargetDocIdSync(
   sqlite: Database,
   workspaceId: string,

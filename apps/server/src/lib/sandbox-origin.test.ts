@@ -28,8 +28,12 @@ describe("Phase 51 sandbox-origin & artifact helpers", () => {
     expect(extractRegistrableSite("127.0.0.1")).toBe("127.0.0.1");
     expect(extractRegistrableSite("::1")).toBe("::1");
 
-    expect(extractRegistrableSite("app.127.0.0.1.nip.io")).toBe("1.nip.io");
-    expect(extractRegistrableSite("sandbox.192.168.1.5.sslip.io")).toBe("5.sslip.io");
+    expect(extractRegistrableSite("app.127.0.0.1.nip.io")).toBe("nip.io");
+    expect(extractRegistrableSite("sandbox.192.168.1.5.sslip.io")).toBe("sslip.io");
+    expect(extractRegistrableSite("app.github.io")).toBe("app.github.io");
+    expect(extractRegistrableSite("sandbox.github.io")).toBe("sandbox.github.io");
+    expect(extractRegistrableSite("a.pages.dev")).toBe("a.pages.dev");
+    expect(extractRegistrableSite("b.pages.dev")).toBe("b.pages.dev");
     expect(extractRegistrableSite("notes.home.arpa")).toBe("notes.home.arpa");
     expect(extractRegistrableSite("inkade.local")).toBe("inkade.local");
     expect(extractRegistrableSite("192.168.1.42")).toBe("192.168.1.42");

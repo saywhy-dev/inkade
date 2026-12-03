@@ -10,7 +10,6 @@ import {
   type ProjectScopeRuleInput,
 } from "@inkade/core";
 import type { SpaceRepo, TokenRuleRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
@@ -22,7 +21,6 @@ export class ScopeRuleService {
   constructor(
     private readonly tokenRuleRepo: TokenRuleRepo,
     private readonly spaceRepo: SpaceRepo,
-    private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
   private async assertWorkspaceReadPrincipal(principal: Principal): Promise<void> {
@@ -30,7 +28,7 @@ export class ScopeRuleService {
       return;
     }
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     const hasReadableSpace = allSpaces.some(
@@ -74,7 +72,7 @@ export class ScopeRuleService {
   ): Promise<ProjectScopeRule> {
     assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.create");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -88,7 +86,7 @@ export class ScopeRuleService {
   ): Promise<ProjectScopeRule> {
     assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.update");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -101,7 +99,7 @@ export class ScopeRuleService {
   async deleteRule(principal: Principal, ruleId: ProjectRuleId): Promise<void> {
     assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.delete");
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);

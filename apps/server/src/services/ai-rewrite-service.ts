@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import {
   createChatLanguageModel,
@@ -24,7 +24,7 @@ import {
   defaultDnsResolver,
   type DnsResolver,
   type FetchFn,
-} from "./clipper-service.ts";
+} from "../lib/ssrf-fetch.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export interface AiRewritePreparedContext {
@@ -97,7 +97,6 @@ export class AiRewriteService {
   private readonly aiConfigRepo: AiConfigRepo;
   private readonly documentRepo: DocumentRepo;
   private readonly spaceRepo: SpaceRepo;
-  private readonly spacesCache?: WorkspaceSpacesCache | undefined;
   private readonly audit?: AuditService | undefined;
   private fetchFn: FetchFn;
   private resolveDns: DnsResolver;
@@ -108,7 +107,6 @@ export class AiRewriteService {
       readonly aiConfigRepo: AiConfigRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
     },
     audit?: AuditService,
     transport?: AiRewriteTestTransport,
@@ -116,7 +114,6 @@ export class AiRewriteService {
     this.aiConfigRepo = deps.aiConfigRepo;
     this.documentRepo = deps.documentRepo;
     this.spaceRepo = deps.spaceRepo;
-    this.spacesCache = deps.spacesCache;
     this.audit = audit;
     this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
     this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
@@ -153,9 +150,10 @@ export class AiRewriteService {
   async updateSettings(
     principal: Principal,
     input: UpdateAiSettingsInput,
+    ctx?: ExecutionContext,
   ): Promise<AiSettingsRecord> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -193,19 +191,23 @@ export class AiRewriteService {
     }
 
     const updated = await this.aiConfigRepo.upsertAiSettings(principal.workspaceId, input);
-    await this.audit?.recordCapturedEvent(principal, {
-      action: "ai.settings.update",
-      resource: `ai_settings:${principal.workspaceId}`,
-      spaceId: null,
-      documentId: null,
-      decision: "allowed",
-      summary: `provider=${updated.provider}, model=${updated.model}, emb=${updated.embeddingProvider}:${updated.embeddingModel}, enabled=${updated.enabled}`,
-      beforeRevisionId: null,
-      afterRevisionId: null,
-      diffPreview: null,
-      reversible: false,
-      irreversibleReason: null,
-    });
+    await this.audit?.recordCapturedEvent(
+      principal,
+      {
+        action: "ai.settings.update",
+        resource: `ai_settings:${principal.workspaceId}`,
+        spaceId: null,
+        documentId: null,
+        decision: "allowed",
+        summary: `provider=${updated.provider}, model=${updated.model}, emb=${updated.embeddingProvider}:${updated.embeddingModel}, enabled=${updated.enabled}`,
+        beforeRevisionId: null,
+        afterRevisionId: null,
+        diffPreview: null,
+        reversible: false,
+        irreversibleReason: null,
+      },
+      ctx,
+    );
     return updated;
   }
 
@@ -214,7 +216,7 @@ export class AiRewriteService {
     input: AiRewriteStreamInput,
   ): Promise<AiRewritePreparedContext> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
+      this.spaceRepo,
       principal.workspaceId,
     );
 

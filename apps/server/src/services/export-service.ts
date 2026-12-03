@@ -15,7 +15,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -81,13 +81,13 @@ export class ExportService {
     private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly documentService: DocumentService,
     private readonly auditService?: AuditService,
-    private readonly spacesCache?: WorkspaceSpacesCache,
     private readonly attachmentService?: AttachmentService,
   ) {}
 
   async exportDocumentDocx(
     principal: Principal,
     documentId: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
     const doc = await this.documentService.getDocument(principal, documentId);
     const outlineNodes =
@@ -137,15 +137,19 @@ export class ExportService {
     });
 
     await this.auditService
-      ?.recordCapturedEvent(principal, {
-        action: "document.export.docx",
-        resource: `document:${doc.id}:export.docx`,
-        spaceId: doc.spaceId,
-        documentId: doc.id,
-        reversible: false,
-        irreversibleReason: "Exported DOCX artifacts leave server control",
-        summary: `Exported "${doc.title}" as DOCX`,
-      })
+      ?.recordCapturedEvent(
+        principal,
+        {
+          action: "document.export.docx",
+          resource: `document:${doc.id}:export.docx`,
+          spaceId: doc.spaceId,
+          documentId: doc.id,
+          reversible: false,
+          irreversibleReason: "Exported DOCX artifacts leave server control",
+          summary: `Exported "${doc.title}" as DOCX`,
+        },
+        ctx,
+      )
       .catch(() => {});
 
     return {
@@ -157,10 +161,11 @@ export class ExportService {
   async exportDocumentMarkdown(
     principal: Principal,
     documentId: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly filename: string; readonly markdown: string }> {
     const doc = await this.documentService.getDocument(principal, documentId);
     const [allSpaces, spaceSchema] = await Promise.all([
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, { spaceId: doc.spaceId }),
     ]);
     const spacePaths = buildSpacePathMap(allSpaces);
@@ -173,15 +178,19 @@ export class ExportService {
       spaceSchema?.fields ?? [],
     );
     await this.auditService
-      ?.recordCapturedEvent(principal, {
-        action: "document.export.markdown",
-        resource: `document:${doc.id}:export.md`,
-        spaceId: doc.spaceId,
-        documentId: doc.id,
-        reversible: false,
-        irreversibleReason: "Exported Markdown artifacts leave server control",
-        summary: `Exported "${doc.title}" as Markdown`,
-      })
+      ?.recordCapturedEvent(
+        principal,
+        {
+          action: "document.export.markdown",
+          resource: `document:${doc.id}:export:markdown`,
+          spaceId: doc.spaceId,
+          documentId: doc.id,
+          reversible: false,
+          irreversibleReason: "Exported Markdown artifacts leave server control",
+          summary: `Exported "${doc.title}" as Markdown`,
+        },
+        ctx,
+      )
       .catch(() => {});
     return {
       filename: `${doc.slug || doc.id}.md`,
@@ -191,12 +200,12 @@ export class ExportService {
 
   async exportWorkspaceZip(
     principal: Principal,
+    ctx?: ExecutionContext,
   ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
     const { allSpaces, documents: authorizedSummaries } = await listAuthorizedSummaries(
       {
         documentRepo: this.documentRepo,
         spaceRepo: this.spaceRepo,
-        spacesCache: this.spacesCache,
       },
       principal,
     );
@@ -243,15 +252,19 @@ export class ExportService {
     const zipBytes = zipSync(files);
     const dateStamp = formatUtcIsoDate(new Date());
     await this.auditService
-      ?.recordCapturedEvent(principal, {
-        action: "workspace.export.zip",
-        resource: `workspace:${principal.workspaceId}:export.zip`,
-        spaceId: null,
-        documentId: null,
-        reversible: false,
-        irreversibleReason: "Exported ZIP archive leaves server control",
-        summary: `Exported ${exportedCount} documents to ZIP archive`,
-      })
+      ?.recordCapturedEvent(
+        principal,
+        {
+          action: "workspace.export.zip",
+          resource: `workspace:${principal.workspaceId}:export.zip`,
+          spaceId: null,
+          documentId: null,
+          reversible: false,
+          irreversibleReason: "Exported ZIP archive leaves server control",
+          summary: `Exported ${exportedCount} documents to ZIP archive`,
+        },
+        ctx,
+      )
       .catch(() => {});
     return {
       filename: `inkade-export-${dateStamp}.zip`,

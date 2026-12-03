@@ -328,7 +328,7 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
 
     async exportMarkdown(documentId) {
       const response = await transport.requestRaw(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/export.md`,
+        `/api/v1/documents/${encodeURIComponent(documentId)}/export?format=markdown`,
       );
       return response.text();
     },

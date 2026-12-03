@@ -147,6 +147,7 @@ CREATE TABLE `audit_logs` (
 	`batch_id` text,
 	`execution_mode` text DEFAULT 'autonomous' NOT NULL,
 	`reversed_by_audit_id` text,
+	`undo_payload_json` text,
 	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -499,6 +500,23 @@ CREATE TABLE `ingest_webhooks` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `ingest_webhooks_token_hash_unique` ON `ingest_webhooks` (`token_hash`);--> statement-breakpoint
 CREATE INDEX `idx_ingest_webhooks_workspace` ON `ingest_webhooks` (`workspace_id`,`enabled`);--> statement-breakpoint
+CREATE TABLE `mutation_batches` (
+	`id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`principal_kind` text NOT NULL,
+	`token_id` text,
+	`token_name` text,
+	`transport` text NOT NULL,
+	`execution_mode` text DEFAULT 'autonomous' NOT NULL,
+	`summary` text,
+	`status` text DEFAULT 'active' NOT NULL,
+	`reversed_by_audit_id` text,
+	`created_at` text NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_mutation_batches_workspace_created` ON `mutation_batches` (`workspace_id`,`created_at`);--> statement-breakpoint
 CREATE TABLE `outline_nodes` (
 	`id` text PRIMARY KEY NOT NULL,
 	`document_id` text NOT NULL,

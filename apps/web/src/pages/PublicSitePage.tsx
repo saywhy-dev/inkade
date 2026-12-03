@@ -206,7 +206,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
   }
 
   const base = getApiBaseUrl();
-  const rssHref = `${base}/api/v1/public/sites/${encodeURIComponent(site.slug)}/feed.xml`;
+  const rssHref = `${base}/site/${encodeURIComponent(site.slug)}/feed.xml`;
   const readerFont =
     typography.fontFamily === "serif"
       ? "serif"

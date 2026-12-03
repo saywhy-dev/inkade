@@ -1,8 +1,6 @@
 import type { DocumentId, WorkspaceId } from "@inkade/core";
 import type { InkadeRepositories } from "@inkade/db";
 import type { InkadeAuth } from "../auth/better-auth.ts";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
-import { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import { AiRewriteService, type AiRewriteTestTransport } from "./ai-rewrite-service.ts";
@@ -13,10 +11,12 @@ import { AuditService } from "./audit-service.ts";
 import { BriefingService, type BriefingServiceTransport } from "./briefing-service.ts";
 import { BootstrapService } from "./bootstrap-service.ts";
 import { CalendarService } from "./calendar-service.ts";
-import { ClipperService, type DnsResolver, type FetchFn } from "./clipper-service.ts";
+import type { DnsResolver, FetchFn } from "../lib/ssrf-fetch.ts";
+import { ClipperService } from "./clipper-service.ts";
 import { ContextPackService } from "./context-pack-service.ts";
 import { DocumentService } from "./document-service.ts";
 import { ExportService } from "./export-service.ts";
+import { GraphService } from "./graph-service.ts";
 import { HighlightService } from "./highlight-service.ts";
 import { ImportService } from "./import-service.ts";
 import { IngestService, type IngestServiceTransport } from "./ingest-service.ts";
@@ -47,7 +47,7 @@ import {
   resolveSandboxRuntimeConfig,
   type SandboxRuntimeConfig,
 } from "./artifact-service.ts";
-import { WorkspaceService } from "./workspace-service.ts";
+import { WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 export interface InkadeServices {
   readonly artifact: ArtifactService;
@@ -69,7 +69,8 @@ export interface InkadeServices {
   readonly template: TemplateService;
   readonly share: ShareService;
   readonly savedView: SavedViewService;
-  readonly workspace: WorkspaceService;
+  readonly workspaceStats: WorkspaceStatsService;
+  readonly graph: GraphService;
   readonly clipper: ClipperService;
   readonly semanticSearch: SemanticSearchService;
   readonly oramaIndex: OramaIndexService;
@@ -96,8 +97,6 @@ export interface CreateInkadeServicesDeps {
   readonly localAutoAuth: boolean;
   readonly allowSignup?: boolean | undefined;
   readonly sandboxRuntimeConfig?: SandboxRuntimeConfig | undefined;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
-  readonly tokenScopeCache?: TokenScopeCache | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly clipperResolveDns?: DnsResolver | undefined;
   readonly clipperFetch?: FetchFn | undefined;
@@ -114,8 +113,7 @@ export interface CreateInkadeServicesDeps {
 }
 
 export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServices {
-  const spacesCache = deps.spacesCache ?? new WorkspaceSpacesCache(deps.repos.space);
-  const audit = new AuditService(deps.repos.audit, deps.repos.space, spacesCache);
+  const audit = new AuditService(deps.repos.audit, deps.repos.space);
   const oramaIndex = new OramaIndexService();
   const semanticSearch = new SemanticSearchService(
     {
@@ -130,7 +128,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     {
       embeddingProvider: deps.embeddingProvider,
       fetchFn: deps.embeddingFetch,
-      spacesCache,
       auditService: audit,
       logger: deps.logger,
       oramaIndex,
@@ -147,7 +144,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       wakeRepo: deps.repos.wake,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      spacesCache,
     },
     deps.sseHub,
   );
@@ -155,7 +151,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.space,
     deps.repos.propertySchema,
     deps.sseHub,
-    spacesCache,
   );
   const outline = new OutlineService(
     {
@@ -166,12 +161,17 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       workspaceRepo: deps.repos.workspace,
       spaceRepo: deps.repos.space,
       searchFtsRepo: deps.repos.searchFts,
-      spacesCache,
     },
     deps.sseHub,
     notifyDocumentChanged,
     audit,
     wake,
+  );
+  const attachment = new AttachmentService(
+    deps.repos.attachment,
+    deps.repos.document,
+    deps.repos.space,
+    deps.dataDir,
   );
   const document = new DocumentService(
     {
@@ -181,29 +181,33 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
       propertySchemaRepo: deps.repos.propertySchema,
-      spacesCache,
+      attachmentRepo: deps.repos.attachment,
+      ragIndexRepo: deps.repos.ragIndex,
+      searchFtsRepo: deps.repos.searchFts,
     },
     deps.sseHub,
     notifyDocumentChanged,
     audit,
-    (principal, documentId, targetRevisionId, changeSummary) =>
-      outline.restoreRevisionSnapshot(principal, documentId, targetRevisionId, changeSummary),
+    (principal, documentId, targetRevisionId, changeSummary, options) =>
+      outline.restoreRevisionSnapshot(principal, documentId, targetRevisionId, changeSummary, options),
     wake,
+    {
+      oramaIndex,
+      deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
+    },
   );
   const auditRollback = new AuditRollbackService({
+    tx: deps.repos.tx,
     auditRepo: deps.repos.audit,
     documentRepo: deps.repos.document,
     revisionLinkRepo: deps.repos.revisionLink,
     spaceRepo: deps.repos.space,
     propertySchemaRepo: deps.repos.propertySchema,
-    attachmentRepo: deps.repos.attachment,
-    ragIndexRepo: deps.repos.ragIndex,
-    oramaIndex,
-    spacesCache,
     auditService: audit,
     documentService: document,
     outlineService: outline,
     sseHub: deps.sseHub,
+    onDocumentChanged: notifyDocumentChanged,
   });
   const bootstrap = new BootstrapService({
     workspaceRepo: deps.repos.workspace,
@@ -212,35 +216,24 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     defaultWorkspaceId: deps.defaultWorkspaceId,
     localAutoAuth: deps.localAutoAuth,
     allowSignup: deps.allowSignup,
-    spacesCache,
   });
   const threadBinding = new ThreadBindingService(
     {
       threadBindingRepo: deps.repos.threadBinding,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      spacesCache,
     },
     deps.sseHub,
     audit,
     wake,
   );
-  const search = new SearchService(deps.repos.searchFts, deps.repos.space, spacesCache);
+  const search = new SearchService(deps.repos.searchFts, deps.repos.space);
   const token = new TokenService(
     deps.repos.tokenRule,
     deps.repos.space,
     deps.sseHub,
-    spacesCache,
-    deps.tokenScopeCache,
   );
-  const scopeRule = new ScopeRuleService(deps.repos.tokenRule, deps.repos.space, spacesCache);
-  const attachment = new AttachmentService(
-    deps.repos.attachment,
-    deps.repos.document,
-    deps.repos.space,
-    deps.dataDir,
-    spacesCache,
-  );
+  const scopeRule = new ScopeRuleService(deps.repos.tokenRule, deps.repos.space);
   const exportService = new ExportService(
     deps.repos.document,
     deps.repos.outline,
@@ -248,7 +241,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.propertySchema,
     document,
     audit,
-    spacesCache,
     attachment,
   );
   const highlight = new HighlightService(
@@ -256,7 +248,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.space,
     deps.sseHub,
-    spacesCache,
     wake,
     deps.repos.threadBinding,
   );
@@ -266,7 +257,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
-      spacesCache,
     },
     deps.sseHub,
     document,
@@ -280,26 +270,27 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.outline,
     deps.sseHub,
-    spacesCache,
     deps.repos.attachment,
   );
   const savedView = new SavedViewService(
     deps.repos.workspace,
     deps.repos.space,
     deps.sseHub,
-    spacesCache,
   );
-  const workspace = new WorkspaceService(
+  const workspaceStats = new WorkspaceStatsService({
+    documentRepo: deps.repos.document,
+    threadBindingRepo: deps.repos.threadBinding,
+    briefingRepo: deps.repos.briefing,
+    storageStatsRepo: deps.repos.storageStats,
+    spaceRepo: deps.repos.space,
+  });
+  const graph = new GraphService(
     {
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       revisionLinkRepo: deps.repos.revisionLink,
-      threadBindingRepo: deps.repos.threadBinding,
-      briefingRepo: deps.repos.briefing,
-      storageStatsRepo: deps.repos.storageStats,
       spaceRepo: deps.repos.space,
       ragIndexRepo: deps.repos.ragIndex,
-      spacesCache,
     },
     document,
   );
@@ -313,7 +304,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       outlineRepo: deps.repos.outline,
       revisionLinkRepo: deps.repos.revisionLink,
       attachmentRepo: deps.repos.attachment,
-      spacesCache,
     },
     deps.sseHub,
   );
@@ -322,7 +312,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     documentRepo: deps.repos.document,
     revisionLinkRepo: deps.repos.revisionLink,
     threadBindingRepo: deps.repos.threadBinding,
-    spacesCache,
     logger: deps.logger,
     documentService: document,
     attachmentService: attachment,
@@ -334,7 +323,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      spacesCache,
     },
     audit,
     deps.aiRewriteTransport,
@@ -342,10 +330,11 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
   const task = new TaskService(
     {
+      tx: deps.repos.tx,
       outlineRepo: deps.repos.outline,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      spacesCache,
+      threadBindingRepo: deps.repos.threadBinding,
     },
     outline,
     document,
@@ -354,7 +343,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     {
       calendarRepo: deps.repos.calendar,
       spaceRepo: deps.repos.space,
-      spacesCache,
     },
     deps.sseHub,
     {
@@ -366,7 +354,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.space,
     deps.repos.propertySchema,
-    spacesCache,
   );
   const ask = new AskService(
     {
@@ -376,7 +363,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       workspaceRepo: deps.repos.workspace,
       semanticSearch,
       viewQuery,
-      spacesCache,
     },
     audit,
     deps.askTransport ?? deps.aiRewriteTransport,
@@ -391,7 +377,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       tokenRuleRepo: deps.repos.tokenRule,
       auditRepo: deps.repos.audit,
       viewQuery,
-      spacesCache,
     },
     deps.sseHub,
     audit,
@@ -402,7 +387,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     revisionLinkRepo: deps.repos.revisionLink,
     spaceRepo: deps.repos.space,
     propertySchemaRepo: deps.repos.propertySchema,
-    spacesCache,
     documentService: document,
     attachmentService: attachment,
     auditService: audit,
@@ -421,7 +405,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentService: document,
       outlineService: outline,
       sseHub: deps.sseHub,
-      spacesCache,
       onDocumentChanged: notifyDocumentChanged,
     },
     deps.pdfTransport,
@@ -433,7 +416,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       attachmentRepo: deps.repos.attachment,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
-      spacesCache,
       documentService: document,
       outlineService: outline,
       attachmentService: attachment,
@@ -462,7 +444,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       threadBindingService: threadBinding,
       auditService: audit,
       sseHub: deps.sseHub,
-      spacesCache,
       onDocumentChanged: notifyDocumentChanged,
     },
     deps.briefingTransport,
@@ -470,7 +451,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const viewerContext = new ViewerContextStore({
     documentRepo: deps.repos.document,
     spaceRepo: deps.repos.space,
-    spacesCache,
   });
   const artifact = new ArtifactService(
     {
@@ -478,8 +458,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
       tokenRuleRepo: deps.repos.tokenRule,
-      spacesCache,
-      tokenScopeCache: deps.tokenScopeCache,
     },
     {
       sseHub: deps.sseHub,
@@ -512,7 +490,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     template,
     share,
     savedView,
-    workspace,
+    workspaceStats,
+    graph,
     clipper,
     semanticSearch,
     oramaIndex,
@@ -545,6 +524,7 @@ export {
   ContextPackService,
   DocumentService,
   ExportService,
+  GraphService,
   HighlightService,
   ImportService,
   IngestService,
@@ -567,7 +547,8 @@ export {
   ViewQueryService,
   ViewerContextStore,
   WakeService,
-  WorkspaceService,
+  WorkspaceStatsService,
 };
 export type { BriefingServiceTransport } from "./briefing-service.ts";
-export type { BridgeRequestContext, EnqueueWakeInput } from "./wake-service.ts";
+export type { BridgeRequestContext } from "../application/execution-context.ts";
+export type { EnqueueWakeInput } from "./wake-service.ts";

@@ -12,10 +12,12 @@ import {
   steerThreadBindingInputSchema,
   updateThreadBindingInputSchema,
 } from "@inkade/core";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 import {
+  getThreadBindingQuerySchema,
   listBridgeSessionsQuerySchema,
   listThreadBindingsQuerySchema,
   waitWakeEventsQuerySchema,
@@ -24,35 +26,46 @@ import {
 export function registerThreadRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
+  dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/thread-bindings", zValidate("query", listThreadBindingsQuerySchema), async (c) => {
-    const bindings = await services.threadBinding.listBindings(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
-    return c.json({ bindings });
+    const result = await dispatcher.dispatch({
+      op: "list_bound_threads",
+      principal: c.get("principal"),
+      input: c.req.valid("query"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
-  router.get("/thread-bindings/:id", async (c) => {
-    const rawConsume = c.req.query("consumeSteering");
-    const consumeSteering = rawConsume === "1" || rawConsume === "true";
-    const binding = await services.threadBinding.getBinding(
-      c.get("principal"),
-      asThreadBindingId(c.req.param("id")),
-      { consumeSteering },
-    );
-    return c.json({ binding });
-  });
+  router.get(
+    "/thread-bindings/:id",
+    zValidate("query", getThreadBindingQuerySchema),
+    async (c) => {
+      const result = await dispatcher.dispatch({
+        op: "get_thread_binding",
+        principal: c.get("principal"),
+        input: {
+          bindingId: asThreadBindingId(c.req.param("id")),
+          consumeSteering: Boolean(c.req.valid("query").consumeSteering),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
+    },
+  );
 
   router.post(
     "/thread-bindings",
     zValidate("json", createThreadBindingInputSchema),
     async (c) => {
-      const binding = await services.threadBinding.upsertBinding(
-        c.get("principal"),
-        c.req.valid("json"),
-      );
-      return c.json({ binding }, 201);
+      const result = await dispatcher.dispatch({
+        op: "bind_thread",
+        principal: c.get("principal"),
+        input: c.req.valid("json"),
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result, 201);
     },
   );
 
@@ -60,12 +73,16 @@ export function registerThreadRoutes(
     "/thread-bindings/:id",
     zValidate("json", updateThreadBindingInputSchema),
     async (c) => {
-      const binding = await services.threadBinding.updateBinding(
-        c.get("principal"),
-        asThreadBindingId(c.req.param("id")),
-        c.req.valid("json"),
-      );
-      return c.json({ binding });
+      const result = await dispatcher.dispatch({
+        op: "update_thread_binding",
+        principal: c.get("principal"),
+        input: {
+          bindingId: asThreadBindingId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
     },
   );
 
@@ -79,10 +96,12 @@ export function registerThreadRoutes(
     "/thread-bindings/request-decision",
     zValidate("json", INKADE_TOOL_DEFINITIONS_BY_NAME.request_human_decision.inputSchema),
     async (c) => {
-      const result = await services.threadBinding.requestHumanDecision(
-        c.get("principal"),
-        c.req.valid("json"),
-      );
+      const result = await dispatcher.dispatch({
+        op: "request_human_decision",
+        principal: c.get("principal"),
+        input: c.req.valid("json"),
+        ctx: c.get("execCtx"),
+      });
       return c.json(result, 201);
     },
   );
@@ -91,12 +110,16 @@ export function registerThreadRoutes(
     "/thread-bindings/:id/claim",
     zValidate("json", claimThreadBindingInputSchema),
     async (c) => {
-      const binding = await services.threadBinding.claimBinding(
-        c.get("principal"),
-        asThreadBindingId(c.req.param("id")),
-        c.req.valid("json"),
-      );
-      return c.json({ binding });
+      const result = await dispatcher.dispatch({
+        op: "claim_thread_binding",
+        principal: c.get("principal"),
+        input: {
+          bindingId: asThreadBindingId(c.req.param("id")),
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
     },
   );
 
@@ -108,6 +131,7 @@ export function registerThreadRoutes(
         c.get("principal"),
         asThreadBindingId(c.req.param("id")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json({ binding });
     },
@@ -121,6 +145,7 @@ export function registerThreadRoutes(
         c.get("principal"),
         asThreadBindingId(c.req.param("id")),
         c.req.valid("json"),
+        c.get("execCtx"),
       );
       return c.json({ binding });
     },
@@ -154,11 +179,13 @@ export function registerThreadRoutes(
     "/wake/poll",
     zValidate("json", pollWakeEventsInputSchema),
     async (c) => {
-      const wakes = await services.wake.pollWakeEvents(
-        c.get("principal"),
-        c.req.valid("json"),
-      );
-      return c.json({ wakes });
+      const result = await dispatcher.dispatch({
+        op: "poll_wake_events",
+        principal: c.get("principal"),
+        input: c.req.valid("json"),
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
     },
   );
 
@@ -166,12 +193,14 @@ export function registerThreadRoutes(
     "/wake/wait",
     zValidate("query", waitWakeEventsQuerySchema),
     async (c) => {
-      const wakes = await services.wake.waitWakeEvents(
-        c.get("principal"),
-        c.req.valid("query"),
-        c.req.raw.signal,
-      );
-      return c.json({ wakes });
+      const result = await dispatcher.dispatch({
+        op: "poll_wake_events",
+        principal: c.get("principal"),
+        input: c.req.valid("query"),
+        ctx: c.get("execCtx"),
+        signal: c.req.raw.signal,
+      });
+      return c.json(result);
     },
   );
 

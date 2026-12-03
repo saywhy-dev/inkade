@@ -22,6 +22,7 @@ import {
   type DocumentRecord,
   type DocumentRevision,
   type DocumentSummary,
+  type DocumentVisibility,
   type OutlineNode,
   type OutlineNodeId,
   type PatchDocumentSectionInput,
@@ -33,22 +34,27 @@ import {
   type UpdateDocumentInput,
   type WorkspaceId,
 } from "@inkade/core";
-import type {
-  DocumentRepo,
-  ListDocumentsOptions,
-  OutlineRepo,
-  OutlineRevisionRestoreResult,
-  PropertySchemaRepo,
-  RevisionLinkRepo,
-  SpaceRepo,
-  TransactionRunner,
+import {
+  DEFAULT_SPACE_IDS,
+  type AttachmentRepo,
+  type DocumentRepo,
+  type ListDocumentsOptions,
+  type OutlineRepo,
+  type OutlineRevisionRestoreResult,
+  type PropertySchemaRepo,
+  type RagIndexRepo,
+  type RevisionLinkRepo,
+  type SearchFtsRepo,
+  type SpaceRepo,
+  type TransactionRunner,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import { buildSubtreeMarkdown } from "./document-promote.ts";
 import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../lib/trust.ts";
+import type { OramaIndexService } from "./orama-index-service.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
@@ -63,7 +69,15 @@ export interface DocumentServiceRepos {
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly spaceRepo: SpaceRepo;
   readonly propertySchemaRepo: PropertySchemaRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
+  readonly attachmentRepo?: AttachmentRepo | undefined;
+  readonly ragIndexRepo?: RagIndexRepo | undefined;
+  readonly searchFtsRepo?: SearchFtsRepo | undefined;
+}
+
+export interface PurgedDocumentResources {
+  readonly workspaceId: WorkspaceId;
+  readonly documentId: DocumentId;
+  readonly storageKeys: readonly string[];
 }
 
 export type RestoreOutlineRevisionSnapshotFn = (
@@ -71,6 +85,7 @@ export type RestoreOutlineRevisionSnapshotFn = (
   documentId: DocumentId,
   targetRevisionId: RevisionId,
   changeSummary?: string,
+  options?: { readonly suppressSse?: boolean | undefined },
 ) => Promise<OutlineRevisionRestoreResult>;
 
 export interface PromoteOutlineSubtreeInput {
@@ -94,6 +109,10 @@ export class DocumentService {
     private readonly auditService?: AuditService,
     private readonly restoreOutlineRevisionSnapshot?: RestoreOutlineRevisionSnapshotFn,
     private readonly wakeService?: WakeService,
+    private readonly cleanupDeps?: {
+      readonly oramaIndex?: OramaIndexService | undefined;
+      readonly deleteAttachmentBlobs?: ((keys: readonly string[]) => Promise<void>) | undefined;
+    },
   ) {}
 
   private resolveUpdatedTrustTier(
@@ -160,7 +179,7 @@ export class DocumentService {
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
 
@@ -197,7 +216,7 @@ export class DocumentService {
     if (!doc) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "read",
@@ -214,10 +233,13 @@ export class DocumentService {
       readonly changeSummary?: string | undefined;
       readonly auditSummary?: string | undefined;
       readonly fallbackAction?: string | undefined;
+      readonly visibility?: DocumentVisibility | undefined;
+      readonly requiredAction?: "write" | "append" | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
     const effectiveTags = [
@@ -225,7 +247,7 @@ export class DocumentService {
     ];
     assertScope(
       principal.scope,
-      "write",
+      auditMeta?.requiredAction ?? "write",
       { spaceId: input.spaceId, kind: input.kind, tags: effectiveTags },
       allSpaces,
     );
@@ -245,14 +267,14 @@ export class DocumentService {
       lastEditedByType: principal.actorType,
     });
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const created = await this.repos.documentRepo.createDocument(
       principal.workspaceId,
       createPayload,
       {
         actorType: principal.actorType,
         actorId: principal.actorId,
-        visibility: "user",
+        visibility: auditMeta?.visibility ?? "user",
         trustTier,
         unreadAgentUpdate: principal.actorType === "agent",
         changeSummary: auditMeta?.changeSummary,
@@ -262,18 +284,22 @@ export class DocumentService {
     );
 
     const afterRev = await this.repos.revisionLinkRepo.getRevision(created.id, created.version);
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: created.spaceId,
-      documentId: created.id,
-      beforeRevisionId: null,
-      afterRevisionId: afterRev?.id ?? null,
-      diffPreview: buildCompactDiffPreview("", created.contentMarkdown),
-      reversible: false,
-      irreversibleReason: "Initial document creation has no prior revision",
-      summary: auditMeta?.auditSummary ?? `Created ${created.kind} "${created.title}"`,
-      fallbackAction: auditMeta?.fallbackAction ?? "document.create",
-      fallbackResource: `document:${created.id}`,
-    });
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: created.spaceId,
+        documentId: created.id,
+        beforeRevisionId: null,
+        afterRevisionId: afterRev?.id ?? null,
+        diffPreview: buildCompactDiffPreview("", created.contentMarkdown),
+        reversible: false,
+        irreversibleReason: "Initial document creation has no prior revision",
+        summary: auditMeta?.auditSummary ?? `Created ${created.kind} "${created.title}"`,
+        fallbackAction: auditMeta?.fallbackAction ?? "document.create",
+        fallbackResource: `document:${created.id}`,
+      },
+      ctx,
+    );
 
     this.sseHub.publish({
       type: "document.created",
@@ -293,13 +319,87 @@ export class DocumentService {
   async createDocument(
     principal: Principal,
     input: CreateDocumentInput,
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
-    return this.createDocumentInternal(principal, input);
+    return this.createDocumentInternal(principal, input, undefined, ctx);
+  }
+
+  async getOrCreateTasksInboxDocument(
+    principal: Principal,
+    requestedSpaceId?: SpaceId,
+    ctx?: ExecutionContext,
+  ): Promise<DocumentRecord> {
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
+
+    const outlineDocs = await this.repos.documentRepo.listDocuments(principal.workspaceId, {
+      ...(requestedSpaceId ? { spaceId: requestedSpaceId } : {}),
+      kind: "outline",
+      visibility: "tasks_inbox",
+      includeTrashed: false,
+      includeSystem: true,
+      limit: 50,
+      offset: 0,
+    });
+    const existingInbox = outlineDocs.find(
+      (d) =>
+        d.visibility === "tasks_inbox" &&
+        evaluateScopeAccess(
+          principal.scope,
+          "append",
+          { spaceId: d.spaceId, kind: d.kind, tags: d.tags },
+          allSpaces,
+        ).allowed,
+    );
+    if (existingInbox) {
+      return existingInbox;
+    }
+
+    const candidateSpaces = requestedSpaceId
+      ? activeSpaces.filter((s) => s.id === requestedSpaceId)
+      : [
+          ...activeSpaces.filter((s) => s.id === DEFAULT_SPACE_IDS.inbox),
+          ...activeSpaces.filter((s) => s.id === DEFAULT_SPACE_IDS.daily),
+          ...activeSpaces,
+        ];
+    const targetSpace = candidateSpaces.find(
+      (s) =>
+        evaluateScopeAccess(
+          principal.scope,
+          "append",
+          { spaceId: s.id, kind: "outline", tags: [] },
+          allSpaces,
+        ).allowed,
+    );
+    if (!targetSpace) {
+      throw new InkadeError("FORBIDDEN", "No writable space available for tasks inbox");
+    }
+
+    return this.createDocumentInternal(
+      principal,
+      {
+        spaceId: targetSpace.id,
+        kind: "outline",
+        title: "Tasks Inbox",
+        contentMarkdown: "",
+        tags: [],
+        pinned: false,
+        properties: null,
+      },
+      {
+        visibility: "tasks_inbox",
+        requiredAction: "append",
+        auditSummary: "Created Tasks Inbox outline",
+        fallbackAction: "document.create",
+      },
+      ctx,
+    );
   }
 
   async scaffoldDocument(
     principal: Principal,
     rawInput: ScaffoldDocumentInput,
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
     const input = scaffoldDocumentInputSchema.parse(rawInput);
     const contentMarkdown = buildScaffoldMarkdown({
@@ -327,6 +427,7 @@ export class DocumentService {
         auditSummary: `Scaffolded article "${input.title}" (${pendingCount} pending block${pendingCount === 1 ? "" : "s"})`,
         fallbackAction: "document.scaffold",
       },
+      ctx,
     );
   }
 
@@ -334,6 +435,7 @@ export class DocumentService {
     principal: Principal,
     documentId: DocumentId,
     input: UpdateDocumentInput,
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
@@ -355,7 +457,7 @@ export class DocumentService {
         "Outline documents must be mutated via outline node operations",
       );
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
 
     assertScope(
       principal.scope,
@@ -400,7 +502,7 @@ export class DocumentService {
       properties: normalizedProperties,
     });
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const { beforeRev, updated, updatedBacklinkSources } = await this.repos.tx.runInTx(async () => {
       const preRev = await this.repos.revisionLinkRepo.getLatestRevision(documentId);
       const nextDoc = await this.repos.documentRepo.updateDocument(
@@ -556,32 +658,40 @@ export class DocumentService {
 
     if (updated.version !== current.version) {
       const afterRev = await this.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
-      await this.auditService?.captureOrRecord(principal, {
-        spaceId: updated.spaceId,
-        documentId: updated.id,
-        beforeRevisionId: beforeRev?.id ?? null,
-        afterRevisionId: afterRev?.id ?? null,
-        diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
-        reversible: Boolean(beforeRev && afterRev),
-        irreversibleReason:
-          beforeRev && afterRev ? null : "Missing before/after revision snapshot",
-        summary: input.changeSummary ?? `Updated "${updated.title}" (v${updated.version})`,
-        fallbackAction: "document.update",
-        fallbackResource: `document:${updated.id}`,
-      });
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: updated.spaceId,
+          documentId: updated.id,
+          beforeRevisionId: beforeRev?.id ?? null,
+          afterRevisionId: afterRev?.id ?? null,
+          diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
+          reversible: Boolean(beforeRev && afterRev),
+          irreversibleReason:
+            beforeRev && afterRev ? null : "Missing before/after revision snapshot",
+          summary: input.changeSummary ?? `Updated "${updated.title}" (v${updated.version})`,
+          fallbackAction: "document.update",
+          fallbackResource: `document:${updated.id}`,
+        },
+        ctx,
+      );
     } else {
-      await this.auditService?.captureOrRecord(principal, {
-        spaceId: updated.spaceId,
-        documentId: updated.id,
-        beforeRevisionId: null,
-        afterRevisionId: null,
-        diffPreview: null,
-        reversible: false,
-        irreversibleReason: "Metadata update did not create a content revision",
-        summary: `Updated metadata on "${updated.title}"`,
-        fallbackAction: "document.update",
-        fallbackResource: `document:${updated.id}`,
-      });
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: updated.spaceId,
+          documentId: updated.id,
+          beforeRevisionId: null,
+          afterRevisionId: null,
+          diffPreview: null,
+          reversible: false,
+          irreversibleReason: "Metadata update did not create a content revision",
+          summary: `Updated metadata on "${updated.title}"`,
+          fallbackAction: "document.update",
+          fallbackResource: `document:${updated.id}`,
+        },
+        ctx,
+      );
     }
 
     this.sseHub.publish({
@@ -595,7 +705,11 @@ export class DocumentService {
       payload: { document: updated },
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, updated.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(
+      principal,
+      updated.id,
+      ctx?.bridgeContext,
+    );
 
     return updated;
   }
@@ -604,6 +718,7 @@ export class DocumentService {
     principal: Principal,
     documentId: DocumentId,
     input: PatchDocumentSectionInput,
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
@@ -622,7 +737,7 @@ export class DocumentService {
       );
     }
 
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "write",
@@ -679,7 +794,7 @@ export class DocumentService {
         ? input.headingPath.join(" > ")
         : (input.headingPath ?? "section");
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const beforeRev = await this.repos.revisionLinkRepo.getLatestRevision(documentId);
     const updated = await this.repos.documentRepo.updateDocument(
       principal.workspaceId,
@@ -700,19 +815,23 @@ export class DocumentService {
 
     if (updated.version !== current.version) {
       const afterRev = await this.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
-      await this.auditService?.captureOrRecord(principal, {
-        spaceId: updated.spaceId,
-        documentId: updated.id,
-        beforeRevisionId: beforeRev?.id ?? null,
-        afterRevisionId: afterRev?.id ?? null,
-        diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
-        reversible: Boolean(beforeRev && afterRev),
-        irreversibleReason:
-          beforeRev && afterRev ? null : "Missing before/after revision snapshot",
-        summary: input.changeSummary ?? `Patched section "${targetLabel}"`,
-        fallbackAction: "document.patch_section",
-        fallbackResource: `document:${updated.id}`,
-      });
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: updated.spaceId,
+          documentId: updated.id,
+          beforeRevisionId: beforeRev?.id ?? null,
+          afterRevisionId: afterRev?.id ?? null,
+          diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
+          reversible: Boolean(beforeRev && afterRev),
+          irreversibleReason:
+            beforeRev && afterRev ? null : "Missing before/after revision snapshot",
+          summary: input.changeSummary ?? `Patched section "${targetLabel}"`,
+          fallbackAction: "document.patch_section",
+          fallbackResource: `document:${updated.id}`,
+        },
+        ctx,
+      );
     }
 
     this.sseHub.publish({
@@ -726,17 +845,25 @@ export class DocumentService {
       payload: { document: updated },
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, updated.id);
+    await this.wakeService?.claimUnownedForDocumentWrite(
+      principal,
+      updated.id,
+      ctx?.bridgeContext,
+    );
 
     return updated;
   }
 
-  async trashDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
+  async trashDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    ctx?: ExecutionContext,
+  ): Promise<DocumentRecord> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "soft_delete",
@@ -745,15 +872,19 @@ export class DocumentService {
     );
 
     const trashed = await this.repos.documentRepo.trashDocument(principal.workspaceId, documentId);
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: trashed.spaceId,
-      documentId: trashed.id,
-      reversible: false,
-      irreversibleReason: "Document moved to trash (use restore endpoint)",
-      summary: `Trashed "${trashed.title}"`,
-      fallbackAction: "document.trash",
-      fallbackResource: `document:${trashed.id}`,
-    });
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: trashed.spaceId,
+        documentId: trashed.id,
+        reversible: false,
+        irreversibleReason: "Document moved to trash (use restore endpoint)",
+        summary: `Trashed "${trashed.title}"`,
+        fallbackAction: "document.trash",
+        fallbackResource: `document:${trashed.id}`,
+      },
+      ctx,
+    );
     this.sseHub.publish({
       type: "document.trashed",
       workspaceId: principal.workspaceId,
@@ -768,12 +899,16 @@ export class DocumentService {
     return trashed;
   }
 
-  async restoreDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
+  async restoreDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    ctx?: ExecutionContext,
+  ): Promise<DocumentRecord> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "write",
@@ -782,15 +917,19 @@ export class DocumentService {
     );
 
     const restored = await this.repos.documentRepo.restoreDocument(principal.workspaceId, documentId);
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: restored.spaceId,
-      documentId: restored.id,
-      reversible: false,
-      irreversibleReason: "Document restored from trash",
-      summary: `Restored "${restored.title}" from trash`,
-      fallbackAction: "document.restore",
-      fallbackResource: `document:${restored.id}`,
-    });
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: restored.spaceId,
+        documentId: restored.id,
+        reversible: false,
+        irreversibleReason: "Document restored from trash",
+        summary: `Restored "${restored.title}" from trash`,
+        fallbackAction: "document.restore",
+        fallbackResource: `document:${restored.id}`,
+      },
+      ctx,
+    );
     this.sseHub.publish({
       type: "document.restored",
       workspaceId: principal.workspaceId,
@@ -805,12 +944,78 @@ export class DocumentService {
     return restored;
   }
 
-  async hardDeleteDocument(principal: Principal, documentId: DocumentId): Promise<void> {
+  purgeDocumentWithinTx(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+  ): Promise<PurgedDocumentResources> {
+    return this.repos.tx.runInTx(async () => {
+      const storageKeys = new Set<string>();
+      const attachmentIds = new Set<string>();
+      const linkedAsset = await this.repos.attachmentRepo?.getDocumentAssetByDocumentId(
+        workspaceId,
+        documentId,
+      );
+      const attached =
+        (await this.repos.attachmentRepo?.listAttachmentsByDocument(workspaceId, documentId)) ?? [];
+
+      for (const att of attached) {
+        attachmentIds.add(att.id);
+        storageKeys.add(att.storageKey);
+      }
+      if (linkedAsset) {
+        await this.repos.searchFtsRepo?.deleteFtsByEntityKeyPrefix(`pdf:${linkedAsset.id}:`);
+        if (!attachmentIds.has(linkedAsset.attachmentId)) {
+          const assetAttachment = await this.repos.attachmentRepo?.getAttachmentById(
+            workspaceId,
+            linkedAsset.attachmentId,
+          );
+          if (assetAttachment) {
+            attachmentIds.add(assetAttachment.id);
+            storageKeys.add(assetAttachment.storageKey);
+          }
+        }
+        await this.repos.attachmentRepo?.deleteDocumentAsset(workspaceId, linkedAsset.id);
+      }
+
+      for (const attachmentId of attachmentIds) {
+        await this.repos.attachmentRepo?.deleteAttachment(workspaceId, attachmentId);
+      }
+
+      await this.repos.ragIndexRepo?.deleteDocumentChunks(workspaceId, documentId);
+      await this.repos.documentRepo.hardDeleteDocument(workspaceId, documentId);
+
+      return {
+        workspaceId,
+        documentId,
+        storageKeys: [...storageKeys],
+      };
+    });
+  }
+
+  async cleanupPurgedResourcesAfterCommit(
+    purgedList: readonly PurgedDocumentResources[],
+  ): Promise<void> {
+    if (purgedList.length === 0) return;
+    const allStorageKeys: string[] = [];
+    for (const item of purgedList) {
+      await this.cleanupDeps?.oramaIndex?.removeDocument(item.workspaceId, item.documentId);
+      allStorageKeys.push(...item.storageKeys);
+    }
+    if (allStorageKeys.length > 0) {
+      await this.cleanupDeps?.deleteAttachmentBlobs?.(allStorageKeys);
+    }
+  }
+
+  async hardDeleteDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    ctx?: ExecutionContext,
+  ): Promise<void> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "hard_delete",
@@ -818,16 +1023,25 @@ export class DocumentService {
       allSpaces,
     );
 
-    await this.repos.documentRepo.hardDeleteDocument(principal.workspaceId, documentId);
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: current.spaceId,
-      documentId: current.id,
-      reversible: false,
-      irreversibleReason: "Permanent hard deletion cannot be undone",
-      summary: `Hard-deleted "${current.title}"`,
-      fallbackAction: "document.hard_delete",
-      fallbackResource: `document:${current.id}`,
+    const purged = await this.repos.tx.runInTx(async () => {
+      const resources = await this.purgeDocumentWithinTx(principal.workspaceId, documentId);
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: current.spaceId,
+          documentId: current.id,
+          reversible: false,
+          irreversibleReason: "Permanent hard deletion cannot be undone",
+          summary: `Hard-deleted "${current.title}"`,
+          fallbackAction: "document.hard_delete",
+          fallbackResource: `document:${current.id}`,
+        },
+        ctx,
+      );
+      return resources;
     });
+
+    await this.cleanupPurgedResourcesAfterCommit([purged]);
     this.sseHub.publish({
       type: "document.deleted",
       workspaceId: principal.workspaceId,
@@ -846,7 +1060,7 @@ export class DocumentService {
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "write",
@@ -925,6 +1139,7 @@ export class DocumentService {
     principal: Principal,
     documentId: DocumentId,
     targetVersion: number,
+    ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
     const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
     if (!current) {
@@ -936,7 +1151,7 @@ export class DocumentService {
         `Document "${documentId}" is in trash and must be restored before restoring revisions`,
       );
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertScope(
       principal.scope,
       "write",
@@ -964,6 +1179,7 @@ export class DocumentService {
           documentId,
           rev.id,
           `Restored to revision v${targetVersion}`,
+          { suppressSse: ctx?.suppressSse },
         )
       ).document;
     } else {
@@ -982,24 +1198,28 @@ export class DocumentService {
       );
     }
 
-    if (updated.version !== current.version) {
+    if (updated.version !== current.version && !ctx?.suppressAudit) {
       const afterRev = await this.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
-      await this.auditService?.captureOrRecord(principal, {
-        spaceId: updated.spaceId,
-        documentId: updated.id,
-        beforeRevisionId: beforeRev?.id ?? null,
-        afterRevisionId: afterRev?.id ?? null,
-        diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
-        reversible: Boolean(beforeRev && afterRev),
-        irreversibleReason:
-          beforeRev && afterRev ? null : "Missing before/after revision snapshot",
-        summary: `Restored "${updated.title}" to revision v${targetVersion}`,
-        fallbackAction: "document.restore_revision",
-        fallbackResource: `document:${updated.id}`,
-      });
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: updated.spaceId,
+          documentId: updated.id,
+          beforeRevisionId: beforeRev?.id ?? null,
+          afterRevisionId: afterRev?.id ?? null,
+          diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
+          reversible: Boolean(beforeRev && afterRev),
+          irreversibleReason:
+            beforeRev && afterRev ? null : "Missing before/after revision snapshot",
+          summary: `Restored "${updated.title}" to revision v${targetVersion}`,
+          fallbackAction: "document.restore_revision",
+          fallbackResource: `document:${updated.id}`,
+        },
+        ctx,
+      );
     }
 
-    if (current.kind !== "outline") {
+    if (current.kind !== "outline" && !ctx?.suppressSse) {
       this.sseHub.publish({
         type: "document.updated",
         workspaceId: principal.workspaceId,
@@ -1021,7 +1241,7 @@ export class DocumentService {
     documentId: DocumentId,
   ): Promise<readonly DocumentLink[]> {
     await this.getDocument(principal, documentId);
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const links = await this.repos.revisionLinkRepo.listBacklinks(principal.workspaceId, documentId);
     if (links.length === 0) return [];
 
@@ -1050,6 +1270,7 @@ export class DocumentService {
     principal: Principal,
     nodeId: OutlineNodeId,
     input: PromoteOutlineSubtreeInput,
+    ctx?: ExecutionContext,
   ): Promise<PromoteOutlineSubtreeResult> {
     const sourceDocumentId =
       input.documentId ??
@@ -1060,7 +1281,7 @@ export class DocumentService {
       throw new InkadeError("NOT_FOUND", `Document "${sourceDocumentId}" not found`);
     }
 
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const tags = input.tags ? [...input.tags] : [...sourceDoc.tags];
     assertScope(
       principal.scope,
@@ -1086,14 +1307,18 @@ export class DocumentService {
     }
 
     const { title, markdown } = buildSubtreeMarkdown(rootNode, nodes, input.title);
-    const article = await this.createDocument(principal, {
-      spaceId: input.targetSpaceId,
-      kind: "article",
-      title,
-      contentMarkdown: markdown,
-      tags,
-      pinned: false,
-    });
+    const article = await this.createDocument(
+      principal,
+      {
+        spaceId: input.targetSpaceId,
+        kind: "article",
+        title,
+        contentMarkdown: markdown,
+        tags,
+        pinned: false,
+      },
+      ctx,
+    );
 
     let updatedNode: OutlineNode | null = null;
     if (keepLink) {
@@ -1130,6 +1355,7 @@ export class DocumentService {
     principal: Principal,
     sourceDocumentId: DocumentId,
     targetDocumentId: DocumentId,
+    ctx?: ExecutionContext,
   ): Promise<{
     readonly document: DocumentRecord;
     readonly linked: boolean;
@@ -1143,7 +1369,7 @@ export class DocumentService {
     const [sourceDoc, targetDoc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, sourceDocumentId),
       this.repos.documentRepo.getDocumentById(principal.workspaceId, targetDocumentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
 
     if (!sourceDoc || sourceDoc.trashedAt !== null || isSystemInternalDocument(sourceDoc)) {
@@ -1181,7 +1407,7 @@ export class DocumentService {
 
     const wikilink = `[[${targetDoc.title}]]`;
     if (sourceDoc.kind === "outline") {
-      const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
+      const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
       const authorType = principal.kind === "token" ? "agent" : "human";
       const createdNode = await this.repos.outlineRepo.createOutlineNode(
         principal.workspaceId,
@@ -1223,11 +1449,16 @@ export class DocumentService {
 
     const trimmed = sourceDoc.contentMarkdown.trimEnd();
     const nextMarkdown = trimmed.length > 0 ? `${trimmed}\n\n${wikilink}\n` : `${wikilink}\n`;
-    const updated = await this.updateDocument(principal, sourceDoc.id, {
-      contentMarkdown: nextMarkdown,
-      expectedVersion: sourceDoc.version,
-      changeSummary: `Link [[${targetDoc.title}]]`,
-    });
+    const updated = await this.updateDocument(
+      principal,
+      sourceDoc.id,
+      {
+        contentMarkdown: nextMarkdown,
+        expectedVersion: sourceDoc.version,
+        changeSummary: `Link [[${targetDoc.title}]]`,
+      },
+      ctx,
+    );
 
     return {
       document: updated,

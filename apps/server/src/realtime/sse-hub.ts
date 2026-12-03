@@ -12,8 +12,6 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { SpaceRepo } from "@inkade/db";
-import type { TokenScopeCache } from "../cache/token-scope-cache.ts";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 
 export type PublishEventInput<K extends InkadeEventType = InkadeEventType> =
   PublishableInkadeEvent<K>;
@@ -133,8 +131,6 @@ export function isEventVisibleToScope(
 
 export interface SseHubDeps {
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
-  readonly tokenScopeCache?: TokenScopeCache | undefined;
   readonly maxBufferSize?: number | undefined;
 }
 
@@ -143,14 +139,10 @@ export class SseHub {
   private readonly buffer: InkadeEvent[] = [];
   private readonly subscribers = new Map<string, SseSubscriber>();
   private readonly spaceRepo: SpaceRepo;
-  private readonly spacesCache?: WorkspaceSpacesCache | undefined;
-  private readonly tokenScopeCache?: TokenScopeCache | undefined;
   private readonly maxBufferSize: number;
 
   constructor(deps: SseHubDeps) {
     this.spaceRepo = deps.spaceRepo;
-    this.spacesCache = deps.spacesCache;
-    this.tokenScopeCache = deps.tokenScopeCache;
     this.maxBufferSize = deps.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE;
   }
 
@@ -170,9 +162,6 @@ export class SseHub {
   }
 
   private async getSpaces(workspaceId: WorkspaceId): Promise<readonly Space[]> {
-    if (this.spacesCache) {
-      return this.spacesCache.getAll(workspaceId);
-    }
     return this.spaceRepo.listSpaces(workspaceId, { includeArchived: true });
   }
 
@@ -191,16 +180,6 @@ export class SseHub {
     input: PublishableInkadeEvent<K>,
     options?: PublishEventOptions,
   ): InkadeEvent<K> {
-    if (
-      input.type === "space.created" ||
-      input.type === "space.updated" ||
-      input.type === "space.archived"
-    ) {
-      this.spacesCache?.invalidate(input.workspaceId);
-    } else if (input.type === "token.updated") {
-      this.tokenScopeCache?.invalidateWorkspace(input.workspaceId);
-    }
-
     const transient = options?.transient === true;
     const envelope = {
       ...input,

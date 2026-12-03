@@ -11,7 +11,7 @@ import {
   assertSafeExternalUrl,
   type DnsResolver,
   type FetchFn,
-} from "./clipper-service.ts";
+} from "../lib/ssrf-fetch.ts";
 
 export interface AiSdkTransportConfig {
   readonly fetchFn: FetchFn;

@@ -25,7 +25,7 @@ import type {
   SpaceRepo,
   ThreadBindingRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -36,7 +36,6 @@ export interface ThreadBindingServiceRepos {
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
 export class ThreadBindingService {
@@ -51,7 +50,7 @@ export class ThreadBindingService {
     principal: Principal,
     options?: ListThreadBindingsOptions,
   ): Promise<readonly AdeThreadBinding[]> {
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId);
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
 
     if (options?.documentId) {
       const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, options.documentId);
@@ -102,7 +101,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
@@ -147,7 +146,7 @@ export class ThreadBindingService {
   ): Promise<AdeThreadBinding> {
     const [doc, allSpaces, existing] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
       this.repos.threadBindingRepo.getThreadBindingByExternal(
         principal.workspaceId,
         input.adeKind ?? DEFAULT_HOST_KIND,
@@ -203,6 +202,7 @@ export class ThreadBindingService {
     principal: Principal,
     bindingId: ThreadBindingId,
     input: UpdateThreadBindingInput,
+    ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
     const binding = await this.repos.threadBindingRepo.getThreadBindingById(principal.workspaceId, bindingId);
     if (!binding) {
@@ -211,7 +211,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
@@ -234,14 +234,18 @@ export class ThreadBindingService {
       bindingId,
       normalizedInput,
     );
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Thread binding metadata update",
-      fallbackAction: "thread.binding.update",
-      fallbackResource: `thread-binding:${bindingId}`,
-    });
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Thread binding metadata update",
+        fallbackAction: "thread.binding.update",
+        fallbackResource: `thread-binding:${bindingId}`,
+      },
+      ctx,
+    );
     this.sseHub.publish({
       type: "thread.binding.updated",
       workspaceId: principal.workspaceId,
@@ -259,6 +263,7 @@ export class ThreadBindingService {
     principal: Principal,
     bindingId: ThreadBindingId,
     input: ApproveThreadBindingInput,
+    ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
     const binding = await this.repos.threadBindingRepo.getThreadBindingById(principal.workspaceId, bindingId);
     if (!binding) {
@@ -267,7 +272,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
@@ -327,15 +332,19 @@ export class ThreadBindingService {
       lastSyncedAt: now,
     });
 
-    await this.auditService?.recordCapturedEvent(principal, {
-      action: "thread.binding.approve",
-      resource: `thread-binding:${bindingId}`,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Approval decision dispatched to agent binding",
-      summary: `Approval ${input.decision} on "${binding.title}"${input.alwaysAllow ? " (alwaysAllow)" : ""}`,
-    });
+    await this.auditService?.recordCapturedEvent(
+      principal,
+      {
+        action: "thread.binding.approve",
+        resource: `thread-binding:${bindingId}`,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Approval decision dispatched to agent binding",
+        summary: `Approval ${input.decision} on "${binding.title}"${input.alwaysAllow ? " (alwaysAllow)" : ""}`,
+      },
+      ctx,
+    );
 
     this.sseHub.publish({
       type: "thread.binding.approved",
@@ -370,6 +379,7 @@ export class ThreadBindingService {
     principal: Principal,
     bindingId: ThreadBindingId,
     input: SteerThreadBindingInput,
+    ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
     const binding = await this.repos.threadBindingRepo.getThreadBindingById(principal.workspaceId, bindingId);
     if (!binding) {
@@ -378,7 +388,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
@@ -411,15 +421,19 @@ export class ThreadBindingService {
       lastSyncedAt: now,
     });
 
-    await this.auditService?.recordCapturedEvent(principal, {
-      action: "thread.binding.steer",
-      resource: `thread-binding:${bindingId}`,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Steering note queued for external thread",
-      summary: `Queued ${input.mode} steering note on "${binding.title}"`,
-    });
+    await this.auditService?.recordCapturedEvent(
+      principal,
+      {
+        action: "thread.binding.steer",
+        resource: `thread-binding:${bindingId}`,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Steering note queued for external thread",
+        summary: `Queued ${input.mode} steering note on "${binding.title}"`,
+      },
+      ctx,
+    );
 
     this.sseHub.publish({
       type: "thread.binding.steered",
@@ -458,7 +472,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
@@ -501,9 +515,10 @@ export class ThreadBindingService {
       readonly options?: readonly string[] | undefined;
       readonly urgency?: HumanDecisionUrgency | undefined;
     },
+    ctx?: ExecutionContext,
   ): Promise<{ readonly binding: AdeThreadBinding; readonly questionId: string }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
+      this.repos.spaceRepo,
       principal.workspaceId,
     );
 
@@ -605,15 +620,19 @@ export class ThreadBindingService {
       });
     }
 
-    await this.auditService?.captureOrRecord(principal, {
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      reversible: false,
-      irreversibleReason: "Human decision request queued in Exceptions bucket",
-      summary: `Requested human decision on "${doc.title}": ${input.question}`,
-      fallbackAction: "request_human_decision",
-      fallbackResource: `thread-binding:${binding.id}`,
-    });
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        reversible: false,
+        irreversibleReason: "Human decision request queued in Exceptions bucket",
+        summary: `Requested human decision on "${doc.title}": ${input.question}`,
+        fallbackAction: "request_human_decision",
+        fallbackResource: `thread-binding:${binding.id}`,
+      },
+      ctx,
+    );
 
     this.sseHub.publish({
       type: "thread.binding.updated",
@@ -637,7 +656,7 @@ export class ThreadBindingService {
 
     const [doc, allSpaces] = await Promise.all([
       this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spacesCache ?? this.repos.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
     ]);
     if (!doc) {
       throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);

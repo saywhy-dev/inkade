@@ -426,7 +426,7 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     expect(snapshotIds.has(systemDoc.id)).toBe(false);
 
     // RSS 2.0 and Atom feeds work unauthenticated via `feed`
-    const rssRes = await fetch(`${baseUrl}/api/v1/public/sites/research-notes/feed.xml`);
+    const rssRes = await fetch(`${baseUrl}/site/research-notes/feed.xml`);
     expect(rssRes.status).toBe(200);
     expect(rssRes.headers.get("content-type")).toContain("application/rss+xml");
     const rssXml = await rssRes.text();
@@ -435,7 +435,7 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     expect(rssXml).toContain("Local First Garden Essay");
     expect(rssXml).not.toContain("CONFIDENTIAL_PAYROLL_LEAK");
 
-    const atomRes = await fetch(`${baseUrl}/api/v1/public/sites/research-notes/feed.xml?format=atom`);
+    const atomRes = await fetch(`${baseUrl}/site/research-notes/feed.xml?format=atom`);
     expect(atomRes.status).toBe(200);
     expect(atomRes.headers.get("content-type")).toContain("application/atom+xml");
     const atomXml = await atomRes.text();
@@ -482,7 +482,7 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     expect(viewSiteJson.documents.map((d) => d.id)).toEqual([publicArticle.id]);
 
     // Disabled RSS returns 404
-    const disabledFeedRes = await fetch(`${baseUrl}/api/v1/public/sites/essays-view/feed.xml`);
+    const disabledFeedRes = await fetch(`${baseUrl}/site/essays-view/feed.xml`);
     expect(disabledFeedRes.status).toBe(404);
 
     // Pausing public site immediately blocks public routes

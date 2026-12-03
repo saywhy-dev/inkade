@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { renderTemplateVariables } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
-import type { DnsResolver, FetchFn } from "./services/clipper-service.ts";
+import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
 
 interface ServerHarness {
   readonly baseUrl: string;

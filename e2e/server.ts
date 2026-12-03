@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInkadeApp } from "../apps/server/src/app.ts";
-import { defaultDnsResolver } from "../apps/server/src/services/clipper-service.ts";
+import { defaultDnsResolver } from "../apps/server/src/lib/ssrf-fetch.ts";
 
 const E2E_FIXTURE_HOST = "e2e-fixture.inkade.test";
 

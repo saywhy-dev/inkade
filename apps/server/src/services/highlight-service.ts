@@ -19,7 +19,6 @@ import {
   type WakeSenderKind,
 } from "@inkade/core";
 import type { DocumentRepo, RevisionLinkRepo, SpaceRepo, ThreadBindingRepo } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
@@ -31,7 +30,6 @@ export class HighlightService {
     private readonly documentRepo: DocumentRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly sseHub: SseHub,
-    private readonly spacesCache?: WorkspaceSpacesCache,
     private readonly wakeService?: WakeService,
     private readonly threadBindingRepo?: ThreadBindingRepo,
   ) {}
@@ -55,7 +53,7 @@ export class HighlightService {
 
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || (action !== "soft_delete" && doc.trashedAt !== null)) {
       throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
@@ -76,7 +74,7 @@ export class HighlightService {
   ): Promise<readonly DocumentHighlight[]> {
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -97,7 +95,7 @@ export class HighlightService {
   ): Promise<DocumentHighlight> {
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
@@ -144,7 +142,7 @@ export class HighlightService {
 
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
       throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
@@ -187,7 +185,7 @@ export class HighlightService {
 
     const [doc, allSpaces] = await Promise.all([
       this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
     ]);
     if (!doc) {
       throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);

@@ -1,4 +1,5 @@
 import {
+  auditUndoPayloadSchema,
   agentStepsListSchema,
   agentSteeringListSchema,
   asActorId,
@@ -65,6 +66,8 @@ import {
   type HighlightComment,
   type HighlightCommentAuthorType,
   type HighlightStatus,
+  type MutationBatchRecord,
+  type MutationBatchStatus,
   type OutlineNode,
   type ProjectScopeRule,
   type ProjectScopeRuleMatchType,
@@ -85,6 +88,7 @@ import type {
   apiTokens,
   attachments,
   auditLogs,
+  mutationBatches,
   calendarEventsCache,
   calendarSubscriptions,
   documentHighlights,
@@ -413,6 +417,26 @@ export function mapAuditLogRow(row: typeof auditLogs.$inferSelect): AuditLogReco
     batchId: row.batchId ? asAuditBatchId(row.batchId) : null,
     executionMode: (row.executionMode as ExecutionMode) ?? "autonomous",
     reversedByAuditId: row.reversedByAuditId ? asAuditLogId(row.reversedByAuditId) : null,
+    undoPayload: parseJsonWithSchema(row.undoPayloadJson, auditUndoPayloadSchema.nullable(), null),
+  };
+}
+
+export function mapMutationBatchRow(
+  row: typeof mutationBatches.$inferSelect,
+): MutationBatchRecord {
+  return {
+    id: asAuditBatchId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    principalKind: row.principalKind as AuditPrincipalKind,
+    tokenId: row.tokenId ? asApiTokenId(row.tokenId) : null,
+    tokenName: row.tokenName,
+    transport: row.transport as AuditTransport,
+    executionMode: (row.executionMode as ExecutionMode) ?? "autonomous",
+    summary: row.summary,
+    status: (row.status as MutationBatchStatus) ?? "active",
+    reversedByAuditId: row.reversedByAuditId ? asAuditLogId(row.reversedByAuditId) : null,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 

@@ -29,4 +29,5 @@ export interface SearchFtsRepo {
     options?: SearchFtsOptions,
   ): Promise<readonly SearchHit[]>;
   upsertFtsEntry(entry: UpsertFtsEntryInput): Promise<void>;
+  deleteFtsByEntityKeyPrefix(prefix: string): Promise<void>;
 }

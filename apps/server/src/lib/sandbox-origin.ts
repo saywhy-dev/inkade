@@ -1,3 +1,5 @@
+import ipaddr from "ipaddr.js";
+import { parse as parseDomain } from "tldts";
 import {
   ARTIFACT_HTML_MAX_BYTES,
   InkadeError,
@@ -35,27 +37,6 @@ export interface ArtifactHtmlValidationCapabilities {
   readonly network?: "none" | readonly string[] | undefined;
 }
 
-const THREE_LABEL_PUBLIC_SUFFIXES = new Set([
-  "nip.io",
-  "sslip.io",
-  "home.arpa",
-  "co.uk",
-  "org.uk",
-  "ac.uk",
-  "gov.uk",
-  "com.cn",
-  "net.cn",
-  "org.cn",
-  "co.jp",
-  "ne.jp",
-  "or.jp",
-  "com.au",
-  "com.tw",
-  "com.hk",
-  "com.sg",
-  "co.kr",
-]);
-
 function stripTrailingDot(hostname: string): string {
   return hostname.endsWith(".") ? hostname.slice(0, -1) : hostname;
 }
@@ -83,26 +64,14 @@ export function normalizeHostnameInput(raw: string): string {
   return stripTrailingDot(trimmed);
 }
 
-function isIpv4Address(host: string): boolean {
-  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
-  return host.split(".").every((part) => {
-    const num = Number(part);
-    return num >= 0 && num <= 255;
-  });
-}
-
-function isIpv6Address(host: string): boolean {
-  return host.includes(":");
-}
-
 /**
- * Extracts the registrable site key used for dual-origin isolation checks.
+ * Extracts the registrable site key used for dual-origin isolation checks using Mozilla PSL (`tldts`) and `ipaddr.js`.
  */
 export function extractRegistrableSite(hostname: string): string {
   const normalized = normalizeHostnameInput(hostname);
   if (!normalized) return "";
 
-  if (isIpv4Address(normalized) || isIpv6Address(normalized)) {
+  if (ipaddr.isValid(normalized)) {
     return normalized;
   }
 
@@ -110,17 +79,12 @@ export function extractRegistrableSite(hostname: string): string {
     return "localhost";
   }
 
-  const labels = normalized.split(".").filter((label) => label.length > 0);
-  if (labels.length <= 2) {
-    return labels.join(".");
+  const parsed = parseDomain(normalized, { allowPrivateDomains: true });
+  if (parsed.domain) {
+    return parsed.domain;
   }
 
-  const lastTwo = labels.slice(-2).join(".");
-  if (THREE_LABEL_PUBLIC_SUFFIXES.has(lastTwo)) {
-    return labels.slice(-3).join(".");
-  }
-
-  return lastTwo;
+  return parsed.hostname ?? normalized;
 }
 
 /**
@@ -136,12 +100,22 @@ export function isLocalDevSandboxHostname(hostname: string): boolean {
 
 export function isLoopbackHostname(hostname: string): boolean {
   const normalized = normalizeHostnameInput(hostname);
-  return (
-    normalized === "localhost" ||
-    normalized === "127.0.0.1" ||
-    normalized === "::1" ||
-    normalized.endsWith(".localhost")
-  );
+  if (!normalized) return false;
+  if (normalized === "localhost" || normalized.endsWith(".localhost")) {
+    return true;
+  }
+  if (!ipaddr.isValid(normalized)) {
+    return false;
+  }
+  try {
+    const parsed = ipaddr.parse(normalized);
+    if (parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress()) {
+      return parsed.toIPv4Address().range() === "loopback";
+    }
+    return parsed.range() === "loopback";
+  } catch {
+    return false;
+  }
 }
 
 /**

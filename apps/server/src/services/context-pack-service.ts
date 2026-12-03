@@ -29,7 +29,7 @@ import type {
   TokenRuleRepo,
   WorkspaceRepo,
 } from "@inkade/db";
-import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -47,7 +47,6 @@ export class ContextPackService {
       readonly tokenRuleRepo: TokenRuleRepo;
       readonly auditRepo: AuditRepo;
       readonly viewQuery: ViewQueryService;
-      readonly spacesCache?: WorkspaceSpacesCache | undefined;
     },
     private readonly sseHub: SseHub,
     private readonly audit?: AuditService,
@@ -55,7 +54,7 @@ export class ContextPackService {
 
   async listPacks(principal: Principal): Promise<readonly ContextPack[]> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const packs = await this.deps.contextPackRepo.listContextPacks(principal.workspaceId);
@@ -77,7 +76,7 @@ export class ContextPackService {
     input: CreateContextPackInput,
   ): Promise<ContextPack> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -108,7 +107,7 @@ export class ContextPackService {
     input: UpdateContextPackInput,
   ): Promise<ContextPack> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -134,7 +133,7 @@ export class ContextPackService {
 
   async deletePack(principal: Principal, packId: ContextPackId | string): Promise<void> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
@@ -174,6 +173,7 @@ export class ContextPackService {
     principal: Principal,
     slug: string,
     maxTokensOverride?: number,
+    ctx?: ExecutionContext,
   ): Promise<RenderedContextPack> {
     const pack = await this.deps.contextPackRepo.getContextPackBySlug(
       principal.workspaceId,
@@ -184,7 +184,7 @@ export class ContextPackService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
 
@@ -252,7 +252,6 @@ export class ContextPackService {
             {
               documentRepo: this.deps.documentRepo,
               spaceRepo: this.deps.spaceRepo,
-              spacesCache: this.deps.spacesCache,
             },
             principal,
             {
@@ -333,19 +332,23 @@ export class ContextPackService {
 
     if (principal.kind === "token" && this.audit) {
       await this.audit
-        .recordCapturedEvent(principal, {
-          action: "read_context_pack",
-          resource: `context_pack:${pack.slug}`,
-          spaceId: null,
-          documentId: null,
-          decision: "allowed",
-          summary: `Context pack "${pack.slug}" (${rendered.totalTokens}/${rendered.budgetTokens} tokens, ${rendered.items.length} docs)`,
-          beforeRevisionId: null,
-          afterRevisionId: null,
-          diffPreview: null,
-          reversible: false,
-          irreversibleReason: null,
-        })
+        .recordCapturedEvent(
+          principal,
+          {
+            action: "read_context_pack",
+            resource: `context_pack:${pack.slug}`,
+            spaceId: null,
+            documentId: null,
+            decision: "allowed",
+            summary: `Context pack "${pack.slug}" (${rendered.totalTokens}/${rendered.budgetTokens} tokens, ${rendered.items.length} docs)`,
+            beforeRevisionId: null,
+            afterRevisionId: null,
+            diffPreview: null,
+            reversible: false,
+            irreversibleReason: null,
+          },
+          ctx,
+        )
         .catch(() => {});
     }
 
@@ -357,7 +360,7 @@ export class ContextPackService {
     requestOrigin: string,
   ): Promise<ConnectPingStatus & { readonly scopeSummary: ReturnType<typeof summarizeEffectiveScope> }> {
     const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spacesCache ?? this.deps.spaceRepo,
+      this.deps.spaceRepo,
       principal.workspaceId,
     );
     const scopeSummary = summarizeEffectiveScope(principal.scope, allSpaces);

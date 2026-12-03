@@ -6,6 +6,7 @@ import {
   workspaceGraphQuerySchema,
 } from "@inkade/core";
 import type { StorageDialect } from "@inkade/db";
+import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -94,10 +95,6 @@ export function registerPublicBootstrapRoutes(
     return c.json(payload);
   });
 
-  router.get("/public/sites/:slug/feed.xml", async (c) => {
-    return servePublicSiteFeedResponse(deps.services, c.req.param("slug"), c.req.url);
-  });
-
   router.post(
     "/auth/embed-ticket/exchange",
     zValidate("json", embedTicketExchangeInputSchema),
@@ -114,10 +111,17 @@ export function registerPublicBootstrapRoutes(
 
 export function registerAuthenticatedWorkspaceRoutes(
   router: Hono<InkadeAppEnv>,
-  deps: Pick<BootstrapRouteDeps, "services" | "embedTickets">,
+  deps: Pick<BootstrapRouteDeps, "services" | "embedTickets"> & {
+    readonly dispatcher: UseCaseDispatcher;
+  },
 ): void {
   router.get("/whoami", async (c) => {
-    const result = await deps.services.token.whoamiScope(c.get("principal"));
+    const result = await deps.dispatcher.dispatch({
+      op: "whoami_scope",
+      principal: c.get("principal"),
+      input: {},
+      ctx: c.get("execCtx"),
+    });
     return c.json(result);
   });
 
@@ -127,12 +131,12 @@ export function registerAuthenticatedWorkspaceRoutes(
   });
 
   router.get("/workspace/summary", async (c) => {
-    const summary = await deps.services.workspace.getSummary(c.get("principal"));
+    const summary = await deps.services.workspaceStats.getSummary(c.get("principal"));
     return c.json(summary);
   });
 
   router.get("/workspace/away-summary", zValidate("query", awaySummaryQuerySchema), async (c) => {
-    const summary = await deps.services.workspace.getAwaySummary(
+    const summary = await deps.services.workspaceStats.getAwaySummary(
       c.get("principal"),
       c.req.valid("query"),
     );
@@ -140,12 +144,12 @@ export function registerAuthenticatedWorkspaceRoutes(
   });
 
   router.get("/workspace/storage-buckets", async (c) => {
-    const buckets = await deps.services.workspace.getStorageBuckets(c.get("principal"));
+    const buckets = await deps.services.workspaceStats.getStorageBuckets(c.get("principal"));
     return c.json(buckets);
   });
 
   router.get("/workspace/graph", zValidate("query", workspaceGraphQuerySchema), async (c) => {
-    const graph = await deps.services.workspace.getWorkspaceGraph(
+    const graph = await deps.services.graph.getWorkspaceGraph(
       c.get("principal"),
       c.req.valid("query"),
     );
