@@ -13,8 +13,8 @@ import * as React from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { INKADE_MEDIA_QUERIES } from "../lib/breakpoints.ts";
 import { cn } from "../lib/utils.ts";
-import { Button } from "./button.tsx";
-import { Input } from "./input.tsx";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
+import { Input } from "../control-ui/adapters/inkade-input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 import { Separator } from "@ctrl-ui/react/ui/separator";
 import {

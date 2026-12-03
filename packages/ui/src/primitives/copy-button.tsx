@@ -7,7 +7,7 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { cn } from "../lib/utils.ts";
-import { Button, type ButtonProps } from "./button.tsx";
+import { Button, type ButtonProps } from "../control-ui/adapters/inkade-button.tsx";
 
 const DEFAULT_RESET_MS = 1500;
 

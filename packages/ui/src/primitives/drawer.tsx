@@ -7,7 +7,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { createContext, useContext } from "react";
 import { cn } from "../lib/utils.ts";
-import { Button } from "./button.tsx";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 
 export type DrawerSide = "right" | "left" | "top" | "bottom";

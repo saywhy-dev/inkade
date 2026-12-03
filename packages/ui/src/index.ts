@@ -69,8 +69,20 @@ export {
   AutocompleteValue,
   useAutocompleteFilter,
 } from "./primitives/autocomplete.tsx";
-export { Badge, type BadgeProps, badgeVariants } from "./primitives/badge.tsx";
-export { Button, type ButtonProps, buttonVariants } from "./primitives/button.tsx";
+export {
+  Badge,
+  type BadgeProps,
+  type BadgeSize,
+  type BadgeVariant,
+} from "./primitives/index.ts";
+export {
+  Button,
+  ButtonLabel,
+  type ButtonLabelProps,
+  type ButtonProps,
+  type ButtonSize,
+  type ButtonVariant,
+} from "./primitives/index.ts";
 export {
   Card,
   CardContent,
@@ -209,7 +221,11 @@ export {
   type HoldConfirmButtonProps,
   type HoldConfirmSize,
 } from "./primitives/hold-confirm-button.tsx";
-export { Input, InputPrimitive, type InputProps } from "./primitives/input.tsx";
+export {
+  Input,
+  type InputProps,
+  type InputSize,
+} from "./primitives/index.ts";
 export { Kbd, KbdGroup } from "./primitives/index.ts";
 export {
   DropdownMenu,

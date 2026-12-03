@@ -6,7 +6,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { GlideHighlight } from "./glide-highlight.tsx";
-import { Input } from "./input.tsx";
+import { Input } from "../control-ui/adapters/inkade-input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 
 export const Autocomplete: typeof AutocompletePrimitive.Root =

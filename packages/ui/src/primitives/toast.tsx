@@ -8,7 +8,7 @@ import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
 import { RestartIcon } from "@solar-icons/react/linear/restart";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
-import { buttonVariants } from "./button.tsx";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
 
 const TOAST_ICONS = {
   error: DangerCircleIcon,
@@ -169,8 +169,8 @@ function Toasts({
                 </div>
                 {toast.actionProps && (
                   <Toast.Action
-                    className={buttonVariants({ size: "xs" })}
                     data-slot="toast-action"
+                    render={<Button size="xs" />}
                   >
                     {toast.actionProps.children}
                   </Toast.Action>

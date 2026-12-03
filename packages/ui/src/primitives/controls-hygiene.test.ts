@@ -3,41 +3,61 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button, buttonVariants } from "./button.tsx";
-import { Input } from "./input.tsx";
-import { Checkbox, Field, FieldLabel, Switch, Textarea } from "./index.ts";
+import { Badge, Button, Checkbox, Field, FieldLabel, Input, Kbd, Switch, Textarea } from "./index.ts";
 import { ScrollArea } from "./scroll-area.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./select.tsx";
 import { Tabs, TabsList, TabsTab } from "./tabs.tsx";
 
 describe("controls-hygiene", () => {
-  it("normalizes Button radii and replaces diffuse ring halo with crisp focus-visible outline", () => {
-    const xsHtml = renderToStaticMarkup(
+  it("renders Button with the Control UI variant/tone/size contract and a stable loading state", () => {
+    const outlineHtml = renderToStaticMarkup(
       React.createElement(Button, { size: "xs", variant: "outline" }, "Edit"),
     );
-    const iconXsHtml = renderToStaticMarkup(
+    expect(outlineHtml).toContain('data-control-ui="button"');
+    expect(outlineHtml).toContain('data-variant="surface"');
+    expect(outlineHtml).toContain('data-tone="neutral"');
+    expect(outlineHtml).toContain('data-size="xs"');
+    expect(outlineHtml).toContain('type="button"');
+    expect(outlineHtml).toContain("h-7");
+
+    const primaryHtml = renderToStaticMarkup(
+      React.createElement(Button, { variant: "default" }, "Save"),
+    );
+    expect(primaryHtml).toContain('data-variant="solid"');
+    expect(primaryHtml).toContain('data-tone="primary"');
+
+    const dangerHtml = renderToStaticMarkup(
+      React.createElement(Button, { variant: "destructive" }, "Delete"),
+    );
+    expect(dangerHtml).toContain('data-variant="solid"');
+    expect(dangerHtml).toContain('data-tone="danger"');
+
+    const iconHtml = renderToStaticMarkup(
       React.createElement(Button, { size: "icon-xs", variant: "ghost", "aria-label": "Close" }, "x"),
     );
+    expect(iconHtml).toContain('data-icon-only="true"');
+    expect(iconHtml).toContain("size-7");
 
-    expect(xsHtml).toContain("rounded-md");
-    expect(xsHtml).not.toContain("rounded-sm");
-    expect(xsHtml).toContain("focus-visible:outline-2");
-    expect(xsHtml).toContain("var(--border-focus)");
-    expect(xsHtml).not.toContain("ring-offset-1");
-    expect(xsHtml).not.toContain("ring-2");
-    expect(xsHtml).not.toContain("not-dark:bg-clip-padding");
-    expect(xsHtml).not.toContain("before:shadow");
-
-    expect(iconXsHtml).toContain("rounded-md");
-    expect(iconXsHtml).not.toContain("rounded-sm");
-    expect(iconXsHtml).not.toContain("ring-offset-1");
+    const loadingHtml = renderToStaticMarkup(
+      React.createElement(Button, { loading: true }, "Save"),
+    );
+    expect(loadingHtml).toContain('data-loading=""');
+    expect(loadingHtml).toContain('aria-disabled="true"');
+    expect(loadingHtml).toContain("disabled");
+    expect(loadingHtml).toContain('data-control-ui="spinner"');
+    expect(loadingHtml).toContain('data-slot="button-loading-indicator"');
+    expect(loadingHtml).toContain("sr-only");
   });
 
-  it("renders Input and Textarea with single-stroke focus border and supports xs + start/end addons", () => {
+  it("renders Input and Textarea on the Control UI field contract with addons", () => {
     const inputHtml = renderToStaticMarkup(
       React.createElement(Input, { placeholder: "Template name" }),
     );
+    expect(inputHtml).toContain('data-control-ui="input"');
+    expect(inputHtml).toContain('data-control-family="field"');
+    expect(inputHtml).toContain("h-8.5");
+
     const xsAddonInputHtml = renderToStaticMarkup(
       React.createElement(Input, {
         placeholder: "Filter...",
@@ -46,28 +66,31 @@ describe("controls-hygiene", () => {
         endAddon: React.createElement("button", { type: "button" }, "x"),
       }),
     );
+    expect(xsAddonInputHtml).toContain('data-control-ui="input-group"');
+    expect(xsAddonInputHtml).toContain('data-slot="addon"');
+    expect(xsAddonInputHtml).toContain('data-size="xs"');
+    expect(xsAddonInputHtml).toContain("h-6.5");
+    expect(xsAddonInputHtml).toContain('data-control-ui="input-group" data-control-family="field" data-field-kind="input-group" data-slot="addon"');
+
+    const unstyledHtml = renderToStaticMarkup(
+      React.createElement(Input, { unstyled: true, placeholder: "Inline" }),
+    );
+    expect(unstyledHtml).toContain('data-slot="input"');
+    expect(unstyledHtml).not.toContain('data-control-ui="input"');
+
+    const numericSizeHtml = renderToStaticMarkup(
+      React.createElement(Input, { nativeInput: true, size: 4 }),
+    );
+    expect(numericSizeHtml).toContain('size="4"');
+
     const textareaHtml = renderToStaticMarkup(
       React.createElement(Textarea, { placeholder: "Notes" }),
     );
-
-    expect(inputHtml).toContain("var(--border-focus)");
-    expect(inputHtml).not.toContain("has-focus-visible:ring-2");
-    expect(inputHtml).not.toContain("ring-ring/25");
-    expect(inputHtml).not.toContain("not-dark:bg-clip-padding");
-    expect(inputHtml).not.toContain("before:shadow");
-
     expect(textareaHtml).toContain('data-control-ui="textarea"');
     expect(textareaHtml).toContain('data-field-kind="textarea"');
     expect(textareaHtml).toContain("field-sizing-content");
     expect(textareaHtml).not.toContain("has-focus-visible:ring-2");
     expect(textareaHtml).not.toContain("before:shadow");
-
-    expect(xsAddonInputHtml).toContain('data-size="xs"');
-    expect(xsAddonInputHtml).toContain("sm:h-5.5");
-    expect(xsAddonInputHtml).toContain('data-slot="input-start-addon"');
-    expect(xsAddonInputHtml).toContain('data-slot="input-end-addon"');
-    expect(xsAddonInputHtml).toContain("ps-1.5");
-    expect(xsAddonInputHtml).toContain("pe-1.5");
   });
 
   it("renders SegmentedControl with concentric item radii, sm height parity, and single-stroke indicator", () => {
@@ -116,6 +139,13 @@ describe("controls-hygiene", () => {
     expect(switchHtml).toContain('data-control-ui="switch"');
     expect(switchHtml).toContain('data-slot="thumb"');
     expect(switchHtml).not.toContain("indigo-500");
+
+    const badgeHtml = renderToStaticMarkup(
+      React.createElement(Badge, { variant: "warning", size: "sm" }, "Beta"),
+    );
+    expect(badgeHtml).toContain('data-control-ui="badge"');
+    expect(badgeHtml).toContain('data-color="yellow"');
+    expect(badgeHtml).toContain('data-size="sm"');
 
     const checkboxHtml = renderToStaticMarkup(
       React.createElement(Checkbox, { defaultChecked: true }),
@@ -177,11 +207,11 @@ describe("controls-hygiene", () => {
     expect(fieldHtml).toContain('data-control-ui="textarea"');
     expect(fieldHtml).not.toContain("inline-grid");
 
-    const primaryKbdCls = buttonVariants({ size: "xs", variant: "default" });
-    const destructiveCls = buttonVariants({ variant: "destructive" });
-    expect(primaryKbdCls).toContain("[&_[data-control-ui=kbd]]:text-current");
-    expect(primaryKbdCls).toContain("[&_[data-control-ui=kbd]]:h-4");
-    expect(destructiveCls).toContain("[&_[data-control-ui=kbd]]:text-current");
+    const buttonWithKbdHtml = renderToStaticMarkup(
+      React.createElement(Button, { size: "xs", variant: "default" }, React.createElement(Kbd, null, "K")),
+    );
+    expect(buttonWithKbdHtml).toContain("data-control-ui=kbd");
+    expect(buttonWithKbdHtml).toContain('data-control-ui="kbd"');
 
     const scrollHtml = renderToStaticMarkup(
       React.createElement(

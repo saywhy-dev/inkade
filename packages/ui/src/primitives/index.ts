@@ -9,13 +9,17 @@ export { clamp, cn, prefersReducedMotion } from "../lib/utils.ts";
 export {
   Badge,
   type BadgeProps,
-  badgeVariants,
-} from "./badge.tsx";
+  type BadgeSize,
+  type BadgeVariant,
+} from "../control-ui/adapters/inkade-badge.tsx";
 export {
   Button,
+  ButtonLabel,
+  type ButtonLabelProps,
   type ButtonProps,
-  buttonVariants,
-} from "./button.tsx";
+  type ButtonSize,
+  type ButtonVariant,
+} from "../control-ui/adapters/inkade-button.tsx";
 export {
   Card,
   CardContent,
@@ -68,7 +72,11 @@ export {
   type HoldConfirmButtonProps,
   type HoldConfirmSize,
 } from "./hold-confirm-button.tsx";
-export { Input, InputPrimitive, type InputProps } from "./input.tsx";
+export {
+  Input,
+  type InputProps,
+  type InputSize,
+} from "../control-ui/adapters/inkade-input.tsx";
 export { Kbd, KbdGroup } from "@ctrl-ui/react/ui/kbd";
 export {
   clampScrubValue,
