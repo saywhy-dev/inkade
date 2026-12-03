@@ -1,7 +1,7 @@
-import { renderTemplateVariables } from "@inkade/clipper-core/templates";
 import {
   formatUtcIsoDate,
   InkadeError,
+  renderTemplateVariables,
   type ApiTokenId,
   type ApplyDocumentTemplateInput,
   type CreateDocumentTemplateInput,

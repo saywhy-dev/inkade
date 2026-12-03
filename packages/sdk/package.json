@@ -8,7 +8,6 @@
     ".": "./src/index.ts",
     "./offline": "./src/offline.ts",
     "./sync": "./src/sync.ts",
-    "./tools": "./src/tools.ts",
     "./embed": "./src/embed.ts",
     "./react": "./src/react/index.ts"
   },
@@ -19,8 +18,7 @@
     "lib0": "^0.2.120",
     "y-indexeddb": "^9.0.12",
     "y-protocols": "^1.0.7",
-    "yjs": "^13.6.33",
-    "zod": "^4.6.0"
+    "yjs": "^13.6.33"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.75.0",

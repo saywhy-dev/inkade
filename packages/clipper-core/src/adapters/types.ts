@@ -1,6 +1,6 @@
-import type { SiteAdapterExecutionContext, SiteAdapterResult } from "@inkade/clipper-core/extractor";
-import { collectImageUrlsFromDocument, resolveAbsoluteHttpUrl } from "@inkade/clipper-core/extractor";
-import { htmlToInkadeMarkdown } from "@inkade/clipper-core/markdown";
+import type { SiteAdapterExecutionContext, SiteAdapterResult } from "../dom-utils.ts";
+import { collectImageUrlsFromDocument, resolveAbsoluteHttpUrl } from "../dom-utils.ts";
+import { htmlToInkadeMarkdown } from "../markdown.ts";
 
 export interface SiteAdapter {
   readonly id: string;

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./adapters": "./src/adapters/index.ts",
     "./extractor": "./src/extractor.ts",
     "./markdown": "./src/markdown.ts",
     "./shadow-dom": "./src/shadow-dom.ts",

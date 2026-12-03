@@ -1,5 +1,10 @@
 import {
   assertGovernanceAllowed,
+  evaluateScopeAccess,
+  InkadeError,
+  matchProjectScopeRules,
+  type MatchProjectScopeRulesInput,
+  type MatchProjectScopeRulesResponse,
   type ProjectRuleId,
   type ProjectScopeRule,
   type ProjectScopeRuleInput,
@@ -20,8 +25,47 @@ export class ScopeRuleService {
     private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
+  private async assertWorkspaceReadPrincipal(principal: Principal): Promise<void> {
+    if (principal.kind === "user" || principal.scope.spaceIds === "*") {
+      return;
+    }
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.spacesCache ?? this.spaceRepo,
+      principal.workspaceId,
+    );
+    const hasReadableSpace = allSpaces.some(
+      (space) =>
+        evaluateScopeAccess(
+          principal.scope,
+          "read",
+          { spaceId: space.id, resourceType: "space" },
+          allSpaces,
+        ).allowed,
+    );
+    if (!hasReadableSpace) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        "Workspace read permission is required to access project scope rules",
+      );
+    }
+  }
+
   async listRules(principal: Principal): Promise<readonly ProjectScopeRule[]> {
+    await this.assertWorkspaceReadPrincipal(principal);
     return this.tokenRuleRepo.listProjectScopeRules(principal.workspaceId);
+  }
+
+  async matchRules(
+    principal: Principal,
+    input: MatchProjectScopeRulesInput,
+  ): Promise<MatchProjectScopeRulesResponse> {
+    await this.assertWorkspaceReadPrincipal(principal);
+    const rules = await this.tokenRuleRepo.listProjectScopeRules(principal.workspaceId);
+    const matches = matchProjectScopeRules(input, rules);
+    return {
+      matched: matches[0] ?? null,
+      matches,
+    };
   }
 
   async createRule(

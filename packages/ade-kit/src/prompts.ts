@@ -1,4 +1,5 @@
 import type {
+  AdeKind,
   DocumentKind,
   DocumentRecord,
   OutlineNode,
@@ -24,11 +25,17 @@ export interface DispatchReferenceContext {
 }
 
 export interface DispatchPromptInput {
-  readonly document: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "title" | "dailyDate">;
+  readonly adeKind?: AdeKind | undefined;
+  readonly document: Pick<DocumentRecord, "id" | "title"> & {
+    readonly spaceId?: SpaceId | undefined;
+    readonly kind?: DocumentKind | undefined;
+    readonly dailyDate?: string | null | undefined;
+  };
   readonly node?: Pick<OutlineNode, "id" | "contentMarkdown" | "checked"> | null | undefined;
   readonly ancestors?: readonly Pick<OutlineNode, "id" | "contentMarkdown">[] | undefined;
   readonly children?: readonly Pick<OutlineNode, "id" | "contentMarkdown">[] | undefined;
   readonly selectionAnchor?: SelectionAnchor | null | undefined;
+  readonly excerpt?: string | undefined;
   readonly references?: readonly DispatchReferenceContext[] | undefined;
   readonly projectRule?:
     | (Pick<ProjectScopeRule, "id"> & {
@@ -120,11 +127,13 @@ export function buildAgentContextPrompt(
  */
 export function buildDispatchPrompt(input: DispatchPromptInput): string {
   const {
+    adeKind,
     document,
     node,
     ancestors,
     children,
     selectionAnchor,
+    excerpt,
     references,
     projectRule,
     extraInstructions,
@@ -132,12 +141,14 @@ export function buildDispatchPrompt(input: DispatchPromptInput): string {
 
   const taskSummary = node
     ? node.contentMarkdown.trim()
-    : selectionAnchor
-      ? selectionAnchor.quote.trim()
-      : document.title;
+    : excerpt?.trim()
+      ? excerpt.trim()
+      : selectionAnchor
+        ? selectionAnchor.quote.trim()
+        : document.title;
 
   const lines: string[] = [
-    `Work on this task dispatched from Inkade (${document.kind}: "${document.title}"):`,
+    `Work on this task dispatched from Inkade (${document.kind ?? "document"}: "${document.title}"):`,
     "",
     `> ${taskSummary || "(empty item)"}`,
   ];
@@ -173,8 +184,15 @@ export function buildDispatchPrompt(input: DispatchPromptInput): string {
 
   lines.push("", "## Inkade Callback Coordinates");
   lines.push(`- documentId: ${document.id}`);
-  lines.push(`- spaceId: ${document.spaceId}`);
-  lines.push(`- kind: ${document.kind}`);
+  if (document.spaceId) {
+    lines.push(`- spaceId: ${document.spaceId}`);
+  }
+  if (document.kind) {
+    lines.push(`- kind: ${document.kind}`);
+  }
+  if (adeKind) {
+    lines.push(`- adeKind: ${adeKind}`);
+  }
   if (document.dailyDate) {
     lines.push(`- dailyDate: ${document.dailyDate}`);
   }

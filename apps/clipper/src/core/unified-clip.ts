@@ -35,6 +35,7 @@ export async function resolveTemplatePlanForArticle(input: {
   readonly article: ExtractedArticle;
   readonly templates?: readonly ClipperTemplate[] | undefined;
   readonly aiProvider?: ClipperAiProviderConfig | undefined;
+  readonly client?: Pick<InkadeClient, "ai"> | undefined;
   readonly selection?: ExtractedHighlightAnchor | null | undefined;
   readonly selectionMarkdown?: string | undefined;
   readonly highlights?: readonly DocumentHighlight[] | undefined;
@@ -72,12 +73,13 @@ export async function resolveTemplatePlanForArticle(input: {
     highlights: input.highlights,
   });
 
-  if (plan.pendingPrompts.length > 0 && input.aiProvider) {
+  if (plan.pendingPrompts.length > 0 && (input.client || input.aiProvider)) {
     plan = await resolveTemplateAiPrompts(
       input.aiProvider,
       input.article,
       plan,
       input.fetchFn,
+      input.client ? { client: input.client } : undefined,
     );
   }
 
@@ -164,6 +166,7 @@ export async function executeUnifiedClip(
       article: input.extracted,
       templates: input.templates,
       aiProvider: input.aiProvider,
+      client,
       selection: input.selection,
       selectionMarkdown: input.selectionMarkdown,
       highlights: existingLookup?.highlights,

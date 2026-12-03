@@ -5,7 +5,6 @@ import {
   type ClipperFetchLike,
   type PageExtractionBundle,
 } from "@inkade/clipper-core/extractor";
-import "../core/adapters/registry.ts";
 import { getWebExt } from "../shared/webext.ts";
 
 declare global {

@@ -1,4 +1,3 @@
-import { matchGlob, type ProjectScopeRule } from "@inkade/core";
 import type { InkadeTranslationSchema } from "@inkade/i18n";
 
 export type SettingsTranslationKey =
@@ -393,45 +392,6 @@ export function groupSettingsSections(
     }
   }
   return groups;
-}
-
-/**
- * Evaluates whether a ProjectScopeRule matches a candidate repository name, git remote, or local path.
- */
-export function evaluateScopeRuleMatch(
-  rule: Pick<ProjectScopeRule, "matchType" | "pattern">,
-  input: string,
-): boolean {
-  const candidate = input.trim();
-  const pattern = rule.pattern.trim();
-  if (!candidate || !pattern) return false;
-
-  if (rule.matchType === "path_glob") {
-    return matchGlob(pattern, candidate);
-  }
-  if (rule.matchType === "repo_name") {
-    return (
-      candidate.toLowerCase() === pattern.toLowerCase() ||
-      matchGlob(pattern, candidate)
-    );
-  }
-  // git_remote
-  return (
-    candidate.toLowerCase().includes(pattern.toLowerCase()) ||
-    matchGlob(pattern, candidate)
-  );
-}
-
-/**
- * Returns matching rules ordered from highest priority to lowest.
- */
-export function matchScopeRules<
-  T extends Pick<ProjectScopeRule, "matchType" | "pattern" | "priority">,
->(rules: readonly T[], input: string): readonly T[] {
-  if (!input.trim()) return [];
-  return rules
-    .filter((rule) => evaluateScopeRuleMatch(rule, input))
-    .sort((a, b) => b.priority - a.priority);
 }
 
 export function formatByteSize(bytes: number): string {

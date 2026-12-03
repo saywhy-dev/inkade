@@ -25,7 +25,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { CropIcon } from "@solar-icons/react/linear/crop";
 import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { isAiProviderReady } from "../../core/interpreter.ts";
+import { isAiInterpreterReady } from "../../core/interpreter.ts";
 import { TagChipsInput } from "../TagChipsInput.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { usePopupStore } from "../stores/popup-store.ts";
@@ -53,7 +53,13 @@ export function PopupClipForm({
   onClipPage,
 }: PopupClipFormProps) {
   const { t } = useInkadeTranslation();
-  const aiProvider = useClipperSettingsStore((s) => s.settings.aiProvider);
+  const settings = useClipperSettingsStore((s) => s.settings);
+  const aiReady = isAiInterpreterReady(
+    settings.aiProvider,
+    settings.serverUrl.trim() && settings.token.trim()
+      ? { serverUrl: settings.serverUrl.trim(), token: settings.token.trim() }
+      : undefined,
+  );
   const {
     extracted,
     spaces,
@@ -222,7 +228,7 @@ export function PopupClipForm({
             onClick={onRunAiEnrich}
             size="xs"
             title={
-              isAiProviderReady(aiProvider)
+              aiReady
                 ? t("clipper.aiEnrichBtn")
                 : t("clipper.aiNotConfiguredHint")
             }

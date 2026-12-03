@@ -3,6 +3,7 @@ import { InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { CLIPPER_OFFLINE_QUEUE_KEY, loadOfflineQueueItems } from "../shared/storage.ts";
 import {
   generateAiSummaryAndTags,
+  isAiInterpreterReady,
   isAiProviderReady,
   resolveTemplateAiPrompts,
   runAiPrompt,
@@ -266,6 +267,79 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
     );
     expect(enriched.summary).toBe("- CRDT summary");
     expect(enriched.tags).toEqual(["local-first", "crdt"]);
+  });
+
+  test("delegates AI prompts and enrichment to Inkade server gateway when connected without BYOK key", async () => {
+    const disabledConfig = {
+      enabled: false,
+      kind: "openai-compatible" as const,
+      baseUrl: "",
+      model: "",
+      apiKey: "",
+    };
+    const rewriteCalls: Array<{
+      action?: string | undefined;
+      prompt?: string | undefined;
+      docTitle?: string | undefined;
+    }> = [];
+    const mockAiClient: Pick<InkadeClient, "ai"> = {
+      ai: {
+        getSettings: () => Promise.reject(new Error("unused")),
+        updateSettings: () => Promise.reject(new Error("unused")),
+        testEmbedding: () => Promise.reject(new Error("unused")),
+        askStream: () => Promise.reject(new Error("unused")),
+        rewriteStream: (input) => {
+          rewriteCalls.push({
+            action: input.action,
+            prompt: input.prompt,
+            docTitle: input.docTitle,
+          });
+          if (input.prompt?.includes("Summarize the article")) {
+            return Promise.resolve('{"summary":"- Server gateway summary","tags":["server-ai","crdt"]}');
+          }
+          return Promise.resolve("- Server gateway answer");
+        },
+      },
+    };
+
+    expect(isAiProviderReady(disabledConfig)).toBe(false);
+    expect(isAiInterpreterReady(disabledConfig, { client: mockAiClient })).toBe(true);
+
+    const directOut = await runAiPrompt(disabledConfig, {
+      prompt: "Extract thesis",
+      article: SAMPLE_ARTICLE,
+      server: { client: mockAiClient },
+    });
+    expect(directOut).toBe("- Server gateway answer");
+
+    const tpl = clipperTemplateSchema.parse({
+      id: "tpl_server_ai",
+      name: "Server AI Note",
+      triggers: [],
+      titleTemplate: "{{title}}",
+      tagsTemplate: "clip",
+      contentTemplate: `## Summary\n{{"Write a one-sentence takeaway"}}\n\n{{content}}`,
+    });
+    const plan = renderClipTemplate(tpl, { article: SAMPLE_ARTICLE });
+    const resolved = await resolveTemplateAiPrompts(
+      disabledConfig,
+      SAMPLE_ARTICLE,
+      plan,
+      undefined,
+      { client: mockAiClient },
+    );
+    expect(resolved.pendingPrompts).toHaveLength(0);
+    expect(resolved.contentMarkdown).toContain("- Server gateway answer");
+
+    const enriched = await generateAiSummaryAndTags(
+      disabledConfig,
+      SAMPLE_ARTICLE,
+      undefined,
+      { client: mockAiClient },
+    );
+    expect(enriched.summary).toBe("- Server gateway summary");
+    expect(enriched.tags).toEqual(["server-ai", "crdt"]);
+    expect(rewriteCalls.length).toBe(3);
   });
 
   test("offline queue classifies retryable errors, enqueues FIFO items, updates badge, and flushes cleanly", async () => {

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { buildDispatchPrompt } from "@inkade/ade-kit";
+import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import { setInkadeLocale } from "@inkade/i18n";
 import { formatDailyHeading, getRelativeDailyBadge, shiftDailyDate } from "@inkade/views/lib/dates";
-import { buildAdeDispatchPrompt, buildMcpConfigSnippet } from "@inkade/views/lib/mcp-snippet";
+import { buildMcpConfigSnippet } from "@inkade/views/lib/mcp-snippet";
 import { isImeEvent } from "@inkade/views/lib/shortcuts";
 
 describe("apps/web helpers", () => {
@@ -24,21 +26,28 @@ describe("apps/web helpers", () => {
     expect(parsed.mcpServers.inkade.headers.Authorization).toBe("Bearer ink_secret_123");
   });
 
-  test("buildAdeDispatchPrompt includes node, section, excerpt, and task", () => {
-    const prompt = buildAdeDispatchPrompt({
+  test("buildDispatchPrompt includes node, section, excerpt, and task", () => {
+    const prompt = buildDispatchPrompt({
       adeKind: "bb",
-      documentTitle: "Daily · 2026-11-24",
-      documentId: "doc_123",
-      nodeId: "nod_456",
+      document: {
+        id: asDocumentId("doc_123"),
+        title: "Daily · 2026-11-24",
+        kind: "outline",
+      },
+      node: {
+        id: asOutlineNodeId("nod_456"),
+        contentMarkdown: "Investigate BM25 weights",
+        checked: false,
+      },
       selectionAnchor: { quote: "FTS5 ranking", headingSlug: "search" },
       excerpt: "Investigate BM25 weights",
-      instruction: "Compare alternatives",
+      extraInstructions: "Compare alternatives",
     });
-    expect(prompt).toContain("[Inkade Context · BB]");
-    expect(prompt).toContain("Outline Node: nod_456");
-    expect(prompt).toContain("Section: #search");
+    expect(prompt).toContain("documentId: doc_123");
+    expect(prompt).toContain("nodeId: nod_456");
+    expect(prompt).toContain("Heading slug: search");
     expect(prompt).toContain("> Investigate BM25 weights");
-    expect(prompt).toContain("Compare alternatives");
+    expect(prompt).toContain("Additional instructions: Compare alternatives");
   });
 
   test("date helpers shift calendar days and compute locale-aware relative badges", () => {

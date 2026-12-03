@@ -33,3 +33,5 @@ export * from "./tool-definitions.ts";
 export * from "./trust.ts";
 export * from "./wake.ts";
 export * from "./sandbox-origin.ts";
+export * from "./template-vars.ts";
+export * from "./scope-rules.ts";

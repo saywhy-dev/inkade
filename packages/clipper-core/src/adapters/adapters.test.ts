@@ -1,4 +1,4 @@
-import { extractArticleFromDocumentAsync } from "@inkade/clipper-core/extractor";
+import { extractArticleFromDocument, extractArticleFromDocumentAsync } from "../extractor.ts";
 import { describe, expect, test } from "bun:test";
 import { parseHTML } from "linkedom";
 import { extractWithSiteAdapters, BUILTIN_SITE_ADAPTERS } from "./registry.ts";
@@ -6,6 +6,30 @@ import { extractWithSiteAdapters, BUILTIN_SITE_ADAPTERS } from "./registry.ts";
 describe("@inkade/clipper 8 Chinese & Video SiteAdapters", () => {
   test("registry registers all 8 specialized adapters", () => {
     expect(BUILTIN_SITE_ADAPTERS).toHaveLength(8);
+  });
+
+  test("default builtin adapters run automatically without adapterOverride and can be disabled", async () => {
+    const { document } = parseHTML(`
+      <html>
+        <body>
+          <h1 id="activity-name">默认内置适配器验证</h1>
+          <a id="js_name">Inkade 实验室</a>
+          <div id="js_content"><p>无需全局单例即可自动命中 WeChat 适配器。</p></div>
+        </body>
+      </html>
+    `);
+    const url = "https://mp.weixin.qq.com/s?__biz=MzA1&mid=101&idx=1&sn=abc";
+
+    const asyncExtracted = await extractArticleFromDocumentAsync(document, url);
+    expect(asyncExtracted.extractor).toBe("adapter:wechat");
+    expect(asyncExtracted.title).toBe("默认内置适配器验证");
+
+    const syncExtracted = extractArticleFromDocument(document, url);
+    expect(syncExtracted.extractor).toBe("adapter:wechat");
+    expect(syncExtracted.markdown).toContain("无需全局单例即可自动命中 WeChat 适配器");
+
+    const bypassed = await extractArticleFromDocumentAsync(document, url, { siteAdapters: false });
+    expect(bypassed.extractor).not.toBe("adapter:wechat");
   });
 
   test("wechatAdapter extracts title, account, time, content, and upgrades data-src images", async () => {

@@ -20,17 +20,17 @@ import {
   resolveToggledSurfaceTheme,
   type AuditLogRecord,
 } from "@inkade/core";
+import { evaluateProjectScopeRule, matchProjectScopeRules } from "@inkade/ade-kit";
+import { asProjectRuleId } from "@inkade/core";
 import { computeBucketMeterLayout } from "@inkade/ui";
 import { usePreferencesStore, USER_PREFERENCES_STORAGE_KEY } from "@inkade/views";
 import { runWithThemeRipple } from "../../lib/theme.ts";
 import {
   DEFAULT_SETTINGS_SECTION,
-  evaluateScopeRuleMatch,
   filterSettingsSections,
   formatByteSize,
   groupSettingsSections,
   isSettingsSection,
-  matchScopeRules,
   resolveSettingsSection,
   SETTINGS_SECTIONS,
 } from "./types.ts";
@@ -112,7 +112,7 @@ describe("settings/types helpers", () => {
     expect(onlyAudit[0]?.group).toBe("agentSecurity");
   });
 
-  test("evaluateScopeRuleMatch & matchScopeRules evaluate all matchTypes and sort by priority", () => {
+  test("evaluateProjectScopeRule & matchProjectScopeRules evaluate all matchTypes and sort by priority", () => {
     const repoRule = { matchType: "repo_name" as const, pattern: "inkade", priority: 5 };
     const remoteRule = {
       matchType: "git_remote" as const,
@@ -125,26 +125,61 @@ describe("settings/types helpers", () => {
       priority: 25,
     };
 
-    expect(evaluateScopeRuleMatch(repoRule, "Inkade")).toBe(true);
-    expect(evaluateScopeRuleMatch(repoRule, "other-repo")).toBe(false);
-    expect(evaluateScopeRuleMatch(repoRule, "   ")).toBe(false);
+    expect(evaluateProjectScopeRule(repoRule, "Inkade")).toBe(true);
+    expect(evaluateProjectScopeRule(repoRule, "other-repo")).toBe(false);
+    expect(evaluateProjectScopeRule(repoRule, "   ")).toBe(false);
 
-    expect(evaluateScopeRuleMatch(remoteRule, "git@github.com:acme/inkade.git")).toBe(false);
-    expect(evaluateScopeRuleMatch(remoteRule, "https://github.com/acme/inkade.git")).toBe(true);
+    expect(evaluateProjectScopeRule(remoteRule, "git@github.com:acme/inkade.git")).toBe(true);
+    expect(evaluateProjectScopeRule(remoteRule, "https://github.com/acme/inkade.git")).toBe(true);
 
-    expect(evaluateScopeRuleMatch(globRule, "/Users/alice/projects/inkade/apps/web")).toBe(true);
-    expect(evaluateScopeRuleMatch(globRule, "/Users/alice/other/apps/web")).toBe(false);
+    expect(evaluateProjectScopeRule(globRule, "/Users/alice/projects/inkade/apps/web")).toBe(true);
+    expect(evaluateProjectScopeRule(globRule, "/Users/alice/other/apps/web")).toBe(false);
 
-    const matched = matchScopeRules(
+    const matched = matchProjectScopeRules(
+      {
+        repoName: "other-repo",
+        gitRemote: "git@github.com:acme/inkade.git",
+        localPath: "/Users/alice/work/inkade/README.md",
+      },
       [
-        { id: "r1", ...repoRule },
-        { id: "r2", matchType: "git_remote" as const, pattern: "inkade", priority: 20 },
-        { id: "r3", matchType: "path_glob" as const, pattern: "**/inkade/**", priority: 30 },
+        {
+          id: asProjectRuleId("rul_1"),
+          writableSpaceIds: [],
+          readonlySpaceIds: [],
+          ...repoRule,
+        },
+        {
+          id: asProjectRuleId("rul_2"),
+          matchType: "git_remote" as const,
+          pattern: "acme/inkade",
+          writableSpaceIds: [],
+          readonlySpaceIds: [],
+          priority: 20,
+        },
+        {
+          id: asProjectRuleId("rul_3"),
+          matchType: "path_glob" as const,
+          pattern: "**/inkade/**",
+          writableSpaceIds: [],
+          readonlySpaceIds: [],
+          priority: 30,
+        },
       ],
-      "/Users/alice/work/inkade/README.md",
     );
-    expect(matched.map((r) => r.id)).toEqual(["r3", "r2"]);
-    expect(matchScopeRules([repoRule], "")).toEqual([]);
+    expect(matched.map((m) => m.rule.id)).toEqual([
+      asProjectRuleId("rul_3"),
+      asProjectRuleId("rul_2"),
+    ]);
+    expect(
+      matchProjectScopeRules("", [
+        {
+          id: asProjectRuleId("rul_empty"),
+          writableSpaceIds: [],
+          readonlySpaceIds: [],
+          ...repoRule,
+        },
+      ]),
+    ).toEqual([]);
   });
 
   test("formatByteSize formats B, KB, MB, and GB cleanly", () => {

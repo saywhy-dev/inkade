@@ -44,8 +44,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { z } from "zod";
+import { buildDispatchPrompt } from "@inkade/ade-kit";
 import { type DispatchThreadTarget, useInkadeViewsContext } from "../context.tsx";
-import { buildAdeDispatchPrompt } from "../lib/mcp-snippet.ts";
 
 export type DispatchAdeTarget = DispatchThreadTarget;
 
@@ -170,13 +170,18 @@ export function DispatchAdeDialog({
 
   const basePromptPreview = useMemo(() => {
     if (!target) return "";
-    return buildAdeDispatchPrompt({
+    return buildDispatchPrompt({
       adeKind,
-      documentTitle: target.documentTitle,
-      documentId: target.documentId,
-      nodeId: target.nodeId,
-      excerpt: target.excerpt,
+      document: {
+        id: target.documentId,
+        title: target.documentTitle,
+        kind: target.nodeId ? "outline" : "article",
+      },
+      node: target.nodeId
+        ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
+        : null,
       selectionAnchor: target.selectionAnchor,
+      excerpt: target.excerpt,
     });
   }, [target, adeKind]);
 
@@ -220,14 +225,20 @@ export function DispatchAdeDialog({
         unreadResult: false,
       });
 
-      const fullPrompt = buildAdeDispatchPrompt({
+      const extraInstructions = [payload.prompt.trim(), mentionSuffix].filter(Boolean).join("\n");
+      const fullPrompt = buildDispatchPrompt({
         adeKind: payload.adeKind,
-        documentTitle: target.documentTitle,
-        documentId: target.documentId,
-        nodeId: target.nodeId,
-        excerpt: target.excerpt,
+        document: {
+          id: target.documentId,
+          title: target.documentTitle,
+          kind: target.nodeId ? "outline" : "article",
+        },
+        node: target.nodeId
+          ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
+          : null,
         selectionAnchor: target.selectionAnchor,
-        instruction: [payload.prompt.trim(), mentionSuffix].filter(Boolean).join("\n"),
+        excerpt: target.excerpt,
+        ...(extraInstructions ? { extraInstructions } : {}),
       });
 
       return { binding, fullPrompt };

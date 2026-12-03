@@ -8,7 +8,7 @@ Inkade is **ADE-agnostic by design**. The core server, SDK, UI components, and W
 
 | Mode | Best For | Key Packages / Endpoints | Server-Side Isolation |
 | :--- | :--- | :--- | :--- |
-| **Mode A · Pure MCP + SSE** | Cursor, Claude Code, Codex, Windsurf, OpenCode, Cline, Zed | `POST /mcp`, `GET /api/v1/events`, `INKADE_TOOL_CATALOG` | Enforced in REST & `/mcp` handlers via `TokenScope` + `ProjectScopeRule` |
+| **Mode A · Pure MCP + SSE** | Cursor, Claude Code, Codex, Windsurf, OpenCode, Cline, Zed | `POST /mcp`, `GET /api/v1/events`, `INKADE_TOOL_DEFINITIONS` | Enforced in REST & `/mcp` handlers via `TokenScope` + `ProjectScopeRule` |
 | **Mode B · Layer 3 Web Embed (`iframe` / WebView)** | Desktop / Web ADEs embedding a panel (`apps/web`) | `?embed=1&chrome=...`, `X-Forwarded-Prefix`, `embedTicket`, `inkade.embed.v1` | Scoped short-lived embed session (`ink_emb_*`) + CSP `INKADE_FRAME_ANCESTORS` |
 | **Mode C · Layer 2 React Modules (`@inkade/views`)** | Same-stack React Web hosts importing native Inkade views | `@inkade/views`, `@inkade/ui`, `@inkade/sdk/react` | `InkadeClient` scoped token + `InkadeViewsProvider` adapters |
 | **Mode D · Layer 1 Zero-DOM SDK (`@inkade/sdk/react`)** | React Native, terminal TUI, background daemon / CLI hosts | `@inkade/sdk`, `@inkade/sdk/react`, `@inkade/ade-kit`, `@inkade/core` | Verified DOM-free via `packages/sdk/tsconfig.react-headless.json` |
@@ -50,11 +50,11 @@ Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) spec
 }
 ```
 
-Or match project context automatically with `ProjectScopeRule` (`POST /api/v1/scope-rules`) matching `repoName`, `gitRemote`, or `localPath` patterns.
+Or match project context automatically with `ProjectScopeRule` (`POST /api/v1/scope-rules` and `POST /api/v1/scope-rules/match`) matching `repoName`, `gitRemote`, or `localPath` patterns.
 
-### 3. Single Source of Truth Tool Catalog (`INKADE_TOOL_DEFINITIONS` / `INKADE_TOOL_CATALOG`)
+### 3. Single Source of Truth Tool Catalog (`INKADE_TOOL_DEFINITIONS`)
 
-External MCP wrappers or plugin adapters should derive tool schemas and descriptions directly from `INKADE_TOOL_CATALOG` exported by `@inkade/sdk/tools` — which is generated from `INKADE_TOOL_DEFINITIONS` in `@inkade/core` and stays in 1:1 alignment with `/mcp` (`REGISTERED_MCP_TOOL_NAMES`) — rather than duplicating tool metadata. Key collaborative closing-the-loop tools include:
+External MCP wrappers or plugin adapters should inspect tool definitions, permissions, and Zod schemas directly from `INKADE_TOOL_DEFINITIONS` exported by `@inkade/core` — which drives `/mcp` (`REGISTERED_MCP_TOOL_NAMES`) and stays in 1:1 alignment with it — rather than duplicating tool metadata. Key collaborative closing-the-loop tools include:
 
 - `list_bound_threads` / `get_thread_binding` — inspect active, waiting, or queued dispatched bindings before execution
 - `claim_thread_binding` — claim an open or host-neutral `"any"` dispatch record, atomically setting `adeKind` and `externalThreadId`
@@ -221,7 +221,7 @@ Available views in `@inkade/views`: `SpaceTreeView`, `DailyOutlineView`, `Docume
 - `@inkade/sdk` (`.`): pure HTTP `InkadeClient` composed from domain resources (`bootstrap`, `auth`, `spaces`, `documents`, `outlineNodes`, `tasks`, `threadBindings`, `search`, `tokens`, `scopeRules`, `attachments`, `workspace`, `clips`, `highlights`, `templates`, `shareLinks`, `savedViews`, `auditLogs`, `ai`, `preferences`), `InkadeApiError`, `subscribeInkadeEvents`, and `inkadeQueryKeys` — zero DOM, zero Yjs, zero Zod.
 - `@inkade/sdk/offline`: DOM-free generic offline mutation queue (`OfflineCacheBackend`, `MemoryOfflineCacheBackend`, `enqueueOfflineMutationWithCache`, `flushOfflineMutationQueue`).
 - `@inkade/sdk/sync`: Yjs WebSocket/CRDT client (`YjsDocumentSyncClient` via `y-protocols`) and `idb`-backed `IndexedDbOfflineCacheBackend`.
-- `@inkade/sdk/tools`: `INKADE_TOOL_CATALOG` and JSON Schema generator.
+- `@inkade/core` `INKADE_TOOL_DEFINITIONS`: canonical tool schemas, permissions, and MCP annotations.
 - `@inkade/sdk/embed`: `createInkadeEmbedHost` iframe protocol host helper.
 - `@inkade/sdk/react`: headless TanStack Query v5 `inkadeQueries` (`queryOptions`), typed query/mutation hooks (`useInkadeWhoami`, `useInkadeSpaces`, `useInkadeDocuments`, `useInkadeTasks`, `useCreateDocumentMutation`, `useUpdateTaskMutation`, etc.), `InkadeSdkProvider`, and `useInkadeRealtimeSync` + `applyInkadeEventToQueryCache`. Verified DOM-free via `tsc -p packages/sdk/tsconfig.react-headless.json --noEmit`.
 
@@ -231,7 +231,7 @@ Available views in `@inkade/views`: `SpaceTreeView`, `DailyOutlineView`, `Docume
 
 Standalone ADE and editor adapters remain intentionally detached from the main Inkade repository so any host ecosystem can maintain and ship its own integration cleanly:
 
-- Use open lowercase host slugs (`hostId`, e.g., `claude-code`, `codex`, `cursor`, `opencode`, `windsurf`, or `custom.ade-1`) and consume `@inkade/sdk/tools` (`INKADE_TOOL_CATALOG`).
+- Use open lowercase host slugs (`hostId`, e.g., `claude-code`, `codex`, `cursor`, `opencode`, `windsurf`, or `custom.ade-1`) and consume `@inkade/core` (`INKADE_TOOL_DEFINITIONS`) and `@inkade/ade-kit`.
 - For zero-UI CLI/editor agents, attach directly via Streamable HTTP `POST /mcp` + Scoped API Token (Mode A), or use `@inkade/cli` (`inkade doctor` / `inkade mcp-bridge`).
 - For Web/Desktop hosts embedding panels, use `embedTicket` + `/proxy/inkade` iframe + `createInkadeEmbedHost` from `@inkade/sdk/embed` (Mode B) or `@inkade/views` (Mode C).
 - For React Native, TUI, or daemon hosts, consume `@inkade/sdk`, `@inkade/sdk/offline`, and zero-DOM `@inkade/sdk/react` (Mode D).

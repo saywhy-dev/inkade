@@ -14,6 +14,8 @@ import type {
   BatchRollbackResult,
   CreateApiTokenInput,
   DocumentId,
+  MatchProjectScopeRulesInput,
+  MatchProjectScopeRulesResponse,
   ProjectRuleId,
   ProjectScopeRule,
   ProjectScopeRuleInput,
@@ -62,6 +64,7 @@ export interface TokensResource {
 
 export interface ScopeRulesResource {
   list(): Promise<readonly ProjectScopeRule[]>;
+  match(input: MatchProjectScopeRulesInput): Promise<MatchProjectScopeRulesResponse>;
   create(input: ProjectScopeRuleInput): Promise<ProjectScopeRule>;
   update(
     ruleId: ProjectRuleId,
@@ -140,6 +143,13 @@ export function createScopeRulesResource(transport: InkadeHttpTransport): ScopeR
         "/api/v1/scope-rules",
       );
       return res.rules;
+    },
+
+    match(input) {
+      return transport.requestJson<MatchProjectScopeRulesResponse>("/api/v1/scope-rules/match", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
 
     async create(input) {

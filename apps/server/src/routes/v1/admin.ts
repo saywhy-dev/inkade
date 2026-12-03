@@ -7,6 +7,7 @@ import {
   batchRollbackInputSchema,
   createApiTokenInputSchema,
   listAuditLogsQuerySchema,
+  matchProjectScopeRulesInputSchema,
   projectScopeRuleInputSchema,
   updateApiTokenInputSchema,
 } from "@inkade/core";
@@ -49,6 +50,15 @@ export function registerAdminRoutes(
     const rules = await services.scopeRule.listRules(c.get("principal"));
     return c.json({ rules });
   });
+
+  router.post(
+    "/scope-rules/match",
+    zValidate("json", matchProjectScopeRulesInputSchema),
+    async (c) => {
+      const result = await services.scopeRule.matchRules(c.get("principal"), c.req.valid("json"));
+      return c.json(result);
+    },
+  );
 
   router.post("/scope-rules", zValidate("json", projectScopeRuleInputSchema), async (c) => {
     const rule = await services.scopeRule.createRule(c.get("principal"), c.req.valid("json"));

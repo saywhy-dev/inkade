@@ -1,5 +1,8 @@
+import { inferClipImageFilename } from "@inkade/clipper-core";
 import type { AttachmentId, DocumentId } from "@inkade/core";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
+
+export { inferClipImageFilename };
 
 export const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -23,31 +26,6 @@ export interface MirrorImagesResult {
   readonly totalBytes: number;
   readonly conflictSkipped: boolean;
   readonly updatedMarkdown: string;
-}
-
-export function inferClipImageFilename(imageUrl: string, mimeType: string, idx: number): string {
-  try {
-    const pathname = new URL(imageUrl).pathname;
-    const last = pathname.split("/").filter(Boolean).pop();
-    if (last && /\.[a-zA-Z0-9]{2,5}$/.test(last)) {
-      if (mimeType === "image/webp" && !last.toLowerCase().endsWith(".webp")) {
-        return `${last.replace(/\.[^.]+$/, "")}.webp`.slice(0, 120);
-      }
-      return last.slice(0, 120);
-    }
-  } catch {
-    // ignore malformed URL
-  }
-  const ext = mimeType.includes("webp")
-    ? "webp"
-    : mimeType.includes("png")
-      ? "png"
-      : mimeType.includes("gif")
-        ? "gif"
-        : mimeType.includes("svg")
-          ? "svg"
-          : "jpg";
-  return `clip-image-${idx + 1}.${ext}`;
 }
 
 async function tryCompressToWebp(

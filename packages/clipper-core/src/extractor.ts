@@ -6,18 +6,40 @@ import {
 } from "@inkade/core";
 import Defuddle, { type DefuddleResponse } from "defuddle/full";
 import {
+  BUILTIN_SITE_ADAPTERS,
+  extractWithSiteAdapters,
+  extractWithSiteAdaptersSync,
+  type SiteAdapter,
+} from "./adapters/index.ts";
+import {
+  collectImageUrlsFromDocument,
+  DEFAULT_MAX_EXTRACTED_IMAGES,
+  inferClipImageFilename,
+  resolveAbsoluteHttpUrl,
+  type ClipperFetchLike,
+  type SiteAdapterExecutionContext,
+  type SiteAdapterExecutor,
+  type SiteAdapterResult,
+} from "./dom-utils.ts";
+import {
   createInkadeTurndownService,
   htmlToInkadeMarkdown,
-  pickBestSrcsetCandidate,
 } from "./markdown.ts";
 import { cloneDocumentWithFlattenedShadowDom } from "./shadow-dom.ts";
 
-export const DEFAULT_MAX_EXTRACTED_IMAGES = 30;
 export {
   buildHighlightContextFromText,
+  collectImageUrlsFromDocument,
   DEFAULT_HIGHLIGHT_CONTEXT_CHARS,
+  DEFAULT_MAX_EXTRACTED_IMAGES,
+  inferClipImageFilename,
   MAX_HIGHLIGHT_CONTEXT_CHARS,
   MAX_HIGHLIGHT_QUOTE_CHARS,
+  resolveAbsoluteHttpUrl,
+  type ClipperFetchLike,
+  type SiteAdapterExecutionContext,
+  type SiteAdapterExecutor,
+  type SiteAdapterResult,
 };
 
 export interface ExtractedPageMeta {
@@ -61,11 +83,6 @@ export interface PageExtractionBundle {
   readonly selectionMarkdown?: string | undefined;
 }
 
-export type ClipperFetchLike = (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-) => Promise<Response>;
-
 export interface ExtractArticleOptions {
   readonly fetchFn?: ClipperFetchLike | undefined;
   readonly language?: string | undefined;
@@ -73,37 +90,7 @@ export interface ExtractArticleOptions {
   readonly useAsync?: boolean | undefined;
   readonly pointerTargetElement?: Element | null | undefined;
   readonly adapterOverride?: SiteAdapterExecutor | undefined;
-}
-
-export interface SiteAdapterExecutionContext {
-  readonly pointerTargetElement?: Element | null | undefined;
-  readonly fetchFn?: ClipperFetchLike | undefined;
-}
-
-export interface SiteAdapterResult {
-  readonly id: string;
-  readonly title?: string | undefined;
-  readonly author?: string | undefined;
-  readonly published?: string | undefined;
-  readonly site?: string | undefined;
-  readonly description?: string | undefined;
-  readonly image?: string | undefined;
-  readonly contentHtml?: string | undefined;
-  readonly markdown?: string | undefined;
-  readonly imageUrls?: readonly string[] | undefined;
-  readonly variables?: Readonly<Record<string, string>> | undefined;
-}
-
-export type SiteAdapterExecutor = (
-  doc: Document,
-  pageUrl: string,
-  ctx: SiteAdapterExecutionContext,
-) => Promise<SiteAdapterResult | null> | SiteAdapterResult | null;
-
-let registeredSiteAdapterRunner: SiteAdapterExecutor | null = null;
-
-export function registerSiteAdapterRunner(runner: SiteAdapterExecutor | null): void {
-  registeredSiteAdapterRunner = runner;
+  readonly siteAdapters?: readonly SiteAdapter[] | false | undefined;
 }
 
 function safeDomain(rawUrl: string): string {
@@ -112,55 +99,6 @@ function safeDomain(rawUrl: string): string {
   } catch {
     return "";
   }
-}
-
-export function resolveAbsoluteHttpUrl(
-  rawSrc: string | null | undefined,
-  baseUrl: string,
-): string | null {
-  if (!rawSrc) return null;
-  const trimmed = rawSrc.trim();
-  if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("javascript:")) {
-    return null;
-  }
-  try {
-    const resolved = new URL(trimmed, baseUrl);
-    if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {
-      return null;
-    }
-    return resolved.toString();
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Extracts deduplicated http/https image URLs from an HTML fragment or document element,
- * resolving relative paths and lazy-loaded attributes.
- */
-export function collectImageUrlsFromDocument(
-  root: ParentNode,
-  baseUrl: string,
-  limit = DEFAULT_MAX_EXTRACTED_IMAGES,
-): string[] {
-  const urls: string[] = [];
-  const seen = new Set<string>();
-  const images = root.querySelectorAll("img");
-  for (const img of images) {
-    if (urls.length >= limit) break;
-    const candidate =
-      img.getAttribute("data-original") ??
-      img.getAttribute("data-actualsrc") ??
-      img.getAttribute("data-src") ??
-      pickBestSrcsetCandidate(img.getAttribute("srcset")) ??
-      img.getAttribute("src");
-    const resolved = resolveAbsoluteHttpUrl(candidate, baseUrl);
-    if (resolved && !seen.has(resolved)) {
-      seen.add(resolved);
-      urls.push(resolved);
-    }
-  }
-  return urls;
 }
 
 /**
@@ -465,17 +403,104 @@ function finalizeDefuddleOutcome(params: {
   });
 }
 
+function isPromiseLike(value: unknown): value is Promise<unknown> {
+  return Boolean(
+    value &&
+      (value instanceof Promise ||
+        (typeof value === "object" && typeof (value as { then?: unknown }).then === "function")),
+  );
+}
+
+function buildExtractedFromAdapterResult(params: {
+  doc: Document;
+  pageUrl: string;
+  domSchemas: readonly unknown[];
+  domMedia: { readonly favicon?: string | undefined; readonly image?: string | undefined };
+  adapterResult: SiteAdapterResult | null;
+}): ExtractedArticle | null {
+  const { doc, pageUrl, domSchemas, domMedia, adapterResult } = params;
+  if (!adapterResult || (!adapterResult.markdown?.trim() && !adapterResult.contentHtml?.trim())) {
+    return null;
+  }
+  const cleanHtml = adapterResult.contentHtml?.trim() ?? "";
+  const markdown =
+    adapterResult.markdown?.trim() || (cleanHtml ? htmlToInkadeMarkdown(cleanHtml) : "");
+  if (!markdown) {
+    return null;
+  }
+
+  const domain = safeDomain(pageUrl);
+  const ogTitle =
+    doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() ?? "";
+  const docTitle = doc.querySelector("title")?.textContent?.trim() ?? "";
+  const resolvedAdapterImage =
+    resolveAbsoluteHttpUrl(adapterResult.image, pageUrl) ?? domMedia.image;
+
+  const meta: ExtractedPageMeta = {
+    domain,
+    ...(adapterResult.description ? { description: adapterResult.description } : {}),
+    ...(adapterResult.author ? { author: adapterResult.author } : {}),
+    ...(adapterResult.published ? { published: adapterResult.published } : {}),
+    ...(adapterResult.site ? { site: adapterResult.site } : {}),
+    ...(domMedia.favicon ? { favicon: domMedia.favicon } : {}),
+    ...(resolvedAdapterImage ? { image: resolvedAdapterImage } : {}),
+    ...(domSchemas.length > 0
+      ? { schemaOrgData: domSchemas, schemaTypes: extractSchemaTypes(domSchemas) }
+      : {}),
+  };
+
+  return finalizeExtractedArticle({
+    doc,
+    pageUrl,
+    title: adapterResult.title?.trim() || ogTitle || docTitle || domain || pageUrl,
+    markdown,
+    cleanHtml,
+    extractor: `adapter:${adapterResult.id}`,
+    meta,
+    extraImages: adapterResult.imageUrls,
+    variables: adapterResult.variables,
+  });
+}
+
 /**
- * Synchronous article extraction using Shadow DOM flattening + defuddle/full + GFM Turndown.
+ * Synchronous article extraction using built-in sync SiteAdapters + Shadow DOM flattening + defuddle/full + GFM Turndown.
  */
 export function extractArticleFromDocument(
   doc: Document,
   pageUrl: string,
   options?: ExtractArticleOptions,
 ): ExtractedArticle {
-  const clonedDoc = cloneDocumentWithFlattenedShadowDom(doc);
   const domSchemas = readSchemaOrgFromDom(doc);
   const domMedia = readDomMediaHints(doc, pageUrl);
+
+  if (!options?.contentSelector && options?.siteAdapters !== false) {
+    try {
+      const ctx: SiteAdapterExecutionContext = {
+        pointerTargetElement: options?.pointerTargetElement,
+        fetchFn: options?.fetchFn,
+      };
+      let adapterResult: SiteAdapterResult | null = null;
+      if (options?.adapterOverride) {
+        const candidate = options.adapterOverride(doc, pageUrl, ctx);
+        adapterResult = candidate && !isPromiseLike(candidate) ? candidate : null;
+      } else {
+        const adapters = options?.siteAdapters ?? BUILTIN_SITE_ADAPTERS;
+        adapterResult = extractWithSiteAdaptersSync(doc, pageUrl, ctx, adapters);
+      }
+      const adapted = buildExtractedFromAdapterResult({
+        doc,
+        pageUrl,
+        domSchemas,
+        domMedia,
+        adapterResult,
+      });
+      if (adapted) return adapted;
+    } catch {
+      // Fall through cleanly to defuddle/full
+    }
+  }
+
+  const clonedDoc = cloneDocumentWithFlattenedShadowDom(doc);
   let parsed: DefuddleResponse | null = null;
   try {
     const defuddle = buildDefuddleInstance(clonedDoc, pageUrl, { ...options, useAsync: false });
@@ -496,7 +521,7 @@ export function extractArticleFromDocument(
 
 /**
  * Full async article extraction pipeline:
- * 1) Dedicated SiteAdapter (if registered & matched)
+ * 1) Dedicated SiteAdapter (built-in 8 adapters or explicit override, unless `siteAdapters: false`)
  * 2) Shadow DOM flattened `defuddle/full` `parseAsync()` (26 built-in site extractors)
  * 3) Clean body fallback.
  */
@@ -505,53 +530,31 @@ export async function extractArticleFromDocumentAsync(
   pageUrl: string,
   options?: ExtractArticleOptions,
 ): Promise<ExtractedArticle> {
-  const domain = safeDomain(pageUrl);
-  const ogTitle =
-    doc.querySelector('meta[property="og:title"]')?.getAttribute("content")?.trim() ?? "";
-  const docTitle = doc.querySelector("title")?.textContent?.trim() ?? "";
   const domSchemas = readSchemaOrgFromDom(doc);
   const domMedia = readDomMediaHints(doc, pageUrl);
 
-  const adapterRunner = options?.adapterOverride ?? registeredSiteAdapterRunner;
-  if (adapterRunner && !options?.contentSelector) {
+  if (!options?.contentSelector && options?.siteAdapters !== false) {
     try {
-      const adapterResult = await adapterRunner(doc, pageUrl, {
+      const ctx: SiteAdapterExecutionContext = {
         pointerTargetElement: options?.pointerTargetElement,
         fetchFn: options?.fetchFn,
-      });
-      if (adapterResult && (adapterResult.markdown?.trim() || adapterResult.contentHtml?.trim())) {
-        const cleanHtml = adapterResult.contentHtml?.trim() ?? "";
-        const markdown =
-          adapterResult.markdown?.trim() ||
-          (cleanHtml ? htmlToInkadeMarkdown(cleanHtml) : "");
-        if (markdown) {
-          const resolvedAdapterImage =
-            resolveAbsoluteHttpUrl(adapterResult.image, pageUrl) ?? domMedia.image;
-          const meta: ExtractedPageMeta = {
-            domain,
-            ...(adapterResult.description ? { description: adapterResult.description } : {}),
-            ...(adapterResult.author ? { author: adapterResult.author } : {}),
-            ...(adapterResult.published ? { published: adapterResult.published } : {}),
-            ...(adapterResult.site ? { site: adapterResult.site } : {}),
-            ...(domMedia.favicon ? { favicon: domMedia.favicon } : {}),
-            ...(resolvedAdapterImage ? { image: resolvedAdapterImage } : {}),
-            ...(domSchemas.length > 0
-              ? { schemaOrgData: domSchemas, schemaTypes: extractSchemaTypes(domSchemas) }
-              : {}),
-          };
-          return finalizeExtractedArticle({
+      };
+      const adapterResult = options?.adapterOverride
+        ? await options.adapterOverride(doc, pageUrl, ctx)
+        : await extractWithSiteAdapters(
             doc,
             pageUrl,
-            title: adapterResult.title?.trim() || ogTitle || docTitle || domain || pageUrl,
-            markdown,
-            cleanHtml,
-            extractor: `adapter:${adapterResult.id}`,
-            meta,
-            extraImages: adapterResult.imageUrls,
-            variables: adapterResult.variables,
-          });
-        }
-      }
+            ctx,
+            options?.siteAdapters ?? BUILTIN_SITE_ADAPTERS,
+          );
+      const adapted = buildExtractedFromAdapterResult({
+        doc,
+        pageUrl,
+        domSchemas,
+        domMedia,
+        adapterResult,
+      });
+      if (adapted) return adapted;
     } catch {
       // Fall through cleanly to defuddle/full
     }

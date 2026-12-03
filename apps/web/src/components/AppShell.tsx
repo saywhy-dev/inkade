@@ -12,6 +12,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { buildDispatchPrompt } from "@inkade/ade-kit";
 import {
   useInkadeDocuments,
   useInkadeRealtimeSync,
@@ -19,7 +20,6 @@ import {
   useInkadeSpaces,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
-import { buildAdeDispatchPrompt } from "@inkade/views/lib/mcp-snippet";
 import {
   type InkadeHostActions,
   type InkadeNavigationAdapter,
@@ -800,13 +800,18 @@ function AppShellInner(): React.ReactElement {
       ...(embedConfig.embed && canSpawnThread
         ? {
             dispatchThread: async (target) => {
-              const prompt = buildAdeDispatchPrompt({
+              const prompt = buildDispatchPrompt({
                 adeKind: hostInfo?.hostId ?? "any",
-                documentTitle: target.documentTitle,
-                documentId: target.documentId,
-                nodeId: target.nodeId,
-                excerpt: target.excerpt,
+                document: {
+                  id: target.documentId,
+                  title: target.documentTitle,
+                  kind: target.nodeId ? "outline" : "article",
+                },
+                node: target.nodeId
+                  ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
+                  : null,
                 selectionAnchor: target.selectionAnchor,
+                excerpt: target.excerpt,
               });
               const title =
                 target.defaultTitle?.trim() ||

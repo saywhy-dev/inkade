@@ -4,10 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { asWorkspaceId, type InkadeEvent } from "@inkade/core";
+import { asWorkspaceId, INKADE_TOOL_DEFINITIONS, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
-import { INKADE_TOOL_CATALOG } from "@inkade/sdk/tools";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import { REGISTERED_MCP_TOOL_NAMES } from "./mcp/server.ts";
 
@@ -68,20 +67,20 @@ afterEach(() => {
 });
 
 describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
-  test("aligns INKADE_TOOL_CATALOG 1:1 with REGISTERED_MCP_TOOL_NAMES and live MCP listTools", async () => {
+  test("aligns INKADE_TOOL_DEFINITIONS 1:1 with REGISTERED_MCP_TOOL_NAMES and live MCP listTools", async () => {
     const { baseUrl } = await startPhase2Server();
     const mcp = await connectMcp(baseUrl);
     try {
       const listed = await mcp.listTools();
       const serverToolNames = listed.tools.map((t) => t.name).sort();
-      const catalogMcpNames = INKADE_TOOL_CATALOG.map((t) => t.mcpName).sort();
+      const catalogMcpNames = INKADE_TOOL_DEFINITIONS.map((t) => t.mcpName).sort();
       const registeredConst = [...REGISTERED_MCP_TOOL_NAMES].sort();
 
       expect(serverToolNames).toEqual(registeredConst);
       expect(catalogMcpNames).toEqual(registeredConst);
 
       const listedByName = new Map(listed.tools.map((tool) => [tool.name, tool]));
-      for (const catalogTool of INKADE_TOOL_CATALOG) {
+      for (const catalogTool of INKADE_TOOL_DEFINITIONS) {
         const listedTool = listedByName.get(catalogTool.mcpName);
         expect(listedTool?.annotations).toMatchObject(catalogTool.annotations);
       }

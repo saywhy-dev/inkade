@@ -1,6 +1,12 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { extractArticleFromDocument } from "@inkade/clipper-core/extractor";
+import {
+  extractArticleFromDocument,
+  extractArticleFromDocumentAsync,
+  inferClipImageFilename,
+  type ClipperFetchLike,
+  type ExtractedArticle,
+} from "@inkade/clipper-core/extractor";
 import { parseHTML } from "linkedom";
 import {
   evaluateScopeAccess,
@@ -232,47 +238,51 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
   return out;
 }
 
-export function parseClipHtml(
-  html: string,
-  pageUrl: string,
-): {
+export type ParsedClipExtractorTier = "tier0-site-adapter" | "tier1-defuddle" | "fallback";
+
+export interface ParsedClipResult {
   readonly title: string;
   readonly markdown: string;
   readonly meta: Record<string, unknown>;
-  readonly extractor: "tier1-defuddle" | "fallback";
-} {
-  const { document } = parseHTML(html);
-  const extracted = extractArticleFromDocument(document, pageUrl, { useAsync: false });
-  const extractor: "tier1-defuddle" | "fallback" =
-    extracted.extractor === "fallback" ? "fallback" : "tier1-defuddle";
+  readonly extractor: ParsedClipExtractorTier;
+  readonly adapterId?: string | undefined;
+}
+
+function mapExtractedToParsedClip(extracted: ExtractedArticle): ParsedClipResult {
+  if (extracted.extractor.startsWith("adapter:")) {
+    return {
+      title: extracted.title,
+      markdown: extracted.markdown,
+      meta: { ...extracted.meta },
+      extractor: "tier0-site-adapter",
+      adapterId: extracted.extractor.slice("adapter:".length),
+    };
+  }
   return {
     title: extracted.title,
     markdown: extracted.markdown,
     meta: { ...extracted.meta },
-    extractor,
+    extractor: extracted.extractor === "fallback" ? "fallback" : "tier1-defuddle",
   };
 }
 
-function inferImageFilename(imageUrl: string, mimeType: string, idx: number): string {
-  try {
-    const pathname = new URL(imageUrl).pathname;
-    const last = pathname.split("/").filter(Boolean).pop();
-    if (last && /\.[a-zA-Z0-9]{2,5}$/.test(last)) {
-      return last.slice(0, 120);
-    }
-  } catch {
-    // ignore
-  }
-  const ext = mimeType.includes("png")
-    ? "png"
-    : mimeType.includes("webp")
-      ? "webp"
-      : mimeType.includes("gif")
-        ? "gif"
-        : mimeType.includes("svg")
-          ? "svg"
-          : "jpg";
-  return `clip-image-${idx + 1}.${ext}`;
+export function parseClipHtml(html: string, pageUrl: string): ParsedClipResult {
+  const { document } = parseHTML(html);
+  const extracted = extractArticleFromDocument(document, pageUrl, { useAsync: false });
+  return mapExtractedToParsedClip(extracted);
+}
+
+export async function parseClipHtmlAsync(
+  html: string,
+  pageUrl: string,
+  options?: { readonly fetchFn?: ClipperFetchLike | undefined },
+): Promise<ParsedClipResult> {
+  const { document } = parseHTML(html);
+  const extracted = await extractArticleFromDocumentAsync(document, pageUrl, {
+    useAsync: Boolean(options?.fetchFn),
+    fetchFn: options?.fetchFn,
+  });
+  return mapExtractedToParsedClip(extracted);
 }
 
 export interface ClipperServiceDeps {
@@ -449,7 +459,24 @@ export class ClipperService {
 
     const fetched = await this.safeFetch(input.url, MAX_HTML_BYTES);
     let html = new TextDecoder().decode(fetched.bytes);
-    let parsed = parseClipHtml(html, fetched.finalUrl);
+    const safeAdapterFetch: ClipperFetchLike = async (targetInput) => {
+      const targetUrl =
+        typeof targetInput === "string"
+          ? targetInput
+          : targetInput instanceof URL
+            ? targetInput.toString()
+            : targetInput.url;
+      const subRes = await this.safeFetch(targetUrl, MAX_HTML_BYTES);
+      const copy = new Uint8Array(subRes.bytes.byteLength);
+      copy.set(subRes.bytes);
+      return new Response(copy, {
+        status: subRes.response.status,
+        statusText: subRes.response.statusText,
+        headers: subRes.response.headers,
+      });
+    };
+
+    let parsed = await parseClipHtmlAsync(html, fetched.finalUrl, { fetchFn: safeAdapterFetch });
     let extractorLabel: string = parsed.extractor;
 
     // Optional Tier 2 headless SPA fallback via INKADE_CLIPPER_RENDERER
@@ -466,7 +493,9 @@ export class ClipperService {
           const payload = (await t2Res.json()) as { html?: string; finalUrl?: string };
           if (typeof payload.html === "string" && payload.html.trim().length > 0) {
             html = payload.html;
-            parsed = parseClipHtml(html, payload.finalUrl ?? fetched.finalUrl);
+            parsed = await parseClipHtmlAsync(html, payload.finalUrl ?? fetched.finalUrl, {
+              fetchFn: safeAdapterFetch,
+            });
             extractorLabel = "tier2-renderer";
           }
         }
@@ -485,6 +514,7 @@ export class ClipperService {
     const cleanBaseMeta: Record<string, unknown> = {
       ...parsed.meta,
       extractor: extractorLabel,
+      ...(parsed.adapterId ? { siteAdapter: parsed.adapterId } : {}),
       favicon: safeFaviconUrl,
       faviconUrl: safeFaviconUrl,
       image: safeExternalCoverUrl,
@@ -541,7 +571,7 @@ export class ClipperService {
 
           const uploaded = await this.deps.attachmentService.uploadAttachment(principal, {
             documentId: doc.id,
-            filename: inferImageFilename(imgRes.finalUrl, mimeType, mirroredImages),
+            filename: inferClipImageFilename(imgRes.finalUrl, mimeType, mirroredImages),
             mimeType,
             bytes: imgRes.bytes,
           });

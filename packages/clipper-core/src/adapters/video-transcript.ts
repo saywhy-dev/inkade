@@ -1,4 +1,4 @@
-import { resolveAbsoluteHttpUrl } from "@inkade/clipper-core/extractor";
+import { resolveAbsoluteHttpUrl } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { hostMatches, readMetaContent } from "./types.ts";
 

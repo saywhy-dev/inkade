@@ -58,13 +58,13 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { getInkadeClient } from "../../lib/api.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { matchProjectScopeRules } from "@inkade/ade-kit";
 import {
   DangerZone,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
 } from "./SettingRow.tsx";
-import { matchScopeRules } from "./types.ts";
 
 export function ScopeRulesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -178,10 +178,10 @@ export function ScopeRulesSettings(): React.ReactElement {
   });
 
   const matchedRules = useMemo(
-    () => matchScopeRules(rules, testInput),
+    () => matchProjectScopeRules(testInput, rules),
     [rules, testInput],
   );
-  const topMatch = matchedRules[0] ?? null;
+  const topMatch = matchedRules[0]?.rule ?? null;
 
   const saveRuleMutation = useMutation({
     mutationFn: async (values: RuleFormValues) => {
@@ -395,7 +395,7 @@ export function ScopeRulesSettings(): React.ReactElement {
       ) : (
         <SettingsGroup>
           {rules.map((rule) => {
-            const isMatched = matchedRules.some((m) => m.id === rule.id);
+            const isMatched = matchedRules.some((m) => m.rule.id === rule.id);
             return (
               <div
                 className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${

@@ -1,8 +1,24 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
+import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
 import type { ClipperAiProviderConfig } from "../shared/storage.ts";
 
 const MAX_CONTEXT_CHARS = 14_000;
+
+export interface ClipperAiServerConnection {
+  readonly client?: Pick<InkadeClient, "ai"> | undefined;
+  readonly serverUrl?: string | undefined;
+  readonly token?: string | undefined;
+  readonly fetchFn?: ClipperFetchLike | undefined;
+}
+
+const DEFAULT_DISABLED_AI_CONFIG: ClipperAiProviderConfig = {
+  enabled: false,
+  kind: "openai-compatible",
+  baseUrl: "",
+  model: "",
+  apiKey: "",
+};
 
 export const AI_PROVIDER_PRESETS: Readonly<
   Record<ClipperAiProviderConfig["kind"], { readonly baseUrl: string; readonly model: string }>
@@ -23,6 +39,19 @@ export const AI_PROVIDER_PRESETS: Readonly<
 
 export function isAiProviderReady(config: ClipperAiProviderConfig): boolean {
   return Boolean(config.enabled && config.apiKey.trim() && config.model.trim());
+}
+
+export function hasServerAiConnection(server?: ClipperAiServerConnection): boolean {
+  return Boolean(
+    server?.client || (server?.serverUrl?.trim() && server?.token?.trim()),
+  );
+}
+
+export function isAiInterpreterReady(
+  config: ClipperAiProviderConfig,
+  server?: ClipperAiServerConnection,
+): boolean {
+  return hasServerAiConnection(server) || isAiProviderReady(config);
 }
 
 export async function testAiProviderConnection(
@@ -53,8 +82,8 @@ function buildArticleContextText(article: Pick<ExtractedArticle, "title" | "url"
   return `Title: ${article.title}\nURL: ${article.url}\n\n${truncated}`;
 }
 
-export async function runAiPrompt(
-  config: ClipperAiProviderConfig,
+async function runServerAiPrompt(
+  server: ClipperAiServerConnection,
   input: {
     readonly prompt: string;
     readonly article: Pick<ExtractedArticle, "title" | "url" | "markdown">;
@@ -62,6 +91,47 @@ export async function runAiPrompt(
     readonly fetchFn?: ClipperFetchLike | undefined;
   },
 ): Promise<string> {
+  const fetchImpl = server.fetchFn ?? input.fetchFn;
+  const client =
+    server.client ??
+    createInkadeClient({
+      baseUrl: server.serverUrl!.trim(),
+      token: server.token!.trim(),
+      ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    });
+  const instructionParts = [input.systemPrompt?.trim(), input.prompt.trim()].filter(Boolean);
+  const fullText = await client.ai.rewriteStream({
+    action: "custom",
+    prompt: instructionParts.join("\n\n").slice(0, 4000),
+    docTitle: input.article.title.slice(0, 500),
+    selectedText: buildArticleContextText(input.article),
+  });
+  const trimmed = fullText.trim();
+  if (!trimmed) {
+    throw new Error("Empty response from Inkade AI gateway");
+  }
+  return trimmed;
+}
+
+export async function runAiPrompt(
+  config: ClipperAiProviderConfig,
+  input: {
+    readonly prompt: string;
+    readonly article: Pick<ExtractedArticle, "title" | "url" | "markdown">;
+    readonly systemPrompt?: string | undefined;
+    readonly fetchFn?: ClipperFetchLike | undefined;
+    readonly server?: ClipperAiServerConnection | undefined;
+  },
+): Promise<string> {
+  if (hasServerAiConnection(input.server)) {
+    try {
+      return await runServerAiPrompt(input.server!, input);
+    } catch (serverErr) {
+      if (!isAiProviderReady(config)) {
+        throw serverErr;
+      }
+    }
+  }
   if (!config.apiKey.trim()) {
     throw new Error("Missing BYOK AI API key");
   }
@@ -171,17 +241,19 @@ export async function runAiPrompt(
  * When BYOK AI is disabled or unconfigured, strips unresolved placeholders cleanly.
  */
 export async function resolveTemplateAiPrompts(
-  config: ClipperAiProviderConfig,
+  config: ClipperAiProviderConfig | undefined,
   article: Pick<ExtractedArticle, "title" | "url" | "markdown">,
   plan: RenderedClipPlan,
   fetchFn?: ClipperFetchLike,
+  server?: ClipperAiServerConnection,
 ): Promise<RenderedClipPlan> {
   if (plan.pendingPrompts.length === 0) {
     return plan;
   }
 
+  const effectiveConfig = config ?? DEFAULT_DISABLED_AI_CONFIG;
   let updatedContent = plan.contentMarkdown;
-  if (!isAiProviderReady(config)) {
+  if (!isAiInterpreterReady(effectiveConfig, server)) {
     for (const item of plan.pendingPrompts) {
       updatedContent = updatedContent.split(item.placeholder).join("");
     }
@@ -194,10 +266,11 @@ export async function resolveTemplateAiPrompts(
 
   for (const item of plan.pendingPrompts) {
     try {
-      const answer = await runAiPrompt(config, {
+      const answer = await runAiPrompt(effectiveConfig, {
         prompt: item.prompt,
         article,
         fetchFn,
+        server,
       });
       updatedContent = updatedContent.split(item.placeholder).join(answer.trim());
     } catch {
@@ -245,8 +318,9 @@ export async function generateAiSummaryAndTags(
   config: ClipperAiProviderConfig,
   article: Pick<ExtractedArticle, "title" | "url" | "markdown">,
   fetchFn?: ClipperFetchLike,
+  server?: ClipperAiServerConnection,
 ): Promise<{ readonly summary: string; readonly tags: string[] }> {
-  if (!isAiProviderReady(config)) {
+  if (!isAiInterpreterReady(config, server)) {
     throw new Error("AI Interpreter is not enabled or configured");
   }
 
@@ -255,6 +329,7 @@ export async function generateAiSummaryAndTags(
       'Summarize the article into 3 concise bullet points in the article language and suggest 3-5 lowercase topic tags without # prefix. Respond strictly in JSON: {"summary":"- ...\\n- ...\\n- ...","tags":["tag1","tag2"]}.',
     article,
     fetchFn,
+    server,
   });
 
   const parsed = parseJsonSummaryPayload(raw);

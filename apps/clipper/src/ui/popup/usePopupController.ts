@@ -8,7 +8,7 @@ import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
-import { generateAiSummaryAndTags, isAiProviderReady } from "../../core/interpreter.ts";
+import { generateAiSummaryAndTags, isAiInterpreterReady } from "../../core/interpreter.ts";
 import {
   enqueueOfflineAction,
   flushOfflineQueue,
@@ -369,13 +369,22 @@ export function usePopupController() {
   const handleRunAiEnrich = useCallback(async () => {
     const state = usePopupStore.getState();
     if (!state.extracted) return;
-    if (!isAiProviderReady(settings.aiProvider)) {
+    const serverConn =
+      settings.serverUrl.trim() && settings.token.trim()
+        ? { serverUrl: settings.serverUrl.trim(), token: settings.token.trim() }
+        : undefined;
+    if (!isAiInterpreterReady(settings.aiProvider, serverConn)) {
       patch({ status: { kind: "error", text: t("clipper.aiNotConfiguredHint") } });
       return;
     }
     patch({ aiEnriching: true, status: null });
     try {
-      const res = await generateAiSummaryAndTags(settings.aiProvider, state.extracted);
+      const res = await generateAiSummaryAndTags(
+        settings.aiProvider,
+        state.extracted,
+        undefined,
+        serverConn,
+      );
       const existingLower = new Set(state.tagsList.map((tag) => tag.toLowerCase()));
       const additions = res.tags.filter((tag) => !existingLower.has(tag.toLowerCase()));
       userEditedFormRef.current = true;
@@ -396,7 +405,7 @@ export function usePopupController() {
     } finally {
       patch({ aiEnriching: false });
     }
-  }, [patch, settings.aiProvider, t]);
+  }, [patch, settings.aiProvider, settings.serverUrl, settings.token, t]);
 
   const handleFlushOffline = useCallback(async () => {
     if (!settings.serverUrl || !settings.token) return;
@@ -431,12 +440,20 @@ export function usePopupController() {
       const updateExisting = action !== "create-new";
       const updateMetadataOnly = action === "update-meta";
 
+      const sdkClient =
+        settings.serverUrl.trim() && settings.token.trim()
+          ? createClipperSdkClient({
+              serverUrl: settings.serverUrl.trim(),
+              token: settings.token.trim(),
+            })
+          : undefined;
       const resolved = updateMetadataOnly
         ? { plan: null, template: null }
         : await resolveTemplatePlanForArticle({
             article: state.extracted,
             templates: state.templates,
             aiProvider: settings.aiProvider,
+            client: sdkClient,
             selection: state.selection,
             selectionMarkdown: state.selectionMarkdown,
             highlights: state.existingLookup?.highlights,

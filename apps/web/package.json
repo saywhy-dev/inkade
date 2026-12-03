@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",
+    "@inkade/ade-kit": "workspace:*",
     "@inkade/core": "workspace:*",
     "@inkade/i18n": "workspace:*",
     "@inkade/sdk": "workspace:*",

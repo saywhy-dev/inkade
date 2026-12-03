@@ -152,6 +152,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@hookform/resolvers": "^7.0.9",
+        "@inkade/ade-kit": "workspace:*",
         "@inkade/core": "workspace:*",
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
@@ -285,7 +286,6 @@
         "y-indexeddb": "^9.0.12",
         "y-protocols": "^1.0.7",
         "yjs": "^13.6.33",
-        "zod": "^4.6.0",
       },
       "devDependencies": {
         "@tanstack/react-query": "^5.75.0",
@@ -377,6 +377,7 @@
       "dependencies": {
         "@fullcalendar/react": "^7.1.5",
         "@hookform/resolvers": "^7.0.9",
+        "@inkade/ade-kit": "workspace:*",
         "@inkade/core": "workspace:*",
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
