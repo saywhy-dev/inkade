@@ -117,7 +117,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   } = state;
 
   return (
-    <div className="flex w-full flex-col">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       <TasksHeaderBar
         boardGroupBy={boardGroupBy}
         canvasWidth={canvasWidth}
@@ -154,73 +154,76 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
 
       <div
         className={cn(
-          "flex w-full flex-col gap-2.5 px-4 py-3 lg:px-6",
+          "flex min-h-0 w-full flex-1 flex-col gap-2.5 overflow-hidden px-4 pt-3 pb-0 lg:px-6",
           canvasWidth === "centered" && "mx-auto max-w-[960px]",
         )}
         data-testid="tasks-body-container"
       >
         {showQuickAddRow && (
-          <TasksQuickAddBar
-            form={quickAddForm}
-            hasQuickTokens={hasQuickTokens}
-            inputRef={quickAddInputRef}
-            isPending={quickAddMutation.isPending}
-            onPresetChange={setQuickAddPreset}
-            onSubmit={(e) => void handleQuickAddSubmit(e)}
-            parsedQuickSyntax={parsedQuickSyntax}
-            quickAddPreset={quickAddPreset}
-            watchedText={watchedQuickAddText}
-          />
+          <div className="shrink-0">
+            <TasksQuickAddBar
+              form={quickAddForm}
+              hasQuickTokens={hasQuickTokens}
+              inputRef={quickAddInputRef}
+              isPending={quickAddMutation.isPending}
+              onPresetChange={setQuickAddPreset}
+              onSubmit={(e) => void handleQuickAddSubmit(e)}
+              parsedQuickSyntax={parsedQuickSyntax}
+              quickAddPreset={quickAddPreset}
+              watchedText={watchedQuickAddText}
+            />
+          </div>
         )}
 
-        <TasksFilterBar
-          activeFilterCount={activeFilterCount}
-          availableTags={availableTags}
-          boardGroupBy={viewMode === "board" ? boardGroupBy : undefined}
-          filterPopoverOpen={filterPopoverOpen}
-          onBoardGroupByChange={viewMode === "board" ? setBoardGroupBy : undefined}
-          onFilterPopoverOpenChange={setFilterPopoverOpen}
-          onPriorityFilterChange={setPriorityFilter}
-          onSearchQueryChange={setSearchQuery}
-          onSourceEngineFilterChange={setSourceEngineFilter}
-          onSpaceFilterChange={setSpaceFilter}
-          onStatusFilterChange={setStatusFilter}
-          onTagFilterChange={setTagFilter}
-          priorityFilter={priorityFilter}
-          searchQuery={searchQuery}
-          sourceEngineFilter={sourceEngineFilter}
-          spaceFilter={spaceFilter}
-          spaces={spaces}
-          statusFilter={statusFilter}
-          tagFilter={tagFilter}
-        />
+        <div className="shrink-0">
+          <TasksFilterBar
+            activeFilterCount={activeFilterCount}
+            availableTags={availableTags}
+            filterPopoverOpen={filterPopoverOpen}
+            onFilterPopoverOpenChange={setFilterPopoverOpen}
+            onPriorityFilterChange={setPriorityFilter}
+            onSearchQueryChange={setSearchQuery}
+            onSourceEngineFilterChange={setSourceEngineFilter}
+            onSpaceFilterChange={setSpaceFilter}
+            onStatusFilterChange={setStatusFilter}
+            onTagFilterChange={setTagFilter}
+            priorityFilter={priorityFilter}
+            searchQuery={searchQuery}
+            sourceEngineFilter={sourceEngineFilter}
+            spaceFilter={spaceFilter}
+            spaces={spaces}
+            statusFilter={statusFilter}
+            tagFilter={tagFilter}
+          />
+        </div>
 
         {tasksQuery.isPending ? (
-          <div aria-busy="true" className="flex flex-col gap-2.5">
-            {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
-              <div
-                className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5"
-                key={idx}
-              >
-                <div className="flex items-start gap-3">
-                  <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
-                  <div className="min-w-0 flex-1">
-                    <Skeleton className={`h-4 max-w-full ${wClass}`} />
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Skeleton className="h-5 w-20 rounded-md" />
-                      <Skeleton className="h-5 w-24 rounded-full" />
-                      <Skeleton className="h-4 w-14 rounded-full" />
+          <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
+            <div className="flex flex-col gap-2.5">
+              {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
+                <div
+                  className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5"
+                  key={idx}
+                >
+                  <div className="flex items-start gap-3">
+                    <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
+                    <div className="min-w-0 flex-1">
+                      <Skeleton className={`h-4 max-w-full ${wClass}`} />
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Skeleton className="h-5 w-20 rounded-md" />
+                        <Skeleton className="h-5 w-24 rounded-full" />
+                        <Skeleton className="h-4 w-14 rounded-full" />
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         ) : viewMode === "board" ? (
           <TasksBoardView
             activeTagFilter={tagFilter || undefined}
             groupBy={boardGroupBy}
-            hideGroupControls
             onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
             onDispatchAde={(item) =>
               dispatchOrOpenThreadDialog(
@@ -263,40 +266,46 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
             todayDate={todayStr}
           />
         ) : viewMode === "agenda" ? (
-          <TasksAgendaView
-            onJumpToContext={handleJumpToContext}
-            onOpenDetail={(item) => setDetailNodeId(item.node.id)}
-            onQuickAddToSlot={
-              isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })
-            }
-            onToggleComplete={(item, nextChecked) =>
-              toggleTodoMutation.mutate({ node: item.node, nextChecked })
-            }
-            onUpdateSchedule={async (item, patch) => {
-              await updateScheduleMutation.mutateAsync({ item, patch });
-            }}
-            readonly={isReadOnly}
-            schedulePendingNodeId={
-              updateScheduleMutation.isPending
-                ? updateScheduleMutation.variables?.item.node.id
-                : null
-            }
-            spacesById={spaceById}
-            tasks={filteredTasks}
-            todayDate={todayStr}
-          />
+          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+            <TasksAgendaView
+              onJumpToContext={handleJumpToContext}
+              onOpenDetail={(item) => setDetailNodeId(item.node.id)}
+              onQuickAddToSlot={
+                isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })
+              }
+              onToggleComplete={(item, nextChecked) =>
+                toggleTodoMutation.mutate({ node: item.node, nextChecked })
+              }
+              onUpdateSchedule={async (item, patch) => {
+                await updateScheduleMutation.mutateAsync({ item, patch });
+              }}
+              readonly={isReadOnly}
+              schedulePendingNodeId={
+                updateScheduleMutation.isPending
+                  ? updateScheduleMutation.variables?.item.node.id
+                  : null
+              }
+              spacesById={spaceById}
+              tasks={filteredTasks}
+              todayDate={todayStr}
+            />
+          </div>
         ) : filteredTasks.length === 0 ? (
-          <Empty className="rounded-xl border border-dashed py-12">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CheckSquareIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t("tasks.emptyTitle")}</EmptyTitle>
-              <EmptyDescription>{t("tasks.emptyDesc")}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+            <Empty className="rounded-xl border border-dashed py-12">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <CheckSquareIcon />
+                </EmptyMedia>
+                <EmptyTitle>{t("tasks.emptyTitle")}</EmptyTitle>
+                <EmptyDescription>{t("tasks.emptyDesc")}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          </div>
         ) : (
-          <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+            <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+          </div>
         )}
 
         {!isReadOnly && selectedBatchIds.size > 0 && (

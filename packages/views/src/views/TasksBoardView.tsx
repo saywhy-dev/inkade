@@ -198,6 +198,7 @@ function BoardColumn({
   const { t } = useInkadeTranslation();
   const colRef = useRef<HTMLDivElement>(null);
   const [isOver, setIsOver] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
 
   useEffect(() => {
@@ -230,13 +231,13 @@ function BoardColumn({
   return (
     <section
       className={cn(
-        "flex min-h-[200px] min-w-[238px] shrink-0 flex-1 flex-col gap-2 rounded-lg bg-muted/25 p-2 transition-colors duration-[var(--duration-micro)]",
-        isOver && "bg-primary/8 ring-1 ring-inset ring-primary/45",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] min-w-[238px] shrink-0 snap-center flex-1 flex-col overflow-hidden rounded-xl border border-border/75 bg-muted/25 transition-colors duration-[var(--duration-micro)] sm:w-auto sm:max-w-none sm:snap-align-none",
+        isOver && "border-primary/50 bg-primary/8 ring-1 ring-inset ring-primary/45",
       )}
       data-board-column={column.id}
       ref={colRef}
     >
-      <header className="flex items-center justify-between gap-2 px-1 py-0.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className={cn("size-2 shrink-0 rounded-full", column.accentClass)} />
           <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
@@ -248,9 +249,9 @@ function BoardColumn({
         </span>
       </header>
 
-      <div className="flex flex-1 flex-col gap-1.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2">
         {column.items.length === 0 ? (
-          <div className="flex items-center justify-center rounded-md py-6 text-center text-xs text-muted-foreground/75">
+          <div className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground/60">
             {t("tasks.boardEmptyColumn")}
           </div>
         ) : (
@@ -278,23 +279,63 @@ function BoardColumn({
       </div>
 
       {!readonly && onQuickAdd && column.droppable && (
-        <form className="flex items-center gap-1.5 pt-1" onSubmit={handleSubmit}>
-          <Input
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={t("tasks.boardQuickAddPlaceholder")}
-            size="sm"
-            value={draft}
-          />
-          <Button
-            aria-label={t("tasks.boardAddButton")}
-            disabled={!draft.trim()}
-            size="icon-sm"
-            type="submit"
-            variant="outline"
-          >
-            <PlusIcon className="size-3.5" />
-          </Button>
-        </form>
+        <div className="shrink-0 border-t border-border/40 p-2">
+          {adding ? (
+            <form
+              className="flex flex-col gap-1.5"
+              onBlur={(e) => {
+                if (
+                  !draft.trim() &&
+                  e.relatedTarget instanceof Node &&
+                  !e.currentTarget.contains(e.relatedTarget)
+                ) {
+                  setAdding(false);
+                }
+              }}
+              onSubmit={handleSubmit}
+            >
+              <Input
+                autoFocus
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setDraft("");
+                    setAdding(false);
+                  }
+                }}
+                placeholder={t("tasks.boardQuickAddPlaceholder")}
+                size="sm"
+                value={draft}
+              />
+              <div className="flex items-center justify-end gap-1.5">
+                <Button
+                  onClick={() => {
+                    setDraft("");
+                    setAdding(false);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.cancel")}
+                </Button>
+                <Button disabled={!draft.trim()} size="xs" type="submit">
+                  {t("tasks.boardAddButton")}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <button
+              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              onClick={() => setAdding(true)}
+              type="button"
+            >
+              <PlusIcon className="size-3.5 shrink-0" />
+              <span>{t("tasks.boardAddTrigger")}</span>
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
@@ -378,8 +419,6 @@ export function TasksBoardView({
     }
 
     const tomorrowDate = shiftDailyDate(todayDate, 1);
-    const weekDate = shiftDailyDate(todayDate, 3);
-    const upcomingDate = shiftDailyDate(todayDate, 8);
 
     const scheduleCols: BoardColumnDef[] = [];
     if (overdue.length > 0) {
@@ -393,14 +432,6 @@ export function TasksBoardView({
     }
     scheduleCols.push(
       {
-        id: "schedule:anytime",
-        title: t("tasks.bucketAnytime"),
-        accentClass: "bg-muted-foreground/60",
-        items: anytime,
-        droppable: true,
-        targetScheduledDate: null,
-      },
-      {
         id: "schedule:today",
         title: t("tasks.bucketToday"),
         accentClass: "bg-amber-500",
@@ -409,28 +440,20 @@ export function TasksBoardView({
         targetScheduledDate: todayDate,
       },
       {
-        id: "schedule:tomorrow",
-        title: t("tasks.bucketTomorrow"),
+        id: "schedule:upcoming",
+        title: t("tasks.bucketUpcoming"),
         accentClass: "bg-sky-500",
-        items: tomorrow,
+        items: [...tomorrow, ...week, ...upcoming],
         droppable: true,
         targetScheduledDate: tomorrowDate,
       },
       {
-        id: "schedule:week",
-        title: t("tasks.bucketWeek"),
-        accentClass: "bg-indigo-500",
-        items: week,
+        id: "schedule:anytime",
+        title: t("tasks.bucketAnytime"),
+        accentClass: "bg-muted-foreground/60",
+        items: anytime,
         droppable: true,
-        targetScheduledDate: weekDate,
-      },
-      {
-        id: "schedule:upcoming",
-        title: t("tasks.bucketUpcoming"),
-        accentClass: "bg-emerald-500",
-        items: upcoming,
-        droppable: true,
-        targetScheduledDate: upcomingDate,
+        targetScheduledDate: null,
       },
     );
     return scheduleCols;
@@ -482,9 +505,9 @@ export function TasksBoardView({
   };
 
   return (
-    <div className="flex flex-col gap-2" data-testid="tasks-board-view">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden pb-3" data-testid="tasks-board-view">
       {!hideGroupControls && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <span className="text-[11px] font-medium text-muted-foreground">
             {t("tasks.boardGroupLabel")}
           </span>
@@ -505,7 +528,7 @@ export function TasksBoardView({
         </div>
       )}
 
-      <div className="flex items-start gap-2.5 overflow-x-auto pb-3 pr-4 [mask-image:linear-gradient(to_right,black_95%,transparent)] md:[mask-image:linear-gradient(to_right,black_97%,transparent)]">
+      <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none">
         {columns.map((column) => (
           <BoardColumn
             activeTagFilter={activeTagFilter}

@@ -285,7 +285,7 @@ describe("Phase 32 Enterprise Todo UI", () => {
     expect(html).toContain("Quick syntax:");
   });
 
-  it("renders TasksBoardView with schedule bucket columns including Overdue, Anytime, Today, Tomorrow, Week, Upcoming", () => {
+  it("renders TasksBoardView with streamlined full-height schedule columns (Overdue, Today, Upcoming, Anytime)", () => {
     const spacesById = new Map([[SAMPLE_SPACE.id, SAMPLE_SPACE]]);
     const tasks: WorkspaceTaskItem[] = [
       makeTaskItem({ id: "t_over", contentMarkdown: "Overdue item", scheduledDate: "2026-11-24", priority: "p1" }),
@@ -308,17 +308,21 @@ describe("Phase 32 Enterprise Todo UI", () => {
     );
 
     expect(html).toContain('data-board-column="schedule:overdue"');
-    expect(html).toContain('data-board-column="schedule:anytime"');
     expect(html).toContain('data-board-column="schedule:today"');
-    expect(html).toContain('data-board-column="schedule:tomorrow"');
-    expect(html).toContain('data-board-column="schedule:week"');
     expect(html).toContain('data-board-column="schedule:upcoming"');
+    expect(html).toContain('data-board-column="schedule:anytime"');
+    expect(html).not.toContain('data-board-column="schedule:tomorrow"');
+    expect(html).not.toContain('data-board-column="schedule:week"');
     expect(html).toContain("overflow-x-auto");
+    expect(html).toContain("items-stretch");
     expect(html).toContain("min-w-[238px]");
     expect(html).toContain("min-w-0 max-w-full");
     expect(html).toContain("Overdue item");
     expect(html).toContain("Anytime item");
     expect(html).toContain("Today item");
+    expect(html).toContain("Tomorrow item");
+    expect(html).toContain("Week item");
+    expect(html).toContain("Upcoming item");
     expect(html).toContain("45m");
   });
 
