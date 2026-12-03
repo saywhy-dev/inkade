@@ -18,7 +18,7 @@
    - **出口 3 · 宿主插件逻辑层**：`@inkade/ade-kit`（`scope-rules` / `prompts` / `dispatch` / `thread-sync`），强制主仓 `apps/web` 反向 dogfood 复用核心纯函数，防止协议脱节漂移。
 
 ### 1.2 显式 Out-of-Scope（严禁执行中范围蔓延）
-1. **保留 `packages/ui/src/primitives/` 通用备用原语**：如 `context-menu`、`toolbar`、`scrub-input`、`sidebar` 等不删除实现，仅收口 `packages/ui/src/index.ts` 的 93 行 `export *`。
+1. **保留 `packages/ui/src/primitives/` 通用备用原语（含例外裁决）**：保留零额外依赖的通用备用原语（如 `context-menu`、`toolbar`、`scrub-input`），将 [`packages/ui/src/primitives/segmented-control.tsx`](../packages/ui/src/primitives/segmented-control.tsx) 明确为 Inkade 永久原语、为 `sidebar.tsx`（740L / 全仓 0 消费，与 `apps/web/src/components/workspace-sidebar/` 同名不同物）加注墓碑注释暂留实现，并收口 [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) 的 **94 行** `export *`；**统一与 §6 墓碑清单的口径**：全仓 0 消费且带独占三方依赖的纯墓碑（如 §6 `#L439` 所列 `number-ticker.tsx` + 2 测试 + `@number-flow/react`）允许直接移除，其余零额外依赖通用备用原语保留实现。
 2. **不把"第 1 类历史墓碑"当作主干阻断项**：纯静态不运行的旧文案/旧文件（如 `bb.*` 134 key、废弃 `mobile.*` 215 key、`AwaySummary`、`AskInkadeDrawer` 等）统一放入文末第 6 章 Optional Backlog TODO，按需顺手清理。
 3. **本轮不擅自砍除 Phase 43–54 产品能力模块**：暂不擅自删除 Briefings、Digital Garden、Graph、PDF 工作区、ICS 日历、Ask/RAG 或 Artifact 沙箱等既有产品模块（产品边界裁剪待核心链路理顺后另行单独拍板）。
 4. **严禁留下双轨兼容垫片**：0 客户阶段迁移调用方后必须在同一 Phase 内删掉旧通道，并受 `inkade-arch/no-reexport-shim` ESLint 规则硬守卫。
@@ -254,9 +254,9 @@ flowchart LR
 1. **将 `packages/views` 收编回 `apps/web/src/features/`（取消假边界）**：
    - 将 `packages/views/src/views/*`、`components/*`、`lib/*` 按垂直业务切片合并至 `apps/web/src/features/{daily,docs,library,inbox,tasks,threads,graph,ask,connect,settings,public,shell}/`（同步把 `packages/core/src/{route-search,inbox,serendipity}.ts` 迁入对应 feature/lib）；
    - 删除 [`packages/views/src/context.tsx`](../packages/views/src/context.tsx) 中的 `InkadeViewsProvider`、`InkadeNavigationAdapter`、`InkadeHostActions`（23 回调）、`InkadeViewsEnvironment`（13 槽位）及 V8.2 新增的跨包 Inspector 桥接类型（`InspectorPrimaryTab` / `InspectorFocusSubTarget` / `InspectorOpenTarget`），全部改为直接使用 TanStack Router、App Store 与特征 Hooks；同步删除 62 行纯转发薄壳 [`apps/web/src/components/InspectorPanel.tsx`](../apps/web/src/components/InspectorPanel.tsx)，并移除 [`DocumentDetailView.tsx#L990-L1027`](../packages/views/src/views/DocumentDetailView.tsx#L990-L1027) 为假想 Mode C 保留的 `!hasHostInspector` 独立 Drawer 兜底及 4 个 `standaloneInspector*` 状态（`standaloneInspectorOpen` / `standaloneInspectorTab` / `standaloneInspectorSubTarget` / `standaloneInspectorSeq`）；
-   - 更新 [`eslint.config.mjs`](../eslint.config.mjs) 与根/各包 `package.json`，移除 `packages/views` workspace 与 `views` boundary element，禁止跨 feature 循环引用。
+   - 更新 [`eslint.config.mjs`](../eslint.config.mjs) 与根/各包 `package.json`，移除 `packages/views` workspace 与 `views` boundary element，禁止跨 feature 循环引用；并在解散 `packages/views` 的**同一 PR 内**，将 `@fullcalendar/react` 迁入 `apps/web/package.json`，把 [`apps/web/src/index.css#L3-L5`](../apps/web/src/index.css#L3-L5) 的 3 条 `@import "@inkade/views/calendar-*.css"` 直接改为 `@import "@fullcalendar/react/skeleton.css"`、`@import "@fullcalendar/react/themes/classic/palette.css"`、`@import "@fullcalendar/react/themes/classic/theme.css"`（复用 `@fullcalendar/react@7.1.5` 原生 `exports` 子路径，不复制三方 CSS 文件），同时删除 [`apps/web/src/index.css#L8`](../apps/web/src/index.css#L8) 的 `@source "../../../packages/views/src";`。
 2. **拆除 Portal 挖洞槽位与命令式推送，路由元数据单源化**：
-   - 删除 [`PageHeaderSlot`](../packages/views/src/components/PageHeaderSlot.tsx) 与 `WorkspaceRightRailSlot` 反向 `createPortal` 机制，删除 `hostActions.registerDocSidebarPanel` 与 `syncInspectorTarget` 命令式推状态（彻底根除 [`AppShell.tsx#L1014`](../apps/web/src/components/AppShell.tsx#L1014) 新增的 `pathname.startsWith("/docs/")` 兜底补丁与 [`DocumentDetailView.tsx#L207-L245`](../packages/views/src/views/DocumentDetailView.tsx#L207-L245) 这类路由泄漏补丁），改由声明式 `<WorkspaceLayout header={...} rightRail={...}>` 与局部派生状态驱动；
+   - 删除 [`PageHeaderSlot`](../packages/views/src/components/PageHeaderSlot.tsx) 与 `WorkspaceRightRailSlot` 反向 `createPortal` 机制，删除 `hostActions.registerDocSidebarPanel` 与 `syncInspectorTarget` 命令式推状态（彻底根除 [`AppShell.tsx#L1014`](../apps/web/src/components/AppShell.tsx#L1014) 新增的 `pathname.startsWith("/docs/")` 兜底补丁与 [`DocumentDetailView.tsx#L207-L245`](../packages/views/src/views/DocumentDetailView.tsx#L207-L245) 这类路由泄漏补丁），改由声明式 `<WorkspaceLayout header={...} rightRail={...}>` 与局部派生状态驱动；并在删除 `PageHeaderSlot.tsx` 的**同一 PR 内**落地纯展示三槽页头壳 `apps/web/src/features/shell/ViewHeaderBar.tsx`（仅收 `title` / `actions` / `testId`），同步修接全部 **7 个消费方**（`ThreadsView`、`DocumentListView`、`DailyOutlineView`、`DailyHeaderBar`、`DocumentHeaderBar`、`InboxView`、`TasksHeaderBar`）；
    - 用 TanStack Router `staticData` 单源声明每个路由的顶栏模式、右轨能力与 Embed 裁剪行为，彻底删除三份失步路由白名单（`isPaneManagedRoute` / `isPageSlotRoute` / `classifyRouteTab`）；
    - 清除 8 个内部 `window.dispatchEvent("inkade:*")` 全局事件（改为 Store action 或 Router 导航），**严格保留**跨窗口外部桥接协议 `inkade.embed.v1`（[`embed-bridge.ts`](../apps/web/src/lib/embed-bridge.ts)）与 Mobile WebView 协议（[`mobile-shell.ts`](../apps/web/src/lib/mobile-shell.ts)）；
    - 删除死枚举 `"comments"` rail、[`inkade:threads:initial-mode`](../apps/web/src/components/AppShell.tsx#L719) 双通道 `sessionStorage`、[`hideFab`](../apps/web/src/components/AppShell.tsx#L525) 与 `normalizeLegacyInboxTab`、`inkade:pane:sidebar` 旧 key；收敛 3 套并存分屏（`WorkspaceSplitPane` / `DocumentSplitPane` / `DocumentListView` studio split）为单一壳层 Split 状态。
@@ -266,7 +266,7 @@ flowchart LR
    - **拆解上帝文件**：`AppShell.tsx`（1,239L → `< 450L`）、`useDocumentDetailState.ts`（1,289L → 拆分为编辑器草稿、PDF 伴读、TOC 滚动、Mirror 块链接 4 个 `< 400L` 子 Hook）、`InspectorPropertiesTab.tsx`（812L → 按基础属性/Schema 表单/附件分享拆为 `< 400L` 子面板）、`DocumentInspectorPanel.tsx`（700L → 拆薄外壳路由与 Tab 容器）、`BackupSettings.tsx`（1,129L → 拆为导出/导入/摄入 3 子 Tab 组件）、`ConnectAiPage.tsx`（1,259L → 拆出 Token 预设、ContextPack、Bridge 诊断子模块）。
    - 移除 [`apps/web/src/index.css#L65-L115`](../apps/web/src/index.css#L65-L115) 中绑定 FullCalendar 构建期哈希类名的脆弱覆写（`.fc-R7` 位于 `#L92`、`.fc-classic-JIC.fc-classic-k3f` 位于 `#L108`），改用官方 `[data-*]` / 自定义渲染回调或稳定选择器。
 4. **抽离通用主从列表组件 `MasterListPane` / `MasterListRow` + 修复三处列表体验缺陷（收口 `@thread:thr_3y9372zx7v` 实测问题）**：
-   - **统一三处主从列表壳**：新建 `apps/web/src/features/shell/MasterListPane.tsx`（含 `MasterListRow`），统一收编 `Inbox`（原 `360px` 可拖 / `0px` 通栏 / 直角选中）、`Library 列表`（原 `288px` 可拖 / `p-2` / 圆角卡片）与 `Threads`（原写死 `340px` 不可拖 / `0px` 通栏 + 选中态临时 `mx-1.5 my-0.5 w-[calc(100%-0.75rem)] px-2`）；统一支持拖拽宽度与 `preferences-store.ts` 持久化、统一 `px-2.5` 栏头节奏、统一 `p-2` 对称列表外边距与零抖动圆角选中态（选中前后严禁修改 `margin`/`padding`，彻底根除 [`packages/views/src/views/ThreadsView.tsx#L343-L365`](../packages/views/src/views/ThreadsView.tsx#L343-L365) 顶部 `2px` 贴分组线、左右留白不对称及 `px-3 → px-2` 文字横跳）。
+   - **统一三处主从列表壳（强制拆为「永久壳 + 纯表现行」两层）**：新建 `apps/web/src/features/shell/MasterListPane.tsx` 并**明确分离两层导出**——`MasterListPane`（宽度拖拽、`preferences-store.ts` 持久化与零抖动选中态管理的永久壳）与 `MasterListRow`（零业务状态依赖的纯表现行，后续 Control UI 接入换肤时仅替换 `MasterListRow` 表现层而无需拆壳），统一收编 `Inbox`（原 `360px` 可拖 / `0px` 通栏 / 直角选中）、`Library 列表`（原 `288px` 可拖 / `p-2` / 圆角卡片）与 `Threads`（原写死 `340px` 不可拖 / `0px` 通栏 + 选中态临时 `mx-1.5 my-0.5 w-[calc(100%-0.75rem)] px-2`）；统一支持拖拽宽度与 `preferences-store.ts` 持久化、统一 `px-2.5` 栏头节奏、统一 `p-2` 对称列表外边距与零抖动圆角选中态（选中前后严禁修改 `margin`/`padding`，彻底根除 [`packages/views/src/views/ThreadsView.tsx#L343-L365`](../packages/views/src/views/ThreadsView.tsx#L343-L365) 顶部 `2px` 贴分组线、左右留白不对称及 `px-3 → px-2` 文字横跳）。
    - **恢复 `Library` 列表视图块状 `SegmentedControl` 类型切换**：修正 [`packages/views/src/views/DocumentListView.tsx#L624-L670`](../packages/views/src/views/DocumentListView.tsx#L624-L670) 将 `全部 / 文章 / 剪藏 / 大纲` 收进匿名 `ListFilterIcon` 下拉图标导致高频一级视角隐身的问题；顶部保留 `40px` 单行（搜索 + 排序图标）维持与右侧栏头第一条线对齐，紧贴其下在 `MasterListPane` 次级筛选槽恢复**块状 `SegmentedControl` 分段块（Tab 块风格，明确不采用纯文字下划线风格）**，保证与卡片墙/属性表/看板心智一致、1 次点击切换且当前类型常显。
    - **修复 `Inbox` 队列栏头 4-Tab 裁切与详情顶栏 `打开全文` 溢出**：修复 [`packages/views/src/views/inbox/InboxQueuePane.tsx#L126-L156`](../packages/views/src/views/inbox/InboxQueuePane.tsx#L126-L156) 在默认宽度下将 4 个长中文 Tab 塞入隐藏滚动条容器导致 `已暂缓` 被硬切的问题（精简标签或改紧凑排布 + hover 完整说明，保持 `@inkade/i18n` 双语对称）；收紧 [`packages/views/src/views/inbox/InboxDocumentDetail.tsx#L172-L216`](../packages/views/src/views/inbox/InboxDocumentDetail.tsx#L172-L216) 与 [`#L333-L435`](../packages/views/src/views/inbox/InboxDocumentDetail.tsx#L333-L435) 顶栏按钮区布局，消除标准宽屏下右侧 `打开全文` 被挤出裁切。
 
@@ -277,11 +277,13 @@ flowchart LR
 #### ④ 四维验收标准（Phase 4 Gate）
 - **静态门禁**：
   - `ls packages/views 2>/dev/null` 不存在，全仓 `rg -n "@inkade/views" apps/ packages/` 返回 **0** 命中；
+  - `rg -n "@inkade/views/calendar-|packages/views/src" apps/web/src/index.css` 返回 **0** 命中，且 3 条日历 CSS 已直接指向 `@fullcalendar/react/*`；
   - `rg -n "InkadeViewsProvider|PageHeaderSlot|WorkspaceRightRailSlot|registerDocSidebarPanel|syncInspectorTarget|hasHostInspector|standaloneInspectorOpen" apps/web/src/` 返回 **0** 命中；
+  - `apps/web/src/features/shell/ViewHeaderBar.tsx` 存在且被 7 个页头消费方（`ThreadsView`、`DocumentListView`、`DailyOutlineView`、`DailyHeaderBar`、`DocumentHeaderBar`、`InboxView`、`TasksHeaderBar`）共同复用；
   - `rg -n "isPaneManagedRoute|isPageSlotRoute|classifyRouteTab" apps/web/src/` 返回 **0** 命中；
   - `rg -n "prevUrl.*Ref|THREADS_CONFLICT_SESSION_KEY|fc-classic-JIC|fc-R7" apps/web/src/` 返回 **0** 命中；
   - `rg -n "function formatRelativeTime|function freezeTransitionsForThemeSwap" apps/web/ packages/ui/` 各自仅剩 **<= 1** 份唯一实现；
-  - `apps/web/src/features/shell/MasterListPane.tsx` 存在且被 `Inbox`、`Library`、`Threads` 三处列表共同复用；`rg -n 'w-\[calc\(100%-0\.75rem\)\]' apps/web/src/` 返回 **0** 命中；`DocumentListView` 列表模式不再用 `ListFilterIcon` 隐藏文档类型切换；
+  - `apps/web/src/features/shell/MasterListPane.tsx` 存在且明确分层导出 `MasterListPane`（永久壳）与 `MasterListRow`（纯表现行），被 `Inbox`、`Library`、`Threads` 三处列表共同复用；`rg -n 'w-\[calc\(100%-0\.75rem\)\]' apps/web/src/` 返回 **0** 命中；`DocumentListView` 列表模式不再用 `ListFilterIcon` 隐藏文档类型切换；
   - `wc -l apps/web/src/components/AppShell.tsx` **<= 450**，单 Hook 与拆后单子文件均 **<= 450 行**。
 - **自动化单测与契约测试**：
   - 为拆分后的核心特征 Hooks 与 Router `staticData` 补齐单测，验证嵌入态、分屏态切换及切路由不泄漏大纲/TOC 面板。
@@ -296,35 +298,36 @@ flowchart LR
 
 #### ① 改造目标与前置条件
 - **前置条件**：Phase 4 四维 Gate 全绿。
-- **核心目标**：让 `packages/ui` 回归纯粹的无状态原语底座（不删备用原语实现、收口 93 行 `export *`、零业务类型、零 `@inkade/sdk` 反向依赖）；抽离内聚的 `packages/editor` 统一 4 套 Markdown 管线、5 套选区浮动条、3 套触发菜单与 2 套 Mermaid 缩放壳。
+- **核心目标**：让 `packages/ui` 回归纯粹的无状态原语底座（保留零额外依赖通用备用原语、收口 94 行 `export *`、零业务类型、零 `@inkade/sdk` 反向依赖）；抽离内聚的 `packages/editor` 统一 4 套 Markdown 管线、5 套选区浮动条、3 套触发菜单与 2 套 Mermaid 缩放壳。
 
 #### ② 精确改动清单
 1. **新建内聚的双引擎编辑域包 `packages/editor`**：
-   - 将原撕裂在 [`packages/ui/src/editor/`](../packages/ui/src/editor)（51f）与 [`packages/ui/src/patterns/`](../packages/ui/src/patterns) 中的 `article-editor/`、`outline-editor/`、`article-reader/`、`ade-thread-chip-extension.tsx`、`MarginaliaOverlay.tsx`、`ReaderHeader.tsx`、`document-export.ts` 等迁移整合至 `packages/editor/`，通过清晰 subpath 导出：`./core`、`./article`、`./outline`、`./reader`；
+   - 将原撕裂在 [`packages/ui/src/editor/`](../packages/ui/src/editor)（53f）与 [`packages/ui/src/patterns/`](../packages/ui/src/patterns) 中的 `article-editor/`、`outline-editor/`、`article-reader/`、`ade-thread-chip-extension.tsx`、`MarginaliaOverlay.tsx`、`ReaderHeader.tsx`、`document-export.ts` 等迁移整合至 `packages/editor/`，通过清晰 subpath 导出：`./core`、`./article`、`./outline`、`./reader`；
    - **收口 4 套 Markdown 管线**：`ArticleEditor`、`ArticleReader`（3 处 `react-markdown` 实例）、`document-export.ts` 与 `Outliner` 共享统一 Remark/AST 插件链与自定义语法定义（wikilink / callout / highlight / math）；
-   - **收口重复编辑器 UI 与算法替换**：直接承接并基于提交 `23437a5` 已抽出的 [`packages/ui/src/editor/menus/floating-menu-helpers.ts`](../packages/ui/src/editor/menus/floating-menu-helpers.ts)（149L + 247L 单测）做浮动菜单收口（不重复造层）；抽离唯一 `MermaidZoomView`（消除 `CodeBlockNodeView` 484L 与 `MermaidBlock` 268L 双份拖拽缩放实现）；抽离唯一 `FloatingTriggerMenu`（消除 `TriggerCommandMenu` 与 `OutlineTriggerPopover` 双份 `@floating-ui/dom` 列表导航）；**删除 [`packages/ui/src/patterns/article-reader/ReaderHeader.tsx#L223-L268`](../packages/ui/src/patterns/article-reader/ReaderHeader.tsx#L223-L268) 重复手写的旧版 `w-72` 单行「阅读偏好」浮层（其 4 项 `whitespace-nowrap` 版心宽度顶破 `288px` 胶囊边框），统一复用 [`packages/ui/src/editor/TypographyPopover.tsx#L30-L189`](../packages/ui/src/editor/TypographyPopover.tsx#L30-L189) 共享 `TypographySettingsPanel`（`grid-cols-2` 两行两列，零溢出）**；精简并协调 `EditorBubbleMenu` / `ArticleFormattingToolbar` / `ReaderSelectionToolbar`；**删除 [`track-changes/diff-model.ts#L27-L81`](../packages/ui/src/patterns/track-changes/diff-model.ts#L27-L81) 手写 $O(N \times M)$ `computeSequenceDiff` LCS，直接改用仓内已装的 `diff`（jsdiff，BSD）`diffArrays`（Myers 算法），彻底消除 `n * m > 250_000` 退化悬崖**。
+   - **收口重复编辑器 UI 与算法替换**：直接承接并基于提交 `23437a5` 已抽出的 [`packages/ui/src/editor/menus/floating-menu-helpers.ts`](../packages/ui/src/editor/menus/floating-menu-helpers.ts)（149L + 247L 单测）做浮动菜单收口（不重复造层）；抽离唯一 `MermaidZoomView`（消除 `CodeBlockNodeView` 484L 与 `MermaidBlock` 268L 双份拖拽缩放实现）；抽离唯一 `FloatingTriggerMenu`（消除 `TriggerCommandMenu` 与 `OutlineTriggerPopover` 双份 `@floating-ui/dom` 列表导航，并**明确锁定定位入参契约为 `anchorRect: DOMRect | null`** 以对齐后续 Control UI `ui/trigger-menu`）；**删除 [`packages/ui/src/patterns/article-reader/ReaderHeader.tsx#L223-L268`](../packages/ui/src/patterns/article-reader/ReaderHeader.tsx#L223-L268) 重复手写的旧版 `w-72` 单行「阅读偏好」浮层（其 4 项 `whitespace-nowrap` 版心宽度顶破 `288px` 胶囊边框），统一复用 [`packages/ui/src/editor/TypographyPopover.tsx#L30-L189`](../packages/ui/src/editor/TypographyPopover.tsx#L30-L189) 共享 `TypographySettingsPanel`（`grid-cols-2` 两行两列，零溢出）**；精简并协调 `EditorBubbleMenu` / `ArticleFormattingToolbar` / `ReaderSelectionToolbar`；**[`track-changes/diff-model.ts#L27-L81`](../packages/ui/src/patterns/track-changes/diff-model.ts#L27-L81) 的 `computeSequenceDiff` LCS → `diffArrays` 改写调整为暂缓/保留原样**（该整块 `DiffViewer` 459L + `SuggestionHunkCard` 190L + `diff-model.ts` 470L 合计约 1,119 行将由 [`CONTROL-UI-UPGRADE-EXECUTION-PLAN.md`](./CONTROL-UI-UPGRADE-EXECUTION-PLAN.md) Wave 4B 直接以 `@ctrl-ui/react/ui/code-diff` 整块替换，避免双倍返工）。
 2. **纯化 `packages/ui`（保留备用原语、剥离业务倒灌）**：
-   - **保留** `packages/ui/src/primitives/` 下的基础原语（包含暂未使用的通用备用原语如 `context-menu` / `toolbar` / `scrub-input`），**但必须做到**：
-     1) 将 [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) 的 93 行 `export *` 全部改写为明确命名导出；
-     2) 把混入 `primitives/` 与 `patterns/` 的强业务组件（`tag-pill` / `space-icon` / `clip-media` / `bucket-meter` / `Kanban` / `Agent` 卡片群 / `ScopeTreePicker` / `BacklinksPanel` / `LocalGraphPanel` / `MiniCalendarHeatmap` / `DailyReviewCard` / `PdfStudyViewer` / `PresentationModal` / `InkadeArtifactBlock` / `InkadeViewBlock` / `CommandPalette`；注：`BacklinksPanel` 与 `LocalGraphPanel` 的消费方已随 V8.2 迁入 `InspectorRelationsTab.tsx`，在 Phase 4 并回 `apps/web` 后于本 Phase 随业务组件一并迁出 `packages/ui`）归位至 `apps/web/src/features/`（其中 `apps/clipper` 实际消费的 `TagPill` / `GlideHighlight` / `HoldConfirmButton` 若属于领域组件则同步清晰划界或保留为无业务依赖展示件）；
-     3) 将 `TaskDetailDrawer` 使用的 `primitives/sheet.tsx` 收敛至 `drawer.tsx`，并让微小单字段弹窗脱离 `react-hook-form + zod` 重包裹；
-     4) 移除 `packages/ui` 对 `@inkade/sdk` 的反向依赖，清理空目录 `packages/ui/src/hooks/` 与幽灵依赖 `@tiptap/extension-bubble-menu`；清理 `theme/tokens.css` 的重复表面定义与不存在的 `avatar`/`radio-group` slot 规则。
+   - **保留** `packages/ui/src/primitives/` 下零额外依赖的通用备用原语（含 `context-menu` / `toolbar` / `scrub-input`，并将 `segmented-control` 明确为永久原语、`sidebar.tsx` 加墓碑注记；0 消费且带独占三方依赖的 `number-ticker.tsx` + `@number-flow/react` 允许按 §1.2 / §6 移除），**但必须做到**：
+     1) 将 [`packages/ui/src/index.ts`](../packages/ui/src/index.ts) 的 **94 行** `export *` 全部改写为显式命名导出；迁出 `patterns/*` 与 `editor/*` 后，对剩余原语与工具**按模块一级分组显式导出**（保持 `packages/ui/src/primitives/index.ts` 为 `@inkade/ui/primitives` 单一 barrel，严禁新建逐文件透传 shim 或公开深子路径导出，避免后续 Control UI 换血整表重写并过 `no-reexport-shim`）；
+     2) 把混入 `primitives/` 与 `patterns/` 的强业务组件（`tag-pill` / `space-icon` / `clip-media` / `bucket-meter` / `Kanban` / `Agent` 卡片群 / `ScopeTreePicker` / `BacklinksPanel` / `LocalGraphPanel` / `MiniCalendarHeatmap` / `DailyReviewCard` / `PdfStudyViewer` / `PresentationModal` / `InkadeArtifactBlock` / `InkadeViewBlock` / `CommandPalette` / **`yjs-collaboration.ts` [唯一 `@inkade/sdk/sync` 反向依赖]** / `AutonomyDial` / `AgentLedgerRow`；注：`BacklinksPanel` 与 `LocalGraphPanel` 的消费方已随 V8.2 迁入 `InspectorRelationsTab.tsx`，在 Phase 4 并回 `apps/web` 后于本 Phase 随业务组件一并迁出 `packages/ui`；`AwaySummaryCard.tsx` 为 0 JSX 消费墓碑按 §6 `#L438` 全链路删除而非迁出）归位至 `apps/web/src/features/`；同时在 `packages/ui/src/lib/utils.ts` 内联 3 行 `clamp` 使 `scrub-input.tsx` 与 `resize-handle.tsx` 脱钩 `@inkade/core`，其中 `apps/clipper` 实际消费的 `TagPill` / `SpaceIcon` / `AdePlatformBadge` 须同步剥离为**零 `@inkade/core` 依赖**的纯展示层（`GlideHighlight` / `HoldConfirmButton` 留 `@inkade/ui`）；
+     3) 将 `TaskDetailDrawer` 使用的 `primitives/sheet.tsx` 收敛至 `drawer.tsx` 时，**直接按 Control UI `ui/drawer` 形状（`side` / `surface` / `variant`）对齐接口**，并让微小单字段弹窗脱离 `react-hook-form + zod` 重包裹；
+     4) 移除 `packages/ui` 对 `@inkade/sdk` 的反向依赖，清理空目录 `packages/ui/src/hooks/` 与幽灵依赖 `@tiptap/extension-bubble-menu`；清理 `theme/tokens.css` 的重复表面定义与不存在的 `avatar`/`radio-group` slot 规则（**明确保留 `tokens.css:769` 的无 `corner-shape` 降级分支与 `:785-L862` reduced-motion 双覆盖**）。
 3. **固化新包拓扑到 `eslint.config.mjs`**：
    - 新增 `editor` element 规则，更新 `ui` 规则：**`ui` 允许依赖集合永久移除 `@inkade/sdk` 与 `@inkade/sdk/*`**（并逐步解耦 `@inkade/core` 强业务模型）。
 
 #### ③ 显式 Out-of-Scope
-- 禁止在本 Phase 删掉 `packages/ui/src/primitives/` 的通用备用原语实现；
+- 禁止在本 Phase 删掉 `packages/ui/src/primitives/` 中零额外依赖的通用备用原语实现（0 消费且带独占三方依赖的 `number-ticker.tsx` + `@number-flow/react` 除外，见 §1.2）；
 - 禁止修改服务端代码。
 
 #### ④ 四维验收标准（Phase 5 Gate）
 - **静态门禁**：
   - `rg -n "^export \*" packages/ui/src/index.ts` 返回 **0** 命中；
-  - `rg -n "@inkade/sdk" packages/ui/src/` 返回 **0** 命中；
+  - `rg -n "@inkade/sdk" packages/ui/src/` 返回 **0** 命中；`ls packages/ui/src/patterns/yjs-collaboration.ts 2>/dev/null` 不存在；
+  - `rg -n "@inkade/core" packages/ui/src/primitives/scrub-input.tsx packages/ui/src/primitives/resize-handle.tsx` 返回 **0** 命中；
   - `ls packages/ui/src/hooks 2>/dev/null` 不存在；
   - `rg -n "ExtensionBubbleMenu|extension-bubble-menu" packages/ui/package.json` 返回 **0** 命中；
   - `eslint.config.mjs` 中 `ui` 依赖白名单不含 `@inkade/sdk` 且 `bun run lint` 0 error；
-  - `packages/editor/src/` 存在且 `react-markdown` / `unified` 插件配置收敛为统一共享构建器；`rg -n "computeSequenceDiff" packages/editor/ packages/ui/` 返回 **0** 命中；`ReaderHeader` 直接复用 `TypographySettingsPanel`，不再包含手写 `reader.measureLabel` 单行 `SegmentedControl`。
-- **自动化单测与契约测试**：编辑器与 Markdown 往返单测全绿（含大文本 `>1000` 行/词块下 `diffArrays` Myers diff 无全删退化验证），`packages/ui` 全部原语单测全绿。
+  - `packages/editor/src/` 存在且 `react-markdown` / `unified` 插件配置收敛为统一共享构建器；`FloatingTriggerMenu` 定位入参含 `anchorRect: DOMRect | null`；`drawer.tsx` 接口对齐 `side` / `surface` / `variant`；`ReaderHeader` 直接复用 `TypographySettingsPanel`，不再包含手写 `reader.measureLabel` 单行 `SegmentedControl`；`track-changes/diff-model.ts` 保留原样（暂缓至 Control UI Wave 4B 由 `code-diff` 整块替换）。
+- **自动化单测与契约测试**：编辑器与 Markdown 往返单测全绿，`packages/ui` 全部原语单测全绿。
 - **构建与 E2E**：`bun run build`（Web + Clipper）全绿 + `e2e/editor-plate-diff.spec.ts` 与 `e2e/document-module-comprehensive.spec.ts` 全绿（含阅读器 E2E 断言打开「阅读偏好」浮层时版心宽度 4 个选项严格位于 `PopoverPopup` 边框内、零水平溢出）+ 三口开放契约回归全绿。
 
 ---
@@ -372,7 +375,7 @@ flowchart LR
 
 | 场景 | 仓内已装 / 原生内置方案 | 却另行手写的轮子位置 | 挂载阶段与收益 |
 | :--- | :--- | :--- | :--- |
-| **文本行/词 Diff** | `diff`（jsdiff, BSD，已装于 `core`） | [`track-changes/diff-model.ts#L27-L81`](../packages/ui/src/patterns/track-changes/diff-model.ts#L27-L81) 手写 $O(NM)$ LCS（`>25万` 格退化全删全插） | **Phase 5**：0 新增依赖，切 `diffArrays` 消除性能悬崖 |
+| **文本行/词 Diff** | `diff`（jsdiff, BSD，已装于 `core`）/ CU `code-diff` | [`track-changes/diff-model.ts#L27-L81`](../packages/ui/src/patterns/track-changes/diff-model.ts#L27-L81) 手写 $O(NM)$ LCS（`>25万` 格退化全删全插） | **Phase 5 暂缓**：保留原样，由 [`CONTROL-UI-UPGRADE-EXECUTION-PLAN.md`](./CONTROL-UI-UPGRADE-EXECUTION-PLAN.md) Wave 4B 直接以 `@ctrl-ui/react/ui/code-diff` 整块替换（~1,119L），避免双倍返工 |
 | **日期与相对时间** | `date-fns`（MIT，已装仅 1 文件用）+ `Intl.RelativeTimeFormat` | 4 份 `formatRelativeTime/Date` + 4 份 `todayIso` + 3 份日期解析 | **Phase 4**：消灭多端时区、文案与边界漂移 |
 | **ZIP 二进制打包** | `fflate`（MIT，已装于 `server` 且 5 处已用） | [`scripts/build-ade-plugins.mjs#L217-L307`](../scripts/build-ade-plugins.mjs#L217-L307) 手写 103 行 CRC32+PKZIP | **Phase 6**：立删 100+ 行二进制手拼 |
 | **HTTP CORS 中间件** | `hono/cors`（Hono 原生内置） | [`apps/server/src/app.ts`](../apps/server/src/app.ts) ~175 行手写通配符 CORS 与 Header | **Phase 3**：消除边界兼容风险，大幅瘦身 `app.ts` |
@@ -422,7 +425,7 @@ flowchart LR
 | **Phase 2** | DB 一等控制列 + 拆纯 DAO Port + 单轨向量 + `core` 纯化 + 换库 | `document_embeddings` / `*Direct` / `limit: null` / `docx` 手写 XML = 0；10 簇重复工具归 1 | SQL 下推与 `/mcp` 信任/Scope 测试全绿 |
 | **Phase 3** | 统一 `UseCaseDispatcher` + 原子批回滚 + 拆环/废缓存 + 安全库 | `AsyncLocalStorage` / 进程缓存 / 别名路由 / 服务环 = 0；切换 `ipaddr.js`/`tldts`/`hono/cors` | REST vs MCP 契约等价测试全绿 |
 | **Phase 4** | 消融 `@inkade/views` + 拆 Portal + 三层单源状态 + 收口 Hook/日期 + `MasterListPane` 三列表统一 & Library 块状类型切换 & Inbox 零截断 | `@inkade/views` 移除；`PageHeaderSlot` / `prevUrl*Ref` = 0；统一 `date-fns`/`usehooks-ts`；`AppShell <= 450L`；`MasterListPane` 复用三列表 | `e2e/embed.spec.ts` + `v8-ux-craft-gates.spec.ts` 全绿 |
-| **Phase 5** | `packages/ui` 纯化（保备用原语收口导出）+ `packages/editor` + `diff` + `ReaderHeader` 复用 `TypographySettingsPanel` 零溢出 | `ui/index.ts` `export *` = 0；`ui -> @inkade/sdk` = 0；手写 LCS 换 `diffArrays`；4 管线收口 | `apps/clipper` & `apps/web` 构建与编辑器 E2E 全绿 |
+| **Phase 5** | `packages/ui` 纯化（保备用原语收口 94 行导出）+ `packages/editor` + `FloatingTriggerMenu`(`anchorRect`) & `drawer` 对齐 + `ReaderHeader` 复用 `TypographySettingsPanel` | `ui/index.ts` `export *` = 0；`ui -> @inkade/sdk` = 0；`yjs-collaboration.ts` 迁出；`diff-model.ts` 暂缓待 Control UI Wave 4B 整换；4 管线收口 | `apps/clipper` & `apps/web` 构建与编辑器 E2E 全绿 |
 | **Phase 6** | SDK 收敛 + Desktop/Mobile 闭环 + 测试域重组 + 文档与 CLI 规范 | 编年史测试文件 = 0；`node:util parseArgs` + `fflate`；文档与实测对齐；全 CI 门禁全绿 | `e2e/embed.spec.ts` 直接覆盖 `@inkade/sdk/embed` |
 
 ---
