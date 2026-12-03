@@ -56,12 +56,18 @@ function readAuthSkeletonChrome(): {
   try {
     const shell = usePreferencesStore.getState().shellStyle;
     const collapsedRaw = window.localStorage.getItem("inkade:sidebar:collapsed");
-    const widthRaw = Number(window.localStorage.getItem("inkade:pane:sidebar"));
+    const widthRawV2 = Number(window.localStorage.getItem("inkade:pane:sidebar:v2"));
+    const widthRawLegacy = Number(window.localStorage.getItem("inkade:pane:sidebar"));
+    const resolvedWidth =
+      Number.isFinite(widthRawV2) && widthRawV2 >= 224 && widthRawV2 <= 320
+        ? widthRawV2
+        : Number.isFinite(widthRawLegacy) && widthRawLegacy >= 224 && widthRawLegacy <= 320
+          ? widthRawLegacy
+          : 244;
     return {
       isInset: shell !== "flush",
       sidebarCollapsed: collapsedRaw === "true" || collapsedRaw === "1",
-      sidebarWidth:
-        Number.isFinite(widthRaw) && widthRaw >= 220 && widthRaw <= 380 ? widthRaw : 276,
+      sidebarWidth: resolvedWidth,
     };
   } catch {
     return { isInset: true, sidebarCollapsed: false, sidebarWidth: 276 };

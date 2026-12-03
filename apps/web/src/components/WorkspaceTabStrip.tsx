@@ -227,7 +227,8 @@ export function WorkspaceTabStrip({
   return (
     <div
       aria-label={t("tabs.enableLabel")}
-      className="hidden h-9 shrink-0 items-center gap-1 border-b border-border/70 bg-muted/25 px-2 lg:flex print:hidden"
+      className="hidden h-8 shrink-0 items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
+      data-testid="workspace-tab-strip"
       role="tablist"
     >
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
@@ -241,9 +242,9 @@ export function WorkspaceTabStrip({
             <div
               aria-selected={isActive}
               className={cn(
-                "group flex h-7 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+                "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
                 isActive
-                  ? "border-border bg-background font-medium text-foreground shadow-2xs"
+                  ? "border-border/80 bg-background font-medium text-foreground shadow-2xs"
                   : "border-transparent bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
               )}
               key={tab.id}

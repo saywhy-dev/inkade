@@ -302,9 +302,9 @@ function AppShellInner(): React.ReactElement {
   }>({ open: false });
 
   const sidebarPane = useResizablePane({
-    storageKey: "inkade:pane:sidebar",
+    storageKey: "inkade:pane:sidebar:v2",
     defaultWidth: 244,
-    minWidth: 200,
+    minWidth: 224,
     maxWidth: 320,
     side: "left",
   });
@@ -530,6 +530,9 @@ function AppShellInner(): React.ReactElement {
     shellStyle === "inset" && !isSettingsRoute && !embedConfig.embed;
   const isPaneManagedRoute =
     pathname === "/library" ||
+    pathname === "/tasks" ||
+    pathname === "/daily" ||
+    pathname.startsWith("/daily/") ||
     pathname === "/inbox" ||
     pathname === "/threads" ||
     pathname === "/ask" ||
@@ -993,6 +996,17 @@ function AppShellInner(): React.ReactElement {
               </div>
             ) : null}
 
+            {!hideTopbar && !isSettingsRoute ? (
+              <WorkspaceTabStrip
+                enabled={enableWorkspaceTabs}
+                isDesktop={isDesktop}
+                onNavigatePath={navigateToRawPath}
+                onOpenCommandPalette={() => setCommandOpen(true)}
+                pathname={pathname}
+                searchStr={searchStr}
+              />
+            ) : null}
+
             {!hideTopbar ? (
               <TopHeaderBar
                 activeAgentTools={realtime.activeTools}
@@ -1021,17 +1035,6 @@ function AppShellInner(): React.ReactElement {
               />
             ) : null}
 
-            {!hideTopbar && !isSettingsRoute ? (
-              <WorkspaceTabStrip
-                enabled={enableWorkspaceTabs}
-                isDesktop={isDesktop}
-                onNavigatePath={navigateToRawPath}
-                onOpenCommandPalette={() => setCommandOpen(true)}
-                pathname={pathname}
-                searchStr={searchStr}
-              />
-            ) : null}
-
             {(() => {
               const primaryDocId = pathname.startsWith("/docs/")
                 ? asDocumentId(decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? ""))
@@ -1039,7 +1042,7 @@ function AppShellInner(): React.ReactElement {
               const mainElement = isPaneManagedRoute ? (
                 <main
                   className={cn(
-                    "min-h-0 flex-1 overflow-hidden",
+                    "flex min-h-0 flex-1 flex-col overflow-hidden",
                     hideMobileNav ? "pb-0" : "pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0",
                   )}
                 >
