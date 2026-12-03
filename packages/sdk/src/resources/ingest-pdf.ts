@@ -24,12 +24,8 @@ import type {
   RssFeedRecord,
   RssSyncResult,
   SpaceId,
-  UpdateIngestWebhookInput,
   UpdatePdfAnnotationInput,
-  UpdateRssFeedInput,
   UploadPdfWorkspaceResult,
-  WebhookIngestPayload,
-  WebhookIngestResult,
 } from "@inkade/core";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
@@ -114,11 +110,8 @@ export function createImportResource(transport: InkadeHttpTransport): ImportReso
 }
 
 export interface PdfResource {
-  listAssets(): Promise<readonly DocumentAsset[]>;
   upload(input: UploadPdfMultipartInput): Promise<UploadPdfWorkspaceResult>;
   getByDocument(documentId: DocumentId): Promise<{ readonly asset: DocumentAsset | null }>;
-  getAsset(assetId: DocumentAssetId): Promise<DocumentAsset>;
-  getFileUrl(assetId: DocumentAssetId): string;
   fetchBytes(assetId: DocumentAssetId, headers?: Record<string, string>): Promise<Uint8Array>;
   createAnnotation(
     assetId: DocumentAssetId,
@@ -135,13 +128,6 @@ export interface PdfResource {
 
 export function createPdfResource(transport: InkadeHttpTransport): PdfResource {
   return {
-    async listAssets() {
-      const res = await transport.requestJson<{ readonly assets: readonly DocumentAsset[] }>(
-        "/api/v1/pdf-assets",
-      );
-      return res.assets;
-    },
-
     upload(input) {
       const fd = new FormData();
       fd.set("file", input.file, input.filename ?? "document.pdf");
@@ -160,18 +146,6 @@ export function createPdfResource(transport: InkadeHttpTransport): PdfResource {
       return transport.requestJson<{ readonly asset: DocumentAsset | null }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/pdf-asset`,
       );
-    },
-
-    async getAsset(assetId) {
-      const res = await transport.requestJson<{ readonly asset: DocumentAsset }>(
-        `/api/v1/pdf-assets/${encodeURIComponent(assetId)}`,
-      );
-      return res.asset;
-    },
-
-    getFileUrl(assetId) {
-      const { baseUrl } = transport.getConnectionConfig();
-      return `${baseUrl}/api/v1/pdf-assets/${encodeURIComponent(assetId)}/file`;
     },
 
     async fetchBytes(assetId, headers) {
@@ -226,7 +200,6 @@ export function createPdfResource(transport: InkadeHttpTransport): PdfResource {
 export interface RssFeedsResource {
   list(): Promise<readonly RssFeedRecord[]>;
   create(input: CreateRssFeedInput): Promise<RssFeedRecord>;
-  update(id: RssFeedId, input: UpdateRssFeedInput): Promise<RssFeedRecord>;
   delete(id: RssFeedId): Promise<void>;
   sync(id: RssFeedId): Promise<RssSyncResult>;
   syncAll(): Promise<readonly RssSyncResult[]>;
@@ -246,17 +219,6 @@ export function createRssFeedsResource(transport: InkadeHttpTransport): RssFeeds
         "/api/v1/rss-feeds",
         {
           method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.feed;
-    },
-
-    async update(id, input) {
-      const res = await transport.requestJson<{ readonly feed: RssFeedRecord }>(
-        `/api/v1/rss-feeds/${encodeURIComponent(id)}`,
-        {
-          method: "PATCH",
           body: JSON.stringify(input),
         },
       );
@@ -290,9 +252,7 @@ export function createRssFeedsResource(transport: InkadeHttpTransport): RssFeeds
 export interface WebhooksResource {
   list(): Promise<readonly IngestWebhookRecord[]>;
   create(input: CreateIngestWebhookInput): Promise<CreateIngestWebhookResponse>;
-  update(id: IngestWebhookId, input: UpdateIngestWebhookInput): Promise<IngestWebhookRecord>;
   delete(id: IngestWebhookId): Promise<void>;
-  ingest(webhookToken: string, payload: WebhookIngestPayload): Promise<WebhookIngestResult>;
 }
 
 export function createWebhooksResource(transport: InkadeHttpTransport): WebhooksResource {
@@ -311,31 +271,10 @@ export function createWebhooksResource(transport: InkadeHttpTransport): Webhooks
       });
     },
 
-    async update(id, input) {
-      const res = await transport.requestJson<{ readonly webhook: IngestWebhookRecord }>(
-        `/api/v1/ingest-webhooks/${encodeURIComponent(id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.webhook;
-    },
-
     async delete(id) {
       await transport.requestJson<{ readonly deleted: boolean }>(
         `/api/v1/ingest-webhooks/${encodeURIComponent(id)}`,
         { method: "DELETE" },
-      );
-    },
-
-    ingest(webhookToken, payload) {
-      return transport.requestJson<WebhookIngestResult>(
-        `/api/v1/ingest/${encodeURIComponent(webhookToken)}`,
-        {
-          method: "POST",
-          body: JSON.stringify(payload),
-        },
       );
     },
   };

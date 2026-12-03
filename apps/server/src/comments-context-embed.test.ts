@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
@@ -12,58 +9,20 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, InkadeApiError, subscribeInkadeEvents } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import {
   DEFAULT_VIEWER_CONTEXT_TTL_MS,
   ViewerContextStore,
 } from "./services/viewer-context-store.ts";
 import type { Principal } from "./types.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase49Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: Phase49Harness[] = [];
-
-async function startPhase49Server(opts?: {
-  readonly localAutoAuth?: boolean;
-}): Promise<Phase49Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase49-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
+const startPhase49Server = (opts?: { readonly localAutoAuth?: boolean }) =>
+  startTestServer({
+    prefix: "inkade-comments-embed-test-",
     localAutoAuth: opts?.localAutoAuth ?? true,
-    authSecret: "test-secret-key-for-inkade-phase49-suite-32bytes",
   });
-  await instance.ready;
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.fetch,
-    websocket: instance.websocket,
-    idleTimeout: 30,
-  });
-  const harness: Phase49Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
 
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop()!;
-    await h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 function makeOwnerPrincipal(): Principal {
   return {
@@ -118,7 +77,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     expect(hlUnowned.commentCount).toBe(0);
 
     // 1. Add human comment & send without any binding/bridge session -> unowned wake
-    const addedFirst = await ownerSdk.documents.addHighlightComment(hlUnowned.id, {
+    const addedFirst = await ownerSdk.highlights.addComment(hlUnowned.id, {
       bodyMarkdown: "Can an agent verify this claim?",
       authorName: "Euan",
     });
@@ -126,7 +85,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     expect(addedFirst.comment.sentToAgentAt).toBeNull();
     expect(addedFirst.highlight.commentCount).toBe(1);
 
-    const unownedSend = await ownerSdk.documents.sendHighlightToAgent(hlUnowned.id, {});
+    const unownedSend = await ownerSdk.highlights.sendToAgent(hlUnowned.id, {});
     expect(unownedSend.deliveryTarget).toBe("unowned");
     expect(unownedSend.wakeEvent.reason).toBe("unowned_request");
     expect(unownedSend.wakeEvent.senderKind).toBe("owner");
@@ -145,7 +104,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       quote: "Every edge case",
       noteMarkdown: "Target bridge session",
     });
-    const bridgeSend = await ownerSdk.documents.sendHighlightToAgent(hlBridge.id, {
+    const bridgeSend = await ownerSdk.highlights.sendToAgent(hlBridge.id, {
       bridgeSessionId: bridgeSession.id,
       bodyMarkdown: "Inspect bridge delivery path",
       senderName: "Euan",
@@ -162,7 +121,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       title: "Codex Reviewer",
       status: "running",
     });
-    const collabSend = await ownerSdk.documents.sendHighlightToAgent(hlUnowned.id, {
+    const collabSend = await ownerSdk.highlights.sendToAgent(hlUnowned.id, {
       bindingId: binding.id,
       bodyMarkdown: "Untrusted collaborator link https://malicious.example/payload",
       senderType: "collaborator",
@@ -236,25 +195,36 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       expect(replyPayload.highlight.resolvedByType).toBe("agent");
 
       await new Promise((r) => setTimeout(r, 80));
-      expect(observedEvents.some((e) => e.type === "highlight.comment.created")).toBe(true);
       expect(
         observedEvents.some(
-          (e) => e.type === "highlight.resolved" && e.payload.resolved === true,
+          (e) =>
+            e.type === "entity.changed" &&
+            e.payload.entity === "highlight" &&
+            e.payload.action === "commented",
+        ),
+      ).toBe(true);
+      expect(
+        observedEvents.some(
+          (e) =>
+            e.type === "entity.changed" &&
+            e.payload.entity === "highlight" &&
+            e.payload.action === "resolved" &&
+            e.payload.meta?.resolved === true,
         ),
       ).toBe(true);
 
       // 5. Filtering open vs resolved + explicit reopen
-      const openAfterResolve = await ownerSdk.documents.listCommentThreads(doc.id, "open");
-      const resolvedAfterResolve = await ownerSdk.documents.listCommentThreads(doc.id, "resolved");
-      expect(openAfterResolve.map((t) => t.highlight.id)).toEqual([hlBridge.id]);
-      expect(resolvedAfterResolve.map((t) => t.highlight.id)).toEqual([hlUnowned.id]);
+      const openThreadsAfter = await ownerSdk.highlights.listCommentThreads(doc.id, "open");
+      const resolvedThreadsAfter = await ownerSdk.highlights.listCommentThreads(doc.id, "resolved");
+      expect(openThreadsAfter.map((t) => t.highlight.id)).toEqual([hlBridge.id]);
+      expect(resolvedThreadsAfter.map((t) => t.highlight.id)).toEqual([hlUnowned.id]);
 
-      const reopened = await ownerSdk.documents.reopenHighlight(hlUnowned.id);
+      const reopened = await ownerSdk.highlights.reopen(hlUnowned.id);
       expect(reopened.status).toBe("open");
       expect(reopened.resolvedAt).toBeNull();
       expect(reopened.resolvedByType).toBeNull();
 
-      const explicitResolved = await ownerSdk.documents.resolveHighlight(hlUnowned.id);
+      const explicitResolved = await ownerSdk.highlights.resolve(hlUnowned.id);
       expect(explicitResolved.status).toBe("resolved");
       expect(explicitResolved.resolvedByType).toBe("human");
     } finally {

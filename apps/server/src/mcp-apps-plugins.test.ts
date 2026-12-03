@@ -1,61 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import { supportsMcpAppsUi } from "./mcp/mcp-apps.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase53Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
+const startPhase53Server = () =>
+  startTestServer({ prefix: "inkade-mcp-apps-test-" });
 
-const activeHarnesses: Phase53Harness[] = [];
-
-async function startPhase53Server(): Promise<Phase53Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase53-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase53-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
-    idleTimeout: 30,
-  });
-
-  const harness: Phase53Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    await h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle builder", () => {
   test("supportsMcpAppsUi accurately detects io.modelcontextprotocol/ui across experimental and extensions", () => {

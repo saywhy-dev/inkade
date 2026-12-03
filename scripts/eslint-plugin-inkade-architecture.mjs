@@ -49,44 +49,8 @@ function isDeclaredPackageExportEntrypoint(filePath) {
   return getDeclaredPackageExportTargets(resolved).has(resolved);
 }
 
-const TASK_OR_CARD_COMPONENT_PATTERN =
-  /(?:Task|Board|Library|Queue|Card|List|Header|Daily|Thread|Inbox)[^/]*\.[cm]?tsx?$/i;
-const CHROME_TOOLBAR_PATTERN =
-  /(?:Header|Toolbar|Topbar|Sidebar|Nav|Rail|Chrome|Breadcrumb)[^/]*\.[cm]?tsx?$/i;
-const PRIORITY_STRIPE_WIDTH_REGEX = /\bborder-l-(?:2|4|\[[234]px\])\b/;
-const PRIORITY_STRIPE_COLOR_REGEX =
-  /\bborder-(?:l-)?(?:primary|destructive|amber|red|emerald|sky|violet|yellow|orange|green|blue|rose|indigo|teal)(?:-\d{2,3})?(?:\/\d{1,3})?\b/;
-
 function isTestFilePath(normalizedPath) {
   return /\.(?:test|spec)\.[cm]?tsx?$/.test(normalizedPath);
-}
-
-function hasJsxAncestorTag(context, node, tagName) {
-  const sourceCode = context.sourceCode ?? context.getSourceCode?.();
-  const ancestors = sourceCode?.getAncestors
-    ? sourceCode.getAncestors(node)
-    : (context.getAncestors?.() ?? []);
-  return ancestors.some(
-    (ancestor) =>
-      ancestor.type === "JSXElement" &&
-      ancestor.openingElement?.name?.type === "JSXIdentifier" &&
-      ancestor.openingElement.name.name === tagName,
-  );
-}
-
-function checkPriorityStripeText(context, node, text) {
-  if (!text || text.includes("data-outline-note")) return;
-  if (
-    !PRIORITY_STRIPE_WIDTH_REGEX.test(text) ||
-    !PRIORITY_STRIPE_COLOR_REGEX.test(text)
-  ) {
-    return;
-  }
-  if (hasJsxAncestorTag(context, node, "blockquote")) return;
-  context.report({
-    node,
-    messageId: "noPriorityStripeClass",
-  });
 }
 
 export const inkadeArchitecturePlugin = {
@@ -144,106 +108,6 @@ export const inkadeArchitecturePlugin = {
                 node,
                 messageId: "noReexportShim",
               });
-            }
-          },
-        };
-      },
-    },
-    "no-priority-left-stripe": {
-      meta: {
-        type: "problem",
-        docs: {
-          description:
-            "Disallow decorative priority/status left accent stripes (barClass or colored border-l-2/border-l-4) on task cards and rows.",
-        },
-        schema: [],
-        messages: {
-          noBarClass:
-            "Remove decorative priority stripe styling (`barClass`); use calm inline priority/status indicators instead.",
-          noPriorityStripeClass:
-            "Avoid colored `border-l-2`/`border-l-4` priority or status stripes on cards/rows; reserve left hairlines for quote blocks and indent guides.",
-        },
-      },
-      create(context) {
-        const filename = context.filename ?? context.getFilename?.() ?? "";
-        const normalized = filename.replace(/\\/g, "/");
-        if (isTestFilePath(normalized)) {
-          return {};
-        }
-
-        const checkStripeClasses = TASK_OR_CARD_COMPONENT_PATTERN.test(normalized);
-        return {
-          Property(node) {
-            if (node.computed) return;
-            const keyName =
-              node.key.type === "Identifier"
-                ? node.key.name
-                : node.key.type === "Literal"
-                  ? String(node.key.value)
-                  : null;
-            if (keyName === "barClass") {
-              context.report({ node, messageId: "noBarClass" });
-            }
-          },
-          MemberExpression(node) {
-            if (
-              !node.computed &&
-              node.property.type === "Identifier" &&
-              node.property.name === "barClass"
-            ) {
-              context.report({ node, messageId: "noBarClass" });
-            }
-          },
-          Literal(node) {
-            if (!checkStripeClasses || typeof node.value !== "string") return;
-            checkPriorityStripeText(context, node, node.value);
-          },
-          TemplateElement(node) {
-            if (!checkStripeClasses) return;
-            checkPriorityStripeText(context, node, node.value?.raw ?? "");
-          },
-        };
-      },
-    },
-    "no-toolbar-odometer": {
-      meta: {
-        type: "problem",
-        docs: {
-          description:
-            "Disallow animated NumberTicker odometer widgets inside headers, toolbars, sidebars, and navigation chrome.",
-        },
-        schema: [],
-        messages: {
-          noToolbarOdometer:
-            "`NumberTicker` is forbidden inside headers, toolbars, sidebars, and navigation chrome; render calm tabular-nums counts instead.",
-        },
-      },
-      create(context) {
-        const filename = context.filename ?? context.getFilename?.() ?? "";
-        const normalized = filename.replace(/\\/g, "/");
-        if (isTestFilePath(normalized) || !CHROME_TOOLBAR_PATTERN.test(normalized)) {
-          return {};
-        }
-
-        return {
-          ImportDeclaration(node) {
-            for (const spec of node.specifiers) {
-              if (
-                (spec.type === "ImportSpecifier" &&
-                  spec.imported.type === "Identifier" &&
-                  spec.imported.name === "NumberTicker") ||
-                spec.local.name === "NumberTicker"
-              ) {
-                context.report({ node: spec, messageId: "noToolbarOdometer" });
-              }
-            }
-          },
-          JSXOpeningElement(node) {
-            if (
-              node.name.type === "JSXIdentifier" &&
-              node.name.name === "NumberTicker"
-            ) {
-              context.report({ node, messageId: "noToolbarOdometer" });
             }
           },
         };

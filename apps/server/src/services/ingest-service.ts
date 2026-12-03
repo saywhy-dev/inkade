@@ -283,11 +283,11 @@ export class IngestService {
     });
 
     this.deps.sseHub.publish({
-      type: "ingest_webhook.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: webhook.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "created", webhookId: webhook.id },
+      payload: { entity: "ingest_webhook", action: "created", entityId: webhook.id },
     });
 
     return {
@@ -316,11 +316,11 @@ export class IngestService {
       patch,
     );
     this.deps.sseHub.publish({
-      type: "ingest_webhook.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "updated", webhookId: updated.id },
+      payload: { entity: "ingest_webhook", action: "updated", entityId: updated.id },
     });
     return updated;
   }
@@ -333,11 +333,11 @@ export class IngestService {
     assertAdminPrincipal(principal, allSpaces);
     await this.deps.ingestRepo.deleteIngestWebhook(principal.workspaceId, webhookId);
     this.deps.sseHub.publish({
-      type: "ingest_webhook.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "deleted", webhookId },
+      payload: { entity: "ingest_webhook", action: "deleted", entityId: webhookId },
     });
   }
 
@@ -447,12 +447,17 @@ export class IngestService {
       new Date().toISOString(),
     );
     this.deps.sseHub.publish({
-      type: "ingest_webhook.updated",
+      type: "entity.changed",
       workspaceId: webhook.workspaceId,
       spaceId: webhook.targetSpaceId,
       documentId: created.id,
       actorType: "agent",
-      payload: { action: "ingested", webhookId: webhook.id },
+      payload: {
+        entity: "ingest_webhook",
+        action: "ingested",
+        entityId: webhook.id,
+        relatedDocumentId: created.id,
+      },
     });
 
     return {
@@ -558,11 +563,11 @@ export class IngestService {
       enabled: input.enabled ?? true,
     });
     this.deps.sseHub.publish({
-      type: "rss_feed.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: feed.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "created", feedId: feed.id },
+      payload: { entity: "rss_feed", action: "created", entityId: feed.id },
     });
     return feed;
   }
@@ -598,11 +603,11 @@ export class IngestService {
       patch,
     );
     this.deps.sseHub.publish({
-      type: "rss_feed.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "updated", feedId: updated.id },
+      payload: { entity: "rss_feed", action: "updated", entityId: updated.id },
     });
     return updated;
   }
@@ -627,11 +632,11 @@ export class IngestService {
     );
     await this.deps.ingestRepo.deleteRssFeed(principal.workspaceId, feedId);
     this.deps.sseHub.publish({
-      type: "rss_feed.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: existing.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "deleted", feedId },
+      payload: { entity: "rss_feed", action: "deleted", entityId: feedId },
     });
   }
 
@@ -754,11 +759,11 @@ export class IngestService {
     );
 
     this.deps.sseHub.publish({
-      type: "rss_feed.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updatedFeed.targetSpaceId,
       actorType: principal.actorType,
-      payload: { action: "synced", feedId: updatedFeed.id },
+      payload: { entity: "rss_feed", action: "synced", entityId: updatedFeed.id },
     });
 
     return {

@@ -302,14 +302,14 @@ export class DocumentService {
     );
 
     this.sseHub.publish({
-      type: "document.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: created.spaceId,
       documentId: created.id,
       documentKind: created.kind,
       tags: created.tags,
       actorType: principal.actorType,
-      payload: { document: created },
+      payload: { entity: "document", action: "created", entityId: created.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, created.id);
 
@@ -644,14 +644,14 @@ export class DocumentService {
 
     for (const afterSrc of updatedBacklinkSources) {
       this.sseHub.publish({
-        type: "document.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: afterSrc.spaceId,
         documentId: afterSrc.id,
         documentKind: afterSrc.kind,
         tags: afterSrc.tags,
         actorType: principal.actorType,
-        payload: { document: afterSrc },
+        payload: { entity: "document", action: "updated", entityId: afterSrc.id },
       });
       this.onDocumentChanged?.(principal.workspaceId, afterSrc.id);
     }
@@ -695,14 +695,14 @@ export class DocumentService {
     }
 
     this.sseHub.publish({
-      type: "document.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.spaceId,
       documentId: updated.id,
       documentKind: updated.kind,
       tags: updated.tags,
       actorType: principal.actorType,
-      payload: { document: updated },
+      payload: { entity: "document", action: "updated", entityId: updated.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
     await this.wakeService?.claimUnownedForDocumentWrite(
@@ -835,14 +835,14 @@ export class DocumentService {
     }
 
     this.sseHub.publish({
-      type: "document.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.spaceId,
       documentId: updated.id,
       documentKind: updated.kind,
       tags: updated.tags,
       actorType: principal.actorType,
-      payload: { document: updated },
+      payload: { entity: "document", action: "updated", entityId: updated.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
     await this.wakeService?.claimUnownedForDocumentWrite(
@@ -886,14 +886,14 @@ export class DocumentService {
       ctx,
     );
     this.sseHub.publish({
-      type: "document.trashed",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: trashed.spaceId,
       documentId: trashed.id,
       documentKind: trashed.kind,
       tags: trashed.tags,
       actorType: principal.actorType,
-      payload: { document: trashed },
+      payload: { entity: "document", action: "trashed", entityId: trashed.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, trashed.id);
     return trashed;
@@ -931,14 +931,14 @@ export class DocumentService {
       ctx,
     );
     this.sseHub.publish({
-      type: "document.restored",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: restored.spaceId,
       documentId: restored.id,
       documentKind: restored.kind,
       tags: restored.tags,
       actorType: principal.actorType,
-      payload: { document: restored },
+      payload: { entity: "document", action: "restored", entityId: restored.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, restored.id);
     return restored;
@@ -1043,14 +1043,14 @@ export class DocumentService {
 
     await this.cleanupPurgedResourcesAfterCommit([purged]);
     this.sseHub.publish({
-      type: "document.deleted",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: current.spaceId,
       documentId: current.id,
       documentKind: current.kind,
       tags: current.tags,
       actorType: principal.actorType,
-      payload: { documentId },
+      payload: { entity: "document", action: "deleted", entityId: documentId },
     });
     this.onDocumentChanged?.(principal.workspaceId, current.id);
   }
@@ -1070,14 +1070,14 @@ export class DocumentService {
 
     const updated = await this.repos.documentRepo.markDocumentAgentUpdateRead(principal.workspaceId, documentId);
     this.sseHub.publish({
-      type: "document.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.spaceId,
       documentId: updated.id,
       documentKind: updated.kind,
       tags: updated.tags,
       actorType: principal.actorType,
-      payload: { document: updated },
+      payload: { entity: "document", action: "updated", entityId: updated.id },
     });
     return updated;
   }
@@ -1221,14 +1221,14 @@ export class DocumentService {
 
     if (current.kind !== "outline" && !ctx?.suppressSse) {
       this.sseHub.publish({
-        type: "document.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: updated.spaceId,
         documentId: updated.id,
         documentKind: updated.kind,
         tags: updated.tags,
         actorType: principal.actorType,
-        payload: { document: updated },
+        payload: { entity: "document", action: "updated", entityId: updated.id },
       });
       this.onDocumentChanged?.(principal.workspaceId, updated.id);
     }
@@ -1337,14 +1337,19 @@ export class DocumentService {
       );
 
       this.sseHub.publish({
-        type: "outline.node.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: sourceDoc.spaceId,
         documentId: sourceDoc.id,
         documentKind: sourceDoc.kind,
         tags: sourceDoc.tags,
         actorType: principal.actorType,
-        payload: { node: updatedNode },
+        payload: {
+          entity: "outline",
+          action: "updated",
+          entityId: updatedNode.id,
+          relatedDocumentId: sourceDoc.id,
+        },
       });
     }
 
@@ -1425,14 +1430,19 @@ export class DocumentService {
       );
 
       this.sseHub.publish({
-        type: "outline.node.created",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: sourceDoc.spaceId,
         documentId: sourceDoc.id,
         documentKind: sourceDoc.kind,
         tags: sourceDoc.tags,
         actorType: principal.actorType,
-        payload: { node: createdNode },
+        payload: {
+          entity: "outline",
+          action: "created",
+          entityId: createdNode.id,
+          relatedDocumentId: sourceDoc.id,
+        },
       });
       this.onDocumentChanged?.(principal.workspaceId, sourceDoc.id);
 

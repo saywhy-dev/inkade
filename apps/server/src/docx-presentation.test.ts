@@ -1,7 +1,4 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 import {
   asSpaceId,
@@ -11,11 +8,8 @@ import {
 import { deriveDocumentTrustTier } from "./lib/trust.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { createInkadeApp } from "./app.ts";
 import { buildDocxBytesFromMarkdown } from "./services/docx-codec.ts";
-
-const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const tempDirs: string[] = [];
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
 const TINY_PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
@@ -25,27 +19,10 @@ const TINY_PNG_BYTES = new Uint8Array([
   0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
 
-afterAll(async () => {
-  await Promise.all(servers.map((srv) => srv.stop(true)));
-  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
-});
+afterAll(cleanupAllTestServers);
 
-async function startPhase54Server() {
-  const dir = mkdtempSync(join(tmpdir(), "inkade-phase54-test-"));
-  tempDirs.push(dir);
-  const instance = createInkadeApp({
-    dbPath: join(dir, "inkade.sqlite"),
-    dataDir: dir,
-    localAutoAuth: true,
-  });
-  await instance.ready;
-  const srv = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: instance.app.fetch });
-  servers.push(srv);
-  return {
-    instance,
-    baseUrl: `http://127.0.0.1:${srv.port}`,
-  };
-}
+const startPhase54Server = () =>
+  startTestServer({ prefix: "inkade-docx-present-test-" });
 
 describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope checks & slide split", () => {
   test("exports document via GET /api/v1/documents/:id/export?format=docx with embedded images, degrades Inkade blocks & hides speaker notes", async () => {

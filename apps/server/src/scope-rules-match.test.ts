@@ -1,46 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface ScopeRulesHarness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const harnesses: ScopeRulesHarness[] = [];
-
-async function startScopeRulesServer(localAutoAuth = true): Promise<ScopeRulesHarness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-scope-rules-match-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
+const startScopeRulesServer = (localAutoAuth = true) =>
+  startTestServer({
+    prefix: "inkade-scope-rules-match-test-",
     localAutoAuth,
-    authSecret: "test-secret-key-for-scope-rules-match-suite-32b",
   });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const harness: ScopeRulesHarness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  harnesses.push(harness);
-  return harness;
-}
 
 async function expectRejectsStatus(
   promise: Promise<unknown>,
@@ -55,15 +22,7 @@ async function expectRejectsStatus(
   expect(caught).toMatchObject(expected);
 }
 
-afterEach(() => {
-  while (harnesses.length > 0) {
-    const h = harnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 describe("POST /api/v1/scope-rules/match & read access control", () => {
   test("matches git_remote (SSH vs HTTPS), path_glob, and repo_name in descending priority and enforces workspace read auth", async () => {

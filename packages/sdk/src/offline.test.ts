@@ -82,27 +82,18 @@ describe("packages/sdk root & offline entrypoints", () => {
 
   test("subscribeInkadeEvents parses split CRLF chunks, updates lastEventId, and honors retry:", async () => {
     const encoder = new TextEncoder();
-    const evt1: InkadeEvent<"space.created"> = {
+    const evt1: InkadeEvent<"entity.changed"> = {
       seq: 7,
       eventId: asEventId("evt_7"),
       workspaceId: asWorkspaceId("ws_default"),
       spaceId: asSpaceId("spc_new"),
       actorType: "human",
       timestamp: "2026-11-24T00:00:00.000Z",
-      type: "space.created",
+      type: "entity.changed",
       payload: {
-        space: {
-          id: asSpaceId("spc_new"),
-          workspaceId: asWorkspaceId("ws_default"),
-          parentId: null,
-          slug: "split-chunk-space",
-          name: "Split Chunk Space",
-          icon: "folder",
-          sortOrder: 0,
-          archivedAt: null,
-          createdAt: "2026-11-24T00:00:00.000Z",
-          updatedAt: "2026-11-24T00:00:00.000Z",
-        },
+        entity: "space",
+        action: "created",
+        entityId: "spc_new",
       },
     };
     const rawSse = `id: 7\r\nretry: 50\r\ndata: ${JSON.stringify(evt1)}\r\n\r\n`;

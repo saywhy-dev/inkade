@@ -1,59 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { countBpeTokens } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: Harness[] = [];
-
-async function startTestServer(): Promise<Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase43-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase43-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const h: Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(h);
-  return h;
-}
-
-afterEach(() => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 function readToolText(res: Awaited<ReturnType<Client["callTool"]>>): string {
   const items = res.content as Array<{ type?: string; text?: string }>;

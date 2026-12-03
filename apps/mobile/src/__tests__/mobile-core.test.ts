@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, asWorkspaceId } from "@inkade/core";
 import {
   InkadeApiError,
   InkadeClient,
@@ -32,31 +32,6 @@ import {
   MOTION_DURATIONS,
   TYPESET_SPECS,
 } from "../theme/tokens.ts";
-
-function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
-  const now = "2026-11-24T00:00:00.000Z";
-  return {
-    id: asDocumentId("doc_1"),
-    workspaceId: asWorkspaceId("ws_1"),
-    spaceId: asSpaceId("spc_1"),
-    kind: "article",
-    title: "Mobile Research",
-    slug: "mobile-research",
-    dailyDate: null,
-    contentMarkdown: "# Heading",
-    contentText: "Heading",
-    excerpt: "Heading",
-    tags: ["rn"],
-    version: 1,
-    pinned: false,
-    unreadAgentUpdate: false,
-    lastEditedByType: "human",
-    trashedAt: null,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
-  };
-}
 
 function createBunSqliteDriver(): SqliteDbDriver {
   const db = new Database(":memory:");
@@ -164,12 +139,8 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(classifyWebViewNavigation("file:///etc/passwd", base)).toBe("block");
   });
 
-  test("persists documents and replays mutations via real SQLite OfflineCacheBackend", async () => {
+  test("persists and replays mutations via real SQLite OfflineMutationQueueBackend", async () => {
     const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
-    const doc = makeDoc({ id: asDocumentId("doc_sql_1"), title: "SQLite Cached" });
-    await backend.putDocument(doc);
-    expect((await backend.getDocument("doc_sql_1"))?.title).toBe("SQLite Cached");
-    expect((await backend.listDocuments()).length).toBe(1);
 
     await backend.putMutation({
       id: "m1",
@@ -187,7 +158,11 @@ describe("apps/mobile thin-shell core logic", () => {
         Promise.resolve(
           new Response(
             JSON.stringify({
-              document: makeDoc({ id: asDocumentId("doc_sql_1"), title: "Updated Title", version: 2 }),
+              document: {
+                id: asDocumentId("doc_sql_1"),
+                title: "Updated Title",
+                version: 2,
+              },
             }),
             { status: 200, headers: { "content-type": "application/json" } },
           ),
@@ -197,7 +172,7 @@ describe("apps/mobile thin-shell core logic", () => {
     const result = await flushOfflineMutationQueue(backend, client);
     expect(result.applied).toEqual(["m1"]);
     expect(result.remaining).toBe(0);
-    expect((await backend.getDocument("doc_sql_1"))?.version).toBe(2);
+    expect(await backend.listMutations()).toEqual([]);
     expect(normalizeServerBaseUrl("https://notes.example.com///")).toBe("https://notes.example.com");
     expect(normalizeServerBaseUrl("ftp://bad.host")).toBeNull();
   });

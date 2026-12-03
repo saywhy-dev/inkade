@@ -120,17 +120,18 @@ Inkade 严格遵循依赖单一流向，将纯领域规则与基础设施解耦�
 packages/core          零 IO 领域契约（Zod v4）、TokenScope SQL 谓词下推、AST 与 Diff 纯算法
 packages/i18n          100% 键对称的 zh-CN / en-US 双语词典，由 ESLint 与自动化脚本守护
 packages/clipper-core  浏览器扩展与服务端共用的网页正文提取与 Liquid 模板核心
-packages/db            Drizzle SQLite (WAL + FTS5) 10 窄接口仓储 Port + 单一来源迁移脚本
-packages/sdk           分包清晰的 SDK（./、./offline、./sync、./tools、./embed、./react）
+packages/db            Drizzle SQLite (WAL + FTS5) 23 个窄接口仓储 Port + 单一来源基线迁移（0000_init.sql + 0001_fts5.sql）
+packages/sdk           分包清晰的 SDK（./、./offline、./sync、./embed、./react）
 packages/ade-kit       宿主中立的工程→空间路由、线程状态同步与上下文裁剪工具
-packages/cli           配套 CLI（inkade doctor / mcp-bridge / watch / nudge / hook）
-packages/ui            cosscom/ui（Base UI + Tailwind v4）、Tiptap 编辑器、大纲、Shiki、Mermaid
-packages/views         路由无关业务视图（通过 InkadeViewsProvider 注入任意 React 宿主）
+packages/cli           配套 CLI（inkade doctor / mcp / hook / watch / profile）
+packages/ui            纯粹的基础设计原语层（Base UI + Tailwind v4，零 core/sdk 耦合）
+packages/editor        Tiptap 大纲/文章编辑器、ArticleReader、Shiki、Mermaid 与 KaTeX 样式
 
-apps/server            单进程 Hono HTTP 服务（/api/v1/* + /mcp + SSE + Yjs WS + Sandbox）
-apps/web               React 19 + Vite 工作台与响应式移动端 PWA
+apps/server            单进程 Hono HTTP 服务（/api/v1/* + /mcp + SSE + Yjs WS + Sandbox，默认端口 3456）
+apps/web               React 19 + Vite 完整工作台、响应式 PWA 与 /quick-capture 悬浮路由
 apps/clipper           Manifest V3 浏览器网页剪藏扩展（Chrome / Firefox）
-apps/desktop           Tauri v2 桌面外壳与全局快记悬浮窗
+apps/desktop           Tauri v2 轻桌面外壳与 @inkade/desktop/bridge 桥接层
+apps/mobile            Expo React Native 轻客户端壳（SQLite 离线变更队列同步）
 ```
 
 ---
@@ -200,7 +201,7 @@ curl -fsS http://127.0.0.1:3456/api/v1/health
 }
 ```
 
-关于四种宿主接入方式（**纯 MCP + SSE**、**Layer 3 `iframe` 嵌入**、**Layer 2 `@inkade/views`**、**Layer 1 无 DOM `@inkade/sdk/react`**），请参阅 [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md)。
+关于三种宿主接入方式（**纯 MCP + SSE**、**Web `iframe` 嵌入（`inkade.embed.v1` + `@inkade/sdk/embed`）**、**无 DOM Headless SDK（`@inkade/sdk/react` + `@inkade/ade-kit`）**），请参阅 [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md)。
 
 ---
 

@@ -26,21 +26,13 @@ import {
   type AuditRepo,
 } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { startTestServer } from "./test/harness.ts";
 import { extractRegistrableSite, validateDualOriginConfig } from "./lib/sandbox-origin.ts";
 import { assertSafeExternalUrl, isPrivateOrReservedIp } from "./lib/ssrf-fetch.ts";
 import type { McpStructuredErrorPayload } from "./mcp/server.ts";
 import { AuditRollbackService } from "./services/audit-rollback-service.ts";
 import { WorkspaceStatsService } from "./services/workspace-stats-service.ts";
 import type { Principal } from "./types.ts";
-
-interface Phase3Harness {
-  readonly baseUrl: string;
-  readonly dbPath: string;
-  readonly tempDir: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-}
 
 const VALID_ARTIFACT_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -131,30 +123,12 @@ describe("Phase 3 refactor verification suite", () => {
     }
   });
 
-  async function startPhase3Server(): Promise<Phase3Harness> {
-    const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase3-test-"));
-    const dbPath = join(tempDir, "inkade.db");
-    const instance = createInkadeApp({
-      dbPath,
-      dataDir: join(tempDir, "data"),
-      localAutoAuth: true,
-      authSecret: "test-secret-key-for-inkade-phase3-suite-32bytes",
+  async function startPhase3Server() {
+    const harness = await startTestServer({
+      prefix: "inkade-domain-contracts-test-",
     });
-    await instance.ready;
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: (req, s) => instance.fetch(req, s),
-      websocket: instance.websocket,
-      idleTimeout: 30,
-    });
-    const baseUrl = `http://127.0.0.1:${server.port}`;
-    cleanups.push(async () => {
-      await server.stop(true);
-      instance.close();
-      rmSync(tempDir, { recursive: true, force: true });
-    });
-    return { baseUrl, dbPath, tempDir, instance, server };
+    cleanups.push(() => harness.cleanup());
+    return harness;
   }
 
   test("UseCaseDispatcher enforces unified REST & MCP scope denial, audit logging, DTO shapes, and ifMatchSha256 lock", async () => {

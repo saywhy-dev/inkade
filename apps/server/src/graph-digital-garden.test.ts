@@ -1,58 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: Harness[] = [];
-
-async function startTestServer(): Promise<Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase45-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase45-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
-    idleTimeout: 30,
-  });
-
-  const harness: Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    await h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishing", () => {
   test("builds workspace graph with explicit/mirror/semantic edges, enforces TokenScope, and links targets cleanly", async () => {

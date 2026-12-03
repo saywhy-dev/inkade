@@ -1,6 +1,26 @@
+import { execFileSync } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { resolve } from "node:path";
 import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+
+let cachedEmbedHostBundle: string | null = null;
+function getEmbedHostBundle(): string {
+  if (!cachedEmbedHostBundle) {
+    cachedEmbedHostBundle = execFileSync(
+      "bun",
+      [
+        "build",
+        "--target=browser",
+        "--format=esm",
+        "--minify",
+        resolve(process.cwd(), "packages/sdk/src/embed.ts"),
+      ],
+      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+  }
+  return cachedEmbedHostBundle;
+}
 
 function startSubpathReverseProxy(
   targetOrigin: string,
@@ -102,65 +122,49 @@ function startHostFrameServer(iframeSrc: string): Promise<{
   readonly close: () => Promise<void>;
 }> {
   const escapedSrc = JSON.stringify(iframeSrc);
+  const embedHostBundle = getEmbedHostBundle();
   const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8"><title>Host Embed Harness</title></head>
 <body>
   <iframe id="inkade-frame" src=${escapedSrc} style="width:100%;height:720px;border:0"></iframe>
-  <script>
+  <script type="module">
+    import { createInkadeEmbedHost } from "/embed-host.js";
     window.__bridgeEvents = [];
     window.__spawnRequests = [];
     const iframe = document.getElementById("inkade-frame");
-    window.addEventListener("message", (event) => {
-      const data = event.data;
-      if (!data || data.protocol !== "inkade.embed.v1") return;
-      window.__bridgeEvents.push(data);
-      if (data.type === "inkade.ready") {
-        iframe.contentWindow.postMessage({
-          protocol: "inkade.embed.v1",
-          type: "host.hello",
-          payload: {
-            hostId: "acme-ide",
-            hostName: "Acme IDE",
-            capabilities: ["spawn_thread", "open_thread"],
-            theme: "dark",
-            cssVars: {
-              "--inkade-host-primary": "rgb(14, 165, 233)"
-            }
-          }
-        }, "*");
-      } else if (data.type === "inkade.request.spawn_thread") {
-        window.__spawnRequests.push(data);
-        iframe.contentWindow.postMessage({
-          protocol: "inkade.embed.v1",
-          type: "host.response",
-          requestId: data.requestId,
-          payload: {
-            ok: true,
-            result: { externalThreadId: "thr_host_created_1" }
-          }
-        }, "*");
-      }
+    const host = createInkadeEmbedHost(iframe, {
+      hostId: "acme-ide",
+      hostName: "Acme IDE",
+      capabilities: ["spawn_thread", "open_thread"],
+      theme: "dark",
+      cssVars: {
+        "--inkade-host-primary": "rgb(14, 165, 233)"
+      },
+      onReady: (payload) => {
+        window.__bridgeEvents.push({ type: "inkade.ready", payload });
+      },
+      onRouteChange: (payload) => {
+        window.__bridgeEvents.push({ type: "inkade.route_changed", payload });
+      },
+      onSpawnThread: (payload) => {
+        const req = { type: "inkade.request.spawn_thread", payload };
+        window.__spawnRequests.push(req);
+        return { externalThreadId: "thr_host_created_1" };
+      },
     });
-    window.__sendHostNav = (path) => {
-      iframe.contentWindow.postMessage({
-        protocol: "inkade.embed.v1",
-        type: "host.navigate",
-        payload: { path }
-      }, "*");
-    };
-    window.__sendHostTheme = (theme) => {
-      iframe.contentWindow.postMessage({
-        protocol: "inkade.embed.v1",
-        type: "host.theme_changed",
-        payload: { theme }
-      }, "*");
-    };
+    window.__sendHostNav = (path) => host.navigate(path);
+    window.__sendHostTheme = (theme) => host.setTheme(theme);
   </script>
 </body>
 </html>`;
 
-  const server = createServer((_req, res) => {
+  const server = createServer((req, res) => {
+    if ((req.url ?? "/").split("?")[0] === "/embed-host.js") {
+      res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+      res.end(embedHostBundle);
+      return;
+    }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(html);
   });

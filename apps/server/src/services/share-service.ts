@@ -123,14 +123,19 @@ export class ShareService {
     });
 
     this.sseHub.publish({
-      type: "share.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { shareLink },
+      payload: {
+        entity: "share_link",
+        action: "created",
+        entityId: shareLink.id,
+        relatedDocumentId: doc.id,
+      },
     });
 
     return shareLink;
@@ -158,14 +163,19 @@ export class ShareService {
 
     const revoked = await this.shareRepo.revokeShareLink(principal.workspaceId, shareLinkId);
     this.sseHub.publish({
-      type: "share.revoked",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { shareLink: revoked },
+      payload: {
+        entity: "share_link",
+        action: "revoked",
+        entityId: revoked.id,
+        relatedDocumentId: doc.id,
+      },
     });
     return revoked;
   }

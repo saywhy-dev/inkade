@@ -1,6 +1,5 @@
 import type { Hono } from "hono";
 import {
-  awaySummaryQuerySchema,
   embedTicketExchangeInputSchema,
   InkadeError,
   workspaceGraphQuerySchema,
@@ -132,14 +131,6 @@ export function registerAuthenticatedWorkspaceRoutes(
 
   router.get("/workspace/summary", async (c) => {
     const summary = await deps.services.workspaceStats.getSummary(c.get("principal"));
-    return c.json(summary);
-  });
-
-  router.get("/workspace/away-summary", zValidate("query", awaySummaryQuerySchema), async (c) => {
-    const summary = await deps.services.workspaceStats.getAwaySummary(
-      c.get("principal"),
-      c.req.valid("query"),
-    );
     return c.json(summary);
   });
 

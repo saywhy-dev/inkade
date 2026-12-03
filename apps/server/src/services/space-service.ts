@@ -77,11 +77,11 @@ export class SpaceService {
 
     const created = await this.spaceRepo.createSpace(principal.workspaceId, input);
     this.sseHub.publish({
-      type: "space.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: created.id,
       actorType: principal.actorType,
-      payload: { space: created },
+      payload: { entity: "space", action: "created", entityId: created.id },
     });
     return created;
   }
@@ -117,11 +117,11 @@ export class SpaceService {
 
     const updated = await this.spaceRepo.updateSpace(principal.workspaceId, spaceId, input);
     this.sseHub.publish({
-      type: "space.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updated.id,
       actorType: principal.actorType,
-      payload: { space: updated },
+      payload: { entity: "space", action: "updated", entityId: updated.id },
     });
     return updated;
   }
@@ -139,11 +139,11 @@ export class SpaceService {
 
     const archived = await this.spaceRepo.archiveSpace(principal.workspaceId, spaceId);
     this.sseHub.publish({
-      type: "space.archived",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: archived.id,
       actorType: principal.actorType,
-      payload: { space: archived },
+      payload: { entity: "space", action: "archived", entityId: archived.id },
     });
     return archived;
   }
@@ -215,11 +215,11 @@ export class SpaceService {
     );
 
     this.sseHub.publish({
-      type: "space_schema.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: saved.spaceId,
       actorType: principal.actorType,
-      payload: { spaceId: saved.spaceId, schema: saved },
+      payload: { entity: "space_schema", action: "updated", entityId: saved.id },
     });
     return saved;
   }

@@ -13,11 +13,8 @@ import {
 import {
   agentApprovalDecisionSchema,
   agentSteeringModeSchema,
-  isoTimestampSchema,
   type AdeThreadBinding,
-  type AdeThreadStatus,
   type AuditLogRecord,
-  type DocumentKind,
   type DocumentRecord,
   type ExecutionMode,
   type OutlineNode,
@@ -51,11 +48,6 @@ export const steerThreadBindingInputSchema = z.object({
 export type SteerThreadBindingInput = z.infer<typeof steerThreadBindingInputSchema>;
 export type SteerThreadBindingRequestInput = z.input<typeof steerThreadBindingInputSchema>;
 
-export const awaySummaryQuerySchema = z.object({
-  since: isoTimestampSchema.optional(),
-});
-export type AwaySummaryQuery = z.infer<typeof awaySummaryQuerySchema>;
-
 export const THREAD_CONFLICT_SCOPES = ["node", "selection", "document"] as const;
 export type ThreadConflictScope = (typeof THREAD_CONFLICT_SCOPES)[number];
 
@@ -66,42 +58,6 @@ export interface ThreadConflictItem {
   readonly bindingIds: readonly ThreadBindingId[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly reason: string;
-}
-
-export const AWAY_SUMMARY_CATEGORIES = [
-  "needs_decision",
-  "failed",
-  "completed",
-  "unread_document",
-] as const;
-export type AwaySummaryCategory = (typeof AWAY_SUMMARY_CATEGORIES)[number];
-
-export interface AwaySummaryItem {
-  readonly id: string;
-  readonly category: AwaySummaryCategory;
-  readonly documentId: DocumentId;
-  readonly documentTitle: string;
-  readonly documentKind: DocumentKind;
-  readonly spaceId: SpaceId;
-  readonly bindingId?: ThreadBindingId | null | undefined;
-  readonly title: string;
-  readonly summary: string | null;
-  readonly status?: AdeThreadStatus | undefined;
-  readonly updatedAt: string;
-}
-
-export interface AwaySummaryResponse {
-  readonly since: string;
-  readonly generatedAt: string;
-  readonly elapsedMs: number;
-  readonly totalCount: number;
-  readonly counts: {
-    readonly needsDecision: number;
-    readonly failed: number;
-    readonly completed: number;
-    readonly unreadDocuments: number;
-  };
-  readonly items: readonly AwaySummaryItem[];
 }
 
 export const STORAGE_BUCKET_KEYS = [

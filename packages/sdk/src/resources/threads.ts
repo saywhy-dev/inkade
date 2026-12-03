@@ -6,7 +6,6 @@ import type {
   ClaimThreadBindingInput,
   CreateThreadBindingInput,
   HeartbeatBridgeSessionInput,
-  InkadeToolArgsMap,
   ListBridgeSessionsInput,
   PollWakeEventsInput,
   SteerThreadBindingRequestInput,
@@ -34,9 +33,6 @@ export interface ThreadBindingsResource {
     bindingId: ThreadBindingId,
     input: SteerThreadBindingRequestInput,
   ): Promise<AdeThreadBinding>;
-  requestDecision(
-    input: InkadeToolArgsMap["request_human_decision"],
-  ): Promise<{ readonly binding: AdeThreadBinding; readonly questionId: string }>;
   delete(bindingId: ThreadBindingId): Promise<void>;
   heartbeatBridgeSession(input: HeartbeatBridgeSessionInput): Promise<BridgeSessionRecord>;
   listBridgeSessions(params?: ListBridgeSessionsInput): Promise<readonly BridgeSessionRecord[]>;
@@ -132,16 +128,6 @@ export function createThreadBindingsResource(
         },
       );
       return res.binding;
-    },
-
-    requestDecision(input) {
-      return transport.requestJson<{ readonly binding: AdeThreadBinding; readonly questionId: string }>(
-        "/api/v1/thread-bindings/request-decision",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
     },
 
     async delete(bindingId) {

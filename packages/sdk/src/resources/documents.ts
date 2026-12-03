@@ -2,19 +2,13 @@ import type {
   AttachmentId,
   AuditBatchId,
   CreateDocumentInput,
-  CreateHighlightCommentInput,
   DocumentGraph,
-  DocumentHighlight,
   DocumentId,
   DocumentLink,
   DocumentRecord,
   DocumentRevision,
   DocumentSummary,
   GetViewerContextResult,
-  HighlightComment,
-  HighlightCommentThread,
-  HighlightId,
-  HighlightStatus,
   ImportConflictPolicy,
   OutlineNode,
   OutlineNodeId,
@@ -22,8 +16,6 @@ import type {
   RelatedDocumentHit,
   RevisionDiffResult,
   ScaffoldDocumentInput,
-  SendHighlightToAgentInput,
-  SendHighlightToAgentResult,
   SpaceId,
   UnlinkedMentionItem,
   UpdateDocumentInput,
@@ -121,23 +113,6 @@ export interface DocumentsResource {
   exportMarkdown(documentId: DocumentId): Promise<string>;
   exportDocx(documentId: DocumentId): Promise<Uint8Array>;
   importDocx(input: ImportDocxInput): Promise<ImportDocxResponse>;
-  listCommentThreads(
-    documentId: DocumentId,
-    status?: HighlightStatus | "all",
-  ): Promise<readonly HighlightCommentThread[]>;
-  listHighlightComments(
-    highlightId: HighlightId,
-  ): Promise<{ readonly highlight: DocumentHighlight; readonly comments: readonly HighlightComment[] }>;
-  addHighlightComment(
-    highlightId: HighlightId,
-    input: CreateHighlightCommentInput,
-  ): Promise<{ readonly highlight: DocumentHighlight; readonly comment: HighlightComment }>;
-  sendHighlightToAgent(
-    highlightId: HighlightId,
-    input?: SendHighlightToAgentInput,
-  ): Promise<SendHighlightToAgentResult>;
-  resolveHighlight(highlightId: HighlightId): Promise<DocumentHighlight>;
-  reopenHighlight(highlightId: HighlightId): Promise<DocumentHighlight>;
   getViewerContext(): Promise<GetViewerContextResult>;
   updateViewerContext(input: UpdateViewerContextInput): Promise<UpdateViewerContextResponse>;
 }
@@ -360,57 +335,6 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
         method: "POST",
         body: JSON.stringify(input),
       });
-    },
-
-    async listCommentThreads(documentId, status = "all") {
-      const query = buildQuery({ status });
-      const res = await transport.requestJson<{
-        readonly threads: readonly HighlightCommentThread[];
-      }>(`/api/v1/documents/${encodeURIComponent(documentId)}/comment-threads${query}`);
-      return res.threads;
-    },
-
-    listHighlightComments(highlightId) {
-      return transport.requestJson<{
-        readonly highlight: DocumentHighlight;
-        readonly comments: readonly HighlightComment[];
-      }>(`/api/v1/highlights/${encodeURIComponent(highlightId)}/comments`);
-    },
-
-    addHighlightComment(highlightId, input) {
-      return transport.requestJson<{
-        readonly highlight: DocumentHighlight;
-        readonly comment: HighlightComment;
-      }>(`/api/v1/highlights/${encodeURIComponent(highlightId)}/comments`, {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
-    },
-
-    sendHighlightToAgent(highlightId, input = {}) {
-      return transport.requestJson<SendHighlightToAgentResult>(
-        `/api/v1/highlights/${encodeURIComponent(highlightId)}/send-to-agent`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-    },
-
-    async resolveHighlight(highlightId) {
-      const res = await transport.requestJson<{ readonly highlight: DocumentHighlight }>(
-        `/api/v1/highlights/${encodeURIComponent(highlightId)}/resolve`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-      return res.highlight;
-    },
-
-    async reopenHighlight(highlightId) {
-      const res = await transport.requestJson<{ readonly highlight: DocumentHighlight }>(
-        `/api/v1/highlights/${encodeURIComponent(highlightId)}/reopen`,
-        { method: "POST", body: JSON.stringify({}) },
-      );
-      return res.highlight;
     },
 
     getViewerContext() {

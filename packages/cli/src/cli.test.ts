@@ -19,6 +19,7 @@ import {
   executeNudge,
   forwardMcpJsonRpcLine,
   loadAllHarnessProfiles,
+  parseCliArgs,
   processWatchWakeEvent,
   resolveEnvFileCredentials,
   resolveNudgeInvocation,
@@ -342,5 +343,37 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     expect(capturedHeaders["x-inkade-session-id"]).toBe("thr_mcp_1");
     expect(capturedHeaders["x-inkade-host"]).toBe("codex");
     expect(forwarded.responses).toHaveLength(1);
+  });
+
+  test("parseCliArgs delegates flag/positional parsing to node:util parseArgs across commands", () => {
+    expect(parseCliArgs(["doctor", "--json"])).toEqual({
+      command: "doctor",
+      positionals: [],
+      flags: { json: true },
+    });
+
+    expect(parseCliArgs(["profile", "save", "--json", '{"name":"custom"}'])).toEqual({
+      command: "profile",
+      positionals: ["save"],
+      flags: { json: '{"name":"custom"}' },
+    });
+
+    expect(parseCliArgs(["profile", "save", '--json={"name":"eq"}'])).toEqual({
+      command: "profile",
+      positionals: ["save"],
+      flags: { json: '{"name":"eq"}' },
+    });
+
+    expect(parseCliArgs(["hook", "SessionStart", "--harness", "codex", "--session", "ses_1"])).toEqual({
+      command: "hook",
+      positionals: ["SessionStart"],
+      flags: { harness: "codex", session: "ses_1" },
+    });
+
+    expect(parseCliArgs(["mcp", "--url=http://127.0.0.1:3456", "--token", "tok_1", "-h"])).toEqual({
+      command: "mcp",
+      positionals: [],
+      flags: { url: "http://127.0.0.1:3456", token: "tok_1", help: true },
+    });
   });
 });

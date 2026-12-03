@@ -6,6 +6,11 @@ import {
   type InkadeSaveStateChangedPayload,
 } from "@inkade/core";
 import {
+  detectTauriRuntime,
+  parseInkadeDeepLink,
+  syncTrayWaitingInputCount,
+} from "@inkade/desktop/bridge";
+import {
   useInkadeDocuments,
   useInkadeRealtimeSync,
   useInkadeWorkspaceSummary,
@@ -31,6 +36,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const matches = useRouterState({ select: (s) => s.matches });
   const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
+  const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
   const { setPreference: setThemePreference } = useThemePreference();
   const [, copyToClipboard] = useCopyToClipboard();
 
@@ -261,19 +267,21 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     });
   }, [emitRouteChanged, embedConfig.embed, matches, pathname, routeMeta.tabKind]);
 
-  const embedSummaryQuery = useInkadeWorkspaceSummary({ enabled: embedConfig.embed });
+  const shellSummaryQuery = useInkadeWorkspaceSummary({
+    enabled: embedConfig.embed || tauriRuntime !== null,
+  });
   const embedDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: embedConfig.embed });
 
   const embedUnreadDocsCount = useMemo(
     () => (embedDocsQuery.data ?? []).filter((d) => d.trashedAt === null && d.unreadAgentUpdate).length,
     [embedDocsQuery.data],
   );
-  const embedWaitingCount = embedSummaryQuery.data?.attentionThreadsCount ?? 0;
+  const waitingCount = shellSummaryQuery.data?.attentionThreadsCount ?? 0;
 
   useEffect(() => {
     if (!embedConfig.embed) return;
     emitStatusChanged({
-      waitingCount: embedWaitingCount,
+      waitingCount,
       unreadDocsCount: embedUnreadDocsCount,
       activeToolCalls: realtime.activeTools.length,
     });
@@ -281,9 +289,55 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     emitStatusChanged,
     embedConfig.embed,
     embedUnreadDocsCount,
-    embedWaitingCount,
     realtime.activeTools.length,
+    waitingCount,
   ]);
+
+  useEffect(() => {
+    if (!tauriRuntime) return;
+    void syncTrayWaitingInputCount(waitingCount, tauriRuntime);
+  }, [tauriRuntime, waitingCount]);
+
+  useEffect(() => {
+    if (!tauriRuntime?.listen) return;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+
+    const register = (maybePromise: Promise<() => void> | (() => void)) => {
+      void Promise.resolve(maybePromise).then((unlisten) => {
+        if (disposed) {
+          unlisten();
+        } else {
+          unlisteners.push(unlisten);
+        }
+      });
+    };
+
+    register(
+      tauriRuntime.listen("inkade://navigate", (payload) => {
+        if (typeof payload !== "string") return;
+        const target = payload.trim();
+        if (!target.startsWith("/") || target.startsWith("//")) return;
+        void navigate({ to: target as never });
+      }),
+    );
+
+    register(
+      tauriRuntime.listen("inkade://deep-link", (payload) => {
+        if (typeof payload !== "string") return;
+        const parsed = parseInkadeDeepLink(payload);
+        if (!parsed) return;
+        void navigate({ to: parsed.webPath as never });
+      }),
+    );
+
+    return () => {
+      disposed = true;
+      for (const unlisten of unlisteners) {
+        unlisten();
+      }
+    };
+  }, [navigate, tauriRuntime]);
 
   const activeBlocker = getUnsavedNavigationBlocker();
 

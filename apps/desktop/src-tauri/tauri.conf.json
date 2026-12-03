@@ -17,7 +17,7 @@
   "build": {
     "beforeDevCommand": "bun run --filter @inkade/web dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "bun run --filter @inkade/web build && bun run --filter @inkade/desktop build",
+    "beforeBuildCommand": "bun run --filter @inkade/web build",
     "frontendDist": "../../web/dist"
   },
   "app": {
@@ -34,7 +34,7 @@
       {
         "label": "quick-capture",
         "title": "Inkade Quick Capture",
-        "url": "quick-capture.html",
+        "url": "/quick-capture?chromeless=1",
         "width": 560,
         "height": 340,
         "resizable": false,

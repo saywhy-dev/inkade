@@ -42,11 +42,11 @@ export function isEventVisibleToScope(
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
   subscriberIdentity?: SseSubscriberIdentity,
 ): boolean {
-  if (envelope.type === "token.updated") {
+  if (envelope.type === "entity.changed" && envelope.payload.entity === "token") {
     return scope.permission === "admin" && scope.spaceIds === "*";
   }
 
-  if (envelope.type === "preferences.updated") {
+  if (envelope.type === "entity.changed" && envelope.payload.entity === "preferences") {
     return true;
   }
 
@@ -94,14 +94,11 @@ export function isEventVisibleToScope(
   }
 
   if (
-    envelope.type === "space.created" ||
-    envelope.type === "space.updated" ||
-    envelope.type === "space.archived" ||
-    envelope.type === "briefing.job.updated" ||
-    envelope.type === "briefing.failed" ||
-    envelope.type === "briefing.dismissed" ||
+    (envelope.type === "entity.changed" &&
+      (envelope.payload.entity === "space" ||
+        envelope.payload.entity === "briefing_job" ||
+        (envelope.payload.entity === "briefing_run" && !envelope.documentId))) ||
     envelope.type === "briefing.wakeup" ||
-    (envelope.type === "briefing.succeeded" && !envelope.documentId) ||
     ((envelope.type === "agent.tool.started" || envelope.type === "agent.tool.finished") &&
       !envelope.documentId)
   ) {

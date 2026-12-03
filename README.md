@@ -120,17 +120,18 @@ Inkade separates pure domain rules, repository ports, Hono transport handlers, a
 packages/core          Zero-IO domain schemas (Zod v4), TokenScope SQL predicates, AST & diffing
 packages/i18n          Symmetric zh-CN & en-US catalogs enforced by ESLint & CI gate
 packages/clipper-core  Shared web extractor & Markdown/Liquid template engine
-packages/db            Drizzle SQLite (WAL + FTS5) behind 10 narrow Repository Ports + migrations
-packages/sdk           Typed client (./, ./offline, ./sync, ./tools, ./embed, ./react)
+packages/db            Drizzle SQLite (WAL + FTS5) behind 23 narrow Repository Ports + single-source baseline migrations (0000_init.sql + 0001_fts5.sql)
+packages/sdk           Typed client (./, ./offline, ./sync, ./embed, ./react)
 packages/ade-kit       Host-neutral project→Space routing & thread state helpers
-packages/cli           Companion CLI (inkade doctor / mcp-bridge / watch / nudge / hook)
-packages/ui            cosscom/ui (Base UI + Tailwind v4), Tiptap editor, outliner, Shiki, Mermaid
-packages/views         Router-agnostic high-level views wired via InkadeViewsProvider
+packages/cli           Companion CLI (inkade doctor / mcp / hook / watch / profile)
+packages/ui            Pure Base UI + Tailwind v4 design-system primitives (@inkade/ui/primitives, zero core/sdk deps)
+packages/editor        Tiptap Markdown/Outline editors, ArticleReader, Shiki, Mermaid & KaTeX CSS
 
-apps/server            Single-process Hono API (/api/v1/*) + /mcp + SSE + Yjs WebSocket + Sandbox Host
-apps/web               React 19 + Vite workspace & responsive PWA
+apps/server            Single-process Hono API (/api/v1/*) + /mcp + SSE + Yjs WebSocket + Sandbox Host (default :3456)
+apps/web               React 19 + Vite workspace features, responsive PWA & /quick-capture chromeless route
 apps/clipper           Manifest V3 Chrome/Firefox web clipper extension
-apps/desktop           Tauri v2 desktop wrapper & quick capture window
+apps/desktop           Tauri v2 light wrapper around apps/web + @inkade/desktop/bridge
+apps/mobile            Expo React Native thin shell + queue-only SQLite offline mutation sync
 ```
 
 ---
@@ -200,7 +201,7 @@ Generate a scoped Bearer token inside **Connect AI (`/connect`)** or **Settings 
 }
 ```
 
-See [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md) for **Mode A (Pure MCP + SSE)**, **Mode B (`iframe` embed + `inkade.embed.v1`)**, **Mode C (`@inkade/views`)**, and **Mode D (zero-DOM `@inkade/sdk/react`)**.
+See [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md) for **Mode A (Pure MCP + SSE)**, **Mode B (`iframe` embed + `inkade.embed.v1` + `@inkade/sdk/embed`)**, and **Mode C (zero-DOM `@inkade/sdk/react` + `@inkade/ade-kit`)**.
 
 ---
 

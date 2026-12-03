@@ -1238,11 +1238,11 @@ export class ImportService {
           ctx,
         );
         this.deps.sseHub.publish({
-          type: "space.created",
+          type: "entity.changed",
           workspaceId: principal.workspaceId,
           spaceId: created.id,
           actorType: principal.actorType,
-          payload: { space: created },
+          payload: { entity: "space", action: "created", entityId: created.id },
         });
         parent = created;
       }
@@ -1296,11 +1296,11 @@ export class ImportService {
         ctx,
       );
       this.deps.sseHub.publish({
-        type: "space_schema.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: targetSpace.id,
         actorType: principal.actorType,
-        payload: { spaceId: targetSpace.id, schema: savedSchema },
+        payload: { entity: "space_schema", action: "updated", entityId: savedSchema.id },
       });
     }
 
@@ -1488,14 +1488,14 @@ export class ImportService {
         );
 
         this.deps.sseHub.publish({
-          type: "document.created",
+          type: "entity.changed",
           workspaceId: principal.workspaceId,
           spaceId: created.spaceId,
           documentId: created.id,
           documentKind: created.kind,
           tags: created.tags,
           actorType: principal.actorType,
-          payload: { document: created },
+          payload: { entity: "document", action: "created", entityId: created.id },
         });
 
         createdDocumentIds.push(created.id);

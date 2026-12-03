@@ -2,26 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asAuditLogId,
-  asBriefingJobId,
-  asBriefingRunId,
   asDocumentId,
   asEventId,
   asHighlightId,
   asRevisionId,
-  asSavedViewId,
-  asShareLinkId,
   asSpaceId,
-  asTemplateId,
-  asThreadBindingId,
   asWorkspaceId,
-  type AdeThreadBinding,
-  type DocumentHighlight,
   type DocumentRecord,
-  type DocumentTemplate,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
-  type SavedView,
-  type ShareLink,
 } from "@inkade/core";
 import type { QueryClient } from "@tanstack/react-query";
 import React from "react";
@@ -73,93 +62,6 @@ function makeDoc(id: ReturnType<typeof asDocumentId>, kind: DocumentRecord["kind
   };
 }
 
-function makeBinding(documentId: ReturnType<typeof asDocumentId>): AdeThreadBinding {
-  const now = new Date().toISOString();
-  return {
-    id: asThreadBindingId("thr_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    documentId,
-    nodeId: null,
-    selectionAnchor: null,
-    adeKind: "any",
-    externalWorkspaceId: null,
-    externalThreadId: "ext_1",
-    deepLink: null,
-    title: "Thread",
-    status: "running",
-    lastSummary: null,
-    unreadResult: false,
-    lastSyncedAt: now,
-    createdAt: now,
-  };
-}
-
-function makeHighlight(documentId: ReturnType<typeof asDocumentId>): DocumentHighlight {
-  const now = new Date().toISOString();
-  return {
-    id: asHighlightId("hlt_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    documentId,
-    quote: "Quote",
-    prefixContext: "",
-    suffixContext: "",
-    color: "amber",
-    noteMarkdown: "",
-    bindingId: null,
-    status: "open",
-    resolvedAt: null,
-    resolvedByType: null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function makeTemplate(): DocumentTemplate {
-  const now = new Date().toISOString();
-  return {
-    id: asTemplateId("tpl_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    name: "Daily Note",
-    kind: "outline",
-    description: "",
-    contentMarkdown: "",
-    isDefaultDaily: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function makeShareLink(documentId: ReturnType<typeof asDocumentId>): ShareLink {
-  const now = new Date().toISOString();
-  return {
-    id: asShareLinkId("shr_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    documentId,
-    token: "tok_share_1",
-    expiresAt: null,
-    revokedAt: now,
-    createdAt: now,
-  };
-}
-
-function makeSavedView(): SavedView {
-  const now = new Date().toISOString();
-  return {
-    id: asSavedViewId("viw_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    name: "Pinned",
-    filter: { pinnedOnly: true },
-    displayMode: "grid",
-    groupByField: null,
-    visibleColumns: null,
-    columnWidths: null,
-    sortRules: null,
-    sortOrder: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
 describe("@inkade/sdk/react zero-DOM headless layer", () => {
   test("creates InkadeSdkProvider element with injected client without DOM dependencies", () => {
     const client = createInkadeClient({ baseUrl: "http://127.0.0.1:3456", token: "tok_abc" });
@@ -204,8 +106,8 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     const doc42 = asDocumentId("doc_42");
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: doc42, documentKind: "outline" }),
-      type: "document.updated",
-      payload: { document: makeDoc(doc42, "outline") },
+      type: "entity.changed",
+      payload: { entity: "document", action: "updated", entityId: doc42 },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "documents"]);
     expect(invalidated).toContainEqual(inkadeQueryKeys.document(doc42));
@@ -214,26 +116,31 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: doc42 }),
-      type: "thread.binding.claimed",
-      payload: { binding: makeBinding(doc42) },
+      type: "entity.changed",
+      payload: { entity: "thread_binding", action: "claimed", entityId: "bnd_1" },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "thread-bindings"]);
 
-    // Phase 0: verify highlight, template, share, saved_view, and audit.rolled_back invalidations
+    // Verify highlight, template, share, saved_view, and audit.rolled_back invalidations
     invalidated.length = 0;
     const docHl1 = asDocumentId("doc_hl_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: docHl1 }),
-      type: "highlight.created",
-      payload: { highlight: makeHighlight(docHl1) },
+      type: "entity.changed",
+      payload: { entity: "highlight", action: "created", entityId: "hlt_1" },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase(),
-      type: "highlight.deleted",
-      payload: { highlightId: asHighlightId("hlt_1"), documentId: docHl1 },
+      type: "entity.changed",
+      payload: {
+        entity: "highlight",
+        action: "deleted",
+        entityId: "hlt_1",
+        relatedDocumentId: docHl1,
+      },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "highlights"]);
 
@@ -241,22 +148,13 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     const hlt1 = asHighlightId("hlt_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: docHl1 }),
-      type: "highlight.comment.created",
+      type: "entity.changed",
       payload: {
-        highlight: makeHighlight(docHl1),
-        comment: {
-          id: "cmt_1" as never,
-          workspaceId: asWorkspaceId("ws_default"),
-          highlightId: hlt1,
-          documentId: docHl1,
-          authorType: "human",
-          authorId: "usr_1",
-          authorName: "Euan",
-          bodyMarkdown: "Check this claim",
-          sentToAgentAt: null,
-          wakeEventId: null,
-          createdAt: new Date().toISOString(),
-        },
+        entity: "highlight",
+        action: "commented",
+        entityId: "cmt_1",
+        highlightId: hlt1,
+        relatedDocumentId: docHl1,
       },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
@@ -266,15 +164,14 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: docHl1 }),
-      type: "highlight.resolved",
+      type: "entity.changed",
       payload: {
-        highlight: {
-          ...makeHighlight(docHl1),
-          status: "resolved",
-          resolvedAt: new Date().toISOString(),
-          resolvedByType: "agent",
-        },
-        resolved: true,
+        entity: "highlight",
+        action: "resolved",
+        entityId: hlt1,
+        highlightId: hlt1,
+        relatedDocumentId: docHl1,
+        meta: { resolved: true },
       },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.highlights(docHl1));
@@ -284,24 +181,24 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase(),
-      type: "template.updated",
-      payload: { template: makeTemplate() },
+      type: "entity.changed",
+      payload: { entity: "template", action: "updated", entityId: "tpl_1" },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "templates"]);
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase(),
-      type: "share.revoked",
-      payload: { shareLink: makeShareLink(doc42) },
+      type: "entity.changed",
+      payload: { entity: "share_link", action: "revoked", entityId: "shr_1" },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "share-links"]);
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase(),
-      type: "saved_view.created",
-      payload: { savedView: makeSavedView() },
+      type: "entity.changed",
+      payload: { entity: "saved_view", action: "created", entityId: "viw_1" },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.savedViews());
 
@@ -344,56 +241,28 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "tasks"]);
 
     invalidated.length = 0;
-    const jobId = asBriefingJobId("brj_1");
-    const runId = asBriefingRunId("brr_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase(),
-      type: "briefing.failed",
+      type: "entity.changed",
       payload: {
-        run: {
-          id: runId,
-          jobId,
-          jobName: "Morning Clips & RSS",
-          workspaceId: asWorkspaceId("ws_default"),
-          triggerKind: "schedule",
-          status: "failed",
-          batchId: null,
-          documentId: null,
-          summary: null,
-          citations: [],
-          errorMessage: "Provider timed out",
-          dismissedAt: null,
-          durationMs: 1200,
-          startedAt: new Date().toISOString(),
-          finishedAt: new Date().toISOString(),
-        },
+        entity: "briefing_run",
+        action: "failed",
+        entityId: "brr_1",
       },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.briefingJobs());
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "briefing-runs"]);
+    expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "audit-logs"]);
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
       ...makeEventBase({ documentId: doc42 }),
-      type: "briefing.succeeded",
+      type: "entity.changed",
       payload: {
-        run: {
-          id: runId,
-          jobId,
-          jobName: "Morning Clips & RSS",
-          workspaceId: asWorkspaceId("ws_default"),
-          triggerKind: "manual",
-          status: "succeeded",
-          batchId: null,
-          documentId: doc42,
-          summary: "Done",
-          citations: [],
-          errorMessage: null,
-          dismissedAt: null,
-          durationMs: 400,
-          startedAt: new Date().toISOString(),
-          finishedAt: new Date().toISOString(),
-        },
+        entity: "briefing_run",
+        action: "succeeded",
+        entityId: "brr_1",
+        relatedDocumentId: doc42,
       },
     });
     expect(invalidated).toContainEqual(inkadeQueryKeys.briefingJobs());

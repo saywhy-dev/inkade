@@ -1,36 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { asAuditBatchId, quietModeToScopePatch } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const tempDirs: string[] = [];
+afterAll(cleanupAllTestServers);
 
-afterAll(async () => {
-  await Promise.all(servers.map((srv) => srv.stop(true)));
-  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
-});
-
-async function startPhase40Server() {
-  const dir = mkdtempSync(join(tmpdir(), "inkade-phase40-test-"));
-  tempDirs.push(dir);
-  const instance = createInkadeApp({
-    dbPath: join(dir, "inkade.sqlite"),
-    dataDir: dir,
-    localAutoAuth: true,
-  });
-  await instance.ready;
-  const { app } = instance;
-  const srv = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
-  servers.push(srv);
-  return { baseUrl: `http://127.0.0.1:${srv.port}` };
-}
+const startPhase40Server = () =>
+  startTestServer({ prefix: "inkade-quiet-autonomy-test-" });
 
 describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox Guard", () => {
   test("Tasks Inbox system document stays hidden from Library, Search, Summary while tasks appear in /tasks", async () => {

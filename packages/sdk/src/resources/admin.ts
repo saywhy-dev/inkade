@@ -8,8 +8,6 @@ import type {
   AuditLogId,
   AuditLogRecord,
   AuditRollbackResult,
-  AwaySummaryQuery,
-  AwaySummaryResponse,
   BatchRollbackInput,
   BatchRollbackResult,
   CreateApiTokenInput,
@@ -53,8 +51,6 @@ export interface CleanupOrphanAttachmentsResponse {
 
 export type ListAuditLogsParams = AuditLogListFilter;
 
-export type AwaySummaryParams = AwaySummaryQuery;
-
 export interface TokensResource {
   list(): Promise<readonly ApiTokenRecord[]>;
   create(input: CreateApiTokenInput): Promise<CreateTokenResponse>;
@@ -86,7 +82,6 @@ export interface AttachmentsResource {
 
 export interface WorkspaceResource {
   summary(): Promise<WorkspaceSummary>;
-  awaySummary(params?: AwaySummaryParams): Promise<AwaySummaryResponse>;
   storageBuckets(): Promise<StorageBucketsResponse>;
   graph(params?: WorkspaceGraphQuery): Promise<WorkspaceGraph>;
   exportZip(): Promise<Uint8Array>;
@@ -253,13 +248,6 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
 export function createWorkspaceResource(transport: InkadeHttpTransport): WorkspaceResource {
   return {
     summary: () => transport.requestJson<WorkspaceSummary>("/api/v1/workspace/summary"),
-
-    awaySummary(params = {}) {
-      const query = buildQuery({ since: params.since });
-      return transport.requestJson<AwaySummaryResponse>(
-        `/api/v1/workspace/away-summary${query}`,
-      );
-    },
 
     storageBuckets: () =>
       transport.requestJson<StorageBucketsResponse>("/api/v1/workspace/storage-buckets"),

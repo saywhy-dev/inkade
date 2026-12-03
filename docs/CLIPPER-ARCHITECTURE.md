@@ -40,8 +40,9 @@ flowchart TB
         Options["options.tsx (连接配置 / 模板编辑器 / 站点规则 / BYOK AI / 权限与诊断)"]
     end
 
-    subgraph InkadePlatform["Inkade 共享内核与服务端"]
-        Core["@inkade/core (URL 归一化 / W3C 锚点匹配 / 模板 Schema)"]
+    subgraph Shared["Inkade 共享内核与服务端"]
+        Core["@inkade/core (URL 归一化 / W3C 锚点 / 模板 Schema)"]
+        ClipCore["@inkade/clipper-core (defuddle / Turndown / Liquid / SiteAdapters)"]
         SDK["@inkade/sdk & Server REST (/clips/lookup, /clips/ingest-url, /documents, /highlights, /thread-bindings, /search/semantic)"]
     end
 
@@ -55,6 +56,7 @@ flowchart TB
     SidePanel <--> BG
     Options <--> BG
     ExtensionCore --> Core
+    ExtensionCore --> ClipCore
     ExtensionCore --> SDK
 ```
 
@@ -155,6 +157,14 @@ sequenceDiagram
 ## 四、目录结构规划
 
 ```text
+packages/clipper-core/                # 跨扩展与服务端共享的网页提取核心
+├── src/
+│   ├── adapters/                     # 8 个中文/视频专精 SiteAdapter + 注册表
+│   ├── templates/                    # 24 过滤器 + Liquid 模板编译器 + 预设模板
+│   ├── extractor.ts                  # defuddle/full + SiteAdapter + W3C 选区锚点
+│   ├── markdown.ts                   # Turndown + GFM / KaTeX Markdown 转换
+│   └── shadow-dom.ts                 # 无侵入开放 Shadow DOM 克隆拍平
+
 apps/clipper/
 ├── manifest.json                     # 兼容保留 / 构建校验源
 ├── popup.html / sidepanel.html / options.html
@@ -169,16 +179,12 @@ apps/clipper/
     │   ├── webext.ts                 # 跨浏览器 Promise/Callback WebExtension API 桥接
     │   └── storage.ts                # 设置 / 模板 / 离线队列 / AI 配置存储管理
     ├── core/
-    │   ├── markdown-converter.ts     # Turndown + GFM (表格/任务/删除线/语言块)
-    │   ├── shadow-dom.ts             # 无侵入开放 Shadow DOM 克隆拍平
-    │   ├── extractor.ts              # defuddle/full + SiteAdapter + W3C 选区锚点 + 区域提取
     │   ├── dnr-rules.ts              # declarativeNetRequest 图床防盗链 Referer 规则
     │   ├── image-mirror.ts           # 并发图片镜像 + WebP 压缩 + 409 乐观锁回写
     │   ├── sync.ts                   # 查重 / Clip / Highlight / Daily / ADE Dispatch
     │   ├── interpreter.ts            # BYOK AI Interpreter (OpenAI / Anthropic / Gemini)
     │   ├── offline-queue.ts          # 持久化离线同步队列与 FIFO 补偿器
-    │   ├── adapters/                 # 8 个中文/视频专精 SiteAdapter + 注册表
-    │   └── templates/                # 24 过滤器 + 模板编译器 + 6 套预设 + 云同步
+    │   └── templates.ts              # 剪藏模板预设与云端同步适配
     ├── background/
     │   └── index.ts                  # Service Worker：菜单、快捷键、镜像后台任务、CORS Proxy、DNR
     ├── content/

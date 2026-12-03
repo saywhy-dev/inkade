@@ -225,6 +225,13 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     const focusRail = page.getByTestId("daily-focus-rail");
     await expect(focusRail).toBeVisible();
 
+    const sumBadgeBefore = focusRail.getByText(/^Σ \d+m$/);
+    const beforeMinutesText =
+      (await sumBadgeBefore.count()) > 0 ? await sumBadgeBefore.first().textContent() : null;
+    const beforeMinutes = beforeMinutesText
+      ? Number.parseInt(beforeMinutesText.replace(/\D/g, ""), 10) || 0
+      : 0;
+
     const taskRow = focusRail.locator("div.group", { hasText: todoText }).first();
     await taskRow.getByRole("button", { name: "安排日程时段与时长" }).click({ force: true });
     await page.getByRole("button", { name: "上午", exact: true }).click();
@@ -233,14 +240,18 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.getByRole("button", { name: "30m", exact: true }).click();
     await page.keyboard.press("Escape");
 
-    await expect(focusRail.getByText("Σ 30m")).toBeVisible();
+    await expect(taskRow.getByText("30m", { exact: true })).toBeVisible();
+    await expect(focusRail.getByText(`Σ ${beforeMinutes + 30}m`)).toBeVisible();
 
     await page.reload();
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
     // V5.6: daily.focusRailOpen is persisted across reload (avoid pressing Cmd+Shift+B which would close it)
     const reloadedRail = page.getByTestId("daily-focus-rail");
     await expect(reloadedRail).toBeVisible();
-    await expect(reloadedRail.getByText("Σ 30m")).toBeVisible();
+    await expect(
+      reloadedRail.locator("div.group", { hasText: todoText }).first().getByText("30m", { exact: true }),
+    ).toBeVisible();
+    await expect(reloadedRail.getByText(`Σ ${beforeMinutes + 30}m`)).toBeVisible();
 
     // Daily Serendipity card visible & Quote to Today works
     const serendipityCard = reloadedRail.getByTestId("daily-serendipity-card");

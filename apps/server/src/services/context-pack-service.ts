@@ -91,11 +91,12 @@ export class ContextPackService {
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      type: "context_pack.updated",
+      type: "entity.changed",
       payload: {
+        entity: "context_pack",
         action: "created",
-        packId: created.id,
-        slug: created.slug,
+        entityId: created.id,
+        meta: { slug: created.slug },
       },
     });
     return created;
@@ -121,11 +122,12 @@ export class ContextPackService {
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      type: "context_pack.updated",
+      type: "entity.changed",
       payload: {
+        entity: "context_pack",
         action: "updated",
-        packId: updated.id,
-        slug: updated.slug,
+        entityId: updated.id,
+        meta: { slug: updated.slug },
       },
     });
     return updated;
@@ -144,10 +146,11 @@ export class ContextPackService {
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      type: "context_pack.updated",
+      type: "entity.changed",
       payload: {
+        entity: "context_pack",
         action: "deleted",
-        packId: cleanId,
+        entityId: cleanId,
       },
     });
   }

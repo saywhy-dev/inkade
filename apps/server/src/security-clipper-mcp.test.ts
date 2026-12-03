@@ -1,65 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { asOutlineNodeId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase7Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: Phase7Harness[] = [];
-
-async function startPhase7Server(options?: {
+const startPhase7Server = (options?: {
   clipperResolveDns?: DnsResolver | undefined;
   clipperFetch?: FetchFn | undefined;
-}): Promise<Phase7Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase7-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase7-suite-32bytes",
+}) =>
+  startTestServer({
+    prefix: "inkade-security-clipper-test-",
     clipperResolveDns: options?.clipperResolveDns,
     clipperFetch: options?.clipperFetch,
   });
-  await instance.ready;
 
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const harness: Phase7Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(() => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 async function expectRejectsMatch(
   promise: Promise<unknown>,

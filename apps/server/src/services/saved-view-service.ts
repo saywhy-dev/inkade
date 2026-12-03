@@ -28,11 +28,11 @@ export class SavedViewService {
     assertAdminPrincipal(principal, allSpaces);
     const view = await this.workspaceRepo.createSavedView(principal.workspaceId, input);
     this.sseHub.publish({
-      type: "saved_view.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { savedView: view },
+      payload: { entity: "saved_view", action: "created", entityId: view.id },
     });
     return view;
   }
@@ -49,11 +49,11 @@ export class SavedViewService {
     assertAdminPrincipal(principal, allSpaces);
     const view = await this.workspaceRepo.updateSavedView(principal.workspaceId, viewId, input);
     this.sseHub.publish({
-      type: "saved_view.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { savedView: view },
+      payload: { entity: "saved_view", action: "updated", entityId: view.id },
     });
     return view;
   }
@@ -66,11 +66,11 @@ export class SavedViewService {
     assertAdminPrincipal(principal, allSpaces);
     await this.workspaceRepo.deleteSavedView(principal.workspaceId, viewId);
     this.sseHub.publish({
-      type: "saved_view.deleted",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { viewId },
+      payload: { entity: "saved_view", action: "deleted", entityId: viewId },
     });
   }
 }

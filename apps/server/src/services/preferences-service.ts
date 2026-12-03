@@ -32,13 +32,15 @@ export class PreferencesService {
       patch,
     );
     this.sseHub.publish({
-      type: "preferences.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
       payload: {
-        principalKey,
-        updatedAt: updated.updatedAt,
+        entity: "preferences",
+        action: "updated",
+        entityId: principalKey,
+        meta: { updatedAt: updated.updatedAt },
       },
     });
     return updated;

@@ -112,8 +112,6 @@ export const inkadeQueryKeys = {
   attachments: (filter: { documentId?: DocumentId; orphanOnly?: boolean } = {}) =>
     [...inkadeQueryKeys.all, "attachments", filter] as const,
   workspaceSummary: () => [...inkadeQueryKeys.all, "workspace-summary"] as const,
-  awaySummary: (since?: string) =>
-    [...inkadeQueryKeys.all, "away-summary", { since }] as const,
   storageBuckets: () => [...inkadeQueryKeys.all, "storage-buckets"] as const,
   threadConflicts: (documentId?: DocumentId) =>
     [...inkadeQueryKeys.all, "thread-conflicts", { documentId }] as const,

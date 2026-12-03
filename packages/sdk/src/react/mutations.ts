@@ -5,19 +5,13 @@ import {
   type UseMutationResult,
 } from "@tanstack/react-query";
 import type {
-  AckWakeEventInput,
-  AdeThreadBinding,
   AgentBriefingJobRecord,
   AgentBriefingRunRecord,
   AiSettingsRecord,
-  ApproveThreadBindingInput,
   AuditBatchId,
   BatchRollbackInput,
   BatchRollbackResult,
-  BatchUpdateTasksInput,
-  BridgeSessionRecord,
   BriefingJobId,
-  BriefingRunId,
   CalendarSubId,
   CalendarSubscription,
   ContextPack,
@@ -25,26 +19,18 @@ import type {
   CreateBriefingJobInput,
   CreateCalendarSubscriptionInput,
   CreateContextPackInput,
-  CreateDocumentArtifactInput,
-  CreateDocumentInput,
   CreateHighlightCommentInput,
   CreatePublicSiteInput,
-  CreateSavedViewInput,
   CreateShareLinkInput,
-  CreateTaskInput,
-  DocumentArtifactId,
   DocumentHighlight,
   DocumentId,
   DocumentRecord,
-  HeartbeatBridgeSessionInput,
   HighlightComment,
   HighlightId,
-  OutlineNode,
   PublicSite,
   PublicSiteId,
-  RescheduleTaskInput,
+  ReindexSearchResult,
   RunBriefingJobInput,
-  SavedView,
   SavedViewId,
   SendHighlightToAgentInput,
   SendHighlightToAgentResult,
@@ -53,55 +39,25 @@ import type {
   Space,
   SpaceId,
   SpacePropertySchema,
-  SteerThreadBindingRequestInput,
-  SubmitArtifactCommentInput,
-  TaskTargetId,
   TestEmbeddingInput,
   TestEmbeddingResult,
-  ThreadBindingId,
   UpdateAiSettingsInput,
   UpdateBriefingJobInput,
   UpdateCalendarSubscriptionInput,
   UpdateContextPackInput,
-  UpdateDocumentArtifactInput,
-  UpdateDocumentInput,
   UpdatePublicSiteInput,
-  UpdateSavedViewInput,
-  UpdateTaskInput,
-  UpdateThreadBindingInput,
-  UpdateViewerContextInput,
   UpsertSpacePropertySchemaInput,
-  ReindexSearchResult,
-  WakeEnvelope,
-  WakeEventId,
 } from "@inkade/core";
 import type {
-  BatchUpdateTasksResponse,
-  CreateDocumentArtifactResponse,
-  CreateTaskResponse,
-  DeleteDocumentArtifactResponse,
   LinkDocumentTargetResponse,
   SyncCalendarSubscriptionResponse,
-  UpdateDocumentArtifactResponse,
-  UpdateTaskResponse,
-  UpdateViewerContextResponse,
 } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
 import { useInkadeClient } from "./provider.tsx";
 
-export interface UpdateDocumentMutationVariables {
-  readonly documentId: DocumentId;
-  readonly input: UpdateDocumentInput;
-}
-
 export interface DeleteDocumentMutationVariables {
   readonly documentId: DocumentId;
   readonly hard?: boolean | undefined;
-}
-
-export interface UpdateTaskMutationVariables {
-  readonly nodeId: TaskTargetId;
-  readonly input: UpdateTaskInput;
 }
 
 export interface UpdateCalendarSubscriptionVariables {
@@ -109,91 +65,9 @@ export interface UpdateCalendarSubscriptionVariables {
   readonly input: UpdateCalendarSubscriptionInput;
 }
 
-export interface UpdateThreadBindingVariables {
-  readonly bindingId: ThreadBindingId;
-  readonly input: UpdateThreadBindingInput;
-}
-
-export interface ApproveThreadBindingVariables {
-  readonly bindingId: ThreadBindingId;
-  readonly input: ApproveThreadBindingInput;
-}
-
-export interface SteerThreadBindingVariables {
-  readonly bindingId: ThreadBindingId;
-  readonly input: SteerThreadBindingRequestInput;
-}
-
-export interface UpdateSavedViewVariables {
-  readonly viewId: SavedViewId;
-  readonly input: UpdateSavedViewInput;
-}
-
 export interface UpdateContextPackVariables {
   readonly packId: ContextPackId;
   readonly input: UpdateContextPackInput;
-}
-
-export function useCreateDocumentMutation(
-  options?: Omit<UseMutationOptions<DocumentRecord, Error, CreateDocumentInput>, "mutationFn">,
-): UseMutationResult<DocumentRecord, Error, CreateDocumentInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.documents.create(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useUpdateDocumentMutation(
-  options?: Omit<
-    UseMutationOptions<DocumentRecord, Error, UpdateDocumentMutationVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<DocumentRecord, Error, UpdateDocumentMutationVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ documentId, input }) => client.documents.update(documentId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(variables.documentId), data);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(variables.documentId) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useTrashDocumentMutation(
-  options?: Omit<UseMutationOptions<DocumentRecord, Error, DocumentId>, "mutationFn">,
-): UseMutationResult<DocumentRecord, Error, DocumentId> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (documentId) => client.documents.trash(documentId),
-    onSuccess: async (data, documentId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, documentId, onMutateResult, context);
-    },
-  });
 }
 
 export function useRestoreDocumentMutation(
@@ -246,31 +120,6 @@ export function useDeleteDocumentMutation(
   });
 }
 
-export function useMarkAgentUpdateReadMutation(
-  options?: Omit<UseMutationOptions<DocumentRecord, Error, DocumentId>, "mutationFn">,
-): UseMutationResult<DocumentRecord, Error, DocumentId> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (documentId) => client.documents.acknowledgeSilent(documentId),
-    onSuccess: async (data, documentId, onMutateResult, context) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), data);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, documentId, onMutateResult, context);
-    },
-  });
-}
-
-export function useAcknowledgeSilentMutation(
-  options?: Omit<UseMutationOptions<DocumentRecord, Error, DocumentId>, "mutationFn">,
-): UseMutationResult<DocumentRecord, Error, DocumentId> {
-  return useMarkAgentUpdateReadMutation(options);
-}
-
 export interface RollbackAuditBatchVariables {
   readonly batchId: AuditBatchId;
   readonly input?: BatchRollbackInput | undefined;
@@ -307,182 +156,6 @@ export function useRollbackAuditBatchMutation(
   });
 }
 
-export function useCreateTaskMutation(
-  options?: Omit<UseMutationOptions<CreateTaskResponse, Error, CreateTaskInput>, "mutationFn">,
-): UseMutationResult<CreateTaskResponse, Error, CreateTaskInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.tasks.create(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(data.document.id) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useUpdateTaskMutation(
-  options?: Omit<
-    UseMutationOptions<UpdateTaskResponse, Error, UpdateTaskMutationVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<UpdateTaskResponse, Error, UpdateTaskMutationVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ nodeId, input }) => client.tasks.update(nodeId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "outline-nodes"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        ...(data.document
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.document(data.document.id),
-              }),
-            ]
-          : []),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useBatchUpdateTasksMutation(
-  options?: Omit<
-    UseMutationOptions<BatchUpdateTasksResponse, Error, BatchUpdateTasksInput>,
-    "mutationFn"
-  >,
-): UseMutationResult<BatchUpdateTasksResponse, Error, BatchUpdateTasksInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.tasks.batchUpdate(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "outline-nodes"] }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useRescheduleTaskMutation(
-  options?: Omit<UseMutationOptions<OutlineNode, Error, RescheduleTaskInput>, "mutationFn">,
-): UseMutationResult<OutlineNode, Error, RescheduleTaskInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.tasks.reschedule(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(data.documentId) }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useUpdateThreadBindingMutation(
-  options?: Omit<
-    UseMutationOptions<AdeThreadBinding, Error, UpdateThreadBindingVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<AdeThreadBinding, Error, UpdateThreadBindingVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ bindingId, input }) => client.threadBindings.update(bindingId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "away-summary"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useApproveThreadBindingMutation(
-  options?: Omit<
-    UseMutationOptions<AdeThreadBinding, Error, ApproveThreadBindingVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<AdeThreadBinding, Error, ApproveThreadBindingVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ bindingId, input }) => client.threadBindings.approve(bindingId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "away-summary"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useSteerThreadBindingMutation(
-  options?: Omit<
-    UseMutationOptions<AdeThreadBinding, Error, SteerThreadBindingVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<AdeThreadBinding, Error, SteerThreadBindingVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ bindingId, input }) => client.threadBindings.steer(bindingId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "away-summary"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useDeleteThreadBindingMutation(
-  options?: Omit<UseMutationOptions<void, Error, ThreadBindingId>, "mutationFn">,
-): UseMutationResult<void, Error, ThreadBindingId> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (bindingId) => client.threadBindings.delete(bindingId),
-    onSuccess: async (data, bindingId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "away-summary"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      await options?.onSuccess?.(data, bindingId, onMutateResult, context);
-    },
-  });
-}
-
 export function useArchiveSpaceMutation(
   options?: Omit<UseMutationOptions<Space, Error, SpaceId>, "mutationFn">,
 ): UseMutationResult<Space, Error, SpaceId> {
@@ -497,36 +170,6 @@ export function useArchiveSpaceMutation(
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
       ]);
       await options?.onSuccess?.(data, spaceId, onMutateResult, context);
-    },
-  });
-}
-
-export function useCreateSavedViewMutation(
-  options?: Omit<UseMutationOptions<SavedView, Error, CreateSavedViewInput>, "mutationFn">,
-): UseMutationResult<SavedView, Error, CreateSavedViewInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.savedViews.create(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useUpdateSavedViewMutation(
-  options?: Omit<UseMutationOptions<SavedView, Error, UpdateSavedViewVariables>, "mutationFn">,
-): UseMutationResult<SavedView, Error, UpdateSavedViewVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ viewId, input }) => client.savedViews.update(viewId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
 }
@@ -973,24 +616,6 @@ export function useRunBriefingJobNowMutation(
   });
 }
 
-export function useDismissBriefingRunMutation(
-  options?: Omit<UseMutationOptions<AgentBriefingRunRecord, Error, BriefingRunId>, "mutationFn">,
-): UseMutationResult<AgentBriefingRunRecord, Error, BriefingRunId> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (runId) => client.briefings.dismissRun(runId),
-    onSuccess: async (data, runId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] }),
-      ]);
-      await options?.onSuccess?.(data, runId, onMutateResult, context);
-    },
-  });
-}
-
 export function useDeletePublicSiteMutation(
   options?: Omit<UseMutationOptions<void, Error, PublicSiteId>, "mutationFn">,
 ): UseMutationResult<void, Error, PublicSiteId> {
@@ -1002,49 +627,6 @@ export function useDeletePublicSiteMutation(
     onSuccess: async (data, siteId, onMutateResult, context) => {
       await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.publicSites() });
       await options?.onSuccess?.(data, siteId, onMutateResult, context);
-    },
-  });
-}
-
-export interface AckWakeEventVariables {
-  readonly wakeId: WakeEventId;
-  readonly input?: AckWakeEventInput | undefined;
-}
-
-export function useAckWakeEventMutation(
-  options?: Omit<UseMutationOptions<WakeEnvelope, Error, AckWakeEventVariables>, "mutationFn">,
-): UseMutationResult<WakeEnvelope, Error, AckWakeEventVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ wakeId, input }) => client.threadBindings.ackWakeEvent(wakeId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "wake-events"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useHeartbeatBridgeSessionMutation(
-  options?: Omit<
-    UseMutationOptions<BridgeSessionRecord, Error, HeartbeatBridgeSessionInput>,
-    "mutationFn"
-  >,
-): UseMutationResult<BridgeSessionRecord, Error, HeartbeatBridgeSessionInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.threadBindings.heartbeatBridgeSession(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "bridge-sessions"],
-      });
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
 }
@@ -1172,144 +754,6 @@ export function useReopenHighlightMutation(
         queryClient.invalidateQueries({
           queryKey: inkadeQueryKeys.highlightComments(variables.highlightId),
         }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export function useUpdateViewerContextMutation(
-  options?: Omit<
-    UseMutationOptions<UpdateViewerContextResponse, Error, UpdateViewerContextInput>,
-    "mutationFn"
-  >,
-): UseMutationResult<UpdateViewerContextResponse, Error, UpdateViewerContextInput> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: (input) => client.documents.updateViewerContext(input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.viewerContext() });
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export interface CreateDocumentArtifactVariables {
-  readonly documentId: DocumentId;
-  readonly input: CreateDocumentArtifactInput;
-}
-
-export function useCreateDocumentArtifactMutation(
-  options?: Omit<
-    UseMutationOptions<CreateDocumentArtifactResponse, Error, CreateDocumentArtifactVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<CreateDocumentArtifactResponse, Error, CreateDocumentArtifactVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ documentId, input }) => client.artifacts.create(documentId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.artifacts(variables.documentId) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.documentId) }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export interface UpdateDocumentArtifactVariables {
-  readonly artifactId: DocumentArtifactId;
-  readonly input: UpdateDocumentArtifactInput;
-}
-
-export function useUpdateDocumentArtifactMutation(
-  options?: Omit<
-    UseMutationOptions<UpdateDocumentArtifactResponse, Error, UpdateDocumentArtifactVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<UpdateDocumentArtifactResponse, Error, UpdateDocumentArtifactVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ artifactId, input }) => client.artifacts.update(artifactId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.artifact(variables.artifactId) }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.artifacts(data.artifact.documentId),
-        }),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export interface DeleteDocumentArtifactVariables {
-  readonly artifactId: DocumentArtifactId;
-  readonly documentId?: DocumentId | undefined;
-}
-
-export function useDeleteDocumentArtifactMutation(
-  options?: Omit<
-    UseMutationOptions<DeleteDocumentArtifactResponse, Error, DeleteDocumentArtifactVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<DeleteDocumentArtifactResponse, Error, DeleteDocumentArtifactVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ artifactId }) => client.artifacts.delete(artifactId),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.artifact(variables.artifactId) }),
-        ...(variables.documentId
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.artifacts(variables.documentId),
-              }),
-            ]
-          : [queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "artifacts"] })]),
-      ]);
-      await options?.onSuccess?.(data, variables, onMutateResult, context);
-    },
-  });
-}
-
-export interface SubmitArtifactCommentVariables {
-  readonly artifactId: DocumentArtifactId;
-  readonly documentId?: DocumentId | undefined;
-  readonly input: SubmitArtifactCommentInput;
-}
-
-export function useSubmitArtifactCommentMutation(
-  options?: Omit<
-    UseMutationOptions<SendHighlightToAgentResult, Error, SubmitArtifactCommentVariables>,
-    "mutationFn"
-  >,
-): UseMutationResult<SendHighlightToAgentResult, Error, SubmitArtifactCommentVariables> {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...options,
-    mutationFn: ({ artifactId, input }) => client.artifacts.submitComment(artifactId, input),
-    onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "wake-events"] }),
-        ...(variables.documentId
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.highlights(variables.documentId),
-              }),
-            ]
-          : []),
       ]);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },

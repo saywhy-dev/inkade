@@ -590,13 +590,14 @@ export class BriefingService {
     this.scheduleSingleJob(enriched);
 
     this.deps.sseHub.publish({
-      type: "briefing.job.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: targetSpaceId,
       actorType: principal.actorType,
       payload: {
+        entity: "briefing_job",
         action: "created",
-        jobId: enriched.id,
+        entityId: enriched.id,
       },
     });
 
@@ -645,13 +646,14 @@ export class BriefingService {
     this.scheduleSingleJob(enriched);
 
     this.deps.sseHub.publish({
-      type: "briefing.job.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: nextSpaceId,
       actorType: principal.actorType,
       payload: {
+        entity: "briefing_job",
         action: "updated",
-        jobId: enriched.id,
+        entityId: enriched.id,
       },
     });
 
@@ -682,13 +684,14 @@ export class BriefingService {
     }
 
     this.deps.sseHub.publish({
-      type: "briefing.job.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: targetSpaceId,
       actorType: principal.actorType,
       payload: {
+        entity: "briefing_job",
         action: "deleted",
-        jobId,
+        entityId: jobId,
       },
     });
   }
@@ -742,13 +745,15 @@ export class BriefingService {
     );
 
     this.deps.sseHub.publish({
-      type: "briefing.dismissed",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId,
       actorType: principal.actorType,
       payload: {
-        runId: updated.id,
-        jobId: updated.jobId,
+        entity: "briefing_run",
+        action: "dismissed",
+        entityId: updated.id,
+        meta: { jobId: updated.jobId },
       },
     });
 
@@ -969,18 +974,23 @@ export class BriefingService {
       }
 
       this.deps.sseHub.publish({
-        type: "briefing.failed",
+        type: "entity.changed",
         workspaceId: callerPrincipal.workspaceId,
         spaceId: targetSpaceId,
         actorType: executionPrincipal.actorType,
-        payload: { run: failedRun },
+        payload: {
+          entity: "briefing_run",
+          action: "failed",
+          entityId: failedRun.id,
+          meta: { jobId: failedRun.jobId },
+        },
       });
       this.deps.sseHub.publish({
-        type: "briefing.job.updated",
+        type: "entity.changed",
         workspaceId: callerPrincipal.workspaceId,
         spaceId: targetSpaceId,
         actorType: executionPrincipal.actorType,
-        payload: { action: "updated", jobId: job.id },
+        payload: { entity: "briefing_job", action: "updated", entityId: job.id },
       });
 
       return failedRun;
@@ -1422,14 +1432,14 @@ export class BriefingService {
       );
       if (refreshedDoc) {
         this.deps.sseHub.publish({
-          type: "document.updated",
+          type: "entity.changed",
           workspaceId,
           spaceId: refreshedDoc.spaceId,
           documentId: refreshedDoc.id,
           documentKind: refreshedDoc.kind,
           tags: refreshedDoc.tags,
           actorType: principal.actorType,
-          payload: { document: refreshedDoc },
+          payload: { entity: "document", action: "updated", entityId: refreshedDoc.id },
         });
       }
       this.deps.onDocumentChanged?.(workspaceId, daily.document.id);
@@ -1493,14 +1503,14 @@ export class BriefingService {
       const refreshedDoc = await this.deps.documentRepo.getDocumentById(workspaceId, createdDoc.id);
       if (refreshedDoc) {
         this.deps.sseHub.publish({
-          type: "document.updated",
+          type: "entity.changed",
           workspaceId,
           spaceId: refreshedDoc.spaceId,
           documentId: refreshedDoc.id,
           documentKind: refreshedDoc.kind,
           tags: refreshedDoc.tags,
           actorType: principal.actorType,
-          payload: { document: refreshedDoc },
+          payload: { entity: "document", action: "updated", entityId: refreshedDoc.id },
         });
       }
       this.deps.onDocumentChanged?.(workspaceId, createdDoc.id);
@@ -1552,21 +1562,27 @@ export class BriefingService {
     });
 
     this.deps.sseHub.publish({
-      type: "briefing.succeeded",
+      type: "entity.changed",
       workspaceId,
       spaceId: targetDocumentSpaceId,
       documentId: targetDocumentId,
       documentKind: targetDocumentKind,
       tags: targetDocumentTags,
       actorType: principal.actorType,
-      payload: { run: completedRun },
+      payload: {
+        entity: "briefing_run",
+        action: "succeeded",
+        entityId: completedRun.id,
+        relatedDocumentId: targetDocumentId ?? null,
+        meta: { jobId: completedRun.jobId },
+      },
     });
     this.deps.sseHub.publish({
-      type: "briefing.job.updated",
+      type: "entity.changed",
       workspaceId,
       spaceId: targetDocumentSpaceId,
       actorType: principal.actorType,
-      payload: { action: "updated", jobId: job.id },
+      payload: { entity: "briefing_job", action: "updated", entityId: job.id },
     });
 
     return completedRun;
@@ -1669,11 +1685,11 @@ export class BriefingService {
       },
     });
     this.deps.sseHub.publish({
-      type: "briefing.job.updated",
+      type: "entity.changed",
       workspaceId,
       spaceId: eventSpaceId,
       actorType: principal.actorType,
-      payload: { action: "updated", jobId: job.id },
+      payload: { entity: "briefing_job", action: "updated", entityId: job.id },
     });
 
     return completedRun;

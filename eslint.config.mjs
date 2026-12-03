@@ -15,6 +15,7 @@ const UI_I18N_FILES = [
   "packages/editor/src/**/*.{ts,tsx}",
   "apps/web/src/**/*.{ts,tsx}",
   "apps/clipper/src/**/*.{ts,tsx}",
+  "apps/desktop/src/**/*.{ts,tsx}",
   "apps/mobile/app/**/*.{ts,tsx}",
   "apps/mobile/src/**/*.{ts,tsx}",
 ];
@@ -85,6 +86,7 @@ export default [
       ],
       "boundaries/files": [
         { pattern: "**/*.test.{ts,tsx}", category: "test" },
+        { pattern: "apps/server/src/test/**/*.{ts,tsx}", category: "test" },
       ],
     },
     rules: {
@@ -112,8 +114,6 @@ export default [
       "inkade-arch/no-reexport-shim": "error",
       "inkade-arch/no-service-cycle": "error",
       "inkade-arch/no-feature-cycle": "error",
-      "inkade-arch/no-priority-left-stripe": "error",
-      "inkade-arch/no-toolbar-odometer": "error",
       "boundaries/dependencies": [
         "error",
         {
@@ -311,6 +311,8 @@ export default [
                     origin: "external",
                     source: [
                       "@inkade/core",
+                      "@inkade/desktop",
+                      "@inkade/desktop/*",
                       "@inkade/i18n",
                       "@inkade/sdk",
                       "@inkade/sdk/*",

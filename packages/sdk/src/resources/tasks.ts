@@ -1,14 +1,9 @@
 import type {
   BatchUpdateTasksInput,
   CreateTaskInput,
-  DocumentId,
   DocumentRecord,
   OutlineNode,
   RescheduleTaskInput,
-  SpaceId,
-  TaskPriority,
-  TaskRecurrenceRule,
-  TaskScheduleSlot,
   TaskTargetId,
   UpdateTaskInput,
   WorkspaceTaskItem,
@@ -35,29 +30,12 @@ export interface BatchUpdateTasksResponse {
   readonly spawned: readonly OutlineNode[];
 }
 
-export interface UpsertTaskInput {
-  readonly taskId?: TaskTargetId | undefined;
-  readonly documentId?: DocumentId | undefined;
-  readonly spaceId?: SpaceId | undefined;
-  readonly title?: string | undefined;
-  readonly noteMarkdown?: string | undefined;
-  readonly checked?: boolean | undefined;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-}
-
 export interface TasksResource {
   list(params?: ListTasksParams): Promise<readonly WorkspaceTaskItem[]>;
   create(input: CreateTaskInput): Promise<CreateTaskResponse>;
   update(taskId: TaskTargetId, input: UpdateTaskInput): Promise<UpdateTaskResponse>;
   batchUpdate(input: BatchUpdateTasksInput): Promise<BatchUpdateTasksResponse>;
   reschedule(input: RescheduleTaskInput): Promise<OutlineNode>;
-  upsert(input: UpsertTaskInput): Promise<CreateTaskResponse | UpdateTaskResponse>;
 }
 
 export function createTasksResource(transport: InkadeHttpTransport): TasksResource {
@@ -115,41 +93,6 @@ export function createTasksResource(transport: InkadeHttpTransport): TasksResour
         },
       );
       return res.node;
-    },
-
-    async upsert(input) {
-      if (input.taskId) {
-        return this.update(input.taskId, {
-          title: input.title,
-          noteMarkdown: input.noteMarkdown,
-          checked: input.checked,
-          priority: input.priority,
-          scheduledDate: input.scheduledDate,
-          scheduledStartMin: input.scheduledStartMin,
-          scheduledSlot: input.scheduledSlot,
-          dueDate: input.dueDate,
-          durationMin: input.durationMin,
-          recurrenceRule: input.recurrenceRule,
-        });
-      }
-      const created = await this.create({
-        title: input.title ?? "",
-        documentId: input.documentId,
-        spaceId: input.spaceId,
-        noteMarkdown: input.noteMarkdown,
-        priority: input.priority,
-        scheduledDate: input.scheduledDate,
-        scheduledStartMin: input.scheduledStartMin,
-        scheduledSlot: input.scheduledSlot,
-        dueDate: input.dueDate,
-        durationMin: input.durationMin,
-        recurrenceRule: input.recurrenceRule,
-        parseQuickSyntax: false,
-      });
-      if (input.checked === true) {
-        return this.update(created.node.id, { checked: true });
-      }
-      return created;
     },
   };
 }

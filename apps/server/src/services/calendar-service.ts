@@ -228,11 +228,15 @@ export class CalendarService {
       input,
     );
     this.sseHub.publish({
-      type: "calendar.subscription.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "updated", subscriptionId: updated.id },
+      payload: {
+        entity: "calendar_subscription",
+        action: "updated",
+        entityId: updated.id,
+      },
     });
     return updated;
   }
@@ -244,11 +248,15 @@ export class CalendarService {
       subscriptionId,
     );
     this.sseHub.publish({
-      type: "calendar.subscription.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "deleted", subscriptionId },
+      payload: {
+        entity: "calendar_subscription",
+        action: "deleted",
+        entityId: subscriptionId,
+      },
     });
   }
 
@@ -341,11 +349,15 @@ export class CalendarService {
       );
 
       this.sseHub.publish({
-        type: "calendar.subscription.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: null,
         actorType: principal.actorType,
-        payload: { action: "synced", subscriptionId: updated.id },
+        payload: {
+          entity: "calendar_subscription",
+          action: "synced",
+          entityId: updated.id,
+        },
       });
 
       return { subscription: updated, syncedCount: eventRecords.length };

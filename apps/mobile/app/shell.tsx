@@ -17,7 +17,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   flushOfflineQueueNow,
-  mobileOfflineBackend,
   mobileQueryClient,
 } from "../src/api/client.ts";
 import { HoldConfirmButton } from "../src/components/HoldConfirmButton.tsx";
@@ -46,9 +45,8 @@ export default function NativeShellModalScreen(): React.ReactElement {
     router.replace("/connect");
   };
 
-  const handleClearCache = async () => {
-    await mobileOfflineBackend.clearDocuments();
-    await mobileQueryClient.invalidateQueries();
+  const handleClearCache = (): void => {
+    mobileQueryClient.clear();
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.settings.cacheClearedToast"), tone: "success" });
   };
@@ -222,7 +220,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                 label={t("mobile.settings.holdClearCacheBtn")}
                 holdingLabel={t("mobile.common.keepHolding")}
                 icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
-                onConfirm={() => void handleClearCache()}
+                onConfirm={handleClearCache}
               />
             </View>
           </View>

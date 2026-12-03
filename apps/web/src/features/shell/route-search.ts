@@ -105,6 +105,11 @@ export const clipperPairSearchSchema = z.object({
 });
 export type ClipperPairSearchParams = z.infer<typeof clipperPairSearchSchema>;
 
+export const quickCaptureSearchSchema = z.object({
+  chromeless: optionalBooleanParam.optional(),
+});
+export type QuickCaptureSearchParams = z.infer<typeof quickCaptureSearchSchema>;
+
 const optionalPositiveIntParam = z.unknown().transform((val): number | undefined => {
   if (typeof val === "number" && Number.isInteger(val) && val > 0) return val;
   if (typeof val === "string" && /^\d+$/.test(val.trim())) {

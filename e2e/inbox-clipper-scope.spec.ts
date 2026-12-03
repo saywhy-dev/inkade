@@ -60,13 +60,21 @@ test.describe("Inbox Triage, URL Clipper Ingest & Server-Enforced Scope Matrix",
     await page.keyboard.press("k");
     await expect(btnTwo).toHaveAttribute("data-active", "true");
 
+    // Count any fixture clips already present from earlier specs so assertions are order-independent
+    const clipCards = page.locator("button", { hasText: "Playwright Mock Fixture Article" });
+    const preClipCount = await clipCards.count();
+
     // Test QuickCapture URL ingest against local ephemeral mock HTTP fixture server
     await page.getByRole("button", { name: "新增快记" }).click();
     await expect(page.getByText("快记 Capture")).toBeVisible();
 
     await page.getByPlaceholder("https://...").fill(E2E_FIXTURE_URL);
     await expect(page.getByText("检测到网页链接")).toBeVisible();
-    await expect(page.getByText("e2e-fixture.inkade.test", { exact: true })).toBeVisible();
+    await expect(
+      page.locator('[data-slot="quick-capture-dialog"]').getByText("e2e-fixture.inkade.test", {
+        exact: true,
+      }),
+    ).toBeVisible();
 
     await page.getByRole("button", { name: /抓取并清洗正文 Markdown/ }).click();
     await expect(page.getByText("已清洗并保存网页剪藏")).toBeVisible();
@@ -80,19 +88,18 @@ test.describe("Inbox Triage, URL Clipper Ingest & Server-Enforced Scope Matrix",
 
     // Return to /inbox?tab=clips and test Archive + Undo
     await page.goto("/inbox?tab=clips");
-    const ingestedCard = page.locator("button", { hasText: "Playwright Mock Fixture Article" }).first();
+    await expect(clipCards).toHaveCount(preClipCount + 1);
+    const ingestedCard = clipCards.first();
     await expect(ingestedCard).toBeVisible();
     await ingestedCard.click();
     await expect(ingestedCard).toHaveAttribute("data-active", "true");
 
     await page.keyboard.press("e");
-    await expect(ingestedCard).toHaveCount(0);
+    await expect(clipCards).toHaveCount(preClipCount);
     await expect(page.getByText("已归档出 Inbox")).toBeVisible();
 
     await page.getByRole("button", { name: "撤销", exact: true }).click();
-    await expect(
-      page.locator("button", { hasText: "Playwright Mock Fixture Article" }).first(),
-    ).toBeVisible();
+    await expect(clipCards).toHaveCount(preClipCount + 1);
   });
 
   test("Server-enforced Scope matrix over REST & /mcp + SSRF guard", async ({ request }) => {

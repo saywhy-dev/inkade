@@ -1,66 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { extractArtifactBlocks, type InkadeEvent } from "@inkade/core";
 import { buildSandboxArtifactOrigin } from "./lib/sandbox-origin.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { createInkadeApp } from "./app.ts";
 import type { McpStructuredErrorPayload } from "./mcp/server.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase51Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: Phase51Harness[] = [];
-
-async function startPhase51Server(
-  options: Omit<CreateInkadeAppOptions, "dbPath" | "dataDir"> = {},
-): Promise<Phase51Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase51-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase51-suite-32bytes",
+const startPhase51Server = (options: Omit<CreateInkadeAppOptions, "dbPath" | "dataDir"> = {}) =>
+  startTestServer({
+    prefix: "inkade-artifact-sandbox-test-",
     ...options,
   });
-  await instance.ready;
 
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
-    idleTimeout: 30,
-  });
-
-  const harness: Phase51Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    await h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   const content = result.content as Array<{ type: string; text?: string }>;
@@ -116,12 +72,12 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
     });
 
     const seqBefore = instance.sseHub.currentSeq;
-    const receivedEvents: Array<Extract<InkadeEvent, { type: "document_artifact.updated" }>> = [];
+    const receivedEvents: Array<InkadeEvent<"entity.changed">> = [];
     const sub = subscribeInkadeEvents(
       { baseUrl, lastEventId: String(seqBefore) },
       {
         onEvent: (event) => {
-          if (event.type === "document_artifact.updated") {
+          if (event.type === "entity.changed" && event.payload.entity === "document_artifact") {
             receivedEvents.push(event);
           }
         },

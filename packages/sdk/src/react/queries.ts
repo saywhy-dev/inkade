@@ -6,7 +6,6 @@ import {
   type AttachmentRecord,
   type AuditBatchDigestSummary,
   type AuditLogRecord,
-  type AwaySummaryResponse,
   type BridgeSessionRecord,
   type CalendarEventInstance,
   type CalendarSubscription,
@@ -283,12 +282,6 @@ export const inkadeQueries = {
       queryFn: () => client.workspace.summary(),
     }),
 
-  awaySummary: (client: InkadeClient, since?: string) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.awaySummary(since),
-      queryFn: () => client.workspace.awaySummary(since !== undefined ? { since } : undefined),
-    }),
-
   storageBuckets: (client: InkadeClient) =>
     queryOptions({
       queryKey: inkadeQueryKeys.storageBuckets(),
@@ -308,13 +301,13 @@ export const inkadeQueries = {
   ) =>
     queryOptions({
       queryKey: inkadeQueryKeys.commentThreads(documentId, status),
-      queryFn: () => client.documents.listCommentThreads(documentId, status),
+      queryFn: () => client.highlights.listCommentThreads(documentId, status),
     }),
 
   highlightComments: (client: InkadeClient, highlightId: HighlightId) =>
     queryOptions({
       queryKey: inkadeQueryKeys.highlightComments(highlightId),
-      queryFn: () => client.documents.listHighlightComments(highlightId),
+      queryFn: () => client.highlights.listComments(highlightId),
     }),
 
   viewerContext: (client: InkadeClient) =>
@@ -731,7 +724,7 @@ export function useInkadeHighlightComments(
     queryKey,
     queryFn: () =>
       highlightId
-        ? client.documents.listHighlightComments(highlightId)
+        ? client.highlights.listComments(highlightId)
         : Promise.reject(new Error("highlightId is required")),
     enabled: Boolean(highlightId) && (options?.enabled ?? true),
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
@@ -853,17 +846,6 @@ export function useInkadeAttachments(
   const client = useInkadeClient();
   return useQuery({
     ...inkadeQueries.attachments(client, filter),
-    ...applyBaseOptions(options),
-  });
-}
-
-export function useInkadeAwaySummary(
-  since?: string,
-  options?: BaseQueryOptions,
-): UseQueryResult<AwaySummaryResponse> {
-  const client = useInkadeClient();
-  return useQuery({
-    ...inkadeQueries.awaySummary(client, since),
     ...applyBaseOptions(options),
   });
 }

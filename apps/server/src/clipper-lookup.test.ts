@@ -1,56 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface LookupHarness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const harnesses: LookupHarness[] = [];
-
-async function startTestServer(): Promise<LookupHarness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-clipper-lookup-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-clipper-lookup-tests-32b",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const harness: LookupHarness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  harnesses.push(harness);
-  return harness;
-}
-
-afterEach(() => {
-  while (harnesses.length > 0) {
-    const h = harnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 describe("GET /api/v1/clips/lookup", () => {
   test("matches normalized URL beyond 50 clips, returns highlights & bindings, and enforces scope", async () => {

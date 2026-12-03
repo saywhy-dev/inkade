@@ -14,6 +14,8 @@ import {
   type InboxSearchParams,
   librarySearchSchema,
   type LibrarySearchParams,
+  quickCaptureSearchSchema,
+  type QuickCaptureSearchParams,
   settingsSearchSchema,
   type SettingsSearchParams,
   tasksSearchSchema,
@@ -114,6 +116,10 @@ const LazyGraphPage = lazyNamed(
 const LazyClipperPairPage = lazyNamed(
   () => import("./pages/ClipperPairPage.tsx"),
   "ClipperPairPage",
+);
+const LazyQuickCapturePage = lazyNamed(
+  () => import("./pages/QuickCapturePage.tsx"),
+  "QuickCapturePage",
 );
 
 function DailyRouteView({
@@ -368,7 +374,11 @@ const rootRoute = createRootRoute({
   errorComponent: InkadeRouteErrorFallback,
   component: function RootRouteComponent() {
     const pathname = useRouterState({ select: (s) => s.location.pathname });
-    if (pathname.startsWith("/share/") || pathname.startsWith("/site/")) {
+    if (
+      pathname.startsWith("/share/") ||
+      pathname.startsWith("/site/") ||
+      pathname === "/quick-capture"
+    ) {
       return (
         <Suspense fallback={<RouteContentFallback />}>
           <Outlet />
@@ -743,6 +753,23 @@ const clipperPairRoute = createRoute({
   },
 });
 
+const quickCaptureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/quick-capture",
+  staticData: {
+    hasViewHeader: false,
+    paneManaged: false,
+    isPublic: true,
+    rightRailCapabilities: [],
+  },
+  validateSearch: (search: Record<string, unknown>): QuickCaptureSearchParams =>
+    quickCaptureSearchSchema.parse(search),
+  component: function QuickCaptureRouteComponent() {
+    const { chromeless } = quickCaptureRoute.useSearch();
+    return <LazyQuickCapturePage chromeless={chromeless} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   dailyIndexRoute,
@@ -763,6 +790,7 @@ const routeTree = rootRoute.addChildren([
   publicSiteRoute,
   publicSiteDocRoute,
   clipperPairRoute,
+  quickCaptureRoute,
 ]);
 
 const basepath = getAppBasePath();

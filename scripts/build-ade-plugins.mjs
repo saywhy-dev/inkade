@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { deflateRawSync } from "node:zlib";
+import { zipSync } from "fflate";
 import {
   INKADE_TOOL_DEFINITIONS,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
@@ -200,27 +200,7 @@ function buildMarketplaceJson(manifest, marketplaceEntry, harnessById) {
   };
 }
 
-// --- Zero-dependency deterministic ZIP writer using node:zlib ---
-
-const CRC32_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    let c = i;
-    for (let j = 0; j < 8; j += 1) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32(buf) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i += 1) {
-    crc = CRC32_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
+// --- Deterministic ZIP writer via fflate ---
 
 function collectFilesRecursive(dir, out = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -236,74 +216,19 @@ function collectFilesRecursive(dir, out = []) {
 
 function createZipBuffer(sourceDir, skipRelPaths = new Set()) {
   const files = collectFilesRecursive(sourceDir);
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
+  const entries = {};
 
   for (const filePath of files) {
     const relPath = relative(sourceDir, filePath).replaceAll("\\", "/");
     if (skipRelPaths.has(relPath)) continue;
 
     const rawData = readFileSync(filePath);
-    const compressed = deflateRawSync(rawData);
-    const useDeflate = compressed.length < rawData.length;
-    const payload = useDeflate ? compressed : rawData;
-    const method = useDeflate ? 8 : 0;
-    const fileCrc = crc32(rawData);
-    const nameBytes = Buffer.from(relPath, "utf8");
     const st = statSync(filePath);
-    const extAttr = (st.mode & 0o111) !== 0 ? (0o100755 << 16) >>> 0 : (0o100644 << 16) >>> 0;
-
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(0x04034b50, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
-    localHeader.writeUInt16LE(method, 8);
-    localHeader.writeUInt16LE(0, 10);
-    localHeader.writeUInt16LE(0, 12);
-    localHeader.writeUInt32LE(fileCrc, 14);
-    localHeader.writeUInt32LE(payload.length, 18);
-    localHeader.writeUInt32LE(rawData.length, 22);
-    localHeader.writeUInt16LE(nameBytes.length, 26);
-    localHeader.writeUInt16LE(0, 28);
-
-    localParts.push(localHeader, nameBytes, payload);
-
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE((3 << 8) | 20, 4); // Unix creator
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(0x0800, 8);
-    centralHeader.writeUInt16LE(method, 10);
-    centralHeader.writeUInt16LE(0, 12);
-    centralHeader.writeUInt16LE(0, 14);
-    centralHeader.writeUInt32LE(fileCrc, 16);
-    centralHeader.writeUInt32LE(payload.length, 20);
-    centralHeader.writeUInt32LE(rawData.length, 24);
-    centralHeader.writeUInt16LE(nameBytes.length, 28);
-    centralHeader.writeUInt16LE(0, 30);
-    centralHeader.writeUInt16LE(0, 32);
-    centralHeader.writeUInt16LE(0, 34);
-    centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(extAttr, 38);
-    centralHeader.writeUInt32LE(offset, 42);
-
-    centralParts.push(centralHeader, nameBytes);
-    offset += localHeader.length + nameBytes.length + payload.length;
+    const attrs = (st.mode & 0o111) !== 0 ? (0o100755 << 16) >>> 0 : (0o100644 << 16) >>> 0;
+    entries[relPath] = [new Uint8Array(rawData), { os: 3, attrs, level: 6 }];
   }
 
-  const centralDirBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(centralParts.length / 2, 8);
-  eocd.writeUInt16LE(centralParts.length / 2, 10);
-  eocd.writeUInt32LE(centralDirBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-
-  return Buffer.concat([...localParts, centralDirBuf, eocd]);
+  return Buffer.from(zipSync(entries));
 }
 
 export function buildAdePlugins() {

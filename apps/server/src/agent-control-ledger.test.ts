@@ -1,59 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { asApprovalId, quietModeToScopePatch, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase18Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
+const startPhase18Server = () =>
+  startTestServer({ prefix: "inkade-agent-control-ledger-test-" });
 
-const activeHarnesses: Phase18Harness[] = [];
-
-async function startPhase18Server(): Promise<Phase18Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase18-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase18-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const harness: Phase18Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(() => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 async function expectRejectsMatch(
   promise: Promise<unknown>,
@@ -283,8 +239,18 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
     await waitFor(
       () =>
-        events.some((e) => e.type === "thread.binding.steered") &&
-        events.some((e) => e.type === "thread.binding.approved"),
+        events.some(
+          (e) =>
+            e.type === "entity.changed" &&
+            e.payload.entity === "thread_binding" &&
+            e.payload.action === "steered",
+        ) &&
+        events.some(
+          (e) =>
+            e.type === "entity.changed" &&
+            e.payload.entity === "thread_binding" &&
+            e.payload.action === "approved",
+        ),
     );
     sub.unsubscribe();
 
@@ -297,7 +263,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     );
   });
 
-  test("away-summary orders priorities, honors since filter, and enforces scope; storage-buckets aggregates accurately", async () => {
+  test("storage-buckets aggregates counts and byte sizes accurately with scope boundary", async () => {
     const { baseUrl } = await startPhase18Server();
     const adminSdk = createInkadeClient({ baseUrl });
 
@@ -308,20 +274,6 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       contentMarkdown: "Older content",
       tags: ["public"],
     });
-    await adminSdk.threadBindings.upsert({
-      documentId: oldDoc.id,
-      adeKind: "bb",
-      externalThreadId: "thr_old_done",
-      title: "Old Completed Job",
-      status: "completed",
-      lastSummary: "Finished earlier",
-      unreadResult: true,
-    });
-
-    await Bun.sleep(25);
-    const sinceCutoff = new Date().toISOString();
-    await Bun.sleep(25);
-
     const recentDoc = await adminSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -342,7 +294,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       tags: ["secret"],
     });
     await adminSdk.attachments.upload({
-      documentId: recentDoc.id,
+      documentId: oldDoc.id,
       filename: "chart.png",
       mimeType: "image/png",
       data: new Uint8Array(512),
@@ -352,42 +304,6 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       filename: "secret.png",
       mimeType: "image/png",
       data: new Uint8Array(4096),
-    });
-
-    await adminSdk.threadBindings.upsert({
-      documentId: recentDoc.id,
-      adeKind: "bb",
-      externalThreadId: "thr_recent_done",
-      title: "Recent Completed",
-      status: "completed",
-      lastSummary: "Done",
-      unreadResult: true,
-    });
-    await adminSdk.threadBindings.upsert({
-      documentId: recentDoc.id,
-      adeKind: "paseo",
-      externalThreadId: "thr_recent_fail",
-      title: "Recent Failed",
-      status: "failed",
-      lastSummary: "Timeout",
-      unreadResult: true,
-    });
-    await adminSdk.threadBindings.upsert({
-      documentId: recentDoc.id,
-      adeKind: "bb",
-      externalThreadId: "thr_recent_wait",
-      title: "Recent Needs Decision",
-      status: "waiting_input",
-      lastSummary: "Approve SQLite schema change",
-      unreadResult: true,
-    });
-    await adminSdk.threadBindings.upsert({
-      documentId: secretInboxDoc.id,
-      adeKind: "bb",
-      externalThreadId: "thr_secret_wait",
-      title: "Secret Waiting Decision",
-      status: "waiting_input",
-      unreadResult: true,
     });
 
     // Create scoped token restricted to Research + tag "public"
@@ -402,34 +318,6 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: rawToken });
-
-    // Invalid since query returns 400 VALIDATION_ERROR
-    await expectRejectsMatch(adminSdk.workspace.awaySummary({ since: "not-a-valid-date" }), {
-      status: 400,
-      code: "VALIDATION_ERROR",
-    });
-
-    // Scoped away-summary since cutoff excludes oldDoc & secretInboxDoc, and preserves priority order
-    const scopedAway = await scopedSdk.workspace.awaySummary({ since: sinceCutoff });
-    expect(scopedAway.counts).toEqual({
-      needsDecision: 1,
-      failed: 1,
-      completed: 1,
-      unreadDocuments: 1,
-    });
-    expect(scopedAway.items.map((i) => i.category)).toEqual([
-      "needs_decision",
-      "failed",
-      "completed",
-      "unread_document",
-    ]);
-    expect(scopedAway.items.some((i) => i.documentId === secretInboxDoc.id)).toBe(false);
-    expect(scopedAway.items.some((i) => i.title === "Old Completed Job")).toBe(false);
-    expect(scopedAway.elapsedMs).toBeGreaterThanOrEqual(0);
-
-    // Admin away-summary sees secret Inbox binding too
-    const adminAway = await adminSdk.workspace.awaySummary({ since: sinceCutoff });
-    expect(adminAway.items.some((i) => i.documentId === secretInboxDoc.id)).toBe(true);
 
     // Storage buckets aggregate counts & byte sizes with scope boundary
     const adminBuckets = await adminSdk.workspace.storageBuckets();

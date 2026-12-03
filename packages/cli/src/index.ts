@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
 import { runMcpBridge } from "./mcp-bridge.ts";
@@ -19,28 +20,43 @@ export interface ParsedCliArgs {
   readonly flags: Readonly<Record<string, string | boolean>>;
 }
 
-export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
-  const positionals: string[] = [];
-  const flags: Record<string, string | boolean> = {};
-
+function hasStringJsonFlag(argv: readonly string[]): boolean {
+  if (argv[0] === "profile" && argv[1] === "save") {
+    return true;
+  }
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]!;
-    if (token.startsWith("--")) {
-      const eqIdx = token.indexOf("=");
-      if (eqIdx > 2) {
-        flags[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
-      } else {
-        const key = token.slice(2);
-        const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith("--")) {
-          flags[key] = next;
-          i += 1;
-        } else {
-          flags[key] = true;
-        }
-      }
-    } else {
-      positionals.push(token);
+    if (token.startsWith("--json=")) {
+      return true;
+    }
+    if (token === "--json") {
+      const next = argv[i + 1];
+      return next !== undefined && !next.startsWith("-");
+    }
+  }
+  return false;
+}
+
+export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: {
+      harness: { type: "string" },
+      url: { type: "string" },
+      token: { type: "string" },
+      session: { type: "string" },
+      workspace: { type: "string" },
+      help: { type: "boolean", short: "h" },
+      json: { type: hasStringJsonFlag(argv) ? "string" : "boolean" },
+    },
+    strict: false,
+    allowPositionals: true,
+  });
+
+  const flags: Record<string, string | boolean> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === "string" || typeof value === "boolean") {
+      flags[key] = value;
     }
   }
 

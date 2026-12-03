@@ -98,11 +98,11 @@ export class TokenService {
     });
 
     this.sseHub.publish({
-      type: "token.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "created", token },
+      payload: { entity: "token", action: "created", entityId: token.id },
     });
 
     return { token, rawToken };
@@ -122,11 +122,11 @@ export class TokenService {
 
     const token = await this.tokenRuleRepo.updateApiToken(principal.workspaceId, tokenId, input);
     this.sseHub.publish({
-      type: "token.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "updated", token },
+      payload: { entity: "token", action: "updated", entityId: token.id },
     });
 
     return token;
@@ -142,11 +142,11 @@ export class TokenService {
 
     const token = await this.tokenRuleRepo.revokeApiToken(principal.workspaceId, tokenId);
     this.sseHub.publish({
-      type: "token.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { action: "revoked", token },
+      payload: { entity: "token", action: "revoked", entityId: token.id },
     });
 
     return token;

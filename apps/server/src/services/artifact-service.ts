@@ -393,7 +393,7 @@ export class ArtifactService {
     );
 
     this.deps.sseHub.publish({
-      type: "document_artifact.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
@@ -401,9 +401,10 @@ export class ArtifactService {
       tags: doc.tags,
       actorType: principal.actorType,
       payload: {
+        entity: "document_artifact",
         action: "created",
-        artifactId: artifact.id,
-        documentId: doc.id,
+        entityId: artifact.id,
+        relatedDocumentId: doc.id,
       },
     });
 
@@ -503,7 +504,7 @@ export class ArtifactService {
     );
 
     this.deps.sseHub.publish({
-      type: "document_artifact.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
@@ -511,9 +512,10 @@ export class ArtifactService {
       tags: doc.tags,
       actorType: principal.actorType,
       payload: {
+        entity: "document_artifact",
         action: "updated",
-        artifactId: updated.id,
-        documentId: doc.id,
+        entityId: updated.id,
+        relatedDocumentId: doc.id,
       },
     });
 
@@ -546,7 +548,7 @@ export class ArtifactService {
     );
 
     this.deps.sseHub.publish({
-      type: "document_artifact.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
@@ -554,9 +556,10 @@ export class ArtifactService {
       tags: doc.tags,
       actorType: principal.actorType,
       payload: {
+        entity: "document_artifact",
         action: "deleted",
-        artifactId: deleted.id,
-        documentId: doc.id,
+        entityId: deleted.id,
+        relatedDocumentId: doc.id,
       },
     });
 

@@ -5,19 +5,10 @@ import type {
   AuditBatchId,
   BriefingJobId,
   BriefingRunId,
-  CalendarSubId,
-  ContextPackId,
-  DocumentArtifactId,
-  DocumentAssetId,
   DocumentId,
   EventId,
   HighlightId,
-  IngestWebhookId,
-  OutlineNodeId,
-  RssFeedId,
-  SavedViewId,
   SpaceId,
-  TemplateId,
   ThreadBindingId,
   UserId,
   WakeEventId,
@@ -30,23 +21,9 @@ import type {
 } from "./wake.ts";
 import type {
   ActorType,
-  AdeThreadBinding,
-  AgentApprovalDecision,
-  AgentBriefingRunRecord,
-  AgentSteeringNote,
-  ApiTokenRecord,
   BriefingTargetConfig,
-  DocumentHighlight,
   DocumentKind,
-  DocumentRecord,
-  DocumentTemplate,
-  HighlightComment,
-  OutlineNode,
-  SavedView,
   ScopeEffectiveSummary,
-  ShareLink,
-  Space,
-  SpacePropertySchema,
 } from "./types/index.ts";
 
 export interface AgentToolActivityPayload {
@@ -60,147 +37,62 @@ export interface AgentToolActivityPayload {
   readonly durationMs?: number | undefined;
 }
 
+export type InkadeEntityKind =
+  | "document"
+  | "outline"
+  | "thread_binding"
+  | "highlight"
+  | "template"
+  | "share_link"
+  | "saved_view"
+  | "space"
+  | "space_schema"
+  | "calendar_subscription"
+  | "token"
+  | "preferences"
+  | "context_pack"
+  | "document_asset"
+  | "document_artifact"
+  | "rss_feed"
+  | "ingest_webhook"
+  | "briefing_job"
+  | "briefing_run";
+
+export type InkadeEntityChangeAction =
+  | "created"
+  | "updated"
+  | "deleted"
+  | "trashed"
+  | "restored"
+  | "moved"
+  | "batch_mutated"
+  | "rolled_over"
+  | "claimed"
+  | "approved"
+  | "steered"
+  | "commented"
+  | "resolved"
+  | "revoked"
+  | "archived"
+  | "synced"
+  | "ingested"
+  | "succeeded"
+  | "failed"
+  | "dismissed";
+
+export interface EntityChangedPayload {
+  readonly entity: InkadeEntityKind;
+  readonly action: InkadeEntityChangeAction;
+  readonly entityId?: string | null | undefined;
+  readonly relatedDocumentId?: DocumentId | null | undefined;
+  readonly highlightId?: HighlightId | null | undefined;
+  readonly meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface InkadeEventPayloadMap {
-  readonly "document.created": { readonly document: DocumentRecord };
-  readonly "document.updated": { readonly document: DocumentRecord };
-  readonly "document.trashed": { readonly document: DocumentRecord };
-  readonly "document.restored": { readonly document: DocumentRecord };
-  readonly "document.deleted": { readonly documentId: DocumentId };
-  readonly "outline.node.created": { readonly node: OutlineNode };
-  readonly "outline.node.updated": { readonly node: OutlineNode };
-  readonly "outline.node.moved": { readonly node: OutlineNode };
-  readonly "outline.node.deleted": {
-    readonly nodeIds: readonly OutlineNodeId[];
-    readonly nodes: readonly OutlineNode[];
-  };
-  readonly "outline.batch_mutated": {
-    readonly documentId: DocumentId;
-    readonly tempIdMap: Readonly<Record<string, OutlineNodeId>>;
-    readonly createdIds: readonly OutlineNodeId[];
-    readonly updatedIds: readonly OutlineNodeId[];
-    readonly movedIds: readonly OutlineNodeId[];
-    readonly deletedIds: readonly OutlineNodeId[];
-  };
-  readonly "outline.rolled_over": {
-    readonly fromDocumentId: DocumentId;
-    readonly toDocumentId: DocumentId;
-    readonly nodes: readonly OutlineNode[];
-  };
-  readonly "thread.binding.created": { readonly binding: AdeThreadBinding };
-  readonly "thread.binding.updated": { readonly binding: AdeThreadBinding };
-  readonly "thread.binding.claimed": { readonly binding: AdeThreadBinding };
-  readonly "thread.binding.approved": {
-    readonly binding: AdeThreadBinding;
-    readonly decision: AgentApprovalDecision;
-    readonly alwaysAllow: boolean;
-  };
-  readonly "thread.binding.steered": {
-    readonly binding: AdeThreadBinding;
-    readonly note: AgentSteeringNote;
-  };
-  readonly "thread.binding.deleted": {
-    readonly bindingId: ThreadBindingId;
-    readonly documentId: DocumentId;
-  };
-  readonly "audit.rolled_back": AuditRollbackResult;
-  readonly "audit.batch_rolled_back": BatchRollbackResult;
-  readonly "highlight.created": { readonly highlight: DocumentHighlight };
-  readonly "highlight.updated": { readonly highlight: DocumentHighlight };
-  readonly "highlight.deleted": {
-    readonly highlightId: HighlightId;
-    readonly documentId: DocumentId;
-  };
-  readonly "highlight.comment.created": {
-    readonly highlight: DocumentHighlight;
-    readonly comment: HighlightComment;
-  };
-  readonly "highlight.resolved": {
-    readonly highlight: DocumentHighlight;
-    readonly resolved: boolean;
-  };
-  readonly "template.created": { readonly template: DocumentTemplate };
-  readonly "template.updated": { readonly template: DocumentTemplate };
-  readonly "template.deleted": { readonly templateId: TemplateId };
-  readonly "share.created": { readonly shareLink: ShareLink };
-  readonly "share.revoked": { readonly shareLink: ShareLink };
-  readonly "saved_view.created": { readonly savedView: SavedView };
-  readonly "saved_view.updated": { readonly savedView: SavedView };
-  readonly "saved_view.deleted": { readonly viewId: SavedViewId };
-  readonly "space.created": { readonly space: Space };
-  readonly "space.updated": { readonly space: Space };
-  readonly "space.archived": { readonly space: Space };
-  readonly "calendar.subscription.updated": {
-    readonly action: "created" | "updated" | "deleted" | "synced";
-    readonly subscriptionId: CalendarSubId;
-  };
-  readonly "space_schema.updated": {
-    readonly spaceId: SpaceId | null;
-    readonly schema: SpacePropertySchema;
-  };
-  readonly "token.updated": {
-    readonly action: "created" | "updated" | "revoked";
-    readonly token: ApiTokenRecord;
-  };
-  readonly "preferences.updated": {
-    readonly principalKey: string;
-    readonly updatedAt: string | null;
-  };
-  readonly "context_pack.updated": {
-    readonly action: "created" | "updated" | "deleted";
-    readonly packId: ContextPackId;
-    readonly slug?: string | undefined;
-  };
-  readonly "document_asset.updated": {
-    readonly action: "created" | "updated" | "deleted";
-    readonly assetId: DocumentAssetId;
-    readonly companionDocumentId: DocumentId | null;
-  };
-  readonly "document_artifact.updated": {
-    readonly action: "created" | "updated" | "deleted";
-    readonly artifactId: DocumentArtifactId;
-    readonly documentId: DocumentId;
-  };
-  readonly "rss_feed.updated": {
-    readonly action: "created" | "updated" | "deleted" | "synced";
-    readonly feedId: RssFeedId;
-  };
-  readonly "ingest_webhook.updated": {
-    readonly action: "created" | "updated" | "deleted" | "ingested";
-    readonly webhookId: IngestWebhookId;
-  };
-  readonly "import.committed": {
-    readonly batchId: AuditBatchId;
-    readonly createdCount: number;
-    readonly updatedCount: number;
-  };
+  readonly "entity.changed": EntityChangedPayload;
   readonly "agent.tool.started": AgentToolActivityPayload;
   readonly "agent.tool.finished": AgentToolActivityPayload;
-  readonly "briefing.job.updated": {
-    readonly action: "created" | "updated" | "deleted";
-    readonly jobId: BriefingJobId;
-  };
-  readonly "briefing.succeeded": {
-    readonly run: AgentBriefingRunRecord;
-  };
-  readonly "briefing.failed": {
-    readonly run: AgentBriefingRunRecord;
-  };
-  readonly "briefing.dismissed": {
-    readonly runId: BriefingRunId;
-    readonly jobId: BriefingJobId;
-  };
-  readonly "briefing.wakeup": {
-    readonly runId: BriefingRunId;
-    readonly jobId: BriefingJobId;
-    readonly jobName: string;
-    readonly batchId: AuditBatchId;
-    readonly bindingId: ThreadBindingId | null;
-    readonly prompt: string;
-    readonly allowedDocumentIds: readonly DocumentId[];
-    readonly contextPackSlugs: readonly string[];
-    readonly target: BriefingTargetConfig;
-    readonly scopeSummary: ScopeEffectiveSummary;
-  };
   readonly "wake.enqueued": {
     readonly wake: WakeEnvelope;
   };
@@ -214,6 +106,18 @@ export interface InkadeEventPayloadMap {
   readonly "bridge.session.updated": {
     readonly action: "heartbeat" | "offline";
     readonly session: BridgeSessionRecord;
+  };
+  readonly "briefing.wakeup": {
+    readonly runId: BriefingRunId;
+    readonly jobId: BriefingJobId;
+    readonly jobName: string;
+    readonly batchId: AuditBatchId;
+    readonly bindingId: ThreadBindingId | null;
+    readonly prompt: string;
+    readonly allowedDocumentIds: readonly DocumentId[];
+    readonly contextPackSlugs: readonly string[];
+    readonly target: BriefingTargetConfig;
+    readonly scopeSummary: ScopeEffectiveSummary;
   };
   readonly "embed.shell_event":
     | {
@@ -230,6 +134,13 @@ export interface InkadeEventPayloadMap {
         readonly targetUserId?: UserId | null | undefined;
         readonly message: InkadeToHostMessage;
       };
+  readonly "audit.rolled_back": AuditRollbackResult;
+  readonly "audit.batch_rolled_back": BatchRollbackResult;
+  readonly "import.committed": {
+    readonly batchId: AuditBatchId;
+    readonly createdCount: number;
+    readonly updatedCount: number;
+  };
 }
 
 export type InkadeEventType = keyof InkadeEventPayloadMap;

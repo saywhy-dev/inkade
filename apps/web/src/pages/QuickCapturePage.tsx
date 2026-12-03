@@ -1,0 +1,467 @@
+import {
+  asSpaceId,
+  DEFAULT_SERVER_URL,
+  todayLocalDateString,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import {
+  DEFAULT_QUICK_CAPTURE_SHORTCUT,
+  toggleQuickCaptureWindow,
+} from "@inkade/desktop/bridge";
+import {
+  setInkadeLocale,
+  useInkadeLocale,
+  useInkadeTranslation,
+} from "@inkade/i18n";
+import { createInkadeClient } from "@inkade/sdk";
+import { Button, cn, Input, Textarea } from "@inkade/ui";
+import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TranslateIcon } from "@solar-icons/react/linear/translate";
+import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
+import type React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getStoredBearerToken } from "../lib/api.ts";
+
+export type QuickCaptureMode = "note" | "clip-url" | "daily";
+
+export interface QuickCapturePageProps {
+  readonly chromeless?: boolean | undefined;
+}
+
+const STORAGE_KEYS = {
+  serverUrl: "inkade:desktop:serverUrl",
+  token: "inkade:desktop:token",
+  spaceId: "inkade:desktop:spaceId",
+} as const;
+
+function readStorage(key: string, fallback = ""): string {
+  if (typeof globalThis.localStorage === "undefined") return fallback;
+  try {
+    return globalThis.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof globalThis.localStorage === "undefined") return;
+  try {
+    globalThis.localStorage.setItem(key, value);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseTags(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,，]/)) {
+    const cleaned = part.trim().replace(/^#+/, "");
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+function isHttpUrl(value: string): boolean {
+  const trimmed = value.trim();
+  return /^https?:\/\/\S+$/i.test(trimmed);
+}
+
+export function QuickCapturePage({
+  chromeless = false,
+}: QuickCapturePageProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale, setLocale } = useInkadeLocale();
+
+  const [serverUrl, setServerUrl] = useState(() =>
+    readStorage(STORAGE_KEYS.serverUrl, DEFAULT_SERVER_URL),
+  );
+  const [token, setToken] = useState(
+    () => readStorage(STORAGE_KEYS.token, "") || getStoredBearerToken() || "",
+  );
+  const [spaceId, setSpaceId] = useState<SpaceId | "">(() => {
+    const raw = readStorage(STORAGE_KEYS.spaceId, "").trim();
+    return raw ? asSpaceId(raw) : "";
+  });
+  const spaceIdRef = useRef(spaceId);
+  spaceIdRef.current = spaceId;
+
+  const [spaces, setSpaces] = useState<readonly Space[]>([]);
+  const [showSettings, setShowSettings] = useState(
+    () => !(readStorage(STORAGE_KEYS.token, "") || getStoredBearerToken()),
+  );
+
+  const [mode, setMode] = useState<QuickCaptureMode>("note");
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [tagsCsv, setTagsCsv] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState<{
+    readonly kind: "success" | "error";
+    readonly text: string;
+  } | null>(null);
+
+  const client = useMemo(
+    () =>
+      createInkadeClient({
+        baseUrl: serverUrl.trim().replace(/\/+$/, "") || DEFAULT_SERVER_URL,
+        token: token.trim(),
+      }),
+    [serverUrl, token],
+  );
+
+  useEffect(() => {
+    if (!serverUrl.trim() || !token.trim()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const whoami = await client.auth.whoami();
+        if (cancelled) return;
+        const visible = whoami.visibleSpaces.filter((s) => s.archivedAt === null);
+        setSpaces(visible);
+        if (!spaceIdRef.current && visible[0]) {
+          const inbox = visible.find((s) => s.slug === "inbox") ?? visible[0];
+          setSpaceId(inbox.id);
+          writeStorage(STORAGE_KEYS.spaceId, inbox.id);
+        }
+      } catch {
+        // leave offline/unconfigured state cleanly
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, serverUrl, token]);
+
+  useEffect(() => {
+    if (isHttpUrl(content) && mode === "note") {
+      setMode("clip-url");
+    }
+  }, [content, mode]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void toggleQuickCaptureWindow(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleSaveConnection = () => {
+    const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
+    const cleanToken = token.trim();
+    writeStorage(STORAGE_KEYS.serverUrl, cleanUrl);
+    writeStorage(STORAGE_KEYS.token, cleanToken);
+    writeStorage(STORAGE_KEYS.spaceId, spaceId);
+    setShowSettings(false);
+    setStatus({ kind: "success", text: t("desktop.connectionSaved") });
+  };
+
+  const handleSubmit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    const rawContent = content.trim();
+    if (!rawContent || submitting) return;
+
+    if (!serverUrl.trim() || !token.trim()) {
+      setShowSettings(true);
+      setStatus({ kind: "error", text: t("desktop.connectionNotSet") });
+      return;
+    }
+
+    setSubmitting(true);
+    setStatus(null);
+    const tags = parseTags(tagsCsv);
+
+    try {
+      if (mode === "clip-url") {
+        const resolvedSpaceId = spaceId || undefined;
+        const res = await client.clips.ingestUrl({
+          url: rawContent,
+          ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
+          ...(title.trim() ? { title: title.trim() } : {}),
+          tags,
+        });
+        setStatus({
+          kind: "success",
+          text: t("desktop.captureSuccessDoc", { title: res.document.title }),
+        });
+      } else if (mode === "daily") {
+        const daily = await client.documents.getDaily(todayLocalDateString());
+        await client.outlineNodes.create({
+          documentId: daily.document.id,
+          contentMarkdown: rawContent,
+        });
+        setStatus({
+          kind: "success",
+          text: t("desktop.captureSuccessDaily"),
+        });
+      } else {
+        const targetSpaceId = spaceId || spaces[0]?.id;
+        if (!targetSpaceId) {
+          throw new Error(t("desktop.connectionNotSet"));
+        }
+        const inferredTitle =
+          title.trim() ||
+          rawContent.split(/\r?\n/)[0]?.replace(/^#+\s*/, "").slice(0, 80) ||
+          t("common.untitled");
+        const doc = await client.documents.create({
+          spaceId: targetSpaceId,
+          kind: "clip",
+          title: inferredTitle,
+          contentMarkdown: rawContent,
+          tags,
+        });
+        setStatus({
+          kind: "success",
+          text: t("desktop.captureSuccessDoc", { title: doc.title }),
+        });
+      }
+
+      setTitle("");
+      setContent("");
+      setTagsCsv("");
+    } catch (error) {
+      setStatus({
+        kind: "error",
+        text: t("desktop.captureFailed", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleToggleLocale = () => {
+    const next = locale === "zh-CN" ? "en-US" : "zh-CN";
+    setInkadeLocale(next);
+    setLocale(next);
+  };
+
+  return (
+    <div
+      className={cn(
+        "min-h-screen w-full bg-background text-foreground",
+        chromeless ? "p-3.5" : "flex items-center justify-center p-4 sm:p-6",
+      )}
+      data-slot="quick-capture-page"
+    >
+      <div
+        className={cn(
+          "flex flex-col gap-2.5",
+          chromeless
+            ? "min-h-[calc(100vh-1.75rem)] w-full"
+            : "w-full max-w-xl rounded-xl border border-border bg-card p-4 shadow-sm",
+        )}
+      >
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <SparklesIcon className="size-3.5" />
+            </span>
+            <div>
+              <div className="text-sm font-semibold leading-tight">
+                {t("desktop.quickCaptureTitle")}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                {t("desktop.shortcutHint", { shortcut: DEFAULT_QUICK_CAPTURE_SHORTCUT })}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Button
+              aria-label={t("desktop.languageToggle")}
+              onClick={handleToggleLocale}
+              size="icon-sm"
+              title={t("desktop.languageToggle")}
+              type="button"
+              variant="outline"
+            >
+              <TranslateIcon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("desktop.configureConnection")}
+              onClick={() => setShowSettings((prev) => !prev)}
+              size="icon-sm"
+              title={t("desktop.configureConnection")}
+              type="button"
+              variant="outline"
+            >
+              <Tuning2Icon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("desktop.closeWindow")}
+              onClick={() => void toggleQuickCaptureWindow(false)}
+              size="icon-sm"
+              title={t("desktop.closeWindow")}
+              type="button"
+              variant="outline"
+            >
+              <CloseIcon className="size-3.5" />
+            </Button>
+          </div>
+        </header>
+
+        {showSettings ? (
+          <section className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 p-2.5">
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <span>{t("desktop.serverUrlLabel")}</span>
+              <Input
+                onChange={(e) => setServerUrl(e.target.value)}
+                size="sm"
+                type="url"
+                value={serverUrl}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              <span>{t("desktop.tokenLabel")}</span>
+              <Input
+                onChange={(e) => setToken(e.target.value)}
+                size="sm"
+                type="password"
+                value={token}
+              />
+            </label>
+            <Button onClick={handleSaveConnection} size="sm" type="button" variant="default">
+              {t("desktop.saveConnection")}
+            </Button>
+          </section>
+        ) : null}
+
+        <div className="grid grid-cols-3 gap-1.5" role="group">
+          <Button
+            onClick={() => setMode("note")}
+            size="sm"
+            type="button"
+            variant={mode === "note" ? "secondary" : "outline"}
+          >
+            <SparklesIcon className="size-3.5" />
+            <span>{t("desktop.modeNote")}</span>
+          </Button>
+          <Button
+            onClick={() => setMode("clip-url")}
+            size="sm"
+            type="button"
+            variant={mode === "clip-url" ? "secondary" : "outline"}
+          >
+            <GlobeIcon className="size-3.5" />
+            <span>{t("desktop.modeClipUrl")}</span>
+          </Button>
+          <Button
+            onClick={() => setMode("daily")}
+            size="sm"
+            type="button"
+            variant={mode === "daily" ? "secondary" : "outline"}
+          >
+            <CalendarPlusIcon className="size-3.5" />
+            <span>{t("desktop.modeDaily")}</span>
+          </Button>
+        </div>
+
+        <form
+          className="flex flex-1 flex-col gap-2"
+          onSubmit={(e) => void handleSubmit(e)}
+        >
+          {mode !== "daily" ? (
+            <Input
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t("desktop.titlePlaceholder")}
+              size="sm"
+              type="text"
+              value={title}
+            />
+          ) : null}
+
+          <Textarea
+            aria-label={t("desktop.contentLabel")}
+            autoFocus
+            className="min-h-24 flex-1 resize-none"
+            onChange={(e) => setContent(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void handleSubmit();
+              }
+            }}
+            placeholder={t("desktop.contentPlaceholder")}
+            rows={4}
+            value={content}
+          />
+
+          {mode !== "daily" ? (
+            <div className="flex gap-2">
+              <select
+                aria-label={t("desktop.spaceLabel")}
+                className="h-8 flex-1 rounded-md border border-input bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-[var(--border-focus)]"
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  const next: SpaceId | "" = raw ? asSpaceId(raw) : "";
+                  setSpaceId(next);
+                  writeStorage(STORAGE_KEYS.spaceId, next);
+                }}
+                value={spaceId}
+              >
+                {spaces.map((space) => (
+                  <option key={space.id} value={space.id}>
+                    {space.name}
+                  </option>
+                ))}
+              </select>
+              <Input
+                className="flex-1"
+                onChange={(e) => setTagsCsv(e.target.value)}
+                placeholder={t("desktop.tagsPlaceholder")}
+                size="sm"
+                type="text"
+                value={tagsCsv}
+              />
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              {t("desktop.quickCaptureSubtitle")}
+            </span>
+            <Button
+              disabled={submitting || !content.trim()}
+              size="sm"
+              type="submit"
+              variant="default"
+            >
+              <PlaneIcon className="size-3.5" />
+              <span>
+                {submitting ? t("desktop.submittingCapture") : t("desktop.submitCapture")}
+              </span>
+            </Button>
+          </div>
+        </form>
+
+        {status ? (
+          <div
+            className={cn(
+              "rounded-md border px-2.5 py-1.5 text-xs",
+              status.kind === "success"
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-destructive/30 bg-destructive/10 text-destructive",
+            )}
+            role="status"
+          >
+            {status.text}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

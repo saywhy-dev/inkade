@@ -263,7 +263,7 @@ export class PdfService {
     this.deps.onDocumentChanged?.(principal.workspaceId, updatedDoc.id);
 
     this.deps.sseHub.publish({
-      type: "document_asset.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: updatedDoc.spaceId,
       documentId: updatedDoc.id,
@@ -271,9 +271,10 @@ export class PdfService {
       tags: updatedDoc.tags,
       actorType: principal.actorType,
       payload: {
+        entity: "document_asset",
         action: "created",
-        assetId: asset.id,
-        companionDocumentId: updatedDoc.id,
+        entityId: asset.id,
+        relatedDocumentId: updatedDoc.id,
       },
     });
 
@@ -453,15 +454,16 @@ export class PdfService {
     );
 
     this.deps.sseHub.publish({
-      type: "document_asset.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       documentId: updatedAsset.companionDocumentId ?? undefined,
       actorType: principal.actorType,
       payload: {
+        entity: "document_asset",
         action: "updated",
-        assetId: updatedAsset.id,
-        companionDocumentId: updatedAsset.companionDocumentId,
+        entityId: updatedAsset.id,
+        relatedDocumentId: updatedAsset.companionDocumentId,
       },
     });
 

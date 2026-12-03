@@ -251,18 +251,18 @@ export class AuditRollbackService {
     const rollbackAuditLog = outcome.rollbackAuditLog;
 
     this.deps.sseHub?.publish({
-      type: "document.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: finalDoc.spaceId,
       documentId: finalDoc.id,
       documentKind: finalDoc.kind,
       tags: finalDoc.tags,
       actorType: principal.actorType,
-      payload: { document: finalDoc },
+      payload: { entity: "document", action: "updated", entityId: finalDoc.id },
     });
     if (outcome.restoredNodes) {
       this.deps.sseHub?.publish({
-        type: "outline.batch_mutated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: finalDoc.spaceId,
         documentId: finalDoc.id,
@@ -270,12 +270,10 @@ export class AuditRollbackService {
         tags: finalDoc.tags,
         actorType: principal.actorType,
         payload: {
-          documentId: finalDoc.id,
-          tempIdMap: {},
-          createdIds: [],
-          updatedIds: outcome.restoredNodes.map((n) => n.id),
-          movedIds: [],
-          deletedIds: [],
+          entity: "outline",
+          action: "batch_mutated",
+          entityId: finalDoc.id,
+          relatedDocumentId: finalDoc.id,
         },
       });
     }
@@ -523,14 +521,14 @@ export class AuditRollbackService {
           }
 
           pendingEvents.push({
-            type: "document.deleted",
+            type: "entity.changed",
             workspaceId: principal.workspaceId,
             spaceId: ctx.doc.spaceId,
             documentId: ctx.doc.id,
             documentKind: ctx.doc.kind,
             tags: ctx.doc.tags,
             actorType: principal.actorType,
-            payload: { documentId: ctx.doc.id },
+            payload: { entity: "document", action: "deleted", entityId: ctx.doc.id },
           });
           deletedDocumentIds.push(ctx.doc.id);
           continue;
@@ -632,18 +630,18 @@ export class AuditRollbackService {
         }
 
         pendingEvents.push({
-          type: "document.updated",
+          type: "entity.changed",
           workspaceId: principal.workspaceId,
           spaceId: outcome.restoredDoc.spaceId,
           documentId: outcome.restoredDoc.id,
           documentKind: outcome.restoredDoc.kind,
           tags: outcome.restoredDoc.tags,
           actorType: principal.actorType,
-          payload: { document: outcome.restoredDoc },
+          payload: { entity: "document", action: "updated", entityId: outcome.restoredDoc.id },
         });
         if (outcome.restoredNodes) {
           pendingEvents.push({
-            type: "outline.batch_mutated",
+            type: "entity.changed",
             workspaceId: principal.workspaceId,
             spaceId: outcome.restoredDoc.spaceId,
             documentId: outcome.restoredDoc.id,
@@ -651,12 +649,10 @@ export class AuditRollbackService {
             tags: outcome.restoredDoc.tags,
             actorType: principal.actorType,
             payload: {
-              documentId: outcome.restoredDoc.id,
-              tempIdMap: {},
-              createdIds: [],
-              updatedIds: outcome.restoredNodes.map((n) => n.id),
-              movedIds: [],
-              deletedIds: [],
+              entity: "outline",
+              action: "batch_mutated",
+              entityId: outcome.restoredDoc.id,
+              relatedDocumentId: outcome.restoredDoc.id,
             },
           });
         }
@@ -724,11 +720,11 @@ export class AuditRollbackService {
           schemaRollbackLog.id,
         );
         pendingEvents.push({
-          type: "space_schema.updated",
+          type: "entity.changed",
           workspaceId: principal.workspaceId,
           spaceId: entry.spaceId,
           actorType: principal.actorType,
-          payload: { spaceId: entry.spaceId, schema: restoredSchema },
+          payload: { entity: "space_schema", action: "updated", entityId: restoredSchema.id },
         });
         restoredSchemaSpaceIds.push(entry.spaceId);
       }
@@ -768,11 +764,11 @@ export class AuditRollbackService {
           spaceRollbackLog.id,
         );
         pendingEvents.push({
-          type: "space.archived",
+          type: "entity.changed",
           workspaceId: principal.workspaceId,
           spaceId: spaceRecord.id,
           actorType: principal.actorType,
-          payload: { space: spaceRecord },
+          payload: { entity: "space", action: "archived", entityId: spaceRecord.id },
         });
         deletedSpaceIds.push(spaceRecord.id);
       }

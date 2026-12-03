@@ -1,61 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { asThreadBindingId, extractPendingBlocks } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import type { McpStructuredErrorPayload } from "./mcp/server.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Phase50Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
+const startPhase50Server = () =>
+  startTestServer({ prefix: "inkade-scaffold-pending-test-" });
 
-const activeHarnesses: Phase50Harness[] = [];
-
-async function startPhase50Server(): Promise<Phase50Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase50-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase50-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
-    idleTimeout: 30,
-  });
-
-  const harness: Phase50Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    await h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   const content = result.content as Array<{ type: string; text?: string }>;
@@ -119,9 +74,15 @@ describe("Phase 50 — Progressive Skeleton Authoring (inkade-pending)", () => {
     expect(revisionsV1[0]?.version).toBe(1);
 
     const eventsAfterScaffold = instance.sseHub.getEventsSince(seqBefore, DEFAULT_WORKSPACE_ID);
-    expect(eventsAfterScaffold.some((e) => e.type === "document.created" && e.documentId === scaffolded.id)).toBe(
-      true,
-    );
+    expect(
+      eventsAfterScaffold.some(
+        (e) =>
+          e.type === "entity.changed" &&
+          e.payload.entity === "document" &&
+          e.payload.action === "created" &&
+          e.documentId === scaffolded.id,
+      ),
+    ).toBe(true);
 
     const patched = await ownerSdk.documents.patchSection(scaffolded.id, {
       targetPendingId: "sec_arch",
@@ -133,9 +94,15 @@ describe("Phase 50 — Progressive Skeleton Authoring (inkade-pending)", () => {
     expect(extractPendingBlocks(patched.contentMarkdown).map((b) => b.id)).toEqual(["sec_bench"]);
 
     const eventsAfterPatch = instance.sseHub.getEventsSince(seqBefore, DEFAULT_WORKSPACE_ID);
-    expect(eventsAfterPatch.some((e) => e.type === "document.updated" && e.documentId === scaffolded.id)).toBe(
-      true,
-    );
+    expect(
+      eventsAfterPatch.some(
+        (e) =>
+          e.type === "entity.changed" &&
+          e.payload.entity === "document" &&
+          e.payload.action === "updated" &&
+          e.documentId === scaffolded.id,
+      ),
+    ).toBe(true);
 
     // Validation requires either targetPendingId or headingPath
     const invalidRes = await fetch(`${baseUrl}/api/v1/documents/${scaffolded.id}/patch-section`, {

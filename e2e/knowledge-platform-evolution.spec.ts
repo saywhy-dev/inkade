@@ -129,7 +129,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await resetClientAppearanceAndLocale(page);
   });
 
-  test("T40: Tasks Inbox isolation, NumberTicker DOM hygiene, quiet batch writes & Inbox batch rollback", async ({
+  test("T40: Tasks Inbox isolation, quiet batch writes & Inbox batch rollback", async ({
     page,
     request,
   }) => {
@@ -181,8 +181,6 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const tasksHeader = page.getByTestId("tasks-header");
     await expect(tasksHeader).toBeVisible();
     await expect(tasksHeader).toContainText(/全部分组\s*[1-9]\d*/);
-    const headerText = await tasksHeader.innerText();
-    expect(headerText).not.toContain("0123456789");
 
     // Seed two Research articles and run a silent multi-document batch with shared x-inkade-batch-id
     const originalBody1 = `Original body one ${suffix}`;

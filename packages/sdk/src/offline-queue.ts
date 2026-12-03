@@ -67,16 +67,22 @@ export interface FlushOfflineQueueResult {
   readonly remaining: number;
 }
 
-export interface OfflineCacheBackend {
-  getDocument(documentId: DocumentId): Promise<DocumentRecord | null>;
-  putDocument(document: DocumentRecord): Promise<void>;
-  listDocuments(): Promise<readonly DocumentRecord[]>;
-  deleteDocument(documentId: DocumentId): Promise<void>;
+export interface OfflineMutationQueueBackend {
   listMutations(): Promise<readonly OfflineQueuedMutation[]>;
   putMutation(mutation: OfflineQueuedMutation): Promise<void>;
   deleteMutation(mutationId: string): Promise<void>;
   clearMutations(): Promise<void>;
 }
+
+export interface OfflineCacheBackend extends OfflineMutationQueueBackend {
+  getDocument(documentId: DocumentId): Promise<DocumentRecord | null>;
+  putDocument(document: DocumentRecord): Promise<void>;
+  listDocuments(): Promise<readonly DocumentRecord[]>;
+  deleteDocument(documentId: DocumentId): Promise<void>;
+}
+
+export type OfflineMutationBackend = OfflineMutationQueueBackend &
+  Partial<Pick<OfflineCacheBackend, "getDocument" | "putDocument">>;
 
 export class MemoryOfflineCacheBackend implements OfflineCacheBackend {
   private readonly docs = new Map<DocumentId, DocumentRecord>();
@@ -123,7 +129,7 @@ export class MemoryOfflineCacheBackend implements OfflineCacheBackend {
 }
 
 export async function enqueueOfflineMutationWithCache(
-  backend: OfflineCacheBackend,
+  backend: OfflineMutationBackend,
   payload: OfflineMutationPayload,
   mutationId: string,
 ): Promise<OfflineQueuedMutation> {
@@ -135,7 +141,7 @@ export async function enqueueOfflineMutationWithCache(
   };
   await backend.putMutation(mutation);
 
-  if (payload.kind === "update_document") {
+  if (payload.kind === "update_document" && backend.getDocument && backend.putDocument) {
     const cached = await backend.getDocument(payload.documentId);
     if (cached) {
       await backend.putDocument({
@@ -159,7 +165,7 @@ export async function enqueueOfflineMutationWithCache(
  * and halting on retryable 5xx/network errors while pruning invalid 4xx requests.
  */
 export async function flushOfflineMutationQueue(
-  backend: OfflineCacheBackend,
+  backend: OfflineMutationBackend,
   client: InkadeClient,
   options?: {
     readonly onConflict?: ((conflict: OfflineMutationConflict) => void) | undefined;
@@ -174,10 +180,10 @@ export async function flushOfflineMutationQueue(
     try {
       if (mutation.kind === "create_document") {
         const created = await client.documents.create(mutation.input);
-        await backend.putDocument(created);
+        await backend.putDocument?.(created);
       } else if (mutation.kind === "update_document") {
         const updated = await client.documents.update(mutation.documentId, mutation.input);
-        await backend.putDocument(updated);
+        await backend.putDocument?.(updated);
       } else if (mutation.kind === "batch_outline") {
         await client.outlineNodes.batch({
           ...mutation.input,
@@ -192,7 +198,7 @@ export async function flushOfflineMutationQueue(
           checked: mutation.input.checked ?? null,
           authorType: mutation.input.authorType ?? "human",
         });
-        await backend.putDocument(daily.document);
+        await backend.putDocument?.(daily.document);
       }
       await backend.deleteMutation(mutation.id);
       applied.push(mutation.id);
@@ -202,7 +208,7 @@ export async function flushOfflineMutationQueue(
         if (mutation.kind === "update_document" || mutation.kind === "batch_outline") {
           serverDocument = await client.documents.get(mutation.documentId).catch(() => null);
           if (serverDocument) {
-            await backend.putDocument(serverDocument);
+            await backend.putDocument?.(serverDocument);
           }
         }
         const conflict: OfflineMutationConflict = {

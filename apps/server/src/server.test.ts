@@ -1,66 +1,26 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { unzipSync } from "fflate";
 import type { InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import {
   buildBetterAuthTrustedOrigins,
   isPlaceholderAuthSecret,
 } from "./auth/better-auth.ts";
+import {
+  cleanupAllTestServers,
+  startTestServer as startSharedTestServer,
+} from "./test/harness.ts";
 
-interface TestHarness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const activeHarnesses: TestHarness[] = [];
-
-async function startTestServer(options?: {
-  localAutoAuth?: boolean;
-}): Promise<TestHarness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-server-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
+const startTestServer = (options?: { localAutoAuth?: boolean }) =>
+  startSharedTestServer({
+    prefix: "inkade-server-test-",
     localAutoAuth: options?.localAutoAuth ?? false,
-    authSecret: "test-secret-key-for-inkade-integration-suite-32bytes",
-  });
-  await instance.ready;
-
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
   });
 
-  const harness: TestHarness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(() => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 async function expectRejectsMatch(
   promise: Promise<unknown>,

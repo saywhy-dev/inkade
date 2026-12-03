@@ -1,37 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { zipSync } from "fflate";
 import { asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp } from "./app.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const tempDirs: string[] = [];
+afterAll(cleanupAllTestServers);
 
-afterAll(async () => {
-  await Promise.all(servers.map((srv) => srv.stop(true)));
-  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
-});
-
-async function startPhase44Server() {
-  const dir = mkdtempSync(join(tmpdir(), "inkade-phase44-test-"));
-  tempDirs.push(dir);
-  const instance = createInkadeApp({
-    dbPath: join(dir, "inkade.sqlite"),
-    dataDir: dir,
-    localAutoAuth: true,
-  });
-  await instance.ready;
-  const srv = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: instance.app.fetch });
-  servers.push(srv);
-  return {
-    instance,
-    baseUrl: `http://127.0.0.1:${srv.port}`,
-  };
-}
+const startPhase44Server = () =>
+  startTestServer({ prefix: "inkade-import-ingest-test-" });
 
 function escapePdfLiteral(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");

@@ -219,7 +219,11 @@ async function runE2E(): Promise<void> {
     await waitFor(
       () =>
         sseEvents.find(
-          (e) => e.type === "outline.node.created" && e.documentId === today.document.id,
+          (e) =>
+            e.type === "entity.changed" &&
+            e.payload.entity === "outline" &&
+            e.payload.action === "created" &&
+            e.documentId === today.document.id,
         ),
       5000,
       "SSE node created event",

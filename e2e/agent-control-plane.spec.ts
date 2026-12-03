@@ -149,13 +149,12 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("/daily");
 
-    // 1) Calm V4 Today canvas: outline starts cleanly above fold; no AwaySummary or ConflictRadar banners
+    // 1) Calm V4 Today canvas: outline starts cleanly above fold; no ConflictRadar banner
     const dailyEditor = page.locator(".inkade-pm-outliner .ProseMirror");
     await expect(dailyEditor).toBeVisible();
     const dailyBox = await dailyEditor.boundingBox();
     expect(dailyBox).not.toBeNull();
     expect(dailyBox!.y).toBeLessThan(420);
-    await expect(page.locator('[data-slot="away-summary-card"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="conflict-radar-banner"]')).toHaveCount(0);
 
     // 2) Quiet Triage Strip surfaces async pending items cleanly in a single line
@@ -609,14 +608,14 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     ).toBeVisible();
   });
 
-  test("5. V6 Phase 40 Quiet Autonomy: NumberTicker clean DOM, Tasks Inbox isolation, Digest Undo Batch & Blocking Question", async ({
+  test("5. Quiet Autonomy: Tasks Inbox isolation, Digest Undo Batch & Blocking Question", async ({
     page,
     request,
   }) => {
     const suffix = uniqueSuffix("p40-ui");
     const taskTitle = `静默自治待办验证-${suffix}`;
 
-    // 1) Create a task so Tasks Inbox backing document is ensured, then verify NumberTicker DOM & system doc isolation
+    // 1) Create a task so Tasks Inbox backing document is ensured, then verify system doc isolation
     const taskRes = await apiJson(request, "POST", "/api/v1/tasks", {
       data: { title: taskTitle, priority: "p2" },
     });
@@ -625,8 +624,6 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
     await expect(page.getByText(taskTitle).first()).toBeVisible();
-    const tasksText = await page.locator("main").innerText();
-    expect(tasksText).not.toContain("0123456789");
 
     await page.goto("/library");
     await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();

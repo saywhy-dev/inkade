@@ -114,14 +114,20 @@ export class HighlightService {
     );
 
     this.sseHub.publish({
-      type: "highlight.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { highlight },
+      payload: {
+        entity: "highlight",
+        action: "created",
+        entityId: highlight.id,
+        relatedDocumentId: doc.id,
+        highlightId: highlight.id,
+      },
     });
 
     return highlight;
@@ -161,14 +167,20 @@ export class HighlightService {
     );
 
     this.sseHub.publish({
-      type: "highlight.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { highlight: updated },
+      payload: {
+        entity: "highlight",
+        action: "updated",
+        entityId: updated.id,
+        relatedDocumentId: doc.id,
+        highlightId: updated.id,
+      },
     });
 
     return updated;
@@ -200,14 +212,20 @@ export class HighlightService {
     await this.revisionLinkRepo.deleteDocumentHighlight(principal.workspaceId, highlightId);
 
     this.sseHub.publish({
-      type: "highlight.deleted",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { highlightId, documentId: doc.id },
+      payload: {
+        entity: "highlight",
+        action: "deleted",
+        entityId: highlightId,
+        relatedDocumentId: doc.id,
+        highlightId,
+      },
     });
   }
 
@@ -298,14 +316,20 @@ export class HighlightService {
       (await this.loadAuthorizedHighlightDoc(principal, highlightId, "read")).highlight;
 
     this.sseHub.publish({
-      type: "highlight.comment.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { highlight: refreshed, comment },
+      payload: {
+        entity: "highlight",
+        action: "commented",
+        entityId: comment.id,
+        relatedDocumentId: doc.id,
+        highlightId: comment.highlightId,
+      },
     });
 
     if (input.resolve === true) {
@@ -338,14 +362,21 @@ export class HighlightService {
     );
 
     this.sseHub.publish({
-      type: "highlight.resolved",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: doc.spaceId,
       documentId: doc.id,
       documentKind: doc.kind,
       tags: doc.tags,
       actorType: principal.actorType,
-      payload: { highlight: updated, resolved },
+      payload: {
+        entity: "highlight",
+        action: "resolved",
+        entityId: updated.id,
+        relatedDocumentId: doc.id,
+        highlightId: updated.id,
+        meta: { resolved },
+      },
     });
 
     return updated;
@@ -508,14 +539,20 @@ export class HighlightService {
         { bindingId: wakeEvent.bindingId },
       );
       this.sseHub.publish({
-        type: "highlight.updated",
+        type: "entity.changed",
         workspaceId: principal.workspaceId,
         spaceId: doc.spaceId,
         documentId: doc.id,
         documentKind: doc.kind,
         tags: doc.tags,
         actorType: principal.actorType,
-        payload: { highlight: bound },
+        payload: {
+          entity: "highlight",
+          action: "updated",
+          entityId: bound.id,
+          relatedDocumentId: doc.id,
+          highlightId: bound.id,
+        },
       });
     }
 

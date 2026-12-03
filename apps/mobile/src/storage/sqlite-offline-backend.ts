@@ -1,5 +1,4 @@
-import type { DocumentRecord } from "@inkade/core";
-import type { OfflineCacheBackend, OfflineQueuedMutation } from "@inkade/sdk/offline";
+import type { OfflineMutationQueueBackend, OfflineQueuedMutation } from "@inkade/sdk/offline";
 
 export interface SqliteDbDriver {
   execAsync(source: string): Promise<void>;
@@ -9,15 +8,6 @@ export interface SqliteDbDriver {
 }
 
 const SCHEMA_SQL = `
-  CREATE TABLE IF NOT EXISTS cached_documents (
-    id TEXT PRIMARY KEY NOT NULL,
-    workspace_id TEXT NOT NULL,
-    space_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    payload_json TEXT NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS idx_cached_documents_space ON cached_documents(space_id, updated_at);
   CREATE TABLE IF NOT EXISTS offline_mutations (
     id TEXT PRIMARY KEY NOT NULL,
     queued_at TEXT NOT NULL,
@@ -40,7 +30,7 @@ async function openDefaultExpoSqliteDriver(): Promise<SqliteDbDriver> {
   };
 }
 
-export class SqliteOfflineCacheBackend implements OfflineCacheBackend {
+export class SqliteOfflineCacheBackend implements OfflineMutationQueueBackend {
   private initPromise: Promise<SqliteDbDriver> | null = null;
 
   constructor(private readonly driverFactory: () => Promise<SqliteDbDriver> = openDefaultExpoSqliteDriver) {}
@@ -58,69 +48,6 @@ export class SqliteOfflineCacheBackend implements OfflineCacheBackend {
         });
     }
     return this.initPromise;
-  }
-
-  async getDocument(documentId: string): Promise<DocumentRecord | null> {
-    const db = await this.getDb();
-    const row = await db.getFirstAsync<{ payload_json: string }>(
-      "SELECT payload_json FROM cached_documents WHERE id = ? LIMIT 1",
-      [documentId],
-    );
-    if (!row?.payload_json) return null;
-    try {
-      return JSON.parse(row.payload_json) as DocumentRecord;
-    } catch {
-      return null;
-    }
-  }
-
-  async putDocument(document: DocumentRecord): Promise<void> {
-    const db = await this.getDb();
-    await db.runAsync(
-      `INSERT INTO cached_documents (id, workspace_id, space_id, kind, updated_at, payload_json)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         workspace_id = excluded.workspace_id,
-         space_id = excluded.space_id,
-         kind = excluded.kind,
-         updated_at = excluded.updated_at,
-         payload_json = excluded.payload_json`,
-      [
-        document.id,
-        document.workspaceId,
-        document.spaceId,
-        document.kind,
-        document.updatedAt,
-        JSON.stringify(document),
-      ],
-    );
-  }
-
-  async listDocuments(): Promise<readonly DocumentRecord[]> {
-    const db = await this.getDb();
-    const rows = await db.getAllAsync<{ payload_json: string }>(
-      "SELECT payload_json FROM cached_documents ORDER BY updated_at DESC",
-      [],
-    );
-    const docs: DocumentRecord[] = [];
-    for (const row of rows) {
-      try {
-        docs.push(JSON.parse(row.payload_json) as DocumentRecord);
-      } catch {
-        // skip corrupted row
-      }
-    }
-    return docs;
-  }
-
-  async deleteDocument(documentId: string): Promise<void> {
-    const db = await this.getDb();
-    await db.runAsync("DELETE FROM cached_documents WHERE id = ?", [documentId]);
-  }
-
-  async clearDocuments(): Promise<void> {
-    const db = await this.getDb();
-    await db.runAsync("DELETE FROM cached_documents", []);
   }
 
   async listMutations(): Promise<readonly OfflineQueuedMutation[]> {

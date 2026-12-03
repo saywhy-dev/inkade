@@ -68,11 +68,11 @@ export class TemplateService {
       input,
     );
     this.sseHub.publish({
-      type: "template.created",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { template },
+      payload: { entity: "template", action: "created", entityId: template.id },
     });
     return template;
   }
@@ -93,11 +93,11 @@ export class TemplateService {
       input,
     );
     this.sseHub.publish({
-      type: "template.updated",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { template },
+      payload: { entity: "template", action: "updated", entityId: template.id },
     });
     return template;
   }
@@ -110,11 +110,11 @@ export class TemplateService {
     assertAdminPrincipal(principal, allSpaces);
     await this.repos.workspaceRepo.deleteDocumentTemplate(principal.workspaceId, templateId);
     this.sseHub.publish({
-      type: "template.deleted",
+      type: "entity.changed",
       workspaceId: principal.workspaceId,
       spaceId: null,
       actorType: principal.actorType,
-      payload: { templateId },
+      payload: { entity: "template", action: "deleted", entityId: templateId },
     });
   }
 

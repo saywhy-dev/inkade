@@ -1,7 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   asAgentStepId,
   todayLocalDateString,
@@ -9,53 +6,20 @@ import {
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface Harness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-}
-
-const activeHarnesses: Harness[] = [];
-
-async function startBriefingTestServer(options?: {
+const startBriefingTestServer = (options?: {
   readonly enableBriefingScheduler?: boolean | undefined;
   readonly briefingTransport?: BriefingServiceTransport | undefined;
-}): Promise<Harness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-phase46-test-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-inkade-phase46-suite-32bytes",
+}) =>
+  startTestServer({
+    prefix: "inkade-briefing-jobs-test-",
     enableBriefingScheduler: options?.enableBriefingScheduler ?? false,
     briefingTransport: options?.briefingTransport,
   });
-  await instance.ready;
 
-  const server = Bun.serve({
-    port: 0,
-    fetch: instance.fetch,
-    websocket: instance.websocket,
-  });
-  const harness: Harness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-  };
-  activeHarnesses.push(harness);
-  return harness;
-}
-
-afterEach(async () => {
-  while (activeHarnesses.length > 0) {
-    const h = activeHarnesses.pop()!;
-    await h.server.stop(true);
-    h.instance.close();
-  }
-});
+afterEach(cleanupAllTestServers);
 
 async function collectSseEvents(
   url: string,

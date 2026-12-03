@@ -1,62 +1,20 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { renderTemplateVariables } from "@inkade/core";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
-interface ServerHarness {
-  readonly baseUrl: string;
-  readonly instance: InkadeAppInstance;
-  readonly server: ReturnType<typeof Bun.serve>;
-  readonly tempDir: string;
-}
-
-const harnesses: ServerHarness[] = [];
-
-async function startClipperAdapterServer(options?: {
+const startClipperAdapterServer = (options?: {
   clipperResolveDns?: DnsResolver | undefined;
   clipperFetch?: FetchFn | undefined;
-}): Promise<ServerHarness> {
-  const tempDir = mkdtempSync(join(tmpdir(), "inkade-clipper-adapters-"));
-  const instance = createInkadeApp({
-    dbPath: join(tempDir, "inkade.db"),
-    dataDir: tempDir,
-    localAutoAuth: true,
-    authSecret: "test-secret-key-for-clipper-adapters-suite-32b",
+}) =>
+  startTestServer({
+    prefix: "inkade-clipper-adapters-test-",
     clipperResolveDns: options?.clipperResolveDns,
     clipperFetch: options?.clipperFetch,
   });
-  await instance.ready;
 
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
-    idleTimeout: 30,
-  });
-
-  const harness: ServerHarness = {
-    baseUrl: `http://127.0.0.1:${server.port}`,
-    instance,
-    server,
-    tempDir,
-  };
-  harnesses.push(harness);
-  return harness;
-}
-
-afterEach(() => {
-  while (harnesses.length > 0) {
-    const h = harnesses.pop();
-    if (!h) continue;
-    void h.server.stop(true);
-    h.instance.close();
-    rmSync(h.tempDir, { recursive: true, force: true });
-  }
-});
+afterEach(cleanupAllTestServers);
 
 describe("Server ingest-url builtin 8 site adapters & template variable decoupling", () => {
   test("POST /api/v1/clips/ingest-url extracts WeChat, Zhihu, and Xiaohongshu samples via tier0-site-adapter", async () => {

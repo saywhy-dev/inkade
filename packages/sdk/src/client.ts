@@ -8,7 +8,6 @@ import {
 import {
   type AuditLogsResource,
   type AttachmentsResource,
-  type AwaySummaryParams,
   type CleanupOrphanAttachmentsResponse,
   type CreateTokenResponse,
   type ListAuditLogsParams,
@@ -123,7 +122,6 @@ import {
   type ListTasksParams,
   type TasksResource,
   type UpdateTaskResponse,
-  type UpsertTaskInput,
   createTasksResource,
 } from "./resources/tasks.ts";
 import {
@@ -144,7 +142,6 @@ export type {
   AudioTranscribeMultipartInput,
   AuditLogsResource,
   AuthResource,
-  AwaySummaryParams,
   BatchUpdateTasksResponse,
   BootstrapResource,
   BootstrapResponse,
@@ -207,7 +204,6 @@ export type {
   UploadAttachmentInput,
   UploadAttachmentResponse,
   UploadPdfMultipartInput,
-  UpsertTaskInput,
   ViewsResource,
   WebhooksResource,
   WhoAmIScopeResponse,
