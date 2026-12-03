@@ -65,8 +65,8 @@
 
   --radius-sm: calc(0.25rem * var(--radius-scale, 1));
   --radius-md: calc(0.375rem * var(--radius-scale, 1));
-  --radius-lg: calc(0.5rem * var(--radius-scale, 1));
-  --radius-xl: calc(0.625rem * var(--radius-scale, 1));
+  --radius-lg: calc(0.625rem * var(--radius-scale, 1));
+  --radius-xl: calc(0.875rem * var(--radius-scale, 1));
   --radius-control: var(--radius-md);
   --radius-card: var(--radius-lg);
   --radius-menu: var(--radius-lg);
@@ -94,8 +94,8 @@
   --corner-shape: superellipse(1.5);
   --radius-sm: calc(0.25rem * var(--radius-scale, 1));
   --radius-md: calc(0.375rem * var(--radius-scale, 1));
-  --radius-lg: calc(0.5rem * var(--radius-scale, 1));
-  --radius-xl: calc(0.625rem * var(--radius-scale, 1));
+  --radius-lg: calc(0.625rem * var(--radius-scale, 1));
+  --radius-xl: calc(0.875rem * var(--radius-scale, 1));
   --radius-control: var(--radius-md);
   --radius-card: var(--radius-lg);
   --radius-menu: var(--radius-lg);
@@ -735,9 +735,17 @@ html.inkade-theme-switching *::after {
 
   /* Squircle continuous-curvature corner profile reserved for large surfaces only */
   [data-slot="card"],
+  [data-slot="dialog-popup"],
+  [data-slot="alert-dialog-popup"],
+  [data-slot="command-dialog-popup"],
   [data-slot="popover-popup"],
+  [data-slot="select-popup"],
+  [data-slot="menu-popup"],
+  [data-slot="context-menu-popup"],
+  [data-slot="autocomplete-popup"],
   [data-slot="sheet-popup"],
   [data-slot="drawer-popup"],
+  [data-slot="toast-popup"],
   .inkade-shell-stage,
   [role="dialog"],
   [role="alertdialog"],

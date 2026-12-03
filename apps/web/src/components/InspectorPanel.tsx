@@ -378,26 +378,26 @@ export function InspectorPanel({
           onValueChange={(val) => setActiveTab(val as InspectorTab)}
           value={activeTab}
         >
-          <div className="border-b border-border/60 px-3 py-2">
-            <TabsList className="w-full" size="sm">
-              <TabsTab value="threads">
+          <div className="border-b border-border/60 px-2.5">
+            <TabsList className="w-full" size="sm" variant="underline">
+              <TabsTab className="gap-1 px-1.5" value="threads">
                 <BotIcon />
                 {t("inspector.tabThreads")}
                 {filteredBindings.length > 0 && (
-                  <Badge className="ms-1" size="sm" variant="secondary">
+                  <Badge className="ms-0.5" size="sm" variant="secondary">
                     {filteredBindings.length}
                   </Badge>
                 )}
               </TabsTab>
-              <TabsTab value="backlinks">
+              <TabsTab className="gap-1 px-1.5" value="backlinks">
                 <Link2Icon />
                 {t("inspector.tabBacklinks")}
               </TabsTab>
-              <TabsTab value="revisions">
+              <TabsTab className="gap-1 px-1.5" value="revisions">
                 <HistoryIcon />
                 {t("inspector.tabRevisions")}
               </TabsTab>
-              <TabsTab value="activity">
+              <TabsTab className="gap-1 px-1.5" value="activity">
                 <ActivityIcon />
                 {t("inspector.tabActivity")}
               </TabsTab>

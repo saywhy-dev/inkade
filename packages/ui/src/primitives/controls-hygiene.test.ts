@@ -4,11 +4,14 @@ import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, buttonVariants } from "./button.tsx";
+import { Checkbox } from "./checkbox.tsx";
 import { Field, FieldLabel } from "./field.tsx";
 import { Input } from "./input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./select.tsx";
+import { Switch } from "./switch.tsx";
+import { Tabs, TabsList, TabsTab } from "./tabs.tsx";
 import { Textarea } from "./textarea.tsx";
 
 describe("controls-hygiene", () => {
@@ -77,10 +80,44 @@ describe("controls-hygiene", () => {
     );
 
     expect(segmentedHtml).toContain("rounded-[calc(var(--radius-md)-2px)]");
-    expect(segmentedHtml).toContain("border-border/90");
+    expect(segmentedHtml).toContain("border-border/75");
     expect(segmentedHtml).toContain("sm:h-6");
+    expect(segmentedHtml).toContain("sm:text-xs");
+    expect(segmentedHtml).not.toContain("border-white/22");
+    expect(segmentedHtml).not.toContain("inset_0_1px_0");
+    expect(segmentedHtml).not.toContain("elevation-inset-field");
     expect(segmentedHtml).not.toContain("ring-1");
     expect(segmentedHtml).not.toContain("ring-2");
+  });
+
+  it("renders Tabs underline indicator and semantic dark Checkbox/Switch controls cleanly", () => {
+    const tabsHtml = renderToStaticMarkup(
+      React.createElement(
+        Tabs,
+        { defaultValue: "threads" },
+        React.createElement(
+          TabsList,
+          { size: "sm", variant: "underline" },
+          React.createElement(TabsTab, { value: "threads" }, "Threads"),
+          React.createElement(TabsTab, { value: "backlinks" }, "Backlinks"),
+        ),
+      ),
+    );
+    expect(tabsHtml).toContain("data-[orientation=horizontal]:h-0.5");
+    expect(tabsHtml).toContain("sm:text-xs");
+    expect(tabsHtml).not.toContain("hover:text-muted-foreground");
+
+    const switchHtml = renderToStaticMarkup(
+      React.createElement(Switch, { defaultChecked: true }),
+    );
+    expect(switchHtml).not.toContain("indigo-500");
+    expect(switchHtml).toContain("data-checked:bg-primary");
+    expect(switchHtml).toContain("data-checked:bg-primary-foreground");
+    expect(switchHtml).toContain("dark:data-unchecked:bg-foreground/90");
+
+    const checkboxHtml = renderToStaticMarkup(React.createElement(Checkbox, null));
+    expect(checkboxHtml).not.toContain("border-white/42");
+    expect(checkboxHtml).toContain("border-white/24");
   });
 
   it("renders SelectTrigger cleanly without ring halo and preserves concentric menu-item & viewport contracts", () => {

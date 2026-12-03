@@ -13,14 +13,14 @@ export const segmentedControlItemSizeClassNames: Record<
 > = {
   default: "h-8 px-[calc(--spacing(2.5)-1px)] sm:h-7",
   lg: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
-  sm: "h-7 px-[calc(--spacing(2)-1px)] text-xs sm:h-6",
+  sm: "h-7 px-[calc(--spacing(2)-1px)] text-xs sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
 };
 
 export const segmentedControlItemLayoutClassName =
   "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
 
 export const segmentedControlIndicatorSurfaceClassName =
-  "rounded-[calc(var(--radius-md)-2px)] border border-border/90 bg-background shadow-[var(--elevation-control)] dark:border-white/22 dark:bg-card dark:shadow-[0_1px_2px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.1)]";
+  "rounded-[calc(var(--radius-md)-2px)] border border-border/75 bg-background shadow-[var(--elevation-control)] dark:border-white/10 dark:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]";
 
 const SegmentedControlContext: React.Context<SegmentedControlSize> =
   React.createContext<SegmentedControlSize>("default");
@@ -42,7 +42,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-md border border-border/75 bg-muted/95 shadow-[var(--elevation-inset-field)] dark:border-white/10 dark:bg-black/28",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-md border border-border/60 bg-muted/85 dark:border-white/[0.07] dark:bg-black/28",
       size === "sm" ? "p-px" : "p-0.5",
       className,
     ),
@@ -77,10 +77,9 @@ export function SegmentedControlItem({
   const defaultProps = {
     className: cn(
       "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-2px)] border border-transparent font-medium text-[13px] text-muted-foreground outline-none transition-[color,background-color,border-color] hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
-      "data-checked:border-border/90 data-checked:bg-background data-checked:font-semibold data-checked:text-foreground data-checked:shadow-[var(--elevation-control)] dark:data-checked:border-white/22 dark:data-checked:bg-card",
-      "data-pressed:border-border/90 data-pressed:bg-background data-pressed:font-semibold data-pressed:text-foreground data-pressed:shadow-[var(--elevation-control)] dark:data-pressed:border-white/22 dark:data-pressed:bg-card",
-      "aria-[current=page]:border-border/90 aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[var(--elevation-control)] dark:aria-[current=page]:border-white/22 dark:aria-[current=page]:bg-card",
-      "data-pressed:border-border/90 data-pressed:bg-background data-pressed:font-semibold data-pressed:text-foreground data-pressed:shadow-[var(--elevation-control)] dark:data-pressed:border-white/15 dark:data-pressed:bg-[color-mix(in_srgb,var(--popover)_86%,white_10%)]",
+      "data-checked:border-border/75 data-checked:bg-background data-checked:font-semibold data-checked:text-foreground data-checked:shadow-[var(--elevation-control)] dark:data-checked:border-white/10 dark:data-checked:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
+      "data-pressed:border-border/75 data-pressed:bg-background data-pressed:font-semibold data-pressed:text-foreground data-pressed:shadow-[var(--elevation-control)] dark:data-pressed:border-white/10 dark:data-pressed:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
+      "aria-[current=page]:border-border/75 aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[var(--elevation-control)] dark:aria-[current=page]:border-white/10 dark:aria-[current=page]:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
       "[:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:border-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:shadow-none!",
       segmentedControlItemLayoutClassName,
       segmentedControlItemSizeClassNames[resolvedSize],
