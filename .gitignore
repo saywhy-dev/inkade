@@ -27,3 +27,6 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# Local product / UX competitor research & screenshots (never commit)
+.local-research/
