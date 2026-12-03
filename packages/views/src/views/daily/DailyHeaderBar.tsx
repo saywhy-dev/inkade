@@ -25,8 +25,6 @@ import {
   CircleDashedIcon,
   Columns3Icon,
   ListTreeIcon,
-  Maximize2Icon,
-  Minimize2Icon,
   MoreHorizontalIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
@@ -34,6 +32,7 @@ import {
   SendIcon,
 } from "lucide-react";
 import type React from "react";
+import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
 import { formatDailyHeading, shiftDailyDate } from "../../lib/dates.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
@@ -56,6 +55,8 @@ export function DailyHeaderBar({
     updatePreferences,
     viewMode,
     setViewMode,
+    kanbanGroupBy,
+    setKanbanGroupBy,
     streamMode,
     setStreamMode,
     focusRailOpen,
@@ -240,44 +241,51 @@ export function DailyHeaderBar({
             {focusRailOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
           </Button>
 
-          <Button
-            aria-label={t("common.toggleCanvasWidthTitle")}
-            aria-pressed={viewMode === "kanban" ? canvasWidth === "centered" : readerMeasure === "full"}
-            className="hidden sm:inline-flex"
-            data-testid="workspace-width-toggle"
-            onClick={() => {
-              if (viewMode === "kanban") {
-                updatePreferences({
-                  layout: {
-                    workspaceCanvasWidth: canvasWidth === "fluid" ? "centered" : "fluid",
-                  },
-                });
-              } else {
-                updatePreferences({
-                  reader: {
-                    measure: readerMeasure === "full" ? "72ch" : "full",
-                  },
-                });
-              }
-            }}
-            size="icon-sm"
-            title={
-              (viewMode === "kanban" ? canvasWidth === "fluid" : readerMeasure === "full")
-                ? `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthFluid")})`
-                : `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthCentered")})`
+          <ViewDisplayPopover
+            canvasWidth={viewMode === "kanban" ? canvasWidth : undefined}
+            compact
+            groupByOptions={
+              viewMode === "kanban"
+                ? [
+                    { value: "status", label: t("outline.kanbanGroupByStatus") },
+                    { value: "priority", label: t("tasks.boardGroupPriority") },
+                    { value: "branch", label: t("outline.kanbanGroupByBranch") },
+                  ]
+                : undefined
             }
-            variant={
-              (viewMode === "kanban" ? canvasWidth === "centered" : readerMeasure === "full")
-                ? "secondary"
-                : "ghost"
+            groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
+            layoutOptions={[
+              { value: "outline", label: t("daily.viewModeOutline") },
+              { value: "kanban", label: t("daily.viewModeKanban") },
+              { value: "tasks", label: t("daily.viewModeTasks") },
+            ]}
+            layoutValue={viewMode}
+            onCanvasWidthChange={
+              viewMode === "kanban"
+                ? (next) => updatePreferences({ layout: { workspaceCanvasWidth: next } })
+                : undefined
             }
-          >
-            {(viewMode === "kanban" ? canvasWidth === "fluid" : readerMeasure === "full") ? (
-              <Minimize2Icon className="size-3.5" />
-            ) : (
-              <Maximize2Icon className="size-3.5" />
-            )}
-          </Button>
+            onGroupByChange={
+              viewMode === "kanban"
+                ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
+                : undefined
+            }
+            onLayoutChange={(next) => setViewMode(next as "outline" | "kanban" | "tasks")}
+            onReaderMeasureChange={
+              viewMode !== "kanban"
+                ? (next) => updatePreferences({ reader: { measure: next } })
+                : undefined
+            }
+            readerMeasure={viewMode !== "kanban" ? readerMeasure : undefined}
+            toggles={[
+              {
+                key: "streamMode",
+                label: t("daily.streamModeContinuous"),
+                checked: streamMode,
+                onCheckedChange: (checked) => setStreamMode(checked),
+              },
+            ]}
+          />
 
           <Menu>
             <MenuTrigger

@@ -1,3 +1,4 @@
+import type { WorkspaceCanvasWidth } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -9,41 +10,49 @@ import {
   CalendarClockIcon,
   Columns3Icon,
   ListIcon,
-  Maximize2Icon,
-  Minimize2Icon,
   PlusIcon,
 } from "lucide-react";
 import type React from "react";
+import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
+import type { TasksBoardGroupMode } from "../TasksBoardView.tsx";
 import type { TaskGroupFilter, TaskKpiGroup, TasksStats, TasksWorkspaceMode } from "./types.ts";
 
 export interface TasksHeaderBarProps {
-  readonly canvasWidth: "fluid" | "centered";
+  readonly boardGroupBy: TasksBoardGroupMode;
+  readonly canvasWidth: WorkspaceCanvasWidth;
   readonly groupFilter: TaskGroupFilter;
   readonly isPending: boolean;
   readonly isReadOnly: boolean;
   readonly isWideMode: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
+  readonly onBoardGroupByChange: (next: TasksBoardGroupMode) => void;
+  readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
-  readonly onToggleCanvasWidth: () => void;
+  readonly onShowCompletedInAllChange: (next: boolean) => void;
   readonly onToggleQuickAdd: () => void;
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
   readonly quickAddExpanded: boolean;
+  readonly showCompletedInAll: boolean;
   readonly stats: TasksStats;
   readonly viewMode: TasksWorkspaceMode;
 }
 
 export function TasksHeaderBar({
+  boardGroupBy,
   canvasWidth,
   groupFilter,
   isPending: _isPending,
   isReadOnly,
   isWideMode,
   kpiGroups,
+  onBoardGroupByChange,
+  onCanvasWidthChange,
   onGroupFilterChange,
-  onToggleCanvasWidth,
+  onShowCompletedInAllChange,
   onToggleQuickAdd,
   onViewModeChange,
   quickAddExpanded,
+  showCompletedInAll,
   stats,
   viewMode,
 }: TasksHeaderBarProps): React.ReactElement {
@@ -147,26 +156,40 @@ export function TasksHeaderBar({
           </SegmentedControlItem>
         </SegmentedControl>
 
-        <Button
-          aria-label={t("common.toggleCanvasWidthTitle")}
-          aria-pressed={canvasWidth === "centered"}
-          className="hidden sm:inline-flex"
-          data-testid="workspace-width-toggle"
-          onClick={onToggleCanvasWidth}
-          size="icon-xs"
-          title={
-            canvasWidth === "fluid"
-              ? `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthFluid")})`
-              : `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthCentered")})`
+        <ViewDisplayPopover
+          canvasWidth={canvasWidth}
+          compact
+          groupByOptions={
+            viewMode === "board"
+              ? [
+                  { value: "schedule", label: t("tasks.boardGroupSchedule") },
+                  { value: "priority", label: t("tasks.boardGroupPriority") },
+                ]
+              : undefined
           }
-          variant={canvasWidth === "centered" ? "secondary" : "ghost"}
-        >
-          {canvasWidth === "fluid" ? (
-            <Minimize2Icon className="size-3.5" />
-          ) : (
-            <Maximize2Icon className="size-3.5" />
-          )}
-        </Button>
+          groupByValue={viewMode === "board" ? boardGroupBy : undefined}
+          layoutOptions={[
+            { value: "list", label: t("tasks.viewList") },
+            { value: "board", label: t("tasks.viewBoard") },
+            { value: "agenda", label: t("tasks.viewAgenda") },
+          ]}
+          layoutValue={viewMode}
+          onCanvasWidthChange={onCanvasWidthChange}
+          onGroupByChange={
+            viewMode === "board"
+              ? (next) => onBoardGroupByChange(next as TasksBoardGroupMode)
+              : undefined
+          }
+          onLayoutChange={(next) => onViewModeChange(next as TasksWorkspaceMode)}
+          toggles={[
+            {
+              key: "showCompletedInAll",
+              label: t("tasks.bucketCompleted"),
+              checked: showCompletedInAll,
+              onCheckedChange: onShowCompletedInAllChange,
+            },
+          ]}
+        />
       </div>
     </header>
   );

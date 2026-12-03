@@ -1,45 +1,34 @@
-import {
-  asSpaceId,
-  countUnifiedInboxBadge,
-  type DocumentRecord,
-  isDarkSurfaceTheme,
-} from "@inkade/core";
+import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   type ActiveAgentToolCall,
-  useInkadeAuditBatches,
-  useInkadeBriefingRuns,
   useInkadeDocuments,
   useInkadeSpaces,
-  useInkadeThreadBindings,
-  useInkadeWhoami,
 } from "@inkade/sdk/react";
 import {
   Button,
   cn,
-  Kbd,
   Tooltip,
   TooltipCreateHandle,
   TooltipPopup,
   TooltipProvider,
   TooltipTrigger,
 } from "@inkade/ui";
-import { useMotionProfile, useSurfaceTheme } from "@inkade/views/lib/preferences-store";
+import type { WorkspaceRightRailKind } from "@inkade/views";
+import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   ChevronsUpDownIcon,
+  ListTreeIcon,
   MenuIcon,
-  MoonIcon,
   PanelLeftOpenIcon,
   PanelRightIcon,
   PlusIcon,
   SearchIcon,
-  SunIcon,
 } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { runWithThemeRipple } from "../lib/theme.ts";
 import { MobileNavChrome, type MobileNavChromeProps } from "./top-header/MobileNavChrome.tsx";
 import { MobileViewSwitcherSheet } from "./top-header/MobileViewSwitcherSheet.tsx";
 import { resolveMobileRouteMeta, TopHeaderBreadcrumb } from "./top-header/TopHeaderBreadcrumb.tsx";
@@ -52,6 +41,8 @@ export interface TopHeaderBarProps {
   readonly isSettingsRoute: boolean;
   readonly sidebarCollapsed: boolean;
   readonly inspectorOpen: boolean;
+  readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
+  readonly hasDocToc?: boolean | undefined;
   readonly scrolled?: boolean | undefined;
   readonly scrollProgress?: number | undefined;
   readonly inspectorDoc: DocumentRecord | null;
@@ -61,11 +52,13 @@ export interface TopHeaderBarProps {
   readonly hideSidebarTrigger?: boolean | undefined;
   readonly hideQuickCapture?: boolean | undefined;
   readonly hideInspector?: boolean | undefined;
+  readonly onHeaderSlotRef?: ((el: HTMLElement | null) => void) | undefined;
   readonly onOpenMobileNav: () => void;
   readonly onExpandSidebar: () => void;
   readonly onOpenCommandPalette: () => void;
   readonly onOpenQuickCapture: () => void;
   readonly onToggleInspector: () => void;
+  readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onBackToWorkspace: () => void;
 }
 
@@ -75,6 +68,8 @@ export function TopHeaderBar({
   isSettingsRoute,
   sidebarCollapsed,
   inspectorOpen,
+  activeRightRail,
+  hasDocToc = false,
   scrolled = false,
   scrollProgress,
   inspectorDoc,
@@ -84,18 +79,17 @@ export function TopHeaderBar({
   hideSidebarTrigger = false,
   hideQuickCapture = false,
   hideInspector = false,
+  onHeaderSlotRef,
   onOpenMobileNav,
   onExpandSidebar,
   onOpenCommandPalette,
   onOpenQuickCapture,
   onToggleInspector,
+  onToggleRightRail,
   onBackToWorkspace,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
-  const { surfaceTheme, toggledSurfaceTheme, setSurfaceTheme } = useSurfaceTheme();
-  const { motionProfile } = useMotionProfile();
-  const isDarkSurface = isDarkSurfaceTheme(surfaceTheme);
   const headerRef = useRef<HTMLElement | null>(null);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
@@ -149,33 +143,12 @@ export function TopHeaderBar({
     };
   }, [pathname, scrollProgress, scrolled]);
 
-  const whoamiQuery = useInkadeWhoami();
-  const isAdminPrincipal =
-    whoamiQuery.data?.scope.permission === "admin" &&
-    whoamiQuery.data?.scope.spaceIds === "*";
   const spacesQuery = useInkadeSpaces();
   const docsQuery = useInkadeDocuments({ limit: 300 });
-  const bindingsQuery = useInkadeThreadBindings({});
-  const briefingRunsQuery = useInkadeBriefingRuns({ status: "failed", undismissedOnly: true, limit: 50 });
-  const auditBatchesQuery = useInkadeAuditBatches(10, { enabled: isAdminPrincipal });
+  const badges = useUnifiedWorkspaceBadges();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const docs = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
-  const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
-  const inboxSpaceId = useMemo(
-    () => spaces.find((s) => s.slug === "inbox")?.id ?? asSpaceId("spc_inbox"),
-    [spaces],
-  );
-  const exceptionsCount = useMemo(
-    () =>
-      countUnifiedInboxBadge({
-        docs,
-        bindings,
-        briefingRuns: briefingRunsQuery.data ?? [],
-        inboxSpaceId,
-      }),
-    [bindings, briefingRunsQuery.data, docs, inboxSpaceId],
-  );
-  const recentBatchesCount = auditBatchesQuery.data?.length ?? 0;
+  const exceptionsCount = badges.inboxExceptionsCount;
 
   const mobileCurrentRoute = useMemo(
     () =>
@@ -198,17 +171,17 @@ export function TopHeaderBar({
         ? t("nav.realtimeReconnecting", { attempt: reconnectAttempt })
         : t("nav.realtimeConnecting");
 
-  const themeToggleLabel = isDarkSurface ? t("nav.switchToLight") : t("nav.switchToDark");
   const resolvedScrollOpacity =
     scrollProgress !== undefined
       ? Math.min(1, Math.max(0, scrollProgress))
       : undefined;
+  const activeRunCount = activeAgentTools.length + badges.runningThreadsCount;
 
   return (
     <TooltipProvider closeDelay={0} delay={80}>
       <header
         className={cn(
-          "sticky top-0 z-20 flex h-11 shrink-0 items-center justify-between gap-1 bg-background/95 px-2 backdrop-blur-sm sm:gap-2 sm:px-3 lg:px-5",
+          "sticky top-0 z-20 flex h-11 shrink-0 items-center justify-between gap-2 bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
           isSettingsRoute && "md:hidden",
         )}
         data-slot="app-topbar"
@@ -268,7 +241,7 @@ export function TopHeaderBar({
           ) : null}
           <nav
             aria-label={t("nav.breadcrumbAria")}
-            className="min-w-0 flex-1 overflow-hidden pl-0.5"
+            className="min-w-0 max-w-[60%] shrink-0 overflow-hidden pl-0.5 md:max-w-[38%]"
           >
             <div className="hidden min-w-0 items-center md:flex">
               <TopHeaderBreadcrumb
@@ -306,100 +279,54 @@ export function TopHeaderBar({
               <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
             </button>
           </nav>
+
+          {!isSettingsRoute ? (
+            <div
+              className="flex min-w-0 flex-1 items-center justify-end gap-1.5"
+              data-slot="topbar-page-slot"
+              ref={onHeaderSlotRef}
+            />
+          ) : (
+            <div className="flex-1" />
+          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
-          {activeAgentTools.length > 0 && activeAgentTools[0] ? (
+        <div className="flex shrink-0 items-center gap-1">
+          {activeRunCount > 0 ? (
             <span
-              aria-label={t("nav.agentToolAria", { count: activeAgentTools.length })}
-              className="hidden items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-400/15 dark:text-emerald-300 sm:inline-flex"
+              aria-label={
+                activeAgentTools.length > 0
+                  ? t("nav.agentToolAria", { count: activeAgentTools.length })
+                  : t("nav.activeAgentRunning", { count: activeRunCount })
+              }
+              className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
               data-slot="topbar-agent-activity"
               role="status"
               title={
-                activeAgentTools[0].tokenName
-                  ? t("nav.agentToolActiveWithToken", {
-                      token: activeAgentTools[0].tokenName,
-                      tool: activeAgentTools[0].toolName,
-                    })
-                  : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
+                activeAgentTools[0]
+                  ? activeAgentTools[0].tokenName
+                    ? t("nav.agentToolActiveWithToken", {
+                        token: activeAgentTools[0].tokenName,
+                        tool: activeAgentTools[0].toolName,
+                      })
+                    : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
+                  : t("nav.activeAgentRunning", { count: activeRunCount })
               }
             >
               <span
                 aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-emerald-500 animate-pulse dark:bg-emerald-400"
+                className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
                 data-motion-essential="pulse"
               />
-              <span className="inline-flex min-w-0 items-center gap-1 font-mono">
-                {activeAgentTools[0].tokenName ? (
-                  <>
-                    <span className="max-w-28 truncate opacity-85">
-                      {activeAgentTools[0].tokenName}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                ) : null}
-                <span className="max-w-44 shrink-0 truncate font-semibold">
-                  {activeAgentTools[0].toolName}
-                </span>
-              </span>
-              {activeAgentTools.length > 1 ? (
-                <span className="shrink-0 font-mono text-[10px] opacity-80">
-                  {t("nav.agentToolMore", { count: activeAgentTools.length - 1 })}
-                </span>
-              ) : null}
+              <span className="tabular-nums">{activeRunCount}</span>
             </span>
           ) : null}
-
-          <TooltipTrigger
-            handle={headerTooltipHandle}
-            payload={realtimeStatusText}
-            render={
-              <span
-                aria-label={realtimeStatusText}
-                className="hidden items-center gap-1.5 px-1.5 py-1 sm:inline-flex"
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    realtimeState === "connected"
-                      ? "bg-success"
-                      : realtimeState === "reconnecting"
-                        ? "bg-warning animate-pulse"
-                        : "bg-muted-foreground/50",
-                  )}
-                  data-motion-essential={realtimeState === "reconnecting" ? "pulse" : undefined}
-                />
-              </span>
-            }
-          />
-
-          <TooltipTrigger
-            handle={headerTooltipHandle}
-            payload={themeToggleLabel}
-            render={
-              <Button
-                aria-label={themeToggleLabel}
-                className="transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.97]"
-                onClick={(event) => {
-                  runWithThemeRipple(
-                    () => setSurfaceTheme(toggledSurfaceTheme),
-                    event,
-                    { motionProfile },
-                  );
-                }}
-                size="icon-xs"
-                variant="ghost"
-              >
-                {isDarkSurface ? <SunIcon /> : <MoonIcon />}
-              </Button>
-            }
-          />
 
           {isSettingsRoute ? (
             <Button
               className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
               onClick={onBackToWorkspace}
-              size="xs"
+              size="sm"
               variant="outline"
             >
               <ArrowLeftIcon className="shrink-0" />
@@ -407,52 +334,6 @@ export function TopHeaderBar({
             </Button>
           ) : (
             <>
-              {exceptionsCount > 0 ? (
-                <TooltipTrigger
-                  handle={headerTooltipHandle}
-                  payload={t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}
-                  render={
-                    <Button
-                      aria-label={t("reviewCenter.quietActivityExceptions", {
-                        count: exceptionsCount,
-                      })}
-                      className="hidden gap-1.5 text-amber-700 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 sm:inline-flex"
-                      data-slot="topbar-quiet-activity-pill"
-                      onClick={() => void navigate({ to: "/inbox", search: { tab: "exceptions" } })}
-                      size="xs"
-                      variant="ghost"
-                    >
-                      <span aria-hidden="true" className="size-1.5 rounded-full bg-amber-500" />
-                      <span className="tabular-nums">
-                        {t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}
-                      </span>
-                    </Button>
-                  }
-                />
-              ) : recentBatchesCount > 0 ? (
-                <TooltipTrigger
-                  handle={headerTooltipHandle}
-                  payload={t("reviewCenter.quietActivityAria")}
-                  render={
-                    <Button
-                      aria-label={t("reviewCenter.quietActivityAria")}
-                      className="hidden gap-1.5 text-muted-foreground hover:text-foreground sm:inline-flex"
-                      data-slot="topbar-quiet-activity-pill"
-                      onClick={() => void navigate({ to: "/threads" })}
-                      size="xs"
-                      variant="ghost"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 rounded-full bg-emerald-500/80"
-                      />
-                      <span className="tabular-nums">
-                        {t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}
-                      </span>
-                    </Button>
-                  }
-                />
-              ) : null}
               {!hideQuickCapture ? (
                 <TooltipTrigger
                   handle={headerTooltipHandle}
@@ -461,11 +342,29 @@ export function TopHeaderBar({
                     <Button
                       className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
                       onClick={onOpenQuickCapture}
-                      size="xs"
+                      size="sm"
                       variant="ghost"
                     >
                       <PlusIcon />
-                      {t("nav.quickCapture")}
+                      <span>{t("nav.quickCapture")}</span>
+                    </Button>
+                  }
+                />
+              ) : null}
+              {!hideInspector && hasDocToc && onToggleRightRail ? (
+                <TooltipTrigger
+                  handle={headerTooltipHandle}
+                  payload={t("nav.sidebarModeDoc")}
+                  render={
+                    <Button
+                      aria-label={t("nav.sidebarModeDoc")}
+                      aria-pressed={activeRightRail === "toc"}
+                      onClick={() => onToggleRightRail("toc")}
+                      size="sm"
+                      variant={activeRightRail === "toc" ? "secondary" : "ghost"}
+                    >
+                      <ListTreeIcon />
+                      <span className="hidden lg:inline">{t("nav.sidebarModeDoc")}</span>
                     </Button>
                   }
                 />
@@ -480,12 +379,10 @@ export function TopHeaderBar({
                       aria-pressed={inspectorOpen}
                       className="transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985]"
                       onClick={onToggleInspector}
-                      size="xs"
+                      size="icon-sm"
                       variant={inspectorOpen ? "secondary" : "ghost"}
                     >
                       <PanelRightIcon />
-                      <span className="hidden sm:inline">{t("nav.inspector")}</span>
-                      <Kbd className="hidden md:inline-flex">⌘.</Kbd>
                     </Button>
                   }
                 />
@@ -525,7 +422,7 @@ export function TopHeaderBar({
         pathname={pathname}
         realtimeState={realtimeState}
         realtimeStatusText={realtimeStatusText}
-        recentBatchesCount={recentBatchesCount}
+        recentBatchesCount={badges.totalUnreadDigestCount}
       />
     </TooltipProvider>
   );

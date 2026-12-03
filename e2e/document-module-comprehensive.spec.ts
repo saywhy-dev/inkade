@@ -299,10 +299,10 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       }
     }
 
-    // Sidebar TOC active item preserves primary highlight color on pointer hover
+    // Right-rail TOC active item preserves primary highlight color on pointer hover
     await page.getByRole("button", { name: "文档大纲" }).click();
     const sidebarTocBtn = page
-      .locator("aside nav button")
+      .locator('[data-slot="app-right-rail"] nav button')
       .filter({ hasText: "Next Steps" })
       .first();
     await expect(sidebarTocBtn).toBeVisible();
@@ -312,7 +312,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await sidebarTocBtn.hover();
     const activeTocColorAfter = await sidebarTocBtn.evaluate((el) => getComputedStyle(el).color);
     expect(activeTocColorAfter).toBe(activeTocColorBefore);
-    await page.getByRole("button", { name: "空间树" }).click();
+    await page.getByRole("button", { name: "关闭右侧面板" }).click();
 
     // H2 selectednode hides bottom divider border and centers optical highlight frame
     const nextStepsH2 = pm.locator("h2", { hasText: "Next Steps" }).first();

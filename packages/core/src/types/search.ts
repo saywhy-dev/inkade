@@ -46,6 +46,11 @@ export interface WorkspaceSummary {
   }[];
   readonly inboxCount: number;
   readonly attentionThreadsCount: number;
+  readonly runningThreadsCount: number;
+  readonly failedThreadsCount: number;
+  readonly waitingThreadsCount: number;
+  readonly unreadDigestDocsCount: number;
+  readonly failedBriefingsCount: number;
   readonly tags: readonly {
     readonly tag: string;
     readonly count: number;

@@ -13,7 +13,21 @@ export {
   type InkadeViewsProviderProps,
   type LibraryNavigationFilter,
   type ThreadsNavigationFilter,
+  type WorkspaceRightRailKind,
 } from "./context.tsx";
+export {
+  PageHeaderSlot,
+  type PageHeaderSlotProps,
+  WorkspaceRightRailSlot,
+  type WorkspaceRightRailSlotProps,
+} from "./components/PageHeaderSlot.tsx";
+export {
+  ViewDisplayPopover,
+  type ViewDisplayActionItem,
+  type ViewDisplayOptionItem,
+  type ViewDisplayPopoverProps,
+  type ViewDisplayToggleItem,
+} from "./components/ViewDisplayPopover.tsx";
 export {
   BriefingsPanel,
   type BriefingsPanelProps,
@@ -82,6 +96,7 @@ export * from "./lib/preferences-store.ts";
 export * from "./lib/shortcuts.ts";
 export * from "./lib/super-command-parser.ts";
 export * from "./lib/typed-properties.ts";
+export * from "./lib/use-unified-badges.ts";
 export * from "./lib/workspace-tabs-store.ts";
 export {
   DailyOutlineView,

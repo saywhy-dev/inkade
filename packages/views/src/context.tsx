@@ -77,6 +77,8 @@ export interface InkadeNavigationAdapter {
     | undefined;
 }
 
+export type WorkspaceRightRailKind = "focus" | "inspector" | "toc" | "comments" | "ask";
+
 export interface InkadeHostActions {
   dispatchThread?(target: DispatchThreadTarget): void | Promise<void>;
   openThread?(binding: AdeThreadBinding): void | Promise<void>;
@@ -95,6 +97,8 @@ export interface InkadeHostActions {
   openInspectorTab?(tab: "threads" | "backlinks" | "revisions" | "activity"): void;
   setInspectorOpen?(open: boolean): void;
   toggleInspector?(): void;
+  setActiveRightRail?(rail: WorkspaceRightRailKind | null): void;
+  toggleRightRail?(rail: WorkspaceRightRailKind): void;
   setSidebarMode?(mode: "tree" | "doc"): void;
   syncInspectorTarget?(target: {
     readonly document: DocumentRecord | null;
@@ -131,6 +135,9 @@ export interface InkadeViewsEnvironment {
   readonly canOpenThreadHost?: boolean | undefined;
   readonly documentBaseUrl?: string | undefined;
   readonly inspectorOpen?: boolean | undefined;
+  readonly activeRightRail?: WorkspaceRightRailKind | null | undefined;
+  readonly headerSlotElement?: HTMLElement | null | undefined;
+  readonly rightRailSlotElement?: HTMLElement | null | undefined;
 }
 
 export interface ResolvedInkadeNavigationAdapter extends InkadeNavigationAdapter {

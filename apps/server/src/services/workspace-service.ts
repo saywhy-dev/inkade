@@ -125,7 +125,7 @@ export class WorkspaceService {
       principal.workspaceId,
     );
     const filter = buildScopeFilter(principal, allSpaces);
-    const [allDocs, allBindings] = await Promise.all([
+    const [allDocs, allBindings, briefingRuns] = await Promise.all([
       filter.isEmpty
         ? Promise.resolve([] as readonly DocumentSummary[])
         : this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
@@ -136,6 +136,11 @@ export class WorkspaceService {
             limit: null,
           }),
       this.repos.threadBindingRepo.listThreadBindings(principal.workspaceId),
+      this.repos.threadBindingRepo.listBriefingRuns(principal.workspaceId, {
+        status: "failed",
+        undismissedOnly: true,
+        limit: 200,
+      }),
     ]);
 
     const visibleDocs = allDocs.filter(
@@ -180,11 +185,45 @@ export class WorkspaceService {
     const inboxCount = inboxSpace ? (countBySpace.get(inboxSpace.id) ?? 0) : 0;
 
     let attentionThreadsCount = 0;
+    let runningThreadsCount = 0;
+    let failedThreadsCount = 0;
+    let waitingThreadsCount = 0;
     for (const binding of allBindings) {
       if (!visibleDocMap.has(binding.documentId)) continue;
-      if (binding.status === "waiting_input" || binding.unreadResult) {
+      const hasPendingApproval = Boolean(
+        binding.pendingApproval && binding.pendingApproval.decision == null,
+      );
+      if (binding.status === "running" || binding.status === "queued") {
+        runningThreadsCount++;
+      }
+      if (binding.status === "failed") {
+        failedThreadsCount++;
+      }
+      if (binding.status === "waiting_input" || hasPendingApproval) {
+        waitingThreadsCount++;
+      }
+      if (
+        binding.status === "waiting_input" ||
+        binding.status === "failed" ||
+        hasPendingApproval ||
+        binding.unreadResult
+      ) {
         attentionThreadsCount++;
       }
+    }
+
+    let unreadDigestDocsCount = 0;
+    for (const doc of visibleDocs) {
+      if (doc.trashedAt === null && doc.unreadAgentUpdate) {
+        unreadDigestDocsCount++;
+      }
+    }
+
+    let failedBriefingsCount = 0;
+    for (const run of briefingRuns) {
+      if (run.dismissedAt !== null || run.status !== "failed") continue;
+      if (run.documentId && !visibleDocMap.has(run.documentId)) continue;
+      failedBriefingsCount++;
     }
 
     const dateKeys = buildRecentDateKeys(90);
@@ -230,6 +269,11 @@ export class WorkspaceService {
       })),
       inboxCount,
       attentionThreadsCount,
+      runningThreadsCount,
+      failedThreadsCount,
+      waitingThreadsCount,
+      unreadDigestDocsCount,
+      failedBriefingsCount,
       tags,
       dailyActivity,
     };

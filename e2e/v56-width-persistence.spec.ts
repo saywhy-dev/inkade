@@ -54,14 +54,26 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     expect(d1HeaderBox).not.toBeNull();
     expect(d1HeadingBox).not.toBeNull();
 
-    // Open Focus Rail -> header must remain pinned edge-to-edge
+    // Open Focus Rail -> mounts inside shared right rail, keeping left edge pinned and Inspector mutually exclusive
     await dailyHeader.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
     await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+    await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
     const d2HeaderBox = await dailyHeader.boundingBox();
     const d2HeadingBox = await dailyHeading.boundingBox();
     expect(Math.abs(d2HeaderBox!.x - d1HeaderBox!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(d2HeaderBox!.width - d1HeaderBox!.width)).toBeLessThanOrEqual(1);
     expect(Math.abs(d2HeadingBox!.x - d1HeadingBox!.x)).toBeLessThanOrEqual(1);
+
+    // Opening Inspector closes Focus Rail (strict single-right-rail invariant)
+    await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+    await expect(page.locator('[data-slot="app-inspector"]')).toBeVisible();
+    await expect(page.getByTestId("daily-focus-rail")).toHaveCount(0);
+    await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+
+    // Toggling Focus Rail again switches back cleanly
+    await dailyHeader.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+    await expect(page.getByTestId("daily-focus-rail")).toBeVisible();
+    await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
 
     // Switch to Kanban -> header still pinned edge-to-edge & view switcher doesn't shift
     const dailyKanbanBtn = dailyHeader.getByRole("button", { name: "看板", exact: true });
@@ -72,7 +84,8 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     const d3HeaderBox = await dailyHeader.boundingBox();
     const d3KanbanBtnBox = await dailyKanbanBtn.boundingBox();
     expect(Math.abs(d3HeaderBox!.x - d1HeaderBox!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(d3HeaderBox!.width - d1HeaderBox!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(d3HeaderBox!.width - d2HeaderBox!.width)).toBeLessThanOrEqual(1);
+    expect(d2HeaderBox!.width).toBeLessThan(d1HeaderBox!.width - 280);
     expect(Math.abs(d3KanbanBtnBox!.x - d2KanbanBtnBox!.x)).toBeLessThanOrEqual(1);
   });
 
@@ -93,11 +106,13 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
 
     const fluidBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
     expect(fluidBodyBox).not.toBeNull();
-    await page.getByTestId("workspace-width-toggle").click();
-    await expect(page.getByTestId("workspace-width-toggle")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect(page.getByTestId("workspace-width-toggle")).toHaveCount(0);
+    await page.getByTestId("view-display-trigger").click();
+    await page.getByTestId("view-display-canvas-width").getByRole("button", { name: "居中" }).click();
+    await expect(
+      page.getByTestId("view-display-canvas-width").locator('[data-value="centered"]'),
+    ).toHaveAttribute("data-pressed", "");
+    await page.keyboard.press("Escape");
     const centeredBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
     expect(centeredBodyBox).not.toBeNull();
     expect(centeredBodyBox!.width).toBeLessThan(fluidBodyBox!.width - 100);
@@ -115,10 +130,9 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await expect(
       page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
     ).toBeVisible();
-    await expect(page.getByTestId("workspace-width-toggle")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    await expect
+      .poll(async () => (await page.getByTestId("tasks-body-container").boundingBox())?.width ?? 0)
+      .toBeLessThan(fluidBodyBox!.width - 100);
 
     // Navigate away to clean /library and back via sidebar link -> still remembers Tasks preferences!
     await page.locator("aside").getByRole("link", { name: /Library/i }).first().click();

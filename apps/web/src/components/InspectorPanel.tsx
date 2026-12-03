@@ -321,7 +321,7 @@ export function InspectorPanel({
   const docAttachments = attachmentsQuery.data ?? [];
 
   return (
-    <div className="flex h-full flex-col bg-sidebar text-foreground">
+    <div className="flex h-full flex-col bg-sidebar text-foreground" data-slot="app-inspector">
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5">
         <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {t("inspector.title")}

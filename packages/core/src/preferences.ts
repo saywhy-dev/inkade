@@ -283,9 +283,9 @@ export const libraryPreferencesSchema = z.object({
   sortDir: sortDirectionSchema.default("desc"),
   displayOptions: libraryDisplayOptionsPrefSchema.default(() => ({
     showExcerpt: true,
-    showTags: true,
+    showTags: false,
     showAdeBadge: true,
-    showProperties: true,
+    showProperties: false,
     showEmptyDailies: false,
     density: "comfortable" as const,
   })),

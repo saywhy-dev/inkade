@@ -729,14 +729,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.goto(`/docs/${mainDocId}`);
     await expect(page.getByRole("heading", { name: mainTitle })).toBeVisible();
 
-    // Left sidebar [Workspace Tree | Document Outline] switcher
-    const sidebarModeGroup = page.locator('[aria-label="侧栏视图模式"]');
-    await expect(sidebarModeGroup).toBeVisible();
-    await sidebarModeGroup.getByRole("button", { name: "文档大纲" }).click();
+    // Document Outline TOC in shared right rail via top header trigger
+    await page.getByRole("button", { name: "文档大纲" }).click();
 
-    const sidebarAside = page
-      .locator("aside")
-      .filter({ has: page.getByRole("button", { name: "工作区菜单" }) });
+    const sidebarAside = page.locator('[data-slot="app-right-rail"]');
+    await expect(sidebarAside).toBeVisible();
     await expect(sidebarAside.getByText("本页目录")).toBeVisible();
     const outlineHeadingBtn = sidebarAside.getByRole("button", { name: "第二章 混合检索与图谱验证" });
     await expect(outlineHeadingBtn).toBeVisible();

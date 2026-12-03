@@ -14,6 +14,7 @@ import {
 import { CalendarDaysIcon } from "lucide-react";
 import type React from "react";
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";
+import { WorkspaceRightRailSlot } from "../components/PageHeaderSlot.tsx";
 import { PromoteNodeDialog } from "../components/PromoteNodeDialog.tsx";
 import { TaskSchedulePopover } from "../components/TaskSchedulePopover.tsx";
 import { OutlineTreeSkeleton } from "../components/ViewSkeletons.tsx";
@@ -300,7 +301,9 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
             )}
           </div>
 
-          <DailyFocusRail state={state} />
+          <WorkspaceRightRailSlot kind="focus" open={focusRailOpen}>
+            <DailyFocusRail state={state} />
+          </WorkspaceRightRailSlot>
         </div>
       </div>
 

@@ -72,8 +72,13 @@ export function useDailyWorkspace({
   const kanbanGroupBy: KanbanGroupMode =
     urlState?.kanbanGroup ?? preferences.daily.kanbanGroupBy;
   const streamMode = preferences.daily.streamMode;
-  const focusRailOpen = preferences.daily.focusRailOpen;
+  const isHostRightRailManaged = typeof hostActions.setActiveRightRail === "function";
+  const focusRailOpen = isHostRightRailManaged
+    ? environment.activeRightRail === "focus"
+    : preferences.daily.focusRailOpen;
   const todosExpanded = preferences.daily.todosExpanded;
+  const activeRightRailRef = useRef(environment.activeRightRail);
+  activeRightRailRef.current = environment.activeRightRail;
 
   const setViewMode = useCallback(
     (updater: DailyViewMode | ((prev: DailyViewMode) => DailyViewMode)) => {
@@ -104,12 +109,36 @@ export function useDailyWorkspace({
 
   const setFocusRailOpen = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
-      const next =
-        typeof updater === "function" ? updater(preferences.daily.focusRailOpen) : updater;
+      const current = hostActionsRef.current.setActiveRightRail
+        ? activeRightRailRef.current === "focus"
+        : preferences.daily.focusRailOpen;
+      const next = typeof updater === "function" ? updater(current) : updater;
       updatePreferences({ daily: { focusRailOpen: next } });
+      if (hostActionsRef.current.setActiveRightRail) {
+        hostActionsRef.current.setActiveRightRail(
+          next
+            ? "focus"
+            : activeRightRailRef.current === "focus"
+              ? null
+              : (activeRightRailRef.current ?? null),
+        );
+      }
     },
     [preferences.daily.focusRailOpen, updatePreferences],
   );
+
+  const didSyncInitialFocusRef = useRef(false);
+  useEffect(() => {
+    if (didSyncInitialFocusRef.current) return;
+    didSyncInitialFocusRef.current = true;
+    if (
+      hostActionsRef.current.setActiveRightRail &&
+      preferences.daily.focusRailOpen &&
+      !activeRightRailRef.current
+    ) {
+      hostActionsRef.current.setActiveRightRail("focus");
+    }
+  }, [preferences.daily.focusRailOpen]);
 
   const setTodosExpanded = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
@@ -681,6 +710,7 @@ export function useDailyWorkspace({
     locale,
     navigation,
     hostActions,
+    environment,
     isReadOnly,
     isCompact,
     activeDate,

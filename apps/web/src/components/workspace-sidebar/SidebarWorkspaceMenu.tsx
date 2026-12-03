@@ -276,7 +276,7 @@ export function SidebarWorkspaceMenu({
       {/* ⌘K Trigger */}
       <div className="pl-2.5 pr-3.5 pt-2 pb-1">
         <button
-          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border/75 bg-background/75 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground active:scale-[0.99]"
+          className="flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border/75 bg-background/75 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground active:scale-[0.99]"
           onClick={onOpenCommandPalette}
           type="button"
         >

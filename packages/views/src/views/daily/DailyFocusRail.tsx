@@ -40,6 +40,7 @@ export function DailyFocusRail({
     t,
     navigation,
     hostActions,
+    environment,
     isReadOnly,
     activeDate,
     todayStr,
@@ -92,10 +93,16 @@ export function DailyFocusRail({
     : (["today"] as const);
   let remainingLimit = 10;
 
+  const inRightRail = Boolean(environment.rightRailSlotElement);
+
   return (
     <aside
       aria-label={t("daily.focusRailTitle")}
-      className="flex w-full shrink-0 flex-col gap-4 lg:w-[296px]"
+      className={
+        inRightRail
+          ? "flex h-full w-full flex-col gap-4 overflow-y-auto p-4"
+          : "flex w-full shrink-0 flex-col gap-4 lg:w-[296px]"
+      }
       data-testid="daily-focus-rail"
     >
       {/* Card 1: Today's Focus & Pending ADE */}

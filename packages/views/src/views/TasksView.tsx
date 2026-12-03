@@ -61,8 +61,10 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     setGroupFilter,
     statusFilter,
     setStatusFilter,
-    quickAddPreset,
+      quickAddPreset,
     setQuickAddPreset,
+    showCompletedInAll,
+    setShowCompletedInAll,
     priorityFilter,
     setPriorityFilter,
     sourceEngineFilter,
@@ -117,20 +119,24 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   return (
     <div className="flex w-full flex-col">
       <TasksHeaderBar
+        boardGroupBy={boardGroupBy}
         canvasWidth={canvasWidth}
         groupFilter={groupFilter}
         isPending={tasksQuery.isPending}
         isReadOnly={isReadOnly}
         isWideMode={isWideMode}
         kpiGroups={kpiGroups}
-        onGroupFilterChange={setGroupFilter}
-        onToggleCanvasWidth={() =>
+        onBoardGroupByChange={setBoardGroupBy}
+        onCanvasWidthChange={(next) =>
           updatePreferences({
             layout: {
-              workspaceCanvasWidth: canvasWidth === "fluid" ? "centered" : "fluid",
+              workspaceCanvasWidth: next,
             },
           })
         }
+        onGroupFilterChange={setGroupFilter}
+        onShowCompletedInAllChange={(next) => setShowCompletedInAll(next)}
+        showCompletedInAll={showCompletedInAll}
         onToggleQuickAdd={() =>
           setQuickAddExpanded((prev) => {
             const next = !prev;

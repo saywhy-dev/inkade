@@ -34,22 +34,10 @@ import {
   useUserPreferences,
 } from "@inkade/views/lib/preferences-store";
 import {
-  AlertDialog,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-  Button,
   cn,
   Drawer,
   DrawerContent,
-  Dialog,
-  DialogDescription,
-  DialogPopup,
-  DialogTitle,
   DrawerHeader,
-  DrawerPanel,
   DrawerPopup,
   DrawerTitle,
   INKADE_MEDIA_QUERIES,
@@ -74,42 +62,31 @@ import {
   useState,
 } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import { AskInkadeDrawer } from "./AskInkadeDrawer.tsx";
 import {
   useCopyToClipboard,
-  useEventListener,
   useLocalStorage,
   useMediaQuery,
 } from "usehooks-ts";
-import { tinykeys } from "tinykeys";
 import { useInspector } from "../hooks/use-inspector.tsx";
 import { getApiBaseUrl, getStoredBearerToken } from "../lib/api.ts";
 import { getAppBasePath } from "../lib/base-path.ts";
 import { useEmbedBridge } from "../lib/embed-bridge.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
-import { isEditableEventTarget, isImeEvent, isInsideOutlineEditor } from "@inkade/views/lib/shortcuts";
 import { useWorkspaceTabsStore } from "@inkade/views/lib/workspace-tabs-store";
 import { WorkspaceSplitPane } from "@inkade/views/components/WorkspaceSplitPane";
 import { showErrorToast, showSuccessToast, showUndoToast } from "../lib/undo.ts";
 import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../pages/settings/types.ts";
 import { resolveSettingsSection } from "../pages/settings/types.ts";
-import { CreateDocumentDialog } from "./CreateDocumentDialog.tsx";
-import { CreateSpaceDialog } from "./CreateSpaceDialog.tsx";
-import {
-  DigitalGardenDialog,
-  type DigitalGardenPresetSource,
-} from "./DigitalGardenDialog.tsx";
-import { GlobalCommandPalette } from "./GlobalCommandPalette.tsx";
-import { GlobalShortcutsDialog } from "./GlobalShortcutsDialog.tsx";
-import { InspectorPanel } from "./InspectorPanel.tsx";
-import { OnboardingGuideCard } from "./OnboardingGuideCard.tsx";
-import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
+import type { DigitalGardenPresetSource } from "./DigitalGardenDialog.tsx";
+import type { QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
-import { SavedViewCreateDialog } from "./SavedViewCreateDialog.tsx";
-import { SettingsModal } from "./SettingsModal.tsx";
+import { RightRailManager } from "./shell/RightRailManager.tsx";
+import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
+import { ShellShortcutsBridge } from "./shell/ShellShortcutsBridge.tsx";
 import { MobileNavChrome, TopHeaderBar } from "./TopHeaderBar.tsx";
-import { SidebarHoverPeek, type SidebarMode, WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
+import { SidebarHoverPeek, WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
+import type { SidebarMode } from "./workspace-sidebar/SidebarNavLink.tsx";
 import { WorkspaceTabStrip } from "./WorkspaceTabStrip.tsx";
 
 const SIDEBAR_COLLAPSED_KEY = "inkade:sidebar:collapsed";
@@ -245,6 +222,9 @@ function AppShellInner(): React.ReactElement {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
   const {
+    activeRightRail,
+    setActiveRightRail,
+    toggleRightRail,
     open: inspectorOpen,
     toggleOpen: toggleInspector,
     setOpen: setInspectorOpen,
@@ -253,6 +233,7 @@ function AppShellInner(): React.ReactElement {
     openWithTab: openInspectorTab,
   } = useInspector();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const isAtLeast1440 = useMediaQuery("(min-width: 1440px)");
   const { effectiveTheme, toggleLightDark, setPreference: setThemePreference } =
     useThemePreference();
   const { shellStyle } = useShellStyle();
@@ -278,7 +259,9 @@ function AppShellInner(): React.ReactElement {
     useState<SettingsSectionId>(DEFAULT_SETTINGS_SECTION);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [quickCapturePrefill, setQuickCapturePrefill] = useState<QuickCapturePrefill | null>(null);
-  const [askDrawerOpen, setAskDrawerOpen] = useState(false);
+  const [headerSlotElement, setHeaderSlotElement] = useState<HTMLElement | null>(null);
+  const [desktopRailEl, setDesktopRailEl] = useState<HTMLElement | null>(null);
+  const [mobileRailEl, setMobileRailEl] = useState<HTMLElement | null>(null);
   const [savedViewDialogOpen, setSavedViewDialogOpen] = useState(false);
   const [gardenDialog, setGardenDialog] = useState<{
     readonly open: boolean;
@@ -319,18 +302,33 @@ function AppShellInner(): React.ReactElement {
 
   const sidebarPane = useResizablePane({
     storageKey: "inkade:pane:sidebar",
-    defaultWidth: 276,
-    minWidth: 220,
-    maxWidth: 380,
+    defaultWidth: 228,
+    minWidth: 200,
+    maxWidth: 320,
     side: "left",
   });
   const inspectorPane = useResizablePane({
     storageKey: "inkade:pane:inspector",
-    defaultWidth: 340,
-    minWidth: 280,
-    maxWidth: 480,
+    defaultWidth: 336,
+    minWidth: 300,
+    maxWidth: 460,
     side: "right",
   });
+
+  useEffect(() => {
+    if (!pathname.startsWith("/daily")) {
+      setActiveRightRail((prev) => (prev === "focus" ? null : prev));
+    }
+    if (!pathname.startsWith("/docs/") || !docSidebarPanel) {
+      setActiveRightRail((prev) => (prev === "toc" ? null : prev));
+    }
+  }, [docSidebarPanel, pathname, setActiveRightRail]);
+
+  useEffect(() => {
+    if (isDesktop && splitOpen && !isAtLeast1440) {
+      setActiveRightRail(null);
+    }
+  }, [isAtLeast1440, isDesktop, setActiveRightRail, splitOpen]);
 
   useEffect(() => {
     setMainScrolled(false);
@@ -363,153 +361,12 @@ function AppShellInner(): React.ReactElement {
     setSettingsModalOpen(true);
   }, []);
 
-  useEffect(() => {
-    const onOpenSettings = (event: Event) => {
-      const custom = event as CustomEvent<{ readonly section?: SettingsSectionId | undefined }>;
-      openSettingsModal(custom.detail?.section);
-    };
-    const onSplitEvent = (event: Event) => {
-      const custom = event as CustomEvent<{ readonly documentId?: string | undefined }>;
-      if (custom.detail?.documentId && custom.detail.documentId.trim().length > 0) {
-        const nextDocId = asDocumentId(custom.detail.documentId);
-        if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
-          setInspectorOpen(false);
-          useWorkspaceTabsStore.getState().openSplitDoc(nextDocId);
-        } else {
-          setPendingSplitDocId(nextDocId);
-        }
-      }
-    };
-    const onOpenGarden = (event: Event) => {
-      const custom = event as CustomEvent<DigitalGardenPresetSource | undefined>;
-      setGardenDialog({
-        open: true,
-        presetSource: custom.detail ?? null,
-      });
-    };
-    window.addEventListener("inkade:open-settings-modal", onOpenSettings);
-    window.addEventListener("inkade:open-split-doc", onSplitEvent);
-    window.addEventListener("inkade:open-garden-dialog", onOpenGarden);
-    return () => {
-      window.removeEventListener("inkade:open-settings-modal", onOpenSettings);
-      window.removeEventListener("inkade:open-split-doc", onSplitEvent);
-      window.removeEventListener("inkade:open-garden-dialog", onOpenGarden);
-    };
-  }, [openSettingsModal, setInspectorOpen]);
-
-  useEffect(() => {
-    return tinykeys(window, {
-      "$mod+k": (e) => { if (!isImeEvent(e)) { e.preventDefault(); setCommandOpen((p) => !p); } },
-      "$mod+.": (e) => {
-        if (!isImeEvent(e) && !isInsideOutlineEditor(e.target)) { e.preventDefault(); toggleInspector(); }
-      },
-      "$mod+Backslash": (e) => {
-        if (!isImeEvent(e)) { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed); }
-      },
-      "$mod+Comma": (e) => {
-        if (!isImeEvent(e)) { e.preventDefault(); if (!isSettingsRoute) setSettingsModalOpen((p) => !p); }
-      },
-      "g d": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/daily" }); } },
-      "g i": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/inbox" }); } },
-      "g l": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/library" }); } },
-      "g g": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/graph" }); } },
-      "g t": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/threads" }); } },
-      "g k": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/tasks" }); } },
-      "g a": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/ask" }); } },
-      "g c": (e) => { if (!isImeEvent(e) && !isEditableEventTarget(e.target)) { e.preventDefault(); void navigate({ to: "/connect" }); } },
-      c: (e) => {
-        if (
-          embedConfig.hideQuickCapture ||
-          embedConfig.hideFab ||
-          embedConfig.readonly ||
-          isImeEvent(e) ||
-          isEditableEventTarget(e.target) ||
-          e.metaKey ||
-          e.ctrlKey ||
-          e.altKey
-        ) {
-          return;
-        }
-        e.preventDefault();
-        setQuickCapturePrefill(null);
-        setQuickCaptureOpen(true);
-      },
-    });
-  }, [
-    embedConfig.hideFab,
-    embedConfig.hideQuickCapture,
-    embedConfig.readonly,
-    isSettingsRoute,
-    navigate,
-    setSidebarCollapsed,
-    sidebarCollapsed,
-    toggleInspector,
-  ]);
-
   const navigateToRawPath = useCallback(
     (targetPath: string) => {
       void navigate({ to: targetPath as never });
     },
     [navigate],
   );
-
-  const onGlobalShortcut = useCallback(
-    (e: KeyboardEvent) => {
-      if (isImeEvent(e)) {
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && isDesktop && enableWorkspaceTabs) {
-        const keyLower = e.key.toLowerCase();
-        if (!e.shiftKey && !e.altKey && keyLower === "w") {
-          const store = useWorkspaceTabsStore.getState();
-          if (store.tabs.length > 0) {
-            e.preventDefault();
-            const currentFull = searchStr ? `${pathname}${searchStr}` : pathname;
-            const next = store.closeTab();
-            if (next && next.path !== currentFull) {
-              navigateToRawPath(next.path);
-            }
-            return;
-          }
-        }
-        if (e.shiftKey && !e.altKey && keyLower === "t") {
-          e.preventDefault();
-          const restored = useWorkspaceTabsStore.getState().reopenLastClosedTab();
-          if (restored) {
-            navigateToRawPath(restored.path);
-          }
-          return;
-        }
-        if (!e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
-          const store = useWorkspaceTabsStore.getState();
-          const idx = Number(e.key) - 1;
-          if (store.tabs.length > 1) {
-            e.preventDefault();
-            const target = store.switchToTabIndex(idx);
-            if (target) {
-              navigateToRawPath(target.path);
-            }
-            return;
-          }
-        }
-      }
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        setAskDrawerOpen((prev) => !prev);
-        return;
-      }
-      if (isEditableEventTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
-        return;
-      }
-      if (e.key === "?") {
-        e.preventDefault();
-        setShortcutsOpen((prev) => !prev);
-      }
-    },
-    [enableWorkspaceTabs, isDesktop, navigateToRawPath, pathname, searchStr],
-  );
-
-  useEventListener("keydown", onGlobalShortcut);
 
   const openNewDocumentDialog = useCallback(
     (options?: { readonly spaceId?: SpaceId | undefined; readonly kind?: DocumentKind | undefined }) => {
@@ -521,54 +378,50 @@ function AppShellInner(): React.ReactElement {
     (next: boolean) => {
       if (next) {
         setQuickCaptureOpen(false);
-        setAskDrawerOpen(false);
-        if (!isDesktop) setInspectorOpen(false);
+        if (!isDesktop) setActiveRightRail(null);
       }
       setMobileNavOpen(next);
     },
-    [isDesktop, setInspectorOpen],
+    [isDesktop, setActiveRightRail],
   );
-  const handleMobileInspectorOpenChange = useCallback(
+  const handleMobileRightRailOpenChange = useCallback(
     (next: boolean) => {
       if (next) {
         setMobileNavOpen(false);
         setQuickCaptureOpen(false);
-        setAskDrawerOpen(false);
+      } else {
+        setActiveRightRail(null);
       }
-      setInspectorOpen(next);
     },
-    [setInspectorOpen],
+    [setActiveRightRail],
   );
   const handleToggleInspector = useCallback(() => {
-    if (!isDesktop && !inspectorOpen) {
+    if (!isDesktop && activeRightRail !== "inspector") {
       setMobileNavOpen(false);
       setQuickCaptureOpen(false);
-      setAskDrawerOpen(false);
     }
     toggleInspector();
-  }, [inspectorOpen, isDesktop, toggleInspector]);
+  }, [activeRightRail, isDesktop, toggleInspector]);
+  const handleToggleRightRail = useCallback(
+    (kind: Parameters<typeof toggleRightRail>[0]) => {
+      if (!isDesktop && activeRightRail !== kind) {
+        setMobileNavOpen(false);
+        setQuickCaptureOpen(false);
+      }
+      toggleRightRail(kind);
+    },
+    [activeRightRail, isDesktop, toggleRightRail],
+  );
   const handleQuickCaptureOpenChange = useCallback(
     (next: boolean) => {
       if (next) {
         setMobileNavOpen(false);
-        setAskDrawerOpen(false);
-        if (!isDesktop) setInspectorOpen(false);
+        setActiveRightRail((prev) => (prev === "ask" || !isDesktop ? null : prev));
       }
       setQuickCaptureOpen(next);
       if (!next) setQuickCapturePrefill(null);
     },
-    [isDesktop, setInspectorOpen],
-  );
-  const handleAskDrawerOpenChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        setMobileNavOpen(false);
-        setQuickCaptureOpen(false);
-        if (!isDesktop) setInspectorOpen(false);
-      }
-      setAskDrawerOpen(next);
-    },
-    [isDesktop, setInspectorOpen],
+    [isDesktop, setActiveRightRail],
   );
   const openQuickCapture = useCallback(
     (prefill?: QuickCapturePrefill) => {
@@ -585,25 +438,30 @@ function AppShellInner(): React.ReactElement {
         return;
       }
       setMobileNavOpen(false);
-      setAskDrawerOpen(false);
-      if (!isDesktop) setInspectorOpen(false);
+      if (!isDesktop) setActiveRightRail(null);
       setQuickCapturePrefill(prefill ?? null);
       setQuickCaptureOpen(true);
     },
-    [isDesktop, setInspectorOpen],
+    [isDesktop, setActiveRightRail],
   );
-  const openAskDrawer = useCallback(() => handleAskDrawerOpenChange(true), [handleAskDrawerOpenChange]);
+  const openAskDrawer = useCallback(() => {
+    if (!isDesktop) {
+      setMobileNavOpen(false);
+      setQuickCaptureOpen(false);
+    }
+    setActiveRightRail("ask");
+  }, [isDesktop, setActiveRightRail]);
   const openCommandPalette = useCallback(() => setCommandOpen(true), []);
   const requestOpenSplitDoc = useCallback(
     (docId: DocumentId) => {
       if (isDesktop) {
-        setInspectorOpen(false);
+        setActiveRightRail(null);
         useWorkspaceTabsStore.getState().openSplitDoc(docId);
         return;
       }
       setPendingSplitDocId(docId);
     },
-    [isDesktop, setInspectorOpen],
+    [isDesktop, setActiveRightRail],
   );
   const clearPendingSplitDoc = useCallback(() => {
     setPendingSplitDocId(null);
@@ -634,20 +492,18 @@ function AppShellInner(): React.ReactElement {
 
   const renderSidebar = (mode: "desktop" | "peek" | "drawer") => (
     <WorkspaceSidebar
-      docSidebarPanel={docSidebarPanel}
       effectiveTheme={effectiveTheme}
       fixedWidth={mode === "desktop" ? sidebarPane.width : undefined}
       isDrawer={mode === "drawer"}
       isPeek={mode === "peek"}
       isSettingsRoute={isSettingsRoute}
-      onChangeSidebarMode={setSidebarMode}
       onCloseDrawers={closeDrawers}
       onOpenCommandPalette={() => { closeDrawers(); setCommandOpen(true); }}
       onOpenNewDoc={openNewDocumentDialog}
+      onOpenOnboarding={() => { closeDrawers(); setOnboardingOpen(true); }}
       onOpenSavedViewDialog={() => setSavedViewDialogOpen(true)}
       onOpenSettingsModal={() => openSettingsModal()}
       onOpenShortcuts={() => setShortcutsOpen(true)}
-      onOpenOnboarding={() => { closeDrawers(); setOnboardingOpen(true); }}
       onOpenSpaceDialog={(opts) => setSpaceDialog({ open: true, ...opts })}
       onSetSidebarCollapsed={setSidebarCollapsed}
       onToggleTheme={toggleLightDark}
@@ -655,7 +511,6 @@ function AppShellInner(): React.ReactElement {
       realtimeState={realtime.state}
       reconnectAttempt={realtime.reconnectAttempt}
       searchStr={searchStr}
-      sidebarMode={sidebarMode}
     />
   );
 
@@ -670,7 +525,6 @@ function AppShellInner(): React.ReactElement {
     embedConfig.hideQuickCapture || embedConfig.hideFab || embedConfig.readonly;
 
   const showDesktopSidebar = !isSettingsRoute && !hideSidebar && !sidebarCollapsed;
-  const showDesktopInspector = !isSettingsRoute && !hideInspector && inspectorOpen;
   const isInsetDesktop =
     shellStyle === "inset" && !isSettingsRoute && !embedConfig.embed;
   const isPaneManagedRoute =
@@ -909,6 +763,8 @@ function AppShellInner(): React.ReactElement {
       openInspectorTab,
       setInspectorOpen,
       toggleInspector,
+      setActiveRightRail,
+      toggleRightRail,
       setSidebarMode,
       syncInspectorTarget: setInspectorTarget,
       registerDocSidebarPanel: setDocSidebarPanel,
@@ -992,6 +848,8 @@ function AppShellInner(): React.ReactElement {
       openQuickCapture,
       requestOpenSplitDoc,
       setInspectorOpen,
+      setActiveRightRail,
+      toggleRightRail,
       setInspectorTarget,
       setSidebarMode,
       spaces,
@@ -1012,6 +870,9 @@ function AppShellInner(): React.ReactElement {
     () => ({
       effectiveTheme,
       inspectorOpen: !hideInspector && inspectorOpen,
+      activeRightRail: hideInspector ? null : activeRightRail,
+      headerSlotElement: hideTopbar || isSettingsRoute ? null : headerSlotElement,
+      rightRailSlotElement: isDesktop ? desktopRailEl : mobileRailEl,
       readonly: embedConfig.readonly,
       density: embedConfig.density,
       embed: embedConfig.embed,
@@ -1021,6 +882,8 @@ function AppShellInner(): React.ReactElement {
       documentBaseUrl: getApiBaseUrl(),
     }),
     [
+      activeRightRail,
+      desktopRailEl,
       effectiveTheme,
       embedBridge.canOpenThread,
       embedBridge.canSpawnThread,
@@ -1029,8 +892,13 @@ function AppShellInner(): React.ReactElement {
       embedConfig.embed,
       embedConfig.hostId,
       embedConfig.readonly,
+      headerSlotElement,
       hideInspector,
+      hideTopbar,
       inspectorOpen,
+      isDesktop,
+      isSettingsRoute,
+      mobileRailEl,
     ],
   );
 
@@ -1076,8 +944,8 @@ function AppShellInner(): React.ReactElement {
                 onResizeStart={() => sidebarPane.setIsResizing(true)}
                 onReset={sidebarPane.resetWidth}
                 orientation="vertical"
-                valueMax={380}
-                valueMin={220}
+                valueMax={320}
+                valueMin={200}
                 valueNow={sidebarPane.width}
               />
             ) : null}
@@ -1122,6 +990,8 @@ function AppShellInner(): React.ReactElement {
             {!hideTopbar ? (
               <TopHeaderBar
                 activeAgentTools={realtime.activeTools}
+                activeRightRail={activeRightRail}
+                hasDocToc={Boolean(docSidebarPanel)}
                 hideInspector={hideInspector}
                 hideQuickCapture={hideQuickCapture}
                 hideSidebarTrigger={hideSidebar}
@@ -1130,10 +1000,12 @@ function AppShellInner(): React.ReactElement {
                 isSettingsRoute={isSettingsRoute}
                 onBackToWorkspace={() => void navigate({ to: "/daily" })}
                 onExpandSidebar={() => setSidebarCollapsed(false)}
+                onHeaderSlotRef={setHeaderSlotElement}
                 onOpenCommandPalette={() => setCommandOpen(true)}
                 onOpenMobileNav={() => handleMobileNavOpenChange(true)}
                 onOpenQuickCapture={() => openQuickCapture()}
                 onToggleInspector={handleToggleInspector}
+                onToggleRightRail={handleToggleRightRail}
                 pathname={pathname}
                 realtimeState={realtime.state}
                 reconnectAttempt={realtime.reconnectAttempt}
@@ -1257,49 +1129,23 @@ function AppShellInner(): React.ReactElement {
             })()}
           </div>
 
-          {showDesktopInspector ? (
-            <>
-              <ResizeHandle
-                ariaLabel={t("nav.resizeInspectorAria")}
-                className="hidden lg:block"
-                onResizeDelta={inspectorPane.resizeByDelta}
-                onResizeEnd={() => inspectorPane.setIsResizing(false)}
-                onResizeStart={() => inspectorPane.setIsResizing(true)}
-                onReset={inspectorPane.resetWidth}
-                orientation="vertical"
-                valueMax={480}
-                valueMin={280}
-                valueNow={inspectorPane.width}
-              />
-              <aside
-                className="hidden h-full shrink-0 lg:block"
-                data-slot="app-inspector"
-                style={{ width: `${inspectorPane.width}px` }}
-              >
-                <InspectorPanel />
-              </aside>
-            </>
-          ) : null}
+          <RightRailManager
+            activeRightRail={activeRightRail}
+            docSidebarPanel={docSidebarPanel}
+            hideInspector={hideInspector}
+            isDesktop={isDesktop}
+            isSettingsRoute={isSettingsRoute}
+            onCloseRightRail={() => setActiveRightRail(null)}
+            onDesktopContainerChange={setDesktopRailEl}
+            onMobileContainerChange={setMobileRailEl}
+            onMobileOpenChange={handleMobileRightRailOpenChange}
+            onResetWidth={inspectorPane.resetWidth}
+            onResizeDelta={inspectorPane.resizeByDelta}
+            onResizeEnd={() => inspectorPane.setIsResizing(false)}
+            onResizeStart={() => inspectorPane.setIsResizing(true)}
+            railWidth={inspectorPane.width}
+          />
         </div>
-
-        {!isSettingsRoute && !hideInspector ? (
-          <div className="lg:hidden">
-            <Drawer
-              onOpenChange={handleMobileInspectorOpenChange}
-              open={!isDesktop && inspectorOpen}
-              position="right"
-            >
-              <DrawerPopup
-                className="w-[88vw] max-w-sm overflow-hidden bg-sidebar p-0"
-                showCloseButton={false}
-                variant="straight"
-              >
-                <DrawerHeader className="sr-only"><DrawerTitle>{t("nav.inspectorDrawerTitle")}</DrawerTitle></DrawerHeader>
-                <DrawerPanel className="h-full p-0" scrollable={false}><InspectorPanel isDrawer /></DrawerPanel>
-              </DrawerPopup>
-            </Drawer>
-          </div>
-        ) : null}
 
         {!hideMobileNav ? (
           <MobileNavChrome
@@ -1311,91 +1157,72 @@ function AppShellInner(): React.ReactElement {
         ) : null}
       </div>
 
-      <GlobalCommandPalette effectiveTheme={effectiveTheme} onNewDocument={() => openNewDocumentDialog()} onOpenAskDrawer={openAskDrawer} onOpenChange={setCommandOpen} onQuickCapture={() => openQuickCapture()} onToggleTheme={toggleLightDark} open={commandOpen} />
-      <AskInkadeDrawer onOpenChange={handleAskDrawerOpenChange} open={askDrawerOpen} />
-      <QuickCaptureDrawer
-        onOpenChange={handleQuickCaptureOpenChange}
-        open={quickCaptureOpen}
-        prefill={quickCapturePrefill}
-        spaces={spaces}
+      <ShellShortcutsBridge
+        enableWorkspaceTabs={enableWorkspaceTabs}
+        hideQuickCapture={hideQuickCapture}
+        isDesktop={isDesktop}
+        isSettingsRoute={isSettingsRoute}
+        onNavigate={(to) => void navigate({ to: to as never })}
+        onNavigateRawPath={navigateToRawPath}
+        onOpenGardenDialog={(presetSource) => setGardenDialog({ open: true, presetSource })}
+        onOpenQuickCapture={() => openQuickCapture()}
+        onOpenSettingsModal={openSettingsModal}
+        onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
+        onOpenSplitFromEvent={(docId) => requestOpenSplitDoc(asDocumentId(docId))}
+        onSetRightRail={setActiveRightRail}
+        onSetSidebarCollapsed={setSidebarCollapsed}
+        onToggleCommandPalette={() => setCommandOpen((prev) => !prev)}
+        onToggleRightRail={handleToggleRightRail}
+        onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
+        pathname={pathname}
+        searchStr={searchStr}
+        sidebarCollapsed={sidebarCollapsed}
       />
-      <CreateDocumentDialog defaultKind={newDocDialog.kind} defaultSpaceId={newDocDialog.spaceId} onCreated={(created) => void navigate({ to: "/docs/$docId", params: { docId: created.id } })} onOpenChange={(open) => setNewDocDialog((prev) => ({ ...prev, open }))} open={newDocDialog.open} spaces={spaces} />
-      <CreateSpaceDialog defaultParentId={spaceDialog.defaultParentId} editingSpace={spaceDialog.editingSpace} onOpenChange={(open) => setSpaceDialog((prev) => ({ ...prev, open }))} open={spaceDialog.open} spaces={spaces} />
-      <SavedViewCreateDialog existingCount={savedViews.length} onOpenChange={setSavedViewDialogOpen} open={savedViewDialogOpen} spaces={spaces} />
-      <DigitalGardenDialog
-        onOpenChange={(open) =>
+
+      <ShellDialogsRegistry
+        blockerBlocked={blocker.status === "blocked"}
+        commandOpen={commandOpen}
+        effectiveTheme={effectiveTheme}
+        gardenDialog={gardenDialog}
+        hasSaveAndLeave={Boolean(navBlockStateRef.current.options?.onSaveAndLeave)}
+        leavingSavePending={leavingSavePending}
+        newDocDialog={newDocDialog}
+        onCommandOpenChange={setCommandOpen}
+        onDiscardAndLeave={handleUnsavedDiscardAndLeave}
+        onGardenDialogOpenChange={(open) =>
           setGardenDialog((prev) => ({
             open,
             ...(open ? { presetSource: prev.presetSource } : {}),
           }))
         }
-        open={gardenDialog.open}
-        presetSource={gardenDialog.presetSource}
+        onKeepEditing={handleUnsavedKeepEditing}
+        onNavigateDocument={(docId) => void navigate({ to: "/docs/$docId", params: { docId } })}
+        onNavigateRoute={(to) => void navigate({ to: to as never })}
+        onNewDocDialogOpenChange={(open) => setNewDocDialog((prev) => ({ ...prev, open }))}
+        onOnboardingOpenChange={setOnboardingOpen}
+        onOpenAskDrawer={openAskDrawer}
+        onOpenNewDocument={() => openNewDocumentDialog()}
+        onOpenQuickCapture={() => openQuickCapture()}
+        onOpenSettings={openSettingsModal}
+        onQuickCaptureOpenChange={handleQuickCaptureOpenChange}
+        onSaveAndLeave={handleUnsavedSaveAndLeave}
+        onSavedViewDialogOpenChange={setSavedViewDialogOpen}
+        onSettingsModalOpenChange={setSettingsModalOpen}
+        onShortcutsOpenChange={setShortcutsOpen}
+        onSpaceDialogOpenChange={(open) => setSpaceDialog((prev) => ({ ...prev, open }))}
+        onToggleTheme={toggleLightDark}
+        onboardingOpen={onboardingOpen}
+        quickCaptureOpen={quickCaptureOpen}
+        quickCapturePrefill={quickCapturePrefill}
+        savedViewDialogOpen={savedViewDialogOpen}
+        savedViewsCount={savedViews.length}
+        settingsModalOpen={settingsModalOpen}
+        settingsModalSection={settingsModalSection}
+        shortcutsOpen={shortcutsOpen}
+        spaceDialog={spaceDialog}
+        spaces={spaces}
+        unsavedConfirmMessage={navBlockStateRef.current.confirmMessage}
       />
-      <GlobalShortcutsDialog onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
-      <Dialog onOpenChange={setOnboardingOpen} open={onboardingOpen}>
-        <DialogPopup className="max-w-2xl p-0" showCloseButton={false}>
-          <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
-          <OnboardingGuideCard
-            className="border-0 shadow-none"
-            forceVisible
-            onAfterDismiss={() => setOnboardingOpen(false)}
-            onNavigate={(to) => {
-              setOnboardingOpen(false);
-              void navigate({ to });
-            }}
-            onOpenCommandPalette={() => {
-              setOnboardingOpen(false);
-              setCommandOpen(true);
-            }}
-            onOpenSettings={() => {
-              setOnboardingOpen(false);
-              openSettingsModal("appearance");
-            }}
-            variant="card"
-          />
-        </DialogPopup>
-      </Dialog>
-      <SettingsModal initialSection={settingsModalSection} onOpenChange={setSettingsModalOpen} open={settingsModalOpen} />
-      <AlertDialog
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen && !leavingSavePending) {
-            handleUnsavedKeepEditing();
-          }
-        }}
-        open={blocker.status === "blocked"}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("document.unsavedDialogTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {navBlockStateRef.current.confirmMessage || t("document.unsavedConfirmMessage")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <Button
-              disabled={leavingSavePending}
-              onClick={handleUnsavedKeepEditing}
-              variant="outline"
-            >
-              {t("document.unsavedActionKeepEditing")}
-            </Button>
-            <Button
-              disabled={leavingSavePending}
-              onClick={handleUnsavedDiscardAndLeave}
-              variant="destructive-outline"
-            >
-              {t("document.unsavedActionDiscard")}
-            </Button>
-            {navBlockStateRef.current.options?.onSaveAndLeave ? (
-              <Button loading={leavingSavePending} onClick={handleUnsavedSaveAndLeave}>
-                {t("document.unsavedActionSaveAndLeave")}
-              </Button>
-            ) : null}
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
         </AppActionsContext.Provider>
       </InkadeViewsProvider>
     </NavBlockerRegistryContext.Provider>

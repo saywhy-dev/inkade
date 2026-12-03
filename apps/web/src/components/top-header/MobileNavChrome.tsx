@@ -1,14 +1,6 @@
-import { asSpaceId, countUnifiedInboxBadge } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useInkadeBriefingRuns,
-  useInkadeDocuments,
-  useInkadeSpaces,
-  useInkadeThreadBindings,
-  useInkadeWorkspaceSummary,
-} from "@inkade/sdk/react";
 import { Button, cn } from "@inkade/ui";
-import { useInboxLocalState } from "@inkade/views/lib/inbox-local-state";
+import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
 import { Link } from "@tanstack/react-router";
 import {
   CalendarDaysIcon,
@@ -18,7 +10,6 @@ import {
   PlusIcon,
 } from "lucide-react";
 import type React from "react";
-import { useMemo } from "react";
 
 export interface MobileNavChromeProps {
   readonly pathname: string;
@@ -68,34 +59,9 @@ export function MobileNavChrome({
   onOpenQuickCapture,
 }: MobileNavChromeProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const inboxLocalState = useInboxLocalState();
-  const summaryQuery = useInkadeWorkspaceSummary();
-  const spacesQuery = useInkadeSpaces();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
-  const bindingsQuery = useInkadeThreadBindings({});
-  const briefingRunsQuery = useInkadeBriefingRuns({ status: "failed", undismissedOnly: true, limit: 50 });
-  const inboxSpaceId =
-    (spacesQuery.data ?? []).find((s) => s.slug === "inbox")?.id ?? asSpaceId("spc_inbox");
-  const inboxCount = useMemo(
-    () =>
-      countUnifiedInboxBadge({
-        docs: docsQuery.data ?? [],
-        bindings: bindingsQuery.data ?? [],
-        briefingRuns: briefingRunsQuery.data ?? [],
-        inboxSpaceId,
-        bindingSnoozeMap: inboxLocalState.snoozeMap,
-        bindingUnreadMap: inboxLocalState.unreadMap,
-      }),
-    [
-      docsQuery.data,
-      bindingsQuery.data,
-      briefingRunsQuery.data,
-      inboxSpaceId,
-      inboxLocalState.snoozeMap,
-      inboxLocalState.unreadMap,
-    ],
-  );
-  const attentionThreadsCount = summaryQuery.data?.attentionThreadsCount ?? 0;
+  const badges = useUnifiedWorkspaceBadges();
+  const inboxCount = badges.inboxExceptionsCount;
+  const attentionThreadsCount = badges.attentionThreadsCount;
 
   return (
     <div className="md:hidden" data-slot="app-mobile-nav">

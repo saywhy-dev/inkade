@@ -25,11 +25,10 @@ import {
 import { deriveBindingAttention, type AdeThreadBinding, type ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Maximize2Icon,
   MessageSquareCodeIcon,
-  Minimize2Icon,
   SearchIcon,
 } from "lucide-react";
+import { ViewDisplayPopover } from "../components/ViewDisplayPopover.tsx";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { ThreadBindingCard } from "./threads/ThreadBindingCard.tsx";
@@ -217,32 +216,26 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
             </SegmentedControlItem>
           </SegmentedControl>
 
-          <Button
-            aria-label={t("common.toggleCanvasWidthTitle")}
-            aria-pressed={canvasWidth === "centered"}
-            className="hidden sm:inline-flex"
-            data-testid="workspace-width-toggle"
-            onClick={() =>
+          <ViewDisplayPopover
+            canvasWidth={canvasWidth}
+            compact
+            layoutOptions={[
+              { value: "status", label: t("agentControl.threadsModeStatus") },
+              { value: "conflicts", label: t("agentControl.threadsModeConflicts") },
+            ]}
+            layoutValue={viewMode}
+            onCanvasWidthChange={(next) =>
               updatePreferences({
                 layout: {
-                  workspaceCanvasWidth: canvasWidth === "fluid" ? "centered" : "fluid",
+                  workspaceCanvasWidth: next,
                 },
               })
             }
-            size="icon-xs"
-            title={
-              canvasWidth === "fluid"
-                ? `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthFluid")})`
-                : `${t("common.toggleCanvasWidthTitle")} (${t("common.canvasWidthCentered")})`
-            }
-            variant={canvasWidth === "centered" ? "secondary" : "ghost"}
-          >
-            {canvasWidth === "fluid" ? (
-              <Minimize2Icon className="size-3.5" />
-            ) : (
-              <Maximize2Icon className="size-3.5" />
-            )}
-          </Button>
+            onLayoutChange={(next) => {
+              setFocusedConflictDocId(null);
+              setViewMode(next as "status" | "conflicts");
+            }}
+          />
         </div>
       </header>
 

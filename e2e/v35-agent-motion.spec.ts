@@ -333,10 +333,12 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.getByRole("button", { name: /冲突雷达/ }).click();
     await expect(page.getByText(`跨文档审阅样本-${suffix}`).first()).toBeVisible();
 
-    // Quiet activity capsule replaces intrusive modal review wizard
-    const quietPill = page.locator('[data-slot="topbar-quiet-activity-pill"]');
-    await expect(quietPill).toBeVisible();
+    // Topbar no longer shows loud capsule; Inbox badge calmly surfaces unread exceptions in sidebar
+    await expect(page.locator('[data-slot="topbar-quiet-activity-pill"]')).toHaveCount(0);
     await expect(page.locator('[data-slot="review-center-dialog"]')).toHaveCount(0);
+    await expect(
+      page.locator('aside[data-slot="app-sidebar"] nav a[href="/inbox"]'),
+    ).toContainText(/\d+/);
 
     // Inspect unread agent changes calmly in Inbox -> Digest tab (single-key diff + Mark Read & Next)
     await page.goto("/inbox?tab=digest");
