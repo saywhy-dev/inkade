@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CopyButton } from "./copy-button.tsx";
 import { clampPaneWidth, ResizeHandle } from "./resize-handle.tsx";
 import { computeOpticalFadeOpacities, ScrollArea } from "./scroll-area.tsx";
-import { Spinner } from "./spinner.tsx";
+import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 
 describe("resize-handle", () => {
   it("clamps pane widths within [minWidth, maxWidth] and handles non-finite inputs", () => {
@@ -91,7 +91,8 @@ describe("resize-handle", () => {
     expect(copyHtml).toContain("Copy token");
 
     const spinnerHtml = renderToStaticMarkup(React.createElement(Spinner));
-    expect(spinnerHtml).toContain("data-motion-essential=\"pulse\"");
-    expect(spinnerHtml).toContain("data-slot=\"spinner\"");
+    expect(spinnerHtml).toContain('data-control-ui="spinner"');
+    expect(spinnerHtml).toContain('role="status"');
+    expect(spinnerHtml).toContain("sr-only");
   });
 });

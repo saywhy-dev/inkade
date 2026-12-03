@@ -5,7 +5,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "../lib/utils.ts";
-import { Spinner } from "./spinner.tsx";
+import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 
 export const buttonVariants = cva(
   "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md border font-medium text-base outline-none transition-[transform,background-color,color,border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] active:scale-[0.96] disabled:active:scale-100 motion-reduce:active:scale-100 pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-loading:select-none data-loading:text-transparent sm:text-sm [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
@@ -27,13 +27,13 @@ export const buttonVariants = cva(
         lg: "h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9",
         sm: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7",
         xl: "h-11 px-[calc(--spacing(4)-1px)] text-lg sm:h-10 sm:text-base [&_svg:not([class*='size-'])]:size-5 sm:[&_svg:not([class*='size-'])]:size-4.5",
-        xs: "h-7 gap-1 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_[data-slot=kbd]]:h-4 [&_[data-slot=kbd]]:min-w-4 [&_[data-slot=kbd]]:px-1 [&_[data-slot=kbd]]:text-[10px]",
+        xs: "h-7 gap-1 px-[calc(--spacing(2)-1px)] text-sm sm:h-6 sm:text-xs [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-3.5 [&_[data-control-ui=kbd]]:h-4 [&_[data-control-ui=kbd]]:min-w-4 [&_[data-control-ui=kbd]]:px-1 [&_[data-control-ui=kbd]]:text-[10px]",
       },
       variant: {
         default:
-          "border-primary bg-primary text-primary-foreground shadow-[var(--specular-rim)] hover:bg-primary/90 data-pressed:bg-primary/90 disabled:border-border/60 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 *:data-[slot=button-loading-indicator]:text-primary-foreground [&_[data-slot=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-slot=kbd]]:text-current",
+          "border-primary bg-primary text-primary-foreground shadow-[var(--specular-rim)] hover:bg-primary/90 data-pressed:bg-primary/90 disabled:border-border/60 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 *:data-[slot=button-loading-indicator]:text-primary-foreground [&_[data-control-ui=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-control-ui=kbd]]:text-current",
         destructive:
-          "border-destructive bg-destructive text-white shadow-[var(--specular-rim)] hover:bg-destructive/90 data-pressed:bg-destructive/90 *:data-[slot=button-loading-indicator]:text-white [&_[data-slot=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-slot=kbd]]:text-current",
+          "border-destructive bg-destructive text-white shadow-[var(--specular-rim)] hover:bg-destructive/90 data-pressed:bg-destructive/90 *:data-[slot=button-loading-indicator]:text-white [&_[data-control-ui=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-control-ui=kbd]]:text-current",
         "destructive-outline":
           "border-input bg-transparent text-destructive-foreground hover:border-destructive/35 hover:bg-destructive/6 data-pressed:border-destructive/35 data-pressed:bg-destructive/6 *:data-[slot=button-loading-indicator]:text-foreground",
         ghost:

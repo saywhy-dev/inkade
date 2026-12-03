@@ -464,14 +464,14 @@ export function QuickCaptureDrawer({
               <FormLabel>{t("dialogs.thoughtLabel")}</FormLabel>
               {uploadingImage && (
                 <span className="inline-flex items-center gap-1.5 text-xs text-primary">
-                  <Spinner className="size-3" />
+                  <Spinner className="size-3" size="xs" />
                   <span>{t("dialogs.uploadingImage")}</span>
                 </span>
               )}
             </div>
             <div
               className={`w-full rounded-md transition-colors ${
-                isDraggingImage ? "bg-primary/5 [&_[data-slot=textarea-control]]:border-primary" : ""
+                isDraggingImage ? "bg-primary/5" : ""
               }`}
               onDragLeave={() => setIsDraggingImage(false)}
               onDragOver={(e) => {
@@ -484,7 +484,7 @@ export function QuickCaptureDrawer({
                 <Textarea
                   {...field}
                   autoFocus
-                  className="min-h-30 w-full"
+                  className={`min-h-30 w-full${isDraggingImage ? " border-primary" : ""}`}
                   onPaste={handlePaste}
                   placeholder={t("dialogs.thoughtPlaceholder")}
                   ref={(node) => {

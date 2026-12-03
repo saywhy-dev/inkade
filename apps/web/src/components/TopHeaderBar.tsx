@@ -10,7 +10,7 @@ import {
   cn,
   Tooltip,
   TooltipCreateHandle,
-  TooltipPopup,
+  TooltipContent,
   TooltipProvider,
   TooltipTrigger,
   ListTreeIcon,
@@ -441,9 +441,9 @@ export function TopHeaderBar({
 
         <Tooltip handle={headerTooltipHandle}>
           {({ payload }) => (
-            <TooltipPopup side="bottom">
-              <span>{payload ?? ""}</span>
-            </TooltipPopup>
+            <TooltipContent side="bottom">
+              <span>{typeof payload === "string" ? payload : ""}</span>
+            </TooltipContent>
           )}
         </Tooltip>
 

@@ -606,7 +606,7 @@ export function PdfStudyViewer({
       >
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
-            <Spinner className="size-5" />
+            <Spinner className="size-5" size="md" />
             <span>{t("pdfStudy.loadingPdf")}</span>
           </div>
         ) : errorMsg ? (

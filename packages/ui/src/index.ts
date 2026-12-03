@@ -80,14 +80,12 @@ export {
   CardPanel,
   CardTitle,
 } from "./primitives/card.tsx";
-export { Checkbox, CheckboxPrimitive } from "./primitives/checkbox.tsx";
+export { Checkbox, type CheckboxProps } from "./primitives/index.ts";
 export {
   Collapsible,
   CollapsibleContent,
-  CollapsiblePanel,
-  CollapsiblePrimitive,
   CollapsibleTrigger,
-} from "./primitives/collapsible.tsx";
+} from "./primitives/index.ts";
 export {
   Command,
   CommandCollection,
@@ -185,9 +183,7 @@ export {
   FieldError,
   FieldItem,
   FieldLabel,
-  FieldPrimitive,
-  FieldValidity,
-} from "./primitives/field.tsx";
+} from "./primitives/index.ts";
 export {
   Form,
   FormControl,
@@ -214,7 +210,7 @@ export {
   type HoldConfirmSize,
 } from "./primitives/hold-confirm-button.tsx";
 export { Input, InputPrimitive, type InputProps } from "./primitives/input.tsx";
-export { Kbd, KbdGroup } from "./primitives/kbd.tsx";
+export { Kbd, KbdGroup } from "./primitives/index.ts";
 export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -308,7 +304,7 @@ export {
   selectTriggerIconClassName,
   selectTriggerVariants,
 } from "./primitives/select.tsx";
-export { Separator, SeparatorPrimitive } from "./primitives/separator.tsx";
+export { Separator } from "./primitives/index.ts";
 export {
   Sidebar,
   SidebarContent,
@@ -337,7 +333,7 @@ export {
   useSidebar,
   type SidebarContextProps,
 } from "./primitives/sidebar.tsx";
-export { Skeleton } from "./primitives/skeleton.tsx";
+export { Skeleton } from "./primitives/index.ts";
 export {
   getSpaceColorToken,
   isEmojiIcon,
@@ -358,9 +354,9 @@ export {
   type SpaceIconSize,
   type SpaceIconTone,
 } from "./primitives/space-icon.tsx";
-export { Spinner } from "./primitives/spinner.tsx";
+export { Spinner, type SpinnerProps } from "./primitives/index.ts";
 export { splitStreamTail, StreamText, type StreamTextProps } from "./primitives/stream-text.tsx";
-export { Switch, SwitchPrimitive } from "./primitives/switch.tsx";
+export { Switch, type SwitchProps } from "./primitives/index.ts";
 export {
   Table,
   TableBody,
@@ -402,7 +398,7 @@ export {
   type UiDocumentKind,
   type UiHostBadgeTone,
 } from "./primitives/tag-pill.tsx";
-export { Textarea, type TextareaProps } from "./primitives/textarea.tsx";
+export { Textarea, type TextareaProps } from "./primitives/index.ts";
 export {
   computeElapsedSecondsFromIso,
   formatElapsedTimer,
@@ -424,18 +420,16 @@ export {
   ToolbarGroup,
   ToolbarInput,
   ToolbarLink,
-  ToolbarPrimitive,
   ToolbarSeparator,
-} from "./primitives/toolbar.tsx";
+} from "./primitives/index.ts";
 export {
   Tooltip,
   TooltipContent,
   TooltipCreateHandle,
   TooltipPopup,
-  TooltipPrimitive,
   TooltipProvider,
   TooltipTrigger,
-} from "./primitives/tooltip.tsx";
+} from "./primitives/index.ts";
 export {
   buildControlUiLabels,
   CONTROL_UI_LABEL_KEYS,

@@ -1,4 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
+import { InkadeSkinBoundary } from "@inkade/ui";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui/primitives";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
@@ -191,7 +192,9 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <InkadeI18nProvider>
-      <OptionsView />
+      <InkadeSkinBoundary>
+        <OptionsView />
+      </InkadeSkinBoundary>
     </InkadeI18nProvider>,
   );
 }

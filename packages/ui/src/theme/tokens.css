@@ -733,8 +733,8 @@ html.inkade-theme-switching *::after {
 
   .rounded-full,
   [class*="rounded-full"],
-  [data-slot="switch"],
-  [data-slot="switch-thumb"],
+  [data-control-ui="switch"][data-slot="root"],
+  [data-control-ui="switch"][data-slot="thumb"],
   [data-slot="scroll-area-thumb"] {
     corner-shape: round;
   }

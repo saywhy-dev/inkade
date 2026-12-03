@@ -4,7 +4,7 @@ import {
   Badge,
   Button,
   Collapsible,
-  CollapsiblePanel,
+  CollapsibleContent,
   CollapsibleTrigger,
   CopyButton,
   Select,
@@ -90,7 +90,7 @@ export function InspectorAttachmentsAndShareSection({
             />
           </CollapsibleTrigger>
 
-          <CollapsiblePanel>
+          <CollapsibleContent>
             <div className="mt-2.5 flex flex-col gap-2">
               {!isReadOnly && (
                 <div className="flex items-center gap-1.5">
@@ -180,7 +180,7 @@ export function InspectorAttachmentsAndShareSection({
                 </div>
               )}
             </div>
-          </CollapsiblePanel>
+          </CollapsibleContent>
         </div>
       </Collapsible>
 
@@ -203,7 +203,7 @@ export function InspectorAttachmentsAndShareSection({
             />
           </CollapsibleTrigger>
 
-          <CollapsiblePanel>
+          <CollapsibleContent>
             <div className="mt-2.5 flex flex-col gap-1.5">
               {attachmentsPending ? (
                 <div aria-busy="true" className="flex flex-col gap-1.5">
@@ -268,7 +268,7 @@ export function InspectorAttachmentsAndShareSection({
                 </div>
               )}
             </div>
-          </CollapsiblePanel>
+          </CollapsibleContent>
         </div>
       </Collapsible>
     </>

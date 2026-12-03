@@ -25,7 +25,12 @@ export {
   CardPanel,
   CardTitle,
 } from "./card.tsx";
-export { Checkbox, CheckboxPrimitive } from "./checkbox.tsx";
+export { Checkbox, type CheckboxProps } from "@ctrl-ui/react/ui/checkbox";
+export {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ctrl-ui/react/ui/collapsible";
 export { CopyButton, type CopyButtonProps } from "./copy-button.tsx";
 export {
   Field,
@@ -34,9 +39,7 @@ export {
   FieldError,
   FieldItem,
   FieldLabel,
-  FieldPrimitive,
-  FieldValidity,
-} from "./field.tsx";
+} from "@ctrl-ui/react/ui/field";
 export {
   Form,
   FormControl,
@@ -66,7 +69,7 @@ export {
   type HoldConfirmSize,
 } from "./hold-confirm-button.tsx";
 export { Input, InputPrimitive, type InputProps } from "./input.tsx";
-export { Kbd, KbdGroup } from "./kbd.tsx";
+export { Kbd, KbdGroup } from "@ctrl-ui/react/ui/kbd";
 export {
   clampScrubValue,
   ScrubInput,
@@ -100,8 +103,8 @@ export {
   selectTriggerIconClassName,
   selectTriggerVariants,
 } from "./select.tsx";
-export { Separator, SeparatorPrimitive } from "./separator.tsx";
-export { Skeleton } from "./skeleton.tsx";
+export { Separator } from "@ctrl-ui/react/ui/separator";
+export { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 export {
   getSpaceColorToken,
   isEmojiIcon,
@@ -122,13 +125,13 @@ export {
   type SpaceIconSize,
   type SpaceIconTone,
 } from "./space-icon.tsx";
-export { Spinner } from "./spinner.tsx";
+export { Spinner, type SpinnerProps } from "../control-ui/adapters/inkade-spinner.tsx";
 export {
   splitStreamTail,
   StreamText,
   type StreamTextProps,
 } from "./stream-text.tsx";
-export { Switch, SwitchPrimitive } from "./switch.tsx";
+export { Switch, type SwitchProps } from "@ctrl-ui/react/ui/switch";
 export {
   Tabs,
   TabsContent,
@@ -162,7 +165,7 @@ export {
   type UiDocumentKind,
   type UiHostBadgeTone,
 } from "./tag-pill.tsx";
-export { Textarea, type TextareaProps } from "./textarea.tsx";
+export { Textarea, type TextareaProps } from "../control-ui/adapters/inkade-textarea.tsx";
 export {
   computeElapsedSecondsFromIso,
   formatElapsedTimer,
@@ -171,3 +174,19 @@ export {
   type ThinkingIndicatorProps,
   type ThinkingIndicatorSize,
 } from "./thinking-indicator.tsx";
+export {
+  Toolbar,
+  ToolbarButton,
+  ToolbarGroup,
+  ToolbarInput,
+  ToolbarLink,
+  ToolbarSeparator,
+} from "@ctrl-ui/react/ui/toolbar";
+export {
+  Tooltip,
+  TooltipContent,
+  TooltipCreateHandle,
+  TooltipPopup,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../control-ui/adapters/inkade-tooltip.ts";

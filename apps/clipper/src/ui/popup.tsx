@@ -1,4 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
+import { InkadeSkinBoundary } from "@inkade/ui";
 import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
 import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
 import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
@@ -163,7 +164,9 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <InkadeI18nProvider>
-      <PopupView />
+      <InkadeSkinBoundary>
+        <PopupView />
+      </InkadeSkinBoundary>
     </InkadeI18nProvider>,
   );
 }

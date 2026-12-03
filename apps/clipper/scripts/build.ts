@@ -196,6 +196,7 @@ async function buildClipperStyles(): Promise<void> {
     extraSources: [
       { base: join(rootDir, "src/ui"), pattern: "**/*.{ts,tsx}", negated: false },
       { base: join(packagesUiDir, "src/primitives"), pattern: "*.tsx", negated: false },
+      { base: join(packagesUiDir, "src/control-ui"), pattern: "**/*.{ts,tsx}", negated: false },
       { base: join(packagesUiDir, "src/lib"), pattern: "*.ts", negated: false },
     ],
   });

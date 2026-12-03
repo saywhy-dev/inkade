@@ -16,7 +16,7 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 import { Input } from "./input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
-import { Separator } from "./separator.tsx";
+import { Separator } from "@ctrl-ui/react/ui/separator";
 import {
   Drawer,
   DrawerDescription,
@@ -24,12 +24,12 @@ import {
   DrawerPopup,
   DrawerTitle,
 } from "./drawer.tsx";
-import { Skeleton } from "./skeleton.tsx";
+import { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 import {
   Tooltip,
   TooltipPopup,
   TooltipTrigger,
-} from "./tooltip.tsx";
+} from "../control-ui/adapters/inkade-tooltip.ts";
 
 const SIDEBAR_COOKIE_NAME: string = "sidebar_state";
 const SIDEBAR_COOKIE_MAX_AGE: number = 60 * 60 * 24 * 7;

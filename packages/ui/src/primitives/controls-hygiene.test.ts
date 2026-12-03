@@ -4,15 +4,12 @@ import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button, buttonVariants } from "./button.tsx";
-import { Checkbox } from "./checkbox.tsx";
-import { Field, FieldLabel } from "./field.tsx";
 import { Input } from "./input.tsx";
+import { Checkbox, Field, FieldLabel, Switch, Textarea } from "./index.ts";
 import { ScrollArea } from "./scroll-area.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./select.tsx";
-import { Switch } from "./switch.tsx";
 import { Tabs, TabsList, TabsTab } from "./tabs.tsx";
-import { Textarea } from "./textarea.tsx";
 
 describe("controls-hygiene", () => {
   it("normalizes Button radii and replaces diffuse ring halo with crisp focus-visible outline", () => {
@@ -53,13 +50,17 @@ describe("controls-hygiene", () => {
       React.createElement(Textarea, { placeholder: "Notes" }),
     );
 
-    for (const html of [inputHtml, textareaHtml]) {
-      expect(html).toContain("var(--border-focus)");
-      expect(html).not.toContain("has-focus-visible:ring-2");
-      expect(html).not.toContain("ring-ring/25");
-      expect(html).not.toContain("not-dark:bg-clip-padding");
-      expect(html).not.toContain("before:shadow");
-    }
+    expect(inputHtml).toContain("var(--border-focus)");
+    expect(inputHtml).not.toContain("has-focus-visible:ring-2");
+    expect(inputHtml).not.toContain("ring-ring/25");
+    expect(inputHtml).not.toContain("not-dark:bg-clip-padding");
+    expect(inputHtml).not.toContain("before:shadow");
+
+    expect(textareaHtml).toContain('data-control-ui="textarea"');
+    expect(textareaHtml).toContain('data-field-kind="textarea"');
+    expect(textareaHtml).toContain("field-sizing-content");
+    expect(textareaHtml).not.toContain("has-focus-visible:ring-2");
+    expect(textareaHtml).not.toContain("before:shadow");
 
     expect(xsAddonInputHtml).toContain('data-size="xs"');
     expect(xsAddonInputHtml).toContain("sm:h-5.5");
@@ -110,14 +111,20 @@ describe("controls-hygiene", () => {
     const switchHtml = renderToStaticMarkup(
       React.createElement(Switch, { defaultChecked: true }),
     );
+    expect(switchHtml).toContain('role="switch"');
+    expect(switchHtml).toContain('aria-checked="true"');
+    expect(switchHtml).toContain('data-control-ui="switch"');
+    expect(switchHtml).toContain('data-slot="thumb"');
     expect(switchHtml).not.toContain("indigo-500");
-    expect(switchHtml).toContain("data-checked:bg-primary");
-    expect(switchHtml).toContain("data-checked:bg-primary-foreground");
-    expect(switchHtml).toContain("dark:data-unchecked:bg-foreground/90");
 
-    const checkboxHtml = renderToStaticMarkup(React.createElement(Checkbox, null));
+    const checkboxHtml = renderToStaticMarkup(
+      React.createElement(Checkbox, { defaultChecked: true }),
+    );
+    expect(checkboxHtml).toContain('role="checkbox"');
+    expect(checkboxHtml).toContain('aria-checked="true"');
+    expect(checkboxHtml).toContain('data-control-ui="checkbox"');
+    expect(checkboxHtml).toContain('data-slot="indicator"');
     expect(checkboxHtml).not.toContain("border-white/42");
-    expect(checkboxHtml).toContain("border-white/24");
   });
 
   it("renders SelectTrigger cleanly without ring halo and preserves concentric menu-item & viewport contracts", () => {
@@ -165,16 +172,16 @@ describe("controls-hygiene", () => {
         React.createElement(Textarea, { placeholder: "Notes" }),
       ),
     );
-    expect(fieldHtml).toContain("gap-1.5");
-    expect(fieldHtml).toContain("sm:text-sm/5");
-    expect(fieldHtml).toContain("relative grid w-full");
+    expect(fieldHtml).toContain('data-control-ui="field"');
+    expect(fieldHtml).toContain('data-slot="label"');
+    expect(fieldHtml).toContain('data-control-ui="textarea"');
     expect(fieldHtml).not.toContain("inline-grid");
 
     const primaryKbdCls = buttonVariants({ size: "xs", variant: "default" });
     const destructiveCls = buttonVariants({ variant: "destructive" });
-    expect(primaryKbdCls).toContain("[&_[data-slot=kbd]]:text-current");
-    expect(primaryKbdCls).toContain("[&_[data-slot=kbd]]:h-4");
-    expect(destructiveCls).toContain("[&_[data-slot=kbd]]:text-current");
+    expect(primaryKbdCls).toContain("[&_[data-control-ui=kbd]]:text-current");
+    expect(primaryKbdCls).toContain("[&_[data-control-ui=kbd]]:h-4");
+    expect(destructiveCls).toContain("[&_[data-control-ui=kbd]]:text-current");
 
     const scrollHtml = renderToStaticMarkup(
       React.createElement(
