@@ -191,7 +191,6 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
     const [triggerSelectedIdx, setTriggerSelectedIdx] = useState(0);
     const [aiSelectionRange, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
     const [isMarqueeDragging, setIsMarqueeDragging] = useState(false);
-    const [isBlockDragging, setIsBlockDragging] = useState(false);
     const isMarqueeDraggingRef = useRef(false);
     const editorSurfaceRef = useRef<HTMLDivElement | null>(null);
     const sourceTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -751,17 +750,17 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                     onDraggingChange={handleMarqueeDraggingChange}
                     surfaceRef={editorSurfaceRef}
                   />
-                  <EditorDragHandle editor={editor} onDragStateChange={setIsBlockDragging} />
+                  <EditorDragHandle editor={editor} />
                   <EditorBubbleMenu
-                    disabled={aiSelectionRange !== null || isMarqueeDragging || isBlockDragging}
+                    disabled={aiSelectionRange !== null || isMarqueeDragging}
                     editor={editor}
                     onAskAgent={onAskAgent}
                     onCreateHighlight={onCreateHighlight}
                     onHighlightSelection={onHighlightSelection}
                     onOpenAiMenu={() => openAiMenuAtSelection(editor)}
                   />
-                  <LinkBubblePopover disabled={isBlockDragging} editor={editor} />
-                  <TableFloatingToolbar disabled={isBlockDragging} editor={editor} />
+                  <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
+                  <TableFloatingToolbar disabled={aiSelectionRange !== null} editor={editor} />
 
                   {triggerMatch && (
                     <TriggerCommandMenu

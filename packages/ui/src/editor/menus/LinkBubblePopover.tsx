@@ -12,7 +12,7 @@ import {
   UnlinkIcon,
 } from "lucide-react";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { z } from "zod";
@@ -26,6 +26,13 @@ import {
 } from "../../primitives/form.tsx";
 import { Input } from "../../primitives/input.tsx";
 import { normalizeExternalUrl } from "../markdown-utils.ts";
+import {
+  BUBBLE_MENU_PLUGIN_KEYS,
+  dispatchBubbleMenuMeta,
+  getBubbleMenuPortalTarget,
+  isEditorDragging,
+  useEditorScrollTarget,
+} from "./floating-menu-helpers.ts";
 
 export interface LinkBubblePopoverProps {
   readonly editor: Editor;
@@ -67,6 +74,43 @@ export function LinkBubblePopover({
     editor,
     selector: (ctx) => String(ctx.editor.getAttributes("link").href ?? ""),
   });
+  const scrollTarget = useEditorScrollTarget(editor);
+
+  useEffect(() => {
+    if (!disabled) return;
+    dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.link, "hide");
+  }, [disabled, editor]);
+
+  const handleBubbleHide = useCallback(() => {
+    setEditing(false);
+  }, []);
+
+  const bubbleOptions = useMemo(
+    () => ({
+      strategy: "fixed" as const,
+      placement: "bottom-start" as const,
+      offset: 6,
+      flip: true,
+      shift: { padding: 12 },
+      ...(scrollTarget ? { scrollTarget } : {}),
+      onHide: handleBubbleHide,
+    }),
+    [handleBubbleHide, scrollTarget],
+  );
+
+  const shouldShowBubble = useCallback(
+    ({
+      editor: ed,
+      state,
+    }: {
+      readonly editor: Editor;
+      readonly state: Editor["state"];
+    }) => {
+      if (disabled || !ed.isEditable || isEditorDragging(ed)) return false;
+      return state.selection.empty && ed.isActive("link");
+    },
+    [disabled],
+  );
 
   const handleCopy = async (): Promise<void> => {
     if (!href) return;
@@ -89,22 +133,12 @@ export function LinkBubblePopover({
 
   return (
     <BubbleMenu
-      appendTo={() => document.body}
-      className="z-50"
+      appendTo={getBubbleMenuPortalTarget}
+      className="top-0 left-0 z-50"
       editor={editor}
-      options={{
-        placement: "bottom-start",
-        offset: 6,
-        flip: true,
-        shift: { padding: 12 },
-        ...(typeof window !== "undefined" ? { scrollTarget: window } : {}),
-        onHide: () => setEditing(false),
-      }}
-      pluginKey="inkadeLinkBubble"
-      shouldShow={({ editor: ed, state }) => {
-        if (disabled || !ed.isEditable || ed.view.dragging) return false;
-        return state.selection.empty && ed.isActive("link");
-      }}
+      options={bubbleOptions}
+      pluginKey={BUBBLE_MENU_PLUGIN_KEYS.link}
+      shouldShow={shouldShowBubble}
       updateDelay={80}
     >
       <div

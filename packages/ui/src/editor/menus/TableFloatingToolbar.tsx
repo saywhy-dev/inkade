@@ -23,9 +23,16 @@ import {
   XIcon,
 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "../../primitives/button.tsx";
 import { Separator } from "../../primitives/separator.tsx";
+import {
+  BUBBLE_MENU_PLUGIN_KEYS,
+  dispatchBubbleMenuMeta,
+  getBubbleMenuPortalTarget,
+  isEditorDragging,
+  useEditorScrollTarget,
+} from "./floating-menu-helpers.ts";
 import {
   alignActiveTableColumn,
   computeActiveColumnNumericStats,
@@ -49,6 +56,39 @@ export function TableFloatingToolbar({
   const { t } = useInkadeTranslation();
   const [numericStats, setNumericStats] = useState<TableNumericStats | null>(null);
   const [copiedMode, setCopiedMode] = useState<"markdown" | "csv" | null>(null);
+  const scrollTarget = useEditorScrollTarget(editor);
+
+  useEffect(() => {
+    if (!disabled) return;
+    dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.table, "hide");
+  }, [disabled, editor]);
+
+  const bubbleOptions = useMemo(
+    () => ({
+      strategy: "fixed" as const,
+      placement: "top-start" as const,
+      offset: 6,
+      flip: true,
+      shift: { padding: 8 },
+      ...(scrollTarget ? { scrollTarget } : {}),
+    }),
+    [scrollTarget],
+  );
+
+  const shouldShowBubble = useCallback(
+    ({
+      editor: ed,
+      state,
+    }: {
+      readonly editor: Editor;
+      readonly state: Editor["state"];
+    }) => {
+      if (disabled || !ed.isEditable || isEditorDragging(ed)) return false;
+      if (!state.selection.empty) return false;
+      return ed.isActive("table");
+    },
+    [disabled],
+  );
 
   useEffect(() => {
     const syncStats = (): void => {
@@ -101,23 +141,13 @@ export function TableFloatingToolbar({
 
   return (
     <BubbleMenu
-      appendTo={() => document.body}
-      className="z-50"
+      appendTo={getBubbleMenuPortalTarget}
+      className="top-0 left-0 z-50"
       editor={editor}
       getReferencedVirtualElement={getTableVirtualElement}
-      options={{
-        placement: "top-start",
-        offset: 6,
-        flip: true,
-        shift: { padding: 8 },
-        ...(typeof window !== "undefined" ? { scrollTarget: window } : {}),
-      }}
-      pluginKey="inkadeTableToolbar"
-      shouldShow={({ editor: ed, state }) => {
-        if (disabled || !ed.isEditable || ed.view.dragging) return false;
-        if (!state.selection.empty) return false;
-        return ed.isActive("table");
-      }}
+      options={bubbleOptions}
+      pluginKey={BUBBLE_MENU_PLUGIN_KEYS.table}
+      shouldShow={shouldShowBubble}
       updateDelay={80}
     >
       <div

@@ -25,7 +25,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "../../primitives/button.tsx";
 import {
   Menu,
@@ -37,10 +37,13 @@ import {
   MenuSubTrigger,
 } from "../../primitives/menu.tsx";
 import type { BlockTurnIntoTarget } from "../types.ts";
+import {
+  hideAllEditorBubbleMenus,
+  shouldHideDragHandleForSelection,
+} from "./floating-menu-helpers.ts";
 
 export interface EditorDragHandleProps {
   readonly editor: Editor;
-  readonly onDragStateChange?: ((dragging: boolean) => void) | undefined;
 }
 
 const DRAG_HANDLE_POSITION_CONFIG = {
@@ -78,7 +81,6 @@ const DRAG_HANDLE_NESTED_CONFIG: DragHandleNestedConfig = {
 
 export function EditorDragHandle({
   editor,
-  onDragStateChange,
 }: EditorDragHandleProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [activeTarget, setActiveTarget] = useState<{
@@ -86,33 +88,12 @@ export function EditorDragHandle({
     readonly pos: number;
   } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const hasActiveSelection = useEditorState({
+  const hasActiveTextSelection = useEditorState({
     editor,
-    selector: (ctx) => !ctx.editor.state.selection.empty,
+    selector: (ctx) => shouldHideDragHandleForSelection(ctx.editor.state.selection),
   });
   const gripRef = useRef<HTMLButtonElement | null>(null);
   const didDragRef = useRef(false);
-  const onDragStateChangeRef = useRef(onDragStateChange);
-  onDragStateChangeRef.current = onDragStateChange;
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const clearDrag = (): void => {
-      if (!didDragRef.current) return;
-      didDragRef.current = false;
-      setIsDragging(false);
-      onDragStateChangeRef.current?.(false);
-    };
-    window.addEventListener("dragend", clearDrag);
-    window.addEventListener("drop", clearDrag);
-    window.addEventListener("pointerup", clearDrag);
-    return () => {
-      window.removeEventListener("dragend", clearDrag);
-      window.removeEventListener("drop", clearDrag);
-      window.removeEventListener("pointerup", clearDrag);
-    };
-  }, []);
 
   const handleMenuOpenChange = (nextOpen: boolean): void => {
     setMenuOpen(nextOpen);
@@ -344,25 +325,35 @@ export function EditorDragHandle({
     <DragHandle
       className={cn(
         "inkade-drag-handle not-typeset z-10 hidden items-center gap-0.5 -my-0.5 py-0.5 pr-2 data-[target-kind=listItem]:pr-7 data-[target-kind=taskItem]:pr-3 md:flex",
-        hasActiveSelection && !isDragging && "pointer-events-none opacity-0",
+        hasActiveTextSelection && "pointer-events-none opacity-0",
       )}
       computePositionConfig={DRAG_HANDLE_POSITION_CONFIG}
       editor={editor}
       nested={DRAG_HANDLE_NESTED_CONFIG}
       onElementDragEnd={() => {
-        setIsDragging(false);
-        onDragStateChangeRef.current?.(false);
-        requestAnimationFrame(() => {
+        try {
+          if (!editor.isDestroyed) {
+            editor.view.dispatch(
+              editor.state.tr.setMeta("hideDragHandle", true).setMeta("addToHistory", false),
+            );
+          }
+        } catch {
+          // Ignore if view is unmounted
+        }
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => {
+            didDragRef.current = false;
+          });
+        } else {
           didDragRef.current = false;
-        });
+        }
       }}
       onElementDragStart={() => {
         didDragRef.current = true;
-        setIsDragging(true);
-        onDragStateChangeRef.current?.(true);
         if (menuOpen) {
           handleMenuOpenChange(false);
         }
+        hideAllEditorBubbleMenus(editor);
       }}
       onNodeChange={({ node, pos }) => {
         if (menuOpen) return;
@@ -408,6 +399,9 @@ export function EditorDragHandle({
               e.preventDefault();
               handleMenuOpenChange(true);
             }
+          }}
+          onMouseDown={() => {
+            didDragRef.current = false;
           }}
           ref={gripRef}
           type="button"

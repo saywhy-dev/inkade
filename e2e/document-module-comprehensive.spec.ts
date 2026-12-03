@@ -400,11 +400,47 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
         await expect(blockMenu).toHaveCount(0);
 
         await page.evaluate(() => {
-          (window as unknown as { __e2eDragStarts?: number }).__e2eDragStarts = 0;
-          document.querySelector(".inkade-drag-handle")?.addEventListener("dragstart", () => {
-            const win = window as unknown as { __e2eDragStarts?: number };
+          const win = window as unknown as {
+            __e2eDragStarts?: number;
+            __e2eDragEnds?: number;
+            __e2eMaxRootOverflow?: number;
+            __e2eStopProbe?: () => void;
+          };
+          win.__e2eDragStarts = 0;
+          win.__e2eDragEnds = 0;
+          win.__e2eMaxRootOverflow = 0;
+
+          const measureOverflow = () => {
+            const overflow =
+              document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            if (overflow > (win.__e2eMaxRootOverflow ?? 0)) {
+              win.__e2eMaxRootOverflow = overflow;
+            }
+          };
+
+          const handleEl = document.querySelector(".inkade-drag-handle");
+          const onDragStart = () => {
             win.__e2eDragStarts = (win.__e2eDragStarts ?? 0) + 1;
+            measureOverflow();
+          };
+          const onDragEnd = () => {
+            win.__e2eDragEnds = (win.__e2eDragEnds ?? 0) + 1;
+            measureOverflow();
+          };
+          handleEl?.addEventListener("dragstart", onDragStart);
+          handleEl?.addEventListener("dragend", onDragEnd);
+
+          const observer = new MutationObserver(() => {
+            measureOverflow();
           });
+          observer.observe(document.body, { childList: true, subtree: true, attributes: true });
+          measureOverflow();
+
+          win.__e2eStopProbe = () => {
+            observer.disconnect();
+            handleEl?.removeEventListener("dragstart", onDragStart);
+            handleEl?.removeEventListener("dragend", onDragEnd);
+          };
         });
         await page.mouse.move(p1Box.x + 40, p1Box.y + p1Box.height / 2);
         await page.waitForTimeout(150);
@@ -428,6 +464,104 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
           );
           expect(dragStarts).toBeGreaterThanOrEqual(1);
           await page.mouse.up();
+          await page.waitForFunction(
+            () => ((window as unknown as { __e2eDragEnds?: number }).__e2eDragEnds ?? 0) >= 1,
+          );
+          await page.waitForTimeout(160);
+
+          // Single-block drag drop leaves NodeSelection active, must NOT pop BubbleMenu or root scrollbar
+          await expect(bubbleMenu).toBeHidden();
+          const droppedP2Box = await dragP2.boundingBox();
+          expect(droppedP2Box).not.toBeNull();
+          if (droppedP2Box) {
+            // Move away then hover back onto dropped block while NodeSelection is still active
+            await page.mouse.move(droppedP2Box.x + 20, droppedP2Box.y - 24);
+            await page.mouse.move(droppedP2Box.x + 40, droppedP2Box.y + droppedP2Box.height / 2, {
+              steps: 6,
+            });
+            await page.waitForFunction(() => {
+              const host = document.querySelector(".inkade-drag-handle");
+              const r = document
+                .querySelector('[data-drag-handle-grip="true"]')
+                ?.getBoundingClientRect();
+              if (!host || !r) return false;
+              const style = getComputedStyle(host);
+              return (
+                style.visibility !== "hidden" &&
+                style.opacity === "1" &&
+                r.left > 0 &&
+                r.width > 0 &&
+                r.height > 0
+              );
+            });
+            await expect(grip).toBeVisible();
+
+            // In-place drop on the same block must also recover handle on hover back
+            const secondGripBox = await grip.boundingBox();
+            expect(secondGripBox).not.toBeNull();
+            if (secondGripBox) {
+              const prevEnds = await page.evaluate(
+                () => (window as unknown as { __e2eDragEnds?: number }).__e2eDragEnds ?? 0,
+              );
+              await page.mouse.move(
+                secondGripBox.x + secondGripBox.width / 2,
+                secondGripBox.y + secondGripBox.height / 2,
+              );
+              await page.mouse.down();
+              await page.mouse.move(
+                droppedP2Box.x + 40,
+                droppedP2Box.y + droppedP2Box.height + 14,
+                { steps: 6 },
+              );
+              await page.mouse.move(
+                droppedP2Box.x + 40,
+                droppedP2Box.y + droppedP2Box.height / 2,
+                { steps: 6 },
+              );
+              await page.mouse.up();
+              await page.waitForFunction(
+                (expected) =>
+                  ((window as unknown as { __e2eDragEnds?: number }).__e2eDragEnds ?? 0) >
+                  expected,
+                prevEnds,
+              );
+              await page.waitForTimeout(160);
+              await expect(bubbleMenu).toBeHidden();
+
+              await page.mouse.move(
+                droppedP2Box.x + 48,
+                droppedP2Box.y + droppedP2Box.height / 2,
+                { steps: 4 },
+              );
+              await page.waitForFunction(() => {
+                const host = document.querySelector(".inkade-drag-handle");
+                const r = document
+                  .querySelector('[data-drag-handle-grip="true"]')
+                  ?.getBoundingClientRect();
+                if (!host || !r) return false;
+                const style = getComputedStyle(host);
+                return (
+                  style.visibility !== "hidden" &&
+                  style.opacity === "1" &&
+                  r.left > 0 &&
+                  r.width > 0 &&
+                  r.height > 0
+                );
+              });
+              await expect(grip).toBeVisible();
+            }
+          }
+
+          const maxRootOverflow = await page.evaluate(() => {
+            const win = window as unknown as {
+              __e2eMaxRootOverflow?: number;
+              __e2eStopProbe?: () => void;
+            };
+            win.__e2eStopProbe?.();
+            return win.__e2eMaxRootOverflow ?? 0;
+          });
+          expect(maxRootOverflow).toBeLessThanOrEqual(0);
+          await dragP1.click({ position: { x: 16, y: 8 } });
         }
       }
     }
@@ -848,6 +982,20 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       expect(h2RangeStyles.borderBottomColor).toBe("rgba(0, 0, 0, 0)");
       expect(h2RangeStyles.beforeBg).not.toBe("rgba(0, 0, 0, 0)");
       await expect(bubbleMenu).toBeVisible();
+      const bubbleHostPos = await bubbleMenu.evaluate((el) => {
+        const host = el.parentElement;
+        if (!host) return null;
+        const rect = host.getBoundingClientRect();
+        return {
+          position: getComputedStyle(host).position,
+          top: rect.top,
+          bottom: rect.bottom,
+        };
+      });
+      expect(bubbleHostPos).not.toBeNull();
+      expect(bubbleHostPos?.position).toBe("fixed");
+      expect(bubbleHostPos?.top).toBeGreaterThanOrEqual(0);
+      expect(bubbleHostPos?.bottom).toBeLessThanOrEqual(900);
 
       // 5e. Bottom-margin upward marquee (including callout block) + Left-margin marquee + recovery to text drag
       const p3Box = await p3.boundingBox();

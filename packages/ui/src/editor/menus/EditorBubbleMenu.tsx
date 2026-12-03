@@ -3,8 +3,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { HighlightColor, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { isNodeRangeSelection } from "@tiptap/extension-node-range";
-import { NodeSelection } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import {
@@ -31,7 +29,7 @@ import {
   Wand2Icon,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { cn } from "../../lib/utils.ts";
@@ -42,6 +40,13 @@ import { GlideHighlight } from "../../primitives/glide-highlight.tsx";
 import { Input } from "../../primitives/input.tsx";
 import { Separator } from "../../primitives/separator.tsx";
 import { normalizeExternalUrl } from "../markdown-utils.ts";
+import {
+  BUBBLE_MENU_PLUGIN_KEYS,
+  dispatchBubbleMenuMeta,
+  getBubbleMenuPortalTarget,
+  shouldShowSelectionBubble,
+  useEditorScrollTarget,
+} from "./floating-menu-helpers.ts";
 
 export interface EditorBubbleMenuProps {
   readonly editor: Editor;
@@ -157,36 +162,63 @@ export function EditorBubbleMenu({
           ? "note"
           : null;
 
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof requestAnimationFrame === "undefined") return;
-    const raf = requestAnimationFrame(() => {
-      window.dispatchEvent(new Event("resize"));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [activeDrawer]);
+  const scrollTarget = useEditorScrollTarget(editor);
+  const prevDisabledRef = useRef(disabled);
 
   useEffect(() => {
-    if (disabled || editor.isDestroyed) return;
-    const { selection, doc } = editor.state;
-    if (selection.empty) return;
-    if (
-      editor.isActive("codeBlock") ||
-      editor.isActive("image") ||
-      editor.isActive("inkadeMathBlock")
-    ) {
-      return;
-    }
-    if (doc.textBetween(selection.from, selection.to, " ").trim().length === 0) {
-      return;
-    }
     if (typeof requestAnimationFrame === "undefined") return;
     const raf = requestAnimationFrame(() => {
-      if (!editor.isDestroyed) {
-        editor.view.dispatch(editor.state.tr.setMeta("inkadeSelectionBubble", "show"));
-      }
+      dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, "updatePosition");
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeDrawer, editor]);
+
+  useEffect(() => {
+    const prevDisabled = prevDisabledRef.current;
+    prevDisabledRef.current = disabled;
+    if (prevDisabled === disabled || editor.isDestroyed) return;
+
+    if (disabled) {
+      dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, "hide");
+      return;
+    }
+
+    if (!shouldShowSelectionBubble(editor, false)) return;
+    if (typeof requestAnimationFrame === "undefined") return;
+    const raf = requestAnimationFrame(() => {
+      if (!shouldShowSelectionBubble(editor, false)) return;
+      // Call updatePosition right after show because BubbleMenuView's "show" meta
+      // triggers updatePosition() while isVisible is still false.
+      dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, "show");
+      dispatchBubbleMenuMeta(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, "updatePosition");
     });
     return () => cancelAnimationFrame(raf);
   }, [disabled, editor]);
+
+  const handleBubbleHide = useCallback(() => {
+    setLinkOpen(false);
+    setTurnOpen(false);
+    setHighlightOpen(false);
+    setNoteOpen(false);
+  }, []);
+
+  const bubbleOptions = useMemo(
+    () => ({
+      strategy: "fixed" as const,
+      placement: "top" as const,
+      offset: typeof window !== "undefined" && window.innerWidth < 640 ? 12 : 8,
+      flip: true,
+      shift: { padding: 12 },
+      ...(scrollTarget ? { scrollTarget } : {}),
+      onHide: handleBubbleHide,
+    }),
+    [handleBubbleHide, scrollTarget],
+  );
+
+  const shouldShowBubble = useCallback(
+    ({ editor: ed }: { readonly editor: Editor }) => shouldShowSelectionBubble(ed, disabled),
+    [disabled],
+  );
 
   const colorLabels: Readonly<Record<HighlightColor, string>> = {
     amber: t("reader.highlightAmber"),
@@ -475,39 +507,12 @@ export function EditorBubbleMenu({
 
   return (
     <BubbleMenu
-      appendTo={() => document.body}
-      className="z-50"
+      appendTo={getBubbleMenuPortalTarget}
+      className="top-0 left-0 z-50"
       editor={editor}
-      options={{
-        placement: "top",
-        offset: typeof window !== "undefined" && window.innerWidth < 640 ? 12 : 8,
-        flip: true,
-        shift: { padding: 12 },
-        ...(typeof window !== "undefined" ? { scrollTarget: window } : {}),
-        onHide: () => {
-          setLinkOpen(false);
-          setTurnOpen(false);
-          setHighlightOpen(false);
-          setNoteOpen(false);
-        },
-      }}
-      pluginKey="inkadeSelectionBubble"
-      shouldShow={({ editor: ed, state }) => {
-        if (disabled || !ed.isEditable) return false;
-        if (ed.view.dragging) return false;
-        if (state.selection.empty) return false;
-        if (state.selection instanceof NodeSelection || isNodeRangeSelection(state.selection)) {
-          return false;
-        }
-        if (
-          ed.isActive("codeBlock") ||
-          ed.isActive("image") ||
-          ed.isActive("inkadeMathBlock")
-        ) {
-          return false;
-        }
-        return state.doc.textBetween(state.selection.from, state.selection.to, " ").trim().length > 0;
-      }}
+      options={bubbleOptions}
+      pluginKey={BUBBLE_MENU_PLUGIN_KEYS.selection}
+      shouldShow={shouldShowBubble}
       updateDelay={80}
     >
       <div

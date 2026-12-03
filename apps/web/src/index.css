@@ -20,6 +20,11 @@
   }
 }
 
+html:has(.inkade-shell-root),
+html:has(.inkade-shell-root) body {
+  overflow: hidden;
+}
+
 .safe-area-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
