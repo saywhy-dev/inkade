@@ -101,19 +101,21 @@ export function DailyAgentAndStreamSection({
       )}
 
       {!isReadOnly && dailyDoc && composerOpen && (
-        <AgentComposerPanel
-          collapsible
-          defaultCollapsed={false}
-          documents={composerDocuments}
-          initialMentionedDocs={initialDailyMentionDocs}
-          key={dailyDoc.id}
-          onSubmit={async (payload) => {
-            await quickDispatchMutation.mutateAsync(payload);
-          }}
-          scopeSummary={whoamiQuery.data?.effectiveSummary ?? null}
-          spaces={spaces}
-          submitting={quickDispatchMutation.isPending}
-        />
+        <div className="mx-auto w-full max-w-[780px]">
+          <AgentComposerPanel
+            collapsible
+            defaultCollapsed={false}
+            documents={composerDocuments}
+            initialMentionedDocs={initialDailyMentionDocs}
+            key={dailyDoc.id}
+            onSubmit={async (payload) => {
+              await quickDispatchMutation.mutateAsync(payload);
+            }}
+            scopeSummary={whoamiQuery.data?.effectiveSummary ?? null}
+            spaces={spaces}
+            submitting={quickDispatchMutation.isPending}
+          />
+        </div>
       )}
 
       {streamMode && viewMode === "outline" && (

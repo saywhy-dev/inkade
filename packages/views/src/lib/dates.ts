@@ -33,6 +33,20 @@ export function formatDailyHeading(
   return format(parsed, "yyyy 年 M 月 d 日 · EEEE", { locale: zhCN });
 }
 
+export function formatDailyCompactHeading(
+  dateStr: string,
+  locale: InkadeLocale = getInkadeLocale(),
+): string {
+  const parsed = parseISO(dateStr);
+  if (Number.isNaN(parsed.getTime())) {
+    return dateStr;
+  }
+  if (locale === "en-US") {
+    return format(parsed, "EEE M/d", { locale: enUS });
+  }
+  return format(parsed, "M/d EEE", { locale: zhCN });
+}
+
 export function formatAgendaWeekRange(
   startStr: string,
   endStr: string,

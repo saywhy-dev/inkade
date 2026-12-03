@@ -42,7 +42,8 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-md border border-border/75 bg-muted/95 p-0.5 shadow-[var(--elevation-inset-field)] dark:border-white/10 dark:bg-black/28",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-md border border-border/75 bg-muted/95 shadow-[var(--elevation-inset-field)] dark:border-white/10 dark:bg-black/28",
+      size === "sm" ? "p-px" : "p-0.5",
       className,
     ),
     "data-size": size,

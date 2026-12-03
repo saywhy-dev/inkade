@@ -176,7 +176,9 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
         <TasksFilterBar
           activeFilterCount={activeFilterCount}
           availableTags={availableTags}
+          boardGroupBy={viewMode === "board" ? boardGroupBy : undefined}
           filterPopoverOpen={filterPopoverOpen}
+          onBoardGroupByChange={viewMode === "board" ? setBoardGroupBy : undefined}
           onFilterPopoverOpenChange={setFilterPopoverOpen}
           onPriorityFilterChange={setPriorityFilter}
           onSearchQueryChange={setSearchQuery}
@@ -218,6 +220,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           <TasksBoardView
             activeTagFilter={tagFilter || undefined}
             groupBy={boardGroupBy}
+            hideGroupControls
             onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
             onDispatchAde={(item) =>
               dispatchOrOpenThreadDialog(

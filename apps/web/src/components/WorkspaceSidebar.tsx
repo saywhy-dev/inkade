@@ -376,7 +376,7 @@ export function WorkspaceSidebar({
 
             {pinnedDocs.length > 0 ? (
               <div className="flex flex-col gap-1">
-                <div className="px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/85">
+                <div className="px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   {t("nav.pinned")}
                 </div>
                 <GlideHighlight
@@ -411,7 +411,7 @@ export function WorkspaceSidebar({
 
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between px-2.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/85">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                   {t("nav.spaces")}
                 </span>
                 <button

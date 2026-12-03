@@ -147,7 +147,7 @@ export function TaskSchedulePopover({
       disabled={disabled || pending}
       size="xs"
       title={triggerAriaLabel ?? t("tasks.whenLabel")}
-      variant="outline"
+      variant="ghost"
     >
       <CalendarClockIcon className="size-3.5" />
       {!compact && <span className="hidden sm:inline">{t("tasks.whenLabel")}</span>}

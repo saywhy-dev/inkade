@@ -91,7 +91,7 @@ export function TypographySettingsPanel({
 
   return (
     <div className="flex flex-col gap-3.5" data-testid="typography-popover-panel">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2 pr-8">
         <span className="text-xs font-semibold text-foreground">
           {t("reader.typographyPanelTitle")}
         </span>
@@ -200,7 +200,7 @@ export function TypographySettingsPanel({
               <button
                 aria-pressed={active}
                 className={cn(
-                  "flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
+                  "flex items-center justify-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
                   active
                     ? "border-primary bg-primary/10 font-semibold text-foreground"
                     : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",

@@ -303,7 +303,7 @@ function AppShellInner(): React.ReactElement {
 
   const sidebarPane = useResizablePane({
     storageKey: "inkade:pane:sidebar",
-    defaultWidth: 228,
+    defaultWidth: 244,
     minWidth: 200,
     maxWidth: 320,
     side: "left",
@@ -531,6 +531,7 @@ function AppShellInner(): React.ReactElement {
   const isPaneManagedRoute =
     pathname === "/library" ||
     pathname === "/inbox" ||
+    pathname === "/threads" ||
     pathname === "/ask" ||
     pathname === "/graph" ||
     pathname.startsWith("/spaces/") ||

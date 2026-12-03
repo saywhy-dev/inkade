@@ -205,7 +205,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.keyboard.press("Shift+V");
     const excerptLabel = page.locator("label", { hasText: "显示正文摘要" });
     await expect(excerptLabel).toBeVisible();
-    await excerptLabel.locator('[role="checkbox"]').click();
+    await excerptLabel.locator('[role="switch"]').click();
     await page.keyboard.press("Escape");
 
     await page.reload();

@@ -18,6 +18,10 @@ import {
   cn,
   ConflictRadarBanner,
   Input,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
   ScrollArea,
   ThinkingIndicator,
 } from "@inkade/ui";
@@ -27,6 +31,7 @@ import {
   ArrowLeftIcon,
   ExternalLinkIcon,
   GitCompareIcon,
+  MoreHorizontalIcon,
   RotateCcwIcon,
   SendHorizontalIcon,
 } from "lucide-react";
@@ -112,7 +117,7 @@ export function InboxThreadDetail({
     const approval = binding.pendingApproval;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
+        <div className="flex min-h-11 sm:h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-1.5 sm:py-0">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -123,17 +128,34 @@ export function InboxThreadDetail({
             </Badge>
             <span className="truncate text-sm font-medium text-foreground">{binding.title}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {metaControls}
-            {targetDoc && (
-              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="ghost">
-                <ExternalLinkIcon />
-                <span>{t("inbox.openDocForConflict")}</span>
-              </Button>
-            )}
-            <Button onClick={() => onOpenThreads(false)} size="xs" variant="ghost">
-              <span>{t("inbox.openThreadsConsole")}</span>
-            </Button>
+            <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("document.moreActionsAria")}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              >
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {targetDoc && (
+                  <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
+                    <ExternalLinkIcon />
+                    <span>{t("inbox.openDocForConflict")}</span>
+                  </MenuItem>
+                )}
+                <MenuItem onClick={() => onOpenThreads(false)}>
+                  <ExternalLinkIcon />
+                  <span>{t("inbox.openThreadsConsole")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </div>
         </div>
 
@@ -153,7 +175,7 @@ export function InboxThreadDetail({
               />
             ) : null}
             {binding.lastSummary && (
-              <div className="rounded-lg border border-border/60 bg-muted/20 p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <div className="rounded-lg border border-border/70 bg-card p-3.5 text-xs leading-relaxed text-muted-foreground">
                 {binding.lastSummary}
               </div>
             )}
@@ -168,7 +190,7 @@ export function InboxThreadDetail({
     const targetDoc = docsById.get(conflict.documentId);
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
+        <div className="flex min-h-11 sm:h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-1.5 sm:py-0">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -181,8 +203,9 @@ export function InboxThreadDetail({
               {targetDoc?.title ?? conflict.documentId}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {metaControls}
+            <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
             <Button onClick={() => onOpenDocument(conflict.documentId)} size="xs" variant="secondary">
               <GitCompareIcon />
               <span>{t("inbox.openDocForConflict")}</span>
@@ -303,7 +326,7 @@ export function InboxThreadDetail({
     const targetDoc = run.documentId ? docsById.get(run.documentId) : undefined;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
+        <div className="flex min-h-11 sm:h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-1.5 sm:py-0">
           <div className="flex min-w-0 items-center gap-2">
             <Button
               aria-label={t("inbox.backToQueue")}
@@ -320,8 +343,9 @@ export function InboxThreadDetail({
             </Badge>
             <span className="truncate text-sm font-medium text-foreground">{item.title}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             {metaControls}
+            <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
             {onRetryBriefing ? (
               <Button
                 loading={retryBriefingPending}
@@ -333,25 +357,40 @@ export function InboxThreadDetail({
                 <span>{t("inbox.retryBriefing")}</span>
               </Button>
             ) : null}
-            {onDismissBriefing ? (
-              <Button
-                loading={dismissBriefingPending}
-                onClick={() => onDismissBriefing(run.id)}
-                size="xs"
-                variant="ghost"
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("document.moreActionsAria")}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
               >
-                <ArchiveIcon />
-                <span>{t("inbox.dismissBriefing")}</span>
-              </Button>
-            ) : null}
-            {targetDoc ? (
-              <Button onClick={() => onOpenDocument(targetDoc.id)} size="xs" variant="ghost">
-                <span>{t("inbox.openDocForConflict")}</span>
-              </Button>
-            ) : null}
-            <Button onClick={() => onOpenThreads(false)} size="xs" variant="ghost">
-              <span>{t("inbox.openThreadsConsole")}</span>
-            </Button>
+                <MoreHorizontalIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {onDismissBriefing ? (
+                  <MenuItem
+                    disabled={dismissBriefingPending}
+                    onClick={() => onDismissBriefing(run.id)}
+                  >
+                    <ArchiveIcon />
+                    <span>{t("inbox.dismissBriefing")}</span>
+                  </MenuItem>
+                ) : null}
+                {targetDoc ? (
+                  <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
+                    <ExternalLinkIcon />
+                    <span>{t("inbox.openDocForConflict")}</span>
+                  </MenuItem>
+                ) : null}
+                <MenuItem onClick={() => onOpenThreads(false)}>
+                  <ExternalLinkIcon />
+                  <span>{t("inbox.openThreadsConsole")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </div>
         </div>
         <ScrollArea className="min-h-0 flex-1">
@@ -447,7 +486,7 @@ export function InboxThreadDetail({
           : null;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
+      <div className="flex min-h-11 sm:h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-1.5 sm:py-0">
         <div className="flex min-w-0 items-center gap-2">
           <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
             <ArrowLeftIcon />
@@ -464,8 +503,9 @@ export function InboxThreadDetail({
             {binding.title || binding.externalThreadId}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           {metaControls}
+          <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
           {!isCompleted && (
             <Button
               loading={retryPending}
@@ -477,27 +517,35 @@ export function InboxThreadDetail({
               <span>{t("inbox.retryRun")}</span>
             </Button>
           )}
-          <Button
-            loading={archivePending}
-            onClick={() => onArchiveBinding(binding.id)}
-            size="xs"
-            variant="ghost"
-          >
-            <ArchiveIcon />
-            <span>{t("inbox.dismissAlert")}</span>
-          </Button>
-          {targetDoc && (
-            <Button
-              onClick={() => onOpenDocument(targetDoc.id)}
-              size="xs"
-              variant={isCompleted ? "secondary" : "ghost"}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("document.moreActionsAria")}
+                  size="icon-xs"
+                  variant="ghost"
+                />
+              }
             >
-              <span>{t("inbox.openDocForConflict")}</span>
-            </Button>
-          )}
-          <Button onClick={() => onOpenThreads(false)} size="xs" variant="ghost">
-            <span>{t("inbox.openThreadsConsole")}</span>
-          </Button>
+              <MoreHorizontalIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem disabled={archivePending} onClick={() => onArchiveBinding(binding.id)}>
+                <ArchiveIcon />
+                <span>{t("inbox.dismissAlert")}</span>
+              </MenuItem>
+              {targetDoc && (
+                <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
+                  <ExternalLinkIcon />
+                  <span>{t("inbox.openDocForConflict")}</span>
+                </MenuItem>
+              )}
+              <MenuItem onClick={() => onOpenThreads(false)}>
+                <ExternalLinkIcon />
+                <span>{t("inbox.openThreadsConsole")}</span>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         </div>
       </div>
 
@@ -505,7 +553,7 @@ export function InboxThreadDetail({
         <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
           {isCompleted ? (
             <div
-              className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4"
+              className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4"
               data-slot="inbox-completion-evidence"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -524,7 +572,7 @@ export function InboxThreadDetail({
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4">
+            <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="uppercase">{binding.adeKind}</span>
                 {targetDoc && <span>{targetDoc.title}</span>}

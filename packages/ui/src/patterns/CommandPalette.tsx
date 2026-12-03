@@ -498,7 +498,7 @@ export function CommandPalette({
             </div>
           )}
           <CommandPanel>
-            <CommandList>
+            <CommandList className="pb-2">
               {loading && (
                 <div aria-busy="true" className="flex flex-col gap-1 px-2 py-2">
                   <Skeleton className="mx-2 mb-1 h-3 w-20" />
@@ -625,7 +625,7 @@ export function CommandPalette({
                             {entry.entryType === "action" && (
                               <div className="flex w-full min-w-0 items-center justify-between gap-2">
                                 <div className="flex min-w-0 items-center gap-2.5">
-                                  <span className="shrink-0 text-muted-foreground">
+                                  <span className="shrink-0 text-muted-foreground [&_svg]:text-current">
                                     {entry.action.icon ?? <SparklesIcon className="size-4" />}
                                   </span>
                                   <div className="flex min-w-0 flex-col">
@@ -654,8 +654,8 @@ export function CommandPalette({
             </CommandList>
           </CommandPanel>
 
-          <CommandFooter className="gap-y-1">
-            <div className="flex min-w-0 items-center gap-2">
+          <CommandFooter className="flex-nowrap gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <CommandIcon className="size-3.5 shrink-0" />
               <span className="truncate">
                 {hintText ??
@@ -664,7 +664,7 @@ export function CommandPalette({
                     : t("command.footerTitle"))}
               </span>
             </div>
-            <div className="hidden flex-wrap items-center gap-x-2.5 gap-y-1 sm:flex">
+            <div className="hidden shrink-0 flex-nowrap items-center gap-x-2.5 whitespace-nowrap sm:flex">
               <span className="flex items-center gap-1">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd>
@@ -674,19 +674,9 @@ export function CommandPalette({
                 <Kbd>↵</Kbd>
                 <span>{t("command.openHint")}</span>
               </span>
-              <span className="flex items-center gap-1">
+              <span className="hidden items-center gap-1 md:flex">
                 <Kbd>⇧⏎</Kbd>
                 <span>{t("command.splitHint")}</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <Kbd>⌘⏎</Kbd>
-                <span>{t("command.dispatchHint")}</span>
-              </span>
-              <span className="flex items-center gap-1">
-                <Kbd>Tab</Kbd>
-                <span>
-                  {scopeLockChip ? t("command.scopeUnlockHint") : t("command.scopeLockHint")}
-                </span>
               </span>
               <span className="flex items-center gap-1">
                 <Kbd>Esc</Kbd>

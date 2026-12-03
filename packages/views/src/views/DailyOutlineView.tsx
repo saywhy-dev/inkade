@@ -247,6 +247,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                       bindings={bindingsQuery.data ?? []}
                       deferBaseDate={activeDate}
                       documentId={dailyDoc.id}
+                      hideRootBreadcrumbTitle={!focusRootId}
                       highlightedNodeId={highlightedNodeId}
                       initialFocusRootId={focusRootId}
                       nodes={nodes}

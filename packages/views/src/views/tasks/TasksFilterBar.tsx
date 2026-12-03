@@ -23,15 +23,18 @@ import {
   SelectValue,
   TagPill,
 } from "@inkade/ui";
-import { SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
+import type { TasksBoardGroupMode } from "../TasksBoardView.tsx";
 import type { TaskSourceEngineFilter, TaskStatusFilter } from "./types.ts";
 
 export interface TasksFilterBarProps {
   readonly activeFilterCount: number;
   readonly availableTags: ReadonlyArray<readonly [string, number]>;
+  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
   readonly filterPopoverOpen: boolean;
+  readonly onBoardGroupByChange?: ((next: TasksBoardGroupMode) => void) | undefined;
   readonly onFilterPopoverOpenChange: (open: boolean) => void;
   readonly onPriorityFilterChange: (next: string) => void;
   readonly onSourceEngineFilterChange?: ((next: TaskSourceEngineFilter) => void) | undefined;
@@ -51,7 +54,9 @@ export interface TasksFilterBarProps {
 export function TasksFilterBar({
   activeFilterCount,
   availableTags,
+  boardGroupBy,
   filterPopoverOpen,
+  onBoardGroupByChange,
   onFilterPopoverOpenChange,
   onPriorityFilterChange,
   onSourceEngineFilterChange,
@@ -95,7 +100,7 @@ export function TasksFilterBar({
               />
             }
           >
-            <SlidersHorizontalIcon className="size-3.5" />
+            <FilterIcon className="size-3.5" />
             <span>{t("tasks.filterButton")}</span>
             {activeFilterCount > 0 && (
               <span className="rounded bg-primary/15 px-1 font-mono text-[10px] font-semibold text-primary tabular-nums">
@@ -277,7 +282,23 @@ export function TasksFilterBar({
         )}
       </div>
 
-      <div className="ml-auto shrink-0">
+      <div className="flex flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
+        {boardGroupBy && onBoardGroupByChange && (
+          <SegmentedControl aria-label={t("tasks.boardGroupLabel")} size="sm">
+            <SegmentedControlItem
+              data-checked={boardGroupBy === "schedule" ? "" : undefined}
+              onClick={() => onBoardGroupByChange("schedule")}
+            >
+              {t("tasks.boardGroupSchedule")}
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              data-checked={boardGroupBy === "priority" ? "" : undefined}
+              onClick={() => onBoardGroupByChange("priority")}
+            >
+              {t("tasks.boardGroupPriority")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        )}
         <SegmentedControl size="sm">
           {(["all", "open", "completed"] as const).map((status) => (
             <SegmentedControlItem

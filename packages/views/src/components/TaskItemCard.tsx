@@ -28,10 +28,9 @@ import {
   CalendarDaysIcon,
   CheckIcon,
   ChevronDownIcon,
+  CircleDashedIcon,
   ClockIcon,
   FileTextIcon,
-  FlagIcon,
-  InboxIcon,
   ListChecksIcon,
   MoonIcon,
   PanelRightOpenIcon,
@@ -191,7 +190,6 @@ export function TaskItemCard({
             aria-hidden="true"
             className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)}
           />
-          <FlagIcon className={cn("size-3", priorityStyle.iconClass)} />
           <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
         </span>
       )}
@@ -214,7 +212,7 @@ export function TaskItemCard({
         </span>
       ) : (
         <span className="inline-flex items-center gap-1 text-muted-foreground">
-          <InboxIcon className="size-3 shrink-0" />
+          <CircleDashedIcon className="size-3 shrink-0" />
           <span>{t("tasks.anytimeBadge")}</span>
         </span>
       )}
@@ -328,12 +326,12 @@ export function TaskItemCard({
       >
         <FileTextIcon className="size-3 shrink-0 opacity-75" />
         {!isDailyDoc && (
-          <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground/80">
+          <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
             {t(sourceBadgeKey)} ·
           </span>
         )}
         <span className="min-w-0 flex-1 truncate">
-          {compact && item.document.dailyDate ? item.document.dailyDate : item.document.title}
+          {item.document.title}
         </span>
       </button>
 
@@ -413,10 +411,10 @@ export function TaskItemCard({
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-1.5 overflow-hidden transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
+        "group relative flex flex-col gap-1.5 transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
         compact
-          ? "rounded-lg border p-2.5"
-          : "min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2",
+          ? "overflow-hidden rounded-lg border p-2.5"
+          : "overflow-visible min-h-[44px] justify-center rounded-md border-b border-border/45 px-2.5 py-2",
         recentlyCompleted
           ? compact
             ? "border-border/60 bg-background opacity-55"
@@ -443,13 +441,15 @@ export function TaskItemCard({
       ref={cardRef}
       tabIndex={onSelectCard ? -1 : undefined}
     >
-      <div className="flex items-start gap-2">
+      <div className="relative flex items-start gap-2">
         {/* Batch multi-select toggle (distinct from completion checkbox to keep a11y & checkbox queries clean) */}
         {!readonly && onToggleBatchSelect && !compact && (
           <div
             className={cn(
               "mt-0.5 shrink-0",
-              !(checkedForBatch || selectionActive) && "hidden sm:block",
+              checkedForBatch || selectionActive
+                ? "relative"
+                : "hidden sm:flex sm:absolute sm:-left-6 sm:top-0.5",
             )}
             onClick={(e) => e.stopPropagation()}
           >
@@ -546,6 +546,7 @@ export function TaskItemCard({
           {onOpenDetail && !compact && (
             <Button
               aria-label={t("tasks.openDetailAria")}
+              className="hidden sm:inline-flex"
               onClick={() => onOpenDetail(item)}
               size="xs"
               title={t("tasks.openDetailAria")}
@@ -558,6 +559,7 @@ export function TaskItemCard({
           {!readonly && onDispatchAde && !compact && (
             <Button
               aria-label={t("tasks.dispatchAde")}
+              className="hidden sm:inline-flex"
               onClick={() => onDispatchAde(item)}
               size="xs"
               title={t("tasks.dispatchAde")}

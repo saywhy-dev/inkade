@@ -389,7 +389,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     const boardView = page.getByTestId("tasks-board-view");
     await expect(boardView).toBeVisible();
     await expect(boardView).toContainText(syntaxTaskTitle);
-    await boardView.getByRole("button", { name: "按优先级" }).click();
+    await page.getByRole("button", { name: "按优先级" }).click();
     await expect(boardView).toContainText("P1 紧急");
     await expect(boardView).toContainText(syntaxTaskTitle);
 
@@ -599,8 +599,8 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
     const displayPopover = page.locator('[data-slot="popover-popup"]');
     await expect(displayPopover).toBeVisible();
-    await displayPopover.getByRole("checkbox", { name: "显示 #标签" }).click();
-    await displayPopover.getByRole("checkbox", { name: "显示结构化属性" }).click();
+    await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
+    await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
     await page.keyboard.press("Escape");
 
     const tagsTrigger = page.getByTestId(`library-inline-tags-${articleId}`);

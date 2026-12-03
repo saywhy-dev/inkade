@@ -83,7 +83,7 @@ export function SidebarViewsAndTagsSection({
             >
               <HashIcon className="size-3 shrink-0 opacity-60" />
               <span className="truncate">{node.segment}</span>
-              <span className="ml-auto font-mono text-[11px] text-muted-foreground/70 tabular-nums">
+              <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
                 {node.totalCount}
               </span>
             </button>
@@ -97,7 +97,7 @@ export function SidebarViewsAndTagsSection({
     <>
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between px-2.5">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/85">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("nav.savedViews")}
           </span>
           <button
@@ -172,7 +172,7 @@ export function SidebarViewsAndTagsSection({
           <button
             aria-expanded={tagsExpanded}
             aria-label={t("nav.toggleTagsAria")}
-            className="flex w-full cursor-pointer items-center justify-between px-2.5 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground/85 transition-colors hover:text-foreground"
+            className="flex w-full cursor-pointer items-center justify-between px-2.5 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
             onClick={onToggleTagsExpanded}
             type="button"
           >
@@ -185,7 +185,7 @@ export function SidebarViewsAndTagsSection({
               />
               <span>{t("nav.tags")}</span>
             </span>
-            <span className="font-mono text-[10px] text-muted-foreground/70 tabular-nums">
+            <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
               {nestedTagTree.length}
             </span>
           </button>

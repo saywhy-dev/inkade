@@ -200,7 +200,7 @@ export function useCommandPaletteActions({
         id: `clip-url-inbox:${detectedClipUrl}`,
         label: t("command.clipUrlInboxFallbackLabel"),
         description: t("command.clipUrlInboxFallbackDesc", { url: detectedClipUrl }),
-        icon: <InboxIcon className="size-4 text-primary" />,
+        icon: <InboxIcon className="size-4 text-muted-foreground" />,
         alwaysShow: true,
         onSelect: () => {
           void navigate({
@@ -346,7 +346,7 @@ export function useCommandPaletteActions({
         id: "open-daily-serendipity",
         label: t("command.openSerendipityLabel"),
         description: t("command.openSerendipityDesc"),
-        icon: <CalendarDaysIcon className="size-4 text-primary" />,
+        icon: <CalendarDaysIcon className="size-4 text-muted-foreground" />,
         keywords: ["serendipity", "review", "random", "notes", "daily"],
         onSelect: () => {
           if (!pathname.startsWith("/daily")) {

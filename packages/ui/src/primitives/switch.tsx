@@ -11,7 +11,7 @@ export function Switch({
   return (
     <SwitchPrimitive.Root
       className={cn(
-        "inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 items-center rounded-full border border-transparent p-px outline-none transition-[background-color,box-shadow] duration-200 [--thumb-size:--spacing(5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] data-disabled:cursor-not-allowed data-checked:bg-primary dark:data-checked:bg-indigo-500 data-unchecked:bg-input dark:data-unchecked:bg-white/15 data-disabled:opacity-64 sm:[--thumb-size:--spacing(4)]",
+        "inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 items-center rounded-full border border-foreground/38 p-px outline-none transition-[background-color,border-color,box-shadow] duration-200 [--thumb-size:--spacing(5)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] data-disabled:cursor-not-allowed data-checked:border-transparent data-checked:bg-primary dark:border-white/28 dark:data-checked:border-transparent dark:data-checked:bg-indigo-500 data-unchecked:bg-foreground/26 dark:data-unchecked:bg-white/22 data-disabled:opacity-64 sm:[--thumb-size:--spacing(4)]",
         className,
       )}
       data-slot="switch"

@@ -97,21 +97,21 @@ export function SidebarWorkspaceMenu({
   return (
     <>
       {/* Sidebar Header: Zero border-b */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-1.5 pl-2.5 pr-3.5">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-0.5 px-1.5">
         <Menu>
           <MenuTrigger
             render={
               <button
                 aria-label={t("nav.workspaceSwitcherAria")}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-sidebar-accent active:scale-[0.985]"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-lg px-1 py-1 text-left transition-colors hover:bg-sidebar-accent active:scale-[0.985]"
                 type="button"
               />
             }
           >
-            <span className="flex size-5.5 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-[11px] font-semibold text-foreground">
+            <span className="flex size-4.5 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-[11px] font-semibold text-foreground">
               {workspaceInitial}
             </span>
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-foreground">
+            <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold tracking-tight text-foreground">
               {workspaceName}
             </span>
             {whoami && whoami.scope.permission !== "admin" ? (
@@ -119,7 +119,7 @@ export function SidebarWorkspaceMenu({
                 {permissionLabels[whoami.scope.permission]}
               </Badge>
             ) : null}
-            <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
           </MenuTrigger>
 
           <MenuPopup align="start" className="w-64">
@@ -226,16 +226,6 @@ export function SidebarWorkspaceMenu({
         </Menu>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            aria-label={t("nav.newDocument")}
-            className="transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985]"
-            onClick={onOpenNewDoc}
-            size="icon-xs"
-            title={t("nav.newDocument")}
-            variant="ghost"
-          >
-            <FilePlus2Icon />
-          </Button>
           {isDrawer ? (
             <Button
               aria-label={t("common.close")}
@@ -273,19 +263,29 @@ export function SidebarWorkspaceMenu({
         </div>
       </div>
 
-      {/* ⌘K Trigger */}
-      <div className="pl-2.5 pr-3.5 pt-2 pb-1">
+      {/* ⌘K Trigger & Quick New Document */}
+      <div className="flex items-center gap-1.5 pl-2.5 pr-3.5 pt-2 pb-1">
         <button
-          className="flex h-7 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-border/75 bg-background/75 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground active:scale-[0.99]"
+          className="flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md border border-border/75 bg-background/75 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground active:scale-[0.99]"
           onClick={onOpenCommandPalette}
           type="button"
         >
-          <span className="flex items-center gap-2">
-            <SearchIcon className="size-3.5" />
-            <span>{t("nav.searchOrCommand")}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <SearchIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{t("nav.searchOrCommand")}</span>
           </span>
           {!isDrawer ? <Kbd>⌘K</Kbd> : null}
         </button>
+        <Button
+          aria-label={t("nav.newDocument")}
+          className="size-7 shrink-0 border-border/75 bg-background/75 text-muted-foreground hover:bg-background hover:text-foreground active:scale-[0.985] sm:size-7"
+          onClick={onOpenNewDoc}
+          size="icon-sm"
+          title={t("nav.newDocument")}
+          variant="outline"
+        >
+          <FilePlus2Icon className="size-3.5" />
+        </Button>
       </div>
     </>
   );

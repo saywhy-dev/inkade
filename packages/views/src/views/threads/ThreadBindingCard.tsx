@@ -359,7 +359,7 @@ export function ThreadBindingCard({
             {sourceDoc?.title ?? binding.documentId}
           </span>
           {binding.nodeId && (
-            <span className="font-mono text-[10px] opacity-75">
+            <span className="font-mono text-[10px] text-muted-foreground">
               #{binding.nodeId.slice(0, 8)}
             </span>
           )}

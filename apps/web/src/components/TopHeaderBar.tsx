@@ -93,6 +93,7 @@ export function TopHeaderBar({
   const headerRef = useRef<HTMLElement | null>(null);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
+  const effectiveHideQuickCapture = hideQuickCapture || pathname === "/inbox";
 
   useEffect(() => {
     headerTooltipHandle.close();
@@ -181,6 +182,7 @@ export function TopHeaderBar({
     (pathname === "/daily" ||
       pathname.startsWith("/daily/") ||
       pathname === "/tasks" ||
+      pathname === "/inbox" ||
       pathname === "/library" ||
       pathname.startsWith("/spaces/") ||
       pathname.startsWith("/docs/") ||
@@ -190,7 +192,7 @@ export function TopHeaderBar({
     <TooltipProvider closeDelay={0} delay={80}>
       <header
         className={cn(
-          "sticky top-0 z-20 flex h-11 shrink-0 items-center justify-between gap-2 bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
+          "sticky top-0 z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
           isSettingsRoute && "md:hidden",
         )}
         data-slot="app-topbar"
@@ -281,13 +283,10 @@ export function TopHeaderBar({
                   {mobileCurrentRoute.meta}
                 </span>
               ) : null}
-              {(exceptionsCount > 0 || activeAgentTools.length > 0) && (
+              {activeAgentTools.length > 0 && (
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    activeAgentTools.length > 0 ? "bg-emerald-500" : "bg-amber-500",
-                  )}
+                  className="size-1.5 shrink-0 rounded-full bg-emerald-500"
                 />
               )}
               <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
@@ -306,49 +305,116 @@ export function TopHeaderBar({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {activeRunCount > 0 ? (
-            <span
-              aria-label={
-                activeAgentTools.length > 0
-                  ? t("nav.agentToolAria", { count: activeAgentTools.length })
-                  : t("nav.activeAgentRunning", { count: activeRunCount })
-              }
-              className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
-              data-slot="topbar-agent-activity"
-              role="status"
-              title={
-                activeAgentTools[0]
-                  ? activeAgentTools[0].tokenName
-                    ? t("nav.agentToolActiveWithToken", {
-                        token: activeAgentTools[0].tokenName,
-                        tool: activeAgentTools[0].toolName,
-                      })
-                    : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
-                  : t("nav.activeAgentRunning", { count: activeRunCount })
-              }
-            >
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
-                data-motion-essential="pulse"
-              />
-              <span className="tabular-nums">{activeRunCount}</span>
-            </span>
-          ) : null}
-
           {isSettingsRoute ? (
-            <Button
-              className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
-              onClick={onBackToWorkspace}
-              size="sm"
-              variant="outline"
-            >
-              <ArrowLeftIcon className="shrink-0" />
-              <span className="truncate">{t("common.backToWorkspace")}</span>
-            </Button>
+            <>
+              {activeRunCount > 0 ? (
+                <span
+                  aria-label={
+                    activeAgentTools.length > 0
+                      ? t("nav.agentToolAria", { count: activeAgentTools.length })
+                      : t("nav.activeAgentRunning", { count: activeRunCount })
+                  }
+                  className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
+                  data-slot="topbar-agent-activity"
+                  role="status"
+                  title={
+                    activeAgentTools[0]
+                      ? activeAgentTools[0].tokenName
+                        ? t("nav.agentToolActiveWithToken", {
+                            token: activeAgentTools[0].tokenName,
+                            tool: activeAgentTools[0].toolName,
+                          })
+                        : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
+                      : t("nav.activeAgentRunning", { count: activeRunCount })
+                  }
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    data-motion-essential="pulse"
+                  />
+                  <span className="tabular-nums">{activeRunCount}</span>
+                </span>
+              ) : null}
+              <Button
+                className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
+                onClick={onBackToWorkspace}
+                size="sm"
+                variant="outline"
+              >
+                <ArrowLeftIcon className="shrink-0" />
+                <span className="truncate">{t("common.backToWorkspace")}</span>
+              </Button>
+            </>
           ) : (
             <>
-              {!hideQuickCapture ? (
+              {!hideInspector && hasDocToc && onToggleRightRail ? (
+                <TooltipTrigger
+                  handle={headerTooltipHandle}
+                  payload={t("nav.sidebarModeDoc")}
+                  render={
+                    <Button
+                      aria-label={t("nav.sidebarModeDoc")}
+                      aria-pressed={activeRightRail === "toc"}
+                      className="hidden lg:inline-flex"
+                      onClick={() => onToggleRightRail("toc")}
+                      size="sm"
+                      variant={activeRightRail === "toc" ? "secondary" : "ghost"}
+                    >
+                      <ListTreeIcon />
+                      <span>{t("nav.sidebarModeDoc")}</span>
+                    </Button>
+                  }
+                />
+              ) : null}
+              {(!hideInspector && hasDocToc && onToggleRightRail) &&
+                (activeRunCount > 0 || !effectiveHideQuickCapture || !hideInspector) && (
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
+                  />
+                )}
+              {!(
+                !hideInspector &&
+                hasDocToc &&
+                onToggleRightRail
+              ) &&
+                (activeRunCount > 0 || !effectiveHideQuickCapture) && (
+                  <span
+                    aria-hidden="true"
+                    className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
+                  />
+                )}
+              {activeRunCount > 0 ? (
+                <span
+                  aria-label={
+                    activeAgentTools.length > 0
+                      ? t("nav.agentToolAria", { count: activeAgentTools.length })
+                      : t("nav.activeAgentRunning", { count: activeRunCount })
+                  }
+                  className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
+                  data-slot="topbar-agent-activity"
+                  role="status"
+                  title={
+                    activeAgentTools[0]
+                      ? activeAgentTools[0].tokenName
+                        ? t("nav.agentToolActiveWithToken", {
+                            token: activeAgentTools[0].tokenName,
+                            tool: activeAgentTools[0].toolName,
+                          })
+                        : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
+                      : t("nav.activeAgentRunning", { count: activeRunCount })
+                  }
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    data-motion-essential="pulse"
+                  />
+                  <span className="tabular-nums">{activeRunCount}</span>
+                </span>
+              ) : null}
+              {!effectiveHideQuickCapture ? (
                 <TooltipTrigger
                   handle={headerTooltipHandle}
                   payload={t("nav.quickCaptureAria")}
@@ -361,24 +427,6 @@ export function TopHeaderBar({
                     >
                       <PlusIcon />
                       <span>{t("nav.quickCapture")}</span>
-                    </Button>
-                  }
-                />
-              ) : null}
-              {!hideInspector && hasDocToc && onToggleRightRail ? (
-                <TooltipTrigger
-                  handle={headerTooltipHandle}
-                  payload={t("nav.sidebarModeDoc")}
-                  render={
-                    <Button
-                      aria-label={t("nav.sidebarModeDoc")}
-                      aria-pressed={activeRightRail === "toc"}
-                      onClick={() => onToggleRightRail("toc")}
-                      size="sm"
-                      variant={activeRightRail === "toc" ? "secondary" : "ghost"}
-                    >
-                      <ListTreeIcon />
-                      <span className="hidden lg:inline">{t("nav.sidebarModeDoc")}</span>
                     </Button>
                   }
                 />

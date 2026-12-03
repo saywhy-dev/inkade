@@ -154,7 +154,7 @@ export function InboxDocumentDetail({
         : null;
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2">
+        <div className="flex min-h-11 sm:h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-1.5 sm:py-0">
           <div className="flex min-w-0 items-center gap-2">
             <Button className="md:hidden" onClick={onBackToQueue} size="xs" variant="ghost">
               <ArrowLeftIcon />
@@ -280,7 +280,7 @@ export function InboxDocumentDetail({
                 onApplyResolvedMarkdown={(resolved) => onApplyReview(fullDoc, resolved)}
               />
             ) : (
-              <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-4 text-xs text-muted-foreground">
+              <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4 text-xs text-muted-foreground">
                 {latestReviewRevision?.changeSummary || item.batchSummary ? (
                   <p className="font-medium text-foreground">
                     {latestReviewRevision?.changeSummary === "Initial version"

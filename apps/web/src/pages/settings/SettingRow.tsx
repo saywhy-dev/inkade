@@ -58,7 +58,7 @@ export function SettingsGroup({
       ) : null}
       <div
         className={cn(
-          "divide-y divide-border rounded-lg border border-border bg-card text-card-foreground",
+          "divide-y divide-border/70 border-y border-border/70 bg-transparent text-card-foreground",
           className,
         )}
       >

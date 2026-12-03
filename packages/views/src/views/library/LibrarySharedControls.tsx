@@ -203,12 +203,14 @@ export function LibrarySortControls({
 }
 
 export function LibraryPaginationFooter({
+  className,
   isPending,
   hasNextPage,
   isFetchingNextPage,
   totalLoaded,
   onLoadMore,
 }: {
+  readonly className?: string | undefined;
   readonly isPending: boolean;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
@@ -218,7 +220,12 @@ export function LibraryPaginationFooter({
   const { t } = useInkadeTranslation();
   if (isPending || (!hasNextPage && totalLoaded === 0)) return null;
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t px-2 pt-3 text-xs text-muted-foreground">
+    <div
+      className={cn(
+        "mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-2 pt-3 text-xs text-muted-foreground",
+        className,
+      )}
+    >
       <span className="tabular-nums">
         {hasNextPage
           ? t("library.loadedCounter", { loaded: totalLoaded })

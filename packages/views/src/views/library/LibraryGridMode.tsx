@@ -140,10 +140,12 @@ export function LibraryGridMode({
               return (
                 <Card
                   className={cn(
-                    "group cursor-pointer shadow-none transition-colors duration-[var(--duration-quick)] border-border/60 bg-background hover:border-foreground/20 hover:bg-accent/35",
-                    isBulkSelected || isCursor
+                    "group cursor-pointer shadow-none transition-colors duration-[var(--duration-quick)] border-border bg-background hover:border-foreground/25 hover:bg-accent/35",
+                    isBulkSelected
                       ? "border-primary/55 bg-surface-active"
-                      : doc.unreadAgentUpdate && "border-primary/35 bg-brand-subtle/20",
+                      : isCursor
+                        ? "border-border bg-surface-active"
+                        : doc.unreadAgentUpdate && "border-primary/35 bg-brand-subtle/20",
                   )}
                   key={doc.id}
                   onClick={(e) => handleOpenStudioDoc(doc, e)}
@@ -155,29 +157,42 @@ export function LibraryGridMode({
                   <CardContent
                     className={cn(
                       "flex h-full flex-col justify-between",
-                      isCompact ? "gap-2 p-3" : "gap-3 p-4",
+                      isCompact ? "gap-2 p-3" : "gap-2.5 p-4",
                     )}
                   >
                     <div className="flex flex-col gap-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span
-                            className={cn(
-                              "shrink-0 transition-opacity",
-                              selectedDocIds.size > 0 || isBulkSelected
-                                ? "opacity-100"
-                                : "opacity-0 group-hover:opacity-100",
-                            )}
+                          <div
+                            className="relative flex size-4 shrink-0 items-center justify-center"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <Checkbox
-                              aria-label={t("library.selectItemAria", { title: doc.title })}
-                              checked={isBulkSelected}
-                              onCheckedChange={() => toggleDocSelection(doc.id)}
-                            />
-                          </span>
-                          <DocumentKindIcon kind={doc.kind} size="sm" />
-                          <h2 className="truncate text-sm font-semibold text-foreground">
+                            <span
+                              className={cn(
+                                "transition-opacity",
+                                selectedDocIds.size > 0 || isBulkSelected
+                                  ? "opacity-0"
+                                  : "opacity-100 group-hover:opacity-0",
+                              )}
+                            >
+                              <DocumentKindIcon kind={doc.kind} size="sm" />
+                            </span>
+                            <span
+                              className={cn(
+                                "absolute inset-0 flex items-center justify-center transition-opacity",
+                                selectedDocIds.size > 0 || isBulkSelected
+                                  ? "opacity-100"
+                                  : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100",
+                              )}
+                            >
+                              <Checkbox
+                                aria-label={t("library.selectItemAria", { title: doc.title })}
+                                checked={isBulkSelected}
+                                onCheckedChange={() => toggleDocSelection(doc.id)}
+                              />
+                            </span>
+                          </div>
+                          <h2 className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
                             {doc.title}
                           </h2>
                         </div>
@@ -198,6 +213,7 @@ export function LibraryGridMode({
                               doc.pinned ? t("library.unpinAction") : t("library.pinAction")
                             }
                             className={cn(
+                              "group/pin",
                               !doc.pinned && "opacity-0 transition-opacity group-hover:opacity-100",
                             )}
                             onClick={() =>
@@ -213,9 +229,12 @@ export function LibraryGridMode({
                             variant="ghost"
                           >
                             {doc.pinned ? (
-                              <PinIcon className="text-amber-500 dark:text-amber-400" />
+                              <>
+                                <PinIcon className="text-amber-500 dark:text-amber-400 group-hover/pin:hidden" />
+                                <PinOffIcon className="hidden text-amber-500 dark:text-amber-400 group-hover/pin:block" />
+                              </>
                             ) : (
-                              <PinOffIcon className="text-muted-foreground" />
+                              <PinIcon className="text-muted-foreground" />
                             )}
                           </Button>
                           {isLgUp && (
@@ -245,81 +264,76 @@ export function LibraryGridMode({
                     </div>
 
                     <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex max-w-36 items-center gap-1 text-[11px] font-medium text-foreground/80">
-                          <SpaceColorBadge color={space?.color} size="sm" />
-                          <span className="truncate">
-                            {space?.name ?? kindLabels[doc.kind]}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span className="inline-flex max-w-36 items-center gap-1 text-[11px] font-medium text-foreground/80">
+                            <SpaceColorBadge color={space?.color} size="sm" />
+                            <span className="truncate">
+                              {space?.name ?? kindLabels[doc.kind]}
+                            </span>
                           </span>
-                        </span>
 
-                        {displayOptions.showProperties && propsInfo.sourceDomain && (
-                          <span
-                            aria-label={t("library.sourceDomainAria", {
-                              domain: propsInfo.sourceDomain,
-                            })}
-                            className="inline-flex min-w-0 max-w-36 items-center gap-1.5 text-[11px] text-muted-foreground"
-                            title={propsInfo.sourceDomain}
-                          >
-                            <ClipFavicon
-                              className="size-3.5"
-                              domain={propsInfo.sourceDomain}
-                              faviconUrl={propsInfo.faviconUrl}
-                            />
-                            <span className="truncate">{propsInfo.sourceDomain}</span>
-                          </span>
-                        )}
+                          {displayOptions.showProperties && propsInfo.sourceDomain && (
+                            <span
+                              aria-label={t("library.sourceDomainAria", {
+                                domain: propsInfo.sourceDomain,
+                              })}
+                              className="inline-flex min-w-0 max-w-36 items-center gap-1.5 text-[11px] text-muted-foreground"
+                              title={propsInfo.sourceDomain}
+                            >
+                              <ClipFavicon
+                                className="size-3.5"
+                                domain={propsInfo.sourceDomain}
+                                faviconUrl={propsInfo.faviconUrl}
+                              />
+                              <span className="truncate">{propsInfo.sourceDomain}</span>
+                            </span>
+                          )}
 
-                        {displayOptions.showProperties && propsInfo.primaryStatus && (
-                          <Badge size="sm" variant="secondary">
-                            {propsInfo.primaryStatus}
-                          </Badge>
-                        )}
-
-                        {displayOptions.showProperties &&
-                          cardProps.map((prop) => (
-                            <Badge key={prop.key} size="sm" variant="outline">
-                              <span className="text-muted-foreground">
-                                {prop.labelKey ? t(prop.labelKey) : prop.key}
-                              </span>
-                              <span>{prop.displayValue}</span>
+                          {displayOptions.showProperties && propsInfo.primaryStatus && (
+                            <Badge size="sm" variant="secondary">
+                              {propsInfo.primaryStatus}
                             </Badge>
-                          ))}
+                          )}
 
-                        {displayOptions.showAdeBadge && <DocAdeBadge summary={adeSummary} />}
+                          {displayOptions.showProperties &&
+                            cardProps.map((prop) => (
+                              <Badge key={prop.key} size="sm" variant="outline">
+                                <span className="text-muted-foreground">
+                                  {prop.labelKey ? t(prop.labelKey) : prop.key}
+                                </span>
+                                <span>{prop.displayValue}</span>
+                              </Badge>
+                            ))}
+
+                          {displayOptions.showAdeBadge && <DocAdeBadge summary={adeSummary} />}
+                        </div>
+
+                        <span
+                          className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums"
+                          title={doc.updatedAt}
+                        >
+                          {formatRelativeDate(doc.updatedAt, t)}
+                        </span>
                       </div>
 
-                      {(() => {
-                        const hasFooterTags = displayOptions.showTags && doc.tags.length > 0;
-                        return (
-                          <div
-                            className={`flex items-center justify-between gap-2 text-[11px] text-muted-foreground ${
-                              hasFooterTags
-                                ? `border-t border-border/60 ${isCompact ? "pt-2.5" : "pt-3"}`
-                                : "pt-0.5"
-                            }`}
-                          >
-                            {displayOptions.showTags ? (
-                              <TagList
-                                className="min-w-0 flex-1"
-                                emptyFallback={<span />}
-                                formatOverflow={(count) => t("library.moreTagsCount", { count })}
-                                maxFallbackVisible={3}
-                                size="sm"
-                                tags={doc.tags}
-                              />
-                            ) : (
-                              <span />
-                            )}
-                            <span
-                              className="shrink-0 font-mono text-[11px] tabular-nums"
-                              title={doc.updatedAt}
-                            >
-                              {formatRelativeDate(doc.updatedAt, t)}
-                            </span>
-                          </div>
-                        );
-                      })()}
+                      {displayOptions.showTags && doc.tags.length > 0 && (
+                        <div
+                          className={cn(
+                            "border-t border-border/60",
+                            isCompact ? "pt-2" : "pt-2.5",
+                          )}
+                        >
+                          <TagList
+                            className="min-w-0 flex-1"
+                            emptyFallback={<span />}
+                            formatOverflow={(count) => t("library.moreTagsCount", { count })}
+                            maxFallbackVisible={3}
+                            size="sm"
+                            tags={doc.tags}
+                          />
+                        </div>
+                      )}
                     </div>
                   </CardContent>
                 </Card>

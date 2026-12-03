@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  cn,
   Input,
   Menu,
   MenuItem,
@@ -35,7 +34,7 @@ import {
 import type React from "react";
 import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
-import { formatDailyHeading, shiftDailyDate } from "../../lib/dates.ts";
+import { formatDailyCompactHeading, formatDailyHeading, shiftDailyDate } from "../../lib/dates.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 export function DailyHeaderBar({
@@ -83,6 +82,7 @@ export function DailyHeaderBar({
           <div className="flex items-center gap-0.5">
             <Button
               aria-label={t("daily.prevDay")}
+              className="sm:size-7"
               onClick={() => goDate(shiftDailyDate(activeDate, -1))}
               size="icon-xs"
               variant="ghost"
@@ -90,6 +90,7 @@ export function DailyHeaderBar({
               <ChevronLeftIcon />
             </Button>
             <Button
+              className="sm:h-7 sm:px-2.5"
               onClick={() => goDate(todayStr)}
               size="xs"
               variant={isToday ? "secondary" : "ghost"}
@@ -98,6 +99,7 @@ export function DailyHeaderBar({
             </Button>
             <Button
               aria-label={t("daily.nextDay")}
+              className="sm:size-7"
               onClick={() => goDate(shiftDailyDate(activeDate, 1))}
               size="icon-xs"
               variant="ghost"
@@ -109,6 +111,7 @@ export function DailyHeaderBar({
           {dailyDoc && (
             <Button
               aria-pressed={Boolean(reviewedAt)}
+              className="hidden sm:inline-flex sm:h-7 sm:px-2.5"
               data-testid="daily-reviewed-toggle"
               disabled={toggleReviewedMutation.isPending}
               onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
@@ -125,7 +128,7 @@ export function DailyHeaderBar({
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
-              <span className="hidden xl:inline">
+              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden xl:inline"}>
                 {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
               </span>
             </Button>
@@ -135,6 +138,7 @@ export function DailyHeaderBar({
             <Button
               aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               aria-pressed={composerOpen}
+              className="hidden sm:inline-flex sm:h-7 sm:px-2.5"
               data-testid="daily-open-composer-btn"
               onClick={() => setComposerOpen((prev) => !prev)}
               size="xs"
@@ -156,7 +160,9 @@ export function DailyHeaderBar({
               title={t("daily.viewModeOutline")}
             >
               <ListTreeIcon />
-              <span className="hidden lg:inline">{t("daily.viewModeOutline")}</span>
+              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+                {t("daily.viewModeOutline")}
+              </span>
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("daily.viewModeKanban")}
@@ -165,7 +171,9 @@ export function DailyHeaderBar({
               title={t("daily.viewModeKanban")}
             >
               <Columns3Icon />
-              <span className="hidden lg:inline">{t("daily.viewModeKanban")}</span>
+              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+                {t("daily.viewModeKanban")}
+              </span>
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("daily.viewModeTasks")}
@@ -174,13 +182,16 @@ export function DailyHeaderBar({
               title={t("daily.viewModeTasks")}
             >
               <CheckSquareIcon />
-              <span className="hidden lg:inline">{t("daily.viewModeTasks")}</span>
+              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+                {t("daily.viewModeTasks")}
+              </span>
             </SegmentedControlItem>
           </SegmentedControl>
 
           <Button
             aria-label={t("daily.focusRailToggleAria")}
             aria-pressed={focusRailOpen}
+            className="hidden sm:inline-flex sm:size-7"
             onClick={() => setFocusRailOpen((prev) => !prev)}
             size="icon-xs"
             title={t("daily.focusRailToggleAria")}
@@ -189,57 +200,60 @@ export function DailyHeaderBar({
             {focusRailOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
           </Button>
 
-          <ViewDisplayPopover
-            canvasWidth={viewMode === "kanban" ? canvasWidth : undefined}
-            compact
-            groupByOptions={
-              viewMode === "kanban"
-                ? [
-                    { value: "status", label: t("outline.kanbanGroupByStatus") },
-                    { value: "priority", label: t("tasks.boardGroupPriority") },
-                    { value: "branch", label: t("outline.kanbanGroupByBranch") },
-                  ]
-                : undefined
-            }
-            groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
-            layoutOptions={[
-              { value: "outline", label: t("daily.viewModeOutline") },
-              { value: "kanban", label: t("daily.viewModeKanban") },
-              { value: "tasks", label: t("daily.viewModeTasks") },
-            ]}
-            layoutValue={viewMode}
-            onCanvasWidthChange={
-              viewMode === "kanban"
-                ? (next) => updatePreferences({ layout: { workspaceCanvasWidth: next } })
-                : undefined
-            }
-            onGroupByChange={
-              viewMode === "kanban"
-                ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
-                : undefined
-            }
-            onLayoutChange={(next) => setViewMode(next as "outline" | "kanban" | "tasks")}
-            onReaderMeasureChange={
-              viewMode !== "kanban"
-                ? (next) => updatePreferences({ reader: { measure: next } })
-                : undefined
-            }
-            readerMeasure={viewMode !== "kanban" ? readerMeasure : undefined}
-            toggles={[
-              {
-                key: "streamMode",
-                label: t("daily.streamModeContinuous"),
-                checked: streamMode,
-                onCheckedChange: (checked) => setStreamMode(checked),
-              },
-            ]}
-          />
+          <div className="hidden sm:inline-flex">
+            <ViewDisplayPopover
+              canvasWidth={viewMode === "kanban" ? canvasWidth : undefined}
+              compact
+              groupByOptions={
+                viewMode === "kanban"
+                  ? [
+                      { value: "status", label: t("outline.kanbanGroupByStatus") },
+                      { value: "priority", label: t("tasks.boardGroupPriority") },
+                      { value: "branch", label: t("outline.kanbanGroupByBranch") },
+                    ]
+                  : undefined
+              }
+              groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
+              layoutOptions={[
+                { value: "outline", label: t("daily.viewModeOutline") },
+                { value: "kanban", label: t("daily.viewModeKanban") },
+                { value: "tasks", label: t("daily.viewModeTasks") },
+              ]}
+              layoutValue={viewMode}
+              onCanvasWidthChange={
+                viewMode === "kanban"
+                  ? (next) => updatePreferences({ layout: { workspaceCanvasWidth: next } })
+                  : undefined
+              }
+              onGroupByChange={
+                viewMode === "kanban"
+                  ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
+                  : undefined
+              }
+              onLayoutChange={(next) => setViewMode(next as "outline" | "kanban" | "tasks")}
+              onReaderMeasureChange={
+                viewMode !== "kanban"
+                  ? (next) => updatePreferences({ reader: { measure: next } })
+                  : undefined
+              }
+              readerMeasure={viewMode !== "kanban" ? readerMeasure : undefined}
+              toggles={[
+                {
+                  key: "streamMode",
+                  label: t("daily.streamModeContinuous"),
+                  checked: streamMode,
+                  onCheckedChange: (checked) => setStreamMode(checked),
+                },
+              ]}
+            />
+          </div>
 
           <Menu>
             <MenuTrigger
               render={
                 <Button
                   aria-label={t("daily.moreActionsAria")}
+                  className="sm:size-7"
                   size="icon-xs"
                   variant="ghost"
                 />
@@ -248,6 +262,21 @@ export function DailyHeaderBar({
               <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
+              {dailyDoc && (
+                <MenuItem
+                  className="sm:hidden"
+                  onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
+                >
+                  {reviewedAt ? (
+                    <CheckCircle2Icon className="text-success-foreground" />
+                  ) : (
+                    <CircleDashedIcon />
+                  )}
+                  <span>
+                    {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
+                  </span>
+                </MenuItem>
+              )}
               <MenuItem onClick={() => setStreamMode((prev) => !prev)}>
                 <ScrollTextIcon />
                 <span>
@@ -301,8 +330,9 @@ export function DailyHeaderBar({
                 />
               }
             >
-              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
-                {formatDailyHeading(activeDate, locale)}
+              <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
+                <span className="sm:hidden">{formatDailyCompactHeading(activeDate, locale)}</span>
+                <span className="hidden sm:inline">{formatDailyHeading(activeDate, locale)}</span>
               </h1>
               <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </PopoverTrigger>
@@ -344,11 +374,11 @@ export function DailyHeaderBar({
             </PopoverPopup>
           </Popover>
 
-          {relBadge && (
+          {!isToday && relBadge && (
             <Badge
-              className={cn(isToday && "hidden xl:inline-flex")}
+              className="hidden xl:inline-flex"
               size="sm"
-              variant="outline"
+              variant="secondary"
             >
               {relBadge}
             </Badge>

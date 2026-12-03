@@ -50,6 +50,7 @@ export interface TasksBoardViewProps {
   readonly spacesById: ReadonlyMap<SpaceId, Space>;
   readonly readonly?: boolean | undefined;
   readonly groupBy?: TasksBoardGroupMode | undefined;
+  readonly hideGroupControls?: boolean | undefined;
   readonly onGroupByChange?: ((next: TasksBoardGroupMode) => void) | undefined;
   readonly activeTagFilter?: string | undefined;
   readonly schedulePendingNodeId?: OutlineNodeId | null | undefined;
@@ -229,7 +230,7 @@ function BoardColumn({
   return (
     <section
       className={cn(
-        "flex min-h-[240px] min-w-[268px] shrink-0 flex-1 flex-col gap-2 rounded-lg bg-muted/25 p-2 transition-colors duration-[var(--duration-micro)]",
+        "flex min-h-[200px] min-w-[238px] shrink-0 flex-1 flex-col gap-2 rounded-lg bg-muted/25 p-2 transition-colors duration-[var(--duration-micro)]",
         isOver && "bg-primary/8 ring-1 ring-inset ring-primary/45",
       )}
       data-board-column={column.id}
@@ -305,6 +306,7 @@ export function TasksBoardView({
   spacesById,
   readonly = false,
   groupBy: groupByProp,
+  hideGroupControls = false,
   onGroupByChange,
   activeTagFilter,
   schedulePendingNodeId,
@@ -481,27 +483,29 @@ export function TasksBoardView({
 
   return (
     <div className="flex flex-col gap-2" data-testid="tasks-board-view">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("tasks.boardGroupLabel")}
-        </span>
-        <SegmentedControl size="sm">
-          <SegmentedControlItem
-            data-checked={groupBy === "schedule" ? "" : undefined}
-            onClick={() => setGroupBy("schedule")}
-          >
-            {t("tasks.boardGroupSchedule")}
-          </SegmentedControlItem>
-          <SegmentedControlItem
-            data-checked={groupBy === "priority" ? "" : undefined}
-            onClick={() => setGroupBy("priority")}
-          >
-            {t("tasks.boardGroupPriority")}
-          </SegmentedControlItem>
-        </SegmentedControl>
-      </div>
+      {!hideGroupControls && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {t("tasks.boardGroupLabel")}
+          </span>
+          <SegmentedControl size="sm">
+            <SegmentedControlItem
+              data-checked={groupBy === "schedule" ? "" : undefined}
+              onClick={() => setGroupBy("schedule")}
+            >
+              {t("tasks.boardGroupSchedule")}
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              data-checked={groupBy === "priority" ? "" : undefined}
+              onClick={() => setGroupBy("priority")}
+            >
+              {t("tasks.boardGroupPriority")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+      )}
 
-      <div className="flex gap-3 overflow-x-auto pb-3 pr-2">
+      <div className="flex items-start gap-2.5 overflow-x-auto pb-3 pr-4 [mask-image:linear-gradient(to_right,black_95%,transparent)] md:[mask-image:linear-gradient(to_right,black_97%,transparent)]">
         {columns.map((column) => (
           <BoardColumn
             activeTagFilter={activeTagFilter}

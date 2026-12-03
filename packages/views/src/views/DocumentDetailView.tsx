@@ -273,33 +273,42 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     Boolean(isSplitOpen) && !hostActions.workspaceSplitManaged && doc !== null;
 
   const primaryScrollContent = (
-    <ScrollArea className="h-full min-h-0 min-w-0 flex-1" overscrollContain viewportRef={primaryScrollRef}>
-        <div
-          className={cn(
-            "min-h-full w-full",
-            typographyPrefs.paper === "sepia" && "inkade-paper-sepia",
-          )}
-          data-paper={typographyPrefs.paper === "sepia" ? "sepia" : undefined}
-          data-slot="document-canvas"
-        >
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <DocumentHeaderBar part="bar" state={state} />
+
+      <div className="relative min-h-0 flex-1">
+        <ScrollArea className="h-full min-h-0 w-full" overscrollContain viewportRef={primaryScrollRef}>
           <div
             className={cn(
-              "mx-auto flex w-full flex-col gap-3 px-4 pb-3.5 lg:px-8",
-              !pdfAsset && !embeddedInList ? "pt-8 sm:pt-12" : "pt-2.5",
-              pdfAsset
-                ? "max-w-none"
-                : isSplitOpen
-                  ? "max-w-4xl"
-                  : readerMeasure === "full"
-                    ? "max-w-none"
-                    : "max-w-6xl",
+              "min-h-full w-full",
+              typographyPrefs.paper === "sepia" && "inkade-paper-sepia",
             )}
+            data-paper={typographyPrefs.paper === "sepia" ? "sepia" : undefined}
+            data-slot="document-canvas"
           >
-            <DocumentHeaderBar state={state} />
+            <div className="w-full px-4 lg:px-8">
+              <div
+                className={cn(
+                  "mx-auto flex w-full flex-col gap-3 pb-6",
+                  !pdfAsset && !embeddedInList ? "pt-6 sm:pt-10" : "pt-3",
+                  pdfAsset
+                    ? "max-w-none"
+                    : isSplitOpen
+                      ? "max-w-4xl"
+                      : readerMeasure === "full"
+                        ? cn("max-w-none", toc.length >= 2 && "xl:pr-16")
+                        : readerMeasure === "88ch"
+                          ? "max-w-[920px]"
+                          : readerMeasure === "65ch"
+                            ? "max-w-[680px]"
+                            : "max-w-[760px]",
+                )}
+              >
+              <DocumentHeaderBar part="hero" state={state} />
 
-            <DocumentReviewPanels state={state} />
+              <DocumentReviewPanels state={state} />
 
-            <div className="relative flex items-start gap-4">
+              <div className="relative flex items-start gap-4">
               <div
                 className="min-w-0 flex-1"
                 data-reader-font={typographyPrefs.fontFamily}
@@ -779,68 +788,79 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                   />
                 )}
               </div>
-
-              {doc.kind !== "outline" && toc.length >= 2 && (
-                <OutlineTickScrubber
-                  ariaLabel={t("reader.tickScrubberAria")}
-                  isSplitOpen={isSplitOpen}
-                  onScrollToHeading={scrollToHeading}
-                  outlineTitle={t("reader.sidebarOutlineTitle")}
-                  store={activeHeadingStore}
-                  toc={toc}
-                />
-              )}
             </div>
-
-            <footer
-              className={cn(
-                "mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3 text-[11px] text-foreground/70",
-                "pb-6 md:pb-2",
-              )}
-              data-testid="document-status-bar"
-            >
-              <div className="flex flex-wrap items-center gap-2.5 tabular-nums">
-                {doc.kind !== "outline" && (
-                  <>
-                    <span>
-                      {t("document.statusWordCharCount", {
-                        words: readingStats.wordCount,
-                        chars: readingStats.charCount,
-                      })}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{t("reader.readingTime", { minutes: readingStats.minutes })}</span>
-                    <span aria-hidden="true">·</span>
-                  </>
-                )}
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      yjsOfflineEnabled ? "bg-success-foreground" : "bg-muted-foreground/50",
-                    )}
-                  />
-                  <span>
-                    {yjsOfflineEnabled
-                      ? t("document.statusYjsLocalEnabled")
-                      : t("document.statusYjsLocalDisabled")}
-                  </span>
-                </span>
-              </div>
-
-              <button
-                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground"
-                onClick={() => hostActions.openInspectorTab?.("revisions")}
-                title={t("document.statusRevisionsCount", { count: revisionCount })}
-                type="button"
-              >
-                <span>{t("common.version", { version: doc.version })}</span>
-              </button>
-            </footer>
+            </div>
+            </div>
           </div>
+        </ScrollArea>
+
+        {doc.kind !== "outline" && toc.length >= 2 && (
+          <div className="pointer-events-auto absolute top-14 right-3 z-10 hidden xl:block">
+            <OutlineTickScrubber
+              ariaLabel={t("reader.tickScrubberAria")}
+              isSplitOpen={isSplitOpen}
+              onScrollToHeading={scrollToHeading}
+              outlineTitle={t("reader.sidebarOutlineTitle")}
+              store={activeHeadingStore}
+              toc={toc}
+            />
+          </div>
+        )}
+      </div>
+
+      <footer
+        className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-border/60 bg-background px-4 py-1.5 text-[11px] text-foreground/75 lg:px-6"
+        data-testid="document-status-bar"
+      >
+        <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums">
+          {doc.kind !== "outline" && (
+            <>
+              <span className="truncate">
+                {t("document.statusWordCharCount", {
+                  words: readingStats.wordCount,
+                  chars: readingStats.charCount,
+                })}
+              </span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">
+                {t("reader.readingTime", { minutes: readingStats.minutes })}
+              </span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          <span
+            className="inline-flex shrink-0 items-center gap-1.5"
+            title={
+              yjsOfflineEnabled
+                ? t("document.statusYjsLocalEnabled")
+                : t("document.statusYjsLocalDisabled")
+            }
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 rounded-full",
+                yjsOfflineEnabled ? "bg-success-foreground" : "bg-muted-foreground/50",
+              )}
+            />
+            <span className="hidden sm:inline">
+              {yjsOfflineEnabled
+                ? t("document.statusYjsLocalEnabled")
+                : t("document.statusYjsLocalDisabled")}
+            </span>
+          </span>
         </div>
-      </ScrollArea>
+
+        <button
+          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground"
+          onClick={() => hostActions.openInspectorTab?.("revisions")}
+          title={t("document.statusRevisionsCount", { count: revisionCount })}
+          type="button"
+        >
+          <span>{t("common.version", { version: doc.version })}</span>
+        </button>
+      </footer>
+    </div>
   );
 
   return (

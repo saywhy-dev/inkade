@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input, Kbd, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
+import { Button, Input, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { BellRingIcon, ClockIcon, MailIcon, MailOpenIcon, MoonIcon, SunIcon } from "lucide-react";
 import type React from "react";
 import { computeDeferTargetDate } from "../../lib/daily-studio.ts";
@@ -43,7 +43,7 @@ export function InboxTriageMetaControls({
           loading={snoozePending}
           onClick={() => onSnooze(null)}
           size="xs"
-          variant="outline"
+          variant="ghost"
         >
           <BellRingIcon />
           <span>{t("inbox.wakeUp")}</span>
@@ -57,10 +57,17 @@ export function InboxTriageMetaControls({
         }}
         open={snoozePopoverOpen}
       >
-        <PopoverTrigger render={<Button size="xs" variant="outline" />}>
+        <PopoverTrigger
+          render={
+            <Button
+              size="xs"
+              title={t("inbox.snoozeAction")}
+              variant="ghost"
+            />
+          }
+        >
           <ClockIcon />
           <span>{t("inbox.snoozeAction")}</span>
-          <Kbd className="hidden xl:inline-flex">H</Kbd>
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
           <p className="mb-1 px-1.5 text-[11px] font-medium text-muted-foreground">
@@ -126,13 +133,13 @@ export function InboxTriageMetaControls({
         loading={unreadPending}
         onClick={onToggleUnread}
         size="xs"
+        title={item.unread ? t("inbox.markRead") : t("inbox.markUnread")}
         variant="ghost"
       >
         {item.unread ? <MailOpenIcon /> : <MailIcon />}
         <span className="hidden md:inline">
           {item.unread ? t("inbox.markRead") : t("inbox.markUnread")}
         </span>
-        <Kbd className="hidden xl:inline-flex">U</Kbd>
       </Button>
     </>
   );

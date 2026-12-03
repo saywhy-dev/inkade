@@ -9,7 +9,7 @@ import {
   CalendarClockIcon,
   CalendarDaysIcon,
   ChevronDownIcon,
-  InboxIcon,
+  CircleDashedIcon,
   MoonIcon,
   SunIcon,
 } from "lucide-react";
@@ -40,7 +40,7 @@ function renderSectionIcon(icon: TaskSectionIconKey): React.ReactElement {
     case "calendar":
       return <CalendarDaysIcon className="size-3.5 text-sky-500" />;
     case "inbox":
-      return <InboxIcon className="size-3.5 text-muted-foreground" />;
+      return <CircleDashedIcon className="size-3.5 text-muted-foreground" />;
   }
 }
 

@@ -31,7 +31,7 @@ export const buttonVariants = cva(
       },
       variant: {
         default:
-          "border-primary bg-primary text-primary-foreground shadow-[var(--specular-rim)] hover:bg-primary/90 data-pressed:bg-primary/90 *:data-[slot=button-loading-indicator]:text-primary-foreground [&_[data-slot=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-slot=kbd]]:text-current",
+          "border-primary bg-primary text-primary-foreground shadow-[var(--specular-rim)] hover:bg-primary/90 data-pressed:bg-primary/90 disabled:border-border/60 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 *:data-[slot=button-loading-indicator]:text-primary-foreground [&_[data-slot=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-slot=kbd]]:text-current",
         destructive:
           "border-destructive bg-destructive text-white shadow-[var(--specular-rim)] hover:bg-destructive/90 data-pressed:bg-destructive/90 *:data-[slot=button-loading-indicator]:text-white [&_[data-slot=kbd]]:bg-[color-mix(in_srgb,currentColor_16%,transparent)] [&_[data-slot=kbd]]:text-current",
         "destructive-outline":

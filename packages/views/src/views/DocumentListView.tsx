@@ -47,7 +47,6 @@ import { LibraryListMode } from "./library/LibraryListMode.tsx";
 import { LibraryPowerTable } from "./library/LibraryPowerTable.tsx";
 import {
   LibraryActiveFilterBadges,
-  LibraryEmptyDailiesToggle,
   LibraryEmptyState,
   LibraryPaginationFooter,
   LibrarySortControls,
@@ -224,19 +223,27 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   );
 
   const libraryTitleHeading = (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 shrink-0 items-center gap-2">
       {activeSpace && (
         <SpaceIcon color={activeSpace.color} icon={activeSpace.icon} size="sm" withChip />
       )}
-      <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+      <h1
+        className={cn(
+          "shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground",
+          !activeSavedView && !activeSpace && "sr-only md:not-sr-only",
+        )}
+      >
         {activeSavedView
           ? activeSavedView.name
           : activeSpace
             ? activeSpace.name
             : t("library.title")}
       </h1>
-      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+      <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums md:inline">
         {filteredDocs.length}
+      </span>
+      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
+        {t("library.colCountStat", { count: filteredDocs.length })}
       </span>
     </div>
   );
@@ -310,12 +317,12 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 sortBy={sortBy}
                 sortDir={sortDir}
               />
-              {displayPopoverControl}
               <LibraryViewSwitcher
                 compact
                 onViewModeChange={handleViewModeChange}
                 viewMode={viewMode}
               />
+              {displayPopoverControl}
               {activeSavedView && isSavedViewModified && (
                 <Button
                   loading={saveViewLayoutMutation.isPending}
@@ -336,7 +343,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 <Button
                   aria-label={t("library.schemaSettingsButton")}
                   onClick={() => setSchemaDialogOpen(true)}
-                  size="xs"
+                  size="sm"
                   title={t("library.schemaSettingsButton")}
                   variant="outline"
                 >
@@ -385,7 +392,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     disabled={uploadingPdf}
                     loading={uploadingPdf}
                     onClick={() => pdfInputRef.current?.click()}
-                    size="xs"
+                    size="sm"
                     title={t("pdfStudy.uploadPdfBtn")}
                     variant="outline"
                   >
@@ -402,7 +409,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     kind: activeSpace?.defaultKind ?? "article",
                   })
                 }
-                size="xs"
+                size="sm"
                 variant="outline"
               >
                 <FilePlus2Icon />
@@ -425,14 +432,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   </SegmentedControlItem>
                 ))}
               </SegmentedControl>
-              <LibraryEmptyDailiesToggle
-                hiddenCount={hiddenEmptyDailyCount}
-                onToggle={() =>
-                  updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-                }
-                show={showEmptyDailiesPill}
-                showEmptyDailies={displayOptions.showEmptyDailies}
-              />
             </div>
           }
         />
@@ -522,6 +521,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   state={state}
                 />
                 <LibraryPaginationFooter
+                  className="mt-0 pt-2.5"
                   hasNextPage={Boolean(docsQuery.hasNextPage)}
                   isFetchingNextPage={docsQuery.isFetchingNextPage}
                   isPending={docsQuery.isPending}
@@ -574,7 +574,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   kind: activeSpace?.defaultKind ?? "article",
                 })
               }
-              size="xs"
+              size="sm"
               title={t("library.newDoc")}
               variant="outline"
             >

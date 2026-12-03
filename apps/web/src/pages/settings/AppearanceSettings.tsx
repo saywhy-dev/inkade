@@ -37,11 +37,10 @@ import {
 import {
   BookOpenTextIcon,
   CheckIcon,
-  MonitorIcon,
-  MoonIcon,
   RefreshCwIcon,
   SparklesIcon,
   SunIcon,
+  MoonIcon,
 } from "lucide-react";
 import type React from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
@@ -294,9 +293,7 @@ export function AppearanceSettings({
                       <div className="text-[11px] text-muted-foreground">{t(descKey)}</div>
                     </div>
                     {selected ? (
-                      <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                        <CheckIcon className="size-2.5" />
-                      </span>
+                      <CheckIcon className="size-3.5 shrink-0 text-primary" />
                     ) : null}
                   </div>
                 </button>
@@ -338,9 +335,7 @@ export function AppearanceSettings({
                       <span className="truncate">{t(palette.labelKey)}</span>
                     </span>
                     {selected ? (
-                      <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                        <CheckIcon className="size-2.5" />
-                      </span>
+                      <CheckIcon className="size-3.5 shrink-0 text-primary" />
                     ) : null}
                   </div>
                 </button>
@@ -350,14 +345,6 @@ export function AppearanceSettings({
         </SettingRow>
 
         <SettingRow
-          badge={
-            preference === "system" ? (
-              <Badge size="sm" variant="secondary">
-                <MonitorIcon className="size-3" />
-                {t("settings.themeSystem")}
-              </Badge>
-            ) : undefined
-          }
           description={t("settings.followSystemDesc")}
           title={t("settings.followSystemTitle")}
         >

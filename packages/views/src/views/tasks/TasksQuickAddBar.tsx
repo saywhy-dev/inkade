@@ -21,9 +21,9 @@ import {
 } from "@inkade/ui";
 import {
   CalendarDaysIcon,
+  CircleDashedIcon,
   ClockIcon,
   FlagIcon,
-  InboxIcon,
   MoonIcon,
   PlusIcon,
   RepeatIcon,
@@ -63,7 +63,7 @@ export function TasksQuickAddBar({
 
   return (
     <form
-      className="flex flex-col gap-1.5 rounded-lg border border-border/75 bg-card/85 p-1.5"
+      className="flex flex-col gap-1.5 border-b border-border/60 pb-2.5"
       noValidate
       onSubmit={onSubmit}
     >
@@ -145,7 +145,7 @@ export function TasksQuickAddBar({
             <Badge size="sm" variant="info">
               {parsedQuickSyntax.scheduledDate === null ? (
                 <>
-                  <InboxIcon className="size-3" />
+                  <CircleDashedIcon className="size-3" />
                   <span>{t("tasks.anytimeBadge")}</span>
                 </>
               ) : (

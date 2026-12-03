@@ -81,7 +81,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
         mainTopbar.evaluate((el) => getComputedStyle(el).borderBottomWidth),
         inspectorHeader.evaluate((el) => getComputedStyle(el).borderBottomWidth),
       ]);
-      expect(borders).toEqual(["0px", "0px", "0px"]);
+      expect(borders).toEqual(["0px", "1px", "0px"]);
     };
 
     // Default shell is Classic Flush
@@ -556,7 +556,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
     const displayPopover = page.locator('[data-slot="popover-popup"]');
     await expect(displayPopover).toBeVisible();
-    await displayPopover.getByRole("checkbox", { name: "显示结构化属性" }).click();
+    await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
     await page.keyboard.press("Escape");
     await expect(page.locator("main").getByText("in_review").first()).toBeVisible();
     await expect(page.locator("main").getByText("3200").first()).toBeVisible();

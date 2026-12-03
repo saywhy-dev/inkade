@@ -18,7 +18,7 @@ import {
   Skeleton,
   TagList,
 } from "@inkade/ui";
-import { CheckCheckIcon, ClockIcon, InboxIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ClockIcon, InboxIcon, SearchIcon } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { useListVirtualizer } from "../../lib/use-list-virtualizer.ts";
@@ -67,9 +67,9 @@ export function InboxQueuePane({
   snoozedCount,
   exitingItemIds,
   isLoading,
-  clearReadPending,
-  onClearRead,
-  onOpenQuickCapture,
+  clearReadPending: _clearReadPending,
+  onClearRead: _onClearRead,
+  onOpenQuickCapture: _onOpenQuickCapture,
   onSelectItem,
   approvePending = false,
   onApproveItem,
@@ -123,66 +123,39 @@ export function InboxQueuePane({
       }`}
       style={widthPx !== undefined ? { width: `${widthPx}px` } : undefined}
     >
-      <div className="flex flex-col gap-2 border-b border-border/70 p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
-              {t("inbox.title")}
-            </h1>
-            <Badge className="tabular-nums" size="sm" variant="outline">
-              {filteredItems.length}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              disabled={clearReadPending}
-              onClick={onClearRead}
-              size="xs"
-              title={t("inbox.clearReadConfirmAria")}
-              variant="ghost"
+      <div
+        aria-label={t("inbox.filterTabsAria")}
+        className="flex h-11 shrink-0 items-end gap-3 overflow-x-auto border-b border-border/60 px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="tablist"
+      >
+        {filterTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              aria-selected={active}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-0.5 py-2 text-xs transition-colors duration-[var(--duration-micro)]",
+                active
+                  ? "border-foreground font-medium text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
+              key={tab.id}
+              onClick={() => onChangeTab(tab.id)}
+              role="tab"
+              type="button"
             >
-              <CheckCheckIcon />
-              <span className="hidden sm:inline">{t("inbox.clearRead")}</span>
-            </Button>
-            <Button onClick={onOpenQuickCapture} size="xs" variant="outline">
-              <PlusIcon />
-              {t("inbox.addQuickCapture")}
-            </Button>
-          </div>
-        </div>
+              <span>{tab.label}</span>
+              {tab.count > 0 && (
+                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-        <div
-          aria-label={t("inbox.filterTabsAria")}
-          className="flex items-center gap-3 overflow-x-auto border-b border-border/60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          role="tablist"
-        >
-          {filterTabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                aria-selected={active}
-                className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-0.5 py-1.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                  active
-                    ? "border-foreground font-medium text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-                key={tab.id}
-                onClick={() => onChangeTab(tab.id)}
-                role="tab"
-                type="button"
-              >
-                <span>{tab.label}</span>
-                {tab.count > 0 && (
-                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
+      <div className="border-b border-border/60 px-2.5 py-2">
         <Input
           onChange={(e) => onChangeFilterText(e.target.value)}
           placeholder={t("inbox.filterPlaceholder")}
@@ -303,7 +276,7 @@ export function InboxQueuePane({
                     isExiting
                       ? "pointer-events-none -translate-x-2 opacity-0"
                       : isSelected
-                        ? "bg-muted/85"
+                        ? "bg-surface-active"
                         : "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent",
                   )}
                   data-active={isSelected ? "true" : undefined}
@@ -390,7 +363,7 @@ export function InboxQueuePane({
           </GlideHighlight>
         )}
         {!isLoading && filteredItems.length > 0 ? (
-          <p className="px-4 py-4 text-center text-[11px] text-muted-foreground/80">
+          <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
             {t("inbox.queueEndSummary", { count: filteredItems.length })}
           </p>
         ) : null}

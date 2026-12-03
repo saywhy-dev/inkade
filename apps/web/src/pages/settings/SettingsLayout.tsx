@@ -177,11 +177,10 @@ export function SettingsLayout({
       >
         <div className="flex shrink-0 flex-col gap-3 p-3">
           {isModal ? (
-            <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
+            <div className="flex items-center px-1 pt-0.5">
               <span className="text-sm font-semibold tracking-tight text-foreground">
                 {t("common.settings")}
               </span>
-              <Kbd>Esc</Kbd>
             </div>
           ) : (
             <Button
@@ -290,7 +289,7 @@ export function SettingsLayout({
         </ScrollArea>
 
         <div
-          className="mx-2.5 mb-2.5 mt-1 flex shrink-0 flex-col gap-1.5 rounded-lg border border-border bg-background/90 px-3 py-2 text-xs"
+          className="flex shrink-0 flex-col gap-1.5 border-t border-border/60 px-4 py-3 text-xs"
           data-slot="settings-workspace-status"
         >
           <div className="flex items-center gap-1.5 font-semibold text-foreground">
@@ -398,9 +397,9 @@ export function SettingsLayout({
       {/* Right Content Canvas */}
       {isModal ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <div className="hidden h-12 shrink-0 items-center justify-between gap-2 pl-6 pr-3 md:flex">
+          <div className="hidden h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 pl-6 pr-3 md:flex">
             <span className="truncate text-xs font-medium text-muted-foreground">
-              {t(activeMeta.labelKey)}
+              {t(GROUP_LABEL_KEYS[activeMeta.group])}
             </span>
             <div className="flex shrink-0 items-center gap-1.5">
               {onOpenFullPage ? (
@@ -410,19 +409,22 @@ export function SettingsLayout({
                 </Button>
               ) : null}
               {onClose ? (
-                <Button
-                  aria-label={t("settings.closeSettingsModalAria")}
-                  onClick={onClose}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <XIcon />
-                </Button>
+                <div className="flex items-center gap-1">
+                  <Kbd className="text-[10px]">Esc</Kbd>
+                  <Button
+                    aria-label={t("settings.closeSettingsModalAria")}
+                    onClick={onClose}
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
               ) : null}
             </div>
           </div>
-          <ScrollArea className="min-h-0 flex-1" opticalFade viewportRef={contentViewportRef}>
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 pb-6 sm:px-6 md:px-8 md:pb-8">
+          <ScrollArea className="min-h-0 flex-1" opticalFade scrollFade viewportRef={contentViewportRef}>
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 pb-10 sm:px-6 md:px-8 md:pb-10">
               {children}
             </div>
           </ScrollArea>

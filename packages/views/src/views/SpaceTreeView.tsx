@@ -367,7 +367,7 @@ export function SpaceTreeView({
 
             <div className="flex shrink-0 items-center gap-0.5">
               {docCount > 0 ? (
-                <span className="px-0.5 font-mono text-[11px] tabular-nums text-muted-foreground/75 group-hover:hidden group-focus-within:hidden group-has-data-popup-open:hidden">
+                <span className="px-0.5 font-mono text-[11px] tabular-nums text-muted-foreground group-hover:hidden group-focus-within:hidden group-has-data-popup-open:hidden">
                   {docCount}
                 </span>
               ) : null}

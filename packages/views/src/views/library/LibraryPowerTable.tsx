@@ -61,12 +61,12 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   Columns2Icon,
+  Columns3Icon,
   DownloadIcon,
   ExternalLinkIcon,
   PinIcon,
   PinOffIcon,
   PlusIcon,
-  SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import Papa from "papaparse";
@@ -928,9 +928,9 @@ export function LibraryPowerTable({
                 variant="ghost"
               >
                 {doc.pinned ? (
-                  <PinIcon className="text-amber-500 dark:text-amber-400" />
-                ) : (
                   <PinOffIcon className="text-muted-foreground" />
+                ) : (
+                  <PinIcon className="text-muted-foreground/70" />
                 )}
               </Button>
               {isLgUp && (
@@ -1139,7 +1139,7 @@ export function LibraryPowerTable({
               }
               value={grouping[0] ?? "__none__"}
             >
-              <SelectTrigger className="w-36" size="sm">
+              <SelectTrigger className="min-w-24 w-auto" size="sm">
                 <SelectValue>
                   {grouping[0] === "priority"
                     ? t("library.groupByPriority")
@@ -1165,7 +1165,7 @@ export function LibraryPowerTable({
             <PopoverTrigger
               render={
                 <Button size="xs" type="button" variant="outline">
-                  <SlidersHorizontalIcon className="size-3.5" />
+                  <Columns3Icon className="size-3.5" />
                   <span>{t("library.columnsVisibilityButton")}</span>
                 </Button>
               }
@@ -1208,7 +1208,7 @@ export function LibraryPowerTable({
       </div>
 
       <Table
-        className="border-y border-border/60"
+        className="border-t border-border/60"
         style={{
           minWidth: "100%",
           ...(table.getTotalSize() > 1280 ? { width: table.getTotalSize() } : {}),
@@ -1348,6 +1348,7 @@ export function LibraryPowerTable({
               <TableRow
                 className={cn(
                   "cursor-pointer",
+                  virtualRow.index === tableRows.length - 1 && "border-b-0",
                   (isBulkSelected || isCursor) && "bg-accent/40",
                 )}
                 data-index={virtualRow.index}

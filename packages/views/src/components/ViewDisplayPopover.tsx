@@ -2,13 +2,13 @@ import type { ReaderMeasurePref, WorkspaceCanvasWidth } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  Checkbox,
   Popover,
   PopoverPopup,
   PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
   Separator,
+  Switch,
   cn,
 } from "@inkade/ui";
 import { SlidersHorizontalIcon } from "lucide-react";
@@ -107,7 +107,7 @@ export function ViewDisplayPopover({
             data-testid="view-display-trigger"
             size={compact ? "icon-sm" : "sm"}
             title={triggerTitle ?? resolvedAriaLabel}
-            variant="outline"
+            variant="ghost"
           />
         }
       >
@@ -171,7 +171,8 @@ export function ViewDisplayPopover({
                   key={item.key}
                 >
                   <span>{item.label}</span>
-                  <Checkbox
+                  <Switch
+                    aria-label={item.label}
                     checked={item.checked}
                     onCheckedChange={(checked) => item.onCheckedChange(Boolean(checked))}
                   />
@@ -265,7 +266,7 @@ export function ViewDisplayPopover({
               <div className="flex flex-col gap-1">
                 {footerActions.map((action) => (
                   <button
-                    className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-0 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     key={action.key}
                     onClick={action.onClick}
                     type="button"

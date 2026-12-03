@@ -343,11 +343,11 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
               <ScrollArea className="min-h-0 flex-1" scrollFade>
                 {groups.map((group) => (
                   <section className="flex flex-col" key={group.documentId}>
-                    <div className="flex items-center justify-between gap-2 bg-muted/35 px-3 py-1.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-transparent px-3 py-1.5">
                       <span className="truncate text-[11px] font-medium text-muted-foreground">
                         {group.title}
                       </span>
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/70">
+                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
                         {group.items.length}
                       </span>
                     </div>
@@ -357,8 +357,10 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                       return (
                         <button
                           className={cn(
-                            "flex w-full flex-col gap-1 border-b border-border/40 px-3 py-2 text-left transition-colors",
-                            isSelected ? "bg-muted/70" : "hover:bg-muted/40",
+                            "flex flex-col gap-1 border-b border-border/40 px-3 py-2 text-left transition-colors",
+                            isSelected
+                              ? "mx-1.5 my-0.5 w-[calc(100%-0.75rem)] rounded-md border-b-0 bg-surface-active px-2"
+                              : "w-full hover:bg-muted/40",
                           )}
                           data-selected={isSelected ? "true" : undefined}
                           key={binding.id}
@@ -384,7 +386,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                               {formatAdeKindLabel(binding.adeKind, t)}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">
+                            <span className="shrink-0 whitespace-nowrap tabular-nums">
                               {formatThreadTime(binding.lastSyncedAt)}
                             </span>
                             {binding.lastSummary ? (

@@ -60,7 +60,7 @@ export function PageHeaderSlot({
       data-slot="page-header-slot-fallback"
       data-testid={testId}
     >
-      <div className="flex min-w-0 items-center gap-2 truncate">
+      <div className="flex min-w-0 max-w-full flex-1 items-center gap-2 overflow-hidden">
         {title}
       </div>
       {hasControls ? (

@@ -14,6 +14,7 @@ import { CalendarDaysIcon, CheckCircle2Icon, PlusIcon } from "lucide-react";
 import type React from "react";
 import { useRef } from "react";
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";
+import { PageHeaderSlot } from "../components/PageHeaderSlot.tsx";
 import { InboxDetailPane } from "./inbox/InboxDetailPane.tsx";
 import { InboxQueuePane } from "./inbox/InboxQueuePane.tsx";
 import type { InboxFilterTab, InboxViewProps, InboxViewUrlState, ShareTargetParams } from "./inbox/types.ts";
@@ -36,33 +37,84 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
 
   if (triage.isEmptyInboxZero) {
     return (
-      <div className="mx-auto flex h-full w-full max-w-3xl items-center justify-center px-4 py-10">
-        <Empty className="w-full rounded-lg border border-dashed bg-background py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CheckCircle2Icon className="text-emerald-600 dark:text-emerald-400" />
-            </EmptyMedia>
-            <EmptyTitle>{t("inbox.inboxZeroTitle")}</EmptyTitle>
-            <EmptyDescription>{t("inbox.inboxZeroDesc")}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-            <Button onClick={() => hostActions.openQuickCapture?.({ target: "inbox" })} size="sm">
-              <PlusIcon />
-              {t("inbox.recordOne")}
-              <Kbd className="ml-1">C</Kbd>
-            </Button>
-            <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
-              <CalendarDaysIcon />
-              {t("nav.dailyToday")}
-            </Button>
-          </EmptyContent>
-        </Empty>
+      <div className="flex h-full min-h-0 flex-col">
+        <PageHeaderSlot
+          testId="inbox-header"
+          title={
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+                {t("inbox.title")}
+              </h1>
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                0
+              </span>
+            </div>
+          }
+        />
+        <div className="mx-auto flex w-full max-w-3xl flex-1 items-center justify-center px-4 py-10">
+          <Empty className="w-full rounded-lg border border-dashed bg-background py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <CheckCircle2Icon className="text-emerald-600 dark:text-emerald-400" />
+              </EmptyMedia>
+              <EmptyTitle>{t("inbox.inboxZeroTitle")}</EmptyTitle>
+              <EmptyDescription>{t("inbox.inboxZeroDesc")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => hostActions.openQuickCapture?.({ target: "inbox" })} size="sm">
+                <PlusIcon />
+                {t("inbox.recordOne")}
+                <Kbd className="ml-1">C</Kbd>
+              </Button>
+              <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
+                <CalendarDaysIcon />
+                {t("nav.dailyToday")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeaderSlot
+        actions={
+          <div className="flex items-center gap-1.5">
+            <Button
+              disabled={triage.clearReadMutation.isPending}
+              onClick={() => triage.clearReadMutation.mutate()}
+              size="xs"
+              title={t("inbox.clearReadConfirmAria")}
+              variant="ghost"
+            >
+              <span className="hidden sm:inline">{t("inbox.clearRead")}</span>
+            </Button>
+            <Button
+              onClick={() => hostActions.openQuickCapture?.({ target: "inbox" })}
+              size="xs"
+              variant="outline"
+            >
+              <PlusIcon />
+              {t("inbox.addQuickCapture")}
+            </Button>
+          </div>
+        }
+        testId="inbox-header"
+        title={
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+              {t("inbox.title")}
+            </h1>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+              {triage.filteredItems.length}
+            </span>
+          </div>
+        }
+      />
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <InboxQueuePane
         activeTab={triage.activeTab}
         approvePending={triage.approveBindingMutation.isPending}
@@ -119,6 +171,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
         onClose={() => triage.setDispatchTarget(null)}
         target={triage.dispatchTarget}
       />
+      </div>
     </div>
   );
 }

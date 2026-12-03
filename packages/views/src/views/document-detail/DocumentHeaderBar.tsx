@@ -20,6 +20,7 @@ import {
   TypographySettingsPanel,
 } from "@inkade/ui";
 import {
+  ArrowLeftIcon,
   BookOpenIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -57,8 +58,10 @@ import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export function DocumentHeaderBar({
   state,
+  part = "all",
 }: {
   readonly state: DocumentDetailState;
+  readonly part?: "all" | "bar" | "hero" | undefined;
 }): React.ReactElement | null {
   const {
     t,
@@ -87,7 +90,6 @@ export function DocumentHeaderBar({
     handleTypographyChange,
     typographyOpen,
     setTypographyOpen,
-    readingStats,
     syncBacklinks,
     setSyncBacklinks,
     splitMode,
@@ -156,18 +158,33 @@ export function DocumentHeaderBar({
 
   const headerTitle = (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      {!embeddedInList && (
+        <Button
+          aria-label={t("nav.library")}
+          className="shrink-0 md:hidden"
+          onClick={() => navigation.openLibrary()}
+          size="icon-xs"
+          title={t("nav.library")}
+          variant="ghost"
+        >
+          <ArrowLeftIcon />
+        </Button>
+      )}
       <button
-        className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className={cn(
+          "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+          embeddedInList && "-ml-1.5",
+        )}
         onClick={() => navigation.openSpace(doc.spaceId)}
         type="button"
       >
         {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
         <span className="max-w-28 truncate">{spaceName}</span>
       </button>
-      <span aria-hidden="true" className="text-muted-foreground/50">
+      <span aria-hidden="true" className="hidden text-muted-foreground/50 md:inline">
         /
       </span>
-      <span className="min-w-0 truncate font-medium text-foreground">
+      <span className="hidden min-w-0 truncate font-medium text-foreground md:inline">
         {doc.title || t("document.untitledPlaceholder")}
       </span>
       {editing && autosaveStatus !== "idle" && (
@@ -510,26 +527,51 @@ export function DocumentHeaderBar({
     </div>
   ) : null;
 
-  return (
+  const barAndDialogSection = (
     <>
       {embeddedInList ? (
         <div
-          className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3"
+          className="flex h-10 shrink-0 items-center border-b border-border/50 px-4 lg:px-8"
           data-testid="document-header"
         >
-          {headerTitle}
-          {headerActions}
+          <div
+            className={cn(
+              "mx-auto flex w-full min-w-0 items-center justify-between gap-2",
+              typographyPrefs.measure === "full"
+                ? "max-w-none"
+                : typographyPrefs.measure === "88ch"
+                  ? "max-w-[920px]"
+                  : typographyPrefs.measure === "65ch"
+                    ? "max-w-[680px]"
+                    : "max-w-[760px]",
+            )}
+          >
+            {headerTitle}
+            {headerActions}
+          </div>
         </div>
       ) : (
         <PageHeaderSlot actions={headerActions} testId="document-header" title={headerTitle} />
       )}
 
       <Dialog onOpenChange={setTypographyOpen} open={typographyOpen}>
-        <DialogPopup className="max-w-sm p-4" showCloseButton={false}>
+        <DialogPopup
+          backdropClassName="bg-transparent dark:bg-transparent backdrop-blur-none"
+          className="row-start-1 max-w-sm p-4"
+          showCloseButton
+          viewportClassName="grid-rows-1 items-start justify-items-end p-4 pt-12"
+        >
           <TypographySettingsPanel onChange={handleTypographyChange} value={typographyPrefs} />
         </DialogPopup>
       </Dialog>
+    </>
+  );
 
+  if (part === "bar") {
+    return barAndDialogSection;
+  }
+
+  const heroSection = (
       <header className="group/doc-hero flex flex-col gap-2 pb-1">
         <InlineDocumentTitle
           documentId={doc.id}
@@ -545,7 +587,7 @@ export function DocumentHeaderBar({
           title={doc.title}
         />
 
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <button
             className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
             onClick={() => navigation.openSpace(doc.spaceId)}
@@ -554,51 +596,38 @@ export function DocumentHeaderBar({
             {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
             <span>{spaceName}</span>
           </button>
-          <span aria-hidden="true">·</span>
           <span className="inline-flex items-center gap-1">
             <DocumentKindIcon kind={doc.kind} size="xs" />
             <span>{kindLabel}</span>
           </span>
-          <span aria-hidden="true">·</span>
           <span className="tabular-nums">
             {t("document.updatedAtLabel", { time: updatedDisplay })}
           </span>
-          {doc.kind !== "outline" && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {t("document.statusWordCharCount", {
-                  words: readingStats.wordCount,
-                  chars: readingStats.charCount,
-                })}
-              </span>
-            </>
-          )}
           {doc.pinned && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-                <PinIcon className="size-3" />
-                <span>{t("common.pinned")}</span>
-              </span>
-            </>
+            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+              <PinIcon className="size-3" />
+              <span>{t("common.pinned")}</span>
+            </span>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {doc.tags.map((tag) => (
-            <span className="group/tag inline-flex items-center gap-0.5" key={tag}>
-              <TagPill size="sm" tag={tag} />
+            <span
+              className="group/tag inline-flex items-center rounded-sm bg-muted/65 pr-0.5"
+              key={tag}
+            >
+              <TagPill className="bg-transparent" size="sm" tag={tag} />
               {!isReadOnly && (
                 <button
                   aria-label={t("document.removeTagAria", { tag })}
-                  className="inline-flex size-4 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-65 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100"
+                  className="inline-flex size-3.5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-65 transition-opacity hover:text-foreground hover:opacity-100"
                   onClick={() =>
                     updateTagsMutation.mutate(doc.tags.filter((item) => item !== tag))
                   }
                   type="button"
                 >
-                  <XIcon className="size-3" />
+                  <XIcon className="size-2.5" />
                 </button>
               )}
             </span>
@@ -660,7 +689,7 @@ export function DocumentHeaderBar({
 
           <Collapsible
             className={cn(
-              "ml-auto transition-opacity duration-[var(--duration-quick)]",
+              "sm:ml-auto transition-opacity duration-[var(--duration-quick)]",
               customProps.length === 0 &&
                 !propsOpen &&
                 "sm:opacity-0 sm:group-hover/doc-hero:opacity-100 sm:focus-within:opacity-100",
@@ -705,6 +734,16 @@ export function DocumentHeaderBar({
           workspaceDocs={state.workspaceDocs}
         />
       </header>
+  );
+
+  if (part === "hero") {
+    return heroSection;
+  }
+
+  return (
+    <>
+      {barAndDialogSection}
+      {heroSection}
     </>
   );
 }

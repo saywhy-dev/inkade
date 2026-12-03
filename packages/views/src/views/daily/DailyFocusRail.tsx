@@ -100,16 +100,33 @@ export function DailyFocusRail({
       aria-label={t("daily.focusRailTitle")}
       className={
         inRightRail
-          ? "flex h-full w-full flex-col divide-y divide-border/60 overflow-y-auto p-4"
+          ? "flex h-full w-full flex-col overflow-hidden"
           : "flex w-full shrink-0 flex-col divide-y divide-border/60 lg:w-[296px]"
       }
       data-testid="daily-focus-rail"
     >
+      {inRightRail ? (
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-4">
+          <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {t("daily.focusRailTitle")}
+          </h2>
+        </div>
+      ) : null}
+
+      <div
+        className={
+          inRightRail
+            ? "flex min-h-0 flex-1 flex-col divide-y divide-border/60 overflow-y-auto p-4"
+            : "contents"
+        }
+      >
       {/* Section 1: Today's Focus & Pending ADE */}
       <section className="flex flex-col gap-3 pb-3.5">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t("daily.focusRailTitle")}
-        </h2>
+        {!inRightRail ? (
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {t("daily.focusRailTitle")}
+          </h2>
+        ) : null}
 
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
@@ -393,7 +410,7 @@ export function DailyFocusRail({
                     ) : null}
 
                     {isRunning && (
-                      <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">
+                      <div className="flex flex-col gap-1.5 pt-1.5">
                         <div className="flex items-center justify-between gap-1.5">
                           <ThinkingIndicator
                             showTimer
@@ -597,6 +614,7 @@ export function DailyFocusRail({
 
       <div className="pt-3.5" ref={serendipitySectionRef}>
         <DailyReviewCard
+          className="border-0 bg-transparent p-0"
           items={serendipityPicks}
           loading={allDocsQuery.isPending}
           onOpenDoc={(docId) => navigation.openDocument(docId)}
@@ -604,6 +622,7 @@ export function DailyFocusRail({
           onShuffle={() => setSerendipitySeedOffset((prev) => prev + 1)}
           quotingDocId={quotingDocId}
         />
+      </div>
       </div>
     </aside>
   );

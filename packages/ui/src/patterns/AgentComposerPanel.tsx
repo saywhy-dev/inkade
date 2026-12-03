@@ -326,7 +326,7 @@ export function AgentComposerPanel({
     textareaRef.current?.focus();
   };
 
-  const canSubmit = !submitting && (prompt.trim().length > 0 || mentionedDocs.length > 0);
+  const canSubmit = !submitting && prompt.trim().length > 0;
 
   const triggerSubmit = (): void => {
     if (!canSubmit) return;
@@ -387,7 +387,7 @@ export function AgentComposerPanel({
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] focus-within:border-foreground/25",
+        "flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] focus-within:border-foreground/35 focus-within:ring-2 focus-within:ring-ring/20",
         className,
       )}
       data-collapsed="false"
@@ -524,7 +524,7 @@ export function AgentComposerPanel({
       {/* Prompt Input Area */}
       <div className="px-2.5 pt-2">
         <Textarea
-          className="min-h-14 border-0 bg-transparent shadow-none ring-0 before:hidden"
+          className="min-h-14 resize-none border-0 bg-transparent text-sm shadow-none ring-0 before:hidden"
           onChange={(e) => {
             const val = e.target.value;
             setPrompt(val);
@@ -700,7 +700,7 @@ export function AgentComposerPanel({
         </div>
 
         <Button
-          className="border-foreground bg-foreground text-background hover:bg-foreground/90"
+          className="enabled:border-foreground enabled:bg-foreground enabled:text-background enabled:hover:bg-foreground/90"
           disabled={!canSubmit}
           loading={submitting}
           onClick={triggerSubmit}

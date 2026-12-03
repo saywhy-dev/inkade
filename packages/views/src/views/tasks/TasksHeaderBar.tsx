@@ -11,6 +11,7 @@ import {
   Columns3Icon,
   ListIcon,
   PlusIcon,
+  XIcon,
 } from "lucide-react";
 import type React from "react";
 import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
@@ -59,23 +60,71 @@ export function TasksHeaderBar({
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
-  return (
-    <PageHeaderSlot
-      actions={
-        <div className="flex items-center gap-1.5">
-          {!isReadOnly && (
-            <Button
-              aria-expanded={quickAddExpanded}
-              aria-label={t("tasks.quickAddToggleAria")}
-              onClick={onToggleQuickAdd}
-              size="xs"
-              title={t("tasks.quickSyntaxHint")}
-              variant={quickAddExpanded ? "secondary" : "outline"}
+  const renderKpiTabs = (): React.ReactElement => (
+    <div
+      aria-label={t("tasks.groupAll")}
+      className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-auto"
+      role="group"
+    >
+      {kpiGroups.map((grp) => {
+        const active = groupFilter === grp.key;
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              "-mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-2 text-xs transition-colors duration-[var(--duration-micro)] md:h-11 md:px-1.5",
+              active
+                ? "border-foreground font-medium text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+            key={grp.key}
+            onClick={() => onGroupFilterChange(grp.key)}
+            type="button"
+          >
+            <span>{grp.label}</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "font-mono text-[11px] leading-tight tabular-nums",
+                active
+                  ? "text-foreground"
+                  : grp.tone === "warning" && grp.count > 0
+                    ? "text-warning-foreground"
+                    : grp.tone === "primary" && grp.count > 0
+                      ? "text-primary"
+                      : "text-muted-foreground",
+              )}
             >
-              <PlusIcon className="size-3.5" />
-              <span>{t("tasks.quickAddSubmit")}</span>
-            </Button>
-          )}
+              {grp.count}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <>
+      <PageHeaderSlot
+        actions={
+          <div className="flex items-center gap-1.5">
+            {!isReadOnly && (
+              <Button
+                aria-expanded={quickAddExpanded}
+                aria-label={t("tasks.quickAddToggleAria")}
+                onClick={onToggleQuickAdd}
+                size="sm"
+                title={t("tasks.quickSyntaxHint")}
+                variant={quickAddExpanded ? "secondary" : "outline"}
+              >
+                {quickAddExpanded ? (
+                  <XIcon className="size-3.5" />
+                ) : (
+                  <PlusIcon className="size-3.5" />
+                )}
+                <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
+              </Button>
+            )}
 
           <span
             className="hidden text-[11px] font-medium text-muted-foreground tabular-nums xl:inline"
@@ -150,55 +199,22 @@ export function TasksHeaderBar({
           />
         </div>
       }
-      testId="tasks-header"
-      title={
-        <div className="flex min-w-0 items-center gap-2.5">
-          <h1 className="shrink-0 text-sm font-semibold tracking-tight text-foreground">
-            {t("tasks.title")}
-          </h1>
-          <span aria-hidden="true" className="hidden h-3.5 w-px bg-border sm:inline-block" />
-          <div
-            aria-label={t("tasks.groupAll")}
-            className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            role="group"
-          >
-            {kpiGroups.map((grp) => {
-              const active = groupFilter === grp.key;
-              return (
-                <button
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-1.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                    active
-                      ? "border-foreground font-medium text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                  key={grp.key}
-                  onClick={() => onGroupFilterChange(grp.key)}
-                  type="button"
-                >
-                  <span>{grp.label}</span>
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "font-mono text-[11px] leading-tight tabular-nums",
-                      active
-                        ? "text-foreground"
-                        : grp.tone === "warning" && grp.count > 0
-                          ? "text-warning-foreground"
-                          : grp.tone === "primary" && grp.count > 0
-                            ? "text-primary"
-                            : "text-muted-foreground/80",
-                    )}
-                  >
-                    {grp.count}
-                  </span>
-                </button>
-              );
-            })}
+        testId="tasks-header"
+        title={
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
+              {t("tasks.title")}
+            </h1>
+            <span aria-hidden="true" className="hidden h-3.5 w-px bg-border md:inline-block" />
+            <div className="hidden min-w-0 items-center md:flex">
+              {renderKpiTabs()}
+            </div>
           </div>
-        </div>
-      }
-    />
+        }
+      />
+      <div className="flex w-full shrink-0 items-center border-b border-border/60 bg-background px-3 md:hidden">
+        {renderKpiTabs()}
+      </div>
+    </>
   );
 }

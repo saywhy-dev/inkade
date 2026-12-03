@@ -99,7 +99,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await page.goto("/tasks");
     await page.getByTestId("tasks-header").getByRole("button", { name: "看板", exact: true }).click();
     await expect(page.getByTestId("tasks-board-view")).toBeVisible();
-    await page.getByTestId("tasks-board-view").getByRole("button", { name: "按优先级" }).click();
+    await page.getByRole("button", { name: "按优先级" }).click();
     await expect(
       page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
     ).toBeVisible();

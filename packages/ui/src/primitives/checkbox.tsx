@@ -11,7 +11,7 @@ export function Checkbox({
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-sm border border-input bg-background outline-none transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] hover:border-foreground/22 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] aria-invalid:border-destructive/55 focus-visible:aria-invalid:border-destructive data-disabled:cursor-not-allowed data-disabled:opacity-64 sm:size-4 dark:not-data-checked:border-white/25 dark:not-data-checked:bg-input/24 dark:hover:border-foreground/30",
+        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-sm border border-foreground/50 bg-background outline-none transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] hover:border-foreground/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] aria-invalid:border-destructive/55 focus-visible:aria-invalid:border-destructive data-disabled:cursor-not-allowed data-disabled:opacity-64 sm:size-4 dark:not-data-checked:border-white/42 dark:not-data-checked:bg-input/24 dark:hover:border-white/58",
         className,
       )}
       data-slot="checkbox"
