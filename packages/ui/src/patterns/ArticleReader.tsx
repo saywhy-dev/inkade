@@ -317,10 +317,10 @@ export function ArticleReader({
         />
       )}
 
-      <div className="flex items-start gap-8">
+      <div className="flex min-w-0 max-w-full items-start gap-8">
         <article
           className={cn(
-            "min-w-0 flex-1 rounded-xl transition-colors",
+            "min-w-0 max-w-full flex-1 rounded-xl transition-colors",
             paperMode === "sepia" &&
               !suppressInnerSepiaBox &&
               "inkade-paper-sepia border px-6 py-5 sm:px-8",
@@ -339,7 +339,7 @@ export function ArticleReader({
           />
 
           <div
-            className="relative"
+            className="relative min-w-0 max-w-full"
             onClick={(e) => {
               const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                 "mark[data-highlight-id], mark[data-binding-id]",
@@ -385,7 +385,7 @@ export function ArticleReader({
               )}
 
             <div
-              className="inkade-prose"
+              className="inkade-prose min-w-0 max-w-full"
               data-font={activeFontFamily}
               data-measure={activeMeasure}
               data-paper={paperMode === "sepia" ? "sepia" : undefined}

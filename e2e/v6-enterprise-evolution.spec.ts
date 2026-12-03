@@ -180,7 +180,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/tasks");
     const tasksHeader = page.getByTestId("tasks-header");
     await expect(tasksHeader).toBeVisible();
-    await expect(tasksHeader).toContainText(/\d+\/\d+ · \d+%/);
+    await expect(tasksHeader).toContainText(/全部分组\s*[1-9]\d*/);
     const headerText = await tasksHeader.innerText();
     expect(headerText).not.toContain("0123456789");
 

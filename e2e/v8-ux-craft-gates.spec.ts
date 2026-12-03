@@ -169,4 +169,203 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await assertZeroHorizontalOverflow(embedRoute);
     }
   });
+
+  test("V8.1 gates: zero-shift view switcher, full-height swimlanes with on-demand add, and workspace tab strip layering", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v81gate");
+    const docARes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V81 Doc A-${suffix}`,
+          contentMarkdown: `# Doc A ${suffix}\n\n- [ ] V81 Task Today ${suffix} !p2`,
+          tags: ["v81"],
+        },
+      },
+    );
+    expect(docARes.status).toBe(201);
+    const docAId = docARes.body.document.id;
+
+    const docBRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V81 Doc B-${suffix}`,
+          contentMarkdown: `# Doc B ${suffix}`,
+          tags: ["v81"],
+        },
+      },
+    );
+    expect(docBRes.status).toBe(201);
+    const docBId = docBRes.body.document.id;
+
+    const origPrefsRes = await apiJson<{ preferences: Record<string, unknown> }>(
+      request,
+      "GET",
+      "/api/v1/preferences",
+    );
+    const origEnableTabs =
+      (origPrefsRes.body?.preferences?.layout as { enableWorkspaceTabs?: boolean } | undefined)
+        ?.enableWorkspaceTabs ?? false;
+
+    try {
+      // 1. Zero-Shift Switcher Gate across Desktop (1440x900) and Mobile (390x844)
+      for (const vp of [
+        { width: 1440, height: 900 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(vp);
+        for (const route of ["/library", "/spaces/spc_research"]) {
+          await apiJson(request, "PATCH", "/api/v1/preferences", {
+            library: { viewMode: "list" },
+          });
+          await page.goto(route);
+          const switcher = page.locator('[aria-label="视图模式"]').first();
+          await expect(switcher).toBeVisible();
+          const base = await switcher.boundingBox();
+          expect(base).not.toBeNull();
+
+          for (const modeLabel of ["卡片墙", "属性表", "看板", "列表"]) {
+            await switcher.getByRole("button", { name: modeLabel, exact: true }).click();
+            await page.waitForTimeout(120);
+            const next = await switcher.boundingBox();
+            expect(next).not.toBeNull();
+            expect(
+              Math.abs(next!.x - base!.x),
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel} dx`,
+            ).toBeLessThanOrEqual(1);
+            expect(
+              Math.abs(next!.y - base!.y),
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel} dy`,
+            ).toBeLessThanOrEqual(1);
+
+            const overflow = await page.evaluate(() => ({
+              scrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+            }));
+            expect(
+              overflow.scrollWidth,
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel} horizontal overflow`,
+            ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+
+            if (vp.width < 640 && modeLabel === "看板") {
+              const firstBoardCol = page.locator('[data-testid^="board-column-"]').first();
+              await expect(firstBoardCol).toBeVisible();
+              const colBox = await firstBoardCol.boundingBox();
+              expect(colBox).not.toBeNull();
+              expect(
+                colBox!.width,
+                `${vp.width}x${vp.height} ${route} mobile board column width`,
+              ).toBeGreaterThanOrEqual(260);
+            }
+          }
+        }
+      }
+
+      // 2. Full-Height Swimlane Gate + On-Demand Add on /tasks Board (1440x900)
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        tasks: { viewMode: "list", boardGroupBy: "schedule" },
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/tasks");
+      const tasksHeader = page.getByTestId("tasks-header");
+      await expect(tasksHeader).toBeVisible();
+      await tasksHeader.getByRole("button", { name: "看板", exact: true }).click();
+
+      const boardView = page.getByTestId("tasks-board-view");
+      await expect(boardView).toBeVisible();
+
+      const firstCol = boardView.locator("[data-board-column]").first();
+      await expect(firstCol).toBeVisible();
+      const firstColBox = await firstCol.boundingBox();
+      expect(firstColBox).not.toBeNull();
+      expect(firstColBox!.y + firstColBox!.height).toBeGreaterThanOrEqual(900 - 44);
+
+      // No permanent empty text input boxes across idle columns
+      await expect(
+        boardView.locator('[data-board-column] input:not([type="checkbox"])'),
+      ).toHaveCount(0);
+
+      // Clicking on-demand add button expands focused input, Escape collapses cleanly
+      const todayCol = boardView.locator('[data-board-column="schedule:today"]');
+      await expect(todayCol).toBeVisible();
+      await todayCol.getByRole("button", { name: "添加待办" }).click();
+      const todayInput = todayCol.locator('input:not([type="checkbox"])');
+      await expect(todayInput).toBeVisible();
+      await expect(todayInput).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(todayInput).toHaveCount(0);
+
+      // Default schedule mode fits cleanly at 1440px without horizontal overflow on the track
+      const trackOverflow = await boardView.evaluate((el) => {
+        const track = el.querySelector(".overflow-x-auto");
+        return track ? track.scrollWidth - track.clientWidth : 0;
+      });
+      expect(trackOverflow).toBeLessThanOrEqual(2);
+
+      // Switch back to list so preferences stay tidy
+      await tasksHeader.getByRole("button", { name: "清单", exact: true }).click();
+
+      // 3. WorkspaceTabStrip sits cleanly ABOVE TopHeaderBar when >=2 tabs are visible
+      await page.getByRole("button", { name: "打开设置弹窗" }).click();
+      const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
+      await expect(tabsSwitch).toBeVisible();
+      if ((await tabsSwitch.getAttribute("aria-checked")) !== "true") {
+        const prefPatchResp = page.waitForResponse(
+          (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+        );
+        await tabsSwitch.click();
+        await prefPatchResp;
+      }
+      await page.keyboard.press("Escape");
+      await page.goto(`/docs/${docAId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate((id) => {
+            const raw = window.localStorage.getItem("inkade:workspace-tabs") ?? "";
+            return raw.includes(id);
+          }, docAId),
+        )
+        .toBe(true);
+      await page.goto(`/docs/${docBId}`);
+      await expect(page.getByTestId("document-header")).toBeVisible();
+
+      const tabStrip = page.getByTestId("workspace-tab-strip");
+      await expect(tabStrip).toBeVisible();
+      const topbar = page.locator('[data-slot="app-topbar"]').first();
+      await expect(topbar).toBeVisible();
+      const tabBox = await tabStrip.boundingBox();
+      const topbarBox = await topbar.boundingBox();
+      expect(tabBox).not.toBeNull();
+      expect(topbarBox).not.toBeNull();
+      expect(tabBox!.y + tabBox!.height).toBeLessThanOrEqual(topbarBox!.y + 1);
+    } finally {
+      try {
+        await page.evaluate(() => {
+          window.localStorage.removeItem("inkade:workspace-tabs");
+          window.localStorage.removeItem("inkade:preferences:v1");
+        });
+      } catch {
+        // Ignore if page already closed
+      }
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        layout: { enableWorkspaceTabs: origEnableTabs },
+        library: { viewMode: "list" },
+        tasks: { viewMode: "list", boardGroupBy: "schedule" },
+      });
+      await apiJson(request, "DELETE", `/api/v1/documents/${docAId}?hard=true`);
+      await apiJson(request, "DELETE", `/api/v1/documents/${docBId}?hard=true`);
+    }
+  });
 });

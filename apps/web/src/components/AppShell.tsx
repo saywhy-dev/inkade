@@ -1011,7 +1011,7 @@ function AppShellInner(): React.ReactElement {
               <TopHeaderBar
                 activeAgentTools={realtime.activeTools}
                 activeRightRail={activeRightRail}
-                hasDocToc={Boolean(docSidebarPanel)}
+                hasDocToc={Boolean(docSidebarPanel) && pathname.startsWith("/docs/")}
                 hideInspector={hideInspector}
                 hideQuickCapture={hideQuickCapture}
                 hideSidebarTrigger={hideSidebar}

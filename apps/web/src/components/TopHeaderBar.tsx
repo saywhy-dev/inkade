@@ -93,7 +93,8 @@ export function TopHeaderBar({
   const headerRef = useRef<HTMLElement | null>(null);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
-  const effectiveHideQuickCapture = hideQuickCapture || pathname === "/inbox";
+  const effectiveHideQuickCapture =
+    hideQuickCapture || pathname === "/inbox" || pathname.startsWith("/inbox/");
 
   useEffect(() => {
     headerTooltipHandle.close();

@@ -187,7 +187,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
 
   useEffect(() => {
     const actions = hostActionsRef.current;
-    if (!doc) {
+    if (embeddedInList || !doc) {
       actions.registerDocSidebarPanel?.(null);
       return;
     }
@@ -205,6 +205,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
       />,
     );
   }, [
+    embeddedInList,
     doc,
     toc,
     highlightsQuery.data,
@@ -276,20 +277,25 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <DocumentHeaderBar part="bar" state={state} />
 
-      <div className="relative min-h-0 flex-1">
-        <ScrollArea className="h-full min-h-0 w-full" overscrollContain viewportRef={primaryScrollRef}>
+      <div className="relative min-h-0 min-w-0 flex-1">
+        <ScrollArea
+          className="h-full min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:max-w-full"
+          overscrollContain
+          viewportClassName="overflow-x-hidden"
+          viewportRef={primaryScrollRef}
+        >
           <div
             className={cn(
-              "min-h-full w-full",
+              "min-h-full w-full min-w-0 max-w-full",
               typographyPrefs.paper === "sepia" && "inkade-paper-sepia",
             )}
             data-paper={typographyPrefs.paper === "sepia" ? "sepia" : undefined}
             data-slot="document-canvas"
           >
-            <div className="w-full px-4 lg:px-8">
+            <div className="w-full min-w-0 max-w-full px-4 lg:px-8">
               <div
                 className={cn(
-                  "mx-auto flex w-full flex-col gap-3 pb-6",
+                  "mx-auto flex w-full min-w-0 max-w-full flex-col gap-3 pb-6",
                   !pdfAsset && !embeddedInList ? "pt-6 sm:pt-10" : "pt-3",
                   pdfAsset
                     ? "max-w-none"
@@ -308,9 +314,9 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
 
               <DocumentReviewPanels state={state} />
 
-              <div className="relative flex items-start gap-4">
+              <div className="relative flex min-w-0 max-w-full items-start gap-4">
               <div
-                className="min-w-0 flex-1"
+                className="min-w-0 max-w-full flex-1"
                 data-reader-font={typographyPrefs.fontFamily}
                 data-reader-measure={typographyPrefs.measure}
                 ref={primaryContentRef}
@@ -430,8 +436,8 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                     />
                   )
                 ) : editing ? (
-                  <div className="flex items-start gap-6">
-                    <div className="min-w-0 flex-1" ref={editorHostRef}>
+                  <div className="flex min-w-0 max-w-full items-start gap-6">
+                    <div className="min-w-0 max-w-full flex-1" ref={editorHostRef}>
                       <ArticleEditor
                         activeHighlightId={activeHighlightId}
                         autosaveStatus={autosaveStatus}
@@ -825,11 +831,11 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               <span className="hidden sm:inline">
                 {t("reader.readingTime", { minutes: readingStats.minutes })}
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
             </>
           )}
           <span
-            className="inline-flex shrink-0 items-center gap-1.5"
+            className="hidden shrink-0 items-center gap-1.5 sm:inline-flex"
             title={
               yjsOfflineEnabled
                 ? t("document.statusYjsLocalEnabled")

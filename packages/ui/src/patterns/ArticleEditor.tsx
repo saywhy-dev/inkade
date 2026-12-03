@@ -662,15 +662,15 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       readerMeasure === "full"
         ? "max-w-none"
         : readerMeasure === "65ch"
-          ? "max-w-[65ch]"
+          ? "max-w-[min(100%,65ch)]"
           : readerMeasure === "88ch"
-            ? "max-w-[88ch]"
-            : "max-w-[74ch]";
+            ? "max-w-[min(100%,88ch)]"
+            : "max-w-[min(100%,74ch)]";
 
     return (
       <div
         className={cn(
-          "flex flex-col overflow-visible",
+          "flex min-w-0 max-w-full flex-col overflow-visible",
           borderless
             ? "bg-transparent text-foreground"
             : "rounded-lg border bg-card text-card-foreground",
@@ -724,10 +724,10 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           />
         )}
 
-        <div className={cn(borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>
+        <div className={cn("min-w-0 max-w-full", borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>
           {mode === "rich" ? (
             <div
-              className={cn("relative w-full", !readOnly && !borderless && "sm:pl-8")}
+              className={cn("relative w-full min-w-0 max-w-full", !readOnly && !borderless && "sm:pl-8")}
               onClick={(e) => {
                 const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(
                   "mark[data-highlight-id]",
@@ -800,7 +800,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
 
               <EditorSurfaceContext.Provider value={surfaceContextValue}>
                 <div
-                  className={cn("inkade-prose-host w-full", measureMaxWidthClass)}
+                  className={cn("inkade-prose-host w-full min-w-0 max-w-full", measureMaxWidthClass)}
                   data-font={readerFont}
                   data-measure={readerMeasure}
                   data-paper={paperMode === "sepia" ? "sepia" : undefined}

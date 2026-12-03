@@ -331,8 +331,12 @@ export function DailyHeaderBar({
               }
             >
               <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
-                <span className="sm:hidden">{formatDailyCompactHeading(activeDate, locale)}</span>
-                <span className="hidden sm:inline">{formatDailyHeading(activeDate, locale)}</span>
+                <span className={focusRailOpen ? "2xl:hidden" : "sm:hidden"}>
+                  {formatDailyCompactHeading(activeDate, locale)}
+                </span>
+                <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden sm:inline"}>
+                  {formatDailyHeading(activeDate, locale)}
+                </span>
               </h1>
               <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </PopoverTrigger>

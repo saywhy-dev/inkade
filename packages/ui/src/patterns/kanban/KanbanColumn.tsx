@@ -86,7 +86,7 @@ export function KanbanColumn({
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 w-[82vw] max-w-[340px] min-w-[238px] shrink-0 snap-center flex-1 flex-col overflow-hidden rounded-xl border border-border/75 bg-muted/30 transition-colors sm:w-auto sm:max-w-none sm:snap-align-none",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] min-w-[238px] flex-none snap-center flex-col overflow-hidden rounded-xl border border-border/75 bg-muted/30 transition-colors sm:w-auto sm:max-w-none sm:flex-1 sm:snap-align-none",
         isOver && "border-primary/50 bg-primary/8 ring-1 ring-inset ring-primary/45",
       )}
       ref={colRef}

@@ -221,7 +221,7 @@ function BoardColumnLane({
   return (
     <div
       className={cn(
-        "flex h-full min-h-0 w-[82vw] max-w-[340px] shrink-0 snap-center flex-1 flex-col overflow-hidden rounded-xl border p-2.5 transition-colors sm:w-auto sm:min-w-[216px] sm:max-w-none sm:snap-align-none",
+        "flex h-full min-h-0 w-[82vw] max-w-[340px] flex-none snap-center flex-col overflow-hidden rounded-xl border p-2.5 transition-colors sm:w-auto sm:min-w-[216px] sm:max-w-none sm:flex-1 sm:snap-align-none",
         dragOver
           ? "border-primary bg-brand-subtle/25"
           : colorStyle
