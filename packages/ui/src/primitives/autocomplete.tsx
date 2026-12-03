@@ -7,7 +7,7 @@ import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { GlideHighlight } from "./glide-highlight.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
-import { ScrollArea } from "./scroll-area.tsx";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 
 export const Autocomplete: typeof AutocompletePrimitive.Root =
   AutocompletePrimitive.Root;

@@ -15,7 +15,7 @@ import { INKADE_MEDIA_QUERIES } from "../lib/breakpoints.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "../control-ui/adapters/inkade-button.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
-import { ScrollArea } from "./scroll-area.tsx";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import { Separator } from "@ctrl-ui/react/ui/separator";
 import {
   Drawer,
@@ -23,7 +23,7 @@ import {
   DrawerHeader,
   DrawerPopup,
   DrawerTitle,
-} from "./drawer.tsx";
+} from "../control-ui/adapters/inkade-drawer.tsx";
 import { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 import {
   Tooltip,
@@ -213,7 +213,7 @@ export function Sidebar({
 
   if (isMobile) {
     return (
-      <Drawer onOpenChange={setOpenMobile} open={openMobile} side={side} surface="sidebar">
+      <Drawer onOpenChange={setOpenMobile} open={openMobile} side={side}>
         <DrawerPopup
           className="w-(--sidebar-width) p-0 [&>button]:hidden"
           data-mobile="true"

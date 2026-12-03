@@ -1,4 +1,5 @@
 import type { DocumentRecord, SelectionAnchor } from "@inkade/core";
+import { isScrollAreaViewport } from "@inkade/ui";
 
 export type ReaderWorkspaceDoc = Pick<
   DocumentRecord,
@@ -23,7 +24,7 @@ export function findScrollParent(el: HTMLElement | null): HTMLElement | null {
   if (typeof window === "undefined") return null;
   let parent = el?.parentElement ?? null;
   while (parent) {
-    if (parent.getAttribute("data-slot") === "scroll-area-viewport") {
+    if (isScrollAreaViewport(parent)) {
       return parent;
     }
     const style = window.getComputedStyle(parent);

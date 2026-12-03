@@ -906,6 +906,9 @@ export const zhCN = {
   },
   command: {
     placeholder: "搜索文档、大纲节点，或运行快捷命令…",
+    dialogTitle: "命令面板",
+    dialogDescription: "搜索文档、大纲节点，或运行快捷命令。",
+    resultsCount: "{{count}} 条结果",
     groupSearchResults: "全文检索结果",
     groupRecentDocs: "最近文档",
     groupQuickActions: "快捷命令",
@@ -3846,6 +3849,10 @@ export const zhCN = {
     emptyDiff: "无变更",
     expandLines: "展开 {{count}} 行",
     hiddenLines: "已隐藏 {{count}} 行",
+    notificationSuccess: "成功",
+    notificationError: "错误",
+    notificationWarning: "警告",
+    notificationInfo: "提示",
   },
   mobile: mobileZhCN,
 } as const;

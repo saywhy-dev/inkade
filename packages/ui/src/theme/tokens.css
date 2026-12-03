@@ -689,11 +689,11 @@ html.inkade-theme-switching *::after {
     background: transparent;
   }
 
-  [data-slot="scroll-area-viewport"] {
+  [data-control-ui="scroll-area"][data-slot="viewport"] {
     scrollbar-width: none;
   }
 
-  [data-slot="scroll-area-viewport"]::-webkit-scrollbar {
+  [data-control-ui="scroll-area"][data-slot="viewport"]::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
@@ -712,17 +712,16 @@ html.inkade-theme-switching *::after {
   }
 
   /* Squircle continuous-curvature corner profile reserved for large surfaces only */
-  [data-slot="card"],
-  [data-slot="dialog-popup"],
-  [data-slot="alert-dialog-popup"],
-  [data-slot="command-dialog-popup"],
-  [data-slot="popover-popup"],
-  [data-slot="select-popup"],
-  [data-slot="menu-popup"],
-  [data-slot="context-menu-popup"],
+  [data-control-ui="card"][data-slot="root"],
+  [data-control-ui="dialog"][data-slot="content"],
+  [data-control-ui="alert-dialog"][data-slot="content"],
+  [data-control-ui="popover"][data-slot="content"],
+  [data-control-ui="select"][data-slot="content"],
+  [data-control-ui="dropdown-menu"][data-slot="content"],
+  [data-control-ui="context-menu"][data-slot="content"],
   [data-slot="autocomplete-popup"],
-  [data-slot="drawer-popup"],
-  [data-slot="toast-popup"],
+  [data-control-ui="drawer"][data-slot="content"],
+  [data-control-ui="toast"][data-slot="root"],
   .inkade-shell-stage,
   [role="dialog"],
   [role="alertdialog"],
@@ -735,7 +734,7 @@ html.inkade-theme-switching *::after {
   [class*="rounded-full"],
   [data-control-ui="switch"][data-slot="root"],
   [data-control-ui="switch"][data-slot="thumb"],
-  [data-slot="scroll-area-thumb"] {
+  [data-control-ui="scroll-area"][data-slot="thumb"] {
     corner-shape: round;
   }
 }
@@ -1741,8 +1740,8 @@ html.inkade-theme-switching *::after {
     display: none !important;
   }
 
-  [data-slot="scroll-area"],
-  [data-slot="scroll-area-viewport"],
+  [data-control-ui="scroll-area"][data-slot="root"],
+  [data-control-ui="scroll-area"][data-slot="viewport"],
   [data-slot="document-canvas"] {
     height: auto !important;
     max-height: none !important;

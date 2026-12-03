@@ -3,11 +3,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Badge, Button, Checkbox, Field, FieldLabel, Input, Kbd, Switch, Textarea } from "./index.ts";
-import { ScrollArea } from "./scroll-area.tsx";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DialogHeader,
+  DialogPanel,
+  DrawerPanel,
+  Field,
+  FieldLabel,
+  Input,
+  Kbd,
+  Popover,
+  PopoverTrigger,
+  Switch,
+  Textarea,
+} from "./index.ts";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./select.tsx";
-import { Tabs, TabsList, TabsTab } from "./tabs.tsx";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../control-ui/adapters/inkade-select.tsx";
+import { Tabs, TabsList, TabsTab } from "../control-ui/adapters/inkade-tabs.tsx";
 
 describe("controls-hygiene", () => {
   it("renders Button with the Control UI variant/tone/size contract and a stable loading state", () => {
@@ -127,8 +142,9 @@ describe("controls-hygiene", () => {
         ),
       ),
     );
-    expect(tabsHtml).toContain("data-[orientation=horizontal]:h-0.5");
-    expect(tabsHtml).toContain("sm:text-xs");
+    expect(tabsHtml).toContain('data-control-ui="tabs"');
+    expect(tabsHtml).toContain('data-slot="list"');
+    expect(tabsHtml).toContain('data-slot="tab"');
     expect(tabsHtml).not.toContain("hover:text-muted-foreground");
 
     const switchHtml = renderToStaticMarkup(
@@ -175,22 +191,13 @@ describe("controls-hygiene", () => {
       ),
     );
 
-    expect(selectHtml).toContain("var(--border-focus)");
+    expect(selectHtml).toContain('data-control-ui="select"');
+    expect(selectHtml).toContain('data-field-kind="select"');
+    expect(selectHtml).toContain('data-slot="trigger"');
+    expect(selectHtml).toContain('data-slot="value"');
     expect(selectHtml).not.toContain("ring-2");
     expect(selectHtml).not.toContain("ring-offset-1");
-    expect(selectHtml).not.toContain("not-dark:bg-clip-padding");
-    expect(selectHtml).not.toContain("before:shadow");
     expect(typeof SelectPopup).toBe("function");
-
-    const primitivesDir = import.meta.dir;
-    const selectSource = readFileSync(join(primitivesDir, "select.tsx"), "utf8");
-    const menuSource = readFileSync(join(primitivesDir, "menu.tsx"), "utf8");
-    const popoverSource = readFileSync(join(primitivesDir, "popover.tsx"), "utf8");
-
-    expect(selectSource).toContain("rounded-[var(--radius-menu-item)]");
-    expect(menuSource).toContain("rounded-[var(--radius-menu-item)]");
-    expect(popoverSource).toContain("viewportClassName");
-    expect(popoverSource).not.toContain("**:data-current:w-[");
   });
 
   it("enforces V4.4 Textarea grid display, Field 6px rhythm, Button Kbd foreground inheritance, and ScrollArea hooks", () => {
@@ -223,33 +230,25 @@ describe("controls-hygiene", () => {
     expect(scrollHtml).toContain("qa-vp");
   });
 
-  it("enforces V4.5 Popover content wrapper, Dialog/Drawer form flex containment, and Drawer Control UI contract", () => {
-    const primitivesDir = import.meta.dir;
-    const popoverSource = readFileSync(join(primitivesDir, "popover.tsx"), "utf8");
-    const dialogSource = readFileSync(join(primitivesDir, "dialog.tsx"), "utf8");
-    const drawerSource = readFileSync(join(primitivesDir, "drawer.tsx"), "utf8");
-
-    expect(popoverSource).toContain('data-slot="popover-content"');
-    expect(popoverSource).toContain("flex min-h-full w-full flex-col");
-
-    expect(dialogSource).toContain("overflow-hidden");
-    expect(dialogSource).toContain(
-      "[&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
+  it("renders Dialog/Drawer shells on the Control UI popup contract", () => {
+    const dialogHeaderHtml = renderToStaticMarkup(
+      React.createElement(DialogHeader, null, "Title"),
     );
-    expect(dialogSource).toContain('<ScrollArea className="min-h-0 flex-1"');
+    expect(dialogHeaderHtml).toContain('data-control-ui="dialog"');
+    expect(dialogHeaderHtml).toContain('data-slot="header"');
 
-    expect(drawerSource).toContain(
-      "[&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
+    const dialogPanelHtml = renderToStaticMarkup(
+      React.createElement(DialogPanel, null, "Body"),
     );
-    expect(drawerSource).toContain("data-nested-drawer-open:overflow-hidden");
-    expect(drawerSource).not.toContain('"relative flex max-h-full min-h-0 w-full min-w-0 flex-col overflow-hidden');
-    expect(drawerSource).toContain("min-h-0 flex-1 touch-auto");
-    expect(drawerSource).toContain("export type DrawerSide =");
-    expect(drawerSource).toContain("export type DrawerSurface =");
-    expect(drawerSource).toContain("export type DrawerVariant =");
-    expect(drawerSource).toContain("data-side={resolvedSide}");
-    expect(drawerSource).toContain("data-surface={resolvedSurface}");
-    expect(drawerSource).toContain("data-variant={variant}");
+    expect(dialogPanelHtml).toContain('data-slot="body"');
+
+    expect(typeof DrawerPanel).toBe("function");
+
+    const popoverTriggerHtml = renderToStaticMarkup(
+      React.createElement(Popover, null, React.createElement(PopoverTrigger, null, "Open")),
+    );
+    expect(popoverTriggerHtml).toContain('data-control-ui="popover"');
+    expect(popoverTriggerHtml).toContain('data-slot="trigger"');
   });
 
   it("enforces mobile bulk-bar placement in DocumentListView", () => {

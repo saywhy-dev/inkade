@@ -909,6 +909,9 @@ export const enUS: InkadeTranslationSchema = {
   },
   command: {
     placeholder: "Search documents, outline nodes, or run a command…",
+    dialogTitle: "Command palette",
+    dialogDescription: "Search documents, outline nodes, or run a command.",
+    resultsCount: "{{count}} results",
     groupSearchResults: "Search Results",
     groupRecentDocs: "Recent Documents",
     groupQuickActions: "Quick Actions",
@@ -3874,6 +3877,10 @@ export const enUS: InkadeTranslationSchema = {
     emptyDiff: "No changes",
     expandLines: "Expand {{count}} lines",
     hiddenLines: "{{count}} hidden lines",
+    notificationSuccess: "Success",
+    notificationError: "Error",
+    notificationWarning: "Warning",
+    notificationInfo: "Info",
   },
   mobile: mobileEnUS,
 };

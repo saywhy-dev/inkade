@@ -837,7 +837,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                       onValueChange={(value) =>
                         setDraft((prev) => ({
                           ...prev,
-                          tokenRuleId: value && value !== "__none__" ? (value as ApiTokenId) : null,
+                          tokenRuleId: value && value !== "__none__" ? (value) : null,
                         }))
                       }
                       value={draft.tokenRuleId ?? "__none__"}
@@ -870,7 +870,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                     onValueChange={(value) =>
                       setDraft((prev) => ({
                         ...prev,
-                        bindingId: value && value !== "__none__" ? (value as ThreadBindingId) : null,
+                        bindingId: value && value !== "__none__" ? (value) : null,
                       }))
                     }
                     value={draft.bindingId ?? "__none__"}
@@ -1047,7 +1047,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                         onValueChange={(value) =>
                           setDraft((prev) => ({
                             ...prev,
-                            targetSpaceId: value ? (value as SpaceId) : null,
+                            targetSpaceId: value ? (value) : null,
                           }))
                         }
                         value={draft.targetSpaceId ?? defaultArticleSpaceId ?? ""}

@@ -16,6 +16,10 @@ export const CONTROL_UI_LABEL_KEYS = {
   emptyDiff: "controlUi.emptyDiff",
   expandLines: "controlUi.expandLines",
   hiddenLines: "controlUi.hiddenLines",
+  notificationSuccess: "controlUi.notificationSuccess",
+  notificationError: "controlUi.notificationError",
+  notificationWarning: "controlUi.notificationWarning",
+  notificationInfo: "controlUi.notificationInfo",
 } as const;
 
 export type ControlUiLabelName = keyof typeof CONTROL_UI_LABEL_KEYS;
@@ -42,6 +46,10 @@ export function buildControlUiLabels(t: ControlUiTranslate): ControlUiLabels {
     emptyDiff: t(CONTROL_UI_LABEL_KEYS.emptyDiff),
     expandLines: t(CONTROL_UI_LABEL_KEYS.expandLines),
     hiddenLines: t(CONTROL_UI_LABEL_KEYS.hiddenLines),
+    notificationSuccess: t(CONTROL_UI_LABEL_KEYS.notificationSuccess),
+    notificationError: t(CONTROL_UI_LABEL_KEYS.notificationError),
+    notificationWarning: t(CONTROL_UI_LABEL_KEYS.notificationWarning),
+    notificationInfo: t(CONTROL_UI_LABEL_KEYS.notificationInfo),
   };
 }
 

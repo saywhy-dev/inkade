@@ -22,13 +22,15 @@ export {
 } from "../control-ui/adapters/inkade-button.tsx";
 export {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardPanel,
+  type CardProps,
   CardTitle,
-} from "./card.tsx";
+} from "../control-ui/adapters/inkade-card.tsx";
 export { Checkbox, type CheckboxProps } from "@ctrl-ui/react/ui/checkbox";
 export {
   Collapsible,
@@ -85,10 +87,12 @@ export {
 } from "./scrub-input.tsx";
 export {
   computeOpticalFadeOpacities,
+  findClosestScrollAreaViewport,
+  isScrollAreaViewport,
   type OpticalFadeTone,
   ScrollArea,
-  ScrollAreaPrimitive,
-} from "./scroll-area.tsx";
+  type ScrollAreaProps,
+} from "../control-ui/adapters/inkade-scroll-area.tsx";
 export {
   SegmentedControl,
   SegmentedControlItem,
@@ -104,13 +108,11 @@ export {
   SelectGroupLabel,
   SelectItem,
   SelectPopup,
-  SelectPrimitive,
+  type SelectPopupProps,
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-  selectTriggerIconClassName,
-  selectTriggerVariants,
-} from "./select.tsx";
+} from "../control-ui/adapters/inkade-select.tsx";
 export { Separator } from "@ctrl-ui/react/ui/separator";
 export { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 export {
@@ -145,12 +147,11 @@ export {
   TabsContent,
   TabsList,
   TabsPanel,
-  TabsPrimitive,
   TabsTab,
   TabsTrigger,
   type TabsSize,
   type TabsVariant,
-} from "./tabs.tsx";
+} from "../control-ui/adapters/inkade-tabs.tsx";
 export {
   computeVisibleTagCount,
   TagList,
@@ -198,3 +199,136 @@ export {
   TooltipProvider,
   TooltipTrigger,
 } from "../control-ui/adapters/inkade-tooltip.ts";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  type TableProps,
+  type TableVariant,
+} from "../control-ui/adapters/inkade-table.tsx";
+export {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  type EmptyDensity,
+  EmptyHeader,
+  EmptyMedia,
+  type EmptyProps,
+  EmptyTitle,
+} from "../control-ui/adapters/inkade-empty.tsx";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  type DialogPanelProps,
+  DialogPopup,
+  type DialogPopupProps,
+  DialogTitle,
+  DialogTrigger,
+} from "../control-ui/adapters/inkade-dialog.tsx";
+export {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPanel,
+  AlertDialogPopup,
+  type AlertDialogPopupProps,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "../control-ui/adapters/inkade-alert-dialog.tsx";
+export {
+  Drawer,
+  DrawerBar,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerPanel,
+  type DrawerPanelProps,
+  DrawerPopup,
+  type DrawerPopupProps,
+  type DrawerPosition,
+  type DrawerSide,
+  type DrawerSurface,
+  type DrawerVariant,
+  DrawerTitle,
+  DrawerTrigger,
+} from "../control-ui/adapters/inkade-drawer.tsx";
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverPopup,
+  type PopoverPopupProps,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../control-ui/adapters/inkade-popover.tsx";
+export {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  type MenuItemProps,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../control-ui/adapters/inkade-menu.tsx";
+export {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "../control-ui/adapters/inkade-context-menu.tsx";
+export {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandFooter,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandPanel,
+  CommandSeparator,
+  CommandShortcut,
+} from "../control-ui/adapters/inkade-command.tsx";
+export {
+  toastManager,
+  ToastProvider,
+  type ToastPosition,
+  type ToastProviderProps,
+} from "../control-ui/adapters/inkade-toast.tsx";

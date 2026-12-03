@@ -95,7 +95,7 @@ export function InspectorAttachmentsAndShareSection({
               {!isReadOnly && (
                 <div className="flex items-center gap-1.5">
                   <Select
-                    onValueChange={(v) => onShareExpiryChange(v as ShareExpiryPreset)}
+                    onValueChange={(v) => onShareExpiryChange(v)}
                     value={shareExpiry}
                   >
                     <SelectTrigger className="flex-1" size="sm">

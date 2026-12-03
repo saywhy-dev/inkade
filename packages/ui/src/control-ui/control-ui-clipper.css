@@ -13,6 +13,7 @@
 @import "@ctrl-ui/react/styles/recipes/card.css";
 @import "@ctrl-ui/react/styles/recipes/choice.css";
 @import "@ctrl-ui/react/styles/recipes/collapsible.css";
+@import "@ctrl-ui/react/styles/recipes/empty.css";
 @import "@ctrl-ui/react/styles/recipes/field.css";
 @import "@ctrl-ui/react/styles/recipes/field-parts.css";
 @import "@ctrl-ui/react/styles/recipes/field-select.css";
@@ -39,6 +40,7 @@
 @source "../../node_modules/@ctrl-ui/react/dist/ui/card.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/checkbox.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/collapsible.js";
+@source "../../node_modules/@ctrl-ui/react/dist/ui/empty.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/field.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/input.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/input-group.js";

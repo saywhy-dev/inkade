@@ -3,6 +3,7 @@
 import { NodeSelection, type Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useState } from "react";
+import { findClosestScrollAreaViewport } from "@inkade/ui";
 
 export const BUBBLE_MENU_PLUGIN_KEYS = {
   selection: "inkadeSelectionBubble",
@@ -89,7 +90,7 @@ export function resolveEditorScrollTarget(editor: Editor): HTMLElement | Window 
 
   try {
     const dom = editor.view.dom;
-    const scrollViewport = dom.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const scrollViewport = findClosestScrollAreaViewport(dom);
     if (scrollViewport) return scrollViewport;
 
     let parent = dom.parentElement;

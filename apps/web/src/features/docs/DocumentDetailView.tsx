@@ -277,7 +277,8 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
 
       <div className="relative min-h-0 min-w-0 flex-1">
         <ScrollArea
-          className="h-full min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:max-w-full"
+          className="h-full min-h-0 w-full min-w-0"
+          contentClassName="w-full min-w-0 max-w-full"
           overscrollContain
           viewportClassName="overflow-x-hidden"
           viewportRef={primaryScrollRef}

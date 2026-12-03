@@ -192,7 +192,7 @@ export function AuditLogsSettings(): React.ReactElement {
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_1fr_1fr_1.45fr]">
         <Select
           onValueChange={(val) =>
-            setDecisionFilter((val as "__all__" | AuditDecision) ?? "__all__")
+            setDecisionFilter((val) ?? "__all__")
           }
           value={decisionFilter}
         >
@@ -217,7 +217,7 @@ export function AuditLogsSettings(): React.ReactElement {
 
         <Select
           onValueChange={(val) =>
-            setTransportFilter((val as "__all__" | AuditTransport) ?? "__all__")
+            setTransportFilter((val) ?? "__all__")
           }
           value={transportFilter}
         >

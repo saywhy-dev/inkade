@@ -525,7 +525,7 @@ export function ScopeRulesSettings(): React.ReactElement {
                         <FormLabel>{t("settings.matchTypeLabel")}</FormLabel>
                         <Select
                           onValueChange={(val) =>
-                            field.onChange((val as ProjectScopeRuleMatchType) ?? "repo_name")
+                            field.onChange((val) ?? "repo_name")
                           }
                           value={field.value}
                         >

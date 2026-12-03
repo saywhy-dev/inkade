@@ -34,23 +34,6 @@ export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";
 
 // UI Primitives
 export {
-  AlertDialog,
-  AlertDialogBackdrop,
-  AlertDialogClose,
-  AlertDialogContent,
-  AlertDialogCreateHandle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogOverlay,
-  AlertDialogPopup,
-  AlertDialogPortal,
-  AlertDialogPrimitive,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-  AlertDialogViewport,
-} from "./primitives/alert-dialog.tsx";
-export {
   Autocomplete,
   AutocompleteClear,
   AutocompleteCollection,
@@ -83,111 +66,13 @@ export {
   type ButtonSize,
   type ButtonVariant,
 } from "./primitives/index.ts";
-export {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardPanel,
-  CardTitle,
-} from "./primitives/card.tsx";
 export { Checkbox, type CheckboxProps } from "./primitives/index.ts";
 export {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "./primitives/index.ts";
-export {
-  Command,
-  CommandCollection,
-  CommandCreateHandle,
-  CommandDialog,
-  CommandDialogBackdrop,
-  CommandDialogPopup,
-  CommandDialogPortal,
-  CommandDialogPrimitive,
-  CommandDialogTrigger,
-  CommandDialogViewport,
-  CommandEmpty,
-  CommandFooter,
-  CommandGroup,
-  CommandGroupLabel,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandPanel,
-  CommandSeparator,
-  CommandShortcut,
-} from "./primitives/command.tsx";
-export {
-  ContextMenu,
-  ContextMenuCheckboxItem,
-  ContextMenuGroup,
-  ContextMenuGroupLabel,
-  ContextMenuItem,
-  ContextMenuLinkItem,
-  ContextMenuPopup,
-  ContextMenuPortal,
-  ContextMenuPrimitive,
-  ContextMenuRadioGroup,
-  ContextMenuRadioItem,
-  ContextMenuSeparator,
-  ContextMenuShortcut,
-  ContextMenuSub,
-  ContextMenuSubPopup,
-  ContextMenuSubTrigger,
-  ContextMenuTrigger,
-} from "./primitives/context-menu.tsx";
 export { CopyButton, type CopyButtonProps } from "./primitives/copy-button.tsx";
-export {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogCreateHandle,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogOverlay,
-  DialogPanel,
-  DialogPopup,
-  DialogPortal,
-  DialogPrimitive,
-  DialogTitle,
-  DialogTrigger,
-  DialogViewport,
-} from "./primitives/dialog.tsx";
-export {
-  Drawer,
-  DrawerBackdrop,
-  DrawerBar,
-  DrawerContent,
-  DrawerCreateHandle,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerPanel,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerPrimitive,
-  DrawerSwipeArea,
-  DrawerTitle,
-  DrawerViewport,
-  type DrawerPosition,
-  type DrawerSide,
-  type DrawerSurface,
-  type DrawerVariant,
-} from "./primitives/drawer.tsx";
-export {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-  type EmptyDensity,
-} from "./primitives/empty.tsx";
 export {
   Field,
   FieldControl,
@@ -228,53 +113,6 @@ export {
 } from "./primitives/index.ts";
 export { Kbd, KbdGroup } from "./primitives/index.ts";
 export {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuCreateHandle,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-  Menu,
-  MenuCheckboxItem,
-  MenuCreateHandle,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuLinkItem,
-  MenuPopup,
-  MenuPortal,
-  MenuPrimitive,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuShortcut,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "./primitives/menu.tsx";
-export {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverCreateHandle,
-  PopoverDescription,
-  PopoverPopup,
-  PopoverPrimitive,
-  PopoverTitle,
-  PopoverTrigger,
-} from "./primitives/popover.tsx";
-export {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
@@ -291,12 +129,6 @@ export {
   type UseResizablePaneOptions,
   type UseResizablePaneResult,
 } from "./primitives/resize-handle.tsx";
-export {
-  computeOpticalFadeOpacities,
-  ScrollArea,
-  ScrollAreaPrimitive,
-  type OpticalFadeTone,
-} from "./primitives/scroll-area.tsx";
 export { clampScrubValue, ScrubInput, type ScrubInputProps } from "./primitives/scrub-input.tsx";
 export {
   SegmentedControl,
@@ -306,20 +138,6 @@ export {
   segmentedControlItemSizeClassNames,
   type SegmentedControlSize,
 } from "./primitives/segmented-control.tsx";
-export {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectPopup,
-  SelectPrimitive,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-  selectTriggerIconClassName,
-  selectTriggerVariants,
-} from "./primitives/select.tsx";
 export { Separator } from "./primitives/index.ts";
 export {
   Sidebar,
@@ -373,29 +191,6 @@ export {
 export { Spinner, type SpinnerProps } from "./primitives/index.ts";
 export { splitStreamTail, StreamText, type StreamTextProps } from "./primitives/stream-text.tsx";
 export { Switch, type SwitchProps } from "./primitives/index.ts";
-export {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-  type TableProps,
-  type TableVariant,
-} from "./primitives/table.tsx";
-export {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsPanel,
-  TabsPrimitive,
-  TabsTab,
-  TabsTrigger,
-  type TabsSize,
-  type TabsVariant,
-} from "./primitives/tabs.tsx";
 export { computeVisibleTagCount, TagList, type TagListProps } from "./primitives/tag-list.tsx";
 export {
   AdePlatformBadge,
@@ -423,13 +218,6 @@ export {
   type ThinkingIndicatorProps,
   type ThinkingIndicatorSize,
 } from "./primitives/thinking-indicator.tsx";
-export {
-  ToastPrimitive,
-  ToastProvider,
-  toastManager,
-  type ToastPosition,
-  type ToastProviderProps,
-} from "./primitives/toast.tsx";
 export {
   Toolbar,
   ToolbarButton,
@@ -461,3 +249,177 @@ export {
   inkadeSkin,
   type InkadeSkin,
 } from "./control-ui/skin.tsx";
+export {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPanel,
+  AlertDialogPopup,
+  type AlertDialogPopupProps,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./primitives/index.ts";
+export {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  type CardProps,
+  CardTitle,
+} from "./primitives/index.ts";
+export {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandFooter,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandPanel,
+  CommandSeparator,
+  CommandShortcut,
+} from "./primitives/index.ts";
+export {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "./primitives/index.ts";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  type DialogPanelProps,
+  DialogPopup,
+  type DialogPopupProps,
+  DialogTitle,
+  DialogTrigger,
+} from "./primitives/index.ts";
+export {
+  Drawer,
+  DrawerBar,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerPanel,
+  type DrawerPanelProps,
+  DrawerPopup,
+  type DrawerPopupProps,
+  type DrawerPosition,
+  type DrawerSide,
+  type DrawerSurface,
+  type DrawerVariant,
+  DrawerTitle,
+  DrawerTrigger,
+} from "./primitives/index.ts";
+export {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  type EmptyDensity,
+  EmptyHeader,
+  EmptyMedia,
+  type EmptyProps,
+  EmptyTitle,
+} from "./primitives/index.ts";
+export {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  type MenuItemProps,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "./primitives/index.ts";
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverPopup,
+  type PopoverPopupProps,
+  PopoverTitle,
+  PopoverTrigger,
+} from "./primitives/index.ts";
+export {
+  computeOpticalFadeOpacities,
+  findClosestScrollAreaViewport,
+  isScrollAreaViewport,
+  type OpticalFadeTone,
+  ScrollArea,
+  type ScrollAreaProps,
+} from "./primitives/index.ts";
+export {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  type SelectPopupProps,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "./primitives/index.ts";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  type TableProps,
+  type TableVariant,
+} from "./primitives/index.ts";
+export {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsPanel,
+  TabsTab,
+  TabsTrigger,
+  type TabsSize,
+  type TabsVariant,
+} from "./primitives/index.ts";
+export {
+  toastManager,
+  ToastProvider,
+  type ToastPosition,
+  type ToastProviderProps,
+} from "./primitives/index.ts";

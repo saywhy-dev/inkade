@@ -534,7 +534,7 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const viewSwitcher = page.locator('[aria-label="视图模式"]');
     await viewSwitcher.getByRole("button", { name: "卡片墙" }).click();
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
-    const displayPopover = page.locator('[data-slot="popover-popup"]');
+    const displayPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
     await expect(displayPopover).toBeVisible();
     await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
     await page.keyboard.press("Escape");

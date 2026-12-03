@@ -353,7 +353,7 @@ export function TemplatesSettings(): React.ReactElement {
                         <FormControl>
                           <Select
                             onValueChange={(val) =>
-                              field.onChange((val as DocumentKind) ?? "article")
+                              field.onChange((val) ?? "article")
                             }
                             value={field.value}
                           >

@@ -1,0 +1,57 @@
+"use client";
+
+import {
+  ContextMenu as CuContextMenu,
+  ContextMenuCheckboxItem as CuContextMenuCheckboxItem,
+  ContextMenuContent as CuContextMenuContent,
+  ContextMenuGroup as CuContextMenuGroup,
+  ContextMenuItem as CuContextMenuItem,
+  ContextMenuLabel as CuContextMenuLabel,
+  ContextMenuRadioGroup as CuContextMenuRadioGroup,
+  ContextMenuRadioItem as CuContextMenuRadioItem,
+  ContextMenuSeparator as CuContextMenuSeparator,
+  ContextMenuShortcut as CuContextMenuShortcut,
+  ContextMenuSub as CuContextMenuSub,
+  ContextMenuSubContent as CuContextMenuSubContent,
+  ContextMenuSubTrigger as CuContextMenuSubTrigger,
+  ContextMenuTrigger as CuContextMenuTrigger,
+  type ContextMenuContentProps,
+  type ContextMenuItemProps,
+} from "@ctrl-ui/react/ui/context-menu";
+import type React from "react";
+import { cn } from "../../lib/utils.ts";
+
+const GLIDE_SUPPRESS = "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
+
+export const ContextMenu = CuContextMenu;
+export const ContextMenuTrigger = CuContextMenuTrigger;
+export const ContextMenuGroup = CuContextMenuGroup;
+export const ContextMenuSeparator = CuContextMenuSeparator;
+export const ContextMenuShortcut = CuContextMenuShortcut;
+export const ContextMenuCheckboxItem = CuContextMenuCheckboxItem;
+export const ContextMenuRadioGroup = CuContextMenuRadioGroup;
+export const ContextMenuRadioItem = CuContextMenuRadioItem;
+export const ContextMenuSub = CuContextMenuSub;
+export const ContextMenuSubTrigger = CuContextMenuSubTrigger;
+export const ContextMenuSubPopup = CuContextMenuSubContent;
+
+export function ContextMenuPopup({
+  className,
+  ...props
+}: ContextMenuContentProps): React.ReactElement {
+  return <CuContextMenuContent {...props} className={cn("min-w-32", className)} />;
+}
+
+export function ContextMenuItem({
+  className,
+  ...props
+}: ContextMenuItemProps): React.ReactElement {
+  return <CuContextMenuItem {...props} className={cn(GLIDE_SUPPRESS, className)} />;
+}
+
+export function ContextMenuGroupLabel({
+  className,
+  ...props
+}: React.ComponentProps<typeof CuContextMenuLabel>): React.ReactElement {
+  return <CuContextMenuLabel {...props} className={className} />;
+}

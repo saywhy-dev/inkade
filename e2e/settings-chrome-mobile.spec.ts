@@ -189,7 +189,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
 
     // Open mobile navigation drawer
     await page.getByRole("button", { name: "打开导航菜单" }).click();
-    const dialogDrawer = page.locator('[role="dialog"]').first();
+    const dialogDrawer = page.getByRole("dialog", { name: "导航菜单" });
     await expect(dialogDrawer).toBeVisible();
     await expect(dialogDrawer.getByText("待办中心")).toBeVisible();
     await page.keyboard.press("Escape");
