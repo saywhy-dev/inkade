@@ -112,8 +112,7 @@
 ```text
 packages/ui/src/
 ├── theme/
-│   ├── tokens.css        # 源自 @coss/style 的 Tailwind v4 @theme inline + 亮/暗 CSS 变量 + .inkade-prose 排版规则
-│   └── host-bridge.css   # 允许外部 ADE 宿主通过 CSS 变量注入自身背景/前景色
+│   └── tokens.css        # 源自 @coss/style 的 Tailwind v4 @theme inline + 亮/暗 CSS 变量 + .inkade-prose 排版规则
 ├── primitives/           # 从 cosscom/ui (@base-ui/react) 引入并持有源码的基础组件（MIT）
 │   └── button, badge, card, dialog, drawer, preview-card, command, toolbar,
 │       segmented-control, tabs, sidebar, popover, menu, input, select, switch,
@@ -128,6 +127,8 @@ packages/ui/src/
 │   └── ScopeTreePicker.tsx
 └── index.ts
 ```
+
+> **已废弃**：`theme/host-bridge.css` 与旧的宿主 CSS 变量桥接（`data-inkade-host` / `.inkade-host-bridge` 样式层）已下线。外部宿主请统一使用 Mode B `?embed=1` + `inkade.embed.v1`，主题变量通过 `apps/web/src/lib/embed-bridge.ts` 的 `applyHostCssVars()` 注入。
 
 ### 4.2 视觉色彩、圆角与表面克制令牌（V8 UX Craft）
 

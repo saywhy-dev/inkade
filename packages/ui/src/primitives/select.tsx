@@ -1,8 +1,6 @@
 "use client";
 
-import { mergeProps } from "@base-ui/react/merge-props";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
-import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowUpIcon } from "@solar-icons/react/linear/alt-arrow-up";
@@ -30,41 +28,6 @@ export const selectTriggerVariants = cva(
 );
 
 export const selectTriggerIconClassName = "-me-1 size-4.5 opacity-80 sm:size-4";
-
-export interface SelectButtonProps extends useRender.ComponentProps<"button"> {
-  size?: VariantProps<typeof selectTriggerVariants>["size"];
-}
-
-export function SelectButton({
-  className,
-  size,
-  render,
-  children,
-  ...props
-}: SelectButtonProps): React.ReactElement {
-  const typeValue: React.ButtonHTMLAttributes<HTMLButtonElement>["type"] =
-    render ? undefined : "button";
-
-  const defaultProps = {
-    children: (
-      <>
-        <span className="flex-1 truncate in-data-placeholder:text-muted-foreground/72">
-          {children}
-        </span>
-        <ChevronsUpDownIcon className={selectTriggerIconClassName} />
-      </>
-    ),
-    className: cn(selectTriggerVariants({ size }), "min-w-0", className),
-    "data-slot": "select-button",
-    type: typeValue,
-  };
-
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
-    render,
-  });
-}
 
 export function SelectTrigger({
   className,
@@ -111,7 +74,6 @@ export function SelectPopup({
   align = "start",
   alignOffset = 0,
   alignItemWithTrigger = false,
-  matchTriggerWidth = false,
   anchor,
   portalProps,
   ...props
@@ -122,7 +84,6 @@ export function SelectPopup({
   align?: SelectPrimitive.Positioner.Props["align"];
   alignOffset?: SelectPrimitive.Positioner.Props["alignOffset"];
   alignItemWithTrigger?: SelectPrimitive.Positioner.Props["alignItemWithTrigger"];
-  matchTriggerWidth?: boolean;
   anchor?: SelectPrimitive.Positioner.Props["anchor"];
 }): React.ReactElement {
   return (
@@ -150,10 +111,7 @@ export function SelectPopup({
           </SelectPrimitive.ScrollUpArrow>
           <div
             className={cn(
-              "relative h-full rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--shadow-overlay)]",
-              matchTriggerWidth
-                ? "w-(--anchor-width)"
-                : "min-w-(--anchor-width) max-w-[min(var(--available-width),20rem)]",
+              "relative h-full min-w-(--anchor-width) max-w-[min(var(--available-width),20rem)] rounded-lg border border-[var(--border-overlay)] bg-popover shadow-[var(--shadow-overlay)]",
             )}
           >
             <SelectPrimitive.List
@@ -242,22 +200,6 @@ export function SelectGroup(
   props: SelectPrimitive.Group.Props,
 ): React.ReactElement {
   return <SelectPrimitive.Group data-slot="select-group" {...props} />;
-}
-
-export function SelectLabel({
-  className,
-  ...props
-}: SelectPrimitive.Label.Props): React.ReactElement {
-  return (
-    <SelectPrimitive.Label
-      className={cn(
-        "not-in-data-[slot=field]:mb-2 inline-flex cursor-default items-center gap-2 font-medium text-base/4.5 text-foreground sm:text-sm/4",
-        className,
-      )}
-      data-slot="select-label"
-      {...props}
-    />
-  );
 }
 
 export function SelectGroupLabel(

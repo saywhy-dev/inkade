@@ -56,7 +56,6 @@ function AppShellInner(): React.ReactElement {
   const {
     routeMeta,
     realtime,
-    embedBridgeConnected,
     blockerBlocked,
     leavingSavePending,
     unsavedConfirmMessage,
@@ -208,7 +207,6 @@ function AppShellInner(): React.ReactElement {
       <div
         className={cn(
           "inkade-shell-root flex h-svh w-full overflow-hidden text-foreground",
-          embedBridgeConnected && "inkade-host-bridge",
           isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background",
         )}
       >

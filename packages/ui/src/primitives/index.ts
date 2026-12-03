@@ -18,16 +18,9 @@ export {
 } from "./button.tsx";
 export {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
-  CardFrame,
-  CardFrameAction,
-  CardFrameDescription,
-  CardFrameFooter,
-  CardFrameHeader,
-  CardFrameTitle,
   CardHeader,
   CardPanel,
   CardTitle,
@@ -84,7 +77,6 @@ export {
   type OpticalFadeTone,
   ScrollArea,
   ScrollAreaPrimitive,
-  ScrollBar,
 } from "./scroll-area.tsx";
 export {
   SegmentedControl,
@@ -96,13 +88,10 @@ export {
 } from "./segmented-control.tsx";
 export {
   Select,
-  SelectButton,
-  type SelectButtonProps,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
   SelectItem,
-  SelectLabel,
   SelectPopup,
   SelectPrimitive,
   SelectSeparator,

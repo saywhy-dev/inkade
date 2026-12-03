@@ -73,16 +73,9 @@ export { Badge, type BadgeProps, badgeVariants } from "./primitives/badge.tsx";
 export { Button, type ButtonProps, buttonVariants } from "./primitives/button.tsx";
 export {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
-  CardFrame,
-  CardFrameAction,
-  CardFrameDescription,
-  CardFrameFooter,
-  CardFrameHeader,
-  CardFrameTitle,
   CardHeader,
   CardPanel,
   CardTitle,
@@ -159,28 +152,17 @@ export {
   Drawer,
   DrawerBackdrop,
   DrawerBar,
-  DrawerClose,
   DrawerContent,
   DrawerCreateHandle,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
-  DrawerMenu,
-  DrawerMenuCheckboxItem,
-  DrawerMenuGroup,
-  DrawerMenuGroupLabel,
-  DrawerMenuItem,
-  DrawerMenuRadioGroup,
-  DrawerMenuRadioItem,
-  DrawerMenuSeparator,
-  DrawerMenuTrigger,
   DrawerPanel,
   DrawerPopup,
   DrawerPortal,
   DrawerPrimitive,
   DrawerSwipeArea,
   DrawerTitle,
-  DrawerTrigger,
   DrawerViewport,
   type DrawerPosition,
   type DrawerSide,
@@ -301,7 +283,6 @@ export {
   computeOpticalFadeOpacities,
   ScrollArea,
   ScrollAreaPrimitive,
-  ScrollBar,
   type OpticalFadeTone,
 } from "./primitives/scroll-area.tsx";
 export { clampScrubValue, ScrubInput, type ScrubInputProps } from "./primitives/scrub-input.tsx";
@@ -315,12 +296,10 @@ export {
 } from "./primitives/segmented-control.tsx";
 export {
   Select,
-  SelectButton,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
   SelectItem,
-  SelectLabel,
   SelectPopup,
   SelectPrimitive,
   SelectSeparator,
@@ -328,7 +307,6 @@ export {
   SelectValue,
   selectTriggerIconClassName,
   selectTriggerVariants,
-  type SelectButtonProps,
 } from "./primitives/select.tsx";
 export { Separator, SeparatorPrimitive } from "./primitives/separator.tsx";
 export {
@@ -434,12 +412,9 @@ export {
   type ThinkingIndicatorSize,
 } from "./primitives/thinking-indicator.tsx";
 export {
-  AnchoredToastProvider,
-  anchoredToastManager,
   ToastPrimitive,
   ToastProvider,
   toastManager,
-  type AnchoredToastProviderProps,
   type ToastPosition,
   type ToastProviderProps,
 } from "./primitives/toast.tsx";

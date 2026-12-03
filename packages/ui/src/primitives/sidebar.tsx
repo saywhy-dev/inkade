@@ -1,6 +1,7 @@
 "use client";
 
 /**
+ * @deprecated 0-consumer tombstone, distinct from apps/web workspace-sidebar.
  * Backup generic Sidebar layout primitive (0 current workspace consumers; distinct from
  * `apps/web/src/components/workspace-sidebar/`). Retained per §1.2 out-of-scope backup primitive policy.
  */

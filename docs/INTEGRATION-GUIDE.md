@@ -162,6 +162,8 @@ host.destroy();
 
 `useEmbedBridge` inside `apps/web` locks `parentOrigin` from the first valid `host.hello` message so subsequent incoming commands reject mismatched origins.
 
+> **Deprecated — host CSS bridge**: `@inkade/ui/host-bridge.css` and the old `.inkade-host-bridge` / `[data-inkade-host]` style layer have been removed. Hosts that need to pass surface/text/accent tokens must use Mode B (`?embed=1` + `inkade.embed.v1`); the embedded app applies them through `applyHostCssVars()` in `apps/web/src/lib/embed-bridge.ts` (`host.setTheme(...)` / `cssVars` payload).
+
 ---
 
 ## Mode C · Zero-DOM Headless SDK & Adapter Kit (`@inkade/sdk`, `./offline`, `./react`, `@inkade/ade-kit`)

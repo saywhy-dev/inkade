@@ -38,7 +38,6 @@ export function ScrollArea({
   opticalFadeTone = "background",
   scrollbarGutter = false,
   fill = false,
-  clampContentMinWidth = true,
   overscrollContain = false,
   onViewportScroll,
   viewportClassName,
@@ -50,7 +49,6 @@ export function ScrollArea({
   opticalFadeTone?: OpticalFadeTone;
   scrollbarGutter?: boolean;
   fill?: boolean;
-  clampContentMinWidth?: boolean;
   overscrollContain?: boolean;
   onViewportScroll?: React.UIEventHandler<HTMLDivElement> | undefined;
   viewportClassName?: string | undefined;
@@ -147,7 +145,7 @@ export function ScrollArea({
         <ScrollAreaPrimitive.Content
           className={cn(fill && "size-full")}
           data-slot="scroll-area-content"
-          style={clampContentMinWidth ? { minWidth: 0 } : undefined}
+          style={{ minWidth: 0 }}
         >
           {children}
         </ScrollAreaPrimitive.Content>
@@ -211,7 +209,7 @@ export function ScrollArea({
   );
 }
 
-export function ScrollBar({
+function ScrollBar({
   className,
   orientation = "vertical",
   ...props

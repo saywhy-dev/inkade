@@ -8,8 +8,7 @@
     ".": "./src/index.ts",
     "./icons": "./src/icons/index.ts",
     "./primitives": "./src/primitives/index.ts",
-    "./styles.css": "./src/theme/tokens.css",
-    "./host-bridge.css": "./src/theme/host-bridge.css"
+    "./styles.css": "./src/theme/tokens.css"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
