@@ -24,7 +24,7 @@
     "date-fns": "^4.1.0",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
-    "lucide-react": "^1.78.0",
+    "@solar-icons/react": "^2.8.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",

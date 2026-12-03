@@ -16,6 +16,7 @@ import {
   EmptyMedia,
   EmptyTitle,
   formatAdeKindLabel,
+  HostBrandIcon,
   Input,
   ScrollArea,
   SegmentedControl,
@@ -24,10 +25,8 @@ import {
 } from "@inkade/ui";
 import { deriveBindingAttention, type AdeThreadBinding, type ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  MessageSquareCodeIcon,
-  SearchIcon,
-} from "lucide-react";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { PageHeaderSlot } from "../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../components/ViewDisplayPopover.tsx";
 import type React from "react";
@@ -266,7 +265,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder={t("threads.searchPlaceholder")}
                 size="sm"
-                startAddon={<SearchIcon />}
+                startAddon={<MagnifierIcon />}
                 value={searchText}
               />
               <div className="flex flex-wrap items-center gap-1">
@@ -333,7 +332,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
               <Empty className="mx-3 my-4 py-6" density="compact">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
-                    <MessageSquareCodeIcon />
+                    <ChatSquareCodeIcon />
                   </EmptyMedia>
                   <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
                   <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
@@ -382,8 +381,13 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                             )}
                           </span>
                           <span className="flex min-w-0 items-center gap-1.5 pl-3 text-[11px] text-muted-foreground">
-                            <span className="shrink-0 whitespace-nowrap uppercase">
-                              {formatAdeKindLabel(binding.adeKind, t)}
+                            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap uppercase">
+                              <HostBrandIcon
+                                className="size-3 shrink-0"
+                                kind={binding.adeKind}
+                                variant="color"
+                              />
+                              <span>{formatAdeKindLabel(binding.adeKind, t)}</span>
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="shrink-0 whitespace-nowrap tabular-nums">

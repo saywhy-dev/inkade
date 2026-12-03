@@ -49,17 +49,15 @@ import "@react-sigma/core/lib/style.css";
 import { useNavigate } from "@tanstack/react-router";
 import Graph, { MultiUndirectedGraph } from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
-import {
-  Columns2Icon,
-  ExternalLinkIcon,
-  Link2Icon,
-  Maximize2Icon,
-  NetworkIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_DEPTH_LAYERS } from "sigma";
@@ -745,7 +743,7 @@ export function GraphPage(): React.ReactElement {
               className="h-8 text-xs"
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("graph.searchPlaceholder")}
-              startAddon={<SearchIcon className="size-3.5" />}
+              startAddon={<MagnifierIcon className="size-3.5" />}
               value={searchQuery}
             />
           </div>
@@ -834,7 +832,7 @@ export function GraphPage(): React.ReactElement {
             size="xs"
             variant="outline"
           >
-            <RefreshCwIcon />
+            <RefreshIcon />
             <span>{t("graph.runLayout")}</span>
           </Button>
           <Button
@@ -842,7 +840,7 @@ export function GraphPage(): React.ReactElement {
             size="xs"
             variant="ghost"
           >
-            <Maximize2Icon />
+            <MaximizeIcon />
             <span>{t("graph.resetCamera")}</span>
           </Button>
         </div>
@@ -860,7 +858,7 @@ export function GraphPage(): React.ReactElement {
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <NetworkIcon />
+                  <StructureIcon />
                 </EmptyMedia>
                 <EmptyTitle>{t("graph.errorLoad")}</EmptyTitle>
               </EmptyHeader>
@@ -871,7 +869,7 @@ export function GraphPage(): React.ReactElement {
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <NetworkIcon />
+                  <StructureIcon />
                 </EmptyMedia>
                 <EmptyTitle>{t("graph.emptyTitle")}</EmptyTitle>
                 <EmptyDescription>{t("graph.emptyDesc")}</EmptyDescription>
@@ -970,7 +968,7 @@ export function GraphPage(): React.ReactElement {
                 size="icon-xs"
                 variant="ghost"
               >
-                <XIcon />
+                <CloseIcon />
               </Button>
             </div>
 
@@ -983,7 +981,7 @@ export function GraphPage(): React.ReactElement {
                 size="xs"
                 variant="default"
               >
-                <ExternalLinkIcon />
+                <SquareTopDownIcon />
                 <span>{t("graph.previewOpenPrimary")}</span>
               </Button>
               <Button
@@ -1079,7 +1077,7 @@ export function GraphPage(): React.ReactElement {
                             size="xs"
                             variant="secondary"
                           >
-                            <Link2Icon />
+                            <LinkMinimalistic2Icon />
                             <span>{t("graph.linkAction")}</span>
                           </Button>
                         </div>

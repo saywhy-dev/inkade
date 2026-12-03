@@ -2434,6 +2434,21 @@ export const enUS: InkadeTranslationSchema = {
     ragModeEngineLabel: "Orama Hybrid Search Engine",
     ragLastIndexedAt: "Last indexed: {{time}}",
     ragNotIndexedYet: "Not indexed yet",
+    openSourceGroupTitle: "Icon & Visual Asset Attributions",
+    openSourceGroupDesc: "Inkade builds on open-licensed icon libraries and brand marks.",
+    openSourceSolarTitle: "Solar Icons Artwork",
+    openSourceSolarDesc:
+      "Primary interface and navigation glyphs by 480 Design, attributed under CC BY 4.0 alongside MIT React bindings (@solar-icons/react) and custom Inkade glyphs.",
+    openSourceKubaiTitle: "Kubai Icons Space Motion",
+    openSourceKubaiDesc:
+      "Animated layered and duotone Space icons crafted by kubai087 (MIT License).",
+    openSourceLobeTitle: "Lobe Icons AI Host Marks",
+    openSourceLobeDesc:
+      "Brand marks for Claude Code, Codex, Cursor, Antigravity, Copilot, OpenCode, Pi, Gemini, and MCP by LobeHub (MIT License).",
+    openSourceCcBy4Badge: "CC BY 4.0",
+    openSourceMitBadge: "MIT",
+    openSourceLicenseLink: "License",
+    openSourceRepoLink: "Source",
   },
   bb: {
     stepsHeading: "Execution Steps ({{completed}}/{{total}})",

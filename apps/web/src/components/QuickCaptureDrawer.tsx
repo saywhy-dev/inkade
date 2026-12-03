@@ -43,18 +43,16 @@ import {
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowRightIcon,
-  CheckCircle2Icon,
-  GlobeIcon,
-  HashIcon,
-  ImagePlusIcon,
-  Link2Icon,
-  MicIcon,
-  SendIcon,
-  SparklesIcon,
-  ZapIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { BoltIcon } from "@solar-icons/react/linear/bolt";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { GalleryAddIcon } from "@solar-icons/react/linear/gallery-add";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -498,7 +496,7 @@ export function QuickCaptureDrawer({
             </div>
             <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <span className="hidden items-center gap-1.5 sm:inline-flex">
-                <ImagePlusIcon className="size-3 shrink-0" />
+                <GalleryAddIcon className="size-3 shrink-0" />
                 <span>{t("dialogs.imageDropHint")}</span>
               </span>
               <div className="flex flex-wrap items-center gap-1">
@@ -509,7 +507,7 @@ export function QuickCaptureDrawer({
                     type="button"
                     variant={urlFieldVisible ? "secondary" : "ghost"}
                   >
-                    <Link2Icon className="size-3" />
+                    <LinkMinimalistic2Icon className="size-3" />
                     <span>{t("dialogs.addLinkToggle")}</span>
                   </Button>
                 )}
@@ -519,7 +517,7 @@ export function QuickCaptureDrawer({
                   type="button"
                   variant={tagsFieldVisible ? "secondary" : "ghost"}
                 >
-                  <HashIcon className="size-3" />
+                  <HashtagIcon className="size-3" />
                   <span>{t("dialogs.addTagsToggle")}</span>
                 </Button>
                 <input
@@ -558,7 +556,7 @@ export function QuickCaptureDrawer({
                   type="button"
                   variant="ghost"
                 >
-                  <MicIcon className="size-3" />
+                  <Microphone3Icon className="size-3" />
                   <span>
                     {transcribingAudio
                       ? t("ingestHub.audioUploadingBtn")
@@ -695,7 +693,7 @@ export function QuickCaptureDrawer({
           {ingestedResult && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/15 pt-2.5 text-xs">
               <div className="flex min-w-0 flex-1 items-start gap-2">
-                <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-success" />
+                <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-foreground">
                     {ingestedResult.document.title}
@@ -769,7 +767,7 @@ export function QuickCaptureDrawer({
         {t("common.cancel")}
       </Button>
       <Button disabled={uploadingImage} loading={mutation.isPending} type="submit">
-        <SendIcon />
+        <PlaneIcon />
         <span>
           {watchedTarget === "daily" ? t("dialogs.writeToDaily") : t("dialogs.saveToInboxBtn")}
         </span>
@@ -784,7 +782,7 @@ export function QuickCaptureDrawer({
         <DrawerPopup showBar showCloseButton>
           <DrawerHeader>
             <DrawerTitle className="flex items-center gap-2">
-              <ZapIcon className="size-4 text-info-foreground" />
+              <BoltIcon className="size-4 text-info-foreground" />
               {t("dialogs.quickCaptureTitle")}
             </DrawerTitle>
             <DrawerDescription>{t("dialogs.quickCaptureDesc")}</DrawerDescription>
@@ -811,7 +809,7 @@ export function QuickCaptureDrawer({
       <DialogPopup className="max-w-xl" data-slot="quick-capture-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <ZapIcon className="size-4 text-info-foreground" />
+            <BoltIcon className="size-4 text-info-foreground" />
             {t("dialogs.quickCaptureTitle")}
           </DialogTitle>
           <DialogDescription>{t("dialogs.quickCaptureDesc")}</DialogDescription>

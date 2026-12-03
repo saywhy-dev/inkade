@@ -34,7 +34,9 @@ import {
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BookmarkPlusIcon, KanbanSquareIcon, PinIcon } from "lucide-react";
+import { BookmarkPlusIcon } from "@solar-icons/react/linear/bookmark-plus";
+import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
+import { PinIcon } from "@solar-icons/react/linear/pin";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInkadeViewsContext } from "../../context.tsx";

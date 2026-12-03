@@ -24,20 +24,18 @@ import {
   SelectValue,
   TagPill,
 } from "@inkade/ui";
-import {
-  ArrowDownIcon,
-  ArrowUpDownIcon,
-  ArrowUpIcon,
-  BookmarkIcon,
-  CheckIcon,
-  FilePlus2Icon,
-  KanbanSquareIcon,
-  LayoutGridIcon,
-  LibraryIcon,
-  ListIcon,
-  SparklesIcon,
-  TableIcon,
-} from "lucide-react";
+import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
+import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
+import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
+import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
+import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { ListIcon } from "@solar-icons/react/linear/list";
+import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TableIcon } from "@solar-icons/react/linear/table";
 import type React from "react";
 import type { DocumentSortField } from "../../lib/typed-properties.ts";
 import { ADE_STATUS_BADGE_VARIANT, type AdeSummary } from "./types.ts";
@@ -73,7 +71,7 @@ export function SortColumnHeader({
           <ArrowDownIcon className="size-3" />
         )
       ) : (
-        <ArrowUpDownIcon className="size-3 opacity-45" />
+        <SortVerticalIcon className="size-3 opacity-45" />
       )}
     </button>
   );
@@ -125,7 +123,7 @@ export function LibraryViewSwitcher({
         onClick={() => onViewModeChange("grid")}
         title={t("library.viewGrid")}
       >
-        <LayoutGridIcon className="size-3.5" />
+        <Grid2x2Icon className="size-3.5" />
         {!compact && <span>{t("library.viewGrid")}</span>}
       </SegmentedControlItem>
       <SegmentedControlItem
@@ -187,7 +185,7 @@ export function LibrarySortControls({
             />
           }
         >
-          <ArrowUpDownIcon />
+          <SortVerticalIcon />
         </MenuTrigger>
         <MenuPopup align="end">
           {(["updatedAt", "createdAt", "title", "kind", "space"] as const).map((field) => (
@@ -312,7 +310,7 @@ export function LibraryEmptyState({
           size="sm"
           variant="outline"
         >
-          <FilePlus2Icon />
+          <FileAddIcon />
           {t("library.createArticle")}
         </Button>
       </EmptyContent>

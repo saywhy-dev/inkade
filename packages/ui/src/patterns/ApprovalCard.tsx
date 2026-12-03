@@ -9,15 +9,13 @@ import {
   DEFAULT_HOST_KIND,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  CheckCircle2Icon,
-  ClockIcon,
-  PauseIcon,
-  RotateCcwIcon,
-  ShieldAlertIcon,
-  SlidersHorizontalIcon,
-  XCircleIcon,
-} from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { CloseCircleIcon } from "@solar-icons/react/linear/close-circle";
+import { PauseIcon } from "@solar-icons/react/linear/pause";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
+import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -247,11 +245,11 @@ export function ApprovalCard({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {resolvedDecision === "approved" ? (
-            <CheckCircle2Icon className="size-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
+            <CheckCircleIcon className="size-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
           ) : resolvedDecision === "denied" ? (
-            <XCircleIcon className="size-4 shrink-0 text-[#DC2626] dark:text-rose-400" />
+            <CloseCircleIcon className="size-4 shrink-0 text-[#DC2626] dark:text-rose-400" />
           ) : (
-            <SlidersHorizontalIcon className="size-4 shrink-0 text-[#D97706] dark:text-amber-400" />
+            <SliderHorizontalIcon className="size-4 shrink-0 text-[#D97706] dark:text-amber-400" />
           )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-medium text-foreground">
@@ -271,7 +269,7 @@ export function ApprovalCard({
             type="button"
             variant="ghost"
           >
-            <RotateCcwIcon className="size-3" />
+            <RotateAnticlockwiseIcon className="size-3" />
             <span>{t("agentControl.undoDecision")}</span>
           </Button>
         ) : null}
@@ -324,7 +322,7 @@ export function ApprovalCard({
               aria-hidden="true"
               className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-amber-500/10 text-[#D97706] dark:bg-amber-400/15 dark:text-amber-300"
             >
-              <ShieldAlertIcon className="size-3.5" />
+              <ShieldWarningIcon className="size-3.5" />
             </span>
 
             <div className="flex min-w-0 items-center gap-1.5">
@@ -357,7 +355,7 @@ export function ApprovalCard({
                 {isPaused && remainingMs > 0 ? (
                   <PauseIcon className="size-3 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <ClockIcon className="size-3" />
+                  <ClockCircleIcon className="size-3" />
                 )}
                 <span>
                   {remainingMs === 0

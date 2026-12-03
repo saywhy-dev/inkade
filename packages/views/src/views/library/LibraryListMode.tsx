@@ -15,7 +15,9 @@ import {
   SpaceIcon,
   TagList,
 } from "@inkade/ui";
-import { Columns2Icon, PinIcon, PinOffIcon } from "lucide-react";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { extractDisplayProperties, getDocumentExcerpt } from "../../lib/typed-properties.ts";

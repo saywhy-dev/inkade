@@ -7,7 +7,7 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { PlusIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -180,7 +180,7 @@ export function KanbanColumn({
               onClick={() => setAdding(true)}
               type="button"
             >
-              <PlusIcon className="size-3.5 shrink-0" />
+              <AddIcon className="size-3.5 shrink-0" />
               <span>{t("outline.kanbanAddTodoTrigger")}</span>
             </button>
           )}

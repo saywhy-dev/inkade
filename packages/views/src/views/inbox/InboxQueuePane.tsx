@@ -18,7 +18,9 @@ import {
   Skeleton,
   TagList,
 } from "@inkade/ui";
-import { ClockIcon, InboxIcon, SearchIcon } from "lucide-react";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { useListVirtualizer } from "../../lib/use-list-virtualizer.ts";
@@ -160,7 +162,7 @@ export function InboxQueuePane({
           onChange={(e) => onChangeFilterText(e.target.value)}
           placeholder={t("inbox.filterPlaceholder")}
           size="sm"
-          startAddon={<SearchIcon />}
+          startAddon={<MagnifierIcon />}
           value={filterText}
         />
       </div>
@@ -337,7 +339,7 @@ export function InboxQueuePane({
                     )}
                     {item.snoozedUntil && (
                       <Badge className="shrink-0" size="sm" variant="outline">
-                        <ClockIcon className="size-2.5" />
+                        <ClockCircleIcon className="size-2.5" />
                         <span>
                           {t("inbox.snoozedUntilBadge", {
                             until: formatSnoozeUntilShort(item.snoozedUntil),

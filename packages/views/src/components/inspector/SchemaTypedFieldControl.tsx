@@ -20,7 +20,8 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui";
-import { ExternalLinkIcon, Link2Icon } from "lucide-react";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useState } from "react";
 
@@ -265,7 +266,7 @@ export function SchemaTypedFieldControl({
             target="_blank"
             title={t("schema.urlOpenLink")}
           >
-            <ExternalLinkIcon className="size-3" />
+            <SquareTopDownIcon className="size-3" />
           </a>
         )}
       </div>
@@ -296,7 +297,7 @@ export function SchemaTypedFieldControl({
           <PopoverTrigger
             render={
               <Button size="xs" type="button" variant="ghost">
-                <Link2Icon className="size-3" />
+                <LinkMinimalistic2Icon className="size-3" />
                 <span>{relatedDoc ? t("common.edit") : t("schema.types.relation_doc")}</span>
               </Button>
             }

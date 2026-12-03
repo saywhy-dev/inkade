@@ -24,7 +24,9 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { LockIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { LockIcon } from "@solar-icons/react/linear/lock";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useMemo } from "react";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
@@ -141,7 +143,7 @@ export function TrashPage(): React.ReactElement {
         <Empty className="rounded-xl border border-dashed py-14">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <Trash2Icon />
+              <TrashBinMinimalisticIcon />
             </EmptyMedia>
             <EmptyTitle>{t("trash.emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("trash.emptyDesc")}</EmptyDescription>
@@ -192,7 +194,7 @@ export function TrashPage(): React.ReactElement {
                     size="xs"
                     variant="outline"
                   >
-                    <RotateCcwIcon />
+                    <RotateAnticlockwiseIcon />
                     {t("common.restore")}
                   </Button>
                   {canHardDelete ? (
@@ -203,7 +205,7 @@ export function TrashPage(): React.ReactElement {
                       onConfirm={() => hardDeleteMutation.mutate(doc.id)}
                       size="sm"
                     >
-                      <Trash2Icon className="size-3.5" />
+                      <TrashBinMinimalisticIcon className="size-3.5" />
                       <span>{t("trash.hardDelete")}</span>
                     </HoldConfirmButton>
                   ) : (

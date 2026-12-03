@@ -3,7 +3,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import katex from "katex";
-import { CheckIcon, SigmaIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { SigmaIcon } from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -163,7 +165,7 @@ export function InlineMathNodeView({
               type="button"
               variant="ghost"
             >
-              <Trash2Icon className="text-destructive-foreground" />
+              <TrashBinMinimalisticIcon className="text-destructive-foreground" />
             </Button>
           </form>
           {renderedHtml && (

@@ -20,22 +20,20 @@ import {
   MenuTrigger,
 } from "@inkade/ui";
 import { useAccentPreset } from "@inkade/views/lib/preferences-store";
-import {
-  ChevronDownIcon,
-  DownloadIcon,
-  FilePlus2Icon,
-  KeyboardIcon,
-  LogOutIcon,
-  MoonIcon,
-  PaletteIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
-  SearchIcon,
-  SettingsIcon,
-  SparklesIcon,
-  SunIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PaletteIcon } from "@solar-icons/react/linear/palette";
+import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
+import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 
 const ACCENT_DOT_CLASS: Readonly<Record<AccentPreset, string>> = {
@@ -119,7 +117,7 @@ export function SidebarWorkspaceMenu({
                 {permissionLabels[whoami.scope.permission]}
               </Badge>
             ) : null}
-            <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
+            <AltArrowDownIcon className="size-3 shrink-0 text-muted-foreground" />
           </MenuTrigger>
 
           <MenuPopup align="start" className="w-64">
@@ -219,7 +217,7 @@ export function SidebarWorkspaceMenu({
             <MenuSeparator />
 
             <MenuItem onClick={() => void onSignOut()} variant="destructive">
-              <LogOutIcon />
+              <Logout2Icon />
               <span>{t("nav.signOut")}</span>
             </MenuItem>
           </MenuPopup>
@@ -235,7 +233,7 @@ export function SidebarWorkspaceMenu({
               title={t("common.close")}
               variant="ghost"
             >
-              <XIcon />
+              <CloseIcon />
             </Button>
           ) : isPeek ? (
             <Button
@@ -271,7 +269,7 @@ export function SidebarWorkspaceMenu({
           type="button"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <SearchIcon className="size-3.5 shrink-0" />
+            <MagnifierIcon className="size-3.5 shrink-0" />
             <span className="truncate">{t("nav.searchOrCommand")}</span>
           </span>
           {!isDrawer ? <Kbd>⌘K</Kbd> : null}
@@ -284,7 +282,7 @@ export function SidebarWorkspaceMenu({
           title={t("nav.newDocument")}
           variant="outline"
         >
-          <FilePlus2Icon className="size-3.5" />
+          <FileAddIcon className="size-3.5" />
         </Button>
       </div>
     </>

@@ -3,17 +3,15 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { DocumentKindIcon, SpaceIcon, TagPill } from "@inkade/ui";
 import { getRelativeDailyBadge, getTodayDailyDate } from "@inkade/views/lib/dates";
 import { Link } from "@tanstack/react-router";
-import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  InboxIcon,
-  LibraryIcon,
-  MessageSquareCodeIcon,
-  PlugZapIcon,
-  SettingsIcon,
-  SparklesIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 
 export interface MobileRouteMeta {
@@ -52,7 +50,7 @@ export function resolveMobileRouteMeta({
       : getTodayDailyDate();
     const activeDate = dateSegment || getTodayDailyDate();
     return {
-      icon: <CalendarDaysIcon className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />,
       label: t("nav.tabToday"),
       meta: activeDate.slice(5),
     };
@@ -81,7 +79,7 @@ export function resolveMobileRouteMeta({
   }
   if (pathname === "/threads") {
     return {
-      icon: <MessageSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <ChatSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />,
       label: t("nav.threads"),
       meta: null,
     };
@@ -95,7 +93,7 @@ export function resolveMobileRouteMeta({
   }
   if (pathname === "/connect") {
     return {
-      icon: <PlugZapIcon className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <PlugCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />,
       label: t("nav.connectAi"),
       meta: null,
     };
@@ -109,7 +107,7 @@ export function resolveMobileRouteMeta({
   }
   if (pathname === "/trash") {
     return {
-      icon: <Trash2Icon className="size-3.5 shrink-0 text-muted-foreground" />,
+      icon: <TrashBinMinimalisticIcon className="size-3.5 shrink-0 text-muted-foreground" />,
       label: t("common.trash"),
       meta: null,
     };
@@ -176,7 +174,7 @@ export function TopHeaderBreadcrumb({
     const rel = getRelativeDailyBadge(activeDate);
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <CalendarDaysIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate font-medium text-foreground">
           {t("nav.tabToday")} ·{" "}
           <span className="font-mono text-xs text-muted-foreground">{activeDate}</span>
@@ -209,7 +207,7 @@ export function TopHeaderBreadcrumb({
   if (pathname === "/threads") {
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <MessageSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <ChatSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate font-medium text-foreground">{t("nav.threads")}</span>
       </div>
     );
@@ -233,7 +231,7 @@ export function TopHeaderBreadcrumb({
   if (pathname === "/connect") {
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <PlugZapIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <PlugCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate font-medium text-foreground">{t("nav.connectAi")}</span>
       </div>
     );
@@ -242,7 +240,7 @@ export function TopHeaderBreadcrumb({
   if (pathname === "/trash") {
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <Trash2Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        <TrashBinMinimalisticIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate font-medium text-foreground">{t("common.trash")}</span>
       </div>
     );

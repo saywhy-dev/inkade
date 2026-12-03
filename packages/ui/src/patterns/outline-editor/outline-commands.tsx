@@ -10,25 +10,25 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { Code2Icon } from "@solar-icons/react/linear/code-2";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { ExportIcon } from "@solar-icons/react/linear/export";
+import { GitBranchIcon } from "@solar-icons/react/linear/git-branch";
+import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
+import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { MinusIcon } from "@solar-icons/react/linear/minus";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  Code2Icon,
-  FileOutputIcon,
-  GitBranchIcon,
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
-  InfoIcon,
-  LightbulbIcon,
-  Link2Icon,
-  MessageSquarePlusIcon,
-  MinusIcon,
-  QuoteIcon,
-  RepeatIcon,
-  SendIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+} from "../../icons/SolarCustomIcons.tsx";
 import {
   createClientTempNodeId,
   isMultiLineOutlinePaste,
@@ -67,7 +67,7 @@ export function buildOutlineSlashCommands(
       label: t("outline.slashNoteLabel"),
       description: t("outline.slashNoteDesc"),
       keywords: "note subline 备注",
-      icon: <MessageSquarePlusIcon className="size-3.5" />,
+      icon: <ChatSquarePlusIcon className="size-3.5" />,
     },
     {
       id: "heading1",
@@ -102,7 +102,7 @@ export function buildOutlineSlashCommands(
       label: t("editor.slashCalloutNote"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout note info 提示",
-      icon: <InfoIcon className="size-3.5" />,
+      icon: <InfoCircleIcon className="size-3.5" />,
     },
     {
       id: "callout-tip",
@@ -116,7 +116,7 @@ export function buildOutlineSlashCommands(
       label: t("editor.slashCalloutWarning"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout warn warning 警告",
-      icon: <TriangleAlertIcon className="size-3.5" />,
+      icon: <DangerTriangleIcon className="size-3.5" />,
     },
     {
       id: "code",
@@ -144,35 +144,35 @@ export function buildOutlineSlashCommands(
       label: t("editor.mentionTodayLabel"),
       description: t("editor.slashTodayDesc"),
       keywords: "today date 今天 日期",
-      icon: <CalendarDaysIcon className="size-3.5" />,
+      icon: <CalendarIcon className="size-3.5" />,
     },
     {
       id: "tomorrow",
       label: t("editor.mentionTomorrowLabel"),
       description: t("editor.slashTomorrowDesc"),
       keywords: "tomorrow date 明天 日期",
-      icon: <CalendarDaysIcon className="size-3.5" />,
+      icon: <CalendarIcon className="size-3.5" />,
     },
     {
       id: "dispatch",
       label: t("outline.slashDispatchLabel"),
       description: t("outline.slashDispatchDesc"),
       keywords: "ade agent dispatch 派单",
-      icon: <SendIcon className="size-3.5" />,
+      icon: <PlaneIcon className="size-3.5" />,
     },
     {
       id: "promote",
       label: t("outline.slashPromoteLabel"),
       description: t("outline.slashPromoteDesc"),
       keywords: "promote article 转为文章",
-      icon: <FileOutputIcon className="size-3.5" />,
+      icon: <ExportIcon className="size-3.5" />,
     },
     {
       id: "link",
       label: t("outline.slashLinkLabel"),
       description: t("outline.slashLinkDesc"),
       keywords: "link wikilink 双链",
-      icon: <Link2Icon className="size-3.5" />,
+      icon: <LinkMinimalistic2Icon className="size-3.5" />,
     },
     {
       id: "blockref",

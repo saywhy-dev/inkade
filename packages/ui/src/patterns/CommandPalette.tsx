@@ -2,17 +2,15 @@
 
 import type { DocumentId, DocumentKind, DocumentRecord, SearchHit } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  CommandIcon,
-  FileTextIcon,
-  Link2Icon,
-  ListTreeIcon,
-  Loader2Icon,
-  PaperclipIcon,
-  SearchIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CommandIcon } from "@solar-icons/react/linear/command";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { LoaderIcon } from "@solar-icons/react/linear/loader";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { ListTreeIcon } from "../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -449,7 +447,7 @@ export function CommandPalette({
                   onClick={scopeLockChip.onClear}
                   type="button"
                 >
-                  <XIcon className="size-3" />
+                  <CloseIcon className="size-3" />
                 </button>
               </span>
             )}
@@ -475,7 +473,7 @@ export function CommandPalette({
                 {searchMode === "hybrid" ? (
                   <SparklesIcon className="size-3" />
                 ) : (
-                  <SearchIcon className="size-3" />
+                  <MagnifierIcon className="size-3" />
                 )}
                 <span>
                   {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}
@@ -517,7 +515,7 @@ export function CommandPalette({
               {groups.length === 0 && !loading && (
                 <CommandEmpty>
                   <div className="flex flex-col items-center gap-1.5 py-6 text-center">
-                    <SearchIcon className="size-5 text-muted-foreground/70" />
+                    <MagnifierIcon className="size-5 text-muted-foreground/70" />
                     <p className="text-sm font-medium text-foreground">{t("command.noResultsTitle")}</p>
                     <p className="text-xs text-muted-foreground">{t("command.noResultsDesc")}</p>
                   </div>
@@ -553,9 +551,9 @@ export function CommandPalette({
                                 <div className="flex min-w-0 items-center gap-2.5">
                                   <span className="shrink-0 text-primary">
                                     {entry.urlClip.loading ? (
-                                      <Loader2Icon className="size-4 animate-spin" />
+                                      <LoaderIcon className="size-4 animate-spin" />
                                     ) : (
-                                      <Link2Icon className="size-4" />
+                                      <LinkMinimalistic2Icon className="size-4" />
                                     )}
                                   </span>
                                   <div className="flex min-w-0 flex-col gap-0.5">

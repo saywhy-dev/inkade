@@ -1,6 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import { BellRingIcon, ClockIcon, MailIcon, MailOpenIcon, MoonIcon, SunIcon } from "lucide-react";
+import { BellRingIcon } from "@solar-icons/react/linear/bell-ring";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { LetterIcon } from "@solar-icons/react/linear/letter";
+import { LetterOpenedIcon } from "@solar-icons/react/linear/letter-opened";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { computeDeferTargetDate } from "../../lib/daily-studio.ts";
 import { buildLocalPresetIso, type UnifiedInboxItem } from "./types.ts";
@@ -66,7 +71,7 @@ export function InboxTriageMetaControls({
             />
           }
         >
-          <ClockIcon />
+          <ClockCircleIcon />
           <span>{t("inbox.snoozeAction")}</span>
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
@@ -80,7 +85,7 @@ export function InboxTriageMetaControls({
               size="xs"
               variant="ghost"
             >
-              <ClockIcon className="size-3.5 text-amber-500" />
+              <ClockCircleIcon className="size-3.5 text-amber-500" />
               <span className="flex-1 text-left">{t("inbox.snoozeLaterToday")}</span>
             </Button>
             <Button
@@ -136,7 +141,7 @@ export function InboxTriageMetaControls({
         title={item.unread ? t("inbox.markRead") : t("inbox.markUnread")}
         variant="ghost"
       >
-        {item.unread ? <MailOpenIcon /> : <MailIcon />}
+        {item.unread ? <LetterOpenedIcon /> : <LetterIcon />}
         <span className="hidden md:inline">
           {item.unread ? t("inbox.markRead") : t("inbox.markUnread")}
         </span>

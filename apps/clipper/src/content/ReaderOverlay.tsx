@@ -1,6 +1,9 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BookmarkCheck, Minus, Plus, X } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { MinusIcon } from "@solar-icons/react/linear/minus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClipperReaderTheme } from "../shared/storage.ts";
 import { sanitizeReaderHtml } from "./reader-sanitizer.ts";
@@ -144,7 +147,7 @@ export function ReaderOverlay({
             title={t("clipper.readerDecreaseFont")}
             type="button"
           >
-            <Minus size={12} />
+            <MinusIcon size={12} />
           </button>
           <span className="ink-reader-fontsize">
             {t("clipper.fontSizePx", { count: fontSize })}
@@ -156,7 +159,7 @@ export function ReaderOverlay({
             title={t("clipper.readerIncreaseFont")}
             type="button"
           >
-            <Plus size={12} />
+            <AddIcon size={12} />
           </button>
         </div>
 
@@ -168,12 +171,12 @@ export function ReaderOverlay({
               onClick={() => void handleSave()}
               type="button"
             >
-              <BookmarkCheck size={13} />
+              <BookmarkCheckIcon size={13} />
               <span>{saving ? t("clipper.clippingPage") : t("clipper.readerClipBtn")}</span>
             </button>
           ) : null}
           <button className="ink-btn-sm" onClick={onClose} type="button">
-            <X size={13} />
+            <CloseIcon size={13} />
             <span>{t("clipper.readerCloseBtn")}</span>
           </button>
         </div>

@@ -13,20 +13,18 @@ import {
   TooltipPopup,
   TooltipProvider,
   TooltipTrigger,
+  ListTreeIcon,
 } from "@inkade/ui";
 import type { WorkspaceRightRailKind } from "@inkade/views";
 import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeftIcon,
-  ChevronsUpDownIcon,
-  ListTreeIcon,
-  MenuIcon,
-  PanelLeftOpenIcon,
-  PanelRightIcon,
-  PlusIcon,
-  SearchIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
+import { HamburgerMenuIcon } from "@solar-icons/react/linear/hamburger-menu";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
+import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MobileNavChrome, type MobileNavChromeProps } from "./top-header/MobileNavChrome.tsx";
@@ -215,7 +213,7 @@ export function TopHeaderBar({
                   size="icon-sm"
                   variant="ghost"
                 >
-                  <MenuIcon />
+                  <HamburgerMenuIcon />
                 </Button>
               }
             />
@@ -249,7 +247,7 @@ export function TopHeaderBar({
                   size="icon-sm"
                   variant="ghost"
                 >
-                  <SearchIcon />
+                  <MagnifierIcon />
                 </Button>
               }
             />
@@ -430,7 +428,7 @@ export function TopHeaderBar({
                       size="sm"
                       variant="ghost"
                     >
-                      <PlusIcon />
+                      <AddIcon />
                       <span>{t("nav.quickCapture")}</span>
                     </Button>
                   }

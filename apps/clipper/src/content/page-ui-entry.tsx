@@ -13,7 +13,7 @@ import {
   type HighlightId,
 } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n, useInkadeTranslation } from "@inkade/i18n";
-import { X } from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -124,7 +124,7 @@ function ToastCard({
         onClick={() => onDismiss(item.id)}
         type="button"
       >
-        <X size={13} />
+        <CloseIcon size={13} />
       </button>
     </div>
   );

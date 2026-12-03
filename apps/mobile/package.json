@@ -32,7 +32,7 @@
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-system-ui": "~58.0.7",
-    "lucide-react-native": "^1.78.0",
+    "@solar-icons/react-native": "^2.8.0",
     "react": "^19.3.1",
     "react-native": "0.88.1",
     "react-native-gesture-handler": "~3.3.0",

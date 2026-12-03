@@ -28,30 +28,29 @@ import {
   useInkadeWhoami,
   useUpdateContextPackMutation,
 } from "@inkade/sdk/react";
+import { PlugCircleIcon } from "@solar-icons/react/bold-duotone/plug-circle";
+import { AddSquareIcon } from "@solar-icons/react/linear/add-square";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { LayersIcon } from "@solar-icons/react/linear/layers";
+import { Pulse2Icon } from "@solar-icons/react/linear/pulse-2";
+import { RadioIcon } from "@solar-icons/react/linear/radio";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { StethoscopeIcon } from "@solar-icons/react/linear/stethoscope";
+import { WrenchIcon } from "@solar-icons/react/linear/wrench";
 import {
   Badge,
   Button,
   CopyButton,
   HoldConfirmButton,
+  HostBrandIcon,
   Input,
   Textarea,
   cn,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ActivityIcon,
-  CheckCircle2Icon,
-  DownloadIcon,
-  LayersIcon,
-  PackagePlusIcon,
-  PlugZapIcon,
-  RadioIcon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-  StethoscopeIcon,
-  TerminalSquareIcon,
-  WrenchIcon,
-} from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { BriefingsPanel } from "@inkade/views";
@@ -419,7 +418,7 @@ export function ConnectAiPage(): React.ReactElement {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <PlugZapIcon className="size-4.5 text-primary" />
+          <PlugCircleIcon className="size-4.5 text-primary" />
           <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl">
             {t("connect.pageTitle")}
           </h1>
@@ -459,7 +458,7 @@ export function ConnectAiPage(): React.ReactElement {
                     <span className="text-xs font-semibold text-foreground">
                       {presetCopyMap[preset.id].title}
                     </span>
-                    {active && <CheckCircle2Icon className="size-3.5 shrink-0 text-primary" />}
+                    {active && <CheckCircleIcon className="size-3.5 shrink-0 text-primary" />}
                   </div>
                   <p className="text-[11px] leading-snug text-foreground/75">
                     {presetCopyMap[preset.id].desc}
@@ -561,7 +560,7 @@ export function ConnectAiPage(): React.ReactElement {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-              <TerminalSquareIcon className="size-4 text-muted-foreground" />
+              <CodeSquareIcon className="size-4 text-muted-foreground" />
               <span>{t("connect.step2Title")}</span>
             </h2>
             <p className="text-xs text-muted-foreground">{t("connect.step2Desc")}</p>
@@ -582,7 +581,7 @@ export function ConnectAiPage(): React.ReactElement {
           {CONNECT_HOST_KINDS.map((host) => (
             <button
               className={cn(
-                "cursor-pointer rounded-md border px-2.5 py-0.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
+                "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
                 selectedHost === host
                   ? "border-foreground bg-foreground text-background"
                   : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -591,15 +590,21 @@ export function ConnectAiPage(): React.ReactElement {
               onClick={() => setSelectedHost(host)}
               type="button"
             >
-              {hostLabelMap[host]}
+              <HostBrandIcon
+                className="size-3.5 shrink-0"
+                kind={host}
+                variant={selectedHost === host ? "mono" : "color"}
+              />
+              <span>{hostLabelMap[host]}</span>
             </button>
           ))}
         </div>
 
         <div className="overflow-hidden rounded-lg border bg-muted/40">
           <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1">
-            <span className="font-mono text-[11px] font-medium text-muted-foreground">
-              {hostLabelMap[selectedHost]}
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+              <HostBrandIcon className="size-3.5 shrink-0" kind={selectedHost} variant="color" />
+              <span>{hostLabelMap[selectedHost]}</span>
             </span>
             <CopyButton
               copiedLabel={t("connect.copiedConfigToast", {
@@ -753,7 +758,7 @@ export function ConnectAiPage(): React.ReactElement {
               type="button"
               variant="outline"
             >
-              <RefreshCwIcon
+              <RefreshIcon
                 className={bridgeSessionsQuery.isFetching ? "animate-spin" : undefined}
               />
               <span>{t("connect.refreshSessionsBtn")}</span>
@@ -842,11 +847,11 @@ export function ConnectAiPage(): React.ReactElement {
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ActivityIcon className="size-4 text-primary" />
+            <Pulse2Icon className="size-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">{t("connect.step3Title")}</h2>
             {statusQuery.data?.ok ? (
               <Badge size="sm" variant="success">
-                <CheckCircle2Icon className="size-3" />
+                <CheckCircleIcon className="size-3" />
                 {t("connect.statusHealthy")}
               </Badge>
             ) : null}
@@ -857,7 +862,7 @@ export function ConnectAiPage(): React.ReactElement {
             size="sm"
             variant="outline"
           >
-            <RefreshCwIcon className={statusQuery.isFetching ? "animate-spin" : undefined} />
+            <RefreshIcon className={statusQuery.isFetching ? "animate-spin" : undefined} />
             <span>
               {statusQuery.isFetching ? t("connect.pingingAction") : t("connect.pingAction")}
             </span>
@@ -939,7 +944,7 @@ export function ConnectAiPage(): React.ReactElement {
           </div>
           {isAdmin ? (
             <Button onClick={openCreatePack} size="sm" variant="outline">
-              <PackagePlusIcon className="size-3.5" />
+              <AddSquareIcon className="size-3.5" />
               <span>{t("connect.newPackBtn")}</span>
             </Button>
           ) : null}

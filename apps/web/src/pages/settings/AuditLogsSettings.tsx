@@ -42,7 +42,8 @@ import {
   SettingsTimelineSkeleton,
 } from "./SettingsSkeletons.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RefreshCwIcon, SearchIcon } from "lucide-react";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { getInkadeClient } from "../../lib/api.ts";
@@ -153,7 +154,7 @@ export function AuditLogsSettings(): React.ReactElement {
               size="sm"
               variant="outline"
             >
-              <RefreshCwIcon />
+              <RefreshIcon />
               {t("common.refresh")}
             </Button>
           </div>
@@ -267,7 +268,7 @@ export function AuditLogsSettings(): React.ReactElement {
           onChange={(e) => setActionFilter(e.target.value)}
           placeholder={t("settings.filterActionPlaceholder")}
           size="sm"
-          startAddon={<SearchIcon />}
+          startAddon={<MagnifierIcon />}
           value={actionFilter}
         />
       </div>

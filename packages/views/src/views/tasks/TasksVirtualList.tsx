@@ -4,15 +4,13 @@ import type {
   WorkspaceTaskItem,
 } from "@inkade/core";
 import { cn } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  CalendarClockIcon,
-  CalendarDaysIcon,
-  ChevronDownIcon,
-  CircleDashedIcon,
-  MoonIcon,
-  SunIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
+import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { TaskItemCard } from "../../components/TaskItemCard.tsx";
@@ -30,15 +28,15 @@ import type { TasksWorkspaceState } from "./useTasksWorkspace.ts";
 function renderSectionIcon(icon: TaskSectionIconKey): React.ReactElement {
   switch (icon) {
     case "alert":
-      return <AlertTriangleIcon className="size-3.5 text-amber-500" />;
+      return <DangerTriangleIcon className="size-3.5 text-amber-500" />;
     case "sun":
       return <SunIcon className="size-3.5 text-amber-500" />;
     case "moon":
       return <MoonIcon className="size-3.5 text-indigo-500" />;
     case "clock":
-      return <CalendarClockIcon className="size-3.5 text-indigo-500" />;
+      return <CalendarMarkIcon className="size-3.5 text-indigo-500" />;
     case "calendar":
-      return <CalendarDaysIcon className="size-3.5 text-sky-500" />;
+      return <CalendarIcon className="size-3.5 text-sky-500" />;
     case "inbox":
       return <CircleDashedIcon className="size-3.5 text-muted-foreground" />;
   }
@@ -364,7 +362,7 @@ export function TasksVirtualList({
                     onClick={() => setShowCompletedInAll((prev) => !prev)}
                     type="button"
                   >
-                    <ChevronDownIcon
+                    <AltArrowDownIcon
                       className={cn(
                         "size-3.5 transition-transform duration-[var(--duration-micro)]",
                         row.expanded && "rotate-180",

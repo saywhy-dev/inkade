@@ -1,6 +1,11 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui/primitives";
-import { Bot, FileCode2, Keyboard, PlugZap, Scissors, SlidersHorizontal } from "lucide-react";
+import { BotIcon } from "@solar-icons/react/linear/bot";
+import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -30,27 +35,27 @@ function OptionsView() {
     {
       id: "connection",
       label: t("clipper.optionsNavConnection"),
-      icon: <PlugZap className="size-3.5" />,
+      icon: <PlugCircleIcon className="size-3.5" />,
     },
     {
       id: "capture",
       label: t("clipper.optionsNavCapture"),
-      icon: <SlidersHorizontal className="size-3.5" />,
+      icon: <SliderHorizontalIcon className="size-3.5" />,
     },
     {
       id: "ai",
       label: t("clipper.optionsNavAi"),
-      icon: <Bot className="size-3.5" />,
+      icon: <BotIcon className="size-3.5" />,
     },
     {
       id: "templates",
       label: t("clipper.optionsNavTemplates"),
-      icon: <FileCode2 className="size-3.5" />,
+      icon: <CodeFileIcon className="size-3.5" />,
     },
     {
       id: "system",
       label: t("clipper.optionsNavSystem"),
-      icon: <Keyboard className="size-3.5" />,
+      icon: <KeyboardIcon className="size-3.5" />,
       badge: controller.offlineQueue.length > 0 ? String(controller.offlineQueue.length) : undefined,
     },
   ];
@@ -67,7 +72,7 @@ function OptionsView() {
       <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
         <div className="flex items-center gap-3">
           <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <Scissors className="size-4" />
+            <ScissorsIcon className="size-4" />
           </span>
           <div className="flex flex-col">
             <div className="text-sm font-semibold text-foreground">

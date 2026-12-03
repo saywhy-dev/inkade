@@ -1,6 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
-import { ExternalLink, PlugZap, RefreshCw, Settings, ShieldCheck } from "lucide-react";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 
 export interface PopupNoticeCardsProps {
   readonly settingsLoaded: boolean;
@@ -57,11 +61,11 @@ export function PopupNoticeCards({
           <span className="text-xs text-muted-foreground">{t("clipper.setupPromptDesc")}</span>
           <div className="flex items-center gap-2">
             <Button className="flex-1" onClick={onOneClickPair} size="sm">
-              <PlugZap className="size-3.5" />
+              <PlugCircleIcon className="size-3.5" />
               <span>{t("clipper.oneClickPairBtn")}</span>
             </Button>
             <Button onClick={onOpenOptions} size="sm" variant="outline">
-              <Settings className="size-3.5" />
+              <SettingsIcon className="size-3.5" />
               <span>{t("clipper.openSettingsBtn")}</span>
             </Button>
           </div>
@@ -75,7 +79,7 @@ export function PopupNoticeCards({
               {t("clipper.connectionFailed", { error: connectionError })}
             </span>
             <Button onClick={onRetryConnect} size="xs" variant="outline">
-              <RefreshCw className="size-3" />
+              <RefreshIcon className="size-3" />
               <span>{t("common.retry")}</span>
             </Button>
           </div>
@@ -93,7 +97,7 @@ export function PopupNoticeCards({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">{t("clipper.extractFailedRetryHint")}</span>
             <Button onClick={onRetryExtract} size="xs" variant="outline">
-              <RefreshCw className="size-3" />
+              <RefreshIcon className="size-3" />
               <span>{t("common.retry")}</span>
             </Button>
           </div>
@@ -102,7 +106,7 @@ export function PopupNoticeCards({
 
       {missingHostPermission && activeTabUrl ? (
         <Button onClick={onGrantHostPerm} size="sm" variant="outline">
-          <ShieldCheck className="size-3.5" />
+          <ShieldCheckIcon className="size-3.5" />
           <span>{t("clipper.requestHostPermBtn")}</span>
         </Button>
       ) : null}
@@ -123,7 +127,7 @@ export function PopupNoticeCards({
               variant="link"
             >
               <span>{t("clipper.openInInkade")}</span>
-              <ExternalLink className="size-3" />
+              <SquareTopDownIcon className="size-3" />
             </Button>
           </div>
         </Card>

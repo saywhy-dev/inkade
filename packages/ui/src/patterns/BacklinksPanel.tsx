@@ -8,7 +8,10 @@ import type {
   UnlinkedMentionItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowUpRightIcon, Link2Icon, LinkIcon, ListTreeIcon } from "lucide-react";
+import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
+import { LinkIcon } from "@solar-icons/react/linear/link";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { ListTreeIcon } from "../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useMemo } from "react";
 import { cn } from "../lib/utils.ts";
@@ -94,7 +97,7 @@ export function BacklinksPanel({
       <Empty className={cn("py-6", className)} density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <Link2Icon />
+            <LinkMinimalistic2Icon />
           </EmptyMedia>
           <EmptyTitle>{t("reader.backlinksEmptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("reader.backlinksEmptyDesc")}</EmptyDescription>
@@ -149,14 +152,14 @@ export function BacklinksPanel({
                           {item.sourceNodeId ? (
                             <ListTreeIcon className="size-3.5 shrink-0" />
                           ) : (
-                            <Link2Icon className="size-3.5 shrink-0" />
+                            <LinkMinimalistic2Icon className="size-3.5 shrink-0" />
                           )}
                           <span className="truncate">
                             {sourceNode?.contentText ||
                               (item.anchorText ? `#${item.anchorText}` : t("reader.documentMention"))}
                           </span>
                         </div>
-                        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                        <ArrowRightUpIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
                       {item.contextSnippet && (
                         <p className="line-clamp-2 text-xs leading-relaxed text-foreground/85">

@@ -13,15 +13,13 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import {
-  CalendarDaysIcon,
-  ChevronRightIcon,
-  CommandIcon,
-  LayoutGridIcon,
-  SlidersHorizontalIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CommandIcon } from "@solar-icons/react/linear/command";
+import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
+import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -192,7 +190,7 @@ export function OnboardingGuideCard({
           title: t("library.onboarding.stepAppearanceTitle"),
           description: t("library.onboarding.stepAppearanceDesc"),
           actionLabel: t("library.onboarding.stepAppearanceAction"),
-          icon: <SlidersHorizontalIcon className="size-3.5 text-primary" />,
+          icon: <SliderHorizontalIcon className="size-3.5 text-primary" />,
           run: () => {
             markStepCompleted("appearance", true);
             if (onOpenSettings) {
@@ -207,7 +205,7 @@ export function OnboardingGuideCard({
           title: t("library.onboarding.stepDailyTitle"),
           description: t("library.onboarding.stepDailyDesc"),
           actionLabel: t("library.onboarding.stepDailyAction"),
-          icon: <CalendarDaysIcon className="size-3.5 text-primary" />,
+          icon: <CalendarIcon className="size-3.5 text-primary" />,
           run: () => {
             markStepCompleted("dailyFlow", true);
             if (onNavigate) {
@@ -220,7 +218,7 @@ export function OnboardingGuideCard({
           title: t("library.onboarding.stepLibraryTitle"),
           description: t("library.onboarding.stepLibraryDesc"),
           actionLabel: t("library.onboarding.stepLibraryAction"),
-          icon: <LayoutGridIcon className="size-3.5 text-primary" />,
+          icon: <Grid2x2Icon className="size-3.5 text-primary" />,
           run: () => {
             markStepCompleted("libraryStudio", true);
             if (onNavigate) {
@@ -270,7 +268,7 @@ export function OnboardingGuideCard({
                     total: steps.length,
                   })}
                 </span>
-                <ChevronRightIcon className="size-3" />
+                <AltArrowRightIcon className="size-3" />
               </span>
             </PopoverTrigger>
 
@@ -294,7 +292,7 @@ export function OnboardingGuideCard({
                     size="xs"
                     variant="ghost"
                   >
-                    <XIcon />
+                    <CloseIcon />
                     <span>{t("library.onboarding.dismiss")}</span>
                   </Button>
                 </div>
@@ -357,7 +355,7 @@ export function OnboardingGuideCard({
             onClick={handleDismiss}
             type="button"
           >
-            <XIcon className="size-3" />
+            <CloseIcon className="size-3" />
           </button>
         </div>
 
@@ -438,7 +436,7 @@ export function OnboardingGuideCard({
             size="xs"
             variant="ghost"
           >
-            <XIcon />
+            <CloseIcon />
             <span>{t("library.onboarding.dismiss")}</span>
           </Button>
         </div>

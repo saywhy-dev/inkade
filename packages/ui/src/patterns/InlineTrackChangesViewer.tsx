@@ -1,7 +1,8 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { GitCompareIcon, SparklesIcon } from "lucide-react";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
@@ -254,7 +255,7 @@ export function InlineTrackChangesViewer({
 
       {hunks.length === 0 ? (
         <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-          <GitCompareIcon className="size-4" />
+          <GitDiffIcon className="size-4" />
           <span>{t("diff.noChangesDesc")}</span>
         </div>
       ) : (

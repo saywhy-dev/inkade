@@ -11,7 +11,7 @@ import {
   ScrollArea,
   Skeleton,
 } from "@inkade/ui";
-import { CalendarDaysIcon } from "lucide-react";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import type React from "react";
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";
 import { WorkspaceRightRailSlot } from "../components/PageHeaderSlot.tsx";
@@ -170,7 +170,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                 <Empty className="rounded-lg border border-dashed py-12">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
-                      <CalendarDaysIcon />
+                      <CalendarIcon />
                     </EmptyMedia>
                     <EmptyTitle>{t("daily.loadFailedTitle", { date: activeDate })}</EmptyTitle>
                     <EmptyDescription>

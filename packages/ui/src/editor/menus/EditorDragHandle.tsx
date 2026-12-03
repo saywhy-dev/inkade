@@ -5,25 +5,25 @@ import DragHandle from "@tiptap/extension-drag-handle-react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "../../lib/utils.ts";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
+import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { CodeIcon } from "@solar-icons/react/linear/code";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
+import { ListIcon } from "@solar-icons/react/linear/list";
+import { ListOrderedIcon } from "@solar-icons/react/linear/list-ordered";
+import { ParagraphIcon } from "@solar-icons/react/linear/paragraph";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CheckSquareIcon,
-  ChevronRightIcon,
-  CodeIcon,
-  CopyIcon,
-  GripVerticalIcon,
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
-  InfoIcon,
-  ListIcon,
-  ListOrderedIcon,
-  PilcrowIcon,
-  PlusIcon,
-  QuoteIcon,
-  Trash2Icon,
-} from "lucide-react";
+} from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useRef, useState } from "react";
 import { Button } from "../../primitives/button.tsx";
@@ -377,7 +377,7 @@ export function EditorDragHandle({
           type="button"
           variant="ghost"
         >
-          <PlusIcon className="size-3.5" />
+          <AddIcon className="size-3.5" />
         </Button>
 
         <button
@@ -422,12 +422,12 @@ export function EditorDragHandle({
             <MenuSeparator />
             <MenuSub>
               <MenuSubTrigger>
-                <PilcrowIcon />
+                <ParagraphIcon />
                 {t("editor.blockTurnInto")}
               </MenuSubTrigger>
               <MenuSubPopup>
                 <MenuItem onClick={() => turnBlockInto("paragraph")}>
-                  <PilcrowIcon />
+                  <ParagraphIcon />
                   {t("editor.slashParagraph")}
                 </MenuItem>
                 <MenuItem onClick={() => turnBlockInto("h1")}>
@@ -463,11 +463,11 @@ export function EditorDragHandle({
                   {t("editor.slashCodeBlock")}
                 </MenuItem>
                 <MenuItem onClick={() => turnBlockInto("callout")}>
-                  <InfoIcon />
+                  <InfoCircleIcon />
                   {t("editor.slashCalloutNote")}
                 </MenuItem>
                 <MenuItem onClick={() => turnBlockInto("toggle")}>
-                  <ChevronRightIcon />
+                  <AltArrowRightIcon />
                   {t("editor.slashToggle")}
                 </MenuItem>
               </MenuSubPopup>
@@ -489,7 +489,7 @@ export function EditorDragHandle({
                   .run();
               }}
             >
-              <InfoIcon />
+              <InfoCircleIcon />
               {t("editor.blockInsertCalloutBelow")}
             </MenuItem>
             <MenuItem
@@ -509,7 +509,7 @@ export function EditorDragHandle({
                   .run();
               }}
             >
-              <ChevronRightIcon />
+              <AltArrowRightIcon />
               {t("editor.blockInsertToggleBelow")}
             </MenuItem>
             <MenuItem onClick={duplicateBlock}>
@@ -522,7 +522,7 @@ export function EditorDragHandle({
             </MenuItem>
             <MenuSeparator />
             <MenuItem onClick={deleteBlock} variant="destructive">
-              <Trash2Icon />
+              <TrashBinMinimalisticIcon />
               {t("editor.blockDelete")}
             </MenuItem>
           </MenuPopup>

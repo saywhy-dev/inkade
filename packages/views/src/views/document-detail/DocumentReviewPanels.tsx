@@ -1,11 +1,9 @@
 import { DiffViewer, InlineTrackChangesViewer, Button } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  CheckIcon,
-  GitCompareIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { stripLeadingDuplicateTitle } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -60,7 +58,7 @@ export function DocumentReviewPanels({
         <div className="overflow-hidden rounded-lg border border-warning/45 bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/25 bg-warning/10 px-4 py-3">
             <div className="flex items-center gap-2 text-xs text-warning-foreground">
-              <AlertTriangleIcon className="size-4 shrink-0" />
+              <DangerTriangleIcon className="size-4 shrink-0" />
               <div>
                 <p className="font-semibold">{t("editor.conflictTitle")}</p>
                 <p>
@@ -224,7 +222,7 @@ export function DocumentReviewPanels({
                   type="button"
                   variant="ghost"
                 >
-                  <GitCompareIcon />
+                  <GitDiffIcon />
                   {t("reader.quietToggleChanges")}
                 </Button>
               )}
@@ -240,7 +238,7 @@ export function DocumentReviewPanels({
                   type="button"
                   variant="outline"
                 >
-                  <RotateCcwIcon />
+                  <RotateAnticlockwiseIcon />
                   {t("reader.quietUndoBatch")}
                 </Button>
               )}
@@ -263,7 +261,7 @@ export function DocumentReviewPanels({
             undoBatchConflict.conflicts.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-warning-foreground">
                 <span className="inline-flex items-center gap-1.5">
-                  <AlertTriangleIcon className="size-3.5 shrink-0" />
+                  <DangerTriangleIcon className="size-3.5 shrink-0" />
                   <span>{t("inbox.undoBatchConflictDesc")}</span>
                 </span>
                 <div className="flex items-center gap-1.5">

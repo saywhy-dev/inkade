@@ -22,15 +22,13 @@ import {
 } from "@inkade/ui";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { Link } from "@tanstack/react-router";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  GlobeIcon,
-  Link2Icon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -140,7 +138,7 @@ export function ShareLinksSettings(): React.ReactElement {
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link2Icon className="size-3.5 text-muted-foreground" />
+                    <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />
                     <Link
                       className="truncate text-sm font-medium text-foreground hover:underline"
                       params={{ docId: link.documentId }}
@@ -242,7 +240,7 @@ export function ShareLinksSettings(): React.ReactElement {
             size="xs"
             variant="outline"
           >
-            <PlusIcon />
+            <AddIcon />
             <span>{t("garden.createButton")}</span>
           </Button>
         </div>
@@ -300,7 +298,7 @@ export function ShareLinksSettings(): React.ReactElement {
                   size="xs"
                   variant="ghost"
                 >
-                  <ExternalLinkIcon />
+                  <SquareTopDownIcon />
                   <span>{t("garden.openPublicButton")}</span>
                 </Button>
                 <Button
@@ -320,7 +318,7 @@ export function ShareLinksSettings(): React.ReactElement {
                   size="xs"
                   variant="ghost"
                 >
-                  <PencilIcon />
+                  <Pen2Icon />
                   <span>{t("garden.editButton")}</span>
                 </Button>
                 <Button
@@ -329,7 +327,7 @@ export function ShareLinksSettings(): React.ReactElement {
                   size="xs"
                   variant="destructive-outline"
                 >
-                  <Trash2Icon />
+                  <TrashBinMinimalisticIcon />
                   <span>{t("garden.deleteButton")}</span>
                 </Button>
               </div>

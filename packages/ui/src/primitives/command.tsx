@@ -1,7 +1,7 @@
 "use client";
 
 import { Dialog as CommandDialogPrimitive } from "@base-ui/react/dialog";
-import { SearchIcon } from "lucide-react";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type * as React from "react";
 import { cn } from "../lib/utils.ts";
 import {
@@ -126,7 +126,7 @@ export function CommandInput({
         )}
         placeholder={placeholder}
         size="lg"
-        startAddon={<SearchIcon />}
+        startAddon={<MagnifierIcon />}
         {...props}
       />
     </div>

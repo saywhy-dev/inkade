@@ -1,5 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowDownLeft, ArrowUpRight, Check, RotateCcw, X } from "lucide-react";
+import { ArrowLeftDownIcon } from "@solar-icons/react/linear/arrow-left-down";
+import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import { useEffect, useRef, useState } from "react";
 import {
   expandRegionToParent,
@@ -223,7 +227,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
             title={t("clipper.regionExpandParentBtn")}
             type="button"
           >
-            <ArrowUpRight size={12} />
+            <ArrowRightUpIcon size={12} />
             <span>{t("clipper.regionExpandParentBtn")}</span>
           </button>
           <button
@@ -233,7 +237,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
             title={t("clipper.regionShrinkChildBtn")}
             type="button"
           >
-            <ArrowDownLeft size={12} />
+            <ArrowLeftDownIcon size={12} />
             <span>{t("clipper.regionShrinkChildBtn")}</span>
           </button>
           {locked && currentElRef.current ? (
@@ -245,7 +249,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
                 }}
                 type="button"
               >
-                <Check size={12} />
+                <CheckIcon size={12} />
                 <span>{t("clipper.regionConfirmClipBtn")}</span>
               </button>
               <button
@@ -257,7 +261,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
                 title={t("clipper.regionRepickBtn")}
                 type="button"
               >
-                <RotateCcw size={12} />
+                <RotateAnticlockwiseIcon size={12} />
               </button>
             </>
           ) : null}
@@ -268,7 +272,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
             title={t("common.cancel")}
             type="button"
           >
-            <X size={14} />
+            <CloseIcon size={14} />
           </button>
         </div>
       </div>

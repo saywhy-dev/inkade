@@ -3,27 +3,27 @@
 import type { DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { type Editor, useEditorState } from "@tiptap/react";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { Code2Icon } from "@solar-icons/react/linear/code-2";
+import { CodeIcon } from "@solar-icons/react/linear/code";
+import { GalleryIcon } from "@solar-icons/react/linear/gallery";
+import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { ListIcon } from "@solar-icons/react/linear/list";
+import { ListOrderedIcon } from "@solar-icons/react/linear/list-ordered";
+import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TableIcon } from "@solar-icons/react/linear/table";
+import { TextBoldIcon } from "@solar-icons/react/linear/text-bold";
+import { TextCrossIcon } from "@solar-icons/react/linear/text-cross";
+import { TextItalicIcon } from "@solar-icons/react/linear/text-italic";
+import { TextUnderlineIcon } from "@solar-icons/react/linear/text-underline";
 import {
-  BoldIcon,
-  Code2Icon,
-  CodeIcon,
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
-  ImageIcon,
-  ItalicIcon,
-  LayoutTemplateIcon,
-  Link2Icon,
-  ListIcon,
-  ListOrderedIcon,
-  CheckSquareIcon,
-  QuoteIcon,
-  SparklesIcon,
-  StrikethroughIcon,
-  TableIcon,
-  UnderlineIcon,
-  Wand2Icon,
-} from "lucide-react";
+} from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import type { MentionDocumentCandidate } from "../../editor/types.ts";
 import { cn } from "../../lib/utils.ts";
@@ -104,7 +104,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant={activeState.bold ? "secondary" : "ghost"}
       >
-        <BoldIcon />
+        <TextBoldIcon />
       </Button>
       <Button
         aria-label={t("editor.italic")}
@@ -113,7 +113,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant={activeState.italic ? "secondary" : "ghost"}
       >
-        <ItalicIcon />
+        <TextItalicIcon />
       </Button>
       <Button
         aria-label={t("editor.underline")}
@@ -122,7 +122,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant={activeState.underline ? "secondary" : "ghost"}
       >
-        <UnderlineIcon />
+        <TextUnderlineIcon />
       </Button>
       <Button
         aria-label={t("editor.strike")}
@@ -131,7 +131,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant={activeState.strike ? "secondary" : "ghost"}
       >
-        <StrikethroughIcon />
+        <TextCrossIcon />
       </Button>
       <Button
         aria-label={t("editor.inlineCode")}
@@ -227,7 +227,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant="ghost"
       >
-        <ImageIcon />
+        <GalleryIcon />
       </Button>
       <Button
         aria-label={t("editor.insertTable")}
@@ -245,7 +245,7 @@ export function ArticleFormattingToolbar({
 
       <Popover onOpenChange={onWikilinkOpenChange} open={wikilinkOpen}>
         <PopoverTrigger render={<Button size="xs" type="button" variant="ghost" />}>
-          <Link2Icon />
+          <LinkMinimalistic2Icon />
           {t("editor.insertWikilink")}
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-72" viewportClassName="gap-2 p-2.5">
@@ -289,7 +289,7 @@ export function ArticleFormattingToolbar({
 
       {templatesCount > 0 && (
         <Button onClick={onOpenTemplatePicker} size="xs" type="button" variant="ghost">
-          <LayoutTemplateIcon />
+          <LayoutFreeformIcon />
           {t("editor.slashTemplate")}
         </Button>
       )}
@@ -302,7 +302,7 @@ export function ArticleFormattingToolbar({
       )}
 
       <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
-        <Wand2Icon />
+        <MagicWand2Icon />
         <span>{t("editor.bubbleAiRewrite")}</span>
       </Button>
     </div>

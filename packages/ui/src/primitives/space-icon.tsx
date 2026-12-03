@@ -1,35 +1,77 @@
 "use client";
 
-import {
-  Archive,
-  BookOpen,
-  Bookmark,
-  Briefcase,
-  CalendarDays,
-  Check,
-  Code2,
-  Compass,
-  Cpu,
-  Database,
-  FileText,
-  FlaskConical,
-  Folder,
-  FolderKanban,
-  Globe,
-  Heart,
-  Inbox,
-  Layers,
-  Lightbulb,
-  type LucideIcon,
-  Rocket,
-  Shield,
-  Sparkles,
-  Star,
-  Tag,
-  Terminal,
-} from "lucide-react";
-import type React from "react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import type { KubaiIconComponent } from "kubai-icons-react";
+import ArchiveLayered from "kubai-icons-react/icons/archive";
+import BookOpenLayered from "kubai-icons-react/icons/book-open";
+import BookmarkLayered from "kubai-icons-react/icons/bookmark";
+import BriefcaseLayered from "kubai-icons-react/icons/briefcase";
+import CalendarDaysLayered from "kubai-icons-react/icons/calendar-days";
+import Code2Layered from "kubai-icons-react/icons/code";
+import CompassLayered from "kubai-icons-react/icons/compass";
+import CpuLayered from "kubai-icons-react/icons/cpu";
+import DatabaseLayered from "kubai-icons-react/icons/database";
+import FileTextLayered from "kubai-icons-react/icons/file-text";
+import FlaskConicalLayered from "kubai-icons-react/icons/flask";
+import FolderLayered from "kubai-icons-react/icons/folder";
+import GlobeLayered from "kubai-icons-react/icons/globe";
+import HeartLayered from "kubai-icons-react/icons/heart";
+import InboxLayered from "kubai-icons-react/icons/inbox";
+import FolderKanbanLayered from "kubai-icons-react/icons/kanban";
+import LayersLayered from "kubai-icons-react/icons/layers";
+import LightbulbLayered from "kubai-icons-react/icons/lightbulb";
+import RocketLayered from "kubai-icons-react/icons/rocket";
+import ShieldLayered from "kubai-icons-react/icons/shield";
+import SparklesLayered from "kubai-icons-react/icons/sparkles";
+import StarLayered from "kubai-icons-react/icons/star";
+import TagLayered from "kubai-icons-react/icons/tag";
+import TerminalLayered from "kubai-icons-react/icons/terminal";
+import ArchiveDuotone from "kubai-icons-react/duotone/icons/archive";
+import BookOpenDuotone from "kubai-icons-react/duotone/icons/book-open";
+import BookmarkDuotone from "kubai-icons-react/duotone/icons/bookmark";
+import BriefcaseDuotone from "kubai-icons-react/duotone/icons/briefcase";
+import CalendarDaysDuotone from "kubai-icons-react/duotone/icons/calendar-days";
+import Code2Duotone from "kubai-icons-react/duotone/icons/code";
+import CompassDuotone from "kubai-icons-react/duotone/icons/compass";
+import CpuDuotone from "kubai-icons-react/duotone/icons/cpu";
+import DatabaseDuotone from "kubai-icons-react/duotone/icons/database";
+import FileTextDuotone from "kubai-icons-react/duotone/icons/file-text";
+import FlaskConicalDuotone from "kubai-icons-react/duotone/icons/flask";
+import FolderDuotone from "kubai-icons-react/duotone/icons/folder";
+import GlobeDuotone from "kubai-icons-react/duotone/icons/globe";
+import HeartDuotone from "kubai-icons-react/duotone/icons/heart";
+import InboxDuotone from "kubai-icons-react/duotone/icons/inbox";
+import FolderKanbanDuotone from "kubai-icons-react/duotone/icons/kanban";
+import LayersDuotone from "kubai-icons-react/duotone/icons/layers";
+import LightbulbDuotone from "kubai-icons-react/duotone/icons/lightbulb";
+import RocketDuotone from "kubai-icons-react/duotone/icons/rocket";
+import ShieldDuotone from "kubai-icons-react/duotone/icons/shield";
+import SparklesDuotone from "kubai-icons-react/duotone/icons/sparkles";
+import StarDuotone from "kubai-icons-react/duotone/icons/star";
+import TagDuotone from "kubai-icons-react/duotone/icons/tag";
+import TerminalDuotone from "kubai-icons-react/duotone/icons/terminal";
+import React, { useEffect, useState } from "react";
 import { cn } from "../lib/utils.ts";
+
+export type SpaceIconComponent = KubaiIconComponent;
+
+function useInkadeReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const sync = () => {
+      setReduced(root.dataset.motion === "reduced-pulse");
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-motion"] });
+    return () => observer.disconnect();
+  }, []);
+
+  return reduced;
+}
 
 export const SPACE_COLOR_NAMES = [
   "indigo",
@@ -146,33 +188,60 @@ export function getSpaceColorToken(color?: string | null): SpaceColorToken {
 }
 
 export const SPACE_ICON_REGISTRY = {
-  CalendarDays,
-  Inbox,
-  BookOpen,
-  FolderKanban,
-  Folder,
-  Rocket,
-  Cpu,
-  Sparkles,
-  FlaskConical,
-  Code2,
-  FileText,
-  Compass,
-  Layers,
-  Lightbulb,
-  Shield,
-  Bookmark,
-  Briefcase,
-  Globe,
-  Archive,
-  Heart,
-  Star,
-  Terminal,
-  Database,
-  Tag,
-} as const satisfies Readonly<Record<string, LucideIcon>>;
+  CalendarDays: CalendarDaysLayered,
+  Inbox: InboxLayered,
+  BookOpen: BookOpenLayered,
+  FolderKanban: FolderKanbanLayered,
+  Folder: FolderLayered,
+  Rocket: RocketLayered,
+  Cpu: CpuLayered,
+  Sparkles: SparklesLayered,
+  FlaskConical: FlaskConicalLayered,
+  Code2: Code2Layered,
+  FileText: FileTextLayered,
+  Compass: CompassLayered,
+  Layers: LayersLayered,
+  Lightbulb: LightbulbLayered,
+  Shield: ShieldLayered,
+  Bookmark: BookmarkLayered,
+  Briefcase: BriefcaseLayered,
+  Globe: GlobeLayered,
+  Archive: ArchiveLayered,
+  Heart: HeartLayered,
+  Star: StarLayered,
+  Terminal: TerminalLayered,
+  Database: DatabaseLayered,
+  Tag: TagLayered,
+} as const satisfies Readonly<Record<string, SpaceIconComponent>>;
 
 export type SpaceIconName = keyof typeof SPACE_ICON_REGISTRY;
+
+const SPACE_DUOTONE_REGISTRY: Readonly<Record<SpaceIconName, SpaceIconComponent>> = {
+  CalendarDays: CalendarDaysDuotone,
+  Inbox: InboxDuotone,
+  BookOpen: BookOpenDuotone,
+  FolderKanban: FolderKanbanDuotone,
+  Folder: FolderDuotone,
+  Rocket: RocketDuotone,
+  Cpu: CpuDuotone,
+  Sparkles: SparklesDuotone,
+  FlaskConical: FlaskConicalDuotone,
+  Code2: Code2Duotone,
+  FileText: FileTextDuotone,
+  Compass: CompassDuotone,
+  Layers: LayersDuotone,
+  Lightbulb: LightbulbDuotone,
+  Shield: ShieldDuotone,
+  Bookmark: BookmarkDuotone,
+  Briefcase: BriefcaseDuotone,
+  Globe: GlobeDuotone,
+  Archive: ArchiveDuotone,
+  Heart: HeartDuotone,
+  Star: StarDuotone,
+  Terminal: TerminalDuotone,
+  Database: DatabaseDuotone,
+  Tag: TagDuotone,
+};
 
 export const SPACE_ICON_NAMES = Object.keys(SPACE_ICON_REGISTRY) as readonly SpaceIconName[];
 
@@ -185,11 +254,18 @@ export function isEmojiIcon(icon?: string | null): boolean {
   return EMOJI_LEADING_REGEX.test(trimmed);
 }
 
-export function resolveSpaceIconComponent(icon?: string | null): LucideIcon {
+export function resolveSpaceIconComponent(icon?: string | null): SpaceIconComponent {
   if (icon && icon in SPACE_ICON_REGISTRY) {
     return SPACE_ICON_REGISTRY[icon as SpaceIconName];
   }
-  return Folder;
+  return FolderLayered;
+}
+
+function resolveSpaceDuotoneComponent(icon?: string | null): SpaceIconComponent {
+  if (icon && icon in SPACE_DUOTONE_REGISTRY) {
+    return SPACE_DUOTONE_REGISTRY[icon as SpaceIconName];
+  }
+  return FolderDuotone;
 }
 
 const SIZE_CLASS_MAP = {
@@ -220,7 +296,7 @@ export interface SpaceIconProps {
 }
 
 /**
- * Renders a Space's curated Lucide icon or leading emoji with tinted, monochrome, or semantic dot styling.
+ * Renders a Space's curated Kubai animated icon (colorful layered for tinted/chip, duotone for mono) or leading emoji.
  */
 export function SpaceIcon({
   icon,
@@ -230,9 +306,13 @@ export function SpaceIcon({
   withChip = false,
   className,
 }: SpaceIconProps): React.ReactElement {
+  const reducedMotion = useInkadeReducedMotion();
   const token = getSpaceColorToken(color);
   const emoji = isEmojiIcon(icon) ? icon!.trim() : null;
-  const IconComponent = resolveSpaceIconComponent(icon);
+  const isMono = tone === "mono";
+  const IconComponent = isMono
+    ? resolveSpaceDuotoneComponent(icon)
+    : resolveSpaceIconComponent(icon);
 
   const isNumericSize = typeof size === "number";
   const iconStyle: React.CSSProperties | undefined = isNumericSize
@@ -266,11 +346,14 @@ export function SpaceIcon({
       className={cn(
         "shrink-0",
         iconSizeClass,
-        tone === "mono" ? "text-muted-foreground" : token.iconText,
+        isMono ? "text-muted-foreground" : token.iconText,
         !withChip && className,
       )}
       data-slot="space-icon-svg"
-      style={iconStyle}
+      size={isNumericSize ? size : 16}
+      trigger={reducedMotion ? "none" : "parent"}
+      {...(iconStyle ? { style: iconStyle } : {})}
+      {...(isMono ? {} : { variant: "color" as const })}
     />
   );
 
@@ -345,6 +428,7 @@ export function SpaceIconPicker({
   colorLabels,
   className,
 }: SpaceIconPickerProps): React.ReactElement {
+  const reducedMotion = useInkadeReducedMotion();
   const activeColor = getSpaceColorToken(color);
   const activeIconName: string = icon && icon in SPACE_ICON_REGISTRY ? icon : "Folder";
 
@@ -374,7 +458,7 @@ export function SpaceIconPicker({
                 title={accessibleName}
                 type="button"
               >
-                {selected ? <Check className="size-3 text-white drop-shadow-xs" /> : null}
+                {selected ? <CheckIcon className="size-3 text-white drop-shadow-xs" /> : null}
               </button>
             );
           })}
@@ -400,12 +484,18 @@ export function SpaceIconPicker({
                     : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 data-icon={iconName}
+                data-kubai-trigger=""
                 key={iconName}
                 onClick={() => onIconChange(iconName)}
                 title={iconName}
                 type="button"
               >
-                <IconItem className="size-4" />
+                <IconItem
+                  className="size-4.5"
+                  size={18}
+                  trigger={reducedMotion ? "none" : "parent"}
+                  variant="color"
+                />
               </button>
             );
           })}

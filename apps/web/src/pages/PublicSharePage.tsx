@@ -33,16 +33,14 @@ import {
   PopoverTrigger,
   ProseMirrorOutlineEditor,
   Skeleton,
+  ListTreeIcon,
 } from "@inkade/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  Link2OffIcon,
-  ListTreeIcon,
-  MoonIcon,
-  ScrollTextIcon,
-  SunIcon,
-} from "lucide-react";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { SunIcon } from "@solar-icons/react/linear/sun";
+import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -204,7 +202,7 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
         <Empty className="max-w-md rounded-lg border bg-card py-12">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <Link2OffIcon />
+              <UnlinkIcon />
             </EmptyMedia>
             <EmptyTitle>{t("document.shareExpiredTitle")}</EmptyTitle>
             <EmptyDescription>{t("document.shareExpiredDesc")}</EmptyDescription>
@@ -340,7 +338,7 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
               size="xs"
               variant={paperMode === "sepia" ? "secondary" : "ghost"}
             >
-              <ScrollTextIcon />
+              <DocumentTextIcon />
               <span>{t("common.paperSepia")}</span>
             </Button>
 

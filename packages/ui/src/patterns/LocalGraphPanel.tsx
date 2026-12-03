@@ -11,7 +11,10 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
-import { NetworkIcon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
+import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -217,7 +220,7 @@ export function LocalGraphPanel({
         <Empty className="py-5" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <NetworkIcon />
+              <StructureIcon />
             </EmptyMedia>
             <EmptyTitle>{t("reader.graphEmpty")}</EmptyTitle>
           </EmptyHeader>
@@ -247,7 +250,7 @@ export function LocalGraphPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <NetworkIcon className="size-3.5 text-primary" />
+          <StructureIcon className="size-3.5 text-primary" />
           <span className="text-xs font-semibold">{t("reader.graphTitle")}</span>
           <Badge size="sm" variant="outline">
             {simData.nodes.length}
@@ -277,7 +280,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <ZoomOutIcon />
+            <MagnifierZoomOutIcon />
           </Button>
           <Button
             aria-label={t("reader.graphZoomIn")}
@@ -285,7 +288,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <ZoomInIcon />
+            <MagnifierZoomInIcon />
           </Button>
           <Button
             aria-label={t("reader.graphReset")}
@@ -293,7 +296,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <RotateCcwIcon />
+            <RotateAnticlockwiseIcon />
           </Button>
         </div>
       </div>

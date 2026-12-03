@@ -2,7 +2,8 @@
 
 import type { DocumentId, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { RepeatIcon, SearchIcon } from "lucide-react";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { Button } from "../../primitives/button.tsx";
@@ -141,7 +142,7 @@ export function OutlineMirrorDialog({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("mirrorNode.mirrorPickerSearchPlaceholder")}
             size="sm"
-            startAddon={<SearchIcon />}
+            startAddon={<MagnifierIcon />}
             value={query}
           />
 

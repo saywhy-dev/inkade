@@ -23,7 +23,9 @@ import {
   SelectValue,
   TagPill,
 } from "@inkade/ui";
-import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { FilterIcon } from "@solar-icons/react/linear/filter";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import type { TaskSourceEngineFilter, TaskStatusFilter } from "./types.ts";
@@ -80,7 +82,7 @@ export function TasksFilterBar({
             isSmUp ? t("tasks.searchPlaceholder") : t("tasks.searchPlaceholderCompact")
           }
           size="sm"
-          startAddon={<SearchIcon />}
+          startAddon={<MagnifierIcon />}
           value={searchQuery}
         />
 
@@ -240,7 +242,7 @@ export function TasksFilterBar({
             type="button"
           >
             <span>{t(getTaskPriorityLabelKey(priorityFilter as TaskPriority, true))}</span>
-            <XIcon className="size-3 text-muted-foreground" />
+            <CloseIcon className="size-3 text-muted-foreground" />
           </button>
         )}
         {sourceEngineFilter !== "all" && onSourceEngineFilterChange && (
@@ -254,7 +256,7 @@ export function TasksFilterBar({
                 ? t("tasks.sourceMarkdown")
                 : t("tasks.sourceOutline")}
             </span>
-            <XIcon className="size-3 text-muted-foreground" />
+            <CloseIcon className="size-3 text-muted-foreground" />
           </button>
         )}
         {spaceFilter !== "__all__" && (
@@ -264,7 +266,7 @@ export function TasksFilterBar({
             type="button"
           >
             <span>{spaces.find((s) => s.id === spaceFilter)?.name ?? spaceFilter}</span>
-            <XIcon className="size-3 text-muted-foreground" />
+            <CloseIcon className="size-3 text-muted-foreground" />
           </button>
         )}
         {tagFilter && (

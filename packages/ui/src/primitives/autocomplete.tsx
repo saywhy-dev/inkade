@@ -1,7 +1,8 @@
 "use client";
 
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
-import { ChevronsUpDownIcon, XIcon } from "lucide-react";
+import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { GlideHighlight } from "./glide-highlight.tsx";
@@ -79,7 +80,7 @@ export function AutocompleteInput({
           )}
           {...clearProps}
         >
-          <XIcon />
+          <CloseIcon />
         </AutocompleteClear>
       )}
     </AutocompletePrimitive.InputGroup>
@@ -271,7 +272,7 @@ export function AutocompleteClear({
       data-slot="autocomplete-clear"
       {...props}
     >
-      <XIcon />
+      <CloseIcon />
     </AutocompletePrimitive.Clear>
   );
 }

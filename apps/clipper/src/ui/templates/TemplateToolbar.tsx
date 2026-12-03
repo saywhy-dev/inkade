@@ -1,7 +1,12 @@
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, buttonVariants, cn, HoldConfirmButton } from "@inkade/ui/primitives";
-import { CloudDownload, CloudUpload, Download, Plus, RotateCcw, Upload } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CloudDownloadIcon } from "@solar-icons/react/linear/cloud-download";
+import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { UploadIcon } from "@solar-icons/react/linear/upload";
 import type React from "react";
 
 export interface TemplateToolbarProps {
@@ -58,15 +63,15 @@ export function TemplateToolbar({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button onClick={onCreateTemplate} size="xs" variant="outline">
-            <Plus className="size-3" />
+            <AddIcon className="size-3" />
             <span>{t("clipper.templateNewBtn")}</span>
           </Button>
           <Button onClick={onExportJson} size="xs" variant="outline">
-            <Download className="size-3" />
+            <DownloadIcon className="size-3" />
             <span>{t("clipper.templateExportBtn")}</span>
           </Button>
           <label className={cn(buttonVariants({ size: "xs", variant: "outline" }), "cursor-pointer")}>
-            <Upload className="size-3" />
+            <UploadIcon className="size-3" />
             <span>{t("clipper.templateImportBtn")}</span>
             <input
               accept="application/json"
@@ -81,7 +86,7 @@ export function TemplateToolbar({
             size="xs"
             variant="outline"
           >
-            <CloudUpload className="size-3" />
+            <CloudUploadIcon className="size-3" />
             <span>{t("clipper.templatePushCloudBtn")}</span>
           </Button>
           <Button
@@ -90,11 +95,11 @@ export function TemplateToolbar({
             size="xs"
             variant="outline"
           >
-            <CloudDownload className="size-3" />
+            <CloudDownloadIcon className="size-3" />
             <span>{t("clipper.templatePullCloudBtn")}</span>
           </Button>
           <HoldConfirmButton onConfirm={onResetBuiltins} size="sm">
-            <RotateCcw className="size-3" />
+            <RotateAnticlockwiseIcon className="size-3" />
             <span>{t("clipper.templateResetDefaultsBtn")}</span>
           </HoldConfirmButton>
         </div>

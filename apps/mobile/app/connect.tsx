@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
-import { KeyRoundIcon, ServerIcon } from "lucide-react-native";
+import { KeyMinimalisticIcon } from "@solar-icons/react-native/linear/key-minimalistic";
+import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -235,7 +236,7 @@ export default function ConnectScreen(): React.ReactElement {
           {authMode === "token" ? (
             <View style={styles.field}>
               <View style={styles.labelRow}>
-                <KeyRoundIcon size={15} color={theme.colors.mutedForeground} />
+                <KeyMinimalisticIcon size={15} color={theme.colors.mutedForeground} />
                 <Text style={[styles.label, { color: theme.colors.foreground }]}>
                   {t("mobile.connect.tokenLabel")}
                 </Text>

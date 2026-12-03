@@ -1,14 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
-import {
-  CaseSensitiveIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  ReplaceAllIcon,
-  ReplaceIcon,
-  SearchIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowUpIcon } from "@solar-icons/react/linear/alt-arrow-up";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { RoundTransferHorizontalIcon } from "@solar-icons/react/linear/round-transfer-horizontal";
+import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
+import { CaseSensitiveIcon } from "../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -307,7 +305,7 @@ export function DocumentFindBar({
             placeholder={t("editor.findPlaceholder")}
             ref={queryInputRef}
             size="xs"
-            startAddon={<SearchIcon className="size-3.5 text-muted-foreground" />}
+            startAddon={<MagnifierIcon className="size-3.5 text-muted-foreground" />}
             value={query}
           />
         </div>
@@ -342,7 +340,7 @@ export function DocumentFindBar({
           type="button"
           variant="ghost"
         >
-          <ChevronUpIcon className="size-3.5" />
+          <AltArrowUpIcon className="size-3.5" />
         </Button>
 
         <Button
@@ -354,7 +352,7 @@ export function DocumentFindBar({
           type="button"
           variant="ghost"
         >
-          <ChevronDownIcon className="size-3.5" />
+          <AltArrowDownIcon className="size-3.5" />
         </Button>
 
         {canReplace && usesEditorEngine && (
@@ -367,7 +365,7 @@ export function DocumentFindBar({
             type="button"
             variant={showReplace ? "secondary" : "ghost"}
           >
-            <ReplaceIcon className="size-3.5" />
+            <TransferHorizontalIcon className="size-3.5" />
           </Button>
         )}
 
@@ -378,7 +376,7 @@ export function DocumentFindBar({
           type="button"
           variant="ghost"
         >
-          <XIcon className="size-3.5" />
+          <CloseIcon className="size-3.5" />
         </Button>
       </div>
 
@@ -409,7 +407,7 @@ export function DocumentFindBar({
             type="button"
             variant="outline"
           >
-            <ReplaceIcon className="size-3" />
+            <TransferHorizontalIcon className="size-3" />
             <span>{t("editor.replaceOne")}</span>
           </Button>
           <Button
@@ -419,7 +417,7 @@ export function DocumentFindBar({
             type="button"
             variant="outline"
           >
-            <ReplaceAllIcon className="size-3" />
+            <RoundTransferHorizontalIcon className="size-3" />
             <span>{t("editor.replaceAll")}</span>
           </Button>
         </div>

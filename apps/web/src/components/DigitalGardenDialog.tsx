@@ -36,7 +36,11 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui";
-import { DownloadIcon, ExternalLinkIcon, GlobeIcon, Link2Icon, RssIcon } from "lucide-react";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { RssIcon } from "@solar-icons/react/linear/rss";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { getApiBaseUrl } from "../lib/api.ts";
@@ -305,7 +309,7 @@ export function DigitalGardenDialog({
                     type="button"
                     variant="outline"
                   >
-                    <Link2Icon />
+                    <LinkMinimalistic2Icon />
                     <span>{t("garden.copyUrlButton")}</span>
                   </Button>
                   {matchedExistingSite.enableRss ? (
@@ -346,7 +350,7 @@ export function DigitalGardenDialog({
                     type="button"
                     variant="ghost"
                   >
-                    <ExternalLinkIcon />
+                    <SquareTopDownIcon />
                     <span>{t("garden.openPublicButton")}</span>
                   </Button>
                 </div>

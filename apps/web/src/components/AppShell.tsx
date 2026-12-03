@@ -48,7 +48,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useBlocker, useNavigate, useRouterState } from "@tanstack/react-router";
 import "@inkade/ui/katex.css";
-import { WifiOffIcon } from "lucide-react";
+import { WiFiOffIcon } from "@solar-icons/react/linear/wi-fi-off";
 import type React from "react";
 import {
   createContext,
@@ -991,7 +991,7 @@ function AppShellInner(): React.ReactElement {
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             {realtime.state === "reconnecting" ? (
               <div className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-foreground" role="status">
-                <WifiOffIcon className="size-3.5" />
+                <WiFiOffIcon className="size-3.5" />
                 <span>{t("nav.realtimeBanner", { attempt: realtime.reconnectAttempt })}</span>
               </div>
             ) : null}

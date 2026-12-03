@@ -1,7 +1,9 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AtSignIcon, CalendarDaysIcon, HashIcon } from "lucide-react";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
+import { AtSignIcon } from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { Badge } from "../../primitives/badge.tsx";
@@ -72,7 +74,7 @@ export function OutlineTriggerPopover({
                 type="button"
               >
                 <span className="flex items-center gap-2 font-medium text-foreground">
-                  <CalendarDaysIcon className="size-3.5 text-muted-foreground" />
+                  <CalendarIcon className="size-3.5 text-muted-foreground" />
                   <span>{item.label}</span>
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
@@ -203,7 +205,7 @@ export function OutlineTriggerPopover({
               type="button"
             >
               <span className="inline-flex items-center gap-1 rounded-sm border border-border bg-muted/70 px-1.5 py-0.5 text-xs font-medium text-foreground/85">
-                <HashIcon className="size-3 text-muted-foreground" />
+                <HashtagIcon className="size-3 text-muted-foreground" />
                 {item.tag}
               </span>
             </button>

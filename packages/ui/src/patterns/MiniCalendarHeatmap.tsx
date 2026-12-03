@@ -2,7 +2,8 @@
 
 import type { WorkspaceSummary } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -129,7 +130,7 @@ export function MiniCalendarHeatmap({
             size="icon-xs"
             variant="ghost"
           >
-            <ChevronLeftIcon className="size-3.5" />
+            <AltArrowLeftIcon className="size-3.5" />
           </Button>
           <Button
             onClick={() => onSelectDate(todayDate)}
@@ -144,7 +145,7 @@ export function MiniCalendarHeatmap({
             size="icon-xs"
             variant="ghost"
           >
-            <ChevronRightIcon className="size-3.5" />
+            <AltArrowRightIcon className="size-3.5" />
           </Button>
         </div>
       </div>

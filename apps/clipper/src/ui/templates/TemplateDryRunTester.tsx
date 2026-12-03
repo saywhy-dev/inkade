@@ -2,7 +2,7 @@ import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, GridDisclosure, Input } from "@inkade/ui/primitives";
-import { Globe } from "lucide-react";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
 
 export interface TemplateDryRunPreview {
   readonly matched: { readonly template: ClipperTemplate | null; readonly autoMatched: boolean } | null;
@@ -37,7 +37,7 @@ export function TemplateDryRunTester({
             {t("clipper.templateTesterTitle")}
           </span>
           <Button onClick={onLoadActiveTab} size="xs" variant="outline">
-            <Globe className="size-3" />
+            <GlobeIcon className="size-3" />
             <span>{t("clipper.templateTesterLoadTabBtn")}</span>
           </Button>
         </div>

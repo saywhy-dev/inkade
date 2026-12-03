@@ -36,7 +36,9 @@ import {
   Input,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -374,7 +376,7 @@ export function DispatchAdeDialog({
               type="button"
               variant="outline"
             >
-              <ExternalLinkIcon />
+              <SquareTopDownIcon />
               {t("dialogs.openLink")}
             </Button>
           )}

@@ -27,8 +27,8 @@
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
         "@inkade/ui": "workspace:*",
+        "@solar-icons/react": "^2.8.0",
         "dompurify": "^3.5.0",
-        "lucide-react": "^1.78.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "react-hook-form": "^7.92.0",
@@ -56,10 +56,10 @@
         "@inkade/sdk": "workspace:*",
       },
       "devDependencies": {
+        "@solar-icons/react": "^2.8.0",
         "@types/bun": "^1.3.0",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
-        "lucide-react": "^1.78.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
       },
@@ -73,6 +73,7 @@
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
         "@shopify/flash-list": "2.3.2",
+        "@solar-icons/react-native": "^2.8.0",
         "@tanstack/react-query": "^5.75.0",
         "expo": "~58.0.26",
         "expo-clipboard": "~58.0.4",
@@ -85,7 +86,6 @@
         "expo-sqlite": "~58.0.18",
         "expo-status-bar": "~58.0.5",
         "expo-system-ui": "~58.0.7",
-        "lucide-react-native": "^1.78.0",
         "react": "^19.3.1",
         "react-native": "0.88.1",
         "react-native-gesture-handler": "~3.3.0",
@@ -160,13 +160,13 @@
         "@inkade/ui": "workspace:*",
         "@inkade/views": "workspace:*",
         "@react-sigma/core": "^6.0.0",
+        "@solar-icons/react": "^2.8.0",
         "@tanstack/react-query": "^5.75.0",
         "@tanstack/react-router": "^1.120.0",
         "@tanstack/react-virtual": "^3.13.0",
         "date-fns": "^4.1.0",
         "graphology": "^0.26.0",
         "graphology-layout-forceatlas2": "^0.10.1",
-        "lucide-react": "^1.78.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "react-hook-form": "^7.92.0",
@@ -314,7 +314,9 @@
         "@inkade/core": "workspace:*",
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
+        "@lobehub/icons-static-svg": "^1.107.0",
         "@number-flow/react": "^0.6.2",
+        "@solar-icons/react": "^2.8.0",
         "@tanstack/react-table": "^8.21.3",
         "@tiptap/extension-bubble-menu": "^3.35.0",
         "@tiptap/extension-code-block": "^3.35.0",
@@ -337,7 +339,7 @@
         "d3-force": "^3.0.1",
         "dompurify": "^3.5.0",
         "katex": "^0.19.1",
-        "lucide-react": "^1.78.0",
+        "kubai-icons-react": "^0.21.1",
         "mermaid": "~11.17.2",
         "papaparse": "^5.7.1",
         "pdfjs-dist": "^6.5.438",
@@ -381,10 +383,10 @@
         "@inkade/i18n": "workspace:*",
         "@inkade/sdk": "workspace:*",
         "@inkade/ui": "workspace:*",
+        "@solar-icons/react": "^2.8.0",
         "@tanstack/react-table": "^8.21.3",
         "@tanstack/react-virtual": "^3.13.0",
         "date-fns": "^4.1.0",
-        "lucide-react": "^1.78.0",
         "papaparse": "^5.7.1",
         "react-hook-form": "^7.92.0",
         "react-resizable-panels": "^4.24.2",
@@ -922,6 +924,8 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "https://registry.npmmirror.com/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
+    "@lobehub/icons-static-svg": ["@lobehub/icons-static-svg@1.107.0", "https://registry.npmmirror.com/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz", {}, "sha512-eCcev8PGmtOMm67S/bzLHM/XH9XOMbdv5PW8h2gfpT7O81DbD+dz+91+I5P9YPS1HdLXViXFsHZH/jUBBvJNcA=="],
+
     "@mermaid-js/parser": ["@mermaid-js/parser@1.2.1", "https://registry.npmmirror.com/@mermaid-js/parser/-/parser-1.2.1.tgz", { "dependencies": { "@chevrotain/types": "~11.1.2" } }, "sha512-n12NohV3mrUyUL2o93IgG/ifeW9FTyeJn3zDxkhwa8MJ9Fxg3HQMlA3RiGmD/3UnJvheztkjjQAjA2T4LmUcpw=="],
 
     "@mixmark-io/domino": ["@mixmark-io/domino@2.2.0", "https://registry.npmmirror.com/@mixmark-io/domino/-/domino-2.2.0.tgz", {}, "sha512-Y28PR25bHXUg88kCV7nivXrP2Nj2RueZ3/l/jdx6J9f8J4nsEGcgX0Qe6lt7Pa+J79+kPiJU3LguR6O/6zrLOw=="],
@@ -1129,6 +1133,10 @@
     "@shopify/flash-list": ["@shopify/flash-list@2.3.2", "https://registry.npmmirror.com/@shopify/flash-list/-/flash-list-2.3.2.tgz", { "peerDependencies": { "@babel/runtime": "*", "react": "*", "react-native": "*" } }, "sha512-vQnd0y0Ag11yzS30llaeCrtIU3xYTMe7KEOP3dveLImnVjQEUw6BEg1+Ztja6aODlVNz1BpvxtlQ5eZGxiLwKw=="],
 
     "@sinclair/typebox": ["@sinclair/typebox@0.27.12", "https://registry.npmmirror.com/@sinclair/typebox/-/typebox-0.27.12.tgz", {}, "sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g=="],
+
+    "@solar-icons/react": ["@solar-icons/react@2.8.0", "https://registry.npmmirror.com/@solar-icons/react/-/react-2.8.0.tgz", { "peerDependencies": { "@types/react": ">= 16.8", "react": ">= 16.8", "react-dom": ">= 16.8" }, "optionalPeers": ["@types/react"] }, "sha512-KP9okgh7Qp6UTm/PXd2a3s0FyQ7Vi9sOjDbAI1BaIJVBrvRwbJXWjL2v6vhHk5VsSLkRv4NDaYvmcpDdrYWeAw=="],
+
+    "@solar-icons/react-native": ["@solar-icons/react-native@2.8.0", "https://registry.npmmirror.com/@solar-icons/react-native/-/react-native-2.8.0.tgz", { "peerDependencies": { "@types/react": ">= 16.8", "react": ">= 16.8", "react-native": ">= 0.72.0", "react-native-svg": ">= 13.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-ulk5KpYYtBrgyykOa1O1zHtBRriPhYo56tIrtBSAYt4+VTnv0PNrcT3toX+TZBS1NrpE6wR6mtXwf6iRiPe2Iw=="],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "https://registry.npmmirror.com/@standard-schema/spec/-/spec-1.1.0.tgz", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
@@ -2328,6 +2336,10 @@
 
     "kleur": ["kleur@3.0.3", "https://registry.npmmirror.com/kleur/-/kleur-3.0.3.tgz", {}, "sha512-eTIzlVOSUR+JxdDFepEYcBMtZ9Qqdef+rnzWdRZuMbOywu5tO2w2N7rqjoANZ5k9vywhL6Br1VRjUIgTQx4E8w=="],
 
+    "kubai-icons": ["kubai-icons@0.21.1", "https://registry.npmmirror.com/kubai-icons/-/kubai-icons-0.21.1.tgz", {}, "sha512-9fMhA888RTsp64e0gZPADjKGCOnlK9yQRfUFi1zkMJrc9Puf7b+aCwtxdSPfhAWDPRxySo4HHRyBq8zC3s7BJg=="],
+
+    "kubai-icons-react": ["kubai-icons-react@0.21.1", "https://registry.npmmirror.com/kubai-icons-react/-/kubai-icons-react-0.21.1.tgz", { "dependencies": { "kubai-icons": "0.21.1" }, "peerDependencies": { "react": ">=18" } }, "sha512-GPTY2zAAczlDe+Y0eA9evnyHTTWgoU7if/il0lxH48Kp5jbpUT/dKuG44vVBPPPBE0vyi7lmJnrqHCrWOvARjg=="],
+
     "kysely": ["kysely@0.29.9", "https://registry.npmmirror.com/kysely/-/kysely-0.29.9.tgz", {}, "sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA=="],
 
     "lan-network": ["lan-network@0.2.1", "https://registry.npmmirror.com/lan-network/-/lan-network-0.2.1.tgz", { "bin": { "lan-network": "dist/lan-network-cli.js" } }, "sha512-ONPnazC96VKDntab9j9JKwIWhZ4ZUceB4A9Epu4Ssg0hYFmtHZSeQ+n15nIwTFmcBUKtExOer8WTJ4GF9MO64A=="],
@@ -2389,10 +2401,6 @@
     "loose-envify": ["loose-envify@1.4.0", "https://registry.npmmirror.com/loose-envify/-/loose-envify-1.4.0.tgz", { "dependencies": { "js-tokens": "^3.0.0 || ^4.0.0" }, "bin": { "loose-envify": "cli.js" } }, "sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q=="],
 
     "lru-cache": ["lru-cache@11.5.3", "https://registry.npmmirror.com/lru-cache/-/lru-cache-11.5.3.tgz", {}, "sha512-U4N8FgzmWxc8k1VH8Kr6lQg18U7Fjvby6wXHVRX/ZZ7IwWbRMgrRbP0Wrb5q5NVinryp4SQampHKdvtecItxUg=="],
-
-    "lucide-react": ["lucide-react@1.78.0", "https://registry.npmmirror.com/lucide-react/-/lucide-react-1.78.0.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-61NFdT5ZfAY8xs3LWKkB78GVeuiCcjYFEXeHWxWP+mQhP+UWLGsA9hJZQPtIyXRDhOvT8kgmWwAIyH5L7RIhAA=="],
-
-    "lucide-react-native": ["lucide-react-native@1.78.0", "https://registry.npmmirror.com/lucide-react-native/-/lucide-react-native-1.78.0.tgz", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-native": "*", "react-native-svg": "^12.0.0 || ^13.0.0 || ^14.0.0 || ^15.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-ppbU94vZSjwFoXs/XQ76dJzpXwuGakb29n+CGhHvcYRa+liZkBxO4Mo6VNpd6m2AZI1me7TWaWuP3nzNs8RssQ=="],
 
     "magic-string": ["magic-string@0.30.21", "https://registry.npmmirror.com/magic-string/-/magic-string-0.30.21.tgz", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.5" } }, "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ=="],
 

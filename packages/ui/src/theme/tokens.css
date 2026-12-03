@@ -211,6 +211,9 @@
   --ade-completed: var(--color-emerald-500);
   --ade-failed: var(--color-red-500);
   --ade-archived: var(--color-neutral-400);
+
+  /* Kubai duotone secondary tone harmonizes on light and dark paper */
+  --kd-b: color-mix(in srgb, currentColor 32%, transparent);
 }
 
 .dark {
@@ -856,6 +859,24 @@ html.inkade-theme-switching *::after {
     -webkit-mask-image: none;
     mask-image: none;
   }
+}
+
+/* Primary sidebar navigation icons (Solar BoldDuotone + hover micro-motion) */
+.inkade-nav-icon {
+  --solar-secondary-opacity: 0.24;
+  transition:
+    transform var(--duration-quick) var(--ease-bounce),
+    opacity var(--duration-micro) var(--ease-out-strong);
+}
+
+.group\/nav:hover .inkade-nav-icon,
+.group\/nav:focus-visible .inkade-nav-icon {
+  --solar-secondary-opacity: 0.38;
+  transform: translateY(-0.5px) scale(1.07);
+}
+
+.group\/nav[data-active="true"] .inkade-nav-icon {
+  --solar-secondary-opacity: 0.42;
 }
 
 /* Editorial Reading Surface (.inkade-prose) — Streaming-Safe Single-Direction Rhythm */

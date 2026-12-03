@@ -7,18 +7,17 @@ import {
   formatHostDisplayName,
 } from "@inkade/core";
 import { t as translate, useInkadeTranslation } from "@inkade/i18n";
-import {
-  AlertCircleIcon,
-  ArchiveIcon,
-  CheckCircle2Icon,
-  ClockIcon,
-  ExternalLinkIcon,
-  EyeIcon,
-  LoaderCircleIcon,
-  MessageSquareIcon,
-  UnlinkIcon,
-} from "lucide-react";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { RestartIcon } from "@solar-icons/react/linear/restart";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
+import { HostBrandIcon } from "../icons/BrandIcons.tsx";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
@@ -107,17 +106,17 @@ export function formatRelativeTime(isoDate: string, nowMs: number = Date.now()):
 function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement {
   switch (status) {
     case "running":
-      return <LoaderCircleIcon className="size-3 animate-spin" />;
+      return <RestartIcon className="size-3 animate-spin" />;
     case "waiting_input":
-      return <MessageSquareIcon className="size-3" />;
+      return <ChatSquareIcon className="size-3" />;
     case "completed":
-      return <CheckCircle2Icon className="size-3" />;
+      return <CheckCircleIcon className="size-3" />;
     case "failed":
-      return <AlertCircleIcon className="size-3" />;
+      return <DangerCircleIcon className="size-3" />;
     case "archived":
       return <ArchiveIcon className="size-3" />;
     case "queued":
-      return <ClockIcon className="size-3" />;
+      return <ClockCircleIcon className="size-3" />;
   }
 }
 
@@ -173,6 +172,7 @@ export function AdeThreadChip({
           aria-hidden="true"
           className={cn("size-1.5 shrink-0 rounded-full", statusMeta.dotClassName)}
         />
+        <HostBrandIcon className="size-3 shrink-0" kind={binding.adeKind} variant="mono" />
         <span className="shrink-0 font-semibold">{kindLabel}</span>
         <span className="opacity-50">·</span>
         <span className="shrink-0">{statusLabel}</span>
@@ -238,7 +238,7 @@ export function AdeThreadChip({
                     size="xs"
                     variant="default"
                   >
-                    <ExternalLinkIcon />
+                    <SquareTopDownIcon />
                     {t("adeChip.openInAde")}
                   </Button>
                 )}

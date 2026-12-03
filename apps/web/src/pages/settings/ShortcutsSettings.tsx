@@ -2,7 +2,7 @@ import { MOTION_PROFILES, type MotionProfile } from "@inkade/core";
 import { useInkadeTranslation, type InkadeTranslationSchema } from "@inkade/i18n";
 import { Badge, Input, Kbd, SegmentedControl, SegmentedControlItem, Switch } from "@inkade/ui";
 import { useHoverPeekPreference, useMotionProfile } from "@inkade/views/lib/preferences-store";
-import { SearchIcon } from "lucide-react";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
@@ -269,7 +269,7 @@ export function ShortcutsSettings(): React.ReactElement {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("settings.shortcutsSearchPlaceholder")}
               size="sm"
-              startAddon={<SearchIcon />}
+              startAddon={<MagnifierIcon />}
               value={search}
             />
           </div>

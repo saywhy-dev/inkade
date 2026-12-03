@@ -11,15 +11,13 @@ import {
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FolderIcon,
-  GlobeIcon,
-  PlusIcon,
-  ShieldCheckIcon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { FolderIcon } from "@solar-icons/react/linear/folder";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -329,9 +327,9 @@ export function ScopeTreePicker({
                         type="button"
                       >
                         {isCollapsed ? (
-                          <ChevronRightIcon className="size-3.5" />
+                          <AltArrowRightIcon className="size-3.5" />
                         ) : (
-                          <ChevronDownIcon className="size-3.5" />
+                          <AltArrowDownIcon className="size-3.5" />
                         )}
                       </button>
                     ) : (
@@ -409,7 +407,7 @@ export function ScopeTreePicker({
               size="sm"
               variant="outline"
             >
-              <PlusIcon />
+              <AddIcon />
               {t("common.add")}
             </Button>
           </div>
@@ -424,7 +422,7 @@ export function ScopeTreePicker({
                     onClick={() => removeTag(tag)}
                     type="button"
                   >
-                    <XIcon className="size-3" />
+                    <CloseIcon className="size-3" />
                   </button>
                 </Badge>
               ))}

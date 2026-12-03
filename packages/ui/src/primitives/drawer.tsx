@@ -6,7 +6,8 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useRender } from "@base-ui/react/use-render";
-import { ChevronRightIcon, XIcon } from "lucide-react";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { createContext, useContext } from "react";
 import { cn } from "../lib/utils.ts";
@@ -207,7 +208,7 @@ export function DrawerPopup({
               className="absolute end-3.5 top-3.5 z-1"
               render={<Button size="icon-sm" variant="ghost" />}
             >
-              <XIcon />
+              <CloseIcon />
             </DrawerPrimitive.Close>
           )}
           {showBar && <DrawerBar />}
@@ -498,7 +499,7 @@ export function DrawerMenuTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ms-auto -me-0.5 opacity-80" />
+      <AltArrowRightIcon className="ms-auto -me-0.5 opacity-80" />
     </DrawerTrigger>
   );
 }

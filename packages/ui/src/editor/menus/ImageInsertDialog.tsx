@@ -2,7 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ImageIcon, UploadIcon } from "lucide-react";
+import { GalleryIcon } from "@solar-icons/react/linear/gallery";
+import { UploadIcon } from "@solar-icons/react/linear/upload";
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -104,7 +105,7 @@ export function ImageInsertDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle className="inline-flex items-center gap-2">
-            <ImageIcon className="size-4 text-muted-foreground" />
+            <GalleryIcon className="size-4 text-muted-foreground" />
             {t("editor.imageUrlTitle")}
           </DialogTitle>
         </DialogHeader>

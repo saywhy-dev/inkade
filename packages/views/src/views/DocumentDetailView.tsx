@@ -25,7 +25,10 @@ import {
   ProseMirrorOutlineEditor,
   ScrollArea,
 } from "@inkade/ui";
-import { AlertTriangleIcon, MessageSquareIcon, SendIcon, SparklesIcon } from "lucide-react";
+import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -254,7 +257,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
         <Empty className="w-full rounded-xl border border-dashed py-12">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <AlertTriangleIcon />
+              <DangerTriangleIcon />
             </EmptyMedia>
             <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
             <EmptyDescription>
@@ -852,7 +855,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               <MenuPopup align="end" side="top">
                 {hostActions.toggleRightRail && (
                   <MenuItem onClick={() => hostActions.toggleRightRail?.("ask")}>
-                    <MessageSquareIcon />
+                    <ChatSquareIcon />
                     <span>{t("document.contextualAskAction")}</span>
                   </MenuItem>
                 )}
@@ -865,7 +868,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                     })
                   }
                 >
-                  <SendIcon />
+                  <PlaneIcon />
                   <span>{t("document.contextualDispatchAction")}</span>
                 </MenuItem>
               </MenuPopup>

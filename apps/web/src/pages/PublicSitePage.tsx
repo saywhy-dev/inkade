@@ -20,6 +20,7 @@ import {
   ProseMirrorOutlineEditor,
   ScrollArea,
   Skeleton,
+  ListTreeIcon,
 } from "@inkade/ui";
 import {
   usePaperMode,
@@ -27,18 +28,15 @@ import {
   useThemePreference,
 } from "@inkade/views/lib/preferences-store";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  BookOpenTextIcon,
-  ChevronDownIcon,
-  FileTextIcon,
-  GlobeIcon,
-  ListTreeIcon,
-  MoonIcon,
-  PaperclipIcon,
-  RssIcon,
-  SearchIcon,
-  SunIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
+import { RssIcon } from "@solar-icons/react/linear/rss";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { getApiBaseUrl } from "../lib/api.ts";
@@ -265,7 +263,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
               size="icon-xs"
               variant={paper === "sepia" ? "secondary" : "ghost"}
             >
-              <BookOpenTextIcon />
+              <BookBookmarkIcon />
             </Button>
             <Button
               aria-label={
@@ -294,7 +292,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
               <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {t("garden.publicNotesNav", { count: documents.length })}
               </span>
-              <ChevronDownIcon
+              <AltArrowDownIcon
                 className={cn(
                   "size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] md:hidden",
                   mobileNavOpen && "rotate-180",
@@ -303,7 +301,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
             </button>
             <div className={cn("flex-col gap-3", mobileNavOpen ? "flex" : "hidden md:flex")}>
               <div className="relative">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <MagnifierIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   aria-label={t("garden.publicSearchPlaceholder")}
                   className="h-8 pl-8 text-xs"

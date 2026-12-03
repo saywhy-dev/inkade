@@ -14,37 +14,35 @@ import {
   SpaceIcon,
   TypographySettingsPanel,
 } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  ArrowLeftIcon,
-  BookOpenIcon,
-  CheckIcon,
-  Code2Icon,
-  Columns2Icon,
-  DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FileCode2Icon,
-  FileTextIcon,
-  FolderInputIcon,
-  GitCompareIcon,
-  ListIcon,
-  MoreHorizontalIcon,
-  PanelLeftCloseIcon,
-  PanelLeftOpenIcon,
-  PanelRightIcon,
-  PencilIcon,
-  PinIcon,
-  PinOffIcon,
-  PresentationIcon,
-  PrinterIcon,
-  SaveIcon,
-  SearchIcon,
-  SendIcon,
-  Share2Icon,
-  Trash2Icon,
-  TypeIcon,
-} from "lucide-react";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { Book2Icon } from "@solar-icons/react/linear/book-2";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { Code2Icon } from "@solar-icons/react/linear/code-2";
+import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { ListIcon } from "@solar-icons/react/linear/list";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
+import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
+import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-graph";
+import { PrinterIcon } from "@solar-icons/react/linear/printer";
+import { ShareIcon } from "@solar-icons/react/linear/share";
+import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { getMissingRequiredSchemaFields } from "../../components/inspector/helpers.ts";
 import { InlineDocumentTitle } from "../../components/InlineDocumentTitle.tsx";
@@ -212,7 +210,7 @@ export function DocumentHeaderBar({
           type="button"
           variant={showAgentDiff ? "secondary" : "ghost"}
         >
-          <GitCompareIcon />
+          <GitDiffIcon />
         </Button>
       )}
 
@@ -280,7 +278,7 @@ export function DocumentHeaderBar({
           type="button"
           variant="secondary"
         >
-          <SaveIcon />
+          <DisketteIcon />
         </Button>
       )}
 
@@ -302,7 +300,7 @@ export function DocumentHeaderBar({
           type="button"
           variant="ghost"
         >
-          <BookOpenIcon />
+          <Book2Icon />
         </Button>
       )}
 
@@ -320,7 +318,7 @@ export function DocumentHeaderBar({
           type="button"
           variant="secondary"
         >
-          <PencilIcon />
+          <Pen2Icon />
         </Button>
       )}
 
@@ -358,7 +356,7 @@ export function DocumentHeaderBar({
           type="button"
           variant="ghost"
         >
-          <SendIcon />
+          <PlaneIcon />
         </Button>
       )}
 
@@ -389,22 +387,22 @@ export function DocumentHeaderBar({
             />
           }
         >
-          <MoreHorizontalIcon />
+          <MenuDotsIcon />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuItem onClick={() => setTypographyOpen(true)}>
-            <TypeIcon />
+            <TextFormatIcon />
             <span>{t("document.readingTypographyMenu")}</span>
           </MenuItem>
 
           <MenuItem onClick={() => setFindOpen((prev) => !prev)}>
-            <SearchIcon />
+            <MagnifierIcon />
             <span>{t("editor.findActionAria")}</span>
           </MenuItem>
 
           {doc.version > 1 && (
             <MenuItem onClick={() => setShowAgentDiff((prev) => !prev)}>
-              <GitCompareIcon />
+              <GitDiffIcon />
               <span>{t("reader.viewDiff")}</span>
             </MenuItem>
           )}
@@ -414,7 +412,7 @@ export function DocumentHeaderBar({
               data-testid="document-presentation-btn"
               onClick={() => setPresentationOpen(true)}
             >
-              <PresentationIcon />
+              <PresentationGraphIcon />
               <span>{t("document.presentAction")}</span>
             </MenuItem>
           )}
@@ -484,7 +482,7 @@ export function DocumentHeaderBar({
           )}
 
           <MenuItem onClick={() => setShareOpen(true)}>
-            <Share2Icon />
+            <ShareIcon />
             <span>{t("document.shareAction")}</span>
           </MenuItem>
 
@@ -495,7 +493,7 @@ export function DocumentHeaderBar({
 
           <MenuSub>
             <MenuSubTrigger>
-              <FolderInputIcon />
+              <MoveToFolderIcon />
               <span>{t("document.move")}</span>
             </MenuSubTrigger>
             <MenuSubPopup>
@@ -518,7 +516,7 @@ export function DocumentHeaderBar({
           </MenuItem>
 
           <MenuItem onClick={() => void handleExportHtml()}>
-            <FileCode2Icon />
+            <CodeFileIcon />
             <span>{t("editor.exportHtmlAction")}</span>
           </MenuItem>
 
@@ -538,7 +536,7 @@ export function DocumentHeaderBar({
           <MenuSeparator />
 
           <MenuItem onClick={() => trashMutation.mutate()} variant="destructive">
-            <Trash2Icon />
+            <TrashBinMinimalisticIcon />
             <span>{t("document.trashAria")}</span>
           </MenuItem>
         </MenuPopup>
@@ -602,7 +600,7 @@ export function DocumentHeaderBar({
             data-testid="hero-required-props-banner"
           >
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <AlertTriangleIcon className="size-3.5 shrink-0" />
+              <DangerTriangleIcon className="size-3.5 shrink-0" />
               <span className="truncate">
                 {t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}
               </span>

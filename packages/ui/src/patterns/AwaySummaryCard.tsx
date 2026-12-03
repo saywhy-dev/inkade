@@ -2,12 +2,10 @@
 
 import type { AwaySummaryCategory, AwaySummaryItem, AwaySummaryResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  BellRingIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowUpIcon } from "@solar-icons/react/linear/alt-arrow-up";
+import { BellRingIcon } from "@solar-icons/react/linear/bell-ring";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -167,12 +165,12 @@ export function AwaySummaryCard({
           >
             {isCollapsed ? (
               <>
-                <ChevronDownIcon className="size-3.5" />
+                <AltArrowDownIcon className="size-3.5" />
                 <span>{t("agentControl.reexpandSummary")}</span>
               </>
             ) : (
               <>
-                <ChevronUpIcon className="size-3.5" />
+                <AltArrowUpIcon className="size-3.5" />
                 <span>{t("agentControl.collapseSummary")}</span>
               </>
             )}
@@ -185,7 +183,7 @@ export function AwaySummaryCard({
               type="button"
               variant="ghost"
             >
-              <XIcon className="size-3.5" />
+              <CloseIcon className="size-3.5" />
             </Button>
           ) : null}
         </div>

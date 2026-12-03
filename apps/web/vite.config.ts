@@ -116,7 +116,11 @@ export default defineConfig({
           if (id.includes("node_modules/@tanstack/")) {
             return "vendor-tanstack";
           }
-          if (id.includes("node_modules/@base-ui/") || id.includes("node_modules/lucide-react/")) {
+          if (
+            id.includes("node_modules/@base-ui/") ||
+            id.includes("node_modules/@solar-icons/") ||
+            id.includes("node_modules/kubai-icons")
+          ) {
             return "vendor-ui";
           }
           if (

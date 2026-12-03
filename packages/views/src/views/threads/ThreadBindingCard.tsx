@@ -13,18 +13,16 @@ import {
   MenuTrigger,
   ThinkingIndicator,
 } from "@inkade/ui";
-import {
-  ArchiveIcon,
-  CheckCircle2Icon,
-  ExternalLinkIcon,
-  EyeIcon,
-  FileTextIcon,
-  GitCompareIcon,
-  MoreHorizontalIcon,
-  RotateCcwIcon,
-  SendHorizontalIcon,
-  UnlinkIcon,
-} from "lucide-react";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
 
@@ -111,7 +109,7 @@ export function ThreadBindingCard({
             />
             <Menu>
               <MenuTrigger render={<Button size="icon-xs" variant="ghost" />}>
-                <MoreHorizontalIcon />
+                <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {binding.unreadResult && (
@@ -136,7 +134,7 @@ export function ThreadBindingCard({
                       })
                     }
                   >
-                    <RotateCcwIcon />
+                    <RotateAnticlockwiseIcon />
                     {t("agentControl.awayActionRetry")}
                   </MenuItem>
                 )}
@@ -149,7 +147,7 @@ export function ThreadBindingCard({
                       })
                     }
                   >
-                    <CheckCircle2Icon />
+                    <CheckCircleIcon />
                     {t("threads.markCompleted")}
                   </MenuItem>
                 )}
@@ -208,7 +206,7 @@ export function ThreadBindingCard({
                   size="xs"
                   variant="ghost"
                 >
-                  <GitCompareIcon className="size-3.5" />
+                  <GitDiffIcon className="size-3.5" />
                   <span>{t("threads.viewDocDiff")}</span>
                 </Button>
               </div>
@@ -312,7 +310,7 @@ export function ThreadBindingCard({
                 size="sm"
                 type="button"
               >
-                <SendHorizontalIcon className="size-3.5" />
+                <Plane2Icon className="size-3.5" />
                 <span>{t("agentControl.steeringSend")}</span>
               </Button>
             </div>
@@ -394,7 +392,7 @@ export function ThreadBindingCard({
               size="xs"
               variant="outline"
             >
-              <CheckCircle2Icon />
+              <CheckCircleIcon />
               {t("threads.markCompleted")}
             </Button>
           )}
@@ -411,7 +409,7 @@ export function ThreadBindingCard({
               size="xs"
               variant="outline"
             >
-              <ExternalLinkIcon />
+              <SquareTopDownIcon />
               {t("threads.openAde")}
             </Button>
           ) : (

@@ -1,6 +1,10 @@
 import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ExternalLink, MessageSquare, Sparkles, Trash2, X } from "lucide-react";
+import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import React, { useEffect, useState } from "react";
 import {
   computeHighlightGeometries,
@@ -227,7 +231,7 @@ export function HighlightOverlay({
               title={item.highlight.noteMarkdown || item.highlight.quote}
               type="button"
             >
-              {item.highlight.noteMarkdown ? <MessageSquare size={9} /> : idx + 1}
+              {item.highlight.noteMarkdown ? <ChatSquareIcon size={9} /> : idx + 1}
             </button>
           </React.Fragment>
         );
@@ -262,7 +266,7 @@ export function HighlightOverlay({
               title={t("common.close")}
               type="button"
             >
-              <X size={13} />
+              <CloseIcon size={13} />
             </button>
           </div>
 
@@ -298,7 +302,7 @@ export function HighlightOverlay({
                 title={t("clipper.toolbarAskAde")}
                 type="button"
               >
-                <Sparkles size={12} />
+                <SparklesIcon size={12} />
                 <span>{t("clipper.toolbarAskAde")}</span>
               </button>
             </div>
@@ -311,7 +315,7 @@ export function HighlightOverlay({
                   title={t("clipper.openInInkade")}
                   type="button"
                 >
-                  <ExternalLink size={12} />
+                  <SquareTopDownIcon size={12} />
                 </button>
               ) : null}
               <button
@@ -322,7 +326,7 @@ export function HighlightOverlay({
                 title={t("clipper.sidePanelDeleteHighlight")}
                 type="button"
               >
-                <Trash2 size={12} />
+                <TrashBinMinimalisticIcon size={12} />
               </button>
             </div>
           </div>

@@ -4,13 +4,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import {
-  CheckIcon,
-  CopyIcon,
-  ExternalLinkIcon,
-  PencilIcon,
-  UnlinkIcon,
-} from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -205,7 +203,7 @@ export function LinkBubblePopover({
               size="icon-xs"
               variant="ghost"
             >
-              <ExternalLinkIcon className="size-3.5" />
+              <SquareTopDownIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.linkCopyAria")}
@@ -226,7 +224,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              <PencilIcon className="size-3.5" />
+              <Pen2Icon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.bubbleRemoveLink")}

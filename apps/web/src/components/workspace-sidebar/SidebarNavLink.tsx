@@ -41,11 +41,12 @@ export function SidebarNavLink({
   return (
     <Link
       className={cn(
-        "group relative z-10 flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors duration-[var(--duration-micro)]",
+        "group/nav relative z-10 flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors duration-[var(--duration-micro)]",
         active
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
           : "text-sidebar-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",
       )}
+      data-active={active ? "true" : undefined}
       data-glide-item
       onClick={onNavigate}
       to={to}
@@ -56,7 +57,7 @@ export function SidebarNavLink({
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         {shortcut ? (
-          <Kbd className="hidden bg-transparent px-1 text-[10px] text-muted-foreground/70 opacity-0 shadow-none ring-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-200 group-focus-visible:opacity-100 lg:inline-flex">
+          <Kbd className="hidden bg-transparent px-1 text-[10px] text-muted-foreground/70 opacity-0 shadow-none ring-0 transition-opacity duration-[var(--duration-quick)] group-hover/nav:opacity-100 group-hover/nav:delay-200 group-focus-visible/nav:opacity-100 lg:inline-flex">
             {shortcut}
           </Kbd>
         ) : null}

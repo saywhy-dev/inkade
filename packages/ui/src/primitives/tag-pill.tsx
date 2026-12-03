@@ -7,23 +7,21 @@ import {
   formatHostDisplayName,
   getHostBadgeTone,
 } from "@inkade/core";
-import {
-  Book,
-  BookOpen,
-  Bookmark,
-  Bug,
-  Calendar,
-  CheckSquare,
-  Code2,
-  FileText,
-  Hash,
-  Lightbulb,
-  ListTree,
-  type LucideIcon,
-  Microscope,
-  Sparkles,
-} from "lucide-react";
+import { Book2Icon } from "@solar-icons/react/linear/book-2";
+import { BookIcon } from "@solar-icons/react/linear/book";
+import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
+import { BugIcon } from "@solar-icons/react/linear/bug";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { Code2Icon } from "@solar-icons/react/linear/code-2";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
+import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
+import { MicroscopeIcon } from "@solar-icons/react/linear/microscope";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
+import { HostBrandIcon } from "../icons/BrandIcons.tsx";
+import { ListTreeIcon } from "../icons/SolarCustomIcons.tsx";
 import { cn } from "../lib/utils.ts";
 import { SPACE_COLOR_PALETTE, type SpaceColorName } from "./space-icon.tsx";
 
@@ -51,17 +49,22 @@ export type TagConName =
   | "Sparkles"
   | "Hash";
 
-const TAG_ICON_COMPONENTS: Readonly<Record<TagConName, LucideIcon>> = {
-  BookOpen,
-  Microscope,
-  Bug,
-  Lightbulb,
-  Calendar,
-  Code2,
-  Book,
-  CheckSquare,
-  Sparkles,
-  Hash,
+type IconComponentType = React.ComponentType<{
+  readonly className?: string | undefined;
+  readonly "aria-hidden"?: boolean | "true" | "false" | undefined;
+}>;
+
+const TAG_ICON_COMPONENTS: Readonly<Record<TagConName, IconComponentType>> = {
+  BookOpen: Book2Icon,
+  Microscope: MicroscopeIcon,
+  Bug: BugIcon,
+  Lightbulb: LightbulbIcon,
+  Calendar: CalendarIcon,
+  Code2: Code2Icon,
+  Book: BookIcon,
+  CheckSquare: CheckSquareIcon,
+  Sparkles: SparklesIcon,
+  Hash: HashtagIcon,
 };
 
 const TAGCON_RULES: ReadonlyArray<{
@@ -243,18 +246,18 @@ export function TagPill({
 }
 
 const DOCUMENT_KIND_STYLES: Readonly<
-  Record<DocumentKind, { readonly icon: LucideIcon; readonly className: string }>
+  Record<DocumentKind, { readonly icon: IconComponentType; readonly className: string }>
 > = {
   outline: {
-    icon: ListTree,
+    icon: ListTreeIcon,
     className: "text-indigo-600 dark:text-indigo-400",
   },
   article: {
-    icon: FileText,
+    icon: FileTextIcon,
     className: "text-amber-600 dark:text-amber-400",
   },
   clip: {
-    icon: Bookmark,
+    icon: BookmarkIcon,
     className: "text-teal-600 dark:text-teal-400",
   },
 };
@@ -341,6 +344,24 @@ export interface AdePlatformBadgeProps {
   readonly className?: string | undefined;
 }
 
+const KNOWN_BRAND_HOST_KINDS = new Set([
+  "claude_code",
+  "claude-code",
+  "claude",
+  "cursor",
+  "codex",
+  "openai",
+  "antigravity",
+  "copilot",
+  "github-copilot",
+  "github_copilot",
+  "githubcopilot",
+  "opencode",
+  "pi",
+  "gemini",
+  "mcp",
+]);
+
 export function AdePlatformBadge({
   kind,
   label,
@@ -349,6 +370,8 @@ export function AdePlatformBadge({
 }: AdePlatformBadgeProps): React.ReactElement {
   const style = getHostToneStyle(kind);
   const resolvedLabel = label ?? formatHostDisplayName(kind);
+  const normalizedKind = kind.trim().toLowerCase();
+  const hasBrandLogo = KNOWN_BRAND_HOST_KINDS.has(normalizedKind);
   return (
     <span
       className={cn(
@@ -360,7 +383,11 @@ export function AdePlatformBadge({
       data-ade-kind={kind}
       data-slot="ade-platform-badge"
     >
-      <span aria-hidden="true" className={cn("size-1.5 rounded-full", style.dotClass)} />
+      {hasBrandLogo ? (
+        <HostBrandIcon className="size-3 shrink-0" kind={kind} variant="mono" />
+      ) : (
+        <span aria-hidden="true" className={cn("size-1.5 rounded-full", style.dotClass)} />
+      )}
       <span>{resolvedLabel}</span>
     </span>
   );

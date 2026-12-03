@@ -1,17 +1,15 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  CalendarArrowUpIcon,
-  CheckSquareIcon,
-  CrosshairIcon,
-  FileOutputIcon,
-  Link2Icon,
-  MessageSquarePlusIcon,
-  RepeatIcon,
-  SendIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { CalendarAddIcon } from "@solar-icons/react/linear/calendar-add";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { ExportIcon } from "@solar-icons/react/linear/export";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { TargetIcon } from "@solar-icons/react/linear/target";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { Kbd } from "../../primitives/kbd.tsx";
 import type { NodeActionMenuState, OutlineDeferTarget } from "./types.ts";
@@ -110,7 +108,7 @@ export function OutlineNodeActionMenu({
         type="button"
       >
         <span className="flex items-center gap-2">
-          <MessageSquarePlusIcon className="size-3.5 text-muted-foreground" />
+          <ChatSquarePlusIcon className="size-3.5 text-muted-foreground" />
           <span>{t("outline.addNote")}</span>
         </span>
         <Kbd className="text-[10px]">⇧↵</Kbd>
@@ -133,7 +131,7 @@ export function OutlineNodeActionMenu({
             type="button"
           >
             <span className="flex items-center gap-2">
-              <CalendarArrowUpIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
+              <CalendarAddIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
               <span>{t("outline.deferTomorrow")}</span>
             </span>
             <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -151,7 +149,7 @@ export function OutlineNodeActionMenu({
             type="button"
           >
             <span className="flex items-center gap-2">
-              <CalendarArrowUpIcon className="size-3.5 text-primary" />
+              <CalendarAddIcon className="size-3.5 text-primary" />
               <span>{t("outline.deferNextMonday")}</span>
             </span>
             <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -173,7 +171,7 @@ export function OutlineNodeActionMenu({
         role="menuitem"
         type="button"
       >
-        <SendIcon className="size-3.5 text-muted-foreground" />
+        <PlaneIcon className="size-3.5 text-muted-foreground" />
         <span>{t("outline.dispatchNode")}</span>
       </button>
 
@@ -187,7 +185,7 @@ export function OutlineNodeActionMenu({
         role="menuitem"
         type="button"
       >
-        <FileOutputIcon className="size-3.5 text-muted-foreground" />
+        <ExportIcon className="size-3.5 text-muted-foreground" />
         <span>{t("outline.promoteToArticle")}</span>
       </button>
 
@@ -201,7 +199,7 @@ export function OutlineNodeActionMenu({
         role="menuitem"
         type="button"
       >
-        <CrosshairIcon className="size-3.5 text-muted-foreground" />
+        <TargetIcon className="size-3.5 text-muted-foreground" />
         <span>{t("outline.zoomIntoNode")}</span>
       </button>
 
@@ -232,7 +230,7 @@ export function OutlineNodeActionMenu({
           role="menuitem"
           type="button"
         >
-          <Link2Icon className="size-3.5 text-muted-foreground" />
+          <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />
           <span>{t("mirrorNode.copyBlockLinkAction")}</span>
         </button>
       )}
@@ -249,7 +247,7 @@ export function OutlineNodeActionMenu({
         role="menuitem"
         type="button"
       >
-        <Trash2Icon className="size-3.5" />
+        <TrashBinMinimalisticIcon className="size-3.5" />
         <span>{t("outline.deleteNode")}</span>
       </button>
     </div>

@@ -9,7 +9,7 @@ import {
   Input,
   Kbd,
 } from "@inkade/ui";
-import { SearchIcon } from "lucide-react";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -148,7 +148,7 @@ export function GlobalShortcutsDialog({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("nav.shortcutsSearchPlaceholder")}
             size="sm"
-            startAddon={<SearchIcon />}
+            startAddon={<MagnifierIcon />}
             type="search"
             value={query}
           />

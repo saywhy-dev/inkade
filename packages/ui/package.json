@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./icons": "./src/icons/index.ts",
     "./pdf-viewer": "./src/patterns/pdf/PdfStudyViewer.tsx",
     "./primitives": "./src/primitives/index.ts",
     "./styles.css": "./src/theme/tokens.css",
@@ -43,7 +44,9 @@
     "d3-force": "^3.0.1",
     "dompurify": "^3.5.0",
     "katex": "^0.19.1",
-    "lucide-react": "^1.78.0",
+    "@lobehub/icons-static-svg": "^1.107.0",
+    "@solar-icons/react": "^2.8.0",
+    "kubai-icons-react": "^0.21.1",
     "mermaid": "~11.17.2",
     "papaparse": "^5.7.1",
     "pdfjs-dist": "^6.5.438",

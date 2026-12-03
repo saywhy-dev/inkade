@@ -1,7 +1,10 @@
 import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Checkbox } from "@inkade/ui/primitives";
-import { BookmarkCheck, ExternalLink, Highlighter, Undo2 } from "lucide-react";
+import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
@@ -79,7 +82,7 @@ export function SidePanelCaptureTab({
               variant="link"
             >
               <span>{t("clipper.openInInkade")}</span>
-              <ExternalLink className="size-3" />
+              <SquareTopDownIcon className="size-3" />
             </Button>
           ) : null}
         </div>
@@ -122,7 +125,7 @@ export function SidePanelCaptureTab({
               onClick={onQuickClip}
               size="sm"
             >
-              <BookmarkCheck className="size-3.5" />
+              <BookmarkCheckIcon className="size-3.5" />
               <span>
                 {clipping
                   ? t("clipper.clippingPage")
@@ -141,7 +144,7 @@ export function SidePanelCaptureTab({
         <Card className="gap-2 rounded-lg px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
-              <Highlighter className="size-3" />
+              <HighlighterIcon className="size-3" />
               <span>{t("clipper.sidePanelQuickHighlightTitle")}</span>
             </span>
             <Button
@@ -170,7 +173,7 @@ export function SidePanelCaptureTab({
         <div className="ink-status">
           <span className="truncate text-xs">{t("clipper.sidePanelDeleteUndoPrompt")}</span>
           <Button onClick={onUndoDeleteHighlight} size="xs" variant="outline">
-            <Undo2 className="size-3" />
+            <UndoLeftIcon className="size-3" />
             <span>{t("common.undo")}</span>
           </Button>
         </div>

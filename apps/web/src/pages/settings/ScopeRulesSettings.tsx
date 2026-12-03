@@ -49,7 +49,9 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PencilIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -257,7 +259,7 @@ export function ScopeRulesSettings(): React.ReactElement {
       <SettingsSectionHeader
         actions={
           <Button onClick={openNewRuleDialog} size="sm">
-            <PlusIcon />
+            <AddIcon />
             {t("settings.createRule")}
           </Button>
         }
@@ -448,7 +450,7 @@ export function ScopeRulesSettings(): React.ReactElement {
                   size="xs"
                   variant="outline"
                 >
-                  <PencilIcon />
+                  <Pen2Icon />
                   {t("common.edit")}
                 </Button>
               </div>

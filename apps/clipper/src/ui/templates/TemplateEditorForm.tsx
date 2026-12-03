@@ -20,7 +20,10 @@ import {
   Switch,
   Textarea,
 } from "@inkade/ui/primitives";
-import { FlaskConical, Plus, Save, Trash2 } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { FlaskIcon } from "@solar-icons/react/linear/flask";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import {
   getBehaviorLabel,
@@ -213,7 +216,7 @@ export function TemplateEditorForm({
               type="button"
               variant="outline"
             >
-              <Plus className="size-3" />
+              <AddIcon className="size-3" />
               <span>{t("clipper.templateAddTriggerBtn")}</span>
             </Button>
           </div>
@@ -284,7 +287,7 @@ export function TemplateEditorForm({
                     type="button"
                     variant="outline"
                   >
-                    <Trash2 className="size-3" />
+                    <TrashBinMinimalisticIcon className="size-3" />
                   </Button>
                 </div>
               ))}
@@ -413,7 +416,7 @@ export function TemplateEditorForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Button size="sm" type="submit">
-              <Save className="size-3.5" />
+              <DisketteIcon className="size-3.5" />
               <span>{t("clipper.templateSaveBtn")}</span>
             </Button>
             <Button
@@ -428,12 +431,12 @@ export function TemplateEditorForm({
               type="button"
               variant="outline"
             >
-              <FlaskConical className="size-3.5" />
+              <FlaskIcon className="size-3.5" />
               <span>{t("clipper.templateTesterToggleBtn")}</span>
             </Button>
           </div>
           <HoldConfirmButton disabled={!canDelete} onConfirm={onDeleteSelected} size="sm">
-            <Trash2 className="size-3.5" />
+            <TrashBinMinimalisticIcon className="size-3.5" />
             <span>{t("clipper.templateDeleteBtn")}</span>
           </HoldConfirmButton>
         </div>

@@ -12,7 +12,7 @@ import {
   Separator,
   Textarea,
 } from "@inkade/ui/primitives";
-import { Send } from "lucide-react";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { getAdeHostLabel, getThreadStatusLabel } from "../shared/clipper-ui-helpers.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
@@ -137,7 +137,7 @@ export function SidePanelAdeTab({
           onClick={onDispatchAde}
           size="sm"
         >
-          <Send className="size-3.5" />
+          <PlaneIcon className="size-3.5" />
           <span>
             {adeSubmitting ? t("clipper.sidePanelAdeDispatching") : t("clipper.sidePanelAdeSubmitBtn")}
           </span>

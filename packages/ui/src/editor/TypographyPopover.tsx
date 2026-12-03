@@ -6,7 +6,7 @@ import type {
   ReaderTypographyPrefs,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { TypeIcon } from "lucide-react";
+import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "../primitives/button.tsx";
@@ -240,7 +240,7 @@ export function TypographyPopover({
         data-testid="typography-popover-trigger"
         title={t("reader.typographyButtonTitle")}
       >
-        <TypeIcon className="size-3.5" />
+        <TextFormatIcon className="size-3.5" />
         <span>{t("reader.typographyButtonShort")}</span>
       </PopoverTrigger>
 

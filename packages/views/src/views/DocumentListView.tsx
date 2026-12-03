@@ -23,20 +23,18 @@ import {
   SegmentedControlItem,
   SpaceIcon,
 } from "@inkade/ui";
-import {
-  ArrowLeftIcon,
-  BookmarkCheckIcon,
-  CheckIcon,
-  DatabaseIcon,
-  ExternalLinkIcon,
-  FilePlus2Icon,
-  FileTextIcon,
-  FileUpIcon,
-  ListFilterIcon,
-  MoreHorizontalIcon,
-  NetworkIcon,
-  SearchIcon,
-} from "lucide-react";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { FileSendIcon } from "@solar-icons/react/linear/file-send";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { SortHorizontalIcon } from "@solar-icons/react/linear/sort-horizontal";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useRef, useState } from "react";
 import { PageHeaderSlot } from "../components/PageHeaderSlot.tsx";
@@ -180,7 +178,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               {
                 key: "open-graph",
                 label: t("library.openGraphLink"),
-                icon: <NetworkIcon className="size-3.5" />,
+                icon: <StructureIcon className="size-3.5" />,
                 onClick: () => {
                   setDisplayPopoverOpen(false);
                   navigation.openGraph?.();
@@ -275,7 +273,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 size="xs"
                 variant="outline"
               >
-                <ExternalLinkIcon />
+                <SquareTopDownIcon />
                 {t("library.openFullPage")}
               </Button>
             </div>
@@ -363,7 +361,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     />
                   }
                 >
-                  <MoreHorizontalIcon className="size-4" />
+                  <MenuDotsIcon className="size-4" />
                 </MenuTrigger>
                 <MenuPopup align="end">
                   {!isReadOnly && (
@@ -371,7 +369,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                       disabled={uploadingPdf}
                       onClick={() => pdfInputRef.current?.click()}
                     >
-                      <FileUpIcon />
+                      <FileSendIcon />
                       <span>{t("pdfStudy.uploadPdfBtn")}</span>
                     </MenuItem>
                   )}
@@ -414,7 +412,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               title={t("library.newDoc")}
               variant="outline"
             >
-              <FilePlus2Icon />
+              <FileAddIcon />
               <span className="hidden sm:inline">{t("library.newDoc")}</span>
             </Button>
           </div>
@@ -433,7 +431,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     onChange={(e) => setSearchText(e.target.value)}
                     placeholder={t("library.filterPlaceholder")}
                     size="sm"
-                    startAddon={<SearchIcon />}
+                    startAddon={<MagnifierIcon />}
                     value={searchText}
                   />
                 </div>
@@ -627,7 +625,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     onChange={(e) => setSearchText(e.target.value)}
                     placeholder={t("library.filterPlaceholder")}
                     size="xs"
-                    startAddon={<SearchIcon />}
+                    startAddon={<MagnifierIcon />}
                     value={searchText}
                   />
                   <Menu>
@@ -641,7 +639,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                         />
                       }
                     >
-                      <ListFilterIcon />
+                      <SortHorizontalIcon />
                     </MenuTrigger>
                     <MenuPopup align="end">
                       {(["all", "article", "clip", "outline"] as const).map((k) => (

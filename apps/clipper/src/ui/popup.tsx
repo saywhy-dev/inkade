@@ -1,6 +1,10 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
-import { BookmarkCheck, Highlighter, Languages, PanelRightOpen, Settings } from "lucide-react";
+import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
+import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { TranslateIcon } from "@solar-icons/react/linear/translate";
 import { createRoot } from "react-dom/client";
 import { getWebExt, openClipperSidePanel } from "../shared/webext.ts";
 import { PopupClipForm } from "./popup/PopupClipForm.tsx";
@@ -38,7 +42,7 @@ function PopupView() {
               title={t("clipper.openSidePanel")}
               variant="outline"
             >
-              <PanelRightOpen className="size-3.5" />
+              <PanelRightOpenIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("clipper.toggleLanguage")}
@@ -47,7 +51,7 @@ function PopupView() {
               title={t("clipper.toggleLanguage")}
               variant="outline"
             >
-              <Languages className="size-3.5" />
+              <TranslateIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("clipper.openOptions")}
@@ -56,7 +60,7 @@ function PopupView() {
               title={t("clipper.openOptions")}
               variant="outline"
             >
-              <Settings className="size-3.5" />
+              <SettingsIcon className="size-3.5" />
             </Button>
           </>
         }
@@ -112,7 +116,7 @@ function PopupView() {
                 data-pressed={store.activeMode === "clip" ? "" : undefined}
                 onClick={() => store.setField("activeMode", "clip")}
               >
-                <BookmarkCheck className="size-3.5" />
+                <BookmarkCheckIcon className="size-3.5" />
                 <span>{t("clipper.modeClipPage")}</span>
               </SegmentedControlItem>
               <SegmentedControlItem
@@ -121,7 +125,7 @@ function PopupView() {
                 data-pressed={store.activeMode === "highlight" ? "" : undefined}
                 onClick={() => store.setField("activeMode", "highlight")}
               >
-                <Highlighter className="size-3.5" />
+                <HighlighterIcon className="size-3.5" />
                 <span>{t("clipper.modeSelectionHighlight")}</span>
               </SegmentedControlItem>
             </SegmentedControl>

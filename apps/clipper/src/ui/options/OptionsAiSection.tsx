@@ -17,7 +17,10 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui/primitives";
-import { Eye, EyeOff, PlugZap, Save } from "lucide-react";
+import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ClipperAiProviderKind } from "../../shared/storage.ts";
@@ -184,9 +187,9 @@ export function OptionsAiSection({
                             variant="ghost"
                           >
                             {showAiKey ? (
-                              <EyeOff className="size-3.5" />
+                              <EyeOffIcon className="size-3.5" />
                             ) : (
-                              <Eye className="size-3.5" />
+                              <EyeIcon className="size-3.5" />
                             )}
                           </Button>
                         }
@@ -212,14 +215,14 @@ export function OptionsAiSection({
                 type="button"
                 variant="outline"
               >
-                <PlugZap className="size-3.5" />
+                <PlugCircleIcon className="size-3.5" />
                 <span>
                   {testingAi ? t("clipper.testingConnection") : t("clipper.aiTestBtn")}
                 </span>
               </Button>
             ) : null}
             <Button className="flex-1" size="sm" type="submit">
-              <Save className="size-3.5" />
+              <DisketteIcon className="size-3.5" />
               <span>{t("clipper.saveSettingsBtn")}</span>
             </Button>
           </div>

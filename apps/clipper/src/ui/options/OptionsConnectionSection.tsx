@@ -11,7 +11,11 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui/primitives";
-import { Eye, EyeOff, PlugZap, Save, Wifi } from "lucide-react";
+import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { WiFiIcon } from "@solar-icons/react/linear/wi-fi";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ClipperConnectionInfo } from "../../core/sync.ts";
@@ -59,7 +63,7 @@ export function OptionsConnectionSection({
                 type="button"
                 variant="outline"
               >
-                <Wifi className="size-3" />
+                <WiFiIcon className="size-3" />
                 <span>{probing ? t("clipper.probingLocal") : t("clipper.probeLocalBtn")}</span>
               </Button>
               <Button
@@ -73,7 +77,7 @@ export function OptionsConnectionSection({
                 type="button"
                 variant="outline"
               >
-                <PlugZap className="size-3" />
+                <PlugCircleIcon className="size-3" />
                 <span>{t("clipper.oneClickPairBtn")}</span>
               </Button>
             </div>
@@ -148,9 +152,9 @@ export function OptionsConnectionSection({
                         variant="ghost"
                       >
                         {showToken ? (
-                          <EyeOff className="size-3.5" />
+                          <EyeOffIcon className="size-3.5" />
                         ) : (
-                          <Eye className="size-3.5" />
+                          <EyeIcon className="size-3.5" />
                         )}
                       </Button>
                     }
@@ -194,13 +198,13 @@ export function OptionsConnectionSection({
               type="button"
               variant="outline"
             >
-              <PlugZap className="size-3.5" />
+              <PlugCircleIcon className="size-3.5" />
               <span>
                 {testing ? t("clipper.testingConnection") : t("clipper.testConnectionBtn")}
               </span>
             </Button>
             <Button className="flex-1" size="sm" type="submit">
-              <Save className="size-3.5" />
+              <DisketteIcon className="size-3.5" />
               <span>{t("clipper.saveSettingsBtn")}</span>
             </Button>
           </div>

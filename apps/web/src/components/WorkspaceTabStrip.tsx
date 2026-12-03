@@ -2,24 +2,21 @@ import { asDocumentId, type DocumentId, type DocumentKind, type DocumentRecord }
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeDocuments } from "@inkade/sdk/react";
-import { Button, cn } from "@inkade/ui";
+import { Button, cn, ListTreeIcon } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  FileTextIcon,
-  FolderTreeIcon,
-  InboxIcon,
-  ListTreeIcon,
-  MessageSquareTextIcon,
-  PaperclipIcon,
-  PlugZapIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-  Share2Icon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquareLineIcon } from "@solar-icons/react/linear/chat-square-line";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { FolderTreeIcon } from "@solar-icons/react/linear/folder-tree";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { ShareIcon } from "@solar-icons/react/linear/share";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import {
@@ -115,19 +112,19 @@ function classifyRouteTab(
 function renderTabIcon(tab: WorkspaceTabItem): React.ReactElement {
   switch (tab.routeKind) {
     case "daily":
-      return <CalendarDaysIcon className="size-3.5 shrink-0 opacity-70" />;
+      return <CalendarIcon className="size-3.5 shrink-0 opacity-70" />;
     case "tasks":
       return <CheckSquareIcon className="size-3.5 shrink-0 opacity-70" />;
     case "inbox":
       return <InboxIcon className="size-3.5 shrink-0 opacity-70" />;
     case "ask":
-      return <MessageSquareTextIcon className="size-3.5 shrink-0 opacity-70" />;
+      return <ChatSquareLineIcon className="size-3.5 shrink-0 opacity-70" />;
     case "graph":
-      return <Share2Icon className="size-3.5 shrink-0 opacity-70" />;
+      return <ShareIcon className="size-3.5 shrink-0 opacity-70" />;
     case "library":
       return <FolderTreeIcon className="size-3.5 shrink-0 opacity-70" />;
     case "connect-ai":
-      return <PlugZapIcon className="size-3.5 shrink-0 opacity-70" />;
+      return <PlugCircleIcon className="size-3.5 shrink-0 opacity-70" />;
     case "settings":
       return <SettingsIcon className="size-3.5 shrink-0 opacity-70" />;
     case "doc":
@@ -290,7 +287,7 @@ export function WorkspaceTabStrip({
                 title={t("tabs.closeTab")}
                 type="button"
               >
-                <XIcon className="size-3" />
+                <CloseIcon className="size-3" />
               </button>
             </div>
           );
@@ -311,7 +308,7 @@ export function WorkspaceTabStrip({
             title={t("tabs.reopenClosedTab")}
             variant="ghost"
           >
-            <RotateCcwIcon className="size-3.5" />
+            <RotateAnticlockwiseIcon className="size-3.5" />
           </Button>
         ) : null}
 
@@ -322,7 +319,7 @@ export function WorkspaceTabStrip({
           title={t("tabs.newTab")}
           variant="ghost"
         >
-          <PlusIcon className="size-3.5" />
+          <AddIcon className="size-3.5" />
         </Button>
       </div>
     </div>

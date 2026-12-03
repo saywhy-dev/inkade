@@ -7,18 +7,16 @@ import {
   type TaskPriority,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  BotIcon,
-  CalendarDaysIcon,
-  ClockIcon,
-  CrosshairIcon,
-  FlagIcon,
-  GripVerticalIcon,
-  MoonIcon,
-  RepeatIcon,
-  SendIcon,
-  SunIcon,
-} from "lucide-react";
+import { BotIcon } from "@solar-icons/react/linear/bot";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { SunIcon } from "@solar-icons/react/linear/sun";
+import { TargetIcon } from "@solar-icons/react/linear/target";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -159,7 +157,7 @@ export function KanbanCard({
             )}
             {hasScheduleDateBadge && node.scheduledDate && (
               <Badge size="sm" variant="outline">
-                <CalendarDaysIcon className="size-3" />
+                <CalendarIcon className="size-3" />
                 <span className="font-mono">{node.scheduledDate}</span>
               </Badge>
             )}
@@ -170,14 +168,14 @@ export function KanbanCard({
                 ) : effectiveSlot === "evening" ? (
                   <MoonIcon className="size-3 text-indigo-500" />
                 ) : (
-                  <ClockIcon className="size-3 text-sky-500" />
+                  <ClockCircleIcon className="size-3 text-sky-500" />
                 )}
                 <span>{t(getTaskSlotLabelKey(effectiveSlot))}</span>
               </Badge>
             )}
             {effectiveDuration !== null && effectiveDuration > 0 && (
               <Badge className="font-mono tabular-nums" size="sm" variant="outline">
-                <ClockIcon className="size-3" />
+                <ClockCircleIcon className="size-3" />
                 <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
               </Badge>
             )}
@@ -228,7 +226,7 @@ export function KanbanCard({
               size="xs"
               variant="ghost"
             >
-              <CrosshairIcon className="size-3" />
+              <TargetIcon className="size-3" />
               {t("outline.kanbanFocusInOutline")}
             </Button>
           )}
@@ -239,7 +237,7 @@ export function KanbanCard({
               size="xs"
               variant="ghost"
             >
-              <SendIcon className="size-3" />
+              <PlaneIcon className="size-3" />
               {t("outline.dispatchNode")}
             </Button>
           )}

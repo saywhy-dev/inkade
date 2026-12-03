@@ -12,19 +12,17 @@ import {
   DrawerTitle,
 } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  ChevronRightIcon,
-  InboxIcon,
-  LibraryIcon,
-  MessageSquareCodeIcon,
-  NetworkIcon,
-  PlugZapIcon,
-  SettingsIcon,
-  SparklesIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { StructureIcon } from "@solar-icons/react/linear/structure";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 
 export interface MobileViewSwitcherSheetProps {
@@ -61,7 +59,7 @@ export function MobileViewSwitcherSheet({
     {
       to: "/daily" as const,
       label: t("nav.dailyToday"),
-      icon: <CalendarDaysIcon className="size-4 shrink-0" />,
+      icon: <CalendarIcon className="size-4 shrink-0" />,
       active: pathname === "/daily" || pathname.startsWith("/daily/"),
     },
     {
@@ -85,7 +83,7 @@ export function MobileViewSwitcherSheet({
     {
       to: "/threads" as const,
       label: t("nav.threads"),
-      icon: <MessageSquareCodeIcon className="size-4 shrink-0" />,
+      icon: <ChatSquareCodeIcon className="size-4 shrink-0" />,
       active: pathname === "/threads",
     },
     {
@@ -97,19 +95,19 @@ export function MobileViewSwitcherSheet({
     {
       to: "/graph" as const,
       label: t("graph.navTitle"),
-      icon: <NetworkIcon className="size-4 shrink-0" />,
+      icon: <StructureIcon className="size-4 shrink-0" />,
       active: pathname === "/graph",
     },
     {
       to: "/connect" as const,
       label: t("nav.connectAi"),
-      icon: <PlugZapIcon className="size-4 shrink-0" />,
+      icon: <PlugCircleIcon className="size-4 shrink-0" />,
       active: pathname === "/connect",
     },
     {
       to: "/trash" as const,
       label: t("common.trash"),
-      icon: <Trash2Icon className="size-4 shrink-0" />,
+      icon: <TrashBinMinimalisticIcon className="size-4 shrink-0" />,
       active: pathname === "/trash",
     },
     {
@@ -204,7 +202,7 @@ export function MobileViewSwitcherSheet({
                   <span className="size-2 rounded-full bg-amber-500" />
                   <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
                 </span>
-                <ChevronRightIcon className="size-4" />
+                <AltArrowRightIcon className="size-4" />
               </Button>
             ) : recentBatchesCount > 0 ? (
               <Button
@@ -220,7 +218,7 @@ export function MobileViewSwitcherSheet({
                   <span className="size-2 rounded-full bg-emerald-500/80" />
                   <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
                 </span>
-                <ChevronRightIcon className="size-4" />
+                <AltArrowRightIcon className="size-4" />
               </Button>
             ) : null}
           </div>

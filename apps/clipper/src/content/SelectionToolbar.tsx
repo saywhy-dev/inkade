@@ -5,7 +5,13 @@ import {
 } from "@inkade/clipper-core/extractor";
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Copy, EyeOff, MessageSquarePlus, Scissors, Send, Sparkles, X } from "lucide-react";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { useEffect, useState } from "react";
 
 export interface SelectionToolbarProps {
@@ -302,7 +308,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarAddNote")}
           type="button"
         >
-          <MessageSquarePlus size={14} />
+          <ChatSquarePlusIcon size={14} />
         </button>
         <button
           aria-label={t("clipper.toolbarClipSelection")}
@@ -322,7 +328,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarClipSelection")}
           type="button"
         >
-          <Scissors size={14} />
+          <ScissorsIcon size={14} />
         </button>
         <button
           aria-label={t("clipper.toolbarAskAde")}
@@ -334,7 +340,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarAskAde")}
           type="button"
         >
-          <Sparkles size={14} />
+          <SparklesIcon size={14} />
         </button>
         <button
           aria-label={t("clipper.toolbarCopyQuote")}
@@ -343,7 +349,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarCopyQuote")}
           type="button"
         >
-          <Copy size={14} />
+          <CopyIcon size={14} />
         </button>
         <button
           aria-label={t("clipper.toolbarHidePage")}
@@ -357,7 +363,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarHidePage")}
           type="button"
         >
-          <EyeOff size={13} />
+          <EyeOffIcon size={13} />
         </button>
       </div>
 
@@ -424,7 +430,7 @@ export function SelectionToolbar({
               onClick={() => setActivePopover("none")}
               type="button"
             >
-              <X size={12} />
+              <CloseIcon size={12} />
             </button>
           </div>
           <textarea
@@ -448,7 +454,7 @@ export function SelectionToolbar({
               onClick={() => void handleSubmitAde()}
               type="button"
             >
-              <Send size={11} />
+              <PlaneIcon size={11} />
               <span>{t("clipper.toolbarAskAdeSend")}</span>
             </button>
           </div>

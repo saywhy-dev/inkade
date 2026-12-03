@@ -30,15 +30,13 @@ import {
   SpaceIcon,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  ArrowRightIcon,
-  CalendarDaysIcon,
-  ClockIcon,
-  FileTextIcon,
-  FlagIcon,
-  RepeatIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { resolveItemScheduledDate } from "./TaskItemCard.tsx";
@@ -244,7 +242,7 @@ export function TaskDetailDrawer({
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                 <span className="flex items-center gap-1">
-                  <CalendarDaysIcon className="size-3.5" />
+                  <CalendarIcon className="size-3.5" />
                   <span>{t("tasks.scheduleSectionTitle")}</span>
                 </span>
                 {scheduledDateDraft && !readonly && (
@@ -273,7 +271,7 @@ export function TaskDetailDrawer({
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
                 <span className="flex items-center gap-1">
-                  <ClockIcon className="size-3.5" />
+                  <ClockCircleIcon className="size-3.5" />
                   <span>{t("tasks.startTimeLabel")}</span>
                 </span>
                 {startTimeDraft && !readonly && (
@@ -472,7 +470,7 @@ export function TaskDetailDrawer({
                     size="sm"
                     variant="destructive"
                   >
-                    <Trash2Icon className="size-3.5" />
+                    <TrashBinMinimalisticIcon className="size-3.5" />
                     <span>{t("tasks.deleteTaskConfirm")}</span>
                   </Button>
                   <Button
@@ -492,7 +490,7 @@ export function TaskDetailDrawer({
                   size="sm"
                   variant="destructive-outline"
                 >
-                  <Trash2Icon className="size-3.5" />
+                  <TrashBinMinimalisticIcon className="size-3.5" />
                   <span>{t("tasks.deleteTask")}</span>
                 </Button>
               )}

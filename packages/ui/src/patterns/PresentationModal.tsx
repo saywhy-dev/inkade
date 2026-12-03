@@ -14,15 +14,13 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  Maximize2Icon,
-  Minimize2Icon,
-  NotebookTextIcon,
-  PresentationIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { MinimizeIcon } from "@solar-icons/react/linear/minimize";
+import { NotebookIcon } from "@solar-icons/react/linear/notebook";
+import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-graph";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "../editor/TypographyPopover.tsx";
 import { useResolvedTheme } from "../lib/use-resolved-theme.ts";
@@ -292,7 +290,7 @@ export function PresentationStage({
       {/* Top HUD */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 py-2.5 backdrop-blur-sm sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
-          <PresentationIcon className="size-4 shrink-0 text-primary" />
+          <PresentationGraphIcon className="size-4 shrink-0 text-primary" />
           {renderHeadingTitle ? (
             renderHeadingTitle(headingLabel)
           ) : (
@@ -324,7 +322,7 @@ export function PresentationStage({
             type="button"
             variant={notesOpen ? "secondary" : "ghost"}
           >
-            <NotebookTextIcon className="size-3.5" />
+            <NotebookIcon className="size-3.5" />
             <span className="hidden sm:inline">{t("presentation.toggleNotes")}</span>
             {activeSlide?.speakerNotes && (
               <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
@@ -342,9 +340,9 @@ export function PresentationStage({
             variant={isFullscreen ? "secondary" : "ghost"}
           >
             {isFullscreen ? (
-              <Minimize2Icon className="size-3.5" />
+              <MinimizeIcon className="size-3.5" />
             ) : (
-              <Maximize2Icon className="size-3.5" />
+              <MaximizeIcon className="size-3.5" />
             )}
             <span className="hidden sm:inline">
               {isFullscreen
@@ -362,7 +360,7 @@ export function PresentationStage({
             type="button"
             variant="ghost"
           >
-            <XIcon className="size-3.5" />
+            <CloseIcon className="size-3.5" />
             <span className="hidden sm:inline">{t("presentation.closeBtn")}</span>
           </Button>
         </div>
@@ -498,7 +496,7 @@ export function PresentationStage({
               type="button"
               variant="outline"
             >
-              <ChevronLeftIcon className="size-3.5" />
+              <AltArrowLeftIcon className="size-3.5" />
               <span className="hidden sm:inline">{t("presentation.prevSlide")}</span>
             </Button>
 
@@ -542,7 +540,7 @@ export function PresentationStage({
               variant="outline"
             >
               <span className="hidden sm:inline">{t("presentation.nextSlide")}</span>
-              <ChevronRightIcon className="size-3.5" />
+              <AltArrowRightIcon className="size-3.5" />
             </Button>
           </div>
 

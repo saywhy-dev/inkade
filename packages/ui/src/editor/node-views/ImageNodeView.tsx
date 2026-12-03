@@ -2,14 +2,12 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import {
-  AlignCenterIcon,
-  AlignLeftIcon,
-  AlignRightIcon,
-  ImageOffIcon,
-  Maximize2Icon,
-  Trash2Icon,
-} from "lucide-react";
+import { AlignHorizontalCenterIcon } from "@solar-icons/react/linear/align-horizontal-center";
+import { AlignLeftIcon } from "@solar-icons/react/linear/align-left";
+import { AlignRightIcon } from "@solar-icons/react/linear/align-right";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { ImageOffIcon } from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -149,7 +147,7 @@ export function ImageNodeView({
                     type="button"
                     variant={align === "center" ? "secondary" : "ghost"}
                   >
-                    <AlignCenterIcon className="size-3.5" />
+                    <AlignHorizontalCenterIcon className="size-3.5" />
                   </Button>
                   <Button
                     aria-label={t("editor.imageAlignRight")}
@@ -172,7 +170,7 @@ export function ImageNodeView({
                 type="button"
                 variant="ghost"
               >
-                <Maximize2Icon className="size-3.5" />
+                <MaximizeIcon className="size-3.5" />
               </Button>
 
               {!readOnly && (
@@ -183,7 +181,7 @@ export function ImageNodeView({
                   type="button"
                   variant="ghost"
                 >
-                  <Trash2Icon className="size-3.5 text-destructive-foreground" />
+                  <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
                 </Button>
               )}
           </div>

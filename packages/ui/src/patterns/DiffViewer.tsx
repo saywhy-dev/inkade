@@ -2,15 +2,13 @@
 
 import type { RevisionDiffHunk, RevisionDiffResult } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  CheckIcon,
-  GitCompareIcon,
-  MessageSquarePlusIcon,
-  RotateCcwIcon,
-  SendIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -233,7 +231,7 @@ export function DiffViewer({
               size="xs"
               variant="outline"
             >
-              <RotateCcwIcon />
+              <RotateAnticlockwiseIcon />
               {t("diff.restoreVersion")}
             </Button>
           )}
@@ -244,7 +242,7 @@ export function DiffViewer({
               size="xs"
               variant="ghost"
             >
-              <XIcon />
+              <CloseIcon />
               {t("diff.closeComparison")}
             </Button>
           )}
@@ -265,7 +263,7 @@ export function DiffViewer({
         <Empty className="py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <GitCompareIcon />
+              <GitDiffIcon />
             </EmptyMedia>
             <EmptyTitle>{t("diff.noChangesTitle")}</EmptyTitle>
             <EmptyDescription>{t("diff.noChangesDesc")}</EmptyDescription>
@@ -299,7 +297,7 @@ export function DiffViewer({
                           size="xs"
                           variant={decision === "rejected" ? "destructive" : "ghost"}
                         >
-                          <XIcon />
+                          <CloseIcon />
                           {t("diff.rejectHunk")}
                         </Button>
                       )}
@@ -312,7 +310,7 @@ export function DiffViewer({
                           size="xs"
                           variant="ghost"
                         >
-                          <MessageSquarePlusIcon />
+                          <ChatSquarePlusIcon />
                           {t("diff.commentRework")}
                         </Button>
                       )}
@@ -343,7 +341,7 @@ export function DiffViewer({
                         value={reworkText}
                       />
                       <Button size="sm" type="submit">
-                        <SendIcon />
+                        <PlaneIcon />
                         {t("diff.sendRework")}
                       </Button>
                     </form>

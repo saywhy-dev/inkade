@@ -16,14 +16,12 @@ import {
   MenuTrigger,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  CalendarDaysIcon,
-  CheckIcon,
-  FlagIcon,
-  InboxIcon,
-  SunIcon,
-  XIcon,
-} from "lucide-react";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 
 export interface TasksBulkActionBarProps {
@@ -71,7 +69,7 @@ export function TasksBulkActionBar({
           title={t("tasks.clearSelection")}
           variant="ghost"
         >
-          <XIcon className="size-3.5" />
+          <CloseIcon className="size-3.5" />
         </Button>
       </div>
 
@@ -125,7 +123,7 @@ export function TasksBulkActionBar({
           size="xs"
           variant="outline"
         >
-          <CalendarDaysIcon className="size-3.5 text-sky-500" />
+          <CalendarIcon className="size-3.5 text-sky-500" />
           <span>{t("tasks.batchMoveTomorrow")}</span>
         </Button>
 

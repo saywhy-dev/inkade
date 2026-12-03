@@ -6,13 +6,11 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import {
-  CalendarClockIcon,
-  Columns3Icon,
-  ListIcon,
-  PlusIcon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
+import { ListIcon } from "@solar-icons/react/linear/list";
 import type React from "react";
 import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
@@ -119,9 +117,9 @@ export function TasksHeaderBar({
                 variant={quickAddExpanded ? "secondary" : "outline"}
               >
                 {quickAddExpanded ? (
-                  <XIcon className="size-3.5" />
+                  <CloseIcon className="size-3.5" />
                 ) : (
-                  <PlusIcon className="size-3.5" />
+                  <AddIcon className="size-3.5" />
                 )}
                 <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
               </Button>
@@ -152,7 +150,7 @@ export function TasksHeaderBar({
               onClick={() => onViewModeChange("agenda")}
               title={t("tasks.viewAgenda")}
             >
-              <CalendarClockIcon className="size-3.5" />
+              <CalendarMarkIcon className="size-3.5" />
               <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
             </SegmentedControlItem>
           </SegmentedControl>

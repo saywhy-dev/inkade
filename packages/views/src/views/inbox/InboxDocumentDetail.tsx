@@ -29,18 +29,16 @@ import {
   ScrollArea,
   SpaceIcon,
 } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  ArchiveIcon,
-  ArrowLeftIcon,
-  CheckIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
-  FolderInputIcon,
-  RotateCcwIcon,
-  SendIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import type { DispatchAdeTarget } from "../../components/DispatchAdeDialog.tsx";
 import { TrackChangesSkeleton } from "../../components/ViewSkeletons.tsx";
@@ -180,7 +178,7 @@ export function InboxDocumentDetail({
                 title={t("inbox.undoBatch")}
                 variant="ghost"
               >
-                <RotateCcwIcon />
+                <RotateAnticlockwiseIcon />
                 <span className="hidden sm:inline">{t("inbox.undoBatch")}</span>
               </Button>
             )}
@@ -229,7 +227,7 @@ export function InboxDocumentDetail({
                 data-slot="inbox-undo-batch-conflict"
               >
                 <div className="flex items-start gap-2 text-warning-foreground">
-                  <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                  <DangerTriangleIcon className="mt-0.5 size-4 shrink-0" />
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="font-semibold">{t("inbox.undoBatchConflictTitle")}</p>
                     <p className="text-muted-foreground">{t("inbox.undoBatchConflictDesc")}</p>
@@ -348,7 +346,7 @@ export function InboxDocumentDetail({
                 />
               }
             >
-              <FolderInputIcon />
+              <MoveToFolderIcon />
               <span className="hidden sm:inline">{t("inbox.moveToSpace")}</span>
               <Kbd className="hidden xl:inline-flex">M</Kbd>
             </MenuTrigger>
@@ -388,7 +386,7 @@ export function InboxDocumentDetail({
             title={t("inbox.dispatchAde")}
             variant="ghost"
           >
-            <SendIcon />
+            <PlaneIcon />
             <span className="hidden sm:inline">{t("inbox.dispatchAde")}</span>
             <Kbd className="hidden xl:inline-flex">D</Kbd>
           </Button>
@@ -415,7 +413,7 @@ export function InboxDocumentDetail({
             size="xs"
             variant="ghost"
           >
-            <Trash2Icon className="text-muted-foreground hover:text-destructive-foreground" />
+            <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-foreground" />
             <Kbd className="hidden xl:inline-flex">⌫</Kbd>
           </Button>
         </div>
@@ -427,7 +425,7 @@ export function InboxDocumentDetail({
               size="xs"
               variant="ghost"
             >
-              <ExternalLinkIcon />
+              <SquareTopDownIcon />
               <span className="hidden sm:inline">{t("inbox.sourceOriginal")}</span>
             </Button>
           )}

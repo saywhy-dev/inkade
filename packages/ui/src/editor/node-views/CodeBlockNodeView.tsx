@@ -2,17 +2,15 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CopyIcon,
-  DownloadIcon,
-  Maximize2Icon,
-  RotateCcwIcon,
-  SearchIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
+import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
@@ -228,7 +226,7 @@ export function CodeBlockNodeView({
                   }
                 >
                   <span>{displayLangLabel}</span>
-                  <ChevronDownIcon className="size-3 opacity-70" />
+                  <AltArrowDownIcon className="size-3 opacity-70" />
                 </PopoverTrigger>
                 <PopoverPopup align="start" className="w-52" viewportClassName="gap-1.5 p-2">
                   <Input
@@ -236,7 +234,7 @@ export function CodeBlockNodeView({
                     onChange={(e) => setLangQuery(e.target.value)}
                     placeholder={t("editor.codeLanguagePlaceholder")}
                     size="xs"
-                    startAddon={<SearchIcon className="size-3" />}
+                    startAddon={<MagnifierIcon className="size-3" />}
                     value={langQuery}
                   />
                   <div className="max-h-48 overflow-y-auto [scrollbar-gutter:stable]">
@@ -323,7 +321,7 @@ export function CodeBlockNodeView({
                   type="button"
                   variant="ghost"
                 >
-                  <Maximize2Icon className="size-3.5" />
+                  <MaximizeIcon className="size-3.5" />
                 </Button>
               </>
             )}
@@ -404,7 +402,7 @@ export function CodeBlockNodeView({
                     size="icon-xs"
                     variant="outline"
                   >
-                    <ZoomOutIcon />
+                    <MagnifierZoomOutIcon />
                   </Button>
                   <Badge size="sm" variant="secondary">
                     {t("reader.zoomLevel", { percent: Math.round(scale * 100) })}
@@ -415,7 +413,7 @@ export function CodeBlockNodeView({
                     size="icon-xs"
                     variant="outline"
                   >
-                    <ZoomInIcon />
+                    <MagnifierZoomInIcon />
                   </Button>
                   <Button
                     onClick={() => {
@@ -425,7 +423,7 @@ export function CodeBlockNodeView({
                     size="xs"
                     variant="ghost"
                   >
-                    <RotateCcwIcon />
+                    <RotateAnticlockwiseIcon />
                     {t("reader.resetView")}
                   </Button>
                   <Button onClick={handleExportSvg} size="xs" variant="outline">

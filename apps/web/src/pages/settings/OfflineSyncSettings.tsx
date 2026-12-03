@@ -11,7 +11,10 @@ import {
   Switch,
 } from "@inkade/ui";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2Icon, DatabaseIcon, HardDriveIcon, ShieldCheckIcon } from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
@@ -255,7 +258,7 @@ export function OfflineSyncSettings(): React.ReactElement {
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <HardDriveIcon className="size-3.5 text-muted-foreground" />
+                  <SsdRoundIcon className="size-3.5 text-muted-foreground" />
                   <span>
                     {t("settings.syncQuotaSummary", {
                       used: formatByteSize(snapshot.usage),
@@ -316,7 +319,7 @@ export function OfflineSyncSettings(): React.ReactElement {
               className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-foreground"
               role="status"
             >
-              <CheckCircle2Icon className="size-4 shrink-0" />
+              <CheckCircleIcon className="size-4 shrink-0" />
               <span>{verifyMessage}</span>
             </div>
           ) : null}

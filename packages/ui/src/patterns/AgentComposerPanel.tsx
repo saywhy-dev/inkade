@@ -11,16 +11,13 @@ import {
   normalizeHostKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  AtSignIcon,
-  ChevronDownIcon,
-  PlusIcon,
-  SendIcon,
-  ShieldCheckIcon,
-  SlashIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { AtSignIcon, SlashIcon } from "../icons/SolarCustomIcons.tsx";
 import { getHostToneStyle } from "../primitives/tag-pill.tsx";
 import { formatAdeKindLabel } from "./AdeThreadChip.tsx";
 import type React from "react";
@@ -377,7 +374,7 @@ export function AgentComposerPanel({
           type="button"
           variant="outline"
         >
-          <ChevronDownIcon className="size-3.5" />
+          <AltArrowDownIcon className="size-3.5" />
           <span>{t("agentControl.composerExpand")}</span>
         </Button>
       </div>
@@ -460,7 +457,7 @@ export function AgentComposerPanel({
                     title={t("common.customHostLabel")}
                     type="button"
                   >
-                    <PlusIcon className="size-3" />
+                    <AddIcon className="size-3" />
                   </button>
                 )}
               </div>
@@ -486,7 +483,7 @@ export function AgentComposerPanel({
               type="button"
               variant="ghost"
             >
-              <ChevronDownIcon className="size-3.5" />
+              <AltArrowDownIcon className="size-3.5" />
             </Button>
           ) : null}
         </div>
@@ -514,7 +511,7 @@ export function AgentComposerPanel({
                 }
                 type="button"
               >
-                <XIcon className="size-2.5" />
+                <CloseIcon className="size-2.5" />
               </button>
             </span>
           ))}
@@ -708,7 +705,7 @@ export function AgentComposerPanel({
           type="button"
           variant="default"
         >
-          <SendIcon className="size-3.5" />
+          <PlaneIcon className="size-3.5" />
           <span>{t("agentControl.dispatchThreadCta")}</span>
           <Kbd>⌘⏎</Kbd>
         </Button>

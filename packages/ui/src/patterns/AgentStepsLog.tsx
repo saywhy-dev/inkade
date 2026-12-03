@@ -2,7 +2,8 @@
 
 import type { AgentStepItem, AgentStepSource, AgentStepStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CheckIcon } from "@solar-icons/react/linear/check";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -210,7 +211,7 @@ export function AgentStepsLog({
             </div>
           ) : null}
 
-          <ChevronDownIcon
+          <AltArrowDownIcon
             aria-hidden="true"
             className={cn(
               "size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",

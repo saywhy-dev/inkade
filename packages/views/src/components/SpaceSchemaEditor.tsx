@@ -32,7 +32,11 @@ import {
   Switch,
   Textarea,
 } from "@inkade/ui";
-import { DatabaseIcon, GripVerticalIcon, PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInkadeViewsContext } from "../context.tsx";
@@ -272,7 +276,7 @@ function SchemaFieldRow({
             type="button"
             variant="ghost"
           >
-            <Trash2Icon className="size-3.5 text-destructive-foreground" />
+            <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
           </Button>
         )}
       </div>
@@ -521,7 +525,7 @@ export function SpaceSchemaEditor({
       {!readOnly && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <Button onClick={handleAddField} size="xs" type="button" variant="outline">
-            <PlusIcon className="size-3.5" />
+            <AddIcon className="size-3.5" />
             <span>{t("schema.addFieldButton")}</span>
           </Button>
           <Button
@@ -530,7 +534,7 @@ export function SpaceSchemaEditor({
             size="xs"
             type="button"
           >
-            <SaveIcon className="size-3.5" />
+            <DisketteIcon className="size-3.5" />
             <span>{t("schema.saveSchemaButton")}</span>
           </Button>
         </div>

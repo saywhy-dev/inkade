@@ -1,7 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton } from "@inkade/ui";
-import { InboxIcon } from "lucide-react";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import React, { useCallback } from "react";
 import { TrackChangesSkeleton } from "../../components/ViewSkeletons.tsx";
 import { InboxDocumentDetail } from "./InboxDocumentDetail.tsx";

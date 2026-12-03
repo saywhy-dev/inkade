@@ -53,22 +53,20 @@ import {
   type SortingState,
   type VisibilityState,
 } from "@tanstack/react-table";
-import {
-  ArrowDownIcon,
-  ArrowUpDownIcon,
-  ArrowUpIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  Columns2Icon,
-  Columns3Icon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  PinIcon,
-  PinOffIcon,
-  PlusIcon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
+import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
+import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import Papa from "papaparse";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -212,7 +210,7 @@ function SchemaInlineCellEditor({
           target="_blank"
         >
           <span className="truncate">{raw}</span>
-          <ExternalLinkIcon className="size-3 shrink-0" />
+          <SquareTopDownIcon className="size-3 shrink-0" />
         </a>
         {!readOnly && (
           <button
@@ -224,7 +222,7 @@ function SchemaInlineCellEditor({
             }}
             type="button"
           >
-            <PlusIcon className="size-2.5" />
+            <AddIcon className="size-2.5" />
           </button>
         )}
       </div>
@@ -774,7 +772,7 @@ export function LibraryPowerTable({
                     />
                   </div>
                   {!isReadOnly && (
-                    <PlusIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
+                    <AddIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
                   )}
                 </PopoverTrigger>
                 <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
@@ -823,7 +821,7 @@ export function LibraryPowerTable({
                             type="button"
                           >
                             <span>{tag}</span>
-                            <XIcon className="size-2.5" />
+                            <CloseIcon className="size-2.5" />
                           </button>
                         ))}
                       </div>
@@ -848,7 +846,7 @@ export function LibraryPowerTable({
                             }
                             type="button"
                           >
-                            <PlusIcon className="size-2.5" />
+                            <AddIcon className="size-2.5" />
                             <span>{tag}</span>
                           </button>
                         ))}
@@ -1244,7 +1242,7 @@ export function LibraryPowerTable({
                         ) : sortState === "desc" ? (
                           <ArrowDownIcon className="size-3" />
                         ) : (
-                          <ArrowUpDownIcon className="size-3 opacity-75" />
+                          <SortVerticalIcon className="size-3 opacity-75" />
                         )}
                       </button>
                     ) : (
@@ -1296,9 +1294,9 @@ export function LibraryPowerTable({
                   <TableCell colSpan={visibleColumnsCount}>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">
                       {row.getIsExpanded() ? (
-                        <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                        <AltArrowDownIcon className="size-3.5 text-muted-foreground" />
                       ) : (
-                        <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                        <AltArrowRightIcon className="size-3.5 text-muted-foreground" />
                       )}
                       {groupOpt ? (
                         <PropertyOptionPill color={groupOpt.color} label={groupOpt.label} />

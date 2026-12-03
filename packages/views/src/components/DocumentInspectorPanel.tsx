@@ -45,7 +45,9 @@ import {
   TabsTab,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BotIcon, PanelRightCloseIcon, XIcon } from "lucide-react";
+import { BotIcon } from "@solar-icons/react/linear/bot";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -510,7 +512,7 @@ export function DocumentInspectorPanel({
             size="icon-xs"
             variant="ghost"
           >
-            {isDrawer ? <XIcon /> : <PanelRightCloseIcon />}
+            {isDrawer ? <CloseIcon /> : <PanelRightCloseIcon />}
           </Button>
         )}
       </div>

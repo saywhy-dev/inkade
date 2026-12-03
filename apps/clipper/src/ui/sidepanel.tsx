@@ -1,6 +1,7 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab } from "@inkade/ui/primitives";
-import { RefreshCw, Settings } from "lucide-react";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { createRoot } from "react-dom/client";
 import { getWebExt } from "../shared/webext.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
@@ -39,7 +40,7 @@ function SidePanelView() {
               title={t("common.refresh")}
               variant="outline"
             >
-              <RefreshCw className="size-3.5" />
+              <RefreshIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("clipper.openOptions")}
@@ -48,7 +49,7 @@ function SidePanelView() {
               title={t("clipper.openOptions")}
               variant="outline"
             >
-              <Settings className="size-3.5" />
+              <SettingsIcon className="size-3.5" />
             </Button>
           </>
         }
@@ -65,7 +66,7 @@ function SidePanelView() {
           </strong>
           <span className="text-xs text-muted-foreground">{t("clipper.setupPromptDesc")}</span>
           <Button onClick={openOptionsPage} size="sm">
-            <Settings className="size-3.5" />
+            <SettingsIcon className="size-3.5" />
             <span>{t("clipper.openSettingsBtn")}</span>
           </Button>
         </Card>

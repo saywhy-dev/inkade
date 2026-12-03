@@ -25,16 +25,14 @@ import {
   ScrollArea,
   ThinkingIndicator,
 } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  ArchiveIcon,
-  ArrowLeftIcon,
-  ExternalLinkIcon,
-  GitCompareIcon,
-  MoreHorizontalIcon,
-  RotateCcwIcon,
-  SendHorizontalIcon,
-} from "lucide-react";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useEffect } from "react";
 import { formatRelativeTime, type UnifiedInboxItem } from "./types.ts";
@@ -141,17 +139,17 @@ export function InboxThreadDetail({
                   />
                 }
               >
-                <MoreHorizontalIcon />
+                <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {targetDoc && (
                   <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                    <ExternalLinkIcon />
+                    <SquareTopDownIcon />
                     <span>{t("inbox.openDocForConflict")}</span>
                   </MenuItem>
                 )}
                 <MenuItem onClick={() => onOpenThreads(false)}>
-                  <ExternalLinkIcon />
+                  <SquareTopDownIcon />
                   <span>{t("inbox.openThreadsConsole")}</span>
                 </MenuItem>
               </MenuPopup>
@@ -207,7 +205,7 @@ export function InboxThreadDetail({
             {metaControls}
             <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
             <Button onClick={() => onOpenDocument(conflict.documentId)} size="xs" variant="secondary">
-              <GitCompareIcon />
+              <GitDiffIcon />
               <span>{t("inbox.openDocForConflict")}</span>
             </Button>
             <Button onClick={() => onOpenThreads(true)} size="xs" variant="ghost">
@@ -306,7 +304,7 @@ export function InboxThreadDetail({
                             size="icon-sm"
                             type="button"
                           >
-                            <SendHorizontalIcon className="size-3.5" />
+                            <Plane2Icon className="size-3.5" />
                           </Button>
                         </div>
                       )}
@@ -337,7 +335,7 @@ export function InboxThreadDetail({
             >
               <ArrowLeftIcon />
             </Button>
-            <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
+            <DangerTriangleIcon className="size-4 shrink-0 text-destructive" />
             <Badge size="sm" variant="destructive">
               {t("inbox.kindBriefingFailed")}
             </Badge>
@@ -353,7 +351,7 @@ export function InboxThreadDetail({
                 size="xs"
                 variant="secondary"
               >
-                <RotateCcwIcon />
+                <RotateAnticlockwiseIcon />
                 <span>{t("inbox.retryBriefing")}</span>
               </Button>
             ) : null}
@@ -367,7 +365,7 @@ export function InboxThreadDetail({
                   />
                 }
               >
-                <MoreHorizontalIcon />
+                <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {onDismissBriefing ? (
@@ -381,12 +379,12 @@ export function InboxThreadDetail({
                 ) : null}
                 {targetDoc ? (
                   <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                    <ExternalLinkIcon />
+                    <SquareTopDownIcon />
                     <span>{t("inbox.openDocForConflict")}</span>
                   </MenuItem>
                 ) : null}
                 <MenuItem onClick={() => onOpenThreads(false)}>
-                  <ExternalLinkIcon />
+                  <SquareTopDownIcon />
                   <span>{t("inbox.openThreadsConsole")}</span>
                 </MenuItem>
               </MenuPopup>
@@ -448,7 +446,7 @@ export function InboxThreadDetail({
                     size="xs"
                     variant="default"
                   >
-                    <RotateCcwIcon />
+                    <RotateAnticlockwiseIcon />
                     <span>{t("inbox.retryBriefing")}</span>
                   </Button>
                 ) : null}
@@ -513,7 +511,7 @@ export function InboxThreadDetail({
               size="xs"
               variant="secondary"
             >
-              <RotateCcwIcon />
+              <RotateAnticlockwiseIcon />
               <span>{t("inbox.retryRun")}</span>
             </Button>
           )}
@@ -527,7 +525,7 @@ export function InboxThreadDetail({
                 />
               }
             >
-              <MoreHorizontalIcon />
+              <MenuDotsIcon />
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuItem disabled={archivePending} onClick={() => onArchiveBinding(binding.id)}>
@@ -536,12 +534,12 @@ export function InboxThreadDetail({
               </MenuItem>
               {targetDoc && (
                 <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                  <ExternalLinkIcon />
+                  <SquareTopDownIcon />
                   <span>{t("inbox.openDocForConflict")}</span>
                 </MenuItem>
               )}
               <MenuItem onClick={() => onOpenThreads(false)}>
-                <ExternalLinkIcon />
+                <SquareTopDownIcon />
                 <span>{t("inbox.openThreadsConsole")}</span>
               </MenuItem>
             </MenuPopup>

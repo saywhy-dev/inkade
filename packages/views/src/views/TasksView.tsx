@@ -8,7 +8,7 @@ import {
   EmptyTitle,
   Skeleton,
 } from "@inkade/ui";
-import { CheckSquareIcon } from "lucide-react";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
 import type React from "react";
 import { useRef } from "react";
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";

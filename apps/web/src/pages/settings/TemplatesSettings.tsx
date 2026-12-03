@@ -48,7 +48,10 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { PencilIcon, PlusIcon, SparklesIcon, Trash2Icon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -201,7 +204,7 @@ export function TemplatesSettings(): React.ReactElement {
       <SettingsSectionHeader
         actions={
           <Button onClick={openCreateDialog} size="sm">
-            <PlusIcon />
+            <AddIcon />
             {t("settings.createTemplate")}
           </Button>
         }
@@ -258,7 +261,7 @@ export function TemplatesSettings(): React.ReactElement {
                   </Button>
                 ) : null}
                 <Button onClick={() => openEditDialog(tpl)} size="xs" variant="outline">
-                  <PencilIcon />
+                  <Pen2Icon />
                   {t("common.edit")}
                 </Button>
               </div>
@@ -304,7 +307,7 @@ export function TemplatesSettings(): React.ReactElement {
                 size="sm"
                 variant="destructive-outline"
               >
-                <Trash2Icon />
+                <TrashBinMinimalisticIcon />
                 {t("common.delete")}
               </Button>
             </div>

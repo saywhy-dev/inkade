@@ -17,15 +17,13 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
-  FilePlus2Icon,
-  InfoIcon,
-  LightbulbIcon,
-  ShieldAlertIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
+import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
+import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import React, { createContext, useContext, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -79,11 +77,11 @@ export interface MemoizedProseProps {
 const CALLOUT_META: Readonly<
   Record<GfmCalloutKind, { readonly icon: React.ComponentType<{ className?: string }>; readonly titleClass: string }>
 > = {
-  note: { icon: InfoIcon, titleClass: "text-info-foreground" },
+  note: { icon: InfoCircleIcon, titleClass: "text-info-foreground" },
   tip: { icon: LightbulbIcon, titleClass: "text-success-foreground" },
-  important: { icon: AlertCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
-  warning: { icon: AlertTriangleIcon, titleClass: "text-warning-foreground" },
-  caution: { icon: ShieldAlertIcon, titleClass: "text-destructive-foreground" },
+  important: { icon: DangerCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
+  warning: { icon: DangerTriangleIcon, titleClass: "text-warning-foreground" },
+  caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-foreground" },
 };
 
 const REMARK_PLUGINS = [
@@ -397,7 +395,7 @@ function MarkdownAnchor({
               size="xs"
               variant="outline"
             >
-              <FilePlus2Icon />
+              <FileAddIcon />
               {t("reader.createMissingDoc")}
             </Button>
           )}

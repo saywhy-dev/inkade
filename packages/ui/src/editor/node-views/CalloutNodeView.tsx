@@ -2,15 +2,13 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  InfoIcon,
-  LightbulbIcon,
-  ShieldAlertIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
+import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
+import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
 import { useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -40,11 +38,11 @@ export function CalloutNodeView({
   const headingText = customTitle || labelMap[kind];
 
   const iconMap: Readonly<Record<GfmCalloutKind, React.ReactElement>> = {
-    note: <InfoIcon className="size-3.5 text-info-foreground" />,
+    note: <InfoCircleIcon className="size-3.5 text-info-foreground" />,
     tip: <LightbulbIcon className="size-3.5 text-success-foreground" />,
-    important: <AlertCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
-    warning: <AlertTriangleIcon className="size-3.5 text-warning-foreground" />,
-    caution: <ShieldAlertIcon className="size-3.5 text-destructive-foreground" />,
+    important: <DangerCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
+    warning: <DangerTriangleIcon className="size-3.5 text-warning-foreground" />,
+    caution: <ShieldWarningIcon className="size-3.5 text-destructive-foreground" />,
   };
 
   const titleClassMap: Readonly<Record<GfmCalloutKind, string>> = {
@@ -79,7 +77,7 @@ export function CalloutNodeView({
             >
               {iconMap[kind]}
               <span>{headingText}</span>
-              <ChevronDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
+              <AltArrowDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
             </PopoverTrigger>
             <PopoverPopup align="start" className="w-44" viewportClassName="p-1">
               <GlideHighlight

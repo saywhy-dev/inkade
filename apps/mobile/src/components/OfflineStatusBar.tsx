@@ -1,5 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CloudOffIcon, RefreshCwIcon } from "lucide-react-native";
+import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
+import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppStore } from "../store/app-store.ts";
@@ -40,7 +41,7 @@ export function OfflineStatusBar({ onSyncNow }: OfflineStatusBarProps): React.Re
     >
       <View style={styles.left}>
         {isOnline ? (
-          <RefreshCwIcon size={14} color={theme.colors.warning} />
+          <RefreshIcon size={14} color={theme.colors.warning} />
         ) : (
           <CloudOffIcon size={14} color={theme.colors.warning} />
         )}

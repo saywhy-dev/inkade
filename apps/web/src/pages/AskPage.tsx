@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { AskInkadePanel } from "../components/ask/AskInkadePanel.tsx";
 

@@ -1,12 +1,10 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
-import {
-  PlusCircleIcon,
-  RefreshCwIcon,
-  ServerIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react-native";
+import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
+import { CloseIcon } from "@solar-icons/react-native/linear/close";
+import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
+import { ServerIcon } from "@solar-icons/react-native/linear/server";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
 import {
   Pressable,
@@ -81,7 +79,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
           onPress={() => router.back()}
           style={styles.closeBtn}
         >
-          <XIcon size={20} color={theme.colors.foreground} />
+          <CloseIcon size={20} color={theme.colors.foreground} />
         </Pressable>
       </View>
 
@@ -196,7 +194,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                 }}
                 style={[styles.cardActionBtn, { backgroundColor: theme.colors.primary }]}
               >
-                <PlusCircleIcon size={15} color={theme.colors.onPrimary} />
+                <AddCircleIcon size={15} color={theme.colors.onPrimary} />
                 <Text style={[styles.cardActionText, { color: theme.colors.onPrimary }]}>
                   {t("mobile.shell.openQuickCapture")}
                 </Text>
@@ -214,7 +212,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                   },
                 ]}
               >
-                <RefreshCwIcon size={15} color={theme.colors.foreground} />
+                <RefreshIcon size={15} color={theme.colors.foreground} />
                 <Text style={[styles.cardActionText, { color: theme.colors.foreground }]}>
                   {t("mobile.settings.flushQueueBtn")}
                 </Text>
@@ -223,7 +221,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
               <HoldConfirmButton
                 label={t("mobile.settings.holdClearCacheBtn")}
                 holdingLabel={t("mobile.common.keepHolding")}
-                icon={<Trash2Icon size={15} color={theme.colors.destructive} />}
+                icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
                 onConfirm={() => void handleClearCache()}
               />
             </View>

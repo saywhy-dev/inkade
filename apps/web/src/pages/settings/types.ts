@@ -81,6 +81,12 @@ export const SETTINGS_SECTION_CATALOG: readonly SettingsSectionMeta[] = [
       "字体",
       "栏宽",
       "语言",
+      "license",
+      "attribution",
+      "solar",
+      "cc by 4.0",
+      "署名",
+      "开源许可",
     ],
   },
   {

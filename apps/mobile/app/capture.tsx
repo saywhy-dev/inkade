@@ -3,7 +3,8 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
-import { LinkIcon, XIcon } from "lucide-react-native";
+import { CloseIcon } from "@solar-icons/react-native/linear/close";
+import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -312,7 +313,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           onPress={() => router.back()}
           style={styles.closeBtn}
         >
-          <XIcon size={20} color={theme.colors.foreground} />
+          <CloseIcon size={20} color={theme.colors.foreground} />
         </Pressable>
       </View>
 

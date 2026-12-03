@@ -4,7 +4,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Selection } from "@tiptap/pm/state";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import katex from "katex";
-import { CheckIcon, SigmaIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { SigmaIcon } from "../../icons/SolarCustomIcons.tsx";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -167,7 +169,7 @@ export function MathBlockNodeView({
               size="xs"
               variant="ghost"
             >
-              <Trash2Icon className="size-3 text-destructive-foreground" />
+              <TrashBinMinimalisticIcon className="size-3 text-destructive-foreground" />
               {t("common.delete")}
             </Button>
             <Button

@@ -11,7 +11,7 @@ import {
   Switch,
   cn,
 } from "@inkade/ui";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
 
 export interface ViewDisplayOptionItem<T extends string = string> {
@@ -111,7 +111,7 @@ export function ViewDisplayPopover({
           />
         }
       >
-        <SlidersHorizontalIcon className="size-3.5" />
+        <SliderHorizontalIcon className="size-3.5" />
         {!compact ? <span>{t("display.triggerLabel")}</span> : null}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-64" viewportClassName="p-3">

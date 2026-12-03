@@ -1,4 +1,5 @@
 // Utilities & Breakpoints
+export * from "./icons/index.ts";
 export * from "./lib/breakpoints.ts";
 export * from "./lib/utils.ts";
 

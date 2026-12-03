@@ -34,16 +34,14 @@ import {
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  AlertCircleIcon,
-  BotMessageSquareIcon,
-  FilePlus2Icon,
-  SendIcon,
-  Settings2Icon,
-  SparklesIcon,
-  SquareIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { StopIcon } from "@solar-icons/react/linear/stop";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
@@ -586,7 +584,7 @@ export function AskInkadePanel({
                   size="xs"
                   variant="ghost"
                 >
-                  <Settings2Icon className="size-3" />
+                  <Tuning2Icon className="size-3" />
                   <span>{t("ask.configureAiLink")}</span>
                 </Button>
               ) : null}
@@ -601,7 +599,7 @@ export function AskInkadePanel({
                 className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                 role="alert"
               >
-                <AlertCircleIcon className="mt-0.5 size-4 shrink-0" />
+                <DangerCircleIcon className="mt-0.5 size-4 shrink-0" />
                 <span>
                   {t("ask.errorPrefix")}
                   {streamError}
@@ -638,7 +636,7 @@ export function AskInkadePanel({
                   size="sm"
                   variant="outline"
                 >
-                  <FilePlus2Icon className="size-3.5" />
+                  <FileAddIcon className="size-3.5" />
                   <span>
                     {saveArticleMutation.isPending
                       ? t("ask.savingArticle")
@@ -651,7 +649,7 @@ export function AskInkadePanel({
                   size="sm"
                   variant="outline"
                 >
-                  <BotMessageSquareIcon className="size-3.5" />
+                  <ChatSquareCodeIcon className="size-3.5" />
                   <span>
                     {sendAdeMutation.isPending ? t("ask.sendingToAde") : t("ask.sendToAde")}
                   </span>
@@ -662,7 +660,7 @@ export function AskInkadePanel({
                   size="sm"
                   variant="ghost"
                 >
-                  <Trash2Icon className="size-3.5" />
+                  <TrashBinMinimalisticIcon className="size-3.5" />
                   <span>{t("ask.clear")}</span>
                 </Button>
               </div>
@@ -696,12 +694,12 @@ export function AskInkadePanel({
         <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-2">
           {isStreaming ? (
             <Button onClick={handleStop} size="xs" type="button" variant="outline">
-              <SquareIcon className="size-3.5" />
+              <StopIcon className="size-3.5" />
               <span>{t("ask.stop")}</span>
             </Button>
           ) : (
             <Button disabled={!question.trim()} size="xs" type="submit">
-              <SendIcon className="size-3.5" />
+              <PlaneIcon className="size-3.5" />
               <span>{t("ask.submit")}</span>
             </Button>
           )}

@@ -13,14 +13,12 @@ import {
   PopoverTrigger,
   SpaceIcon,
 } from "@inkade/ui";
-import {
-  FolderInputIcon,
-  PinIcon,
-  PinOffIcon,
-  TagIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
+import { TagIcon } from "@solar-icons/react/linear/tag";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 
 export interface LibraryBulkActionBarProps {
@@ -78,7 +76,7 @@ export function LibraryBulkActionBar({
           title={t("library.clearSelection")}
           variant="ghost"
         >
-          <XIcon className="size-3.5" />
+          <CloseIcon className="size-3.5" />
         </Button>
       </div>
 
@@ -89,7 +87,7 @@ export function LibraryBulkActionBar({
               <Button disabled={movePending} size="xs" variant="ghost" />
             }
           >
-            <FolderInputIcon className="size-3.5" />
+            <MoveToFolderIcon className="size-3.5" />
             <span>{t("library.bulkMoveSpace")}</span>
           </MenuTrigger>
           <MenuPopup align="center" side="top">
@@ -151,7 +149,7 @@ export function LibraryBulkActionBar({
           size="xs"
           variant="ghost"
         >
-          <Trash2Icon className="size-3.5 text-destructive" />
+          <TrashBinMinimalisticIcon className="size-3.5 text-destructive" />
           <span className="text-destructive">{t("library.bulkTrash")}</span>
         </Button>
       </div>

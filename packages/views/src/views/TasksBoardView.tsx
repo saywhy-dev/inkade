@@ -22,7 +22,7 @@ import {
   SegmentedControlItem,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import { PlusIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -331,7 +331,7 @@ function BoardColumn({
               onClick={() => setAdding(true)}
               type="button"
             >
-              <PlusIcon className="size-3.5 shrink-0" />
+              <AddIcon className="size-3.5 shrink-0" />
               <span>{t("tasks.boardAddTrigger")}</span>
             </button>
           )}

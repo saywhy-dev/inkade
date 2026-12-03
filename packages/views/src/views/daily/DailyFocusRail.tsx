@@ -17,15 +17,13 @@ import {
   TASK_PRIORITY_STYLES,
   ThinkingIndicator,
 } from "@inkade/ui";
-import {
-  ClockIcon,
-  EyeIcon,
-  FileTextIcon,
-  MoonIcon,
-  RepeatIcon,
-  SendHorizontalIcon,
-  SunIcon,
-} from "lucide-react";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { TaskSchedulePopover } from "../../components/TaskSchedulePopover.tsx";
 import { getAdeStatusLabel } from "./types.ts";
@@ -169,7 +167,7 @@ export function DailyFocusRail({
                     {hasScheduledBlocks && (
                       <div className="flex items-center gap-1 px-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                         {slotKey === "morning" && <SunIcon className="size-3 text-amber-500" />}
-                        {slotKey === "afternoon" && <ClockIcon className="size-3 text-sky-500" />}
+                        {slotKey === "afternoon" && <ClockCircleIcon className="size-3 text-sky-500" />}
                         {slotKey === "evening" && <MoonIcon className="size-3 text-indigo-500" />}
                         <span>{slotLabelByKey[slotKey]}</span>
                       </div>
@@ -266,7 +264,7 @@ export function DailyFocusRail({
                                   title={t("daily.schedulePickAria")}
                                   type="button"
                                 >
-                                  <ClockIcon className="size-2.5" />
+                                  <ClockCircleIcon className="size-2.5" />
                                   {activeDuration !== null && activeDuration > 0 && (
                                     <span>{formatTaskDurationLabel(activeDuration, t)}</span>
                                   )}
@@ -470,7 +468,7 @@ export function DailyFocusRail({
                             size="icon-sm"
                             type="button"
                           >
-                            <SendHorizontalIcon className="size-3.5" />
+                            <Plane2Icon className="size-3.5" />
                           </Button>
                         </div>
                         {binding.steeringQueue && binding.steeringQueue.length > 0 && (

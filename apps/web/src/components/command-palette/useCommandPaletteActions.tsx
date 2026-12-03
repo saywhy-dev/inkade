@@ -17,33 +17,31 @@ import { getTodayDailyDate, shiftDailyDate } from "@inkade/views/lib/dates";
 import { useAccentPreset, useSurfaceTheme } from "@inkade/views/lib/preferences-store";
 import type { ParsedSuperCommandQuery } from "@inkade/views/lib/super-command-parser";
 import type { useNavigate } from "@tanstack/react-router";
-import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  DownloadIcon,
-  FilePlus2Icon,
-  FileTextIcon,
-  FolderKanbanIcon,
-  HardDriveIcon,
-  InboxIcon,
-  KeyboardIcon,
-  KeyRoundIcon,
-  LayoutTemplateIcon,
-  LibraryIcon,
-  MessageSquareCodeIcon,
-  MoonIcon,
-  PaletteIcon,
-  PanelRightCloseIcon,
-  PanelRightIcon,
-  PlugZapIcon,
-  ScrollTextIcon,
-  SettingsIcon,
-  Share2Icon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  SunIcon,
-  ZapIcon,
-} from "lucide-react";
+import { BoltIcon } from "@solar-icons/react/linear/bolt";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { FolderKanbanIcon } from "@solar-icons/react/linear/folder-kanban";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
+import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PaletteIcon } from "@solar-icons/react/linear/palette";
+import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
+import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { ShareIcon } from "@solar-icons/react/linear/share";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import { useCallback, useMemo } from "react";
 import { useInspector } from "../../hooks/use-inspector.tsx";
 
@@ -140,7 +138,7 @@ export function useCommandPaletteActions({
               label: b.title,
               description: b.lastSummary ?? t("command.waitingThreadStatus"),
               shortcut: t("command.waitingThreadStatus"),
-              icon: <MessageSquareCodeIcon className="size-4 text-amber-600 dark:text-amber-400" />,
+              icon: <ChatSquareCodeIcon className="size-4 text-amber-600 dark:text-amber-400" />,
               alwaysShow: true,
               onSelect: () => {
                 const doc = docById.get(b.documentId);
@@ -217,7 +215,7 @@ export function useCommandPaletteActions({
         id: `jump-date:${targetDate}`,
         label: t("command.jumpDateLabel", { date: targetDate }),
         description: t("command.jumpDateDesc", { date: targetDate }),
-        icon: <CalendarDaysIcon className="size-4 text-amber-600 dark:text-amber-400" />,
+        icon: <CalendarIcon className="size-4 text-amber-600 dark:text-amber-400" />,
         alwaysShow: true,
         onSelect: () => void navigate({ to: "/daily/$date", params: { date: targetDate } }),
       });
@@ -321,7 +319,7 @@ export function useCommandPaletteActions({
         label: t("command.goDailyLabel"),
         description: t("command.goDailyDesc"),
         shortcut: "G D",
-        icon: <CalendarDaysIcon className="size-4" />,
+        icon: <CalendarIcon className="size-4" />,
         keywords: ["daily", "today", "outline"],
         onSelect: () => void navigate({ to: "/daily" }),
       },
@@ -329,7 +327,7 @@ export function useCommandPaletteActions({
         id: "jump-yesterday",
         label: t("command.jumpYesterdayLabel"),
         description: t("command.jumpYesterdayDesc"),
-        icon: <CalendarDaysIcon className="size-4" />,
+        icon: <CalendarIcon className="size-4" />,
         keywords: ["yesterday", "daily", yesterdayDate],
         onSelect: () => void navigate({ to: "/daily/$date", params: { date: yesterdayDate } }),
       },
@@ -337,7 +335,7 @@ export function useCommandPaletteActions({
         id: "jump-tomorrow",
         label: t("command.jumpTomorrowLabel"),
         description: t("command.jumpTomorrowDesc"),
-        icon: <CalendarDaysIcon className="size-4" />,
+        icon: <CalendarIcon className="size-4" />,
         keywords: ["tomorrow", "daily", tomorrowDate],
         onSelect: () => void navigate({ to: "/daily/$date", params: { date: tomorrowDate } }),
       },
@@ -346,7 +344,7 @@ export function useCommandPaletteActions({
         id: "open-daily-serendipity",
         label: t("command.openSerendipityLabel"),
         description: t("command.openSerendipityDesc"),
-        icon: <CalendarDaysIcon className="size-4 text-muted-foreground" />,
+        icon: <CalendarIcon className="size-4 text-muted-foreground" />,
         keywords: ["serendipity", "review", "random", "notes", "daily"],
         onSelect: () => {
           if (!pathname.startsWith("/daily")) {
@@ -400,7 +398,7 @@ export function useCommandPaletteActions({
         label: t("command.goThreadsLabel"),
         description: t("command.goThreadsDesc"),
         shortcut: "G T",
-        icon: <MessageSquareCodeIcon className="size-4" />,
+        icon: <ChatSquareCodeIcon className="size-4" />,
         keywords: ["threads", "ade", "agent", "mcp", "bindings"],
         onSelect: () => void navigate({ to: "/threads" }),
       },
@@ -427,7 +425,7 @@ export function useCommandPaletteActions({
         label: t("command.goConnectLabel"),
         description: t("command.goConnectDesc"),
         shortcut: "G C",
-        icon: <PlugZapIcon className="size-4" />,
+        icon: <PlugCircleIcon className="size-4" />,
         keywords: ["connect", "mcp", "claude", "cursor", "codex", "opencode", "pack"],
         onSelect: () => void navigate({ to: "/connect" }),
       },
@@ -436,7 +434,7 @@ export function useCommandPaletteActions({
         label: t("command.quickCaptureLabel"),
         description: t("command.quickCaptureDesc"),
         shortcut: "C",
-        icon: <ZapIcon className="size-4" />,
+        icon: <BoltIcon className="size-4" />,
         keywords: ["capture", "note", "quick"],
         onSelect: onQuickCapture,
       },
@@ -444,7 +442,7 @@ export function useCommandPaletteActions({
         id: "new-article",
         label: t("command.newArticleLabel"),
         description: t("command.newArticleDesc"),
-        icon: <FilePlus2Icon className="size-4" />,
+        icon: <FileAddIcon className="size-4" />,
         keywords: ["new", "create", "article", "document"],
         onSelect: onNewDocument,
       },
@@ -512,7 +510,7 @@ export function useCommandPaletteActions({
         id: "go-settings-templates",
         label: t("command.goSettingsTemplatesLabel"),
         description: t("command.goSettingsTemplatesDesc"),
-        icon: <LayoutTemplateIcon className="size-4" />,
+        icon: <LayoutFreeformIcon className="size-4" />,
         keywords: ["settings", "templates", "daily", "markdown"],
         onSelect: () => navigateToSettingsSection("templates"),
       },
@@ -520,7 +518,7 @@ export function useCommandPaletteActions({
         id: "go-settings-storage",
         label: t("command.goSettingsStorageLabel"),
         description: t("command.goSettingsStorageDesc"),
-        icon: <HardDriveIcon className="size-4" />,
+        icon: <SsdRoundIcon className="size-4" />,
         keywords: ["settings", "storage", "attachments", "media", "tags", "orphan"],
         onSelect: () => navigateToSettingsSection("storage"),
       },
@@ -528,7 +526,7 @@ export function useCommandPaletteActions({
         id: "go-settings-tokens",
         label: t("command.goSettingsTokensLabel"),
         description: t("command.goSettingsTokensDesc"),
-        icon: <KeyRoundIcon className="size-4" />,
+        icon: <KeyMinimalisticIcon className="size-4" />,
         keywords: ["settings", "token", "api", "mcp", "bearer"],
         onSelect: () => navigateToSettingsSection("tokens"),
       },
@@ -544,7 +542,7 @@ export function useCommandPaletteActions({
         id: "go-settings-audit-logs",
         label: t("command.goSettingsAuditLogsLabel"),
         description: t("command.goSettingsAuditLogsDesc"),
-        icon: <ScrollTextIcon className="size-4" />,
+        icon: <DocumentTextIcon className="size-4" />,
         keywords: ["settings", "audit", "logs", "security", "mcp", "allowed", "denied"],
         onSelect: () => navigateToSettingsSection("audit-logs"),
       },
@@ -560,7 +558,7 @@ export function useCommandPaletteActions({
         id: "go-settings-share-links",
         label: t("command.goSettingsShareLinksLabel"),
         description: t("command.goSettingsShareLinksDesc"),
-        icon: <Share2Icon className="size-4" />,
+        icon: <ShareIcon className="size-4" />,
         keywords: ["settings", "share", "links", "public", "revoke"],
         onSelect: () => navigateToSettingsSection("share-links"),
       },

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Card, Field, FieldLabel, Kbd, Separator, Textarea } from "@inkade/ui/primitives";
-import { Highlighter } from "lucide-react";
+import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../shared/clipper-ui-helpers.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
@@ -24,7 +24,7 @@ export function PopupHighlightForm({
     <Card className="gap-2.5 rounded-lg px-3 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-muted-foreground">
-          <Highlighter className="size-3" />
+          <HighlighterIcon className="size-3" />
           <span>{t("clipper.selectionHeading")}</span>
         </span>
         <span className="text-[11px] text-muted-foreground tabular-nums">
@@ -75,7 +75,7 @@ export function PopupHighlightForm({
           onClick={onSyncHighlight}
           size="sm"
         >
-          <Highlighter className="size-3.5" />
+          <HighlighterIcon className="size-3.5" />
           <span>
             {submittingHighlight ? t("clipper.syncingHighlight") : t("clipper.syncHighlightBtn")}
           </span>

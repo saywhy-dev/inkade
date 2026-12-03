@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
-import { RefreshCw, Trash2 } from "lucide-react";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type { ClipperOfflineQueueItem } from "../../shared/storage.ts";
 import { ShortcutsPanel } from "../ShortcutsPanel.tsx";
 
@@ -41,11 +42,11 @@ export function OptionsSystemSection({
               size="xs"
               variant="outline"
             >
-              <RefreshCw className="size-3" />
+              <RefreshIcon className="size-3" />
               <span>{t("clipper.offlineQueueFlushBtn")}</span>
             </Button>
             <HoldConfirmButton disabled={offlineQueue.length === 0} onConfirm={onClearQueue} size="sm">
-              <Trash2 className="size-3" />
+              <TrashBinMinimalisticIcon className="size-3" />
               <span>{t("clipper.offlineQueueClearBtn")}</span>
             </HoldConfirmButton>
           </div>
@@ -75,7 +76,7 @@ export function OptionsSystemSection({
                     title={t("common.retry")}
                     variant="outline"
                   >
-                    <RefreshCw className="size-3" />
+                    <RefreshIcon className="size-3" />
                   </Button>
                   <Button
                     aria-label={t("common.remove")}
@@ -85,7 +86,7 @@ export function OptionsSystemSection({
                     title={t("common.remove")}
                     variant="outline"
                   >
-                    <Trash2 className="size-3" />
+                    <TrashBinMinimalisticIcon className="size-3" />
                   </Button>
                 </div>
               </div>

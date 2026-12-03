@@ -2,7 +2,10 @@
 
 import type { HighlightColor, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CopyIcon, MessageSquarePlusIcon, PencilIcon, QuoteIcon } from "lucide-react";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { Button } from "../../primitives/button.tsx";
@@ -157,7 +160,7 @@ export function ReaderSelectionToolbar({
               size="xs"
               variant="ghost"
             >
-              <PencilIcon />
+              <Pen2Icon />
               {t("reader.addNote")}
             </Button>
             <span aria-hidden className="mx-1 h-4 w-px bg-border" />
@@ -174,7 +177,7 @@ export function ReaderSelectionToolbar({
             size="xs"
             variant="default"
           >
-            <MessageSquarePlusIcon />
+            <ChatSquarePlusIcon />
             {t("reader.askAgent")}
           </Button>
         )}

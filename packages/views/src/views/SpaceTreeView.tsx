@@ -18,18 +18,16 @@ import {
   SpaceIcon,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  ArchiveIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FilePlus2Icon,
-  FolderPlusIcon,
-  GlobeIcon,
-  GripVerticalIcon,
-  MoreHorizontalIcon,
-  PencilIcon,
-  PlusIcon,
-} from "lucide-react";
+import { AddFolderIcon } from "@solar-icons/react/linear/add-folder";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useInkadeViewsContext } from "../context.tsx";
@@ -337,9 +335,9 @@ export function SpaceTreeView({
                 type="button"
               >
                 {isExpanded ? (
-                  <ChevronDownIcon className="size-3.5" />
+                  <AltArrowDownIcon className="size-3.5" />
                 ) : (
-                  <ChevronRightIcon className="size-3.5" />
+                  <AltArrowRightIcon className="size-3.5" />
                 )}
               </button>
             ) : isReadOnly ? (
@@ -355,6 +353,7 @@ export function SpaceTreeView({
 
             <button
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-left"
+              data-kubai-trigger=""
               onClick={() => {
                 onSelectSpace?.(item.space);
                 navigation.openSpace(item.space.id);
@@ -381,7 +380,7 @@ export function SpaceTreeView({
                     title={t("nav.quickCreateInSpace", { name: item.space.name })}
                     type="button"
                   >
-                    <PlusIcon className="size-3.5" />
+                    <AddIcon className="size-3.5" />
                   </button>
 
                   <Menu>
@@ -394,19 +393,19 @@ export function SpaceTreeView({
                         />
                       }
                     >
-                      <MoreHorizontalIcon className="size-3.5" />
+                      <MenuDotsIcon className="size-3.5" />
                     </MenuTrigger>
                     <MenuPopup align="end">
                       <MenuItem onClick={() => triggerSpaceDialog({ editingSpace: item.space })}>
-                        <PencilIcon />
+                        <Pen2Icon />
                         {t("nav.renameOrEdit")}
                       </MenuItem>
                       <MenuItem onClick={() => triggerSpaceDialog({ defaultParentId: item.space.id })}>
-                        <FolderPlusIcon />
+                        <AddFolderIcon />
                         {t("nav.createSubspace")}
                       </MenuItem>
                       <MenuItem onClick={() => triggerCreateDoc(item.space)}>
-                        <FilePlus2Icon />
+                        <FileAddIcon />
                         {t("nav.newDocHere")}
                       </MenuItem>
                       {onPublishGarden ? (

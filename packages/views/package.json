@@ -45,7 +45,7 @@
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.13.0",
     "date-fns": "^4.1.0",
-    "lucide-react": "^1.78.0",
+    "@solar-icons/react": "^2.8.0",
     "papaparse": "^5.7.1",
     "react-hook-form": "^7.92.0",
     "react-resizable-panels": "^4.24.2",

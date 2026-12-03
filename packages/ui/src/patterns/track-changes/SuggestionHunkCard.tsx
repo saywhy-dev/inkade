@@ -1,7 +1,10 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon, MessageSquarePlusIcon, SendIcon, XIcon } from "lucide-react";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { Badge } from "../../primitives/badge.tsx";
@@ -107,7 +110,7 @@ export function SuggestionHunkCard({
             size="xs"
             variant={decision === "rejected" ? "destructive" : "ghost"}
           >
-            <XIcon />
+            <CloseIcon />
             {t("reader.rejectHunk")}
           </Button>
           {hasCommentHandler && (
@@ -119,7 +122,7 @@ export function SuggestionHunkCard({
               size="xs"
               variant="ghost"
             >
-              <MessageSquarePlusIcon />
+              <ChatSquarePlusIcon />
               {t("reader.commentRework")}
             </Button>
           )}
@@ -176,7 +179,7 @@ export function SuggestionHunkCard({
               value={commentDraft}
             />
             <Button size="sm" type="submit">
-              <SendIcon />
+              <PlaneIcon />
               {t("reader.sendReworkToAde")}
             </Button>
           </form>

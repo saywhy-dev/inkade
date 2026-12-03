@@ -3,12 +3,10 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
-import {
-  PlusCircleIcon,
-  RefreshCwIcon,
-  SettingsIcon,
-  WifiOffIcon,
-} from "lucide-react-native";
+import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
+import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
+import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
+import { WiFiOffIcon } from "@solar-icons/react-native/linear/wi-fi-off";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -338,7 +336,7 @@ export default function WebWorkspaceScreen(): React.ReactElement {
               ]}
             >
               <View style={styles.fallbackHeader}>
-                <WifiOffIcon size={20} color={theme.colors.warning} />
+                <WiFiOffIcon size={20} color={theme.colors.warning} />
                 <Text style={[styles.fallbackTitle, { color: theme.colors.foreground }]}>
                   {t("mobile.shell.webUnavailableTitle")}
                 </Text>
@@ -355,7 +353,7 @@ export default function WebWorkspaceScreen(): React.ReactElement {
                 }
                 style={[styles.primaryBtn, { backgroundColor: theme.colors.primary }]}
               >
-                <PlusCircleIcon size={17} color={theme.colors.onPrimary} />
+                <AddCircleIcon size={17} color={theme.colors.onPrimary} />
                 <Text style={[styles.primaryBtnText, { color: theme.colors.onPrimary }]}>
                   {t("mobile.shell.openQuickCapture")}
                 </Text>
@@ -373,7 +371,7 @@ export default function WebWorkspaceScreen(): React.ReactElement {
                     { backgroundColor: theme.colors.background, borderColor: theme.colors.border },
                   ]}
                 >
-                  <RefreshCwIcon size={15} color={theme.colors.foreground} />
+                  <RefreshIcon size={15} color={theme.colors.foreground} />
                   <Text style={[styles.secondaryBtnText, { color: theme.colors.foreground }]}>
                     {t("mobile.shell.retryWeb")}
                   </Text>

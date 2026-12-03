@@ -18,7 +18,13 @@ import {
   Textarea,
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
-import { BookmarkCheck, BookOpen, ChevronDown, Crop, Eye, Sparkles, X } from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { Book2Icon } from "@solar-icons/react/linear/book-2";
+import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CropIcon } from "@solar-icons/react/linear/crop";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { isAiProviderReady } from "../../core/interpreter.ts";
 import { TagChipsInput } from "../TagChipsInput.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
@@ -120,7 +126,7 @@ export function PopupClipForm({
             size="xs"
             variant="outline"
           >
-            <Eye className="size-3" />
+            <EyeIcon className="size-3" />
             <span>{t("clipper.previewMarkdownBtn")}</span>
           </Button>
           <Button
@@ -130,7 +136,7 @@ export function PopupClipForm({
             title={t("clipper.regionPickerBtn")}
             variant="outline"
           >
-            <Crop className="size-3" />
+            <CropIcon className="size-3" />
           </Button>
           <Button
             aria-label={t("clipper.readerViewBtn")}
@@ -139,7 +145,7 @@ export function PopupClipForm({
             title={t("clipper.readerViewBtn")}
             variant="outline"
           >
-            <BookOpen className="size-3" />
+            <Book2Icon className="size-3" />
           </Button>
         </div>
       </div>
@@ -222,7 +228,7 @@ export function PopupClipForm({
             }
             variant="outline"
           >
-            {aiEnriching ? <ThinkingIndicator size="sm" /> : <Sparkles className="size-3" />}
+            {aiEnriching ? <ThinkingIndicator size="sm" /> : <SparklesIcon className="size-3" />}
             <span>{aiEnriching ? t("clipper.aiEnriching") : t("clipper.aiEnrichBtn")}</span>
           </Button>
         </div>
@@ -250,7 +256,7 @@ export function PopupClipForm({
               onClick={() => setField("aiSummaryText", "")}
               type="button"
             >
-              <X className="size-3" />
+              <CloseIcon className="size-3" />
             </button>
           </div>
           <Textarea
@@ -269,7 +275,7 @@ export function PopupClipForm({
         type="button"
       >
         <span className="truncate">{advancedSummary}</span>
-        <ChevronDown
+        <AltArrowDownIcon
           className={cn(
             "size-3.5 shrink-0 transition-transform duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
             showAdvanced && "rotate-180",
@@ -342,7 +348,7 @@ export function PopupClipForm({
             onClick={() => onClipPage("update-body")}
             size="sm"
           >
-            <BookmarkCheck className="size-3.5" />
+            <BookmarkCheckIcon className="size-3.5" />
             <span>
               {submittingClip ? t("clipper.clippingPage") : t("clipper.updateExistingClipBtn")}
             </span>
@@ -375,7 +381,7 @@ export function PopupClipForm({
             onClick={() => onClipPage("create-new")}
             size="sm"
           >
-            <BookmarkCheck className="size-3.5" />
+            <BookmarkCheckIcon className="size-3.5" />
             <span>{submittingClip ? t("clipper.clippingPage") : t("clipper.clipPageBtn")}</span>
             {!submittingClip ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
           </Button>

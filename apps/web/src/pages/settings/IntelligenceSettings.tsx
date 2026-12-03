@@ -42,16 +42,14 @@ import {
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CheckCircle2Icon,
-  CpuIcon,
-  DatabaseIcon,
-  KeyRoundIcon,
-  PlugZapIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CpuIcon } from "@solar-icons/react/linear/cpu";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -537,7 +535,7 @@ export function IntelligenceSettings(): React.ReactElement {
               size="sm"
               variant="outline"
             >
-              <RefreshCwIcon className={reindexMutation.isPending ? "animate-spin" : undefined} />
+              <RefreshIcon className={reindexMutation.isPending ? "animate-spin" : undefined} />
               <span>
                 {reindexMutation.isPending
                   ? t("settings.ragReindexingAction")
@@ -572,7 +570,7 @@ export function IntelligenceSettings(): React.ReactElement {
               className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-foreground"
               role="status"
             >
-              <CheckCircle2Icon className="size-4 shrink-0" />
+              <CheckCircleIcon className="size-4 shrink-0" />
               <span>
                 {t("settings.ragReindexResultBanner", {
                   indexed: lastResult.indexedCount,
@@ -715,7 +713,7 @@ export function IntelligenceSettings(): React.ReactElement {
                                 : t("settings.aiApiKeyEmptyPlaceholder")
                             }
                             size="sm"
-                            startAddon={<KeyRoundIcon className="size-3.5 text-muted-foreground" />}
+                            startAddon={<KeyMinimalisticIcon className="size-3.5 text-muted-foreground" />}
                             type="password"
                             value={field.value}
                             onBlur={field.onBlur}
@@ -739,7 +737,7 @@ export function IntelligenceSettings(): React.ReactElement {
                             type="button"
                             variant="outline"
                           >
-                            <Trash2Icon className="size-3.5" />
+                            <TrashBinMinimalisticIcon className="size-3.5" />
                             <span>{t("settings.embClearKeyAction")}</span>
                           </Button>
                         ) : null}
@@ -764,7 +762,7 @@ export function IntelligenceSettings(): React.ReactElement {
                   type="button"
                   variant="outline"
                 >
-                  <PlugZapIcon className="size-3.5" />
+                  <PlugCircleIcon className="size-3.5" />
                   <span>
                     {testEmbMutation.isPending
                       ? t("settings.embTestingAction")
@@ -773,7 +771,7 @@ export function IntelligenceSettings(): React.ReactElement {
                 </Button>
                 {lastEmbTest ? (
                   <span className="inline-flex items-center gap-1.5 text-xs text-success-foreground tabular-nums">
-                    <CheckCircle2Icon className="size-3.5" />
+                    <CheckCircleIcon className="size-3.5" />
                     {t("settings.embTestSuccess", {
                       dimensions: lastEmbTest.dimensions,
                       latencyMs: lastEmbTest.latencyMs,
@@ -945,7 +943,7 @@ export function IntelligenceSettings(): React.ReactElement {
                                 : t("settings.aiApiKeyEmptyPlaceholder")
                             }
                             size="sm"
-                            startAddon={<KeyRoundIcon className="size-3.5 text-muted-foreground" />}
+                            startAddon={<KeyMinimalisticIcon className="size-3.5 text-muted-foreground" />}
                             type="password"
                             value={field.value}
                             onBlur={field.onBlur}
@@ -968,7 +966,7 @@ export function IntelligenceSettings(): React.ReactElement {
                             type="button"
                             variant="outline"
                           >
-                            <Trash2Icon className="size-3.5" />
+                            <TrashBinMinimalisticIcon className="size-3.5" />
                             <span>{t("settings.aiClearKeyAction")}</span>
                           </Button>
                         )}

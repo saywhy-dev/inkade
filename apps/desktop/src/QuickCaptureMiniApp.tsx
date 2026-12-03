@@ -6,15 +6,13 @@ import {
   useInkadeTranslation,
 } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
-import {
-  CalendarPlus,
-  Globe,
-  Languages,
-  Send,
-  Settings2,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TranslateIcon } from "@solar-icons/react/linear/translate";
+import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_QUICK_CAPTURE_SHORTCUT,
@@ -260,7 +258,7 @@ export function QuickCaptureMiniView() {
               justifyContent: "center",
             }}
           >
-            <Sparkles size={13} />
+            <SparklesIcon size={13} />
           </span>
           <div>
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t("desktop.quickCaptureTitle")}</div>
@@ -277,7 +275,7 @@ export function QuickCaptureMiniView() {
             title={t("desktop.languageToggle")}
             type="button"
           >
-            <Languages size={14} />
+            <TranslateIcon size={14} />
           </button>
           <button
             onClick={() => setShowSettings((prev) => !prev)}
@@ -285,7 +283,7 @@ export function QuickCaptureMiniView() {
             title={t("desktop.configureConnection")}
             type="button"
           >
-            <Settings2 size={14} />
+            <Tuning2Icon size={14} />
           </button>
           <button
             onClick={() => void toggleQuickCaptureWindow(false)}
@@ -293,7 +291,7 @@ export function QuickCaptureMiniView() {
             title={t("desktop.closeWindow")}
             type="button"
           >
-            <X size={14} />
+            <CloseIcon size={14} />
           </button>
         </div>
       </header>
@@ -340,7 +338,7 @@ export function QuickCaptureMiniView() {
           style={modePillStyle(mode === "note")}
           type="button"
         >
-          <Sparkles size={12} />
+          <SparklesIcon size={12} />
           <span>{t("desktop.modeNote")}</span>
         </button>
         <button
@@ -348,7 +346,7 @@ export function QuickCaptureMiniView() {
           style={modePillStyle(mode === "clip-url")}
           type="button"
         >
-          <Globe size={12} />
+          <GlobeIcon size={12} />
           <span>{t("desktop.modeClipUrl")}</span>
         </button>
         <button
@@ -356,7 +354,7 @@ export function QuickCaptureMiniView() {
           style={modePillStyle(mode === "daily")}
           type="button"
         >
-          <CalendarPlus size={12} />
+          <CalendarPlusIcon size={12} />
           <span>{t("desktop.modeDaily")}</span>
         </button>
       </div>
@@ -434,7 +432,7 @@ export function QuickCaptureMiniView() {
             style={primaryButtonStyle}
             type="submit"
           >
-            <Send size={13} />
+            <PlaneIcon size={13} />
             <span>
               {submitting ? t("desktop.submittingCapture") : t("desktop.submitCapture")}
             </span>

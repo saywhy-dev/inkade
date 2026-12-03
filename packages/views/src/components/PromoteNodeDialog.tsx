@@ -33,7 +33,7 @@ import {
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FileOutputIcon } from "lucide-react";
+import { ExportIcon } from "@solar-icons/react/linear/export";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
@@ -244,7 +244,7 @@ export function PromoteNodeDialog({
                 {t("common.cancel")}
               </Button>
               <Button loading={mutation.isPending} type="submit">
-                <FileOutputIcon />
+                <ExportIcon />
                 {t("dialogs.confirmPromote")}
               </Button>
             </DialogFooter>

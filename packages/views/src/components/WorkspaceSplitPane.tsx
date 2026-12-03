@@ -32,7 +32,10 @@ import {
   Skeleton,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRightIcon, CalendarDaysIcon, Columns2Icon, XIcon } from "lucide-react";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useInkadeViewsContext } from "../context.tsx";
@@ -215,7 +218,7 @@ export function WorkspaceSplitPane({
             size="xs"
             variant={splitMode === "daily" ? "secondary" : "ghost"}
           >
-            <CalendarDaysIcon />
+            <CalendarIcon />
             {t("document.splitPaneTodayDaily")}
           </Button>
 
@@ -273,7 +276,7 @@ export function WorkspaceSplitPane({
               title={t("splitView.swapPanes")}
               variant="ghost"
             >
-              <ArrowLeftRightIcon />
+              <TransferHorizontalIcon />
             </Button>
           ) : null}
 
@@ -284,7 +287,7 @@ export function WorkspaceSplitPane({
             title={t("splitView.closeSplit")}
             variant="ghost"
           >
-            <XIcon />
+            <CloseIcon />
           </Button>
         </div>
       </div>

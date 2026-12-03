@@ -9,7 +9,8 @@ import {
   DrawerTitle,
 } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { Maximize2Icon, SparklesIcon } from "lucide-react";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { AskInkadePanel } from "./ask/AskInkadePanel.tsx";
 
@@ -49,7 +50,7 @@ export function AskInkadeDrawer({
             size="xs"
             variant="outline"
           >
-            <Maximize2Icon className="size-3" />
+            <MaximizeIcon className="size-3" />
             <span>{t("ask.openFullPage")}</span>
           </Button>
         </DrawerHeader>

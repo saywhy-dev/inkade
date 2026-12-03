@@ -5,16 +5,14 @@ import type { SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import {
-  CheckIcon,
-  RotateCwIcon,
-  SendIcon,
-  SettingsIcon,
-  SparklesIcon,
-  SquareIcon,
-  Wand2Icon,
-  XIcon,
-} from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RotateClockwiseIcon } from "@solar-icons/react/linear/rotate-clockwise";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { StopIcon } from "@solar-icons/react/linear/stop";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -270,7 +268,7 @@ export function AdeInlineActionMenu({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <Wand2Icon className="size-3.5 text-primary" />
+          <MagicWand2Icon className="size-3.5 text-primary" />
           {menuTitle}
         </span>
         <Button
@@ -280,7 +278,7 @@ export function AdeInlineActionMenu({
           type="button"
           variant="ghost"
         >
-          <XIcon />
+          <CloseIcon />
         </Button>
       </div>
 
@@ -328,7 +326,7 @@ export function AdeInlineActionMenu({
             type="button"
             variant="outline"
           >
-            <SquareIcon className="size-3.5" />
+            <StopIcon className="size-3.5" />
           </Button>
         ) : (
           <Button
@@ -336,7 +334,7 @@ export function AdeInlineActionMenu({
             size="icon-sm"
             type="submit"
           >
-            {hasAiHandler ? <SparklesIcon /> : <SendIcon />}
+            {hasAiHandler ? <SparklesIcon /> : <PlaneIcon />}
           </Button>
         )}
       </form>
@@ -413,7 +411,7 @@ export function AdeInlineActionMenu({
                   type="button"
                   variant="ghost"
                 >
-                  <RotateCwIcon className="size-3" />
+                  <RotateClockwiseIcon className="size-3" />
                   <span>{t("editor.aiRegenerate")}</span>
                 </Button>
               )}
@@ -477,7 +475,7 @@ export function AdeInlineActionMenu({
             type="button"
             variant={hasAiHandler ? "secondary" : "default"}
           >
-            <SendIcon />
+            <PlaneIcon />
             {t("editor.aiDispatchAde")}
           </Button>
         </div>

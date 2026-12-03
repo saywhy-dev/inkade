@@ -23,21 +23,19 @@ import {
   TagList,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  ArrowRightIcon,
-  CalendarDaysIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  CircleDashedIcon,
-  ClockIcon,
-  FileTextIcon,
-  ListChecksIcon,
-  MoonIcon,
-  PanelRightOpenIcon,
-  RepeatIcon,
-  SendIcon,
-  SunIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { ListCheckMinimalisticIcon } from "@solar-icons/react/linear/list-check-minimalistic";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { useState } from "react";
 import { computeDeferTargetDate } from "../lib/daily-studio.ts";
@@ -205,7 +203,7 @@ export function TaskItemCard({
                 : "text-muted-foreground",
           )}
         >
-          <CalendarDaysIcon className="size-3 shrink-0" />
+          <CalendarIcon className="size-3 shrink-0" />
           <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
           {isToday && <span>· {t("tasks.todayBadge")}</span>}
           {isTomorrow && <span>· {t("tasks.tomorrowBadge")}</span>}
@@ -219,7 +217,7 @@ export function TaskItemCard({
 
       {effectiveStartMin !== null && (
         <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums">
-          <ClockIcon className="size-3 shrink-0 text-primary" />
+          <ClockCircleIcon className="size-3 shrink-0 text-primary" />
           <span>{formatScheduledStartMin(effectiveStartMin)}</span>
         </span>
       )}
@@ -231,7 +229,7 @@ export function TaskItemCard({
           ) : effectiveSlot === "evening" ? (
             <MoonIcon className="size-3 shrink-0 text-indigo-500" />
           ) : (
-            <ClockIcon className="size-3 shrink-0 text-sky-500" />
+            <ClockCircleIcon className="size-3 shrink-0 text-sky-500" />
           )}
           <span>
             {effectiveSlot === "evening" && isToday
@@ -243,7 +241,7 @@ export function TaskItemCard({
 
       {effectiveDuration !== null && effectiveDuration > 0 && (
         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-          <ClockIcon className="size-3 shrink-0" />
+          <ClockCircleIcon className="size-3 shrink-0" />
           <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
         </span>
       )}
@@ -289,14 +287,14 @@ export function TaskItemCard({
           }}
           type="button"
         >
-          <ListChecksIcon className="size-3 shrink-0" />
+          <ListCheckMinimalisticIcon className="size-3 shrink-0" />
           <span>
             {t("tasks.subtasksProgress", {
               done: subtasksDone,
               total: subtasks.length,
             })}
           </span>
-          <ChevronDownIcon
+          <AltArrowDownIcon
             className={cn(
               "size-3 transition-transform duration-[var(--duration-micro)]",
               subtasksExpanded && "rotate-180",
@@ -565,7 +563,7 @@ export function TaskItemCard({
               title={t("tasks.dispatchAde")}
               variant="ghost"
             >
-              <SendIcon className="size-3.5" />
+              <PlaneIcon className="size-3.5" />
               <span className="hidden md:inline">{t("tasks.dispatchAde")}</span>
             </Button>
           )}

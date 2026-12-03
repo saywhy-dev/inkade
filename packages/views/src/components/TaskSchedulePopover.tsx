@@ -25,17 +25,15 @@ import {
   PopoverTrigger,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  ArrowRightIcon,
-  CalendarClockIcon,
-  CalendarDaysIcon,
-  ClockIcon,
-  FlagIcon,
-  InboxIcon,
-  MoonIcon,
-  RepeatIcon,
-  SunIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { useEffect, useState } from "react";
 import { computeDeferTargetDate } from "../lib/daily-studio.ts";
@@ -149,7 +147,7 @@ export function TaskSchedulePopover({
       title={triggerAriaLabel ?? t("tasks.whenLabel")}
       variant="ghost"
     >
-      <CalendarClockIcon className="size-3.5" />
+      <CalendarMarkIcon className="size-3.5" />
       {!compact && <span className="hidden sm:inline">{t("tasks.whenLabel")}</span>}
     </Button>
   );
@@ -212,7 +210,7 @@ export function TaskSchedulePopover({
             size="xs"
             variant={value.scheduledDate === tomorrowDate ? "secondary" : "ghost"}
           >
-            <CalendarDaysIcon className="size-3.5 text-sky-500" />
+            <CalendarIcon className="size-3.5 text-sky-500" />
             <span className="flex-1 truncate text-left">{t("tasks.whenTomorrow")}</span>
             <span className="font-mono text-[10px] text-muted-foreground">
               {tomorrowDate.slice(5)}
@@ -285,7 +283,7 @@ export function TaskSchedulePopover({
         <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
           <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
             <span className="flex items-center gap-1">
-              <ClockIcon className="size-3" />
+              <ClockCircleIcon className="size-3" />
               <span>{t("tasks.startTimeLabel")}</span>
             </span>
             {resolvedStartMin !== null && (
@@ -354,7 +352,7 @@ export function TaskSchedulePopover({
         {/* Timeblock Slot Selector */}
         <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
           <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-            <ClockIcon className="size-3" />
+            <ClockCircleIcon className="size-3" />
             <span>{t("tasks.slotLabel")}</span>
           </span>
           <div className="grid grid-cols-2 gap-1">
@@ -385,7 +383,7 @@ export function TaskSchedulePopover({
                   ) : slot === "evening" ? (
                     <MoonIcon className="size-3 text-indigo-500" />
                   ) : (
-                    <ClockIcon className="size-3 text-sky-500" />
+                    <ClockCircleIcon className="size-3 text-sky-500" />
                   )}
                   <span className="truncate">{t(getTaskSlotLabelKey(slot))}</span>
                 </Button>

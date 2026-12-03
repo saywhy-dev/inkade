@@ -19,17 +19,15 @@ import {
   SegmentedControlItem,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  CalendarDaysIcon,
-  CircleDashedIcon,
-  ClockIcon,
-  FlagIcon,
-  MoonIcon,
-  PlusIcon,
-  RepeatIcon,
-  SparklesIcon,
-  SunIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useMediaQuery } from "usehooks-ts";
@@ -88,7 +86,7 @@ export function TasksQuickAddBar({
                       field.ref(node);
                     }}
                     size="sm"
-                    startAddon={<PlusIcon />}
+                    startAddon={<AddIcon />}
                     title={t("tasks.quickSyntaxHint")}
                   />
                 </FormControl>
@@ -115,7 +113,7 @@ export function TasksQuickAddBar({
             ))}
           </SegmentedControl>
           <Button disabled={!watchedText.trim() || isPending} size="sm" type="submit">
-            <PlusIcon className="size-3.5" />
+            <AddIcon className="size-3.5" />
             <span>{t("tasks.quickAddSubmit")}</span>
           </Button>
         </div>
@@ -150,7 +148,7 @@ export function TasksQuickAddBar({
                 </>
               ) : (
                 <>
-                  <CalendarDaysIcon className="size-3" />
+                  <CalendarIcon className="size-3" />
                   <span className="font-mono">{parsedQuickSyntax.scheduledDate}</span>
                 </>
               )}
@@ -163,20 +161,20 @@ export function TasksQuickAddBar({
               ) : parsedQuickSyntax.scheduledSlot === "evening" ? (
                 <MoonIcon className="size-3 text-indigo-500" />
               ) : (
-                <ClockIcon className="size-3 text-sky-500" />
+                <ClockCircleIcon className="size-3 text-sky-500" />
               )}
               <span>{t(getTaskSlotLabelKey(parsedQuickSyntax.scheduledSlot))}</span>
             </Badge>
           )}
           {parsedQuickSyntax.durationMin !== undefined && (
             <Badge className="font-mono tabular-nums" size="sm" variant="outline">
-              <ClockIcon className="size-3" />
+              <ClockCircleIcon className="size-3" />
               <span>{formatTaskDurationLabel(parsedQuickSyntax.durationMin, t)}</span>
             </Badge>
           )}
           {parsedQuickSyntax.scheduledStartMin !== undefined && (
             <Badge className="font-mono tabular-nums" size="sm" variant="secondary">
-              <ClockIcon className="size-3 text-primary" />
+              <ClockCircleIcon className="size-3 text-primary" />
               <span>{formatScheduledStartMin(parsedQuickSyntax.scheduledStartMin)}</span>
             </Badge>
           )}

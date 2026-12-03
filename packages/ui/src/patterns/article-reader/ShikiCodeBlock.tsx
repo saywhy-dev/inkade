@@ -1,7 +1,8 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
 import React, { useEffect, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import {

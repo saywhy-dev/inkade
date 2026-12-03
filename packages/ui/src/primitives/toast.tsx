@@ -1,23 +1,21 @@
 "use client";
 
 import { Toast } from "@base-ui/react/toast";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  InfoIcon,
-  LoaderCircleIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
+import { RestartIcon } from "@solar-icons/react/linear/restart";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { buttonVariants } from "./button.tsx";
 
 const TOAST_ICONS = {
-  error: CircleAlertIcon,
-  info: InfoIcon,
-  loading: LoaderCircleIcon,
-  success: CircleCheckIcon,
-  warning: TriangleAlertIcon,
+  error: DangerCircleIcon,
+  info: InfoCircleIcon,
+  loading: RestartIcon,
+  success: CheckCircleIcon,
+  warning: DangerTriangleIcon,
 } as const;
 
 type SwipeDirection = "up" | "down" | "left" | "right";

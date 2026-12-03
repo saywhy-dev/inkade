@@ -36,17 +36,15 @@ import {
   TabsPanel,
   TagPill,
 } from "@inkade/ui";
-import {
-  ChevronDownIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  PaperclipIcon,
-  PlusIcon,
-  Share2Icon,
-  TagIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
+import { ShareIcon } from "@solar-icons/react/linear/share";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TagIcon } from "@solar-icons/react/linear/tag";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -270,7 +268,7 @@ export function InspectorPropertiesTab({
                     onClick={() => onUpdateTags(doc.tags.filter((item) => item !== tag))}
                     type="button"
                   >
-                    <XIcon className="size-2.5" />
+                    <CloseIcon className="size-2.5" />
                   </button>
                 )}
               </span>
@@ -443,7 +441,7 @@ export function InspectorPropertiesTab({
                         }}
                         type="button"
                       >
-                        <XIcon className="size-3" />
+                        <CloseIcon className="size-3" />
                       </button>
                     )}
                   </div>
@@ -461,7 +459,7 @@ export function InspectorPropertiesTab({
               type="button"
               variant="ghost"
             >
-              <PlusIcon className="size-3" />
+              <AddIcon className="size-3" />
               {t("document.addProperty")}
             </Button>
             {availablePresets.map((preset) => (
@@ -480,7 +478,7 @@ export function InspectorPropertiesTab({
                 type="button"
                 variant="ghost"
               >
-                <PlusIcon className="size-3" />
+                <AddIcon className="size-3" />
                 {t(preset.labelKey)}
               </Button>
             ))}
@@ -611,7 +609,7 @@ export function InspectorPropertiesTab({
         <div className="border-t border-border/60 pt-2.5 text-card-foreground">
           <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-2 text-left">
             <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-              <Share2Icon className="size-3.5 text-muted-foreground" />
+              <ShareIcon className="size-3.5 text-muted-foreground" />
               <span>{t("inspector.shareLinksTitle")}</span>
               {activeShareLinks.length > 0 && (
                 <Badge size="sm" variant="success">
@@ -619,7 +617,7 @@ export function InspectorPropertiesTab({
                 </Badge>
               )}
             </span>
-            <ChevronDownIcon
+            <AltArrowDownIcon
               className={`size-3.5 text-muted-foreground transition-transform ${
                 shareOpen ? "rotate-180" : ""
               }`}
@@ -697,7 +695,7 @@ export function InspectorPropertiesTab({
                             size="icon-xs"
                             variant="ghost"
                           >
-                            <ExternalLinkIcon />
+                            <SquareTopDownIcon />
                           </Button>
                           {!isReadOnly && (
                             <Button
@@ -706,7 +704,7 @@ export function InspectorPropertiesTab({
                               size="icon-xs"
                               variant="ghost"
                             >
-                              <Trash2Icon className="text-muted-foreground hover:text-destructive-foreground" />
+                              <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-foreground" />
                             </Button>
                           )}
                         </div>
@@ -732,7 +730,7 @@ export function InspectorPropertiesTab({
                 </Badge>
               )}
             </span>
-            <ChevronDownIcon
+            <AltArrowDownIcon
               className={`size-3.5 text-muted-foreground transition-transform ${
                 attachmentsOpen ? "rotate-180" : ""
               }`}

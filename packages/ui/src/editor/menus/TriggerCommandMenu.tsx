@@ -4,7 +4,11 @@ import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/d
 import type { DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
-import { CalendarDaysIcon, HashIcon, LoaderCircleIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
+import { RestartIcon } from "@solar-icons/react/linear/restart";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -191,11 +195,11 @@ export function TriggerCommandMenu({
       >
         <span className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-background">
           {creatingMentionDoc && mentionItem.itemKind === "create-doc" ? (
-            <LoaderCircleIcon className="size-3.5 animate-spin text-primary" />
+            <RestartIcon className="size-3.5 animate-spin text-primary" />
           ) : mentionItem.itemKind === "bind-ade" ? (
             <SparklesIcon className="size-3.5 text-primary" />
           ) : (
-            <PlusIcon className="size-3.5 text-primary" />
+            <AddIcon className="size-3.5 text-primary" />
           )}
         </span>
         <div className="min-w-0 flex-1">
@@ -354,7 +358,7 @@ export function TriggerCommandMenu({
                       type="button"
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <CalendarDaysIcon className="size-3.5 shrink-0 text-primary" />
+                        <CalendarIcon className="size-3.5 shrink-0 text-primary" />
                         <span className="truncate font-medium">{mentionItem.label}</span>
                       </span>
                       <Badge className="shrink-0 font-mono text-[10px]" size="sm" variant="outline">
@@ -408,7 +412,7 @@ export function TriggerCommandMenu({
                   onMouseEnter={() => onHoverIndex(idx)}
                   type="button"
                 >
-                  <HashIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <HashtagIcon className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate">{refItem.display}</span>
                 </button>
               );

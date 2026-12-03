@@ -18,7 +18,8 @@ import {
   DrawerTitle,
   Skeleton,
 } from "@inkade/ui";
-import { ExternalLinkIcon, Trash2Icon } from "lucide-react";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 
 export function MobileTocDrawer({
@@ -163,7 +164,7 @@ export function DocumentShareDialog({
                           size="icon-xs"
                           variant="ghost"
                         >
-                          <ExternalLinkIcon />
+                          <SquareTopDownIcon />
                         </Button>
                         {onRevokeShareLink && (
                           <Button
@@ -176,7 +177,7 @@ export function DocumentShareDialog({
                             type="button"
                             variant="ghost"
                           >
-                            <Trash2Icon className="text-destructive-foreground" />
+                            <TrashBinMinimalisticIcon className="text-destructive-foreground" />
                           </Button>
                         )}
                       </div>

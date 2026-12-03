@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Kbd, Separator } from "@inkade/ui/primitives";
-import { ExternalLink, Keyboard } from "lucide-react";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import React, { useEffect, useState } from "react";
 import { getWebExt } from "../shared/webext.ts";
 
@@ -89,13 +90,13 @@ export function ShortcutsPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <h2 className="m-0 inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
-            <Keyboard className="size-3.5 text-muted-foreground" />
+            <KeyboardIcon className="size-3.5 text-muted-foreground" />
             <span>{t("clipper.shortcutsTitle")}</span>
           </h2>
           <span className="text-xs text-muted-foreground">{t("clipper.shortcutsDesc")}</span>
         </div>
         <Button onClick={() => void handleOpenBrowserShortcuts()} size="xs" variant="outline">
-          <ExternalLink className="size-3" />
+          <SquareTopDownIcon className="size-3" />
           <span>{t("clipper.shortcutsCustomizeBtn")}</span>
         </Button>
       </div>

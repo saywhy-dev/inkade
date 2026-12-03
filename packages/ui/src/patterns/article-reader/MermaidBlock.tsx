@@ -1,7 +1,11 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { DownloadIcon, Maximize2Icon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
+import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildMermaidCacheKey,
@@ -167,7 +171,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
               size="icon-xs"
               variant="ghost"
             >
-              <Maximize2Icon />
+              <MaximizeIcon />
             </Button>
           </div>
         </div>
@@ -189,7 +193,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
                   size="icon-xs"
                   variant="outline"
                 >
-                  <ZoomOutIcon />
+                  <MagnifierZoomOutIcon />
                 </Button>
                 <Badge size="sm" variant="secondary">
                   {t("reader.zoomLevel", { percent: Math.round(scale * 100) })}
@@ -200,7 +204,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
                   size="icon-xs"
                   variant="outline"
                 >
-                  <ZoomInIcon />
+                  <MagnifierZoomInIcon />
                 </Button>
                 <Button
                   onClick={() => {
@@ -210,7 +214,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
                   size="xs"
                   variant="ghost"
                 >
-                  <RotateCcwIcon />
+                  <RotateAnticlockwiseIcon />
                   {t("reader.resetView")}
                 </Button>
                 <Button onClick={handleExportSvg} size="xs" variant="outline">

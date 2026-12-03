@@ -10,14 +10,12 @@ import {
   CardTitle,
   Skeleton,
 } from "@inkade/ui";
-import {
-  AlertTriangleIcon,
-  CheckCircle2Icon,
-  LockIcon,
-  RefreshCwIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-} from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { LockIcon } from "@solar-icons/react/linear/lock";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
 
 export function SecuritySettings(): React.ReactElement {
@@ -44,7 +42,7 @@ export function SecuritySettings(): React.ReactElement {
           type="button"
           variant="outline"
         >
-          <RefreshCwIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
+          <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
           {t("inkadeArtifact.refreshAction")}
         </Button>
       </div>
@@ -57,7 +55,7 @@ export function SecuritySettings(): React.ReactElement {
       ) : runtimeQuery.isError || !status ? (
         <Card>
           <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-foreground">
-            <AlertTriangleIcon className="size-4 shrink-0" />
+            <DangerTriangleIcon className="size-4 shrink-0" />
             <span>{t("settings.securityLoadFailed")}</span>
           </CardContent>
         </Card>
@@ -69,7 +67,7 @@ export function SecuritySettings(): React.ReactElement {
               data-testid="same-site-security-warning"
               role="alert"
             >
-              <ShieldAlertIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <ShieldWarningIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
               <div className="flex flex-col gap-1">
                 <p className="font-semibold">{t("settings.securitySameSiteWarningTitle")}</p>
                 <p className="text-xs leading-relaxed opacity-90">
@@ -84,7 +82,7 @@ export function SecuritySettings(): React.ReactElement {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   {isSameSite ? (
-                    <ShieldAlertIcon className="size-4 text-amber-500" />
+                    <ShieldWarningIcon className="size-4 text-amber-500" />
                   ) : (
                     <ShieldCheckIcon className="size-4 text-emerald-500" />
                   )}
@@ -153,19 +151,19 @@ export function SecuritySettings(): React.ReactElement {
             <CardContent>
               <ul className="flex flex-col gap-2.5 text-sm text-foreground">
                 <li className="flex items-start gap-2">
-                  <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
                   <span>{t("settings.securityCheckCookieStrip")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
                   <span>{t("settings.securityCheckHostMatch")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
                   <span>{t("settings.securityCheckCsp")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
                   <span>{t("settings.securityCheckCapabilities")}</span>
                 </li>
               </ul>

@@ -21,7 +21,9 @@ import {
 } from "@inkade/ui";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArchiveIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
@@ -141,7 +143,7 @@ export function SpacesSettings(): React.ReactElement {
             }}
             size="sm"
           >
-            <PlusIcon />
+            <AddIcon />
             {t("settings.createSpace")}
           </Button>
         }
@@ -202,7 +204,7 @@ export function SpacesSettings(): React.ReactElement {
                   size="xs"
                   variant="outline"
                 >
-                  <PencilIcon />
+                  <Pen2Icon />
                   {t("common.edit")}
                 </Button>
               </div>

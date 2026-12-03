@@ -18,7 +18,10 @@ import {
   TabsTab,
 } from "@inkade/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRoundIcon, LogInIcon, SparklesIcon, UserPlusIcon } from "lucide-react";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { Login2Icon } from "@solar-icons/react/linear/login-2";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { UserPlusIcon } from "@solar-icons/react/linear/user-plus";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -549,7 +552,7 @@ function SignInView({
             >
               <TabsList className="w-full">
                 <TabsTab value="signin">
-                  <LogInIcon />
+                  <Login2Icon />
                   {t("auth.tabSignIn")}
                 </TabsTab>
                 {allowSignup && (
@@ -559,7 +562,7 @@ function SignInView({
                   </TabsTab>
                 )}
                 <TabsTab value="token">
-                  <KeyRoundIcon />
+                  <KeyMinimalisticIcon />
                   {t("auth.tabToken")}
                 </TabsTab>
               </TabsList>

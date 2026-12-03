@@ -14,16 +14,14 @@ import {
   type SubmitArtifactCommentInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  AlertTriangleIcon,
-  DatabaseIcon,
-  FileTextIcon,
-  Maximize2Icon,
-  RefreshCwIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -428,7 +426,7 @@ export function InkadeArtifactBlock({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
-            <AlertTriangleIcon className="size-4 shrink-0" />
+            <DangerTriangleIcon className="size-4 shrink-0" />
             <span>{t("inkadeArtifact.missingIdError")}</span>
           </div>
           {headerExtra}
@@ -456,7 +454,7 @@ export function InkadeArtifactBlock({
             {ticket ? (
               <Badge variant={ticket.sameSite ? "warning" : "success"}>
                 {ticket.sameSite ? (
-                  <ShieldAlertIcon className="size-3" />
+                  <ShieldWarningIcon className="size-3" />
                 ) : (
                   <ShieldCheckIcon className="size-3" />
                 )}
@@ -524,7 +522,7 @@ export function InkadeArtifactBlock({
                 type="button"
                 variant="ghost"
               >
-                <RefreshCwIcon className={cn("size-3.5", loading && "animate-spin")} />
+                <RefreshIcon className={cn("size-3.5", loading && "animate-spin")} />
               </Button>
             ) : null}
 
@@ -551,7 +549,7 @@ export function InkadeArtifactBlock({
                 type="button"
                 variant="ghost"
               >
-                <Maximize2Icon className="size-3.5" />
+                <MaximizeIcon className="size-3.5" />
               </Button>
             ) : null}
 
@@ -562,7 +560,7 @@ export function InkadeArtifactBlock({
         {ticket?.sameSite ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100">
             <div className="flex items-start gap-2">
-              <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <ShieldWarningIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <div className="flex flex-col gap-0.5">
                 <span className="font-medium">{t("inkadeArtifact.sameSiteNoticeTitle")}</span>
                 <span className="text-[11px] opacity-85">
@@ -599,7 +597,7 @@ export function InkadeArtifactBlock({
                 role="status"
               >
                 <div className="flex items-start gap-2">
-                  <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <DangerTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                   <div className="flex flex-col gap-0.5">
                     <span className="font-medium">
                       {t("inkadeArtifact.handshakeTimeoutTitle")}
@@ -652,7 +650,7 @@ export function InkadeArtifactBlock({
             {loadError ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-foreground">
                 <div className="flex items-center gap-2">
-                  <AlertTriangleIcon className="size-4 shrink-0" />
+                  <DangerTriangleIcon className="size-4 shrink-0" />
                   <span>{loadError}</span>
                 </div>
                 {onIssueTicket ? (

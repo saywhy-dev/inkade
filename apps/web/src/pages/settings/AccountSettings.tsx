@@ -5,7 +5,9 @@ import { useInkadeWhoami } from "@inkade/sdk/react";
 import { Badge, Button, SpaceIcon, TagPill } from "@inkade/ui";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useQueryClient } from "@tanstack/react-query";
-import { LogOutIcon, ShieldCheckIcon, UserCheckIcon } from "lucide-react";
+import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
 import type React from "react";
 import { signOutSession } from "../../lib/api.ts";
 import {
@@ -176,7 +178,7 @@ export function AccountSettings(): React.ReactElement {
             size="sm"
             variant="destructive-outline"
           >
-            <LogOutIcon />
+            <Logout2Icon />
             {t("settings.signOut")}
           </Button>
         </SettingRow>

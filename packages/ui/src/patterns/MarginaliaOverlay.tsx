@@ -16,22 +16,20 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  BotIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  MessageSquarePlusIcon,
-  PencilIcon,
-  RotateCcwIcon,
-  SendIcon,
-  SparklesIcon,
-  Trash2Icon,
-  UserIcon,
-  UsersIcon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { BotIcon } from "@solar-icons/react/linear/bot";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { UserIcon } from "@solar-icons/react/linear/user";
+import { UsersGroupRoundedIcon } from "@solar-icons/react/linear/users-group-rounded";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils.ts";
@@ -603,7 +601,7 @@ export function MarginaliaOverlay({
                 title={t("reader.resolveThread")}
                 variant="ghost"
               >
-                <CheckCircle2Icon className="size-3" />
+                <CheckCircleIcon className="size-3" />
               </Button>
             )}
             {!readOnly && isResolved && onReopenHighlight && (
@@ -614,7 +612,7 @@ export function MarginaliaOverlay({
                 title={t("reader.reopenThread")}
                 variant="ghost"
               >
-                <RotateCcwIcon className="size-3" />
+                <RotateAnticlockwiseIcon className="size-3" />
               </Button>
             )}
             {!readOnly && onUpdateHighlight && (
@@ -627,7 +625,7 @@ export function MarginaliaOverlay({
                 size="icon-xs"
                 variant="ghost"
               >
-                <PencilIcon className="size-3" />
+                <Pen2Icon className="size-3" />
               </Button>
             )}
             {!readOnly && onAskFromHighlight && (
@@ -647,7 +645,7 @@ export function MarginaliaOverlay({
                 size="icon-xs"
                 variant="ghost"
               >
-                <Trash2Icon className="size-3 text-muted-foreground hover:text-destructive-foreground" />
+                <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive-foreground" />
               </Button>
             )}
           </div>
@@ -670,12 +668,12 @@ export function MarginaliaOverlay({
             >
               {isExpanded ? (
                 <>
-                  <ChevronDownIcon className="size-3" />
+                  <AltArrowDownIcon className="size-3" />
                   {t("reader.expandResolved")}
                 </>
               ) : (
                 <>
-                  <ChevronRightIcon className="size-3" />
+                  <AltArrowRightIcon className="size-3" />
                   {t("reader.collapseResolved")}
                 </>
               )}
@@ -717,7 +715,7 @@ export function MarginaliaOverlay({
                     size="xs"
                     variant="ghost"
                   >
-                    <XIcon className="size-3" />
+                    <CloseIcon className="size-3" />
                     {t("common.cancel")}
                   </Button>
                   <Button
@@ -746,7 +744,7 @@ export function MarginaliaOverlay({
                 }}
                 type="button"
               >
-                <MessageSquarePlusIcon className="size-3" />
+                <ChatSquarePlusIcon className="size-3" />
                 {t("reader.addNote")}
               </button>
             ) : null}
@@ -780,7 +778,7 @@ export function MarginaliaOverlay({
                           {comment.authorType === "agent" ? (
                             <BotIcon className="size-3 text-primary" />
                           ) : comment.authorType === "collaborator" ? (
-                            <UsersIcon className="size-3 text-amber-600 dark:text-amber-400" />
+                            <UsersGroupRoundedIcon className="size-3 text-amber-600 dark:text-amber-400" />
                           ) : (
                             <UserIcon className="size-3" />
                           )}
@@ -846,7 +844,7 @@ export function MarginaliaOverlay({
                         type="button"
                         variant="secondary"
                       >
-                        <SendIcon className="size-3" />
+                        <PlaneIcon className="size-3" />
                         {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
                       </Button>
                     ) : (
@@ -865,7 +863,7 @@ export function MarginaliaOverlay({
                               type="button"
                               variant="secondary"
                             >
-                              <SendIcon className="size-3" />
+                              <PlaneIcon className="size-3" />
                               {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
                             </Button>
                           }

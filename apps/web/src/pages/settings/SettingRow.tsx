@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
-import { AlertTriangleIcon } from "lucide-react";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import type React from "react";
 
 export interface SettingsSectionHeaderProps {
@@ -148,7 +148,7 @@ export function DangerZone({
       )}
     >
       <div className="flex items-start gap-2.5 border-b border-destructive/20 bg-destructive/[0.04] px-4 py-3 sm:px-5">
-        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-foreground" />
+        <DangerTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-foreground" />
         <div className="min-w-0 space-y-0.5">
           <h2 className="text-sm font-semibold text-destructive-foreground">
             {title ?? t("settings.dangerZoneTitle")}

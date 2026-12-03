@@ -11,7 +11,7 @@ import {
   cn,
 } from "@inkade/ui";
 import type { WorkspaceRightRailKind } from "@inkade/views";
-import { XIcon } from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { AskInkadePanel } from "../ask/AskInkadePanel.tsx";
 import { InspectorPanel } from "../InspectorPanel.tsx";
@@ -76,7 +76,7 @@ export function RightRailManager({
               size="icon-xs"
               variant="ghost"
             >
-              <XIcon />
+              <CloseIcon />
             </Button>
           </div>
           <ScrollArea className="min-h-0 flex-1" scrollFade>

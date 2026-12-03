@@ -2,7 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { Trash2Icon } from "lucide-react";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { Button } from "../../primitives/button.tsx";
 import { InkadeArtifactBlock } from "../../patterns/InkadeArtifactBlock.tsx";
@@ -53,7 +53,7 @@ export function InkadeArtifactNodeView({
               type="button"
               variant="ghost"
             >
-              <Trash2Icon className="size-3.5" />
+              <TrashBinMinimalisticIcon className="size-3.5" />
             </Button>
           ) : null
         }

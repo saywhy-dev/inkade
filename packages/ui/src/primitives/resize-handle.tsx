@@ -1,6 +1,7 @@
 "use client";
 
-import { GripHorizontalIcon, GripVerticalIcon } from "lucide-react";
+import { GripHorizontalIcon } from "@solar-icons/react/linear/grip-horizontal";
+import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalStorage } from "usehooks-ts";

@@ -3,25 +3,24 @@ import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import { Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  ArchiveRestoreIcon,
-  ArrowLeftIcon,
-  DatabaseZapIcon,
-  ExternalLinkIcon,
-  FileCode2Icon,
-  FolderKanbanIcon,
-  HardDriveIcon,
-  KeyboardIcon,
-  KeyRoundIcon,
-  Link2Icon,
-  PaletteIcon,
-  ScrollTextIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  UserCheckIcon,
-  XIcon,
-} from "lucide-react";
+import { ArchiveUpMinimalisticIcon } from "@solar-icons/react/linear/archive-up-minimalistic";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { FolderKanbanIcon } from "@solar-icons/react/linear/folder-kanban";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { PaletteIcon } from "@solar-icons/react/linear/palette";
+import { ServerSquareUpdateIcon } from "@solar-icons/react/linear/server-square-update";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { ShieldKeyholeIcon } from "@solar-icons/react/linear/shield-keyhole";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
+import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -41,16 +40,16 @@ const SECTION_ICONS: Readonly<Record<SettingsSectionId, React.ReactNode>> = {
   shortcuts: <KeyboardIcon className="size-4 shrink-0" />,
   account: <UserCheckIcon className="size-4 shrink-0" />,
   spaces: <FolderKanbanIcon className="size-4 shrink-0" />,
-  templates: <FileCode2Icon className="size-4 shrink-0" />,
-  storage: <HardDriveIcon className="size-4 shrink-0" />,
-  backup: <ArchiveRestoreIcon className="size-4 shrink-0" />,
+  templates: <CodeFileIcon className="size-4 shrink-0" />,
+  storage: <SsdRoundIcon className="size-4 shrink-0" />,
+  backup: <ArchiveUpMinimalisticIcon className="size-4 shrink-0" />,
   rag: <SparklesIcon className="size-4 shrink-0" />,
-  sync: <DatabaseZapIcon className="size-4 shrink-0" />,
-  tokens: <KeyRoundIcon className="size-4 shrink-0" />,
-  "scope-rules": <ShieldCheckIcon className="size-4 shrink-0" />,
-  "audit-logs": <ScrollTextIcon className="size-4 shrink-0" />,
+  sync: <ServerSquareUpdateIcon className="size-4 shrink-0" />,
+  tokens: <KeyMinimalisticIcon className="size-4 shrink-0" />,
+  "scope-rules": <ShieldKeyholeIcon className="size-4 shrink-0" />,
+  "audit-logs": <DocumentTextIcon className="size-4 shrink-0" />,
   security: <ShieldCheckIcon className="size-4 shrink-0" />,
-  "share-links": <Link2Icon className="size-4 shrink-0" />,
+  "share-links": <LinkMinimalistic2Icon className="size-4 shrink-0" />,
 };
 
 const GROUP_LABEL_KEYS: Readonly<Record<SettingsGroupId, SettingsTranslationKey>> = {
@@ -210,14 +209,14 @@ export function SettingsLayout({
                   onClick={() => setFilterQuery("")}
                   type="button"
                 >
-                  <XIcon className="size-3" />
+                  <CloseIcon className="size-3" />
                 </button>
               ) : undefined
             }
             onChange={(e) => setFilterQuery(e.target.value)}
             placeholder={t("settings.filterSectionsPlaceholder")}
             size="sm"
-            startAddon={<SearchIcon />}
+            startAddon={<MagnifierIcon />}
             value={filterQuery}
           />
         </div>
@@ -332,12 +331,12 @@ export function SettingsLayout({
             onChange={(e) => setFilterQuery(e.target.value)}
             placeholder={t("settings.filterSectionsPlaceholder")}
             size="sm"
-            startAddon={<SearchIcon />}
+            startAddon={<MagnifierIcon />}
             value={filterQuery}
           />
           {isModal && onOpenFullPage ? (
             <Button onClick={onOpenFullPage} size="sm" variant="outline">
-              <ExternalLinkIcon />
+              <SquareTopDownIcon />
               <span>{t("settings.openFullPage")}</span>
             </Button>
           ) : null}
@@ -348,7 +347,7 @@ export function SettingsLayout({
               size="icon-sm"
               variant="ghost"
             >
-              <XIcon />
+              <CloseIcon />
             </Button>
           ) : null}
         </div>
@@ -404,7 +403,7 @@ export function SettingsLayout({
             <div className="flex shrink-0 items-center gap-1.5">
               {onOpenFullPage ? (
                 <Button onClick={onOpenFullPage} size="xs" variant="outline">
-                  <ExternalLinkIcon />
+                  <SquareTopDownIcon />
                   <span>{t("settings.openFullPage")}</span>
                 </Button>
               ) : null}
@@ -417,7 +416,7 @@ export function SettingsLayout({
                     size="icon-xs"
                     variant="ghost"
                   >
-                    <XIcon />
+                    <CloseIcon />
                   </Button>
                 </div>
               ) : null}

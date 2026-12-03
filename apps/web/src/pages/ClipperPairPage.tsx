@@ -32,14 +32,12 @@ import {
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeftIcon,
-  CheckCircle2Icon,
-  KeyRoundIcon,
-  PlugZapIcon,
-  ScissorsIcon,
-  ShieldCheckIcon,
-} from "lucide-react";
+import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -266,7 +264,7 @@ export function ClipperPairPage({
         </Button>
         {nonce ? (
           <Badge size="sm" variant="outline">
-            <PlugZapIcon className="size-3" />
+            <PlugCircleIcon className="size-3" />
             <span>{t("clipper.webPairBrowserHandshakeBadge")}</span>
           </Badge>
         ) : null}
@@ -289,7 +287,7 @@ export function ClipperPairPage({
           <>
             <CardContent className="flex flex-col gap-4">
               <div className="flex items-start gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2Icon className="mt-0.5 size-4.5 shrink-0" />
+                <CheckCircleIcon className="mt-0.5 size-4.5 shrink-0" />
                 <div className="flex flex-col gap-1">
                   <strong className="font-semibold">{t("clipper.webPairSuccessHeading")}</strong>
                   <span className="text-xs opacity-90">
@@ -477,7 +475,7 @@ export function ClipperPairPage({
                   size="sm"
                   type="submit"
                 >
-                  <KeyRoundIcon className="size-3.5" />
+                  <KeyMinimalisticIcon className="size-3.5" />
                   <span>
                     {pairPhase === "verifying"
                       ? t("clipper.webPairVerifyingBtn")

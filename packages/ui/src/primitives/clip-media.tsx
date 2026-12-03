@@ -1,6 +1,6 @@
 "use client";
 
-import { GlobeIcon } from "lucide-react";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
 import * as React from "react";
 import { cn } from "../lib/utils.ts";
 

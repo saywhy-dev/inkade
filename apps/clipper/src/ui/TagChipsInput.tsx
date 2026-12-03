@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, TagPill } from "@inkade/ui/primitives";
-import { X } from "lucide-react";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface TagSuggestionItem {
@@ -103,7 +103,7 @@ export function TagChipsInput({
                 onClick={() => removeTag(tag)}
                 type="button"
               >
-                <X className="size-2.5" />
+                <CloseIcon className="size-2.5" />
               </button>
             </span>
           ))}

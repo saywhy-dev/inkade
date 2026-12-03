@@ -53,18 +53,16 @@ import interactionPlugin, { Draggable } from "@fullcalendar/react/interaction";
 import zhCnLocale from "@fullcalendar/react/locales/zh-cn";
 import classicTheme from "@fullcalendar/react/themes/classic";
 import timeGridPlugin from "@fullcalendar/react/timegrid";
-import {
-  CalendarDaysIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  GlobeIcon,
-  InboxIcon,
-  LockIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { LockIcon } from "@solar-icons/react/linear/lock";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -505,7 +503,7 @@ function CalendarSubscriptionsPopover({
                         title={t("tasks.agendaCalendarSyncTooltip")}
                         variant="ghost"
                       >
-                        <RefreshCwIcon
+                        <RefreshIcon
                           className={cn(
                             "size-3",
                             refreshingId === sub.id && "animate-spin",
@@ -520,7 +518,7 @@ function CalendarSubscriptionsPopover({
                           size="icon-xs"
                           variant="ghost"
                         >
-                          <Trash2Icon className="size-3 text-muted-foreground hover:text-destructive" />
+                          <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive" />
                         </Button>
                       )}
                     </div>
@@ -1048,7 +1046,7 @@ export function TasksAgendaView({
               size="icon-sm"
               type="submit"
             >
-              <PlusIcon className="size-3.5" />
+              <AddIcon className="size-3.5" />
             </Button>
           </form>
         )}
@@ -1058,7 +1056,7 @@ export function TasksAgendaView({
       <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:order-2">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
-            <CalendarDaysIcon className="size-4 shrink-0 text-muted-foreground" />
+            <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
             <h3 className="truncate text-sm font-semibold text-foreground">
               {calendarView === "timeGridWeek"
                 ? formatAgendaWeekRange(visibleRange.start, visibleRange.end, locale)
@@ -1109,7 +1107,7 @@ export function TasksAgendaView({
                 size="icon-xs"
                 variant="ghost"
               >
-                <ChevronLeftIcon />
+                <AltArrowLeftIcon />
               </Button>
               <Button
                 onClick={() => {
@@ -1138,7 +1136,7 @@ export function TasksAgendaView({
                 size="icon-xs"
                 variant="ghost"
               >
-                <ChevronRightIcon />
+                <AltArrowRightIcon />
               </Button>
             </div>
           </div>
@@ -1176,7 +1174,7 @@ export function TasksAgendaView({
               size="icon-xs"
               variant="ghost"
             >
-              <XIcon className="size-3.5" />
+              <CloseIcon className="size-3.5" />
             </Button>
           </div>
         )}

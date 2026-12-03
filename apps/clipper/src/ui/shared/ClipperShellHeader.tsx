@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui/primitives";
-import { Scissors } from "lucide-react";
+import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
 import type React from "react";
 
 export interface ClipperShellHeaderProps {
@@ -31,7 +31,7 @@ export function ClipperShellHeader({
     <header className="flex items-center justify-between gap-2 pb-0.5">
       <div className="flex min-w-0 items-center gap-2 font-semibold text-[13.5px] tracking-tight text-foreground">
         <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Scissors className="size-3.5" />
+          <ScissorsIcon className="size-3.5" />
         </span>
         <span className="truncate">{t("clipper.extensionTitle")}</span>
       </div>

@@ -10,7 +10,9 @@ import {
   ResizeHandle,
   useResizablePane,
 } from "@inkade/ui";
-import { CalendarDaysIcon, CheckCircle2Icon, PlusIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import type React from "react";
 import { useRef } from "react";
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";
@@ -54,7 +56,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
               size="xs"
               variant="outline"
             >
-              <PlusIcon />
+              <AddIcon />
               {t("inbox.addQuickCapture")}
             </Button>
           </div>
@@ -77,19 +79,19 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           <Empty className="w-full rounded-lg border border-dashed bg-background py-16">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <CheckCircle2Icon className="text-emerald-600 dark:text-emerald-400" />
+                <CheckCircleIcon className="text-emerald-600 dark:text-emerald-400" />
               </EmptyMedia>
               <EmptyTitle>{t("inbox.inboxZeroTitle")}</EmptyTitle>
               <EmptyDescription>{t("inbox.inboxZeroDesc")}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
               <Button onClick={() => hostActions.openQuickCapture?.({ target: "inbox" })} size="sm">
-                <PlusIcon />
+                <AddIcon />
                 {t("inbox.recordOne")}
                 <Kbd className="ml-1">C</Kbd>
               </Button>
               <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
-                <CalendarDaysIcon />
+                <CalendarIcon />
                 {t("nav.dailyToday")}
               </Button>
             </EmptyContent>

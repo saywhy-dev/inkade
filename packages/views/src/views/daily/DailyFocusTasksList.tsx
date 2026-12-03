@@ -15,15 +15,13 @@ import {
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
-import {
-  ArrowRightIcon,
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  FileTextIcon,
-  FlagIcon,
-  RepeatIcon,
-  SendIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { FlagIcon } from "@solar-icons/react/linear/flag";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
 import { TaskSchedulePopover } from "../../components/TaskSchedulePopover.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
@@ -150,7 +148,7 @@ export function DailyFocusTasksList({
                   )}
                   {hasDifferentDate && taskNode.scheduledDate && (
                     <Badge size="sm" variant="outline">
-                      <CalendarDaysIcon className="size-3" />
+                      <CalendarIcon className="size-3" />
                       <span className="font-mono">{taskNode.scheduledDate}</span>
                     </Badge>
                   )}
@@ -230,7 +228,7 @@ export function DailyFocusTasksList({
                 size="xs"
                 variant="ghost"
               >
-                <SendIcon className="size-3.5" />
+                <PlaneIcon className="size-3.5" />
               </Button>
               <Button
                 onClick={() => {

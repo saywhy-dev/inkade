@@ -7,7 +7,10 @@ import {
   trimReadableExcerpt,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { PinIcon, QuoteIcon, RefreshCwIcon, SparklesIcon } from "lucide-react";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "../primitives/badge.tsx";
@@ -60,7 +63,7 @@ export function DailyReviewCard<TDoc extends SerendipityDocCandidate>({
             type="button"
             variant="ghost"
           >
-            <RefreshCwIcon className="size-3.5" />
+            <RefreshIcon className="size-3.5" />
           </Button>
         )}
       </div>

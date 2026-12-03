@@ -2,7 +2,8 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { NotebookTextIcon, Trash2Icon } from "lucide-react";
+import { NotebookIcon } from "@solar-icons/react/linear/notebook";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { Button } from "../../primitives/button.tsx";
 import { Textarea } from "../../primitives/textarea.tsx";
@@ -31,7 +32,7 @@ export function InkadeSpeakerNoteNodeView({
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
-          <NotebookTextIcon className="size-3.5 text-primary/80" />
+          <NotebookIcon className="size-3.5 text-primary/80" />
           <span>{t("editor.speakerNoteLabel")}</span>
         </span>
         {!readOnly && (
@@ -43,7 +44,7 @@ export function InkadeSpeakerNoteNodeView({
             type="button"
             variant="ghost"
           >
-            <Trash2Icon className="size-3" />
+            <TrashBinMinimalisticIcon className="size-3" />
           </Button>
         )}
       </div>

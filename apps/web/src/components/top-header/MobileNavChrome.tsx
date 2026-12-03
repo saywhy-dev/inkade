@@ -2,13 +2,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
 import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges";
 import { Link } from "@tanstack/react-router";
-import {
-  CalendarDaysIcon,
-  InboxIcon,
-  LibraryIcon,
-  MessageSquareCodeIcon,
-  PlusIcon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { LibraryIcon } from "@solar-icons/react/linear/library";
 import type React from "react";
 
 export interface MobileNavChromeProps {
@@ -74,7 +72,7 @@ export function MobileNavChrome({
       >
         <MobileTabLink
           active={pathname === "/daily" || pathname.startsWith("/daily/")}
-          icon={<CalendarDaysIcon className="size-4" />}
+          icon={<CalendarIcon className="size-4" />}
           label={t("nav.tabToday")}
           to="/daily"
         />
@@ -95,7 +93,7 @@ export function MobileNavChrome({
               title={t("nav.quickCapture")}
               type="button"
             >
-              <PlusIcon className="size-4" />
+              <AddIcon className="size-4" />
             </Button>
           </div>
         ) : null}
@@ -112,7 +110,7 @@ export function MobileNavChrome({
         <MobileTabLink
           active={pathname === "/threads"}
           badge={attentionThreadsCount > 0 ? attentionThreadsCount : undefined}
-          icon={<MessageSquareCodeIcon className="size-4" />}
+          icon={<ChatSquareCodeIcon className="size-4" />}
           label={t("nav.tabThreads")}
           to="/threads"
         />

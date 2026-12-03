@@ -15,16 +15,14 @@ import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import {
-  ChevronRightIcon,
-  ChevronsDownUpIcon,
-  ChevronsUpDownIcon,
-  IndentDecreaseIcon,
-  IndentIncreaseIcon,
-  PlusIcon,
-  Redo2Icon,
-  Undo2Icon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ChevronsDownUpIcon } from "@solar-icons/react/linear/chevrons-down-up";
+import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
+import { ListIndentDecreaseIcon } from "@solar-icons/react/linear/list-indent-decrease";
+import { ListIndentIncreaseIcon } from "@solar-icons/react/linear/list-indent-increase";
+import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
+import { UndoRightIcon } from "@solar-icons/react/linear/undo-right";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
@@ -664,7 +662,7 @@ export function ProseMirrorOutlineEditor({
               const isLast = idx === breadcrumbs.length - 1;
               return (
                 <span className="inline-flex items-center gap-1" key={crumb.id}>
-                  {idx > 0 && <ChevronRightIcon className="size-3.5 text-muted-foreground" />}
+                  {idx > 0 && <AltArrowRightIcon className="size-3.5 text-muted-foreground" />}
                   <button
                     className={cn(
                       "cursor-pointer rounded px-1.5 py-0.5 text-left transition-colors hover:bg-muted",
@@ -698,7 +696,7 @@ export function ProseMirrorOutlineEditor({
                 title={t("outline.undo")}
                 variant="ghost"
               >
-                <Undo2Icon />
+                <UndoLeftIcon />
               </Button>
               <Button
                 aria-label={t("outline.redo")}
@@ -714,7 +712,7 @@ export function ProseMirrorOutlineEditor({
                 title={t("outline.redo")}
                 variant="ghost"
               >
-                <Redo2Icon />
+                <UndoRightIcon />
               </Button>
               <span className="inline-flex items-center gap-0.5 md:hidden">
                 <Button
@@ -730,7 +728,7 @@ export function ProseMirrorOutlineEditor({
                   title={t("outline.outdent")}
                   variant="ghost"
                 >
-                  <IndentDecreaseIcon />
+                  <ListIndentDecreaseIcon />
                 </Button>
                 <Button
                   aria-label={t("outline.indent")}
@@ -745,7 +743,7 @@ export function ProseMirrorOutlineEditor({
                   title={t("outline.indent")}
                   variant="ghost"
                 >
-                  <IndentIncreaseIcon />
+                  <ListIndentIncreaseIcon />
                 </Button>
               </span>
             </>
@@ -784,7 +782,7 @@ export function ProseMirrorOutlineEditor({
           )}
           {!readOnly && (
             <Button onClick={handleAddRootNode} size="xs" variant="outline">
-              <PlusIcon />
+              <AddIcon />
               {t("outline.newNode")}
             </Button>
           )}

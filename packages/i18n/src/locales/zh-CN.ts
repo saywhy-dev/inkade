@@ -2417,6 +2417,20 @@ export const zhCN = {
     ragModeEngineLabel: "Orama 混合检索引擎",
     ragLastIndexedAt: "最近重建：{{time}}",
     ragNotIndexedYet: "尚未执行全库重建",
+    openSourceGroupTitle: "图标与视觉资源署名",
+    openSourceGroupDesc: "Inkade 使用以下遵循开放许可的图标与品牌资产。",
+    openSourceSolarTitle: "Solar Icons 图标体系",
+    openSourceSolarDesc:
+      "主界面与导航矢量图标原作者为 480 Design，基于 CC BY 4.0 国际许可协议署名使用，并按需附加 @solar-icons/react（MIT）及内部定制补充图标。",
+    openSourceKubaiTitle: "Kubai Icons 空间图标动效",
+    openSourceKubaiDesc: "工作空间彩色拟物与双色微动效图标由 kubai087 提供（MIT 许可）。",
+    openSourceLobeTitle: "Lobe Icons AI 宿主品牌标识",
+    openSourceLobeDesc:
+      "Claude Code、Codex、Cursor、Antigravity、Copilot、OpenCode、Pi、Gemini 与 MCP 宿主标识来自 LobeHub（MIT 许可）。",
+    openSourceCcBy4Badge: "CC BY 4.0",
+    openSourceMitBadge: "MIT",
+    openSourceLicenseLink: "查看许可",
+    openSourceRepoLink: "项目主页",
   },
   bb: {
     stepsHeading: "执行步骤 ({{completed}}/{{total}})",

@@ -8,7 +8,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { GitCompareIcon, ShieldCheckIcon } from "lucide-react";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import type React from "react";
 import { ThreadBindingCard } from "./ThreadBindingCard.tsx";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
@@ -84,7 +85,7 @@ export function ThreadsConflictList({
                   size="xs"
                   variant="outline"
                 >
-                  <GitCompareIcon className="size-3.5" />
+                  <GitDiffIcon className="size-3.5" />
                   <span>{t("agentControl.threadsCompareDoc")}</span>
                 </Button>
               </div>

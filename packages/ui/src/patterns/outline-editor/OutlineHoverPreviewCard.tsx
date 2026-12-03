@@ -2,7 +2,7 @@
 
 import { asOutlineNodeId, type OutlineNode, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { RepeatIcon } from "lucide-react";
+import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
 import { Badge } from "../../primitives/badge.tsx";
 import type {

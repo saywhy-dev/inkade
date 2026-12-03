@@ -28,21 +28,19 @@ import { useUnifiedWorkspaceBadges } from "@inkade/views/lib/use-unified-badges"
 import { SpaceTreeView } from "@inkade/views/views/SpaceTreeView";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  CalendarDaysIcon,
-  CheckSquareIcon,
-  InboxIcon,
-  KeyboardIcon,
-  LibraryIcon,
-  MessageSquareCodeIcon,
-  MoonIcon,
-  PinIcon,
-  PlusIcon,
-  SettingsIcon,
-  SmartphoneIcon,
-  SunIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { CalendarIcon as CalendarNavIcon } from "@solar-icons/react/bold-duotone/calendar";
+import { ChatSquareCodeIcon as ChatSquareCodeNavIcon } from "@solar-icons/react/bold-duotone/chat-square-code";
+import { ChecklistMinimalisticIcon as ChecklistNavIcon } from "@solar-icons/react/bold-duotone/checklist-minimalistic";
+import { InboxIcon as InboxNavIcon } from "@solar-icons/react/bold-duotone/inbox";
+import { LibraryIcon as LibraryNavIcon } from "@solar-icons/react/bold-duotone/library";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SmartphoneIcon } from "@solar-icons/react/linear/smartphone";
+import { SunIcon } from "@solar-icons/react/linear/sun";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { signOutSession } from "../lib/api.ts";
@@ -283,10 +281,12 @@ export function WorkspaceSidebar({
                 active={pathname === "/inbox"}
                 badge={unifiedInboxCount > 0 ? String(unifiedInboxCount) : undefined}
                 icon={
-                  <InboxIcon
+                  <InboxNavIcon
                     className={cn(
-                      "size-4 shrink-0",
-                      pathname === "/inbox" ? "text-foreground" : "text-muted-foreground",
+                      "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
+                      pathname === "/inbox"
+                        ? "text-foreground"
+                        : "text-muted-foreground group-hover/nav:text-foreground",
                     )}
                   />
                 }
@@ -298,12 +298,12 @@ export function WorkspaceSidebar({
               <SidebarNavLink
                 active={pathname === "/daily" || pathname.startsWith("/daily/")}
                 icon={
-                  <CalendarDaysIcon
+                  <CalendarNavIcon
                     className={cn(
-                      "size-4 shrink-0",
+                      "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
                       pathname === "/daily" || pathname.startsWith("/daily/")
                         ? "text-foreground"
-                        : "text-muted-foreground",
+                        : "text-muted-foreground group-hover/nav:text-foreground",
                     )}
                   />
                 }
@@ -315,10 +315,12 @@ export function WorkspaceSidebar({
               <SidebarNavLink
                 active={pathname === "/tasks"}
                 icon={
-                  <CheckSquareIcon
+                  <ChecklistNavIcon
                     className={cn(
-                      "size-4 shrink-0",
-                      pathname === "/tasks" ? "text-foreground" : "text-muted-foreground",
+                      "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
+                      pathname === "/tasks"
+                        ? "text-foreground"
+                        : "text-muted-foreground group-hover/nav:text-foreground",
                     )}
                   />
                 }
@@ -330,10 +332,12 @@ export function WorkspaceSidebar({
               <SidebarNavLink
                 active={pathname === "/library"}
                 icon={
-                  <LibraryIcon
+                  <LibraryNavIcon
                     className={cn(
-                      "size-4 shrink-0",
-                      pathname === "/library" ? "text-foreground" : "text-muted-foreground",
+                      "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
+                      pathname === "/library"
+                        ? "text-foreground"
+                        : "text-muted-foreground group-hover/nav:text-foreground",
                     )}
                   />
                 }
@@ -346,10 +350,12 @@ export function WorkspaceSidebar({
                 active={pathname === "/threads"}
                 icon={
                   <span className="relative inline-flex shrink-0 items-center">
-                    <MessageSquareCodeIcon
+                    <ChatSquareCodeNavIcon
                       className={cn(
-                        "size-4",
-                        pathname === "/threads" ? "text-foreground" : "text-muted-foreground",
+                        "inkade-nav-icon size-4 transition-colors duration-[var(--duration-micro)]",
+                        pathname === "/threads"
+                          ? "text-foreground"
+                          : "text-muted-foreground group-hover/nav:text-foreground",
                       )}
                     />
                     {needsThreadsDot ? (
@@ -420,7 +426,7 @@ export function WorkspaceSidebar({
                   onClick={() => onOpenSpaceDialog({})}
                   type="button"
                 >
-                  <PlusIcon className="size-3.5" />
+                  <AddIcon className="size-3.5" />
                 </button>
               </div>
               <SpaceTreeView
@@ -542,7 +548,7 @@ export function WorkspaceSidebar({
             title={t("nav.trash")}
             variant={pathname === "/trash" ? "secondary" : "ghost"}
           >
-            <Trash2Icon />
+            <TrashBinMinimalisticIcon />
           </Button>
           {!isDrawer ? (
             <>

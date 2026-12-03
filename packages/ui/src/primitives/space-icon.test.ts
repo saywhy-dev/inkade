@@ -30,7 +30,7 @@ describe("space-icon", () => {
     expect(getSpaceColorToken(undefined).id).toBe("slate");
   });
 
-  it("provides 24 curated Lucide icons and falls back to Folder", () => {
+  it("provides 24 curated Kubai Space icons and falls back to Folder", () => {
     expect(SPACE_ICON_NAMES.length).toBeGreaterThanOrEqual(24);
     expect(SPACE_ICON_REGISTRY.CalendarDays).toBeDefined();
     expect(SPACE_ICON_REGISTRY.Inbox).toBeDefined();
@@ -38,7 +38,7 @@ describe("space-icon", () => {
     expect(resolveSpaceIconComponent("UnknownIcon")).toBe(SPACE_ICON_REGISTRY.Folder);
   });
 
-  it("detects leading non-ASCII emojis vs Lucide icon names", () => {
+  it("detects leading non-ASCII emojis vs Space icon names", () => {
     expect(isEmojiIcon("🚀")).toBe(true);
     expect(isEmojiIcon("📚 Research")).toBe(true);
     expect(isEmojiIcon("⚡")).toBe(true);
@@ -48,7 +48,7 @@ describe("space-icon", () => {
     expect(isEmojiIcon(null)).toBe(false);
   });
 
-  it("renders emoji, Lucide SVG, chip wrapper, SpaceColorBadge, and SpaceIconPicker", () => {
+  it("renders emoji, Kubai SVG, chip wrapper, SpaceColorBadge, and SpaceIconPicker", () => {
     const emojiHtml = renderToStaticMarkup(
       React.createElement(SpaceIcon, { icon: "🧪", color: "teal", withChip: true }),
     );

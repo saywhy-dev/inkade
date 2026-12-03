@@ -13,24 +13,22 @@ import {
   PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
-} from "@inkade/ui";
-import {
-  CalendarDaysIcon,
-  CheckCircle2Icon,
-  CheckSquareIcon,
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  CircleDashedIcon,
-  Columns3Icon,
   ListTreeIcon,
-  MoreHorizontalIcon,
-  PanelRightCloseIcon,
-  PanelRightOpenIcon,
-  ScrollTextIcon,
-  SendIcon,
-  SparklesIcon,
-} from "lucide-react";
+} from "@inkade/ui";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
+import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
+import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
 import { ViewDisplayPopover } from "../../components/ViewDisplayPopover.tsx";
@@ -87,7 +85,7 @@ export function DailyHeaderBar({
               size="icon-xs"
               variant="ghost"
             >
-              <ChevronLeftIcon />
+              <AltArrowLeftIcon />
             </Button>
             <Button
               className="sm:h-7 sm:px-2.5"
@@ -104,7 +102,7 @@ export function DailyHeaderBar({
               size="icon-xs"
               variant="ghost"
             >
-              <ChevronRightIcon />
+              <AltArrowRightIcon />
             </Button>
           </div>
 
@@ -124,7 +122,7 @@ export function DailyHeaderBar({
               variant={reviewedAt ? "secondary" : "ghost"}
             >
               {reviewedAt ? (
-                <CheckCircle2Icon className="size-3.5 text-success-foreground" />
+                <CheckCircleIcon className="size-3.5 text-success-foreground" />
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
@@ -259,7 +257,7 @@ export function DailyHeaderBar({
                 />
               }
             >
-              <MoreHorizontalIcon />
+              <MenuDotsIcon />
             </MenuTrigger>
             <MenuPopup align="end">
               {dailyDoc && (
@@ -268,7 +266,7 @@ export function DailyHeaderBar({
                   onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
                 >
                   {reviewedAt ? (
-                    <CheckCircle2Icon className="text-success-foreground" />
+                    <CheckCircleIcon className="text-success-foreground" />
                   ) : (
                     <CircleDashedIcon />
                   )}
@@ -278,7 +276,7 @@ export function DailyHeaderBar({
                 </MenuItem>
               )}
               <MenuItem onClick={() => setStreamMode((prev) => !prev)}>
-                <ScrollTextIcon />
+                <DocumentTextIcon />
                 <span>
                   {streamMode ? t("daily.streamModeContinuous") : t("daily.streamModeSingle")}
                 </span>
@@ -304,13 +302,13 @@ export function DailyHeaderBar({
                     })
                   }
                 >
-                  <SendIcon />
+                  <PlaneIcon />
                   <span>{t("daily.dispatchAde")}</span>
                 </MenuItem>
               )}
               <MenuSeparator />
               <MenuItem onClick={() => setDatePickerOpen(true)}>
-                <CalendarDaysIcon />
+                <CalendarIcon />
                 <span>{t("daily.jumpToDate")}</span>
               </MenuItem>
             </MenuPopup>
@@ -338,7 +336,7 @@ export function DailyHeaderBar({
                   {formatDailyHeading(activeDate, locale)}
                 </span>
               </h1>
-              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+              <AltArrowDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </PopoverTrigger>
             <PopoverPopup align="start" className="w-[304px]" viewportClassName="gap-3 p-3.5">
               <div>

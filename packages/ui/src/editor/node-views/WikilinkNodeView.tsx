@@ -3,7 +3,7 @@
 import type { DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { FilePlus2Icon } from "lucide-react";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import type React from "react";
 import { useMemo } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -135,7 +135,7 @@ export function WikilinkNodeView({
                   type="button"
                   variant="outline"
                 >
-                  <FilePlus2Icon className="size-3.5" />
+                  <FileAddIcon className="size-3.5" />
                   {t("reader.createMissingDoc")}
                 </Button>
               )}

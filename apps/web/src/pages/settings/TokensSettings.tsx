@@ -47,7 +47,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { KeyRoundIcon, PlusIcon, ScissorsIcon, SlidersHorizontalIcon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
+import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -213,7 +216,7 @@ export function TokensSettings(): React.ReactElement {
             }}
             size="sm"
           >
-            <PlusIcon />
+            <AddIcon />
             {t("settings.createToken")}
           </Button>
         }
@@ -322,7 +325,7 @@ export function TokensSettings(): React.ReactElement {
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <KeyRoundIcon className="size-3.5 text-muted-foreground" />
+                    <KeyMinimalisticIcon className="size-3.5 text-muted-foreground" />
                     <span className="text-sm font-semibold">{tok.name}</span>
                     <Badge size="sm" variant="outline">
                       <span className="font-mono">{tok.tokenPrefix}…</span>
@@ -377,7 +380,7 @@ export function TokensSettings(): React.ReactElement {
                     size="xs"
                     variant="outline"
                   >
-                    <SlidersHorizontalIcon />
+                    <SliderHorizontalIcon />
                     {t("settings.hotEditScope")}
                   </Button>
                 ) : null}

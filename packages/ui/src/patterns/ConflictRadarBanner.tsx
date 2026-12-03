@@ -7,7 +7,8 @@ import {
   getHostInitials,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AlertTriangleIcon, GitCompareIcon } from "lucide-react";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "../primitives/badge.tsx";
@@ -136,7 +137,7 @@ export function ConflictRadarBanner({
           aria-hidden="true"
           className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-amber-500/12 text-[#D97706] dark:bg-amber-400/15 dark:text-amber-300"
         >
-          <AlertTriangleIcon className="size-3.5" />
+          <DangerTriangleIcon className="size-3.5" />
         </span>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -178,7 +179,7 @@ export function ConflictRadarBanner({
             type="button"
             variant="outline"
           >
-            <GitCompareIcon className="size-3.5" />
+            <GitDiffIcon className="size-3.5" />
             <span>{t("agentControl.compareDiff")}</span>
           </Button>
         ) : null}

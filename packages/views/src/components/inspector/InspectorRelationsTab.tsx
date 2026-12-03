@@ -21,7 +21,10 @@ import {
   Skeleton,
   TabsPanel,
 } from "@inkade/ui";
-import { ArrowUpRightIcon, Link2Icon, NetworkIcon, SparklesIcon } from "lucide-react";
+import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useMemo } from "react";
 
@@ -150,7 +153,7 @@ export function InspectorRelationsTab({
           data-pressed={backlinksView === "links" ? "" : undefined}
           onClick={() => onChangeBacklinksView("links")}
         >
-          <Link2Icon />
+          <LinkMinimalistic2Icon />
           {t("reader.graphLinksTab")}
         </SegmentedControlItem>
         <SegmentedControlItem
@@ -158,7 +161,7 @@ export function InspectorRelationsTab({
           data-pressed={backlinksView === "graph" ? "" : undefined}
           onClick={() => onChangeBacklinksView("graph")}
         >
-          <NetworkIcon />
+          <StructureIcon />
           {t("reader.graphViewTab")}
         </SegmentedControlItem>
       </SegmentedControl>
@@ -198,7 +201,7 @@ export function InspectorRelationsTab({
                           {item.label}
                         </span>
                       )}
-                      <ArrowUpRightIcon className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                      <ArrowRightUpIcon className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                     </span>
                   </button>
                 ))}

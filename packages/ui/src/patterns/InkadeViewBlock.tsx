@@ -24,15 +24,13 @@ import {
   type ColumnDef,
   type SortingState,
 } from "@tanstack/react-table";
-import {
-  AlertTriangleIcon,
-  ArrowUpDownIcon,
-  DatabaseIcon,
-  ExternalLinkIcon,
-  KanbanSquareIcon,
-  LayoutGridIcon,
-  TableIcon,
-} from "lucide-react";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { DatabaseIcon } from "@solar-icons/react/linear/database";
+import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
+import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
+import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TableIcon } from "@solar-icons/react/linear/table";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorWorkspaceDocSummary } from "../editor/context.tsx";
 import { cn } from "../lib/utils.ts";
@@ -180,7 +178,7 @@ function renderDynamicCellValue(
         target="_blank"
       >
         <span className="truncate">{raw}</span>
-        <ExternalLinkIcon className="size-3 shrink-0" />
+        <SquareTopDownIcon className="size-3 shrink-0" />
       </a>
     );
   }
@@ -414,7 +412,7 @@ export function InkadeViewBlock({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-medium">
-            <AlertTriangleIcon className="size-3.5 shrink-0" />
+            <DangerTriangleIcon className="size-3.5 shrink-0" />
             <span>{t("editor.inkadeViewInvalidYaml")}</span>
           </div>
           {headerExtra}
@@ -461,7 +459,7 @@ export function InkadeViewBlock({
               data-pressed={displayMode === "cards" ? "" : undefined}
               onClick={() => setDisplayMode("cards")}
             >
-              <LayoutGridIcon className="size-3" />
+              <Grid2x2Icon className="size-3" />
               <span>{t("inkadeView.modeCards")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
@@ -510,7 +508,7 @@ export function InkadeViewBlock({
                       <span>
                         {flexRender(header.column.columnDef.header, header.getContext())}
                       </span>
-                      <ArrowUpDownIcon className="size-3 opacity-75" />
+                      <SortVerticalIcon className="size-3 opacity-75" />
                     </button>
                   </TableHead>
                 ))}

@@ -28,24 +28,22 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  WebhookIcon,
 } from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import {
-  AlertTriangleIcon,
-  CheckCircle2Icon,
-  CopyIcon,
-  DownloadIcon,
-  FileAudioIcon,
-  FolderInputIcon,
-  RefreshCwIcon,
-  RotateCcwIcon,
-  RssIcon,
-  Trash2Icon,
-  UploadCloudIcon,
-  WebhookIcon,
-  XIcon,
-} from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { FileAudioIcon } from "@solar-icons/react/linear/file-audio";
+import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { RssIcon } from "@solar-icons/react/linear/rss";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useRef, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
@@ -397,7 +395,7 @@ export function BackupSettings(): React.ReactElement {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <FolderInputIcon className="size-4 text-primary" />
+              <MoveToFolderIcon className="size-4 text-primary" />
               <span>{t("importHub.sectionTitle")}</span>
             </h3>
             <p className="text-xs text-muted-foreground">{t("importHub.sectionDesc")}</p>
@@ -534,7 +532,7 @@ export function BackupSettings(): React.ReactElement {
                   type="button"
                   variant="outline"
                 >
-                  <UploadCloudIcon />
+                  <CloudUploadIcon />
                   <span>{t("importHub.chooseFileBtn")}</span>
                 </Button>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
@@ -555,7 +553,7 @@ export function BackupSettings(): React.ReactElement {
                     type="button"
                     variant="ghost"
                   >
-                    <XIcon className="size-3.5" />
+                    <CloseIcon className="size-3.5" />
                   </Button>
                 )}
               </div>
@@ -625,7 +623,7 @@ export function BackupSettings(): React.ReactElement {
             {previewResult.warnings.length > 0 && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
                 <div className="mb-1 flex items-center gap-1.5 font-semibold">
-                  <AlertTriangleIcon className="size-3.5" />
+                  <DangerTriangleIcon className="size-3.5" />
                   <span>
                     {t("importHub.warningsHeading", { count: previewResult.warnings.length })}
                   </span>
@@ -703,7 +701,7 @@ export function BackupSettings(): React.ReactElement {
         {importStep === "result" && commitResult && (
           <div className="flex flex-col gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/8 p-4">
             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-              <CheckCircle2Icon className="size-4" />
+              <CheckCircleIcon className="size-4" />
               <span>{t("importHub.commitSuccessTitle")}</span>
             </div>
             <p className="text-xs text-foreground">
@@ -727,7 +725,7 @@ export function BackupSettings(): React.ReactElement {
                 type="button"
                 variant="outline"
               >
-                <RotateCcwIcon />
+                <RotateAnticlockwiseIcon />
                 <span>
                   {rollbackLoading
                     ? t("importHub.rollingBackBtn")
@@ -798,7 +796,7 @@ export function BackupSettings(): React.ReactElement {
                 type="button"
                 variant="outline"
               >
-                <RefreshCwIcon />
+                <RefreshIcon />
                 <span>{t("ingestHub.rssSyncAllBtn")}</span>
               </Button>
             </div>
@@ -882,7 +880,7 @@ export function BackupSettings(): React.ReactElement {
                         type="button"
                         variant="outline"
                       >
-                        <RefreshCwIcon />
+                        <RefreshIcon />
                         <span>
                           {syncingFeedId === feed.id
                             ? t("ingestHub.rssSyncingBtn")
@@ -896,7 +894,7 @@ export function BackupSettings(): React.ReactElement {
                         type="button"
                         variant="ghost"
                       >
-                        <Trash2Icon className="text-destructive" />
+                        <TrashBinMinimalisticIcon className="text-destructive" />
                       </Button>
                     </div>
                   </div>
@@ -996,7 +994,7 @@ export function BackupSettings(): React.ReactElement {
                       type="button"
                       variant="ghost"
                     >
-                      <Trash2Icon className="text-destructive" />
+                      <TrashBinMinimalisticIcon className="text-destructive" />
                     </Button>
                   </div>
                 ))}

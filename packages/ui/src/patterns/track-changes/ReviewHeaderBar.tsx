@@ -1,16 +1,14 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  CheckCheckIcon,
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  Undo2Icon,
-  XIcon,
-} from "lucide-react";
+import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CheckReadIcon } from "@solar-icons/react/linear/check-read";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
 import type React from "react";
 import { Badge } from "../../primitives/badge.tsx";
 import { Button } from "../../primitives/button.tsx";
@@ -100,7 +98,7 @@ export function ReviewHeaderBar({
                 size="icon-xs"
                 variant="ghost"
               >
-                <ChevronLeftIcon />
+                <AltArrowLeftIcon />
               </Button>
             )}
             {onNextDocument && (
@@ -111,7 +109,7 @@ export function ReviewHeaderBar({
                 size="icon-xs"
                 variant="ghost"
               >
-                <ChevronRightIcon />
+                <AltArrowRightIcon />
               </Button>
             )}
           </div>
@@ -119,7 +117,7 @@ export function ReviewHeaderBar({
 
         {hasHistory && (
           <Button onClick={onUndo} size="xs" variant="ghost">
-            <Undo2Icon />
+            <UndoLeftIcon />
             {t("reviewCenter.undoHunkAction")}
           </Button>
         )}
@@ -138,11 +136,11 @@ export function ReviewHeaderBar({
         {hunksCount > 0 && (
           <>
             <Button onClick={onAcceptAll} size="xs" variant="outline">
-              <CheckCheckIcon />
+              <CheckReadIcon />
               {t("reader.acceptAll")}
             </Button>
             <Button onClick={onRejectAll} size="xs" variant="ghost">
-              <RotateCcwIcon />
+              <RotateAnticlockwiseIcon />
               {t("reader.rejectAll")}
             </Button>
           </>
@@ -167,7 +165,7 @@ export function ReviewHeaderBar({
             size="icon-xs"
             variant="ghost"
           >
-            <XIcon />
+            <CloseIcon />
           </Button>
         )}
       </div>

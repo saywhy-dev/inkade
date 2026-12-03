@@ -17,7 +17,10 @@ import {
   Skeleton,
   TabsPanel,
 } from "@inkade/ui";
-import { BotIcon, CheckIcon, ExternalLinkIcon, SendIcon } from "lucide-react";
+import { BotIcon } from "@solar-icons/react/linear/bot";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useMemo } from "react";
 import { TrackChangesSkeleton } from "../ViewSkeletons.tsx";
@@ -191,7 +194,7 @@ export function InspectorActivityThreadsTab({
           </span>
           {!isReadOnly && onDispatchAde && (
             <Button onClick={onDispatchAde} size="xs" type="button" variant="ghost">
-              <SendIcon className="size-3" />
+              <PlaneIcon className="size-3" />
               {t("inspector.dispatchAgentQuick")}
             </Button>
           )}
@@ -244,7 +247,7 @@ export function InspectorActivityThreadsTab({
                         size="icon-xs"
                         variant="ghost"
                       >
-                        <ExternalLinkIcon />
+                        <SquareTopDownIcon />
                       </Button>
                     )}
                   </div>

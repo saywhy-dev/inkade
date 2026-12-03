@@ -41,7 +41,8 @@ import {
 } from "@tanstack/react-router";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { AlertTriangleIcon, RotateCcwIcon } from "lucide-react";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import type React from "react";
 import { lazy, Suspense, useCallback } from "react";
 import { AppShell } from "./components/AppShell.tsx";
@@ -322,7 +323,7 @@ function InkadeRouteErrorFallback({ error, reset }: ErrorComponentProps) {
       <div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-6 shadow-sm">
         <div className="flex items-start gap-3">
           <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-destructive/25 bg-destructive/10 text-destructive">
-            <AlertTriangleIcon className="size-4" />
+            <DangerTriangleIcon className="size-4" />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h1 className="text-base font-semibold text-foreground">{t("common.errorTitle")}</h1>
@@ -354,7 +355,7 @@ function InkadeRouteErrorFallback({ error, reset }: ErrorComponentProps) {
             type="button"
             variant="default"
           >
-            <RotateCcwIcon className="size-3.5" />
+            <RotateAnticlockwiseIcon className="size-3.5" />
             {t("common.retry")}
           </Button>
         </div>

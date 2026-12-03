@@ -50,16 +50,14 @@ import {
   Textarea,
   cn,
 } from "@inkade/ui";
-import {
-  CalendarClockIcon,
-  ExternalLinkIcon,
-  PencilIcon,
-  PlayIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { PlayIcon } from "@solar-icons/react/linear/play";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useInkadeViewsContext } from "../context.tsx";
@@ -488,7 +486,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
-            <CalendarClockIcon className="size-4 text-primary" />
+            <CalendarMarkIcon className="size-4 text-primary" />
             <h2 className="text-base font-semibold tracking-tight text-foreground">
               {t("briefings.sectionTitle")}
             </h2>
@@ -500,7 +498,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
         </div>
         {!isReadOnly ? (
           <Button onClick={() => openCreateDialog()} size="sm" variant="default">
-            <PlusIcon />
+            <AddIcon />
             <span>{t("briefings.newJobBtn")}</span>
           </Button>
         ) : null}
@@ -642,7 +640,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                         <span>{isRunningThis ? t("briefings.runningBtn") : t("briefings.runNowBtn")}</span>
                       </Button>
                       <Button onClick={() => openEditDialog(job)} size="xs" variant="ghost">
-                        <PencilIcon />
+                        <Pen2Icon />
                         <span>{t("briefings.editBtn")}</span>
                       </Button>
                       <Button
@@ -651,7 +649,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                         size="xs"
                         variant="ghost"
                       >
-                        <Trash2Icon />
+                        <TrashBinMinimalisticIcon />
                         <span>{t("briefings.deleteBtn")}</span>
                       </Button>
                     </div>
@@ -699,7 +697,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                                   size="xs"
                                   variant="ghost"
                                 >
-                                  <RotateCcwIcon />
+                                  <RotateAnticlockwiseIcon />
                                   <span>{t("briefings.retryNowBtn")}</span>
                                 </Button>
                               ) : null}
@@ -709,7 +707,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                                   size="xs"
                                   variant="outline"
                                 >
-                                  <ExternalLinkIcon />
+                                  <SquareTopDownIcon />
                                   <span>{t("briefings.openTargetDoc")}</span>
                                 </Button>
                               ) : null}
@@ -720,7 +718,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                                   size="xs"
                                   variant="outline"
                                 >
-                                  <RotateCcwIcon />
+                                  <RotateAnticlockwiseIcon />
                                   <span>{t("briefings.undoBatchBtn")}</span>
                                 </Button>
                               ) : null}

@@ -2,7 +2,12 @@ import type { SavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
 import type { NestedTagTreeNode } from "@inkade/views/lib/super-command-parser";
-import { ChevronDownIcon, ChevronRightIcon, GlobeIcon, HashIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 
 export interface SidebarViewsAndTagsSectionProps {
@@ -61,9 +66,9 @@ export function SidebarViewsAndTagsSection({
                 type="button"
               >
                 {isExpanded ? (
-                  <ChevronDownIcon className="size-3" />
+                  <AltArrowDownIcon className="size-3" />
                 ) : (
-                  <ChevronRightIcon className="size-3" />
+                  <AltArrowRightIcon className="size-3" />
                 )}
               </button>
             ) : (
@@ -81,7 +86,7 @@ export function SidebarViewsAndTagsSection({
               onClick={() => onSelectTag(node.fullPath)}
               type="button"
             >
-              <HashIcon className="size-3 shrink-0 opacity-60" />
+              <HashtagIcon className="size-3 shrink-0 opacity-60" />
               <span className="truncate">{node.segment}</span>
               <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
                 {node.totalCount}
@@ -106,7 +111,7 @@ export function SidebarViewsAndTagsSection({
             onClick={onOpenSavedViewDialog}
             type="button"
           >
-            <PlusIcon className="size-3.5" />
+            <AddIcon className="size-3.5" />
           </button>
         </div>
         {savedViews.length > 0 ? (
@@ -130,6 +135,7 @@ export function SidebarViewsAndTagsSection({
                 >
                   <button
                     className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-left"
+                    data-kubai-trigger=""
                     onClick={() => onOpenSavedView(view)}
                     type="button"
                   >
@@ -158,7 +164,7 @@ export function SidebarViewsAndTagsSection({
                     onClick={() => onDeleteSavedView(view.id)}
                     type="button"
                   >
-                    <Trash2Icon className="size-3" />
+                    <TrashBinMinimalisticIcon className="size-3" />
                   </button>
                 </div>
               );
@@ -177,7 +183,7 @@ export function SidebarViewsAndTagsSection({
             type="button"
           >
             <span className="flex items-center gap-1">
-              <ChevronRightIcon
+              <AltArrowRightIcon
                 className={cn(
                   "size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
                   tagsExpanded && "rotate-90",

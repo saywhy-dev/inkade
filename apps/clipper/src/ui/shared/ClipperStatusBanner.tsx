@@ -1,6 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui/primitives";
-import { CheckCircle2, ExternalLink } from "lucide-react";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
 export interface ClipperStatusBannerProps {
@@ -21,7 +22,7 @@ export function ClipperStatusBanner({
     <div className={`ink-status ${status.kind}`}>
       {showSuccessIcon && status.kind === "success" ? (
         <span className="inline-flex items-center gap-1.5">
-          <CheckCircle2 className="size-3.5 shrink-0" />
+          <CheckCircleIcon className="size-3.5 shrink-0" />
           <span>{status.text}</span>
         </span>
       ) : (
@@ -35,7 +36,7 @@ export function ClipperStatusBanner({
           variant="link"
         >
           <span>{t("clipper.openInInkade")}</span>
-          <ExternalLink className="size-3" />
+          <SquareTopDownIcon className="size-3" />
         </Button>
       ) : null}
     </div>

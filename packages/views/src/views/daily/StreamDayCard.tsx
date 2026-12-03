@@ -21,7 +21,7 @@ import {
   type ProseMirrorWorkspaceDocSummary,
 } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRightIcon } from "lucide-react";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import type React from "react";
 import type { DispatchAdeTarget } from "../../components/DispatchAdeDialog.tsx";
 import type { PromoteNodeTarget } from "../../components/PromoteNodeDialog.tsx";

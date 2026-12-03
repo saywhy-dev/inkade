@@ -7,13 +7,11 @@ import {
   type InkadePendingStatus,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  AlertCircleIcon,
-  ClockIcon,
-  PencilLineIcon,
-  SparklesIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
+import { PenNewSquareIcon } from "@solar-icons/react/linear/pen-new-square";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "../primitives/badge.tsx";
@@ -119,9 +117,9 @@ export function InkadePendingBlock({
               startedAt={startedAt}
             />
           ) : effectiveStatus === "error" ? (
-            <AlertCircleIcon className="size-3.5 shrink-0 text-destructive-foreground" />
+            <DangerCircleIcon className="size-3.5 shrink-0 text-destructive-foreground" />
           ) : (
-            <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
           )}
 
           <Badge size="sm" variant={badgeVariant}>
@@ -178,7 +176,7 @@ export function InkadePendingBlock({
                 type="button"
                 variant="outline"
               >
-                <PencilLineIcon className="size-3" />
+                <PenNewSquareIcon className="size-3" />
                 <span>{t("inkadePending.convertToProse")}</span>
               </Button>
             ) : null}
@@ -192,7 +190,7 @@ export function InkadePendingBlock({
                 type="button"
                 variant="ghost"
               >
-                <Trash2Icon className="size-3" />
+                <TrashBinMinimalisticIcon className="size-3" />
                 <span>{t("inkadePending.removePlaceholder")}</span>
               </Button>
             ) : null}

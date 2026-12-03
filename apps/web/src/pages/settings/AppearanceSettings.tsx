@@ -34,14 +34,13 @@ import {
   SegmentedControlItem,
   Switch,
 } from "@inkade/ui";
-import {
-  BookOpenTextIcon,
-  CheckIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  SunIcon,
-  MoonIcon,
-} from "lucide-react";
+import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
@@ -407,7 +406,7 @@ export function AppearanceSettings({
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <BookOpenTextIcon className="size-3.5" />
+              <BookBookmarkIcon className="size-3.5" />
               <span>
                 {paper === "sepia"
                   ? t("settings.paperSepiaLabel")
@@ -602,7 +601,7 @@ export function AppearanceSettings({
               size="xs"
               variant="outline"
             >
-              <RefreshCwIcon className={reindexMutation.isPending ? "animate-spin" : undefined} />
+              <RefreshIcon className={reindexMutation.isPending ? "animate-spin" : undefined} />
               <span>{t("settings.ragReindexAction")}</span>
             </Button>
             {onNavigateSection ? (
@@ -616,6 +615,90 @@ export function AppearanceSettings({
             ) : null}
           </div>
         </SettingRow>
+      </SettingsGroup>
+
+      {/* Third-Party Icon & Visual Asset Attributions (CC BY 4.0 / MIT) */}
+      <SettingsGroup
+        description={t("settings.openSourceGroupDesc")}
+        title={t("settings.openSourceGroupTitle")}
+      >
+        {(
+          [
+            {
+              key: "solar",
+              titleKey: "settings.openSourceSolarTitle",
+              descKey: "settings.openSourceSolarDesc",
+              badgeKey: "settings.openSourceCcBy4Badge",
+              badgeVariant: "info",
+              repoUrl: "https://github.com/480-Design/Solar-Icon-Set",
+              licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+            },
+            {
+              key: "kubai",
+              titleKey: "settings.openSourceKubaiTitle",
+              descKey: "settings.openSourceKubaiDesc",
+              badgeKey: "settings.openSourceMitBadge",
+              badgeVariant: "secondary",
+              repoUrl: "https://github.com/kubai087/kubai-icons",
+            },
+            {
+              key: "lobe",
+              titleKey: "settings.openSourceLobeTitle",
+              descKey: "settings.openSourceLobeDesc",
+              badgeKey: "settings.openSourceMitBadge",
+              badgeVariant: "secondary",
+              repoUrl: "https://github.com/lobehub/lobe-icons",
+            },
+          ] as const satisfies ReadonlyArray<{
+            readonly key: string;
+            readonly titleKey: SettingsTranslationKey;
+            readonly descKey: SettingsTranslationKey;
+            readonly badgeKey: SettingsTranslationKey;
+            readonly badgeVariant: "info" | "secondary";
+            readonly repoUrl: string;
+            readonly licenseUrl?: string;
+          }>
+        ).map((item) => (
+          <SettingRow
+            badge={
+              <Badge size="sm" variant={item.badgeVariant}>
+                {t(item.badgeKey)}
+              </Badge>
+            }
+            description={t(item.descKey)}
+            key={item.key}
+            title={t(item.titleKey)}
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {"licenseUrl" in item && item.licenseUrl ? (
+                <Button
+                  render={
+                    <a
+                      href={item.licenseUrl}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    />
+                  }
+                  size="xs"
+                  variant="outline"
+                >
+                  <SquareTopDownIcon />
+                  <span>{t("settings.openSourceLicenseLink")}</span>
+                </Button>
+              ) : null}
+              <Button
+                render={
+                  <a href={item.repoUrl} rel="noopener noreferrer" target="_blank" />
+                }
+                size="xs"
+                variant="outline"
+              >
+                <SquareTopDownIcon />
+                <span>{t("settings.openSourceRepoLink")}</span>
+              </Button>
+            </div>
+          </SettingRow>
+        ))}
       </SettingsGroup>
     </div>
   );
