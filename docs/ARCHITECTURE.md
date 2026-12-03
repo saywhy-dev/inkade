@@ -94,8 +94,10 @@
 2. **声明式表单校验与浏览器 Hook 收口**：
    - `@inkade/ui` 提供与 `cosscom/ui` 原语对齐的 `<Form>` / `<FormField>` / `<FormItem>` / `<FormLabel>` / `<FormControl>` / `<FormDescription>` / `<FormMessage>` 适配层，配合 `react-hook-form` + `@hookform/resolvers/zod` 与 `@inkade/i18n` `validation.*` 双语提示统一 Web 与 Clipper 表单验证（保证 `<form>` 仍作为 `DialogPopup` / `DrawerPopup` 直接子元素以维持弹性滚动约束）；
    - 响应断点与通用浏览器监听统一经由 `packages/ui/src/lib/breakpoints.ts`（`INKADE_BREAKPOINTS` / `INKADE_MEDIA_QUERIES`）和 `usehooks-ts` 收口。
-3. **强类型路由搜索与 Subpath 懒加载**：
+3. **强类型路由搜索、V8 外壳槽位桥接与工艺守卫门禁**：
    - `apps/web/src/router.tsx` 将 `@inkade/core/route-search` 的 Zod Schema 作为 Standard Schema 直接传入 TanStack Router `validateSearch`（经 `schema.parse` 保持严格类型推导），消除手写正则/解析胶水与中间转发页，直接通过 `lazyRouteComponent` 懒加载 `@inkade/views/views/*`（`DailyOutlineView`、`DocumentDetailView`、`DocumentListView`、`TasksView`、`ThreadsView`）及重页面模块，并由 `apps/web/vite.config.ts` 按 React 框架、TanStack、UI 原语、表单/Zod、Tiptap/Yjs、Highlight、KaTeX、Markdown AST、Mermaid 与 FullCalendar（`vendor-calendar`）精细分包（保留 Shiki 按语言动态分片）。
+   - **V8 单层顶栏与互斥右轨（Shell Slot Bridge）**：`@inkade/views` 通过 `PageHeaderSlot`（`data-slot="page-header-slot-content"` / `hideTopbar` 或窄屏自动退化 `[data-slot="page-header-slot-fallback"]`）与 `WorkspaceRightRailSlot` 接入 `apps/web` `44px` `TopHeaderBar` 及 `RightRailManager`，保证桌面端 `Focus / TOC / Inspector / Ask` 严格单一右轨互斥，并由 `useUnifiedWorkspaceBadges` 消费单一后端 `WorkspaceSummary` 角标；各视图展示开关统一收敛至 `ViewDisplayPopover`。
+   - **自动化工艺门禁**：`scripts/eslint-plugin-inkade-architecture.mjs` 通过 `inkade-arch/no-reexport-shim`、`inkade-arch/no-priority-left-stripe` 与 `inkade-arch/no-toolbar-odometer` 持续守护无重导出垫片、无装饰性左彩条与无顶栏滚动数字器；`e2e/v8-ux-craft-gates.spec.ts` 在 `1440×900` / `1280×800` / `390×844` 及 Embed 模式下验证单层顶栏、侧栏宽度、右轨互斥与零横向溢出。
 
 ---
 

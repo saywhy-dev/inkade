@@ -111,6 +111,8 @@ export default [
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
       "inkade-arch/no-reexport-shim": "error",
+      "inkade-arch/no-priority-left-stripe": "error",
+      "inkade-arch/no-toolbar-odometer": "error",
       "boundaries/dependencies": [
         "error",
         {

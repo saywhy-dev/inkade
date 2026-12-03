@@ -20,20 +20,21 @@
 
 ### 2.1 桌面端（`>= 1024px`）：克制的三段式自适应骨架
 
-1. **左栏：全局导航与空间树（可折叠，默认 `248px`）**
-   - 顶部固定触发区：`⌘K` 搜索/命令入口、今日大纲（`Daily · Today`）快捷入口；
-   - 四大主工作区：
-     - **Daily（每日大纲）**：按日历时间线组织，永远一键直达今天；
-     - **Inbox（收件箱）**：展示未整理的网页剪藏与手机/全局快记角标计数；
-     - **Library（知识库）**：Space 树形目录（支持拖拽移动与右键归档）；
-     - **Threads（会话总览）**：全平台按状态分栏的 ADE 会话控制台；
-   - 底部管理区：Scoped Tokens & MCP 接入、Project Scope Rules、Settings（含一键 Markdown ZIP 导出）。
-2. **中栏：主工作区（弹性自适应，无多余外框）**
-   - `Daily`：沉浸居中的每日大纲画布（最大行宽 `760px`），顶部显示日期切换、未完成结转提示条与面包屑（Zoom-in 时出现）；
-   - `Library`：默认进入文章沉浸阅读态（`70ch` 正文区），右侧可选展开 **同步 TOC**；按 `E` 或点击顶部切换进入编辑态；
-   - `Threads`：按 `Waiting Input`（置顶提醒）→ `Running` → `Queued` → `Completed / Failed` 分组的高信噪比状态看板。
-3. **右栏：上下文 Inspector（默认按需展开，`340px`，可折叠）**
-   - 随当前焦点自动切换上下文标签：
+1. **左栏：全局导航与空间树（可折叠，默认 `228px`，`4` 段结构）**
+   - 顶部紧凑工作区切换与新建文档/`⌘K` 命令入口；
+   - 第一/二段核心导航与 Space 树：
+     - **Inbox（收件箱）**：统一承接异常阻塞（红点角标由单一数据源 `WorkspaceSummary` / `useUnifiedWorkspaceBadges` 驱动）、静默变更与剪藏；
+     - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces / Views / Tags** 目录树；
+   - 底部常驻实用工具条（`SidebarFooterUtilities`：实时同步状态、主题切换、废纸篓、快捷键速查、设置弹窗；常驻大型引导卡不再长期占据侧栏）。
+2. **中栏：单层 `44px` 顶栏 + `PageHeaderSlot` 自适应画布**
+   - 桌面端顶部统一收敛为单层 `44px`（`h-11`）无缝顶栏：页面头部标题、核心筛选与操作通过 `PageHeaderSlot` Portal 直接注入顶栏中心插槽，不额外堆叠双层二级大顶栏；当处于 `< md` 窄屏或 `embed=1&hide=topbar` 宿主嵌入态时，`PageHeaderSlot` 自动退化回 `[data-slot="page-header-slot-fallback"]` 行内头部；
+   - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`）收口，文档阅读排版配置收口至文档「更多 (`More ...`)」菜单中的弹窗，去掉冗杂的顶栏宽度切换与浮动滚动计数器；
+   - `Daily`：沉浸居中的每日大纲画布（最大行宽 `760px`），按需展开 `AgentComposerPanel` 与 `DailyFocusRail`，已移除冗余周日历带；
+   - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），无装饰性左侧优先级彩条（`TaskItemCard` 采用纯灰阶平铺与柔和 `--surface-active` 选中态）；
+   - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或直接进入无模式编辑态；
+   - `Threads`：`340px` 精简列表栏配三段式 `divide-y` 无框绑定详情与静态审计摘要。
+3. **右栏：互斥单轨上下文容器（`WorkspaceRightRailSlot` + `RightRailManager`，默认 `340px`）**
+   - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector（Bound Threads、Backlinks、Revisions） / Ask** 之间自动切换或让位：
      - **Bound Threads**：当前文档/选中节点绑定的所有 ADE 会话摘要、操作按钮（跳回 ADE / 归档 / 复制提示）；
      - **Backlinks**：引用当前文档的所有文章与每日大纲节点（精确显示源段落摘要与跳转）；
      - **Revisions**：版本时间线，点击任意版本直接高亮展示与当前版本的行级 Diff 与一键恢复按钮。
@@ -124,10 +125,12 @@ packages/ui/src/
 └── index.ts
 ```
 
-### 4.2 视觉色彩与字体令牌
+### 4.2 视觉色彩、圆角与表面克制令牌（V8 UX Craft）
 
-- **表面与边框哲学（继承 `cosscom/ui`）**：
-  - 90% 界面保持中性灰阶与大面积透气留白：亮色背景 `#ffffff`、侧栏 `neutral-50`，边框使用半透明 `--alpha(var(--color-black) / 8%)`；
+- **表面、圆角与层级哲学（继承 `cosscom/ui` 与 Linear/Craft/Raycast 高密度克制原则）**：
+  - 90% 界面保持中性灰阶与清晰留白：亮色背景 `#ffffff`、侧栏 `neutral-50`，边框使用极细半透明 `--alpha(var(--color-black) / 8%)`；引入语义选中底色 `--surface-active` 区分柔和选中态与悬浮高亮态；
+  - 统一 `1x` 圆角收敛策略：卡片与面板收敛至 `rounded-lg`，列表行、按钮与命令项收敛至 `rounded-md`；`Card` 与 `Empty` 原语默认保持扁平无强阴影，禁用多套嵌套双框与重装饰外框；
+  - `Badge` 与 `TagPill` 默认采用无边框轻底色样式（仅按需传递语义变体），列表/看板/任务行严禁使用装饰性左侧优先级彩条（由 ESLint `inkade-arch/no-priority-left-stripe` 守卫），顶栏与导航铬严禁使用滚动数字计数动效（由 ESLint `inkade-arch/no-toolbar-odometer` 守卫）；
   - 暗色模式绝不使用刺眼纯黑 `#000`，采用 `coss` 柔暖炭灰（`color-mix(in srgb, neutral-950 95%, white)`）配 `--alpha(white / 6%)` 边框，保护长时间代码与长文阅读体验。
 - **语义色克制（仅用于状态与信号）**：
   - `queued` → Neutral 灰；
