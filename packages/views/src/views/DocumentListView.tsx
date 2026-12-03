@@ -12,6 +12,11 @@ import {
   EmptyMedia,
   EmptyTitle,
   Input,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
   ResizeHandle,
   ScrollArea,
   SegmentedControl,
@@ -26,6 +31,7 @@ import {
   FilePlus2Icon,
   FileTextIcon,
   FileUpIcon,
+  MoreHorizontalIcon,
   NetworkIcon,
   SearchIcon,
 } from "lucide-react";
@@ -248,349 +254,149 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     </div>
   );
 
-  // --- Studio Mode (Grid Card Wall or Sortable Property Table) ---
-  if (viewMode !== "list") {
-    if (studioDocId) {
-      return (
-        <div className="flex h-full min-h-0 flex-col">
-          <PageHeaderSlot
-            actions={
-              <div className="flex items-center gap-1.5">
-                <LibraryViewSwitcher
-                  compact
-                  onViewModeChange={handleViewModeChange}
-                  viewMode={viewMode}
-                />
-                <Button
-                  onClick={() => navigation.openDocument(studioDocId)}
-                  size="xs"
-                  variant="outline"
-                >
-                  <ExternalLinkIcon />
-                  {t("library.openFullPage")}
-                </Button>
-              </div>
-            }
-            testId="library-header"
-            title={
-              <Button onClick={() => setStudioDocId(null)} size="xs" variant="ghost">
-                <ArrowLeftIcon />
-                {t("library.backToStudio")}
-              </Button>
-            }
-          />
-          <div className="min-h-0 flex-1">
-            <DocumentDetailView
-              documentId={studioDocId}
-              embeddedInList
-              externalSplitDocId={splitDocId}
-              onExternalSplitClear={() => setSplitDocId(null)}
-              readonly={isReadOnly}
-              spaces={spaces}
-              workspaceDocs={allDocs}
-            />
-          </div>
-        </div>
-      );
-    }
-
+  // --- Studio Doc Full Preview Mode ---
+  if (viewMode !== "list" && studioDocId) {
     return (
       <div className="flex h-full min-h-0 flex-col bg-background">
         <PageHeaderSlot
           actions={
             <div className="flex items-center gap-1.5">
-              <div className="hidden w-36 md:block xl:w-52">
-                <Input
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={t("library.filterPlaceholder")}
-                  size="sm"
-                  startAddon={<SearchIcon />}
-                  value={searchText}
-                />
-              </div>
-              <LibrarySortControls
-                compact
-                onSortByChange={setSortBy}
-                onToggleSortDir={() =>
-                  setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
-                }
-                sortBy={sortBy}
-                sortDir={sortDir}
-              />
               <LibraryViewSwitcher
                 compact
                 onViewModeChange={handleViewModeChange}
                 viewMode={viewMode}
               />
-              {displayPopoverControl}
-              {activeSavedView && isSavedViewModified && (
-                <Button
-                  loading={saveViewLayoutMutation.isPending}
-                  onClick={() => saveViewLayoutMutation.mutate()}
-                  size="xs"
-                  variant="secondary"
-                >
-                  <BookmarkCheckIcon />
-                  <span className="hidden xl:inline">{t("library.saveViewLayout")}</span>
-                </Button>
-              )}
-              {hasExtraFilters && (
-                <Button onClick={handleResetFilters} size="xs" variant="ghost">
-                  {t("library.clearFilters")}
-                </Button>
-              )}
-              {activeSpace && !isReadOnly && (
-                <Button
-                  aria-label={t("library.schemaSettingsButton")}
-                  onClick={() => setSchemaDialogOpen(true)}
-                  size="sm"
-                  title={t("library.schemaSettingsButton")}
-                  variant="outline"
-                >
-                  <DatabaseIcon className="size-3.5" />
-                  <span className="hidden 2xl:inline">{t("library.schemaSettingsButton")}</span>
-                </Button>
-              )}
-              {!isReadOnly && (
-                <>
-                  <input
-                    accept=".pdf,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      setUploadingPdf(true);
-                      void client.pdf
-                        .upload({
-                          file,
-                          filename: file.name,
-                          ...(activeSpace?.id ? { spaceId: activeSpace.id } : {}),
-                        })
-                        .then(async (res) => {
-                          await Promise.all([
-                            queryClient.invalidateQueries({
-                              queryKey: [...inkadeQueryKeys.all, "documents"],
-                            }),
-                            queryClient.invalidateQueries({
-                              queryKey: inkadeQueryKeys.workspaceSummary(),
-                            }),
-                          ]);
-                          notifier.success(
-                            t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }),
-                          );
-                          navigation.openDocument(res.document.id);
-                        })
-                        .catch((err) => notifier.error(t("pdfStudy.uploadPdfFailedToast"), err))
-                        .finally(() => setUploadingPdf(false));
-                    }}
-                    ref={pdfInputRef}
-                    type="file"
-                  />
-                  <Button
-                    aria-label={t("pdfStudy.uploadPdfBtn")}
-                    disabled={uploadingPdf}
-                    loading={uploadingPdf}
-                    onClick={() => pdfInputRef.current?.click()}
-                    size="sm"
-                    title={t("pdfStudy.uploadPdfBtn")}
-                    variant="outline"
-                  >
-                    <FileUpIcon />
-                    <span className="hidden 2xl:inline">{t("pdfStudy.uploadPdfBtn")}</span>
-                  </Button>
-                </>
-              )}
               <Button
-                className="active:scale-[0.985] transition-[transform,colors]"
-                onClick={() =>
-                  hostActions.openNewDocument?.({
-                    spaceId: activeSpace?.id,
-                    kind: activeSpace?.defaultKind ?? "article",
-                  })
-                }
-                size="sm"
+                onClick={() => navigation.openDocument(studioDocId)}
+                size="xs"
                 variant="outline"
               >
-                <FilePlus2Icon />
-                {t("library.newDoc")}
+                <ExternalLinkIcon />
+                {t("library.openFullPage")}
               </Button>
             </div>
           }
           testId="library-header"
           title={
-            <div className="flex min-w-0 items-center gap-2">
-              {libraryTitleHeading}
-              <SegmentedControl size="sm">
-                {(["all", "article", "clip", "outline"] as const).map((k) => (
-                  <SegmentedControlItem
-                    data-pressed={kindFilter === k ? "" : undefined}
-                    key={k}
-                    onClick={() => setKindFilter(k)}
-                  >
-                    {k === "all" ? t("common.all") : kindLabels[k]}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            </div>
+            <Button onClick={() => setStudioDocId(null)} size="xs" variant="ghost">
+              <ArrowLeftIcon />
+              {t("library.backToStudio")}
+            </Button>
           }
         />
-
-        {(Boolean(activeSavedView) || pinnedOnly || unreadOnly || Boolean(tagFilter) || !isMdUp) && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-2 sm:px-6 md:[&>*:first-child:empty]:hidden">
-            <div className="min-w-0 flex-1 md:hidden">
-              <Input
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder={t("library.filterPlaceholder")}
-                size="sm"
-                startAddon={<SearchIcon />}
-                value={searchText}
-              />
-            </div>
-            <LibraryActiveFilterBadges
-              activeSavedView={activeSavedView}
-              hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-              omitEmptyDailies
-              onClearTag={() => setTagFilter(null)}
-              onToggleEmptyDailies={() =>
-                updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-              }
-              pinnedOnly={pinnedOnly}
-              showEmptyDailies={displayOptions.showEmptyDailies}
-              showEmptyDailiesPill={showEmptyDailiesPill}
-              tagFilter={tagFilter}
-              unreadOnly={unreadOnly}
-            />
-          </div>
-        )}
-
-        {viewMode === "board" ? (
-          <div
-            className={cn(
-              "flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4",
-              canvasWidth === "centered" && "mx-auto max-w-[960px]",
-            )}
-            data-testid="library-body-container"
-          >
-            {docsQuery.isPending ? (
-              <LibraryGridSkeleton compact={isCompact} />
-            ) : filteredDocs.length === 0 ? (
-              <LibraryEmptyState
-                onCreateArticle={() =>
-                  hostActions.openNewDocument?.({
-                    spaceId: activeSpace?.id,
-                    kind: activeSpace?.defaultKind ?? "article",
-                  })
-                }
-              />
-            ) : (
-              <>
-                <LibraryBoardMode state={state} />
-                {docsQuery.hasNextPage && (
-                  <LibraryPaginationFooter
-                    className="mt-0 shrink-0 border-t border-border/50 py-2"
-                    hasNextPage={Boolean(docsQuery.hasNextPage)}
-                    isFetchingNextPage={docsQuery.isFetchingNextPage}
-                    isPending={docsQuery.isPending}
-                    onLoadMore={() => void docsQuery.fetchNextPage()}
-                    totalLoaded={filteredDocs.length}
-                  />
-                )}
-              </>
-            )}
-          </div>
-        ) : (
-          <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
-            <div
-              className={cn(
-                "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
-                canvasWidth === "centered" && "mx-auto max-w-[960px]",
-              )}
-              data-testid="library-body-container"
-            >
-              {docsQuery.isPending ? (
-                viewMode === "table" ? (
-                  <LibraryTableSkeleton compact={isCompact} />
-                ) : (
-                  <LibraryGridSkeleton compact={isCompact} />
-                )
-              ) : filteredDocs.length === 0 ? (
-                <LibraryEmptyState
-                  onCreateArticle={() =>
-                    hostActions.openNewDocument?.({
-                      spaceId: activeSpace?.id,
-                      kind: activeSpace?.defaultKind ?? "article",
-                    })
-                  }
-                />
-              ) : viewMode === "grid" ? (
-                <>
-                  <LibraryGridMode
-                    scrollToDocIdRef={scrollToDocIdRef}
-                    scrollViewportRef={studioScrollRef}
-                    state={state}
-                  />
-                  <LibraryPaginationFooter
-                    hasNextPage={Boolean(docsQuery.hasNextPage)}
-                    isFetchingNextPage={docsQuery.isFetchingNextPage}
-                    isPending={docsQuery.isPending}
-                    onLoadMore={() => void docsQuery.fetchNextPage()}
-                    totalLoaded={filteredDocs.length}
-                  />
-                </>
-              ) : (
-                <>
-                  <LibraryPowerTable
-                    scrollToDocIdRef={scrollToDocIdRef}
-                    scrollViewportRef={studioScrollRef}
-                    state={state}
-                  />
-                  <LibraryPaginationFooter
-                    className="mt-0 pt-2.5"
-                    hasNextPage={Boolean(docsQuery.hasNextPage)}
-                    isFetchingNextPage={docsQuery.isFetchingNextPage}
-                    isPending={docsQuery.isPending}
-                    onLoadMore={() => void docsQuery.fetchNextPage()}
-                    totalLoaded={filteredDocs.length}
-                  />
-                </>
-              )}
-            </div>
-          </ScrollArea>
-        )}
-
-        {activeSpace && (
-          <SpaceSchemaDialog
-            onOpenChange={setSchemaDialogOpen}
-            open={schemaDialogOpen}
-            readOnly={isReadOnly}
-            spaceId={activeSpace.id}
-            spaceName={activeSpace.name}
+        <div className="min-h-0 flex-1">
+          <DocumentDetailView
+            documentId={studioDocId}
+            embeddedInList
+            externalSplitDocId={splitDocId}
+            onExternalSplitClear={() => setSplitDocId(null)}
+            readonly={isReadOnly}
+            spaces={spaces}
+            workspaceDocs={allDocs}
           />
-        )}
-
-        {!isReadOnly && renderBulkBar()}
+        </div>
       </div>
     );
   }
 
-  // --- Bear / Craft Split List Mode ---
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      {!isReadOnly && (
+        <input
+          accept=".pdf,application/pdf"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            setUploadingPdf(true);
+            void client.pdf
+              .upload({
+                file,
+                filename: file.name,
+                ...(activeSpace?.id ? { spaceId: activeSpace.id } : {}),
+              })
+              .then(async (res) => {
+                await Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: [...inkadeQueryKeys.all, "documents"],
+                  }),
+                  queryClient.invalidateQueries({
+                    queryKey: inkadeQueryKeys.workspaceSummary(),
+                  }),
+                ]);
+                notifier.success(
+                  t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }),
+                );
+                navigation.openDocument(res.document.id);
+              })
+              .catch((err) => notifier.error(t("pdfStudy.uploadPdfFailedToast"), err))
+              .finally(() => setUploadingPdf(false));
+          }}
+          ref={pdfInputRef}
+          type="file"
+        />
+      )}
+
       <PageHeaderSlot
         actions={
-          <div className="flex items-center gap-1.5">
-            {hasExtraFilters && (
-              <Button onClick={handleResetFilters} size="xs" variant="ghost">
-                {t("library.clearFilters")}
-              </Button>
-            )}
+          <div className="flex shrink-0 items-center gap-1.5">
             <LibraryViewSwitcher
               compact
               onViewModeChange={handleViewModeChange}
               viewMode={viewMode}
             />
             {displayPopoverControl}
+            {(!isReadOnly || (activeSavedView && isSavedViewModified) || hasExtraFilters) && (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={t("common.moreActions")}
+                      size="icon-sm"
+                      title={t("common.moreActions")}
+                      variant="ghost"
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon className="size-4" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  {!isReadOnly && (
+                    <MenuItem
+                      disabled={uploadingPdf}
+                      onClick={() => pdfInputRef.current?.click()}
+                    >
+                      <FileUpIcon />
+                      <span>{t("pdfStudy.uploadPdfBtn")}</span>
+                    </MenuItem>
+                  )}
+                  {activeSpace && !isReadOnly && (
+                    <MenuItem onClick={() => setSchemaDialogOpen(true)}>
+                      <DatabaseIcon />
+                      <span>{t("library.schemaSettingsButton")}</span>
+                    </MenuItem>
+                  )}
+                  {activeSavedView && isSavedViewModified && (
+                    <MenuItem
+                      disabled={saveViewLayoutMutation.isPending}
+                      onClick={() => saveViewLayoutMutation.mutate()}
+                    >
+                      <BookmarkCheckIcon />
+                      <span>{t("library.saveViewLayout")}</span>
+                    </MenuItem>
+                  )}
+                  {hasExtraFilters && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem onClick={handleResetFilters}>
+                        <span>{t("library.clearFilters")}</span>
+                      </MenuItem>
+                    </>
+                  )}
+                </MenuPopup>
+              </Menu>
+            )}
             <Button
               aria-label={t("library.newDoc")}
               className="active:scale-[0.985] transition-[transform,colors]"
@@ -613,141 +419,351 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         title={libraryTitleHeading}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <section
-          className={`flex min-h-0 w-full flex-1 flex-col bg-background md:flex-none md:shrink-0 ${
-            selectedDocId ? "hidden md:flex" : "flex"
-          }`}
-          style={isMdUp ? { width: `${listPane.width}px` } : undefined}
-        >
-          <div className="flex flex-col gap-2 border-b border-border/60 p-2.5">
-            <div className="flex items-center gap-1.5">
-              <Input
-                className="min-w-0 flex-1"
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder={t("library.filterPlaceholder")}
-                size="sm"
-                startAddon={<SearchIcon />}
-                value={searchText}
-              />
-              <LibrarySortControls
-                compact
-                onSortByChange={setSortBy}
-                onToggleSortDir={() =>
-                  setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
-                }
-                sortBy={sortBy}
-                sortDir={sortDir}
-              />
+      {viewMode !== "list" ? (
+        <>
+          <div className="shrink-0 border-b border-border/60 bg-background/95 px-4 py-2 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <div className="w-full sm:w-52 md:w-60">
+                  <Input
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder={t("library.filterPlaceholder")}
+                    size="sm"
+                    startAddon={<SearchIcon />}
+                    value={searchText}
+                  />
+                </div>
+                <SegmentedControl size="sm">
+                  {(["all", "article", "clip", "outline"] as const).map((k) => (
+                    <SegmentedControlItem
+                      data-pressed={kindFilter === k ? "" : undefined}
+                      key={k}
+                      onClick={() => setKindFilter(k)}
+                    >
+                      {k === "all" ? t("common.all") : kindLabels[k]}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <LibrarySortControls
+                  compact
+                  onSortByChange={setSortBy}
+                  onToggleSortDir={() =>
+                    setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
+                  }
+                  sortBy={sortBy}
+                  sortDir={sortDir}
+                />
+                {activeSpace && !isReadOnly && (
+                  <Button
+                    aria-label={t("library.schemaSettingsButton")}
+                    onClick={() => setSchemaDialogOpen(true)}
+                    size="sm"
+                    title={t("library.schemaSettingsButton")}
+                    variant="outline"
+                  >
+                    <DatabaseIcon className="size-3.5" />
+                    <span className="hidden lg:inline">{t("library.schemaSettingsButton")}</span>
+                  </Button>
+                )}
+                {activeSavedView && isSavedViewModified && (
+                  <Button
+                    loading={saveViewLayoutMutation.isPending}
+                    onClick={() => saveViewLayoutMutation.mutate()}
+                    size="xs"
+                    variant="secondary"
+                  >
+                    <BookmarkCheckIcon />
+                    <span>{t("library.saveViewLayout")}</span>
+                  </Button>
+                )}
+                {hasExtraFilters && (
+                  <Button onClick={handleResetFilters} size="xs" variant="ghost">
+                    {t("library.clearFilters")}
+                  </Button>
+                )}
+              </div>
             </div>
 
-          <SegmentedControl className="w-full" size="sm">
-            {(["all", "article", "clip", "outline"] as const).map((k) => (
-              <SegmentedControlItem
-                className="flex-1"
-                data-pressed={kindFilter === k ? "" : undefined}
-                key={k}
-                onClick={() => setKindFilter(k)}
-              >
-                {k === "all" ? t("common.all") : kindLabels[k]}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
+            {(Boolean(activeSavedView) ||
+              pinnedOnly ||
+              unreadOnly ||
+              Boolean(tagFilter) ||
+              showEmptyDailiesPill) && (
+              <div className="mt-2 empty:hidden">
+                <LibraryActiveFilterBadges
+                  activeSavedView={activeSavedView}
+                  hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+                  omitEmptyDailies
+                  onClearTag={() => setTagFilter(null)}
+                  onToggleEmptyDailies={() =>
+                    updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+                  }
+                  pinnedOnly={pinnedOnly}
+                  showEmptyDailies={displayOptions.showEmptyDailies}
+                  showEmptyDailiesPill={showEmptyDailiesPill}
+                  tagFilter={tagFilter}
+                  unreadOnly={unreadOnly}
+                />
+              </div>
+            )}
+          </div>
 
-          <LibraryActiveFilterBadges
-            activeSavedView={activeSavedView}
-            hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-            onClearTag={() => setTagFilter(null)}
-            onToggleEmptyDailies={() =>
-              updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-            }
-            pinnedOnly={pinnedOnly}
-            showEmptyDailies={displayOptions.showEmptyDailies}
-            showEmptyDailiesPill={showEmptyDailiesPill}
-            tagFilter={tagFilter}
-            unreadOnly={unreadOnly}
+          {viewMode === "board" ? (
+            <div
+              className={cn(
+                "flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4",
+                canvasWidth === "centered" && "mx-auto max-w-[960px]",
+              )}
+              data-testid="library-body-container"
+            >
+              {docsQuery.isPending ? (
+                <LibraryGridSkeleton compact={isCompact} />
+              ) : filteredDocs.length === 0 ? (
+                <LibraryEmptyState
+                  onCreateArticle={() =>
+                    hostActions.openNewDocument?.({
+                      spaceId: activeSpace?.id,
+                      kind: activeSpace?.defaultKind ?? "article",
+                    })
+                  }
+                />
+              ) : (
+                <>
+                  <LibraryBoardMode state={state} />
+                  {docsQuery.hasNextPage && (
+                    <LibraryPaginationFooter
+                      className="mt-0 shrink-0 border-t border-border/50 py-2"
+                      hasNextPage={Boolean(docsQuery.hasNextPage)}
+                      isFetchingNextPage={docsQuery.isFetchingNextPage}
+                      isPending={docsQuery.isPending}
+                      onLoadMore={() => void docsQuery.fetchNextPage()}
+                      totalLoaded={filteredDocs.length}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          ) : (
+            <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
+              <div
+                className={cn(
+                  "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
+                  canvasWidth === "centered" && "mx-auto max-w-[960px]",
+                )}
+                data-testid="library-body-container"
+              >
+                {docsQuery.isPending ? (
+                  viewMode === "table" ? (
+                    <LibraryTableSkeleton compact={isCompact} />
+                  ) : (
+                    <LibraryGridSkeleton compact={isCompact} />
+                  )
+                ) : filteredDocs.length === 0 ? (
+                  <LibraryEmptyState
+                    onCreateArticle={() =>
+                      hostActions.openNewDocument?.({
+                        spaceId: activeSpace?.id,
+                        kind: activeSpace?.defaultKind ?? "article",
+                      })
+                    }
+                  />
+                ) : viewMode === "grid" ? (
+                  <>
+                    <LibraryGridMode
+                      scrollToDocIdRef={scrollToDocIdRef}
+                      scrollViewportRef={studioScrollRef}
+                      state={state}
+                    />
+                    <LibraryPaginationFooter
+                      hasNextPage={Boolean(docsQuery.hasNextPage)}
+                      isFetchingNextPage={docsQuery.isFetchingNextPage}
+                      isPending={docsQuery.isPending}
+                      onLoadMore={() => void docsQuery.fetchNextPage()}
+                      totalLoaded={filteredDocs.length}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <LibraryPowerTable
+                      scrollToDocIdRef={scrollToDocIdRef}
+                      scrollViewportRef={studioScrollRef}
+                      state={state}
+                    />
+                    <LibraryPaginationFooter
+                      className="mt-0 pt-2.5"
+                      hasNextPage={Boolean(docsQuery.hasNextPage)}
+                      isFetchingNextPage={docsQuery.isFetchingNextPage}
+                      isPending={docsQuery.isPending}
+                      onLoadMore={() => void docsQuery.fetchNextPage()}
+                      totalLoaded={filteredDocs.length}
+                    />
+                  </>
+                )}
+              </div>
+            </ScrollArea>
+          )}
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <section
+            className={`flex min-h-0 w-full flex-1 flex-col bg-background md:flex-none md:shrink-0 ${
+              selectedDocId ? "hidden md:flex" : "flex"
+            }`}
+            style={isMdUp ? { width: `${listPane.width}px` } : undefined}
+          >
+            <div className="flex flex-col gap-2 border-b border-border/60 p-2.5">
+              <div className="flex items-center gap-1.5">
+                <Input
+                  className="min-w-0 flex-1"
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder={t("library.filterPlaceholder")}
+                  size="sm"
+                  startAddon={<SearchIcon />}
+                  value={searchText}
+                />
+                <LibrarySortControls
+                  compact
+                  onSortByChange={setSortBy}
+                  onToggleSortDir={() =>
+                    setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
+                  }
+                  sortBy={sortBy}
+                  sortDir={sortDir}
+                />
+              </div>
+
+              <SegmentedControl className="w-full" size="sm">
+                {(["all", "article", "clip", "outline"] as const).map((k) => (
+                  <SegmentedControlItem
+                    className="flex-1"
+                    data-pressed={kindFilter === k ? "" : undefined}
+                    key={k}
+                    onClick={() => setKindFilter(k)}
+                  >
+                    {k === "all" ? t("common.all") : kindLabels[k]}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+
+              <LibraryActiveFilterBadges
+                activeSavedView={activeSavedView}
+                hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+                onClearTag={() => setTagFilter(null)}
+                onToggleEmptyDailies={() =>
+                  updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+                }
+                pinnedOnly={pinnedOnly}
+                showEmptyDailies={displayOptions.showEmptyDailies}
+                showEmptyDailiesPill={showEmptyDailiesPill}
+                tagFilter={tagFilter}
+                unreadOnly={unreadOnly}
+              />
+
+              {hasExtraFilters && (
+                <Button
+                  className="w-full justify-center"
+                  onClick={handleResetFilters}
+                  size="xs"
+                  variant="ghost"
+                >
+                  {t("library.clearFilters")}
+                </Button>
+              )}
+
+              {activeSavedView && isSavedViewModified && (
+                <Button
+                  className="w-full justify-center"
+                  loading={saveViewLayoutMutation.isPending}
+                  onClick={() => saveViewLayoutMutation.mutate()}
+                  size="xs"
+                  variant="secondary"
+                >
+                  <BookmarkCheckIcon />
+                  {t("library.saveViewLayout")}
+                </Button>
+              )}
+            </div>
+
+            <LibraryListMode scrollToDocIdRef={scrollToDocIdRef} state={state} />
+          </section>
+
+          <ResizeHandle
+            ariaLabel={t("library.resizeListAria")}
+            className="hidden md:block"
+            onResizeDelta={listPane.resizeByDelta}
+            onResizeEnd={() => listPane.setIsResizing(false)}
+            onResizeStart={() => listPane.setIsResizing(true)}
+            onReset={listPane.resetWidth}
+            orientation="vertical"
+            valueMax={460}
+            valueMin={260}
+            valueNow={listPane.width}
           />
 
-          {activeSavedView && isSavedViewModified && (
-            <Button
-              className="w-full justify-center"
-              loading={saveViewLayoutMutation.isPending}
-              onClick={() => saveViewLayoutMutation.mutate()}
-              size="xs"
-              variant="secondary"
-            >
-              <BookmarkCheckIcon />
-              {t("library.saveViewLayout")}
-            </Button>
-          )}
+          <section
+            className={`min-w-0 flex-1 overflow-hidden ${
+              selectedDocId ? "flex flex-col" : "hidden md:flex md:flex-col"
+            }`}
+          >
+            {selectedDocId ? (
+              <>
+                <div className="border-b px-4 py-2 md:hidden">
+                  <Button
+                    onClick={() => setSelectedDocId(null)}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    <ArrowLeftIcon />
+                    {t("library.backToList")}
+                  </Button>
+                </div>
+                <div className="h-full min-h-0 flex-1 overflow-hidden">
+                  <DocumentDetailView
+                    documentId={selectedDocId}
+                    embeddedInList
+                    externalSplitDocId={splitDocId}
+                    onExternalSplitClear={() => setSplitDocId(null)}
+                    readonly={isReadOnly}
+                    spaces={spaces}
+                    workspaceDocs={allDocs}
+                  />
+                </div>
+              </>
+            ) : docsQuery.isPending ? (
+              <DocumentDetailSkeleton />
+            ) : (
+              <Empty className="h-full py-20">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <FileTextIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>{t("library.selectDocTitle")}</EmptyTitle>
+                  <EmptyDescription>
+                    {t("library.selectDocDescPrefix")}{" "}
+                    <code className="font-mono">E</code>{" "}
+                    {t("library.selectDocDescSuffix")}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </section>
         </div>
+      )}
 
-        <LibraryListMode scrollToDocIdRef={scrollToDocIdRef} state={state} />
-      </section>
+      {activeSpace && (
+        <SpaceSchemaDialog
+          onOpenChange={setSchemaDialogOpen}
+          open={schemaDialogOpen}
+          readOnly={isReadOnly}
+          spaceId={activeSpace.id}
+          spaceName={activeSpace.name}
+        />
+      )}
 
-      <ResizeHandle
-        ariaLabel={t("library.resizeListAria")}
-        className="hidden md:block"
-        onResizeDelta={listPane.resizeByDelta}
-        onResizeEnd={() => listPane.setIsResizing(false)}
-        onResizeStart={() => listPane.setIsResizing(true)}
-        onReset={listPane.resetWidth}
-        orientation="vertical"
-        valueMax={460}
-        valueMin={260}
-        valueNow={listPane.width}
-      />
-
-      <section
-        className={`min-w-0 flex-1 overflow-hidden ${
-          selectedDocId ? "flex flex-col" : "hidden md:flex md:flex-col"
-        }`}
-      >
-        {selectedDocId ? (
-          <>
-            <div className="border-b px-4 py-2 md:hidden">
-              <Button
-                onClick={() => setSelectedDocId(null)}
-                size="xs"
-                variant="ghost"
-              >
-                <ArrowLeftIcon />
-                {t("library.backToList")}
-              </Button>
-            </div>
-            <div className="h-full min-h-0 flex-1 overflow-hidden">
-              <DocumentDetailView
-                documentId={selectedDocId}
-                embeddedInList
-                externalSplitDocId={splitDocId}
-                onExternalSplitClear={() => setSplitDocId(null)}
-                readonly={isReadOnly}
-                spaces={spaces}
-                workspaceDocs={allDocs}
-              />
-            </div>
-          </>
-        ) : docsQuery.isPending ? (
-          <DocumentDetailSkeleton />
-        ) : (
-          <Empty className="h-full py-20">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FileTextIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t("library.selectDocTitle")}</EmptyTitle>
-              <EmptyDescription>
-                {t("library.selectDocDescPrefix")}{" "}
-                <code className="font-mono">E</code>{" "}
-                {t("library.selectDocDescSuffix")}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </section>
-
-      {renderBulkBar()}
-      </div>
+      {!isReadOnly && renderBulkBar()}
     </div>
   );
 }

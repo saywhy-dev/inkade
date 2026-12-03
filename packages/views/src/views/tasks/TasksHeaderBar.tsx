@@ -55,7 +55,7 @@ export function TasksHeaderBar({
   onViewModeChange,
   quickAddExpanded,
   showCompletedInAll,
-  stats,
+  stats: _stats,
   viewMode,
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -112,6 +112,7 @@ export function TasksHeaderBar({
               <Button
                 aria-expanded={quickAddExpanded}
                 aria-label={t("tasks.quickAddToggleAria")}
+                className="min-w-[4.25rem] justify-center"
                 onClick={onToggleQuickAdd}
                 size="sm"
                 title={t("tasks.quickSyntaxHint")}
@@ -125,13 +126,6 @@ export function TasksHeaderBar({
                 <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
               </Button>
             )}
-
-          <span
-            className="hidden text-[11px] font-medium text-muted-foreground tabular-nums xl:inline"
-            title={t("agentControl.tasksCompletionTitle")}
-          >
-            {stats.completed}/{stats.total} · {stats.completionPercent}%
-          </span>
 
           <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
             <SegmentedControlItem

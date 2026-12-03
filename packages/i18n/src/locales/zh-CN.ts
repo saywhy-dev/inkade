@@ -1567,7 +1567,7 @@ export const zhCN = {
     bucketToday: "今天",
     bucketTomorrow: "明天",
     bucketWeek: "本周",
-    bucketUpcoming: "后续",
+    bucketUpcoming: "即将到来",
     bucketAnytime: "随时待办",
     bucketCompleted: "已完成",
     showCompletedCount: "展开已完成（{{count}}）",

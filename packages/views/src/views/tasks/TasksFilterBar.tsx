@@ -26,15 +26,12 @@ import {
 import { FilterIcon, SearchIcon, XIcon } from "lucide-react";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
-import type { TasksBoardGroupMode } from "../TasksBoardView.tsx";
 import type { TaskSourceEngineFilter, TaskStatusFilter } from "./types.ts";
 
 export interface TasksFilterBarProps {
   readonly activeFilterCount: number;
   readonly availableTags: ReadonlyArray<readonly [string, number]>;
-  readonly boardGroupBy?: TasksBoardGroupMode | undefined;
   readonly filterPopoverOpen: boolean;
-  readonly onBoardGroupByChange?: ((next: TasksBoardGroupMode) => void) | undefined;
   readonly onFilterPopoverOpenChange: (open: boolean) => void;
   readonly onPriorityFilterChange: (next: string) => void;
   readonly onSourceEngineFilterChange?: ((next: TaskSourceEngineFilter) => void) | undefined;
@@ -54,9 +51,7 @@ export interface TasksFilterBarProps {
 export function TasksFilterBar({
   activeFilterCount,
   availableTags,
-  boardGroupBy,
   filterPopoverOpen,
-  onBoardGroupByChange,
   onFilterPopoverOpenChange,
   onPriorityFilterChange,
   onSourceEngineFilterChange,
@@ -283,22 +278,6 @@ export function TasksFilterBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
-        {boardGroupBy && onBoardGroupByChange && (
-          <SegmentedControl aria-label={t("tasks.boardGroupLabel")} size="sm">
-            <SegmentedControlItem
-              data-checked={boardGroupBy === "schedule" ? "" : undefined}
-              onClick={() => onBoardGroupByChange("schedule")}
-            >
-              {t("tasks.boardGroupSchedule")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-checked={boardGroupBy === "priority" ? "" : undefined}
-              onClick={() => onBoardGroupByChange("priority")}
-            >
-              {t("tasks.boardGroupPriority")}
-            </SegmentedControlItem>
-          </SegmentedControl>
-        )}
         <SegmentedControl size="sm">
           {(["all", "open", "completed"] as const).map((status) => (
             <SegmentedControlItem

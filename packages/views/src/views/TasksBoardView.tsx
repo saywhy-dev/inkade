@@ -507,7 +507,7 @@ export function TasksBoardView({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden pb-3" data-testid="tasks-board-view">
       {!hideGroupControls && (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-start gap-2">
           <span className="text-[11px] font-medium text-muted-foreground">
             {t("tasks.boardGroupLabel")}
           </span>

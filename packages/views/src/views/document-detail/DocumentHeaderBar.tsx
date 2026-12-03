@@ -248,59 +248,62 @@ export function DocumentHeaderBar({
         </Button>
       )}
 
-      {doc.kind !== "outline" &&
-        !isReadOnly &&
-        editing &&
-        (editorMode === "source" ? (
-          <Button
-            aria-label={t("editor.richModeToggle")}
-            onClick={() => editorRef.current?.setMode("rich")}
-            size="xs"
-            title={t("editor.richModeToggle")}
-            type="button"
-            variant="secondary"
-          >
-            <Code2Icon />
-            <span className="hidden sm:inline">{t("editor.richModeToggle")}</span>
-          </Button>
-        ) : (
-          <Button
-            aria-label={t("editor.toggleFormatToolbar")}
-            aria-pressed={showFormatBar}
-            onClick={() => setShowFormatBar((prev) => !prev)}
-            onMouseDown={(e) => e.preventDefault()}
-            size="xs"
-            title={t("editor.toggleFormatToolbar")}
-            type="button"
-            variant={showFormatBar ? "secondary" : "ghost"}
-          >
-            <span className="font-serif text-xs font-semibold">
-              {t("editor.formatToolbarBadge")}
-            </span>
-          </Button>
-        ))}
+      <div className="flex shrink-0 items-center gap-1">
+        {doc.kind !== "outline" &&
+          !isReadOnly &&
+          editing &&
+          (editorMode === "source" ? (
+            <Button
+              aria-label={t("editor.richModeToggle")}
+              onClick={() => editorRef.current?.setMode("rich")}
+              size="xs"
+              title={t("editor.richModeToggle")}
+              type="button"
+              variant="secondary"
+            >
+              <Code2Icon />
+              <span className="hidden sm:inline">{t("editor.richModeToggle")}</span>
+            </Button>
+          ) : (
+            <Button
+              aria-label={t("editor.toggleFormatToolbar")}
+              aria-pressed={showFormatBar}
+              onClick={() => setShowFormatBar((prev) => !prev)}
+              onMouseDown={(e) => e.preventDefault()}
+              size="xs"
+              title={t("editor.toggleFormatToolbar")}
+              type="button"
+              variant={showFormatBar ? "secondary" : "ghost"}
+            >
+              <span className="font-serif text-xs font-semibold">
+                {t("editor.formatToolbarBadge")}
+              </span>
+            </Button>
+          ))}
 
-      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
-        <Button
-          disabled={hasConflict}
-          loading={saveMutation.isPending}
-          onClick={() =>
-            handleImmediateSave(
-              editorRef.current?.flushMarkdown() ?? draftMarkdown,
-              doc.version,
-            )
-          }
-          size="xs"
-          type="button"
-          variant="default"
-        >
-          <SaveIcon />
-          {t("common.save")}
-        </Button>
-      )}
+        {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
+          <Button
+            disabled={hasConflict}
+            loading={saveMutation.isPending}
+            onClick={() =>
+              handleImmediateSave(
+                editorRef.current?.flushMarkdown() ?? draftMarkdown,
+                doc.version,
+              )
+            }
+            size="xs"
+            type="button"
+            variant="default"
+          >
+            <SaveIcon />
+            {t("common.save")}
+          </Button>
+        )}
+      </div>
 
       {doc.kind !== "outline" && !isReadOnly && editing && (
         <Button
+          className="sm:min-w-[5.25rem] sm:justify-center"
           onClick={() => {
             if (isDirty) {
               handleImmediateSave(
@@ -324,6 +327,7 @@ export function DocumentHeaderBar({
           aria-label={
             doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
           }
+          className="sm:min-w-[5.25rem] sm:justify-center"
           onClick={() => setViewModeOverride("edit")}
           size="xs"
           title={

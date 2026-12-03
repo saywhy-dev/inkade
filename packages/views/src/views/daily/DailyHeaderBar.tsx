@@ -111,7 +111,7 @@ export function DailyHeaderBar({
           {dailyDoc && (
             <Button
               aria-pressed={Boolean(reviewedAt)}
-              className="hidden sm:inline-flex sm:h-7 sm:px-2.5"
+              className="hidden sm:inline-flex sm:h-7 sm:px-2.5 xl:min-w-[5.25rem] xl:justify-center"
               data-testid="daily-reviewed-toggle"
               disabled={toggleReviewedMutation.isPending}
               onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
@@ -128,7 +128,7 @@ export function DailyHeaderBar({
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
-              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden xl:inline"}>
+              <span className="hidden xl:inline">
                 {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
               </span>
             </Button>
@@ -160,7 +160,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeOutline")}
             >
               <ListTreeIcon />
-              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+              <span className="hidden xl:inline">
                 {t("daily.viewModeOutline")}
               </span>
             </SegmentedControlItem>
@@ -171,7 +171,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeKanban")}
             >
               <Columns3Icon />
-              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+              <span className="hidden xl:inline">
                 {t("daily.viewModeKanban")}
               </span>
             </SegmentedControlItem>
@@ -182,7 +182,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeTasks")}
             >
               <CheckSquareIcon />
-              <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden lg:inline"}>
+              <span className="hidden xl:inline">
                 {t("daily.viewModeTasks")}
               </span>
             </SegmentedControlItem>
