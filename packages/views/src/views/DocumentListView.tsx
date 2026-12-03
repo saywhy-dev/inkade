@@ -26,11 +26,13 @@ import {
 import {
   ArrowLeftIcon,
   BookmarkCheckIcon,
+  CheckIcon,
   DatabaseIcon,
   ExternalLinkIcon,
   FilePlus2Icon,
   FileTextIcon,
   FileUpIcon,
+  ListFilterIcon,
   MoreHorizontalIcon,
   NetworkIcon,
   SearchIcon,
@@ -110,6 +112,8 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     pinnedOnly,
     unreadOnly,
     listPane,
+    listPaneHidden,
+    handleToggleListPane,
     kindLabels,
     updateDisplayOptions,
     docsQuery,
@@ -608,100 +612,128 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          <section
-            className={`flex min-h-0 w-full flex-1 flex-col bg-background md:flex-none md:shrink-0 ${
-              selectedDocId ? "hidden md:flex" : "flex"
-            }`}
-            style={isMdUp ? { width: `${listPane.width}px` } : undefined}
-          >
-            <div className="flex flex-col gap-2 border-b border-border/60 p-2.5">
-              <div className="flex items-center gap-1.5">
-                <Input
-                  className="min-w-0 flex-1"
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={t("library.filterPlaceholder")}
-                  size="sm"
-                  startAddon={<SearchIcon />}
-                  value={searchText}
-                />
-                <LibrarySortControls
-                  compact
-                  onSortByChange={setSortBy}
-                  onToggleSortDir={() =>
-                    setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
-                  }
-                  sortBy={sortBy}
-                  sortDir={sortDir}
-                />
-              </div>
+          {!listPaneHidden && (
+            <>
+              <section
+                className={`flex min-h-0 w-full flex-1 flex-col border-r border-border/60 bg-background md:flex-none md:shrink-0 ${
+                  selectedDocId ? "hidden md:flex" : "flex"
+                }`}
+                data-testid="library-list-pane"
+                style={isMdUp ? { width: `${listPane.width}px` } : undefined}
+              >
+                <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/50 px-2.5">
+                  <Input
+                    className="min-w-0 flex-1"
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder={t("library.filterPlaceholder")}
+                    size="xs"
+                    startAddon={<SearchIcon />}
+                    value={searchText}
+                  />
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          aria-label={t("library.kindFilterAria")}
+                          size="icon-xs"
+                          title={t("library.kindFilterAria")}
+                          variant={kindFilter !== "all" ? "secondary" : "ghost"}
+                        />
+                      }
+                    >
+                      <ListFilterIcon />
+                    </MenuTrigger>
+                    <MenuPopup align="end">
+                      {(["all", "article", "clip", "outline"] as const).map((k) => (
+                        <MenuItem key={k} onClick={() => setKindFilter(k)}>
+                          <CheckIcon
+                            className={cn(
+                              "size-3.5 transition-opacity",
+                              kindFilter === k ? "opacity-100" : "opacity-0",
+                            )}
+                          />
+                          <span>{k === "all" ? t("common.all") : kindLabels[k]}</span>
+                        </MenuItem>
+                      ))}
+                    </MenuPopup>
+                  </Menu>
+                  <LibrarySortControls
+                    compact
+                    onSortByChange={setSortBy}
+                    onToggleSortDir={() =>
+                      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))
+                    }
+                    sortBy={sortBy}
+                    sortDir={sortDir}
+                  />
+                </div>
 
-              <SegmentedControl className="w-full" size="sm">
-                {(["all", "article", "clip", "outline"] as const).map((k) => (
-                  <SegmentedControlItem
-                    className="flex-1"
-                    data-pressed={kindFilter === k ? "" : undefined}
-                    key={k}
-                    onClick={() => setKindFilter(k)}
-                  >
-                    {k === "all" ? t("common.all") : kindLabels[k]}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
+                {(tagFilter ||
+                  pinnedOnly ||
+                  unreadOnly ||
+                  showEmptyDailiesPill ||
+                  hasExtraFilters ||
+                  (activeSavedView && isSavedViewModified)) && (
+                  <div className="flex flex-col gap-1.5 border-b border-border/40 px-2.5 py-1.5">
+                    <LibraryActiveFilterBadges
+                      activeSavedView={activeSavedView}
+                      hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+                      onClearTag={() => setTagFilter(null)}
+                      onToggleEmptyDailies={() =>
+                        updateDisplayOptions({
+                          showEmptyDailies: !displayOptions.showEmptyDailies,
+                        })
+                      }
+                      pinnedOnly={pinnedOnly}
+                      showEmptyDailies={displayOptions.showEmptyDailies}
+                      showEmptyDailiesPill={showEmptyDailiesPill}
+                      tagFilter={tagFilter}
+                      unreadOnly={unreadOnly}
+                    />
 
-              <LibraryActiveFilterBadges
-                activeSavedView={activeSavedView}
-                hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-                onClearTag={() => setTagFilter(null)}
-                onToggleEmptyDailies={() =>
-                  updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-                }
-                pinnedOnly={pinnedOnly}
-                showEmptyDailies={displayOptions.showEmptyDailies}
-                showEmptyDailiesPill={showEmptyDailiesPill}
-                tagFilter={tagFilter}
-                unreadOnly={unreadOnly}
+                    {hasExtraFilters && (
+                      <Button
+                        className="w-full justify-center"
+                        onClick={handleResetFilters}
+                        size="xs"
+                        variant="ghost"
+                      >
+                        {t("library.clearFilters")}
+                      </Button>
+                    )}
+
+                    {activeSavedView && isSavedViewModified && (
+                      <Button
+                        className="w-full justify-center"
+                        loading={saveViewLayoutMutation.isPending}
+                        onClick={() => saveViewLayoutMutation.mutate()}
+                        size="xs"
+                        variant="secondary"
+                      >
+                        <BookmarkCheckIcon />
+                        {t("library.saveViewLayout")}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <LibraryListMode scrollToDocIdRef={scrollToDocIdRef} state={state} />
+              </section>
+
+              <ResizeHandle
+                ariaLabel={t("library.resizeListAria")}
+                className="hidden md:block"
+                onResizeDelta={listPane.resizeByDelta}
+                onResizeEnd={() => listPane.setIsResizing(false)}
+                onResizeStart={() => listPane.setIsResizing(true)}
+                onReset={listPane.resetWidth}
+                orientation="vertical"
+                valueMax={420}
+                valueMin={248}
+                valueNow={listPane.width}
               />
-
-              {hasExtraFilters && (
-                <Button
-                  className="w-full justify-center"
-                  onClick={handleResetFilters}
-                  size="xs"
-                  variant="ghost"
-                >
-                  {t("library.clearFilters")}
-                </Button>
-              )}
-
-              {activeSavedView && isSavedViewModified && (
-                <Button
-                  className="w-full justify-center"
-                  loading={saveViewLayoutMutation.isPending}
-                  onClick={() => saveViewLayoutMutation.mutate()}
-                  size="xs"
-                  variant="secondary"
-                >
-                  <BookmarkCheckIcon />
-                  {t("library.saveViewLayout")}
-                </Button>
-              )}
-            </div>
-
-            <LibraryListMode scrollToDocIdRef={scrollToDocIdRef} state={state} />
-          </section>
-
-          <ResizeHandle
-            ariaLabel={t("library.resizeListAria")}
-            className="hidden md:block"
-            onResizeDelta={listPane.resizeByDelta}
-            onResizeEnd={() => listPane.setIsResizing(false)}
-            onResizeStart={() => listPane.setIsResizing(true)}
-            onReset={listPane.resetWidth}
-            orientation="vertical"
-            valueMax={460}
-            valueMin={260}
-            valueNow={listPane.width}
-          />
+            </>
+          )}
 
           <section
             className={`min-w-0 flex-1 overflow-hidden ${
@@ -725,7 +757,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     documentId={selectedDocId}
                     embeddedInList
                     externalSplitDocId={splitDocId}
+                    listPaneHidden={listPaneHidden}
                     onExternalSplitClear={() => setSplitDocId(null)}
+                    onToggleListPane={handleToggleListPane}
                     readonly={isReadOnly}
                     spaces={spaces}
                     workspaceDocs={allDocs}

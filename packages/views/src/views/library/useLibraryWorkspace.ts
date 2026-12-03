@@ -68,6 +68,7 @@ export function useLibraryWorkspace({
   const isReadOnly = readonlyProp ?? environment.readonly ?? false;
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.min768);
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const is2xlUp = useMediaQuery(INKADE_MEDIA_QUERIES["2xl"]);
 
   const [savedViewOverrides, setSavedViewOverrides] = useState<{
     readonly viewMode?: LibraryViewMode | undefined;
@@ -180,11 +181,24 @@ export function useLibraryWorkspace({
 
   const listPane = useResizablePane({
     storageKey: "inkade:pane:library-list",
-    defaultWidth: 336,
-    minWidth: 260,
-    maxWidth: 460,
+    defaultWidth: 288,
+    minWidth: 248,
+    maxWidth: 420,
     side: "left",
   });
+  const [listPaneCollapsed, setListPaneCollapsed] = useState(false);
+  const listPaneAutoCollapsed =
+    isMdUp && !is2xlUp && Boolean(environment.activeRightRail) && Boolean(selectedDocId);
+  const listPaneHidden =
+    isMdUp && Boolean(selectedDocId) && (listPaneCollapsed || listPaneAutoCollapsed);
+  const handleToggleListPane = useCallback(() => {
+    if (listPaneAutoCollapsed) {
+      hostActions.setActiveRightRail?.(null);
+      setListPaneCollapsed(false);
+      return;
+    }
+    setListPaneCollapsed((prev) => !prev);
+  }, [hostActions, listPaneAutoCollapsed]);
 
   const kindLabels: Readonly<Record<DocumentKind, string>> = {
     outline: t("common.kindOutline"),
@@ -829,6 +843,7 @@ export function useLibraryWorkspace({
     isReadOnly,
     isMdUp,
     isLgUp,
+    is2xlUp,
     viewMode,
     displayOptions,
     displayPopoverOpen,
@@ -866,6 +881,9 @@ export function useLibraryWorkspace({
     unreadOnly,
     itemRefs,
     listPane,
+    listPaneCollapsed,
+    listPaneHidden,
+    handleToggleListPane,
     kindLabels,
     updateDisplayOptions,
     docsQuery,

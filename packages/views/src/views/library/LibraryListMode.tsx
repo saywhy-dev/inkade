@@ -166,14 +166,27 @@ export function LibraryListMode({
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-2">
-                      <div
-                        className="relative mt-0.5 flex size-4 shrink-0 items-center justify-center"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                    <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
+                      {doc.title}
+                    </span>
+                    <div
+                      className="mt-0.5 flex shrink-0 items-center gap-1.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {doc.unreadAgentUpdate && (
+                        <span
+                          aria-label={t("library.unreadAgentUpdate")}
+                          className="size-2 rounded-full bg-primary animate-pulse"
+                          title={t("library.unreadAgentUpdate")}
+                        />
+                      )}
+                      {doc.pinned && (
+                        <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
+                      )}
+                      <div className="relative flex size-4 shrink-0 items-center justify-center">
                         <span
                           className={cn(
-                            "transition-opacity",
+                            "text-muted-foreground transition-opacity",
                             selectedDocIds.size > 0 || isBulkSelected
                               ? "opacity-0"
                               : "opacity-100 [@media(hover:hover)]:group-hover:opacity-0",
@@ -196,21 +209,6 @@ export function LibraryListMode({
                           />
                         </span>
                       </div>
-                      <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
-                        {doc.title}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5 transition-opacity group-hover:opacity-0">
-                      {doc.unreadAgentUpdate && (
-                        <span
-                          aria-label={t("library.unreadAgentUpdate")}
-                          className="size-2 rounded-full bg-primary animate-pulse"
-                          title={t("library.unreadAgentUpdate")}
-                        />
-                      )}
-                      {doc.pinned && (
-                        <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
-                      )}
                     </div>
                   </div>
 

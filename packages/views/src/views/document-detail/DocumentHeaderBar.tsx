@@ -30,6 +30,8 @@ import {
   GitCompareIcon,
   ListIcon,
   MoreHorizontalIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PanelRightIcon,
   PencilIcon,
   PinIcon,
@@ -64,6 +66,8 @@ export function DocumentHeaderBar({
     isLgUp,
     doc,
     embeddedInList,
+    listPaneHidden,
+    onToggleListPane,
     hideHeaderActions,
     editing,
     editorMode,
@@ -122,6 +126,19 @@ export function DocumentHeaderBar({
 
   const headerTitle = (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      {embeddedInList && onToggleListPane && (
+        <Button
+          aria-label={listPaneHidden ? t("library.expandListPane") : t("library.collapseListPane")}
+          className="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
+          data-testid="toggle-list-pane-btn"
+          onClick={onToggleListPane}
+          size="icon-sm"
+          title={listPaneHidden ? t("library.expandListPane") : t("library.collapseListPane")}
+          variant="ghost"
+        >
+          {listPaneHidden ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
+        </Button>
+      )}
       {!embeddedInList && (
         <Button
           aria-label={t("nav.library")}
@@ -137,7 +154,7 @@ export function DocumentHeaderBar({
       <button
         className={cn(
           "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-          embeddedInList && "-ml-1.5",
+          embeddedInList && !onToggleListPane && "-ml-1.5",
         )}
         onClick={() => navigation.openSpace(doc.spaceId)}
         type="button"
@@ -532,24 +549,11 @@ export function DocumentHeaderBar({
     <>
       {embeddedInList ? (
         <div
-          className="flex h-10 shrink-0 items-center border-b border-border/50 px-4 lg:px-8"
+          className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 lg:px-4"
           data-testid="document-header"
         >
-          <div
-            className={cn(
-              "mx-auto flex w-full min-w-0 items-center justify-between gap-2",
-              typographyPrefs.measure === "full"
-                ? "max-w-none"
-                : typographyPrefs.measure === "88ch"
-                  ? "max-w-[920px]"
-                  : typographyPrefs.measure === "65ch"
-                    ? "max-w-[680px]"
-                    : "max-w-[760px]",
-            )}
-          >
-            {headerTitle}
-            {headerActions}
-          </div>
+          {headerTitle}
+          {headerActions}
         </div>
       ) : (
         <PageHeaderSlot actions={headerActions} testId="document-header" title={headerTitle} />
