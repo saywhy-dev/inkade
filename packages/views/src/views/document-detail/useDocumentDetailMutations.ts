@@ -215,27 +215,6 @@ export function useDocumentDetailMutations({
     onError: (err) => notifier.error(t("document.titleUpdateFailed"), err),
   });
 
-  const updateTagsMutation = useMutation({
-    mutationFn: (tags: readonly string[]) =>
-      client.documents.update(documentId, { tags: [...tags] }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      notifier.success(t("document.tagsUpdated"));
-    },
-    onError: (err) => notifier.error(t("document.tagsUpdateFailed"), err),
-  });
-
-  const updatePropsMutation = useMutation({
-    mutationFn: (properties: Record<string, unknown> | null) =>
-      client.documents.update(documentId, { properties }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
-    },
-    onError: (err) => notifier.error(t("document.saveFailed"), err),
-  });
-
   const pinMutation = useMutation({
     mutationFn: (pinned: boolean) => client.documents.update(documentId, { pinned }),
     onSuccess: (updated) => {
@@ -587,8 +566,6 @@ export function useDocumentDetailMutations({
     handleSplitOutlineBatch,
     saveMutation,
     updateTitleMutation,
-    updateTagsMutation,
-    updatePropsMutation,
     pinMutation,
     moveSpaceMutation,
     acknowledgeSilentMutation,

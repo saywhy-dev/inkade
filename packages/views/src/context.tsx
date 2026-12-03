@@ -109,11 +109,11 @@ export interface InkadeHostActions {
   }): void;
   openCreateSpace?(options?: { readonly defaultParentId?: SpaceId | null | undefined }): void;
   openEditSpace?(spaceId: SpaceId): void;
-  openInspectorTab?(tab: InspectorOpenTarget): void;
-  setInspectorOpen?(open: boolean): void;
-  toggleInspector?(): void;
-  setActiveRightRail?(rail: WorkspaceRightRailKind | null): void;
-  toggleRightRail?(rail: WorkspaceRightRailKind): void;
+  readonly openInspectorTab?: ((tab: InspectorOpenTarget) => void) | undefined;
+  readonly setInspectorOpen?: ((open: boolean) => void) | undefined;
+  readonly toggleInspector?: (() => void) | undefined;
+  readonly setActiveRightRail?: ((rail: WorkspaceRightRailKind | null) => void) | undefined;
+  readonly toggleRightRail?: ((rail: WorkspaceRightRailKind) => void) | undefined;
   setSidebarMode?(mode: "tree" | "doc"): void;
   syncInspectorTarget?(target: {
     readonly document: DocumentRecord | null;

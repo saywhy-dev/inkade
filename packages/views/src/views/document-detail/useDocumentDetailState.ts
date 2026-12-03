@@ -1,7 +1,5 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
   buildOutlineBlockDeepLink,
-  INTERNAL_HIDDEN_PROPERTY_KEYS,
   parseOutlineBlockDeepLink,
   parsePdfCitationUri,
   type AdeThreadBinding,
@@ -48,14 +46,16 @@ import {
 } from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useForm } from "react-hook-form";
 import { useDebounceCallback, useEventListener, useMediaQuery } from "usehooks-ts";
 import { tinykeys } from "tinykeys";
-import { z } from "zod";
 import type { DispatchAdeTarget } from "../../components/DispatchAdeDialog.tsx";
+import { mapInspectorOpenTarget } from "../../components/DocumentInspectorPanel.tsx";
 import type { InlineDocumentTitleHandle } from "../../components/InlineDocumentTitle.tsx";
 import {
   dispatchOrOpenThreadDialog,
+  type InspectorFocusSubTarget,
+  type InspectorOpenTarget,
+  type InspectorPrimaryTab,
   openBindingInHostOrTab,
   useInkadeViewsContext,
   useViewsNavigationBlocker,
@@ -73,7 +73,6 @@ import {
   useYjsOfflineEnabled,
 } from "../../lib/preferences-store.ts";
 import { isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
-import { getPropertyPresets } from "../../lib/typed-properties.ts";
 import { useWorkspaceTabsStore } from "../../lib/workspace-tabs-store.ts";
 import {
   createActiveHeadingStore,
@@ -176,23 +175,13 @@ export function useDocumentDetailState({
   );
 
   const [syncBacklinks, setSyncBacklinks] = useState(true);
-  const [tagInputOpen, setTagInputOpen] = useState(false);
-  const [tagInput, setTagInput] = useState("");
-  const [propsOpen, setPropsOpen] = useState(false);
-  const propSchema = useMemo(
-    () =>
-      z.object({
-        key: z.string().trim().min(1, t("validation.required")),
-        value: z.string(),
-      }),
-    [t],
-  );
-  const addPropForm = useForm<{ key: string; value: string }>({
-    resolver: zodResolver(propSchema),
-    defaultValues: { key: "", value: "" },
-  });
-  const [editingPropKey, setEditingPropKey] = useState<string | null>(null);
-  const [editingPropVal, setEditingPropVal] = useState("");
+  const [standaloneInspectorOpen, setStandaloneInspectorOpen] = useState(false);
+  const [standaloneInspectorTab, setStandaloneInspectorTab] =
+    useState<InspectorPrimaryTab>("properties");
+  const [standaloneInspectorSubTarget, setStandaloneInspectorSubTarget] =
+    useState<InspectorFocusSubTarget | null>(null);
+  const [standaloneInspectorSeq, setStandaloneInspectorSeq] = useState(0);
+  const hasHostInspector = Boolean(hostActions.toggleInspector || hostActions.openInspectorTab);
 
   const isHostSplitManaged = Boolean(hostActions.workspaceSplitManaged);
   const globalSplitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
@@ -470,7 +459,7 @@ export function useDocumentDetailState({
     setDraftMarkdown("");
     setIsDirty(false);
     setAutosaveStatus("idle");
-    setEditingPropKey(null);
+    setStandaloneInspectorSubTarget(null);
     tocJumpLockUntilRef.current = 0;
     activeHeadingStore.set(null);
     primaryScrollRef.current?.scrollTo({ top: 0 });
@@ -856,9 +845,29 @@ export function useDocumentDetailState({
     };
   }, [client.documents, sendViewerContext]);
 
+  const openInspectorTarget = useCallback((target: InspectorOpenTarget = "properties") => {
+    if (hostActionsRef.current.openInspectorTab) {
+      hostActionsRef.current.openInspectorTab(target);
+      return;
+    }
+    const mapped = mapInspectorOpenTarget(target);
+    setStandaloneInspectorTab(mapped.tab);
+    setStandaloneInspectorSubTarget(mapped.subTarget);
+    setStandaloneInspectorSeq((prev) => prev + 1);
+    setStandaloneInspectorOpen(true);
+  }, []);
+
+  const toggleStandaloneInspector = useCallback(() => {
+    if (hostActionsRef.current.toggleInspector) {
+      hostActionsRef.current.toggleInspector();
+      return;
+    }
+    setStandaloneInspectorOpen((prev) => !prev);
+  }, []);
+
   const handleOpenThreadsTab = useCallback(() => {
-    hostActions.openInspectorTab?.("threads");
-  }, [hostActions]);
+    openInspectorTarget("threads");
+  }, [openInspectorTarget]);
 
   useEffect(() => {
     const container = primaryScrollRef.current;
@@ -938,26 +947,7 @@ export function useDocumentDetailState({
 
   const spaceObj = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;
   const spaceName = spaceObj?.name ?? doc?.spaceId ?? "";
-  const kindLabel = doc
-    ? doc.kind === "outline"
-      ? t("common.kindOutline")
-      : doc.kind === "clip"
-        ? t("common.kindClip")
-        : t("common.kindArticle")
-    : "";
   const activeSpaces = spaces.filter((s) => s.archivedAt === null);
-  const schemaPropKeys = useMemo(
-    () => new Set(spaceSchemaFields.map((f) => f.key)),
-    [spaceSchemaFields],
-  );
-  const customProps = Object.entries(doc?.properties ?? {}).filter(
-    ([key]) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) && !schemaPropKeys.has(key),
-  );
-  const availablePresets = doc
-    ? getPropertyPresets(doc.kind).filter(
-        (preset) => !(doc.properties && preset.key in doc.properties) && !schemaPropKeys.has(preset.key),
-      )
-    : [];
   const isSplitOpen = isLgUp && splitMode !== "closed";
   const isViewingTodayDaily = doc?.kind === "outline" && doc?.dailyDate === today;
   const secondaryDocs = doc
@@ -976,7 +966,6 @@ export function useDocumentDetailState({
     const path = `/share/${encodeURIComponent(token)}`;
     return trimmed ? `${trimmed}${path}` : path;
   };
-  const updatedDisplay = doc ? doc.updatedAt.slice(0, 16).replace("T", " ") : "";
   const revisionCount = revisionsQuery.data?.length ?? doc?.version ?? 1;
 
   const fetchPdfBytes = useCallback(
@@ -1221,17 +1210,15 @@ export function useDocumentDetailState({
     editorAnchorPositions,
     syncBacklinks,
     setSyncBacklinks,
-    tagInputOpen,
-    setTagInputOpen,
-    tagInput,
-    setTagInput,
-    propsOpen,
-    setPropsOpen,
-    addPropForm,
-    editingPropKey,
-    setEditingPropKey,
-    editingPropVal,
-    setEditingPropVal,
+    hasHostInspector,
+    standaloneInspectorOpen,
+    setStandaloneInspectorOpen,
+    standaloneInspectorTab,
+    setStandaloneInspectorTab,
+    standaloneInspectorSubTarget,
+    standaloneInspectorSeq,
+    openInspectorTarget,
+    toggleStandaloneInspector,
     splitMode,
     setSplitMode,
     splitDocId,
@@ -1275,17 +1262,13 @@ export function useDocumentDetailState({
     previousRevision,
     spaceObj,
     spaceName,
-    kindLabel,
     activeSpaces,
     spaceSchemaFields,
-    customProps,
-    availablePresets,
     isSplitOpen,
     isViewingTodayDaily,
     secondaryDocs,
     activeShareLinks,
     buildPublicShareUrl,
-    updatedDisplay,
     revisionCount,
     openDispatch,
     openBindingTarget,

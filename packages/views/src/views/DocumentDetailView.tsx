@@ -6,6 +6,11 @@ import {
   Button,
   cn,
   DocumentFindBar,
+  Drawer,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerTitle,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -25,6 +30,7 @@ const LazyPdfStudyViewer = lazy(() =>
   import("@inkade/ui/pdf-viewer").then((mod) => ({ default: mod.PdfStudyViewer })),
 );
 import { DispatchAdeDialog } from "../components/DispatchAdeDialog.tsx";
+import { DocumentInspectorPanel } from "../components/DocumentInspectorPanel.tsx";
 import {
   DocumentDetailSkeleton,
   OutlineTreeSkeleton,
@@ -160,6 +166,14 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     reopenHighlightMutation,
     createMissingDocMutation,
     handleExcerptToDaily,
+    hasHostInspector,
+    standaloneInspectorOpen,
+    setStandaloneInspectorOpen,
+    standaloneInspectorTab,
+    setStandaloneInspectorTab,
+    standaloneInspectorSubTarget,
+    standaloneInspectorSeq,
+    openInspectorTarget,
   } = state;
 
   const handleQueryInkadeView = useCallback(
@@ -564,7 +578,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                         onOpenWikilink={handleOpenWikilink}
                         onQueryInkadeView={handleQueryInkadeView}
                         onSubmitArtifactComment={handleSubmitArtifactComment}
-                        onResolveConflict={() => hostActions.openInspectorTab?.("revisions")}
+                        onResolveConflict={() => openInspectorTarget("revisions")}
                         onSave={handleImmediateSave}
                         onSelectHighlight={(hlId) => setActiveHighlightId(hlId)}
                         onShowToolbarChange={setShowFormatBar}
@@ -859,7 +873,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
 
         <button
           className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground"
-          onClick={() => hostActions.openInspectorTab?.("revisions")}
+          onClick={() => openInspectorTarget("revisions")}
           title={t("document.statusRevisionsCount", { count: revisionCount })}
           type="button"
         >
@@ -916,7 +930,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
         onOpenChange={setShareOpen}
         onOpenInspector={() => {
           setShareOpen(false);
-          hostActions.openInspectorTab?.("backlinks");
+          openInspectorTarget("share");
         }}
         onRevokeShareLink={(shareLinkId) => revokeShareLinkMutation.mutate(shareLinkId)}
         open={shareOpen}
@@ -926,6 +940,45 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
       />
 
       <DispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
+
+      {!hasHostInspector && (
+        <Drawer
+          onOpenChange={setStandaloneInspectorOpen}
+          open={standaloneInspectorOpen}
+          position="right"
+        >
+          <DrawerPopup
+            className="w-[88vw] max-w-sm overflow-hidden bg-sidebar p-0"
+            showCloseButton={false}
+            variant="straight"
+          >
+            <DrawerHeader className="sr-only">
+              <DrawerTitle>{t("nav.inspectorDrawerTitle")}</DrawerTitle>
+            </DrawerHeader>
+            <DrawerPanel className="flex h-full flex-col p-0" scrollable={false}>
+              <DocumentInspectorPanel
+                activeTab={standaloneInspectorTab}
+                documentId={doc.id}
+                fallbackDoc={doc}
+                focusSeq={standaloneInspectorSeq}
+                focusSubTarget={standaloneInspectorSubTarget}
+                isDrawer
+                onActiveTabChange={setStandaloneInspectorTab}
+                onClose={() => setStandaloneInspectorOpen(false)}
+                onDispatchAde={(targetDoc) =>
+                  openDispatch({
+                    documentId: targetDoc.id,
+                    documentTitle: targetDoc.title,
+                    excerpt: targetDoc.excerpt || targetDoc.contentText.slice(0, 240),
+                  })
+                }
+                open={standaloneInspectorOpen}
+                readonly={isReadOnly}
+              />
+            </DrawerPanel>
+          </DrawerPopup>
+        </Drawer>
+      )}
 
       {doc.kind !== "outline" && (
         <PresentationModal

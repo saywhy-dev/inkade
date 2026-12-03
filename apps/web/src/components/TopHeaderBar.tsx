@@ -94,7 +94,10 @@ export function TopHeaderBar({
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
   const effectiveHideQuickCapture =
-    hideQuickCapture || pathname === "/inbox" || pathname.startsWith("/inbox/");
+    hideQuickCapture ||
+    pathname === "/inbox" ||
+    pathname.startsWith("/inbox/") ||
+    pathname.startsWith("/docs/");
 
   useEffect(() => {
     headerTooltipHandle.close();
@@ -359,17 +362,18 @@ export function TopHeaderBar({
                       aria-pressed={activeRightRail === "toc"}
                       className="hidden lg:inline-flex"
                       onClick={() => onToggleRightRail("toc")}
-                      size="sm"
+                      size="icon-sm"
                       variant={activeRightRail === "toc" ? "secondary" : "ghost"}
                     >
                       <ListTreeIcon />
-                      <span>{t("nav.sidebarModeDoc")}</span>
                     </Button>
                   }
                 />
               ) : null}
-              {(!hideInspector && hasDocToc && onToggleRightRail) &&
-                (activeRunCount > 0 || !effectiveHideQuickCapture || !hideInspector) && (
+              {!hideInspector &&
+                hasDocToc &&
+                onToggleRightRail &&
+                (activeRunCount > 0 || !effectiveHideQuickCapture) && (
                   <span
                     aria-hidden="true"
                     className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"

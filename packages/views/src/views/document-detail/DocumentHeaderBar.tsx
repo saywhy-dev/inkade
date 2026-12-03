@@ -1,12 +1,8 @@
 import {
   Button,
   cn,
-  Collapsible,
-  CollapsibleTrigger,
   Dialog,
   DialogPopup,
-  DocumentKindIcon,
-  Input,
   Menu,
   MenuItem,
   MenuPopup,
@@ -16,14 +12,13 @@ import {
   MenuSubTrigger,
   MenuTrigger,
   SpaceIcon,
-  TagPill,
   TypographySettingsPanel,
 } from "@inkade/ui";
 import {
+  AlertTriangleIcon,
   ArrowLeftIcon,
   BookOpenIcon,
   CheckIcon,
-  ChevronDownIcon,
   Code2Icon,
   Columns2Icon,
   DownloadIcon,
@@ -35,6 +30,7 @@ import {
   GitCompareIcon,
   ListIcon,
   MoreHorizontalIcon,
+  PanelRightIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -44,16 +40,13 @@ import {
   SearchIcon,
   SendIcon,
   Share2Icon,
-  TagIcon,
   Trash2Icon,
   TypeIcon,
-  XIcon,
 } from "lucide-react";
 import type React from "react";
-import { useLayoutEffect, useRef } from "react";
+import { getMissingRequiredSchemaFields } from "../../components/inspector/helpers.ts";
 import { InlineDocumentTitle } from "../../components/InlineDocumentTitle.tsx";
 import { PageHeaderSlot } from "../../components/PageHeaderSlot.tsx";
-import { DocumentPropertiesPanel } from "./DocumentPropertiesPanel.tsx";
 import type { DocumentDetailState } from "./useDocumentDetailState.ts";
 
 export function DocumentHeaderBar({
@@ -92,6 +85,10 @@ export function DocumentHeaderBar({
     setTypographyOpen,
     syncBacklinks,
     setSyncBacklinks,
+    hasHostInspector,
+    standaloneInspectorOpen,
+    openInspectorTarget,
+    toggleStandaloneInspector,
     splitMode,
     setSplitMode,
     splitDocId,
@@ -100,24 +97,10 @@ export function DocumentHeaderBar({
     setMobileTocOpen,
     setShareOpen,
     setPresentationOpen,
-    tagInputOpen,
-    setTagInputOpen,
-    tagInput,
-    setTagInput,
-    propsOpen,
-    setPropsOpen,
-    addPropForm,
-    editingPropKey,
-    editingPropVal,
-    setEditingPropKey,
-    setEditingPropVal,
     spaceObj,
     spaceName,
-    kindLabel,
     activeSpaces,
-    customProps,
-    availablePresets,
-    updatedDisplay,
+    spaceSchemaFields,
     openDispatch,
     shareViewerContext,
     setShareViewerContext,
@@ -128,33 +111,14 @@ export function DocumentHeaderBar({
     handlePrintPdf,
     saveMutation,
     updateTitleMutation,
-    updateTagsMutation,
-    updatePropsMutation,
     pinMutation,
     moveSpaceMutation,
     trashMutation,
   } = state;
 
-  const tagInputRef = useRef<HTMLInputElement>(null);
-  const tagCommittedRef = useRef(false);
-  const tagComposingRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!tagInputOpen) return;
-    tagCommittedRef.current = false;
-    tagInputRef.current?.focus();
-  }, [tagInputOpen]);
-
   if (!doc) return null;
 
-  const commitInlineTag = (): void => {
-    const clean = tagInput.trim().replace(/^#+/, "");
-    if (clean && !doc.tags.includes(clean)) {
-      updateTagsMutation.mutate([...doc.tags, clean]);
-    }
-    setTagInput("");
-    setTagInputOpen(false);
-  };
+  const missingRequiredFields = getMissingRequiredSchemaFields(doc, spaceSchemaFields);
 
   const headerTitle = (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
@@ -217,93 +181,95 @@ export function DocumentHeaderBar({
 
   const headerActions = !hideHeaderActions ? (
     <div
-      className="flex shrink-0 items-center gap-1"
+      className="flex shrink-0 items-center gap-0.5 text-muted-foreground"
       data-testid="document-header-actions"
     >
       {doc.version > 1 && (doc.unreadAgentUpdate || showAgentDiff) && (
         <Button
+          aria-label={t("reader.viewDiff")}
           aria-pressed={showAgentDiff}
+          className="text-muted-foreground hover:text-foreground"
           onClick={() => setShowAgentDiff((prev) => !prev)}
-          size="xs"
+          size="icon-sm"
+          title={t("reader.viewDiff")}
           type="button"
           variant={showAgentDiff ? "secondary" : "ghost"}
         >
           <GitCompareIcon />
-          <span className="hidden sm:inline">{t("reader.viewDiff")}</span>
         </Button>
       )}
 
       {doc.kind !== "outline" && toc.length > 0 && (
         <Button
           aria-label={t("document.tocAria")}
-          className="lg:hidden"
+          className="text-muted-foreground hover:text-foreground lg:hidden"
           onClick={() => setMobileTocOpen(true)}
-          size="xs"
+          size="icon-sm"
           title={t("document.tocAria")}
           type="button"
           variant="ghost"
         >
           <ListIcon />
-          <span className="hidden sm:inline">{t("document.tocLabel")}</span>
         </Button>
       )}
 
-      <div className="flex shrink-0 items-center gap-1">
-        {doc.kind !== "outline" &&
-          !isReadOnly &&
-          editing &&
-          (editorMode === "source" ? (
-            <Button
-              aria-label={t("editor.richModeToggle")}
-              onClick={() => editorRef.current?.setMode("rich")}
-              size="xs"
-              title={t("editor.richModeToggle")}
-              type="button"
-              variant="secondary"
-            >
-              <Code2Icon />
-              <span className="hidden sm:inline">{t("editor.richModeToggle")}</span>
-            </Button>
-          ) : (
-            <Button
-              aria-label={t("editor.toggleFormatToolbar")}
-              aria-pressed={showFormatBar}
-              onClick={() => setShowFormatBar((prev) => !prev)}
-              onMouseDown={(e) => e.preventDefault()}
-              size="xs"
-              title={t("editor.toggleFormatToolbar")}
-              type="button"
-              variant={showFormatBar ? "secondary" : "ghost"}
-            >
-              <span className="font-serif text-xs font-semibold">
-                {t("editor.formatToolbarBadge")}
-              </span>
-            </Button>
-          ))}
-
-        {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
+      {doc.kind !== "outline" &&
+        !isReadOnly &&
+        editing &&
+        (editorMode === "source" ? (
           <Button
-            disabled={hasConflict}
-            loading={saveMutation.isPending}
-            onClick={() =>
-              handleImmediateSave(
-                editorRef.current?.flushMarkdown() ?? draftMarkdown,
-                doc.version,
-              )
-            }
-            size="xs"
+            aria-label={t("editor.richModeToggle")}
+            className="text-foreground"
+            onClick={() => editorRef.current?.setMode("rich")}
+            size="icon-sm"
+            title={t("editor.richModeToggle")}
             type="button"
-            variant="default"
+            variant="secondary"
           >
-            <SaveIcon />
-            {t("common.save")}
+            <Code2Icon />
           </Button>
-        )}
-      </div>
+        ) : (
+          <Button
+            aria-label={t("editor.toggleFormatToolbar")}
+            aria-pressed={showFormatBar}
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setShowFormatBar((prev) => !prev)}
+            onMouseDown={(e) => e.preventDefault()}
+            size="icon-sm"
+            title={t("editor.toggleFormatToolbar")}
+            type="button"
+            variant={showFormatBar ? "secondary" : "ghost"}
+          >
+            <span className="font-serif text-xs font-semibold leading-none">
+              {t("editor.formatToolbarBadge")}
+            </span>
+          </Button>
+        ))}
+
+      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
+        <Button
+          aria-label={t("common.save")}
+          disabled={hasConflict}
+          loading={saveMutation.isPending}
+          onClick={() =>
+            handleImmediateSave(
+              editorRef.current?.flushMarkdown() ?? draftMarkdown,
+              doc.version,
+            )
+          }
+          size="icon-sm"
+          title={t("common.save")}
+          type="button"
+          variant="default"
+        >
+          <SaveIcon />
+        </Button>
+      )}
 
       {doc.kind !== "outline" && !isReadOnly && editing && (
         <Button
-          className="sm:min-w-[5.25rem] sm:justify-center"
+          aria-label={t("editor.readingLockMode")}
+          className="text-muted-foreground hover:text-foreground"
           onClick={() => {
             if (isDirty) {
               handleImmediateSave(
@@ -313,12 +279,12 @@ export function DocumentHeaderBar({
             }
             setViewModeOverride("read");
           }}
-          size="xs"
+          size="icon-sm"
+          title={t("editor.readingLockMode")}
           type="button"
           variant="ghost"
         >
           <BookOpenIcon />
-          <span className="hidden sm:inline">{t("editor.readingLockMode")}</span>
         </Button>
       )}
 
@@ -327,25 +293,41 @@ export function DocumentHeaderBar({
           aria-label={
             doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
           }
-          className="sm:min-w-[5.25rem] sm:justify-center"
+          className="text-foreground"
           onClick={() => setViewModeOverride("edit")}
-          size="xs"
+          size="icon-sm"
           title={
             doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")
           }
           type="button"
-          variant="outline"
+          variant="secondary"
         >
           <PencilIcon />
-          <span className="hidden sm:inline">
-            {doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-          </span>
+        </Button>
+      )}
+
+      {!isReadOnly && (
+        <Button
+          aria-label={doc.pinned ? t("document.unpin") : t("document.pin")}
+          aria-pressed={doc.pinned}
+          className={cn(
+            "text-muted-foreground hover:text-foreground",
+            doc.pinned && "text-amber-500 hover:text-amber-500",
+          )}
+          onClick={() => pinMutation.mutate(!doc.pinned)}
+          size="icon-sm"
+          title={doc.pinned ? t("document.unpin") : t("document.pin")}
+          type="button"
+          variant="ghost"
+        >
+          <PinIcon />
         </Button>
       )}
 
       {!isReadOnly && (
         <Button
           aria-label={t("document.dispatchAde")}
+          className="text-muted-foreground hover:text-foreground"
           onClick={() =>
             openDispatch({
               documentId: doc.id,
@@ -353,13 +335,27 @@ export function DocumentHeaderBar({
               excerpt: doc.excerpt || doc.contentText.slice(0, 240),
             })
           }
-          size="xs"
+          size="icon-sm"
           title={t("document.dispatchAde")}
           type="button"
           variant="ghost"
         >
           <SendIcon />
-          <span className="hidden lg:inline">{t("document.dispatchAde")}</span>
+        </Button>
+      )}
+
+      {!hasHostInspector && (
+        <Button
+          aria-label={t("nav.toggleInspector")}
+          aria-pressed={standaloneInspectorOpen}
+          className="text-muted-foreground hover:text-foreground"
+          onClick={toggleStandaloneInspector}
+          size="icon-sm"
+          title={t("nav.toggleInspector")}
+          type="button"
+          variant={standaloneInspectorOpen ? "secondary" : "ghost"}
+        >
+          <PanelRightIcon />
         </Button>
       )}
 
@@ -368,7 +364,8 @@ export function DocumentHeaderBar({
           render={
             <Button
               aria-label={t("document.moreActionsAria")}
-              size="icon-xs"
+              className="text-muted-foreground hover:text-foreground"
+              size="icon-sm"
               title={t("document.moreActionsAria")}
               variant="ghost"
             />
@@ -576,7 +573,10 @@ export function DocumentHeaderBar({
   }
 
   const heroSection = (
-      <header className="group/doc-hero flex flex-col gap-2 pb-1">
+      <header
+        className="flex flex-col gap-2.5 border-b border-border/50 pb-3"
+        data-testid="document-hero"
+      >
         <InlineDocumentTitle
           documentId={doc.id}
           onCommitTitle={(nextTitle) =>
@@ -591,152 +591,29 @@ export function DocumentHeaderBar({
           title={doc.title}
         />
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <button
-            className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
-            onClick={() => navigation.openSpace(doc.spaceId)}
-            type="button"
+        {missingRequiredFields.length > 0 && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300"
+            data-testid="hero-required-props-banner"
           >
-            {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
-            <span>{spaceName}</span>
-          </button>
-          <span className="inline-flex items-center gap-1">
-            <DocumentKindIcon kind={doc.kind} size="xs" />
-            <span>{kindLabel}</span>
-          </span>
-          <span className="tabular-nums">
-            {t("document.updatedAtLabel", { time: updatedDisplay })}
-          </span>
-          {doc.pinned && (
-            <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
-              <PinIcon className="size-3" />
-              <span>{t("common.pinned")}</span>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <AlertTriangleIcon className="size-3.5 shrink-0" />
+              <span className="truncate">
+                {t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}
+              </span>
+              <span className="hidden truncate opacity-80 sm:inline">
+                {missingRequiredFields.map((field) => field.label).join(", ")}
+              </span>
             </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {doc.tags.map((tag) => (
-            <span
-              className="group/tag inline-flex items-center rounded-sm bg-muted/65 pr-0.5"
-              key={tag}
+            <button
+              className="shrink-0 cursor-pointer font-medium underline underline-offset-2 transition-colors hover:text-foreground"
+              onClick={() => openInspectorTarget("properties")}
+              type="button"
             >
-              <TagPill className="bg-transparent" size="sm" tag={tag} />
-              {!isReadOnly && (
-                <button
-                  aria-label={t("document.removeTagAria", { tag })}
-                  className="inline-flex size-3.5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-65 transition-opacity hover:text-foreground hover:opacity-100"
-                  onClick={() =>
-                    updateTagsMutation.mutate(doc.tags.filter((item) => item !== tag))
-                  }
-                  type="button"
-                >
-                  <XIcon className="size-2.5" />
-                </button>
-              )}
-            </span>
-          ))}
-
-          {!isReadOnly &&
-            (tagInputOpen ? (
-              <Input
-                autoFocus
-                className="w-28"
-                onBlur={() => {
-                  if (tagCommittedRef.current || tagComposingRef.current) return;
-                  tagCommittedRef.current = true;
-                  commitInlineTag();
-                }}
-                onChange={(e) => setTagInput(e.target.value)}
-                onCompositionEnd={() => {
-                  tagComposingRef.current = false;
-                }}
-                onCompositionStart={() => {
-                  tagComposingRef.current = true;
-                }}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (tagComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    tagCommittedRef.current = true;
-                    commitInlineTag();
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    tagCommittedRef.current = true;
-                    setTagInput("");
-                    setTagInputOpen(false);
-                  }
-                }}
-                placeholder={t("document.addTagPlaceholder")}
-                ref={tagInputRef}
-                size="xs"
-                value={tagInput}
-              />
-            ) : (
-              <Button
-                className={cn(
-                  doc.tags.length === 0 &&
-                    "transition-opacity duration-[var(--duration-quick)] sm:opacity-0 sm:group-hover/doc-hero:opacity-100 sm:focus-within:opacity-100",
-                )}
-                onClick={() => setTagInputOpen(true)}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                <TagIcon className="size-3" />
-                {t("document.addTagBtn")}
-              </Button>
-            ))}
-
-          <Collapsible
-            className={cn(
-              "sm:ml-auto transition-opacity duration-[var(--duration-quick)]",
-              customProps.length === 0 &&
-                !propsOpen &&
-                "sm:opacity-0 sm:group-hover/doc-hero:opacity-100 sm:focus-within:opacity-100",
-            )}
-            onOpenChange={setPropsOpen}
-            open={propsOpen}
-          >
-            <CollapsibleTrigger
-              render={
-                <Button size="xs" type="button" variant="ghost">
-                  <span>{t("document.propertiesTitle")}</span>
-                  {customProps.length > 0 && (
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      {customProps.length}
-                    </span>
-                  )}
-                  <ChevronDownIcon
-                    className={`size-3 transition-transform ${propsOpen ? "rotate-180" : ""}`}
-                  />
-                </Button>
-              }
-            />
-          </Collapsible>
-        </div>
-
-        <DocumentPropertiesPanel
-          addPropForm={addPropForm}
-          availablePresets={availablePresets}
-          customProps={customProps}
-          doc={doc}
-          editingPropKey={editingPropKey}
-          editingPropVal={editingPropVal}
-          onOpenDocument={(targetId) => navigation.openDocument(targetId)}
-          onSetEditingProp={(key, val) => {
-            setEditingPropKey(key);
-            if (val !== undefined) setEditingPropVal(val);
-          }}
-          onSetEditingPropVal={setEditingPropVal}
-          onUpdateProps={(next) => updatePropsMutation.mutate(next)}
-          open={propsOpen}
-          schemaFields={state.spaceSchemaFields}
-          workspaceDocs={state.workspaceDocs}
-        />
+              {t("inspector.fillInProperties")}
+            </button>
+          </div>
+        )}
       </header>
   );
 
