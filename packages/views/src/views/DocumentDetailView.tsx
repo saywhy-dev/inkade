@@ -17,11 +17,15 @@ import {
   EmptyMedia,
   EmptyTitle,
   MarginaliaOverlay,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
   PresentationModal,
   ProseMirrorOutlineEditor,
   ScrollArea,
 } from "@inkade/ui";
-import { AlertTriangleIcon } from "lucide-react";
+import { AlertTriangleIcon, MessageSquareIcon, SendIcon, SparklesIcon } from "lucide-react";
 import type React from "react";
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -63,6 +67,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     hostActions,
     hostActionsRef,
     notifier,
+    environment,
     queryClient,
     isReadOnly,
     inspectorOpen,
@@ -824,6 +829,47 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               store={activeHeadingStore}
               toc={toc}
             />
+          </div>
+        )}
+
+        {!environment.embed && !isReadOnly && doc.kind !== "outline" && (
+          <div className="pointer-events-auto absolute right-5 bottom-4 z-10 hidden lg:block">
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("document.contextualAiAria")}
+                    className="rounded-full border border-border/60 bg-background/90 text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground"
+                    data-testid="document-contextual-ai-btn"
+                    size="icon-sm"
+                    title={t("document.contextualAiAria")}
+                    variant="ghost"
+                  />
+                }
+              >
+                <SparklesIcon className="size-3.5" />
+              </MenuTrigger>
+              <MenuPopup align="end" side="top">
+                {hostActions.toggleRightRail && (
+                  <MenuItem onClick={() => hostActions.toggleRightRail?.("ask")}>
+                    <MessageSquareIcon />
+                    <span>{t("document.contextualAskAction")}</span>
+                  </MenuItem>
+                )}
+                <MenuItem
+                  onClick={() =>
+                    openDispatch({
+                      documentId: doc.id,
+                      documentTitle: doc.title,
+                      excerpt: doc.excerpt || doc.contentText.slice(0, 240),
+                    })
+                  }
+                >
+                  <SendIcon />
+                  <span>{t("document.contextualDispatchAction")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           </div>
         )}
       </div>

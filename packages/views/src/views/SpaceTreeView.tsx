@@ -361,7 +361,7 @@ export function SpaceTreeView({
               }}
               type="button"
             >
-              <SpaceIcon color={item.space.color} icon={item.space.icon} size="xs" tone="mono" />
+              <SpaceIcon color={item.space.color} icon={item.space.icon} size="xs" tone="tinted" />
               <span className="truncate">{item.space.name}</span>
             </button>
 
