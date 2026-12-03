@@ -10,14 +10,11 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { ADE_STATUS_META } from "@inkade/editor";
 import {
-  ADE_STATUS_META,
-  AgentStepsLog,
-  ApprovalCard,
   Badge,
   Button,
   cn,
-  ConflictRadarBanner,
   Input,
   Menu,
   MenuItem,
@@ -26,6 +23,9 @@ import {
   ScrollArea,
   ThinkingIndicator,
 } from "@inkade/ui";
+import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
+import { ApprovalCard } from "../agents/ApprovalCard.tsx";
+import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
 import { ArchiveIcon } from "@solar-icons/react/linear/archive";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";

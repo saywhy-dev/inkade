@@ -9,20 +9,16 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { AdeThreadChip } from "@inkade/editor";
+import { Button, Checkbox, cn, SpaceIcon, TagList } from "@inkade/ui";
 import {
-  AdeThreadChip,
-  Button,
-  Checkbox,
-  cn,
   formatTaskDurationLabel,
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
   getTaskSlotLabelKey,
   getTaskSourceEngineBadgeKey,
-  SpaceIcon,
-  TagList,
   TASK_PRIORITY_STYLES,
-} from "@inkade/ui";
+} from "../kanban/task-styles.ts";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";

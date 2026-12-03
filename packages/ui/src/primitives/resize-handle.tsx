@@ -1,12 +1,11 @@
 "use client";
 
-import { clamp } from "@inkade/core";
 import { GripHorizontalIcon } from "@solar-icons/react/linear/grip-horizontal";
 import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalStorage } from "usehooks-ts";
-import { cn } from "../lib/utils.ts";
+import { clamp, cn } from "../lib/utils.ts";
 
 export function clampPaneWidth(
   width: number,

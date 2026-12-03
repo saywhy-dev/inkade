@@ -5,6 +5,7 @@
 @import "@fullcalendar/react/themes/classic/theme.css";
 
 @source "../../../packages/ui/src";
+@source "../../../packages/editor/src";
 @source "./";
 
 @layer base {

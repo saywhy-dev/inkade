@@ -20,7 +20,6 @@ import {
   useInkadeSpaces,
 } from "@inkade/sdk/react";
 import {
-  AutonomyDial,
   Badge,
   Button,
   Checkbox,
@@ -47,6 +46,7 @@ import {
   Textarea,
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AddIcon } from "@solar-icons/react/linear/add";

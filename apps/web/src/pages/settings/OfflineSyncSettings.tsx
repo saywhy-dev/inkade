@@ -1,13 +1,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
-  BucketMeter,
-  type BucketMeterSegment,
   Button,
   CopyButton,
   HoldConfirmButton,
   Skeleton,
 } from "@inkade/ui";
+import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";

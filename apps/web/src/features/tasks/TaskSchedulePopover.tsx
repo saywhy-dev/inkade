@@ -15,16 +15,18 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
-  formatTaskDurationLabel,
-  getTaskPriorityLabelKey,
-  getTaskRecurrenceLabelKey,
-  getTaskSlotLabelKey,
   Input,
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import {
+  formatTaskDurationLabel,
+  getTaskPriorityLabelKey,
+  getTaskRecurrenceLabelKey,
+  getTaskSlotLabelKey,
+  TASK_PRIORITY_STYLES,
+} from "../kanban/task-styles.ts";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-const TARGET_DIRS = ["packages/ui/src", "apps/web/src", "apps/clipper/src"] as const;
+const TARGET_DIRS = ["packages/ui/src", "packages/editor/src", "apps/web/src", "apps/clipper/src"] as const;
 const SOURCE_EXTS = new Set([".ts", ".tsx", ".css"]);
 const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx)$/;
 

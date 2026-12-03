@@ -35,7 +35,7 @@ import {
   type MarginaliaDeliveryReceipt,
   triggerDocxFileDownload,
   triggerHtmlFileDownload,
-} from "@inkade/ui";
+} from "@inkade/editor";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useState } from "react";

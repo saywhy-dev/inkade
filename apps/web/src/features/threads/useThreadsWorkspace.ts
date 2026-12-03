@@ -132,9 +132,6 @@ export function useThreadsWorkspace({
       queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
     });
     void queryClient.invalidateQueries({
-      queryKey: [...inkadeQueryKeys.all, "away-summary"],
-    });
-    void queryClient.invalidateQueries({
       queryKey: inkadeQueryKeys.workspaceSummary(),
     });
   };

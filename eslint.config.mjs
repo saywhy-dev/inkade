@@ -12,7 +12,7 @@ const WORKSPACE_TS_FILES = [
 ];
 
 const UI_I18N_FILES = [
-  "packages/ui/src/patterns/**/*.{ts,tsx}",
+  "packages/editor/src/**/*.{ts,tsx}",
   "apps/web/src/**/*.{ts,tsx}",
   "apps/clipper/src/**/*.{ts,tsx}",
   "apps/mobile/app/**/*.{ts,tsx}",
@@ -71,6 +71,7 @@ export default [
         { type: "ade-kit", pattern: "packages/ade-kit/src/**" },
         { type: "cli", pattern: "packages/cli/src/**" },
         { type: "ui", pattern: "packages/ui/src/**" },
+        { type: "editor", pattern: "packages/editor/src/**" },
         { type: "server-routes", pattern: "apps/server/src/routes/**" },
         { type: "server-mcp", pattern: "apps/server/src/mcp/**" },
         { type: "server-services", pattern: "apps/server/src/services/**" },
@@ -202,7 +203,18 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/i18n", "@inkade/sdk", "@inkade/sdk/*"],
+                    source: ["@inkade/i18n"],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "editor" } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/core", "@inkade/i18n", "@inkade/ui", "@inkade/ui/*"],
                   },
                 },
               },
@@ -305,6 +317,8 @@ export default [
                       "@inkade/ade-kit",
                       "@inkade/ui",
                       "@inkade/ui/*",
+                      "@inkade/editor",
+                      "@inkade/editor/*",
                     ],
                   },
                 },

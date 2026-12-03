@@ -17,19 +17,21 @@ import {
   Badge,
   Button,
   cn,
+  Drawer,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerTitle,
+  Input,
+  SpaceIcon,
+} from "@inkade/ui";
+import {
   formatTaskDurationLabel,
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
-  Input,
-  Sheet,
-  SheetFooter,
-  SheetHeader,
-  SheetPanel,
-  SheetPopup,
-  SheetTitle,
-  SpaceIcon,
   TASK_PRIORITY_STYLES,
-} from "@inkade/ui";
+} from "../kanban/task-styles.ts";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
@@ -101,9 +103,9 @@ export function TaskDetailDrawer({
 
   if (!item) {
     return (
-      <Sheet onOpenChange={onOpenChange} open={false}>
-        <SheetPopup side="right" />
-      </Sheet>
+      <Drawer onOpenChange={onOpenChange} open={false} side="right">
+        <DrawerPopup side="right" />
+      </Drawer>
     );
   }
 
@@ -161,11 +163,11 @@ export function TaskDetailDrawer({
   };
 
   return (
-    <Sheet onOpenChange={onOpenChange} open={open}>
-      <SheetPopup side="right">
-        <SheetHeader>
+    <Drawer onOpenChange={onOpenChange} open={open} side="right">
+      <DrawerPopup side="right" showCloseButton>
+        <DrawerHeader>
           <div className="flex flex-wrap items-center gap-2 pr-8">
-            <SheetTitle>{t("tasks.detailTitle")}</SheetTitle>
+            <DrawerTitle>{t("tasks.detailTitle")}</DrawerTitle>
             <Badge size="sm" variant="secondary">
               {t(sourceBadgeKey)}
             </Badge>
@@ -190,9 +192,9 @@ export function TaskDetailDrawer({
               </Badge>
             )}
           </div>
-        </SheetHeader>
+        </DrawerHeader>
 
-        <SheetPanel className="flex flex-col gap-4">
+        <DrawerPanel className="flex flex-col gap-4">
           {/* Title */}
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-muted-foreground">
@@ -445,9 +447,9 @@ export function TaskDetailDrawer({
               </Button>
             )}
           </div>
-        </SheetPanel>
+        </DrawerPanel>
 
-        <SheetFooter>
+        <DrawerFooter>
           {!readonly && !isMarkdownEngine && onDelete && (
             <div className="mr-auto flex items-center gap-1.5">
               {confirmingDelete ? (
@@ -508,8 +510,8 @@ export function TaskDetailDrawer({
               {t("tasks.detailSaveButton")}
             </Button>
           )}
-        </SheetFooter>
-      </SheetPopup>
-    </Sheet>
+        </DrawerFooter>
+      </DrawerPopup>
+    </Drawer>
   );
 }

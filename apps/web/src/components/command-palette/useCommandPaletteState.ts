@@ -21,8 +21,8 @@ import {
   type CommandPaletteSearchHit,
   type CommandPaletteUrlClipAction,
   type CommandSearchMode,
-  INKADE_MEDIA_QUERIES,
-} from "@inkade/ui";
+} from "./CommandPalette.tsx";
+import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type { DispatchAdeTarget } from "../../features/shell/DispatchAdeDialog.tsx";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";

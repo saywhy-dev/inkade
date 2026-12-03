@@ -1,22 +1,24 @@
 import type { TaskPriority, TaskScheduleSlot } from "@inkade/core";
+import { ADE_STATUS_META } from "@inkade/editor";
 import {
-  ADE_STATUS_META,
-  ApprovalCard,
   Badge,
   Button,
   Checkbox,
   cn,
   CopyButton,
-  DailyReviewCard,
   DocumentKindIcon,
-  formatTaskDurationLabel,
-  getTaskRecurrenceLabelKey,
   Input,
   Skeleton,
   TagPill,
-  TASK_PRIORITY_STYLES,
   ThinkingIndicator,
 } from "@inkade/ui";
+import { ApprovalCard } from "../agents/ApprovalCard.tsx";
+import {
+  formatTaskDurationLabel,
+  getTaskRecurrenceLabelKey,
+  TASK_PRIORITY_STYLES,
+} from "../kanban/task-styles.ts";
+import { DailyReviewCard } from "./DailyReviewCard.tsx";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";

@@ -1,0 +1,80 @@
+"use client";
+
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button } from "@inkade/ui";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import React, { useState } from "react";
+import {
+  exportMermaidSvg,
+  MermaidZoomDialog,
+  useMermaidDiagramSvg,
+} from "../../core/MermaidZoomView.tsx";
+
+export interface MermaidBlockProps {
+  readonly chart: string;
+  readonly theme: "light" | "dark";
+}
+
+export const MermaidBlock = React.memo(function MermaidBlock({
+  chart,
+  theme,
+}: MermaidBlockProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { safeSvg, error } = useMermaidDiagramSvg({
+    chart,
+    theme,
+    errorFallback: t("reader.mermaidRenderFailed"),
+  });
+  const [zoomOpen, setZoomOpen] = useState(false);
+
+  if (error || !safeSvg) {
+    return (
+      <div className="my-4 rounded-xl border bg-code p-3">
+        <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
+          <span className="font-mono">{t("reader.mermaidLabel")}</span>
+          {error && <span className="text-destructive-foreground">{error}</span>}
+        </div>
+        <pre className="m-0 border-0 bg-transparent p-0 text-xs">{chart}</pre>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="group relative my-5 overflow-hidden rounded-xl border bg-card p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <Badge size="sm" variant="outline">
+            {t("reader.mermaidLabel")}
+          </Badge>
+          <div className="flex items-center gap-1">
+            <Button onClick={() => exportMermaidSvg(safeSvg)} size="xs" variant="ghost">
+              <DownloadIcon />
+              {t("reader.exportSvg")}
+            </Button>
+            <Button
+              aria-label={t("reader.zoomDiagram")}
+              onClick={() => setZoomOpen(true)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <MaximizeIcon />
+            </Button>
+          </div>
+        </div>
+        <div
+          className="flex justify-start overflow-x-auto pb-1 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[480px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: safeSvg }}
+        />
+      </div>
+
+      <MermaidZoomDialog
+        allowPngExport
+        onOpenChange={setZoomOpen}
+        open={zoomOpen}
+        safeSvg={safeSvg}
+        theme={theme}
+      />
+    </>
+  );
+});

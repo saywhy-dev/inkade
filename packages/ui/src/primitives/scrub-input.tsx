@@ -1,8 +1,7 @@
 "use client";
 
-import { clamp } from "@inkade/core";
 import * as React from "react";
-import { cn } from "../lib/utils.ts";
+import { clamp, cn } from "../lib/utils.ts";
 
 /**
  * Clamps and rounds a numeric scrub value cleanly to `[min, max]` snapped by `step`.

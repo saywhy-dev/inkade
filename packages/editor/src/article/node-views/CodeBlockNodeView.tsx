@@ -1,0 +1,291 @@
+"use client";
+
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Button,
+  cn,
+  GlideHighlight,
+  Input,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@inkade/ui";
+import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
+import {
+  exportMermaidSvg,
+  MermaidZoomDialog,
+  useMermaidDiagramSvg,
+} from "../../core/MermaidZoomView.tsx";
+import { SHIKI_SUPPORTED_LANGUAGES } from "../../core/shiki-highlighter.ts";
+import { useEditorSurface } from "../context.tsx";
+
+type MermaidViewMode = "preview" | "split" | "source";
+
+export function CodeBlockNodeView({
+  node,
+  updateAttributes,
+}: ReactNodeViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { readOnly, theme } = useEditorSurface();
+  const rawLang = String(node.attrs?.language ?? "plaintext").toLowerCase() || "plaintext";
+  const isMermaid = rawLang === "mermaid";
+  const codeText = node.textContent;
+
+  const [copied, setCopied] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [langQuery, setLangQuery] = useState("");
+  const [mermaidMode, setMermaidMode] = useState<MermaidViewMode>(() =>
+    !readOnly && rawLang === "mermaid" && node.textContent.trim() === "" ? "split" : "preview",
+  );
+  const [zoomOpen, setZoomOpen] = useState(false);
+
+  const filteredLanguages = useMemo(() => {
+    const q = langQuery.trim().toLowerCase();
+    if (!q) return SHIKI_SUPPORTED_LANGUAGES;
+    return SHIKI_SUPPORTED_LANGUAGES.filter((l) => l.includes(q));
+  }, [langQuery]);
+
+  const { safeSvg: safeMermaidSvg, error: mermaidError } = useMermaidDiagramSvg({
+    chart: codeText,
+    theme,
+    enabled: isMermaid,
+    debounceMs: 180,
+    idPrefix: "inkade-ed-mermaid",
+    errorFallback: t("reader.mermaidRenderFailed"),
+  });
+
+  const [, copyToClipboard] = useCopyToClipboard();
+  const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1500);
+
+  const handleCopy = async (): Promise<void> => {
+    const ok = await copyToClipboard(codeText);
+    if (ok) {
+      setCopied(true);
+      scheduleResetCopied();
+    }
+  };
+
+  const displayLangLabel =
+    rawLang === "plaintext" || rawLang === "text" ? t("editor.codeLanguagePlain") : rawLang;
+
+  const showSourceEditor = !isMermaid || mermaidMode === "source" || mermaidMode === "split";
+  const showMermaidPreview = isMermaid && (mermaidMode === "preview" || mermaidMode === "split");
+
+  return (
+    <>
+      <NodeViewWrapper
+        className="inkade-codeblock my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
+        data-language={rawLang}
+        data-slot="code-block-card"
+        data-type="inkade-code-block"
+      >
+        {/* Header Bar */}
+        <div
+          className="not-typeset flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+          contentEditable={false}
+        >
+          <div className="flex items-center gap-2">
+            {readOnly ? (
+              <span className="font-mono text-[11px] font-medium text-foreground/80">
+                {displayLangLabel}
+              </span>
+            ) : (
+              <Popover
+                onOpenChange={(next) => {
+                  setLangOpen(next);
+                  if (!next) setLangQuery("");
+                }}
+                open={langOpen}
+              >
+                <PopoverTrigger
+                  render={
+                    <button
+                      aria-label={`${t("editor.codeLanguagePlaceholder")}: ${displayLangLabel}`}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 -ml-1.5 font-mono text-[11px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+                      type="button"
+                    />
+                  }
+                >
+                  <span>{displayLangLabel}</span>
+                  <AltArrowDownIcon className="size-3 opacity-70" />
+                </PopoverTrigger>
+                <PopoverPopup align="start" className="w-52" viewportClassName="gap-1.5 p-2">
+                  <Input
+                    autoFocus
+                    onChange={(e) => setLangQuery(e.target.value)}
+                    placeholder={t("editor.codeLanguagePlaceholder")}
+                    size="xs"
+                    startAddon={<MagnifierIcon className="size-3" />}
+                    value={langQuery}
+                  />
+                  <div className="max-h-48 overflow-y-auto [scrollbar-gutter:stable]">
+                    {filteredLanguages.length === 0 ? (
+                      <div className="px-2 py-2.5 text-center text-xs text-muted-foreground">
+                        {t("editor.codeLanguageEmpty")}
+                      </div>
+                    ) : (
+                      <GlideHighlight
+                        className="flex flex-col gap-0.5"
+                        highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
+                        mode="pointer"
+                      >
+                        {filteredLanguages.map((lang) => (
+                          <button
+                            className={cn(
+                              "relative z-10 flex w-full cursor-pointer items-center justify-between rounded-[var(--radius-menu-item)] px-2 py-1 text-left font-mono text-xs transition-colors hover:bg-accent/60 in-data-[glide-visible=true]:hover:bg-transparent",
+                              lang === rawLang
+                                ? "bg-accent/70 text-foreground"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                            data-glide-item
+                            key={lang}
+                            onClick={() => {
+                              updateAttributes({ language: lang });
+                              if (lang === "mermaid" && !readOnly && codeText.trim() === "") {
+                                setMermaidMode("split");
+                              }
+                              setLangOpen(false);
+                              setLangQuery("");
+                            }}
+                            type="button"
+                          >
+                            <span>{lang === "plaintext" ? t("editor.codeLanguagePlain") : lang}</span>
+                            {lang === rawLang && <CheckIcon className="size-3 text-primary" />}
+                          </button>
+                        ))}
+                      </GlideHighlight>
+                    )}
+                  </div>
+                </PopoverPopup>
+              </Popover>
+            )}
+
+            {isMermaid && (
+              <SegmentedControl size="sm">
+                <SegmentedControlItem
+                  data-pressed={mermaidMode === "preview" ? "" : undefined}
+                  onClick={() => setMermaidMode("preview")}
+                >
+                  {t("editor.codeMermaidPreview")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  data-pressed={mermaidMode === "split" ? "" : undefined}
+                  onClick={() => setMermaidMode("split")}
+                >
+                  {t("editor.codeMermaidSplit")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  data-pressed={mermaidMode === "source" ? "" : undefined}
+                  onClick={() => setMermaidMode("source")}
+                >
+                  {t("editor.codeMermaidSource")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            {isMermaid && safeMermaidSvg && (
+              <>
+                <Button onClick={() => exportMermaidSvg(safeMermaidSvg)} size="xs" type="button" variant="ghost">
+                  <DownloadIcon className="size-3.5" />
+                  {t("reader.exportSvg")}
+                </Button>
+                <Button
+                  aria-label={t("reader.zoomDiagram")}
+                  onClick={() => setZoomOpen(true)}
+                  size="icon-xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <MaximizeIcon className="size-3.5" />
+                </Button>
+              </>
+            )}
+            <Button onClick={() => void handleCopy()} size="xs" type="button" variant="ghost">
+              {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
+              {copied ? t("common.copied") : t("common.copy")}
+            </Button>
+          </div>
+        </div>
+
+        {/* Body: Code Editor + optional Live Mermaid Preview */}
+        <div
+          className={cn(
+            isMermaid && mermaidMode === "split" && "grid grid-cols-1 divide-y md:grid-cols-2 md:divide-x md:divide-y-0",
+          )}
+        >
+          {showMermaidPreview && (
+            <div
+              className={cn(
+                "not-typeset flex min-h-[220px] flex-col items-center justify-center bg-card/70 p-4",
+                !readOnly && mermaidMode === "preview" && "cursor-pointer",
+              )}
+              contentEditable={false}
+              onDoubleClick={() => {
+                if (!readOnly && mermaidMode === "preview") {
+                  setMermaidMode("split");
+                }
+              }}
+            >
+              {safeMermaidSvg ? (
+                <div
+                  className="flex w-full justify-start overflow-x-auto pb-1 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[420px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
+                  dangerouslySetInnerHTML={{ __html: safeMermaidSvg }}
+                />
+              ) : mermaidError ? (
+                <div className="flex flex-col items-center gap-1.5 text-center text-xs text-destructive-foreground">
+                  <span>{mermaidError}</span>
+                  {!readOnly && mermaidMode === "preview" && (
+                    <Button
+                      onClick={() => setMermaidMode("source")}
+                      size="xs"
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("editor.codeMermaidSource")}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  {t("editor.codeMermaidPlaceholder")}
+                </span>
+              )}
+            </div>
+          )}
+
+          <pre
+            className={cn(
+              "!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-[13px] leading-relaxed",
+              !showSourceEditor && "hidden",
+            )}
+          >
+            <NodeViewContent<"code"> as="code" className={`language-${rawLang}`} />
+          </pre>
+        </div>
+      </NodeViewWrapper>
+
+      {isMermaid && safeMermaidSvg && (
+        <MermaidZoomDialog
+          allowPngExport={false}
+          onOpenChange={setZoomOpen}
+          open={zoomOpen}
+          safeSvg={safeMermaidSvg}
+          theme={theme}
+        />
+      )}
+    </>
+  );
+}

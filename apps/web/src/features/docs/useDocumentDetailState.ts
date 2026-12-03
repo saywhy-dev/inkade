@@ -8,11 +8,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import {
-  type ArticleEditorHandle,
-  INKADE_MEDIA_QUERIES,
-  type MarginaliaStatusFilter,
-} from "@inkade/ui";
+import type { ArticleEditorHandle, MarginaliaStatusFilter } from "@inkade/editor";
+import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";

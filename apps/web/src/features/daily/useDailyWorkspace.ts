@@ -20,11 +20,9 @@ import {
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
-import {
-  type ComposerDocumentOption,
-  extractCitationsFromSummary,
-  type KanbanGroupMode,
-} from "@inkade/ui";
+import { extractCitationsFromSummary } from "../agents/CitedAnswerCard.tsx";
+import type { ComposerDocumentOption } from "../agents/AgentComposerPanel.tsx";
+import type { KanbanGroupMode } from "../kanban/task-styles.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";

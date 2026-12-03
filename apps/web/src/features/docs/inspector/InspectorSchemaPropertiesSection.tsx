@@ -1,4 +1,3 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import {
   INTERNAL_HIDDEN_PROPERTY_KEYS,
   type DocumentId,
@@ -7,22 +6,11 @@ import {
   type PropertyFieldDefinition,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Badge,
-  Button,
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-  Input,
-} from "@inkade/ui";
+import { Badge, Button, Input } from "@inkade/ui";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
 import { getPropertyPresets } from "../../shell/typed-properties.ts";
 import { SchemaTypedFieldControl } from "./SchemaTypedFieldControl.tsx";
 
@@ -47,19 +35,9 @@ export function InspectorSchemaPropertiesSection({
   const [editingPropKey, setEditingPropKey] = useState<string | null>(null);
   const [editingPropVal, setEditingPropVal] = useState("");
   const [addPropOpen, setAddPropOpen] = useState(false);
-
-  const propSchema = useMemo(
-    () =>
-      z.object({
-        key: z.string().trim().min(1, t("validation.required")),
-        value: z.string(),
-      }),
-    [t],
-  );
-  const addPropForm = useForm<{ key: string; value: string }>({
-    resolver: zodResolver(propSchema),
-    defaultValues: { key: "", value: "" },
-  });
+  const [newPropKey, setNewPropKey] = useState("");
+  const [newPropValue, setNewPropValue] = useState("");
+  const [newPropKeyError, setNewPropKeyError] = useState<string | null>(null);
 
   const schemaPropKeys = useMemo(() => new Set(schemaFields.map((f) => f.key)), [schemaFields]);
   const customProps = useMemo(
@@ -249,70 +227,66 @@ export function InspectorSchemaPropertiesSection({
         <form
           className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-background/60 p-2"
           noValidate
-          onSubmit={(e) =>
-            void addPropForm.handleSubmit((values) => {
-              const k = values.key.trim();
-              if (!k) return;
-              onUpdateProps({
-                ...(doc.properties ?? {}),
-                [k]: values.value.trim(),
-              });
-              addPropForm.reset({ key: "", value: "" });
-              setAddPropOpen(false);
-            })(e)
-          }
+          onSubmit={(e) => {
+            e.preventDefault();
+            const k = newPropKey.trim();
+            if (!k) {
+              setNewPropKeyError(t("validation.required"));
+              return;
+            }
+            onUpdateProps({
+              ...(doc.properties ?? {}),
+              [k]: newPropValue.trim(),
+            });
+            setNewPropKey("");
+            setNewPropValue("");
+            setNewPropKeyError(null);
+            setAddPropOpen(false);
+          }}
         >
-          <Form {...addPropForm}>
-            <div className="flex items-start gap-1.5">
-              <FormField
-                control={addPropForm.control}
-                name="key"
-                render={({ field }) => (
-                  <FormItem className="w-28 gap-1">
-                    <FormControl>
-                      <Input
-                        {...field}
-                        className="h-7 w-full text-xs"
-                        placeholder={t("document.propertyKeyPlaceholder")}
-                        size="sm"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+          <div className="flex items-start gap-1.5">
+            <div className="flex w-28 flex-col gap-1">
+              <Input
+                aria-invalid={newPropKeyError ? true : undefined}
+                className="h-7 w-full text-xs"
+                onChange={(e) => {
+                  setNewPropKey(e.target.value);
+                  if (newPropKeyError) setNewPropKeyError(null);
+                }}
+                placeholder={t("document.propertyKeyPlaceholder")}
+                size="sm"
+                value={newPropKey}
               />
-              <FormField
-                control={addPropForm.control}
-                name="value"
-                render={({ field }) => (
-                  <FormItem className="min-w-0 flex-1 gap-1">
-                    <FormControl>
-                      <Input
-                        {...field}
-                        className="h-7 w-full text-xs"
-                        placeholder={t("document.propertyValuePlaceholder")}
-                        size="sm"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+              {newPropKeyError ? (
+                <p className="text-destructive-foreground text-[11px]">{newPropKeyError}</p>
+              ) : null}
+            </div>
+            <div className="min-w-0 flex-1">
+              <Input
+                className="h-7 w-full text-xs"
+                onChange={(e) => setNewPropValue(e.target.value)}
+                placeholder={t("document.propertyValuePlaceholder")}
+                size="sm"
+                value={newPropValue}
               />
             </div>
-            <div className="flex justify-end gap-1">
-              <Button
-                onClick={() => setAddPropOpen(false)}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button size="xs" type="submit" variant="secondary">
-                {t("common.add")}
-              </Button>
-            </div>
-          </Form>
+          </div>
+          <div className="flex justify-end gap-1">
+            <Button
+              onClick={() => {
+                setNewPropKeyError(null);
+                setAddPropOpen(false);
+              }}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button size="xs" type="submit" variant="secondary">
+              {t("common.add")}
+            </Button>
+          </div>
         </form>
       )}
     </>

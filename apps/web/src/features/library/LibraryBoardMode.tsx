@@ -10,10 +10,9 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
+import { getPropertyOptionColorStyle, PropertyOptionPill } from "@inkade/editor";
 import {
   Badge,
-  bindPragmaticDraggable,
-  bindPragmaticDropTarget,
   Button,
   cn,
   DocumentKindIcon,
@@ -22,8 +21,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  getPropertyOptionColorStyle,
-  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,
@@ -31,8 +28,9 @@ import {
   SelectValue,
   SpaceIcon,
   TagList,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../kanban/pragmatic-dnd.ts";
+import { TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BookmarkPlusIcon } from "@solar-icons/react/linear/bookmark-plus";
 import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";

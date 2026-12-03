@@ -1,4 +1,3 @@
-import { normalizeHostKind } from "@inkade/core";
 import { ServerSquareIcon } from "@solar-icons/react/linear/server-square";
 import type React from "react";
 import { forwardRef, useId } from "react";
@@ -418,6 +417,13 @@ export interface HostBrandIconProps {
   readonly className?: string | undefined;
 }
 
+const HOST_BRAND_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+
+function normalizeBrandKey(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim().toLowerCase();
+  return HOST_BRAND_KEY_PATTERN.test(trimmed) ? trimmed : "any";
+}
+
 /**
  * Renders the canonical host/AI platform logo for any ConnectHostKind or AdeKind identifier.
  */
@@ -426,7 +432,7 @@ export function HostBrandIcon({
   variant = "color",
   className = "size-3.5 shrink-0",
 }: HostBrandIconProps): React.ReactElement {
-  const normalized = normalizeHostKind(kind);
+  const normalized = normalizeBrandKey(kind);
 
   switch (normalized) {
     case "claude_code":

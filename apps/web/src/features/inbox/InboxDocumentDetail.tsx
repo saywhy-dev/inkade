@@ -15,12 +15,11 @@ import type {
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { ArticleReader, InlineTrackChangesViewer } from "@inkade/editor";
 import {
-  ArticleReader,
   Badge,
   Button,
   DocumentKindIcon,
-  InlineTrackChangesViewer,
   Kbd,
   Menu,
   MenuItem,

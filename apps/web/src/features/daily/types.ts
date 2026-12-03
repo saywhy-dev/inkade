@@ -1,6 +1,6 @@
 import type { AdeThreadStatus, DocumentId, OutlineNode, OutlineNodeId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import type { KanbanGroupMode } from "@inkade/ui";
+import type { KanbanGroupMode } from "../kanban/task-styles.ts";
 
 export type DailyViewMode = "outline" | "kanban" | "tasks";
 

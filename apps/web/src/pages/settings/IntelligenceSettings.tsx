@@ -22,8 +22,6 @@ import {
 } from "@inkade/sdk/react";
 import {
   Badge,
-  BucketMeter,
-  type BucketMeterSegment,
   Button,
   CopyButton,
   Form,
@@ -40,6 +38,7 @@ import {
   Skeleton,
   Switch,
 } from "@inkade/ui";
+import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";

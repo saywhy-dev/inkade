@@ -5,7 +5,8 @@ import type {
   TocEntry,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ADE_STATUS_META, Badge, Button, cn, GlideHighlight } from "@inkade/ui";
+import { ADE_STATUS_META } from "@inkade/editor";
+import { Badge, Button, cn, GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { memo, useSyncExternalStore } from "react";
 import { type ActiveHeadingStore, getBindingStatusLabel } from "./types.ts";

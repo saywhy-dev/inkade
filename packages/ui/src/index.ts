@@ -1,164 +1,463 @@
+// Icons
+export {
+  AntigravityLogo,
+  AtSignIcon,
+  CaseSensitiveIcon,
+  ClaudeCodeLogo,
+  CodexLogo,
+  CopilotLogo,
+  CornerDownLeftIcon,
+  CursorLogo,
+  GeminiLogo,
+  Heading1Icon,
+  Heading2Icon,
+  Heading3Icon,
+  HostBrandIcon,
+  ImageOffIcon,
+  ListTreeIcon,
+  McpLogo,
+  OpenCodeLogo,
+  PiLogo,
+  SigmaIcon,
+  SlashIcon,
+  TerminalPromptIcon,
+  WebhookIcon,
+  type BrandIconProps,
+  type HostBrandIconProps,
+  type SolarCustomIconProps,
+} from "./icons/index.ts";
+
 // Utilities & Breakpoints
-export * from "./icons/index.ts";
-export * from "./lib/breakpoints.ts";
-export * from "./lib/utils.ts";
+export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
+export { useResolvedTheme, type ResolvedUiTheme } from "./lib/use-resolved-theme.ts";
+export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";
 
-// cosscom/ui Primitives
-export * from "./primitives/alert-dialog.tsx";
-export * from "./primitives/autocomplete.tsx";
-export * from "./primitives/badge.tsx";
-export * from "./primitives/bucket-meter.tsx";
-export * from "./primitives/button.tsx";
-export * from "./primitives/card.tsx";
-export * from "./primitives/checkbox.tsx";
-export * from "./primitives/clip-media.tsx";
-export * from "./primitives/collapsible.tsx";
-export * from "./primitives/command.tsx";
-export * from "./primitives/context-menu.tsx";
-export * from "./primitives/copy-button.tsx";
-export * from "./primitives/dialog.tsx";
-export * from "./primitives/drawer.tsx";
-export * from "./primitives/empty.tsx";
-export * from "./primitives/field.tsx";
-export * from "./primitives/form.tsx";
-export * from "./primitives/glide-highlight.tsx";
-export * from "./primitives/grid-disclosure.tsx";
-export * from "./primitives/hold-confirm-button.tsx";
-export * from "./primitives/input.tsx";
-export * from "./primitives/kbd.tsx";
-export * from "./primitives/menu.tsx";
-export * from "./primitives/number-ticker.tsx";
-export * from "./primitives/popover.tsx";
-export * from "./primitives/preview-card.tsx";
-export * from "./primitives/resize-handle.tsx";
-export * from "./primitives/scrub-input.tsx";
-export * from "./primitives/scroll-area.tsx";
-export * from "./primitives/segmented-control.tsx";
-export * from "./primitives/select.tsx";
-export * from "./primitives/separator.tsx";
-export * from "./primitives/sheet.tsx";
-export * from "./primitives/sidebar.tsx";
-export * from "./primitives/skeleton.tsx";
-export * from "./primitives/space-icon.tsx";
-export * from "./primitives/spinner.tsx";
-export * from "./primitives/stream-text.tsx";
-export * from "./primitives/switch.tsx";
-export * from "./primitives/table.tsx";
-export * from "./primitives/tabs.tsx";
-export * from "./primitives/tag-list.tsx";
-export * from "./primitives/tag-pill.tsx";
-export * from "./primitives/textarea.tsx";
-export * from "./primitives/thinking-indicator.tsx";
-export * from "./primitives/toast.tsx";
-export * from "./primitives/toolbar.tsx";
-export * from "./primitives/tooltip.tsx";
-
-// Inkade Domain Patterns & Helpers
-export * from "./patterns/AdeThreadChip.tsx";
-export * from "./patterns/ade-thread-chip-extension.tsx";
-export * from "./patterns/ArticleEditor.tsx";
-export * from "./patterns/ArticleReader.tsx";
-export type { ReaderWorkspaceDoc } from "./patterns/article-reader/reader-dom-helpers.ts";
-export * from "./patterns/BacklinksPanel.tsx";
-export * from "./patterns/command-highlight.ts";
-export * from "./patterns/CommandPalette.tsx";
-export * from "./patterns/DiffViewer.tsx";
-export * from "./patterns/outline-helpers.ts";
-export * from "./patterns/ScopeSentence.tsx";
-export * from "./patterns/ScopeTreePicker.tsx";
-
-// Phase 8 Exports
-export * from "./patterns/outline-schema.ts";
-export * from "./patterns/outline-diff-ops.ts";
-export * from "./patterns/ProseMirrorOutlineEditor.tsx";
-export type {
-  OutlineDeferTarget,
-  ProseMirrorOutlineEditorProps,
-  ProseMirrorWorkspaceDocSummary,
-  WorkspaceOutlineSearchMatch,
-} from "./patterns/outline-editor/types.ts";
-export * from "./patterns/OutlineKanbanBoard.tsx";
-export * from "./patterns/kanban/pragmatic-dnd.ts";
+// UI Primitives
 export {
-  formatTaskDurationLabel,
-  getTaskPriorityLabelKey,
-  getTaskRecurrenceLabelKey,
-  getTaskSlotLabelKey,
-  getTaskSourceEngineBadgeKey,
-  type KanbanGroupMode,
-  TASK_PRIORITY_STYLES,
-  type TaskPriorityLabelKey,
-  type TaskPriorityStyleSpec,
-  type TaskRecurrenceLabelKey,
-  type TaskSlotLabelKey,
-  type TaskSourceEngineBadgeKey,
-} from "./patterns/kanban/task-styles.ts";
-export * from "./patterns/MiniCalendarHeatmap.tsx";
-
-// Phase 9 Exports
-export * from "./patterns/InlineTrackChangesViewer.tsx";
-export * from "./patterns/track-changes/diff-model.ts";
-export * from "./patterns/track-changes/review-session.ts";
-export * from "./patterns/LocalGraphPanel.tsx";
-export * from "./patterns/MarginaliaOverlay.tsx";
-export * from "./patterns/remark-inkade-wikilinks.ts";
-export * from "./patterns/SelectionActionBar.tsx";
-
-// Phase 12 Exports
-export * from "./patterns/yjs-collaboration.ts";
-
-// Phase 19 Exports
-export * from "./patterns/AwaySummaryCard.tsx";
-export * from "./patterns/ConflictRadarBanner.tsx";
-export * from "./patterns/AgentStepsLog.tsx";
-export * from "./patterns/ApprovalCard.tsx";
-export * from "./patterns/AgentComposerPanel.tsx";
-export * from "./patterns/CitedAnswerCard.tsx";
-
-// Phase 20 Exports
-export * from "./patterns/AutonomyDial.tsx";
-export * from "./patterns/AgentLedgerRow.tsx";
-export * from "./patterns/DailyReviewCard.tsx";
-
-// Phase 33 Exports
-export * from "./editor/DocumentFindBar.tsx";
-export * from "./editor/TypographyPopover.tsx";
-export * from "./editor/document-export.ts";
-export { InkadeCalloutExtension } from "./editor/extensions/callout.ts";
-export { InkadeCodeBlockExtension } from "./editor/extensions/code-block.ts";
-export { InkadeColumnExtension, InkadeColumnsExtension } from "./editor/extensions/columns.ts";
-export { InkadeHighlightMark } from "./editor/extensions/highlight.ts";
-export { InkadeImageExtension } from "./editor/extensions/image.ts";
-export { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./editor/extensions/math.ts";
-export * from "./editor/extensions/search-replace.ts";
-export { InkadeToggleExtension } from "./editor/extensions/toggle.ts";
-export { InkadeWikilinkExtension } from "./editor/extensions/wikilink.ts";
-export { detectEditorTrigger } from "./editor/markdown-utils.ts";
-export type {
-  ArticleEditorHandle,
-  ArticleEditorProps,
-  MentionDocumentCandidate,
-  TriggerMatch,
-} from "./editor/types.ts";
-
-// Phase 42 Exports
-export * from "./patterns/InkadeViewBlock.tsx";
-export * from "./patterns/property-option-badge.tsx";
-export { InkadeViewExtension } from "./editor/extensions/inkade-view.ts";
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogCreateHandle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
+  AlertDialogPopup,
+  AlertDialogPortal,
+  AlertDialogPrimitive,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+  AlertDialogViewport,
+} from "./primitives/alert-dialog.tsx";
 export {
-  formatMatrixAsCsv,
-  formatMatrixAsGfmMarkdown,
-  type TableNumericStats,
-} from "./editor/menus/table-actions.ts";
-
-// Phase 50 Exports
-export * from "./patterns/InkadePendingBlock.tsx";
-export { InkadePendingExtension } from "./editor/extensions/inkade-pending.ts";
-
-// Phase 54 Exports
-export * from "./patterns/PresentationModal.tsx";
-export { InkadeSpeakerNoteExtension } from "./editor/extensions/speaker-note.ts";
-
-// Phase 51 Exports
-export * from "./patterns/InkadeArtifactBlock.tsx";
-export { InkadeArtifactExtension } from "./editor/extensions/inkade-artifact.ts";
+  Autocomplete,
+  AutocompleteClear,
+  AutocompleteCollection,
+  AutocompleteEmpty,
+  AutocompleteGroup,
+  AutocompleteGroupLabel,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteList,
+  AutocompletePopup,
+  AutocompletePrimitive,
+  AutocompleteRow,
+  AutocompleteSeparator,
+  AutocompleteStatus,
+  AutocompleteTrigger,
+  AutocompleteValue,
+  useAutocompleteFilter,
+} from "./primitives/autocomplete.tsx";
+export { Badge, type BadgeProps, badgeVariants } from "./primitives/badge.tsx";
+export { Button, type ButtonProps, buttonVariants } from "./primitives/button.tsx";
+export {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardFrame,
+  CardFrameAction,
+  CardFrameDescription,
+  CardFrameFooter,
+  CardFrameHeader,
+  CardFrameTitle,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "./primitives/card.tsx";
+export { Checkbox, CheckboxPrimitive } from "./primitives/checkbox.tsx";
+export {
+  Collapsible,
+  CollapsibleContent,
+  CollapsiblePanel,
+  CollapsiblePrimitive,
+  CollapsibleTrigger,
+} from "./primitives/collapsible.tsx";
+export {
+  Command,
+  CommandCollection,
+  CommandCreateHandle,
+  CommandDialog,
+  CommandDialogBackdrop,
+  CommandDialogPopup,
+  CommandDialogPortal,
+  CommandDialogPrimitive,
+  CommandDialogTrigger,
+  CommandDialogViewport,
+  CommandEmpty,
+  CommandFooter,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandPanel,
+  CommandSeparator,
+  CommandShortcut,
+} from "./primitives/command.tsx";
+export {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuLinkItem,
+  ContextMenuPopup,
+  ContextMenuPortal,
+  ContextMenuPrimitive,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "./primitives/context-menu.tsx";
+export { CopyButton, type CopyButtonProps } from "./primitives/copy-button.tsx";
+export {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogCreateHandle,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogOverlay,
+  DialogPanel,
+  DialogPopup,
+  DialogPortal,
+  DialogPrimitive,
+  DialogTitle,
+  DialogTrigger,
+  DialogViewport,
+} from "./primitives/dialog.tsx";
+export {
+  Drawer,
+  DrawerBackdrop,
+  DrawerBar,
+  DrawerClose,
+  DrawerContent,
+  DrawerCreateHandle,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerMenu,
+  DrawerMenuCheckboxItem,
+  DrawerMenuGroup,
+  DrawerMenuGroupLabel,
+  DrawerMenuItem,
+  DrawerMenuRadioGroup,
+  DrawerMenuRadioItem,
+  DrawerMenuSeparator,
+  DrawerMenuTrigger,
+  DrawerPanel,
+  DrawerPopup,
+  DrawerPortal,
+  DrawerPrimitive,
+  DrawerSwipeArea,
+  DrawerTitle,
+  DrawerTrigger,
+  DrawerViewport,
+  type DrawerPosition,
+  type DrawerSide,
+  type DrawerSurface,
+  type DrawerVariant,
+} from "./primitives/drawer.tsx";
+export {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  type EmptyDensity,
+} from "./primitives/empty.tsx";
+export {
+  Field,
+  FieldControl,
+  FieldDescription,
+  FieldError,
+  FieldItem,
+  FieldLabel,
+  FieldPrimitive,
+  FieldValidity,
+} from "./primitives/field.tsx";
+export {
+  Form,
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  useFormField,
+} from "./primitives/form.tsx";
+export {
+  computeGlideRect,
+  GlideHighlight,
+  type GlideHighlightProps,
+  type GlideRect,
+} from "./primitives/glide-highlight.tsx";
+export { GridDisclosure, type GridDisclosureProps } from "./primitives/grid-disclosure.tsx";
+export {
+  ALMOST_READY_THRESHOLD,
+  advanceHoldProgress,
+  DEFAULT_HOLD_DURATION_MS,
+  HoldConfirmButton,
+  type HoldConfirmButtonProps,
+  type HoldConfirmSize,
+} from "./primitives/hold-confirm-button.tsx";
+export { Input, InputPrimitive, type InputProps } from "./primitives/input.tsx";
+export { Kbd, KbdGroup } from "./primitives/kbd.tsx";
+export {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuCreateHandle,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+  Menu,
+  MenuCheckboxItem,
+  MenuCreateHandle,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuLinkItem,
+  MenuPopup,
+  MenuPortal,
+  MenuPrimitive,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "./primitives/menu.tsx";
+export {
+  Popover,
+  PopoverClose,
+  PopoverContent,
+  PopoverCreateHandle,
+  PopoverDescription,
+  PopoverPopup,
+  PopoverPrimitive,
+  PopoverTitle,
+  PopoverTrigger,
+} from "./primitives/popover.tsx";
+export {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+  PreviewCard,
+  PreviewCardPopup,
+  PreviewCardPrimitive,
+  PreviewCardTrigger,
+} from "./primitives/preview-card.tsx";
+export {
+  clampPaneWidth,
+  ResizeHandle,
+  useResizablePane,
+  type ResizeHandleProps,
+  type UseResizablePaneOptions,
+  type UseResizablePaneResult,
+} from "./primitives/resize-handle.tsx";
+export {
+  computeOpticalFadeOpacities,
+  ScrollArea,
+  ScrollAreaPrimitive,
+  ScrollBar,
+  type OpticalFadeTone,
+} from "./primitives/scroll-area.tsx";
+export { clampScrubValue, ScrubInput, type ScrubInputProps } from "./primitives/scrub-input.tsx";
+export {
+  SegmentedControl,
+  SegmentedControlItem,
+  segmentedControlIndicatorSurfaceClassName,
+  segmentedControlItemLayoutClassName,
+  segmentedControlItemSizeClassNames,
+  type SegmentedControlSize,
+} from "./primitives/segmented-control.tsx";
+export {
+  Select,
+  SelectButton,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectLabel,
+  SelectPopup,
+  SelectPrimitive,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+  selectTriggerIconClassName,
+  selectTriggerVariants,
+  type SelectButtonProps,
+} from "./primitives/select.tsx";
+export { Separator, SeparatorPrimitive } from "./primitives/separator.tsx";
+export {
+  Sidebar,
+  SidebarContent,
+  SidebarContext,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupAction,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInput,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuAction,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSkeleton,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarSeparator,
+  SidebarTrigger,
+  useSidebar,
+  type SidebarContextProps,
+} from "./primitives/sidebar.tsx";
+export { Skeleton } from "./primitives/skeleton.tsx";
+export {
+  getSpaceColorToken,
+  isEmojiIcon,
+  resolveSpaceIconComponent,
+  SPACE_COLOR_NAMES,
+  SPACE_COLOR_PALETTE,
+  SPACE_ICON_NAMES,
+  SPACE_ICON_REGISTRY,
+  SpaceColorBadge,
+  SpaceIcon,
+  SpaceIconPicker,
+  type SpaceColorBadgeProps,
+  type SpaceColorName,
+  type SpaceColorToken,
+  type SpaceIconName,
+  type SpaceIconPickerProps,
+  type SpaceIconProps,
+  type SpaceIconSize,
+  type SpaceIconTone,
+} from "./primitives/space-icon.tsx";
+export { Spinner } from "./primitives/spinner.tsx";
+export { splitStreamTail, StreamText, type StreamTextProps } from "./primitives/stream-text.tsx";
+export { Switch, SwitchPrimitive } from "./primitives/switch.tsx";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  type TableProps,
+  type TableVariant,
+} from "./primitives/table.tsx";
+export {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsPanel,
+  TabsPrimitive,
+  TabsTab,
+  TabsTrigger,
+  type TabsSize,
+  type TabsVariant,
+} from "./primitives/tabs.tsx";
+export { computeVisibleTagCount, TagList, type TagListProps } from "./primitives/tag-list.tsx";
+export {
+  AdePlatformBadge,
+  DocumentKindIcon,
+  getHostToneStyle,
+  getTagColor,
+  getTagIconName,
+  HOST_TONE_STYLES,
+  normalizeTagName,
+  TagPill,
+  type AdePlatformBadgeProps,
+  type DocumentKindIconProps,
+  type HostToneStyle,
+  type TagConName,
+  type TagPillProps,
+  type UiDocumentKind,
+  type UiHostBadgeTone,
+} from "./primitives/tag-pill.tsx";
+export { Textarea, type TextareaProps } from "./primitives/textarea.tsx";
+export {
+  computeElapsedSecondsFromIso,
+  formatElapsedTimer,
+  getThinkingDotDelayStep,
+  ThinkingIndicator,
+  type ThinkingIndicatorProps,
+  type ThinkingIndicatorSize,
+} from "./primitives/thinking-indicator.tsx";
+export {
+  AnchoredToastProvider,
+  anchoredToastManager,
+  ToastPrimitive,
+  ToastProvider,
+  toastManager,
+  type AnchoredToastProviderProps,
+  type ToastPosition,
+  type ToastProviderProps,
+} from "./primitives/toast.tsx";
+export {
+  Toolbar,
+  ToolbarButton,
+  ToolbarGroup,
+  ToolbarInput,
+  ToolbarLink,
+  ToolbarPrimitive,
+  ToolbarSeparator,
+} from "./primitives/toolbar.tsx";
+export {
+  Tooltip,
+  TooltipContent,
+  TooltipCreateHandle,
+  TooltipPopup,
+  TooltipPrimitive,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./primitives/tooltip.tsx";

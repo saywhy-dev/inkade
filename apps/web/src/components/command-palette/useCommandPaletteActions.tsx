@@ -11,8 +11,8 @@ import type { useInkadeTranslation } from "@inkade/i18n";
 import {
   type CommandPaletteAction,
   type CommandPaletteGroup,
-  SpaceIcon,
-} from "@inkade/ui";
+} from "./CommandPalette.tsx";
+import { SpaceIcon } from "@inkade/ui";
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
 import { useAccentPreset, useSurfaceTheme } from "../../features/shell/preferences-store.ts";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";

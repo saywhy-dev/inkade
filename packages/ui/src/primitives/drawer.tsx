@@ -14,15 +14,30 @@ import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 
-type DrawerPosition = "right" | "left" | "top" | "bottom";
+export type DrawerSide = "right" | "left" | "top" | "bottom";
+export type DrawerPosition = DrawerSide;
+export type DrawerSurface = "popover" | "card" | "background" | "sidebar";
+export type DrawerVariant = "default" | "straight" | "inset";
 
-const DrawerContext: React.Context<{ position: DrawerPosition }> =
-  createContext<{ position: DrawerPosition }>({
-    position: "bottom",
+const SURFACE_CLASS_MAP: Record<DrawerSurface, string> = {
+  popover:
+    "bg-popover text-popover-foreground after:bg-popover data-nested-drawer-open:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(2%*(var(--nested-drawers)-var(--stack-progress))))] dark:data-nested-drawer-open:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*(var(--nested-drawers)-var(--stack-progress))))]",
+  card:
+    "bg-card text-card-foreground after:bg-card data-nested-drawer-open:bg-[color-mix(in_srgb,var(--card),var(--color-black)_calc(2%*(var(--nested-drawers)-var(--stack-progress))))] dark:data-nested-drawer-open:bg-[color-mix(in_srgb,var(--card),var(--color-black)_calc(6%*(var(--nested-drawers)-var(--stack-progress))))]",
+  background:
+    "bg-background text-foreground after:bg-background data-nested-drawer-open:bg-[color-mix(in_srgb,var(--background),var(--color-black)_calc(2%*(var(--nested-drawers)-var(--stack-progress))))] dark:data-nested-drawer-open:bg-[color-mix(in_srgb,var(--background),var(--color-black)_calc(6%*(var(--nested-drawers)-var(--stack-progress))))]",
+  sidebar:
+    "bg-sidebar text-sidebar-foreground after:bg-sidebar data-nested-drawer-open:bg-[color-mix(in_srgb,var(--sidebar),var(--color-black)_calc(2%*(var(--nested-drawers)-var(--stack-progress))))] dark:data-nested-drawer-open:bg-[color-mix(in_srgb,var(--sidebar),var(--color-black)_calc(6%*(var(--nested-drawers)-var(--stack-progress))))]",
+};
+
+const DrawerContext: React.Context<{ side: DrawerSide; surface: DrawerSurface }> =
+  createContext<{ side: DrawerSide; surface: DrawerSurface }>({
+    side: "bottom",
+    surface: "popover",
   });
 
 const directionMap: Record<
-  DrawerPosition,
+  DrawerSide,
   DrawerPrimitive.Root.Props["swipeDirection"]
 > = {
   bottom: "down",
@@ -36,15 +51,20 @@ export const DrawerCreateHandle: typeof DrawerPrimitive.createHandle =
 
 export function Drawer({
   swipeDirection,
+  side,
   position = "bottom",
+  surface = "popover",
   ...props
 }: DrawerPrimitive.Root.Props & {
+  side?: DrawerSide;
   position?: DrawerPosition;
+  surface?: DrawerSurface;
 }): React.ReactElement {
+  const resolvedSide = side ?? position;
   return (
-    <DrawerContext.Provider value={{ position }}>
+    <DrawerContext.Provider value={{ side: resolvedSide, surface }}>
       <DrawerPrimitive.Root
-        swipeDirection={swipeDirection ?? directionMap[position]}
+        swipeDirection={swipeDirection ?? directionMap[resolvedSide]}
         {...props}
       />
     </DrawerContext.Provider>
@@ -68,24 +88,27 @@ export function DrawerClose(
 
 export function DrawerSwipeArea({
   className,
+  side: sideProp,
   position: positionProp,
   ...props
 }: DrawerPrimitive.SwipeArea.Props & {
+  side?: DrawerSide;
   position?: DrawerPosition;
 }): React.ReactElement {
-  const { position: contextPosition } = useContext(DrawerContext);
-  const position = positionProp ?? contextPosition;
+  const { side: contextSide } = useContext(DrawerContext);
+  const resolvedSide = sideProp ?? positionProp ?? contextSide;
 
   return (
     <DrawerPrimitive.SwipeArea
       className={cn(
         "fixed z-50 touch-none",
-        position === "bottom" && "inset-x-0 bottom-0 h-8",
-        position === "top" && "inset-x-0 top-0 h-8",
-        position === "left" && "inset-y-0 left-0 w-8",
-        position === "right" && "inset-y-0 right-0 w-8",
+        resolvedSide === "bottom" && "inset-x-0 bottom-0 h-8",
+        resolvedSide === "top" && "inset-x-0 top-0 h-8",
+        resolvedSide === "left" && "inset-y-0 left-0 w-8",
+        resolvedSide === "right" && "inset-y-0 right-0 w-8",
         className,
       )}
+      data-side={resolvedSide}
       data-slot="drawer-swipe-area"
       {...props}
     />
@@ -110,29 +133,36 @@ export function DrawerBackdrop({
 
 export function DrawerViewport({
   className,
-  position,
+  side: sideProp,
+  position: positionProp,
   variant = "default",
   ...props
 }: DrawerPrimitive.Viewport.Props & {
+  side?: DrawerSide;
   position?: DrawerPosition;
-  variant?: "default" | "straight" | "inset";
+  variant?: DrawerVariant;
 }): React.ReactElement {
+  const { side: contextSide } = useContext(DrawerContext);
+  const resolvedSide = sideProp ?? positionProp ?? contextSide;
+
   return (
     <DrawerPrimitive.Viewport
       className={cn(
         "fixed inset-0 z-50 [--bleed:--spacing(12)] [--inset:0px]",
         "touch-none",
-        position === "bottom" &&
+        resolvedSide === "bottom" &&
           "grid grid-rows-[1fr_auto] pt-[max(--spacing(2),env(safe-area-inset-top,0px))]",
-        position === "top" && "grid grid-rows-[auto_1fr] pb-12",
-        position === "left" && "flex justify-start",
-        position === "right" && "flex justify-end",
+        resolvedSide === "top" && "grid grid-rows-[auto_1fr] pb-12",
+        resolvedSide === "left" && "flex justify-start",
+        resolvedSide === "right" && "flex justify-end",
         variant === "inset" && "px-(--inset) sm:[--inset:--spacing(4)]",
-        variant === "inset" && position !== "bottom" && "pt-(--inset)",
-        variant === "inset" && position !== "top" && "pb-(--inset)",
+        variant === "inset" && resolvedSide !== "bottom" && "pt-(--inset)",
+        variant === "inset" && resolvedSide !== "top" && "pb-(--inset)",
         className,
       )}
+      data-side={resolvedSide}
       data-slot="drawer-viewport"
+      data-variant={variant}
       {...props}
     />
   );
@@ -142,63 +172,74 @@ export function DrawerPopup({
   className,
   children,
   showCloseButton = false,
+  side: sideProp,
   position: positionProp,
+  surface: surfaceProp,
   variant = "default",
   showBar = false,
+  closeProps,
   portalProps,
   ...props
 }: DrawerPrimitive.Popup.Props & {
   showCloseButton?: boolean;
+  side?: DrawerSide;
   position?: DrawerPosition;
-  variant?: "default" | "straight" | "inset";
+  surface?: DrawerSurface;
+  variant?: DrawerVariant;
   showBar?: boolean;
+  closeProps?: DrawerPrimitive.Close.Props;
   portalProps?: DrawerPrimitive.Portal.Props;
 }): React.ReactElement {
-  const { position: contextPosition } = useContext(DrawerContext);
-  const position = positionProp ?? contextPosition;
+  const { side: contextSide, surface: contextSurface } = useContext(DrawerContext);
+  const resolvedSide = sideProp ?? positionProp ?? contextSide;
+  const resolvedSurface = surfaceProp ?? contextSurface;
 
   const popup = (
     <DrawerPortal {...portalProps}>
       <DrawerBackdrop />
-      <DrawerViewport position={position} variant={variant}>
+      <DrawerViewport side={resolvedSide} variant={variant}>
         <DrawerPrimitive.Popup
           className={cn(
-            "relative flex max-h-full min-h-0 w-full min-w-0 flex-col bg-popover text-popover-foreground shadow-[var(--shadow-overlay)] outline-none transition-[transform,box-shadow,height,background-color] duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [--peek:calc(--spacing(6)-1px)] [--scale-base:calc(max(0,1-(var(--nested-drawers)*var(--stack-step))))] [--scale:clamp(0,calc(var(--scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--shrink:calc(1-var(--scale))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-step:0.05] after:pointer-events-none after:absolute after:bg-popover data-swiping:select-none data-nested-drawer-open:overflow-hidden data-nested-drawer-open:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(2%*(var(--nested-drawers)-var(--stack-progress))))] data-ending-style:shadow-transparent data-starting-style:shadow-transparent data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] dark:data-nested-drawer-open:bg-[color-mix(in_srgb,var(--popover),var(--color-black)_calc(6%*(var(--nested-drawers)-var(--stack-progress))))] [&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
+            "relative flex max-h-full min-h-0 w-full min-w-0 flex-col shadow-[var(--shadow-overlay)] outline-none transition-[transform,box-shadow,height,background-color] duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform [--peek:calc(--spacing(6)-1px)] [--scale-base:calc(max(0,1-(var(--nested-drawers)*var(--stack-step))))] [--scale:clamp(0,calc(var(--scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--shrink:calc(1-var(--scale))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-step:0.05] after:pointer-events-none after:absolute data-swiping:select-none data-nested-drawer-open:overflow-hidden data-ending-style:shadow-transparent data-starting-style:shadow-transparent data-ending-style:duration-[calc(var(--drawer-swipe-strength)*var(--duration-slow))] [&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
+            SURFACE_CLASS_MAP[resolvedSurface],
             "touch-none",
-            position === "bottom" &&
+            resolvedSide === "bottom" &&
               "z-1 transform-[translateY(calc(var(--keyboard-snap-offset)+var(--drawer-swipe-movement-y)))] data-ending-style:transform-[translateY(calc(100%+env(safe-area-inset-bottom,0px)+var(--inset)))] data-starting-style:transform-[translateY(calc(100%+env(safe-area-inset-bottom,0px)+var(--inset)))] row-start-2 -mb-[max(0px,calc(var(--keyboard-snap-offset)+clamp(0,1,var(--keyboard-snap-offset)/1px)*var(--drawer-swipe-movement-y,0px)))] border-t pb-[max(0px,calc(max(env(safe-area-inset-bottom,0px),var(--drawer-keyboard-inset,0px))+var(--keyboard-snap-offset)+clamp(0,1,var(--keyboard-snap-offset)/1px)*var(--drawer-swipe-movement-y,0px)))] not-data-starting-style:not-data-ending-style:transition-[transform,box-shadow,height,background-color,margin,padding] [--keyboard-snap-offset:max(0px,calc(var(--drawer-snap-point-offset,0px)-var(--drawer-keyboard-inset,0px)))] after:inset-x-0 after:top-full after:h-(--bleed) has-data-[slot=drawer-bar]:pt-2 data-ending-style:mb-0 data-starting-style:mb-0 data-ending-style:pb-0 data-starting-style:pb-0",
-            position === "top" &&
+            resolvedSide === "top" &&
               "data-starting-style:transform-[translateY(calc(-100%-var(--inset)))] data-ending-style:transform-[translateY(calc(-100%-var(--inset)))] transform-[translateY(var(--drawer-swipe-movement-y))] border-b after:inset-x-0 after:bottom-full after:h-(--bleed) has-data-[slot=drawer-bar]:pb-2",
-            position === "left" &&
+            resolvedSide === "left" &&
               "data-starting-style:transform-[translateX(calc(-100%-var(--inset)))] data-ending-style:transform-[translateX(calc(-100%-var(--inset)))] transform-[translateX(var(--drawer-swipe-movement-x))] w-[calc(100%-(--spacing(12)))] max-w-md border-e after:inset-y-0 after:end-full after:w-(--bleed) has-data-[slot=drawer-bar]:pe-2",
-            position === "right" &&
+            resolvedSide === "right" &&
               "transform-[translateX(var(--drawer-swipe-movement-x))] data-ending-style:transform-[translateX(calc(100%+var(--inset)))] data-starting-style:transform-[translateX(calc(100%+var(--inset)))] col-start-2 w-[calc(100%-(--spacing(12)))] max-w-md border-s after:inset-y-0 after:start-full after:w-(--bleed) has-data-[slot=drawer-bar]:ps-2",
             variant !== "straight" &&
               cn(
-                position === "bottom" && "rounded-t-xl",
-                position === "top" &&
+                resolvedSide === "bottom" && "rounded-t-xl",
+                resolvedSide === "top" &&
                   "rounded-b-xl **:data-[slot=drawer-footer]:rounded-b-[calc(var(--radius-xl)-1px)]",
-                position === "left" &&
+                resolvedSide === "left" &&
                   "rounded-e-xl **:data-[slot=drawer-footer]:rounded-ee-[calc(var(--radius-xl)-1px)]",
-                position === "right" &&
+                resolvedSide === "right" &&
                   "rounded-s-xl **:data-[slot=drawer-footer]:rounded-es-[calc(var(--radius-xl)-1px)]",
               ),
             variant === "inset" &&
               "sm:rounded-xl sm:border sm:border-[var(--border-overlay)] sm:after:bg-transparent sm:**:data-[slot=drawer-footer]:rounded-b-[calc(var(--radius-xl)-1px)]",
             variant === "straight" && "[--stack-step:0]",
-            (position === "bottom" || position === "top") &&
+            (resolvedSide === "bottom" || resolvedSide === "top") &&
               "h-(--drawer-height,auto) [--height:max(0px,calc(var(--drawer-frontmost-height,var(--drawer-height))))] data-nested-drawer-open:h-(--height)",
-            position === "bottom" &&
+            resolvedSide === "bottom" &&
               "data-nested-drawer-open:transform-[translateY(calc(var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--shrink)*var(--height))))_scale(var(--scale))] origin-[50%_calc(100%-var(--inset))]",
-            position === "top" &&
+            resolvedSide === "top" &&
               "data-nested-drawer-open:transform-[translateY(calc(var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--shrink)*var(--height))))_scale(var(--scale))] origin-[50%_var(--inset)]",
-            position === "left" &&
+            resolvedSide === "left" &&
               "data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)))_scale(var(--scale))] origin-right",
-            position === "right" &&
+            resolvedSide === "right" &&
               "data-nested-drawer-open:transform-[translateX(calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)))_scale(var(--scale))] origin-left",
             className,
           )}
+          data-side={resolvedSide}
           data-slot="drawer-popup"
+          data-surface={resolvedSurface}
+          data-variant={variant}
           {...props}
         >
           {children}
@@ -207,6 +248,7 @@ export function DrawerPopup({
               aria-label="Close"
               className="absolute end-3.5 top-3.5 z-1"
               render={<Button size="icon-sm" variant="ghost" />}
+              {...closeProps}
             >
               <CloseIcon />
             </DrawerPrimitive.Close>
@@ -217,7 +259,7 @@ export function DrawerPopup({
     </DrawerPortal>
   );
 
-  return position === "bottom" ? (
+  return resolvedSide === "bottom" ? (
     <DrawerPrimitive.VirtualKeyboardProvider>
       {popup}
     </DrawerPrimitive.VirtualKeyboardProvider>
@@ -351,15 +393,17 @@ export function DrawerPanel({
 
 export function DrawerBar({
   className,
+  side: sideProp,
   position: positionProp,
   render,
   ...props
 }: useRender.ComponentProps<"div"> & {
+  side?: DrawerSide;
   position?: DrawerPosition;
 }): React.ReactElement {
-  const { position: contextPosition } = useContext(DrawerContext);
-  const position = positionProp ?? contextPosition;
-  const horizontal = position === "left" || position === "right";
+  const { side: contextSide } = useContext(DrawerContext);
+  const resolvedSide = sideProp ?? positionProp ?? contextSide;
+  const horizontal = resolvedSide === "left" || resolvedSide === "right";
   const defaultProps = {
     "aria-hidden": true as const,
     className: cn(
@@ -367,12 +411,13 @@ export function DrawerBar({
       horizontal
         ? "inset-y-0 before:h-12 before:w-1"
         : "inset-x-0 before:h-1 before:w-12",
-      position === "top" && "bottom-0",
-      position === "bottom" && "top-0",
-      position === "left" && "right-0",
-      position === "right" && "left-0",
+      resolvedSide === "top" && "bottom-0",
+      resolvedSide === "bottom" && "top-0",
+      resolvedSide === "left" && "right-0",
+      resolvedSide === "right" && "left-0",
       className,
     ),
+    "data-side": resolvedSide,
     "data-slot": "drawer-bar",
   };
 

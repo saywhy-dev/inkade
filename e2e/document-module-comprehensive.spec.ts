@@ -654,6 +654,29 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await expect(prose.locator("mark[data-highlight-id]", { hasText: "第一处待高亮短语" })).toBeVisible();
     await expect(prose.locator("mark[data-highlight-id]", { hasText: "同段落第二处待高亮短语" })).toBeVisible();
 
+    // Open Reader reading preferences popover -> verify shared TypographySettingsPanel renders inside PopoverPopup with zero horizontal overflow
+    await page.getByRole("button", { name: "打开阅读排版偏好" }).first().click();
+    const prefsPanel = page.getByTestId("typography-popover-panel");
+    await expect(prefsPanel).toBeVisible();
+    const prefsPopup = page.locator('[data-slot="popover-popup"]', { has: prefsPanel });
+    const popupBox = await prefsPopup.boundingBox();
+    expect(popupBox).not.toBeNull();
+    const popupMetrics = await prefsPopup.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(popupMetrics.scrollWidth).toBeLessThanOrEqual(popupMetrics.clientWidth + 1);
+    for (const measureLabel of ["65ch 窄版", "72ch 标准", "88ch 宽版", "全宽铺满"]) {
+      const btn = prefsPanel.getByRole("button", { name: measureLabel });
+      await expect(btn).toBeVisible();
+      const btnBox = await btn.boundingBox();
+      expect(btnBox).not.toBeNull();
+      expect(btnBox!.x).toBeGreaterThanOrEqual(popupBox!.x - 1);
+      expect(btnBox!.x + btnBox!.width).toBeLessThanOrEqual(popupBox!.x + popupBox!.width + 1);
+    }
+    await page.keyboard.press("Escape");
+    await expect(prefsPanel).toBeHidden();
+
     // Rename with syncBacklinks: true via API & verify referring source document updated cleanly
     const renameRes = await apiJson(request, "PATCH", `/api/v1/documents/${targetId}`, {
       data: { title: renamedTitle, syncBacklinks: true },

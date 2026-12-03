@@ -1,11 +1,8 @@
-import {
-  AgentComposerPanel,
-  AgentStepsLog,
-  Button,
-  CitedAnswerCard,
-  ThinkingIndicator,
-} from "@inkade/ui";
+import { Button, ThinkingIndicator } from "@inkade/ui";
 import type React from "react";
+import { AgentComposerPanel } from "../agents/AgentComposerPanel.tsx";
+import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
+import { CitedAnswerCard } from "../agents/CitedAnswerCard.tsx";
 import { StreamDayCard } from "./StreamDayCard.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 

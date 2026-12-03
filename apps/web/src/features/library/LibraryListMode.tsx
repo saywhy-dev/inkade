@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Checkbox,
-  ClipFavicon,
   cn,
   DocumentKindIcon,
   Menu,
@@ -16,6 +15,7 @@ import {
   SpaceIcon,
   TagList,
 } from "@inkade/ui";
+import { ClipFavicon } from "../shared/clip-media.tsx";
 import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";

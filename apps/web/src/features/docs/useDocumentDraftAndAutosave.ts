@@ -7,7 +7,7 @@ import {
   type ReaderTypographyPrefs,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { ArticleEditorHandle, MarginaliaAnchorPosition } from "@inkade/ui";
+import type { ArticleEditorHandle, MarginaliaAnchorPosition } from "@inkade/editor";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";

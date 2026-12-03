@@ -11,16 +11,16 @@ import type {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeDocumentGraph } from "@inkade/sdk/react";
 import {
-  BacklinksPanel,
   Badge,
   Button,
   DocumentKindIcon,
-  LocalGraphPanel,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
   TabsPanel,
 } from "@inkade/ui";
+import { BacklinksPanel } from "../BacklinksPanel.tsx";
+import { LocalGraphPanel } from "../LocalGraphPanel.tsx";
 import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
 import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";

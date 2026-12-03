@@ -12,16 +12,14 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  bindPragmaticDraggable,
-  bindPragmaticDropTarget,
   Button,
   cn,
-  getTaskPriorityLabelKey,
   Input,
   SegmentedControl,
   SegmentedControlItem,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../kanban/pragmatic-dnd.ts";
+import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";

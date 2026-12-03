@@ -6,14 +6,13 @@ import {
   Card,
   CardContent,
   Checkbox,
-  ClipCoverThumbnail,
-  ClipFavicon,
   cn,
   DocumentKindIcon,
   INKADE_MEDIA_QUERIES,
   SpaceColorBadge,
   TagList,
 } from "@inkade/ui";
+import { ClipCoverThumbnail, ClipFavicon } from "../shared/clip-media.tsx";
 import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";

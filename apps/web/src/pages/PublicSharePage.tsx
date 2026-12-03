@@ -17,8 +17,8 @@ import {
   useThemePreference,
   useTypesetPreset,
 } from "../features/shell/preferences-store.ts";
+import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
 import {
-  ArticleReader,
   Badge,
   Button,
   cn,
@@ -31,7 +31,6 @@ import {
   PopoverClose,
   PopoverPopup,
   PopoverTrigger,
-  ProseMirrorOutlineEditor,
   Skeleton,
   ListTreeIcon,
 } from "@inkade/ui";
@@ -44,7 +43,7 @@ import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import "@inkade/ui/katex.css";
+import "@inkade/editor/katex.css";
 
 export function PublicSharePage({ token }: { readonly token: string }): React.ReactElement {
   const { t } = useInkadeTranslation();

@@ -1,12 +1,5 @@
 "use client";
 
-import {
-  type AdeKind,
-  type DocumentKind,
-  type HostBadgeTone,
-  formatHostDisplayName,
-  getHostBadgeTone,
-} from "@inkade/core";
 import { Book2Icon } from "@solar-icons/react/linear/book-2";
 import { BookIcon } from "@solar-icons/react/linear/book";
 import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
@@ -245,8 +238,52 @@ export function TagPill({
   );
 }
 
+export type UiDocumentKind = "outline" | "article" | "clip";
+export type UiHostBadgeTone = "blue" | "emerald" | "violet" | "amber" | "rose" | "slate";
+
+const UI_HOST_BADGE_TONES = [
+  "amber",
+  "blue",
+  "emerald",
+  "violet",
+  "rose",
+] as const;
+
+function isNeutralUiHostSlug(kind: string | null | undefined): boolean {
+  const normalized = (kind ?? "").trim().toLowerCase();
+  return normalized === "" || normalized === "any" || normalized === "generic";
+}
+
+function formatUiHostDisplayName(kind: string | null | undefined): string {
+  const normalized = (kind ?? "").trim().toLowerCase();
+  if (!normalized || normalized === "any") return "Any";
+  if (normalized === "generic") return "Generic";
+  const parts = normalized.split(/[._-]+/).filter(Boolean);
+  if (parts.length === 0) return "Any";
+  return parts
+    .map((part) => {
+      if (part.length <= 2 && /^[a-z]+$/.test(part)) {
+        return part.toUpperCase();
+      }
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
+    .join(" ");
+}
+
+function resolveUiHostBadgeTone(kind: string | null | undefined): UiHostBadgeTone {
+  if (isNeutralUiHostSlug(kind)) {
+    return "slate";
+  }
+  const normalized = (kind ?? "").trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return UI_HOST_BADGE_TONES[hash % UI_HOST_BADGE_TONES.length]!;
+}
+
 const DOCUMENT_KIND_STYLES: Readonly<
-  Record<DocumentKind, { readonly icon: IconComponentType; readonly className: string }>
+  Record<UiDocumentKind, { readonly icon: IconComponentType; readonly className: string }>
 > = {
   outline: {
     icon: ListTreeIcon,
@@ -263,7 +300,7 @@ const DOCUMENT_KIND_STYLES: Readonly<
 };
 
 export interface DocumentKindIconProps {
-  readonly kind: DocumentKind;
+  readonly kind: UiDocumentKind;
   readonly size?: "xs" | "sm" | "md" | undefined;
   readonly className?: string | undefined;
 }
@@ -294,7 +331,7 @@ export interface HostToneStyle {
   readonly pillClass: string;
 }
 
-export const HOST_TONE_STYLES: Readonly<Record<HostBadgeTone, HostToneStyle>> = {
+export const HOST_TONE_STYLES: Readonly<Record<UiHostBadgeTone, HostToneStyle>> = {
   blue: {
     badgeClass:
       "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-400/14 dark:text-blue-300",
@@ -334,12 +371,13 @@ export const HOST_TONE_STYLES: Readonly<Record<HostBadgeTone, HostToneStyle>> = 
 };
 
 export function getHostToneStyle(kind: string | null | undefined): HostToneStyle {
-  return HOST_TONE_STYLES[getHostBadgeTone(kind)];
+  return HOST_TONE_STYLES[resolveUiHostBadgeTone(kind)];
 }
 
 export interface AdePlatformBadgeProps {
-  readonly kind: AdeKind;
+  readonly kind: string;
   readonly label?: string | undefined;
+  readonly tone?: UiHostBadgeTone | undefined;
   readonly size?: "sm" | "md" | undefined;
   readonly className?: string | undefined;
 }
@@ -365,11 +403,12 @@ const KNOWN_BRAND_HOST_KINDS = new Set([
 export function AdePlatformBadge({
   kind,
   label,
+  tone,
   size = "sm",
   className,
 }: AdePlatformBadgeProps): React.ReactElement {
-  const style = getHostToneStyle(kind);
-  const resolvedLabel = label ?? formatHostDisplayName(kind);
+  const style = tone ? HOST_TONE_STYLES[tone] : getHostToneStyle(kind);
+  const resolvedLabel = label ?? formatUiHostDisplayName(kind);
   const normalizedKind = kind.trim().toLowerCase();
   const hasBrandLogo = KNOWN_BRAND_HOST_KINDS.has(normalizedKind);
   return (

@@ -9,13 +9,12 @@ import {
   Badge,
   Button,
   cn,
-  getTaskPriorityLabelKey,
   Menu,
   MenuItem,
   MenuPopup,
   MenuTrigger,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { CloseIcon } from "@solar-icons/react/linear/close";

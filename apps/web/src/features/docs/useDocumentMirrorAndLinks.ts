@@ -9,7 +9,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import type { WorkspaceOutlineSearchMatch } from "@inkade/ui";
+import type { WorkspaceOutlineSearchMatch } from "@inkade/editor";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";

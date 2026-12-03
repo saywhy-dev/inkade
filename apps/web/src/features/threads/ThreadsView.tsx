@@ -1,9 +1,8 @@
+import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor";
 import {
-  ADE_STATUS_META,
   Badge,
   Button,
   cn,
-  ConflictRadarBanner,
   Dialog,
   DialogDescription,
   DialogHeader,
@@ -15,7 +14,6 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  formatAdeKindLabel,
   HostBrandIcon,
   Input,
   ScrollArea,
@@ -23,6 +21,7 @@ import {
   SegmentedControlItem,
   Skeleton,
 } from "@inkade/ui";
+import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
 import { deriveBindingAttention } from "../inbox/inbox-engine.ts";
 import type { AdeThreadBinding, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";

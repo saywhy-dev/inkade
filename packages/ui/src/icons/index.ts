@@ -1,2 +1,29 @@
-export * from "./BrandIcons.tsx";
-export * from "./SolarCustomIcons.tsx";
+export {
+  AntigravityLogo,
+  CodexLogo,
+  ClaudeCodeLogo,
+  CopilotLogo,
+  CursorLogo,
+  GeminiLogo,
+  HostBrandIcon,
+  McpLogo,
+  OpenCodeLogo,
+  PiLogo,
+  type BrandIconProps,
+  type HostBrandIconProps,
+} from "./BrandIcons.tsx";
+export {
+  AtSignIcon,
+  CaseSensitiveIcon,
+  CornerDownLeftIcon,
+  Heading1Icon,
+  Heading2Icon,
+  Heading3Icon,
+  ImageOffIcon,
+  ListTreeIcon,
+  SigmaIcon,
+  SlashIcon,
+  TerminalPromptIcon,
+  WebhookIcon,
+  type SolarCustomIconProps,
+} from "./SolarCustomIcons.tsx";

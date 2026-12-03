@@ -7,11 +7,11 @@ import {
   TASK_PRIORITIES,
 } from "@inkade/core";
 import { getInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { PropertyOptionPill } from "@inkade/editor";
 import {
   Badge,
   Button,
   Checkbox,
-  ClipFavicon,
   cn,
   DocumentKindIcon,
   Input,
@@ -22,7 +22,6 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,
@@ -39,8 +38,8 @@ import {
   TableHeader,
   TableRow,
   TagList,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import { TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import {
   flexRender,
   getCoreRowModel,
@@ -80,6 +79,7 @@ import {
   extractDocPriority,
   summarizeDocAde,
 } from "./types.ts";
+import { ClipFavicon } from "../shared/clip-media.tsx";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
 const PERSISTABLE_SORT_FIELDS: ReadonlySet<DocumentSortField> = new Set([

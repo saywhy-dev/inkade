@@ -11,7 +11,7 @@ import {
   ResizeHandle,
 } from "@inkade/ui";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import "@inkade/ui/katex.css";
+import "@inkade/editor/katex.css";
 import { WiFiOffIcon } from "@solar-icons/react/linear/wi-fi-off";
 import type React from "react";
 import { Suspense, useCallback, useMemo } from "react";

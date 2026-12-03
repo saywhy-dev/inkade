@@ -8,7 +8,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  getTaskPriorityLabelKey,
   INKADE_MEDIA_QUERIES,
   Input,
   Popover,
@@ -23,6 +22,7 @@ import {
   SelectValue,
   TagPill,
 } from "@inkade/ui";
+import { getTaskPriorityLabelKey } from "../kanban/task-styles.ts";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { FilterIcon } from "@solar-icons/react/linear/filter";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";

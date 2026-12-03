@@ -16,10 +16,12 @@ import {
   useInkadeSpaces,
 } from "@inkade/sdk/react";
 import {
-  Badge,
-  Button,
   CitedAnswerCard,
   type CitedSourceItem,
+} from "../../features/agents/CitedAnswerCard.tsx";
+import {
+  Badge,
+  Button,
   CopyButton,
   Input,
   ScrollArea,

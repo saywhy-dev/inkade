@@ -5,22 +5,12 @@ export {
   INKADE_BREAKPOINTS,
   INKADE_MEDIA_QUERIES,
 } from "../lib/breakpoints.ts";
-export { cn } from "../lib/utils.ts";
+export { clamp, cn, prefersReducedMotion } from "../lib/utils.ts";
 export {
   Badge,
   type BadgeProps,
   badgeVariants,
 } from "./badge.tsx";
-export {
-  BucketMeter,
-  type BucketMeterComputedSegment,
-  type BucketMeterLayout,
-  type BucketMeterProps,
-  type BucketMeterSegment,
-  type BucketMeterTone,
-  type BucketMeterWarningLevel,
-  computeBucketMeterLayout,
-} from "./bucket-meter.tsx";
 export {
   Button,
   type ButtonProps,
@@ -43,12 +33,6 @@ export {
   CardTitle,
 } from "./card.tsx";
 export { Checkbox, CheckboxPrimitive } from "./checkbox.tsx";
-export {
-  ClipCoverThumbnail,
-  type ClipCoverThumbnailProps,
-  ClipFavicon,
-  type ClipFaviconProps,
-} from "./clip-media.tsx";
 export { CopyButton, type CopyButtonProps } from "./copy-button.tsx";
 export {
   Field,
@@ -90,14 +74,6 @@ export {
 } from "./hold-confirm-button.tsx";
 export { Input, InputPrimitive, type InputProps } from "./input.tsx";
 export { Kbd, KbdGroup } from "./kbd.tsx";
-export {
-  formatTickerValue,
-  interpolateTickerValue,
-  NumberTicker,
-  type NumberTickerProps,
-  RollingDigits,
-  type RollingDigitsProps,
-} from "./number-ticker.tsx";
 export {
   clampScrubValue,
   ScrubInput,
@@ -185,12 +161,17 @@ export {
   type AdePlatformBadgeProps,
   DocumentKindIcon,
   type DocumentKindIconProps,
+  getHostToneStyle,
   getTagColor,
   getTagIconName,
+  HOST_TONE_STYLES,
+  type HostToneStyle,
   normalizeTagName,
   type TagConName,
   TagPill,
   type TagPillProps,
+  type UiDocumentKind,
+  type UiHostBadgeTone,
 } from "./tag-pill.tsx";
 export { Textarea, type TextareaProps } from "./textarea.tsx";
 export {

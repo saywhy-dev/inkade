@@ -11,9 +11,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
+import { PropertyOptionPill } from "@inkade/editor";
 import {
-  bindPragmaticDraggable,
-  bindPragmaticDropTarget,
   Button,
   cn,
   Dialog,
@@ -23,7 +22,6 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
-  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,
@@ -32,6 +30,7 @@ import {
   Switch,
   Textarea,
 } from "@inkade/ui";
+import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../kanban/pragmatic-dnd.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";
 import { DisketteIcon } from "@solar-icons/react/linear/diskette";

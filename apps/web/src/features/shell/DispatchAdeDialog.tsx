@@ -15,11 +15,8 @@ import {
   useInkadeWhoami,
 } from "@inkade/sdk/react";
 import {
-  AgentComposerPanel,
-  type AgentComposerSubmitPayload,
   Badge,
   Button,
-  type ComposerDocumentOption,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -36,6 +33,11 @@ import {
   Input,
 } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  AgentComposerPanel,
+  type AgentComposerSubmitPayload,
+  type ComposerDocumentOption,
+} from "../agents/AgentComposerPanel.tsx";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { CopyIcon } from "@solar-icons/react/linear/copy";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";

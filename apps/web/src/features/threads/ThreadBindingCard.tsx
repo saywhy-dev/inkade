@@ -1,8 +1,6 @@
 import type { AdeThreadBinding } from "@inkade/core";
+import { AdeThreadChip } from "@inkade/editor";
 import {
-  AdeThreadChip,
-  AgentStepsLog,
-  ApprovalCard,
   Badge,
   Button,
   CopyButton,
@@ -13,6 +11,8 @@ import {
   MenuTrigger,
   ThinkingIndicator,
 } from "@inkade/ui";
+import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
+import { ApprovalCard } from "../agents/ApprovalCard.tsx";
 import { ArchiveIcon } from "@solar-icons/react/linear/archive";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { EyeIcon } from "@solar-icons/react/linear/eye";

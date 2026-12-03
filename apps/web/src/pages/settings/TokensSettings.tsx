@@ -15,7 +15,6 @@ import {
   useInkadeTokens,
 } from "@inkade/sdk/react";
 import {
-  AutonomyDial,
   Badge,
   Button,
   CopyButton,
@@ -34,8 +33,6 @@ import {
   FormMessage,
   HoldConfirmButton,
   Input,
-  ScopeSentence,
-  ScopeTreePicker,
   Select,
   SelectItem,
   SelectPopup,
@@ -43,6 +40,9 @@ import {
   SelectValue,
   Separator,
 } from "@inkade/ui";
+import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
+import { ScopeSentence } from "../../features/agents/ScopeSentence.tsx";
+import { ScopeTreePicker } from "../../features/agents/ScopeTreePicker.tsx";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

@@ -7,7 +7,6 @@ import {
   MenuPopup,
   MenuSeparator,
   MenuTrigger,
-  MiniCalendarHeatmap,
   Popover,
   PopoverPopup,
   PopoverTrigger,
@@ -15,6 +14,7 @@ import {
   SegmentedControlItem,
   ListTreeIcon,
 } from "@inkade/ui";
+import { MiniCalendarHeatmap } from "./MiniCalendarHeatmap.tsx";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";

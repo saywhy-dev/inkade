@@ -1,3 +1,4 @@
+import { TypographySettingsPanel } from "@inkade/editor";
 import {
   Button,
   cn,
@@ -12,7 +13,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
   SpaceIcon,
-  TypographySettingsPanel,
 } from "@inkade/ui";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { Book2Icon } from "@solar-icons/react/linear/book-2";

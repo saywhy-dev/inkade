@@ -6,8 +6,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
+import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
 import {
-  ArticleReader,
   Badge,
   Button,
   cn,
@@ -17,7 +17,6 @@ import {
   EmptyMedia,
   EmptyTitle,
   Input,
-  ProseMirrorOutlineEditor,
   ScrollArea,
   Skeleton,
   ListTreeIcon,

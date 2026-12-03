@@ -22,7 +22,7 @@ import {
 } from "@inkade/core";
 import { evaluateProjectScopeRule, matchProjectScopeRules } from "@inkade/ade-kit";
 import { asProjectRuleId } from "@inkade/core";
-import { computeBucketMeterLayout } from "@inkade/ui";
+import { computeBucketMeterLayout } from "./BucketMeter.tsx";
 import { usePreferencesStore, USER_PREFERENCES_STORAGE_KEY } from "../../features/shell/preferences-store.ts";
 import { runWithThemeRipple } from "../../lib/theme.ts";
 import {

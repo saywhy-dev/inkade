@@ -19,10 +19,9 @@ import {
   useInkadeOutlineNodes,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
+import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
 import {
-  ArticleReader,
   Button,
-  ProseMirrorOutlineEditor,
   ScrollArea,
   Select,
   SelectItem,

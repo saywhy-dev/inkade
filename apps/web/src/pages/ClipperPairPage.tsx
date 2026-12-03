@@ -23,12 +23,12 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  ScopeTreePicker,
   SegmentedControl,
   SegmentedControlItem,
   Separator,
   Switch,
 } from "@inkade/ui";
+import { ScopeTreePicker } from "../features/agents/ScopeTreePicker.tsx";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";

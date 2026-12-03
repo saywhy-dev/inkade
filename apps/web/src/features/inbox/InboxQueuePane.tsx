@@ -4,7 +4,6 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
-  ClipFavicon,
   cn,
   DocumentKindIcon,
   Empty,
@@ -19,6 +18,7 @@ import {
   Skeleton,
   TagList,
 } from "@inkade/ui";
+import { ClipFavicon } from "../shared/clip-media.tsx";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";

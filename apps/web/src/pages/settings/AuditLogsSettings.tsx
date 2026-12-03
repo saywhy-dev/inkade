@@ -17,8 +17,6 @@ import {
   useInkadeTokens,
 } from "@inkade/sdk/react";
 import {
-  AgentLedgerRow,
-  type AgentLedgerCascadeStatus,
   Badge,
   Button,
   CopyButton,
@@ -37,6 +35,10 @@ import {
   TableHeader,
   TableRow,
 } from "@inkade/ui";
+import {
+  AgentLedgerRow,
+  type AgentLedgerCascadeStatus,
+} from "../../features/agents/AgentLedgerRow.tsx";
 import {
   SettingsTableSkeleton,
   SettingsTimelineSkeleton,

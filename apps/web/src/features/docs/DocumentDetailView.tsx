@@ -3,23 +3,25 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   ArticleEditor,
   ArticleReader,
+  DocumentFindBar,
+  MarginaliaOverlay,
+  ProseMirrorOutlineEditor,
+} from "@inkade/editor";
+import {
   Button,
   cn,
-  DocumentFindBar,
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  MarginaliaOverlay,
   Menu,
   MenuItem,
   MenuPopup,
   MenuTrigger,
-  PresentationModal,
-  ProseMirrorOutlineEditor,
   ScrollArea,
 } from "@inkade/ui";
+import { PresentationModal } from "./PresentationModal.tsx";
 import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
@@ -28,7 +30,7 @@ import type React from "react";
 import { lazy, Suspense, useCallback } from "react";
 
 const LazyPdfStudyViewer = lazy(() =>
-  import("@inkade/ui/pdf-viewer").then((mod) => ({ default: mod.PdfStudyViewer })),
+  import("./PdfStudyViewer.tsx").then((mod) => ({ default: mod.PdfStudyViewer })),
 );
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";

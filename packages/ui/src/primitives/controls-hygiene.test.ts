@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -186,27 +186,20 @@ describe("controls-hygiene", () => {
     expect(scrollHtml).toContain("qa-vp");
   });
 
-  it("enforces V4.5 Popover content wrapper, Dialog/Sheet/Drawer form flex containment, and ImageInsertDialog sibling footer", () => {
+  it("enforces V4.5 Popover content wrapper, Dialog/Drawer form flex containment, and Drawer Control UI contract", () => {
     const primitivesDir = import.meta.dir;
     const popoverSource = readFileSync(join(primitivesDir, "popover.tsx"), "utf8");
     const dialogSource = readFileSync(join(primitivesDir, "dialog.tsx"), "utf8");
-    const sheetSource = readFileSync(join(primitivesDir, "sheet.tsx"), "utf8");
     const drawerSource = readFileSync(join(primitivesDir, "drawer.tsx"), "utf8");
-    const imageDialogSource = readFileSync(
-      join(primitivesDir, "..", "editor", "menus", "ImageInsertDialog.tsx"),
-      "utf8",
-    );
 
     expect(popoverSource).toContain('data-slot="popover-content"');
     expect(popoverSource).toContain("flex min-h-full w-full flex-col");
 
-    for (const overlaySource of [dialogSource, sheetSource]) {
-      expect(overlaySource).toContain("overflow-hidden");
-      expect(overlaySource).toContain(
-        "[&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
-      );
-      expect(overlaySource).toContain('<ScrollArea className="min-h-0 flex-1"');
-    }
+    expect(dialogSource).toContain("overflow-hidden");
+    expect(dialogSource).toContain(
+      "[&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
+    );
+    expect(dialogSource).toContain('<ScrollArea className="min-h-0 flex-1"');
 
     expect(drawerSource).toContain(
       "[&>form]:flex [&>form]:min-h-0 [&>form]:flex-1 [&>form]:flex-col",
@@ -214,24 +207,16 @@ describe("controls-hygiene", () => {
     expect(drawerSource).toContain("data-nested-drawer-open:overflow-hidden");
     expect(drawerSource).not.toContain('"relative flex max-h-full min-h-0 w-full min-w-0 flex-col overflow-hidden');
     expect(drawerSource).toContain("min-h-0 flex-1 touch-auto");
-
-    const panelCloseIndex = imageDialogSource.indexOf("</DialogPanel>");
-    const footerStartIndex = imageDialogSource.indexOf("<DialogFooter");
-    const formCloseIndex = imageDialogSource.lastIndexOf("</form>");
-    expect(panelCloseIndex).toBeGreaterThan(-1);
-    expect(footerStartIndex).toBeGreaterThan(panelCloseIndex);
-    expect(formCloseIndex).toBeGreaterThan(footerStartIndex);
+    expect(drawerSource).toContain("export type DrawerSide =");
+    expect(drawerSource).toContain("export type DrawerSurface =");
+    expect(drawerSource).toContain("export type DrawerVariant =");
+    expect(drawerSource).toContain("data-side={resolvedSide}");
+    expect(drawerSource).toContain("data-surface={resolvedSurface}");
+    expect(drawerSource).toContain("data-variant={variant}");
   });
 
-  it("enforces V4.6 outliner left-gutter handle, unclipped 1px inset highlight stroke, and mobile bulk-bar placement", () => {
+  it("enforces mobile bulk-bar placement in DocumentListView", () => {
     const primitivesDir = import.meta.dir;
-    const outlineEditorDir = join(primitivesDir, "..", "patterns", "outline-editor");
-    const outlinerSource = [
-      readFileSync(join(primitivesDir, "..", "patterns", "ProseMirrorOutlineEditor.tsx"), "utf8"),
-      ...readdirSync(outlineEditorDir)
-        .filter((f) => /\.(ts|tsx)$/.test(f))
-        .map((f) => readFileSync(join(outlineEditorDir, f), "utf8")),
-    ].join("\n");
     const libraryPageSource = readFileSync(
       join(
         primitivesDir,
@@ -248,14 +233,6 @@ describe("controls-hygiene", () => {
       ),
       "utf8",
     );
-
-    expect(outlinerSource).toContain('data-outline-handle');
-    expect(outlinerSource).toContain('data-inkade-node-menu="true"');
-    expect(outlinerSource).not.toContain("inkade-pm-actions");
-    expect(outlinerSource).toContain(
-      "shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_48%,transparent)]",
-    );
-    expect(outlinerSource).not.toContain("ring-2 ring-primary/60");
 
     expect(libraryPageSource).toContain('data-testid="library-bulk-bar"');
     expect(libraryPageSource).toContain("bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]");

@@ -1,5 +1,9 @@
 "use client";
 
+/**
+ * Backup generic Sidebar layout primitive (0 current workspace consumers; distinct from
+ * `apps/web/src/components/workspace-sidebar/`). Retained per §1.2 out-of-scope backup primitive policy.
+ */
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -13,12 +17,12 @@ import { Input } from "./input.tsx";
 import { ScrollArea } from "./scroll-area.tsx";
 import { Separator } from "./separator.tsx";
 import {
-  Sheet,
-  SheetDescription,
-  SheetHeader,
-  SheetPopup,
-  SheetTitle,
-} from "./sheet.tsx";
+  Drawer,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerPopup,
+  DrawerTitle,
+} from "./drawer.tsx";
 import { Skeleton } from "./skeleton.tsx";
 import {
   Tooltip,
@@ -208,26 +212,28 @@ export function Sidebar({
 
   if (isMobile) {
     return (
-      <Sheet onOpenChange={setOpenMobile} open={openMobile} {...props}>
-        <SheetPopup
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+      <Drawer onOpenChange={setOpenMobile} open={openMobile} side={side} surface="sidebar">
+        <DrawerPopup
+          className="w-(--sidebar-width) p-0 [&>button]:hidden"
           data-mobile="true"
           data-sidebar="sidebar"
           data-slot="sidebar"
           side={side}
+          surface="sidebar"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
+          {...props}
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
-          </SheetHeader>
+          <DrawerHeader className="sr-only">
+            <DrawerTitle>Sidebar</DrawerTitle>
+            <DrawerDescription>Displays the mobile sidebar.</DrawerDescription>
+          </DrawerHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
-        </SheetPopup>
-      </Sheet>
+        </DrawerPopup>
+      </Drawer>
     );
   }
 

@@ -13,7 +13,10 @@ import {
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
-import { bindPragmaticDraggable, OutlineKanbanBoard, TASK_PRIORITY_STYLES, ToastProvider } from "@inkade/ui";
+import { ToastProvider } from "@inkade/ui";
+import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
+import { bindPragmaticDraggable } from "../kanban/pragmatic-dnd.ts";
+import { TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

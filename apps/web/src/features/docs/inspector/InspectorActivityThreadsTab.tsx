@@ -7,16 +7,8 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
-import {
-  AdeThreadChip,
-  Badge,
-  Button,
-  cn,
-  CopyButton,
-  DiffViewer,
-  Skeleton,
-  TabsPanel,
-} from "@inkade/ui";
+import { AdeThreadChip, DiffViewer } from "@inkade/editor";
+import { Badge, Button, cn, CopyButton, Skeleton, TabsPanel } from "@inkade/ui";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";

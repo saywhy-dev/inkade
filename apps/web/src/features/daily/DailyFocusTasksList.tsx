@@ -1,6 +1,6 @@
 import type { TaskPriority } from "@inkade/core";
+import { AdeThreadChip } from "@inkade/editor";
 import {
-  AdeThreadChip,
   Badge,
   Button,
   Checkbox,
@@ -10,11 +10,13 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+} from "@inkade/ui";
+import {
   formatTaskDurationLabel,
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
-} from "@inkade/ui";
+} from "../kanban/task-styles.ts";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";

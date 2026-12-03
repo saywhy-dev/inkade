@@ -7,8 +7,6 @@ import {
 } from "@inkade/sdk/react";
 import {
   Badge,
-  BucketMeter,
-  type BucketMeterSegment,
   CopyButton,
   HoldConfirmButton,
   SegmentedControl,
@@ -22,6 +20,7 @@ import {
   TableRow,
   TagPill,
 } from "@inkade/ui";
+import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type React from "react";

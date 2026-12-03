@@ -24,9 +24,6 @@ import {
   Button,
   Checkbox,
   cn,
-  formatTaskDurationLabel,
-  getTaskPriorityLabelKey,
-  getTaskSourceEngineBadgeKey,
   INKADE_MEDIA_QUERIES,
   Input,
   Popover,
@@ -35,8 +32,13 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Switch,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import {
+  formatTaskDurationLabel,
+  getTaskPriorityLabelKey,
+  getTaskSourceEngineBadgeKey,
+  TASK_PRIORITY_STYLES,
+} from "../kanban/task-styles.ts";
 import {
   Calendar,
   type CalendarRef,

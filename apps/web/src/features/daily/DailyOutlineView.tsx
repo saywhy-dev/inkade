@@ -1,3 +1,4 @@
+import { ProseMirrorOutlineEditor } from "@inkade/editor";
 import {
   Button,
   cn,
@@ -6,11 +7,10 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
-  OutlineKanbanBoard,
-  ProseMirrorOutlineEditor,
   ScrollArea,
   Skeleton,
 } from "@inkade/ui";
+import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import type React from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";

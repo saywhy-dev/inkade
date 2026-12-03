@@ -20,7 +20,8 @@ import {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import type { AgentComposerSubmitPayload, OutlineDeferTarget } from "@inkade/ui";
+import type { OutlineDeferTarget } from "@inkade/editor";
+import type { AgentComposerSubmitPayload } from "../agents/AgentComposerPanel.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -500,9 +501,6 @@ export function useDailyMutations({
   const invalidateControlRoomQueries = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
-    });
-    void queryClient.invalidateQueries({
-      queryKey: [...inkadeQueryKeys.all, "away-summary"],
     });
     void queryClient.invalidateQueries({
       queryKey: inkadeQueryKeys.workspaceSummary(),

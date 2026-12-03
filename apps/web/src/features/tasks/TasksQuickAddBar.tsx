@@ -9,16 +9,18 @@ import {
   FormField,
   FormItem,
   FormMessage,
-  formatTaskDurationLabel,
-  getTaskPriorityLabelKey,
-  getTaskRecurrenceLabelKey,
-  getTaskSlotLabelKey,
   INKADE_MEDIA_QUERIES,
   Input,
   SegmentedControl,
   SegmentedControlItem,
-  TASK_PRIORITY_STYLES,
 } from "@inkade/ui";
+import {
+  formatTaskDurationLabel,
+  getTaskPriorityLabelKey,
+  getTaskRecurrenceLabelKey,
+  getTaskSlotLabelKey,
+  TASK_PRIORITY_STYLES,
+} from "../kanban/task-styles.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";

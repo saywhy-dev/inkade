@@ -422,9 +422,6 @@ export function useInboxTriage({
       void queryClient.invalidateQueries({
         queryKey: [...inkadeQueryKeys.all, "briefing-runs"],
       });
-      void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "away-summary"],
-      });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
     },
     [queryClient],

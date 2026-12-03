@@ -14,12 +14,11 @@ import {
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
 import {
-  Badge,
-  Button,
   type OutlineDeferTarget,
   ProseMirrorOutlineEditor,
   type ProseMirrorWorkspaceDocSummary,
-} from "@inkade/ui";
+} from "@inkade/editor";
+import { Badge, Button } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import type React from "react";
