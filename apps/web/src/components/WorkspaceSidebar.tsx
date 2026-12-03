@@ -58,7 +58,6 @@ import { useCallback, useMemo, useState } from "react";
 import { signOutSession } from "../lib/api.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
-import { OnboardingGuideCard } from "./OnboardingGuideCard.tsx";
 import {
   SidebarHoverPeek,
   type SidebarMode,
@@ -95,6 +94,7 @@ export interface WorkspaceSidebarProps {
   readonly onOpenSavedViewDialog: () => void;
   readonly onOpenCommandPalette: () => void;
   readonly onOpenShortcuts: () => void;
+  readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenSettingsModal: () => void;
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onCloseDrawers: () => void;
@@ -119,6 +119,7 @@ export function WorkspaceSidebar({
   onOpenSavedViewDialog,
   onOpenCommandPalette,
   onOpenShortcuts,
+  onOpenOnboarding,
   onOpenSettingsModal,
   onSetSidebarCollapsed,
   onCloseDrawers,
@@ -310,6 +311,7 @@ export function WorkspaceSidebar({
         onOpenNewDoc={() => onOpenNewDoc()}
         onOpenSettingsModal={onOpenSettingsModal}
         onOpenShortcuts={onOpenShortcuts}
+        onOpenOnboarding={onOpenOnboarding}
         onSetSidebarCollapsed={onSetSidebarCollapsed}
         onSignOut={handleSignOut}
         onToggleTheme={onToggleTheme}
@@ -645,24 +647,6 @@ export function WorkspaceSidebar({
           </div>
         )}
       </ScrollArea>
-
-      {!isPeek ? (
-        <OnboardingGuideCard
-          onNavigate={(to) => {
-            onCloseDrawers();
-            void navigate({ to });
-          }}
-          onOpenCommandPalette={() => {
-            onCloseDrawers();
-            onOpenCommandPalette();
-          }}
-          onOpenSettings={() => {
-            onCloseDrawers();
-            onOpenSettingsModal();
-          }}
-          variant="sidebar"
-        />
-      ) : null}
 
       {docSidebarPanel ? (
         <div className="shrink-0 px-3 pt-1.5 pb-1">

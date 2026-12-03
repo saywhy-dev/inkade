@@ -214,7 +214,7 @@ export function InboxQueuePane({
             ))}
           </div>
         ) : filteredItems.length === 0 ? (
-          <Empty className="py-12">
+          <Empty className="py-8" density="compact">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <InboxIcon />

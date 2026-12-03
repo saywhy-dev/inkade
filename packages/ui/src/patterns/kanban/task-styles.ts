@@ -8,38 +8,38 @@ import type {
 import type { useInkadeTranslation } from "@inkade/i18n";
 
 export interface TaskPriorityStyleSpec {
-  readonly barClass: string;
+  readonly iconClass: string;
   readonly dotClass: string;
   readonly pillClass: string;
 }
 
 export const TASK_PRIORITY_STYLES: Readonly<Record<TaskPriority, TaskPriorityStyleSpec>> = {
   p1: {
-    barClass: "bg-red-500",
+    iconClass: "text-red-500 dark:text-red-400",
     dotClass: "bg-red-500",
     pillClass:
-      "border-red-500/30 bg-red-500/10 text-red-600 dark:border-red-400/35 dark:bg-red-500/15 dark:text-red-400",
+      "bg-red-500/10 text-red-600 dark:bg-red-500/15 dark:text-red-400",
   },
   p2: {
-    barClass: "bg-amber-500",
+    iconClass: "text-amber-600 dark:text-amber-400",
     dotClass: "bg-amber-500",
     pillClass:
-      "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:border-amber-400/35 dark:bg-amber-500/15 dark:text-amber-400",
+      "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400",
   },
   p3: {
-    barClass: "bg-blue-500",
+    iconClass: "text-sky-600 dark:text-sky-400",
     dotClass: "bg-blue-500",
     pillClass:
-      "border-blue-500/30 bg-blue-500/10 text-blue-600 dark:border-blue-400/35 dark:bg-blue-500/15 dark:text-blue-400",
+      "bg-sky-500/10 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400",
   },
   p4: {
-    barClass: "bg-slate-400 dark:bg-slate-500",
+    iconClass: "text-muted-foreground",
     dotClass: "bg-slate-400 dark:bg-slate-500",
     pillClass:
-      "border-border bg-muted/65 text-muted-foreground",
+      "bg-muted/70 text-muted-foreground",
   },
   none: {
-    barClass: "",
+    iconClass: "",
     dotClass: "bg-muted-foreground/35",
     pillClass: "",
   },

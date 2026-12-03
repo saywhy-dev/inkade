@@ -63,7 +63,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       );
     }
     return (
-      <Empty className="h-full py-20">
+      <Empty className="h-full py-10" density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <InboxIcon />

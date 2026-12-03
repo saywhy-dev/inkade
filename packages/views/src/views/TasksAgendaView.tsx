@@ -251,13 +251,6 @@ function extractPatchFromEvent(
   };
 }
 
-function priorityBorderClass(priority: TaskPriority | null): string {
-  if (priority === "p1") return "border-l-[3px] border-l-red-500";
-  if (priority === "p2") return "border-l-[3px] border-l-amber-500";
-  if (priority === "p3") return "border-l-[3px] border-l-blue-500";
-  return "";
-}
-
 function sourceBadgeVariant(engine: WorkspaceTaskItem["sourceEngine"], docKind: WorkspaceTaskItem["document"]["kind"]): "outline" | "secondary" {
   return engine === "markdown" || docKind === "clip" ? "secondary" : "outline";
 }
@@ -293,9 +286,8 @@ function AnytimeTaskRow({
   return (
     <div
       className={cn(
-        "group flex items-start gap-2 rounded-lg border border-border/75 bg-background px-2.5 py-2 text-xs shadow-2xs transition-colors duration-[var(--duration-micro)] hover:border-border",
+        "group flex items-start gap-2 rounded-lg border border-border/75 bg-card px-2.5 py-2 text-xs transition-colors duration-[var(--duration-micro)] hover:border-border",
         !readonly && "cursor-grab active:cursor-grabbing",
-        priority && priorityBorderClass(priority),
       )}
       data-fc-duration-min={String(item.node.durationMin ?? 30)}
       data-fc-task-id={taskTargetId}
@@ -318,7 +310,8 @@ function AnytimeTaskRow({
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {priorityStyle && priority && (
-            <Badge className={cn("h-4 px-1 text-[10px]", priorityStyle.pillClass)} size="sm" variant="outline">
+            <Badge className={cn("h-4 px-1 text-[10px]", priorityStyle.pillClass)} size="sm" variant="secondary">
+              <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
               {t(getTaskPriorityLabelKey(priority))}
             </Badge>
           )}
@@ -746,7 +739,6 @@ export function TasksAgendaView({
           durationEditable: !readonly,
           className: [
             "inkade-fc-task-event",
-            priorityBorderClass(priority),
             item.node.checked === true ? "opacity-55 line-through" : "",
           ]
             .filter(Boolean)
@@ -776,7 +768,6 @@ export function TasksAgendaView({
           durationEditable: false,
           className: [
             "inkade-fc-task-event",
-            priorityBorderClass(priority),
             item.node.checked === true ? "opacity-55 line-through" : "",
           ]
             .filter(Boolean)

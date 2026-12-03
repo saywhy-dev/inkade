@@ -44,6 +44,10 @@ import {
   cn,
   Drawer,
   DrawerContent,
+  Dialog,
+  DialogDescription,
+  DialogPopup,
+  DialogTitle,
   DrawerHeader,
   DrawerPanel,
   DrawerPopup,
@@ -99,6 +103,7 @@ import {
 import { GlobalCommandPalette } from "./GlobalCommandPalette.tsx";
 import { GlobalShortcutsDialog } from "./GlobalShortcutsDialog.tsx";
 import { InspectorPanel } from "./InspectorPanel.tsx";
+import { OnboardingGuideCard } from "./OnboardingGuideCard.tsx";
 import { QuickCaptureDrawer, type QuickCapturePrefill } from "./QuickCaptureDrawer.tsx";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { SavedViewCreateDialog } from "./SavedViewCreateDialog.tsx";
@@ -267,6 +272,7 @@ function AppShellInner(): React.ReactElement {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsModalSection, setSettingsModalSection] =
     useState<SettingsSectionId>(DEFAULT_SETTINGS_SECTION);
@@ -641,6 +647,7 @@ function AppShellInner(): React.ReactElement {
       onOpenSavedViewDialog={() => setSavedViewDialogOpen(true)}
       onOpenSettingsModal={() => openSettingsModal()}
       onOpenShortcuts={() => setShortcutsOpen(true)}
+      onOpenOnboarding={() => { closeDrawers(); setOnboardingOpen(true); }}
       onOpenSpaceDialog={(opts) => setSpaceDialog({ open: true, ...opts })}
       onSetSidebarCollapsed={setSidebarCollapsed}
       onToggleTheme={toggleLightDark}
@@ -1326,6 +1333,30 @@ function AppShellInner(): React.ReactElement {
         presetSource={gardenDialog.presetSource}
       />
       <GlobalShortcutsDialog onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
+      <Dialog onOpenChange={setOnboardingOpen} open={onboardingOpen}>
+        <DialogPopup className="max-w-2xl p-0" showCloseButton={false}>
+          <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
+          <OnboardingGuideCard
+            className="border-0 shadow-none"
+            forceVisible
+            onAfterDismiss={() => setOnboardingOpen(false)}
+            onNavigate={(to) => {
+              setOnboardingOpen(false);
+              void navigate({ to });
+            }}
+            onOpenCommandPalette={() => {
+              setOnboardingOpen(false);
+              setCommandOpen(true);
+            }}
+            onOpenSettings={() => {
+              setOnboardingOpen(false);
+              openSettingsModal("appearance");
+            }}
+            variant="card"
+          />
+        </DialogPopup>
+      </Dialog>
       <SettingsModal initialSection={settingsModalSection} onOpenChange={setSettingsModalOpen} open={settingsModalOpen} />
       <AlertDialog
         onOpenChange={(nextOpen) => {

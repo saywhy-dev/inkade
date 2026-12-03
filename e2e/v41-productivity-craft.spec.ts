@@ -83,7 +83,7 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.getByRole("button", { name: "添加", exact: true }).click();
 
     // Verify clean title without trailing `#craft` duplication and Evening badge present
-    const taskRow = page.locator("div.rounded-xl", { hasText: taskTitle }).first();
+    const taskRow = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
     await expect(taskRow).toBeVisible();
     await expect(taskRow.locator("p", { hasText: taskTitle }).first()).toHaveText(taskTitle);
     await expect(taskRow.getByText("今晚")).toBeVisible();

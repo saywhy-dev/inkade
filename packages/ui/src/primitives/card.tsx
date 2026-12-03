@@ -7,14 +7,19 @@ import { cn } from "../lib/utils.ts";
 
 export function Card({
   className,
+  elevation = "flat",
   render,
   ...props
-}: useRender.ComponentProps<"div">): React.ReactElement {
+}: useRender.ComponentProps<"div"> & {
+  readonly elevation?: "flat" | "raised" | undefined;
+}): React.ReactElement {
   const defaultProps = {
     className: cn(
-      "relative flex flex-col rounded-lg border border-border bg-card text-card-foreground shadow-[var(--shadow-card)]",
+      "relative flex flex-col rounded-lg border border-border/80 bg-card text-card-foreground",
+      elevation === "raised" && "shadow-[var(--shadow-card)]",
       className,
     ),
+    "data-elevation": elevation,
     "data-slot": "card",
   };
 

@@ -104,22 +104,7 @@ export function KanbanCard({
       )}
       ref={cardRef}
     >
-      {effectivePriority !== "none" && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-r-full",
-            priorityStyle.barClass,
-          )}
-        />
-      )}
-
-      <div
-        className={cn(
-          "flex flex-col gap-1.5 py-2.5 pr-3",
-          effectivePriority !== "none" ? "pl-3.5" : "pl-3",
-        )}
-      >
+      <div className="flex flex-col gap-1.5 px-3 py-2.5">
         <div className="flex items-start gap-2">
           {!readOnly && (
             <GripVerticalIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/45 opacity-0 transition-opacity group-hover:opacity-100" />
@@ -163,11 +148,12 @@ export function KanbanCard({
             {effectivePriority !== "none" && (
               <span
                 className={cn(
-                  "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold",
+                  "inline-flex h-4.5 items-center gap-1 rounded-sm px-1.5 text-[11px] font-medium",
                   priorityStyle.pillClass,
                 )}
               >
-                <FlagIcon className="size-2.5" />
+                <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
+                <FlagIcon className={cn("size-2.5", priorityStyle.iconClass)} />
                 <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
               </span>
             )}

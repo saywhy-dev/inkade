@@ -76,7 +76,7 @@ export function InspectorActivityTab({
     return auditPending ? (
       <p className="px-1 text-xs text-muted-foreground">{t("common.loading")}</p>
     ) : (
-      <Empty className="py-10">
+      <Empty className="py-6" density="compact">
         <EmptyHeader>
           <EmptyTitle>{t("inspector.activityEmptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("inspector.activityEmptyDesc")}</EmptyDescription>

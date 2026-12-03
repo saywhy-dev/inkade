@@ -55,7 +55,7 @@ export function DailyFocusTasksList({
 
   if (!dailyDoc || (focusTasks.length === 0 && externalScheduledTasks.length === 0)) {
     return (
-      <Empty className="rounded-lg border border-dashed py-12">
+      <Empty className="py-6" density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <CheckSquareIcon />
@@ -98,16 +98,9 @@ export function DailyFocusTasksList({
 
         return (
           <div
-            className="relative flex items-start gap-3 px-3.5 py-2.5 pl-4.5 transition-colors hover:bg-muted/35"
+            className="flex items-start gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/35"
             key={taskNode.id}
           >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute inset-y-2 left-1.5 w-[3px] rounded-full",
-                priorityStyle.barClass,
-              )}
-            />
             <div className="mt-0.5 shrink-0">
               <Checkbox
                 checked={taskNode.checked === true}
@@ -146,11 +139,12 @@ export function DailyFocusTasksList({
                   {priority !== "none" && (
                     <span
                       className={cn(
-                        "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold",
+                        "inline-flex h-4.5 items-center gap-1 rounded-sm px-1.5 text-[11px] font-medium",
                         priorityStyle.pillClass,
                       )}
                     >
-                      <FlagIcon className="size-2.5" />
+                      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
+                      <FlagIcon className={cn("size-2.5", priorityStyle.iconClass)} />
                       <span>{t(getTaskPriorityLabelKey(priority, true))}</span>
                     </span>
                   )}

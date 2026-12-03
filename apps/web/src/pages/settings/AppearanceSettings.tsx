@@ -97,7 +97,7 @@ const SURFACE_PALETTE: Readonly<
 > = {
   light: {
     labelKey: "settings.surfaceLightLabel",
-    groundBg: "bg-[#f2f2f2]",
+    groundBg: "bg-[#f6f5f2]",
     cardBg: "bg-[#ffffff]",
     borderCol: "border-black/14",
     inkStrong: "bg-black/26",

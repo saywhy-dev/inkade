@@ -214,7 +214,7 @@ export function LocalGraphPanel({
             </SegmentedControl>
           )}
         </div>
-        <Empty className="py-6">
+        <Empty className="py-5" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <NetworkIcon />

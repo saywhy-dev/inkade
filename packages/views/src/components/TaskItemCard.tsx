@@ -11,7 +11,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AdeThreadChip,
-  Badge,
   Button,
   Checkbox,
   cn,
@@ -159,6 +158,7 @@ export function TaskItemCard({
   const tomorrowDate = computeDeferTargetDate(todayDate, "tomorrow");
   const isTomorrow = effectiveScheduledDate === tomorrowDate;
 
+  const isDailyDoc = Boolean(item.document.dailyDate);
   const sourceBadgeKey = getTaskSourceEngineBadgeKey(
     item.sourceEngine,
     item.document.kind,
@@ -167,7 +167,7 @@ export function TaskItemCard({
   const inlineTags = extractInlineTags(item.node.contentMarkdown);
   const mergedTags = [...new Set([...inlineTags, ...item.document.tags])].slice(
     0,
-    compact ? 2 : 4,
+    compact ? 2 : 3,
   );
   const rawTitle =
     item.node.contentText || item.node.contentMarkdown || t("common.untitled");
@@ -181,114 +181,117 @@ export function TaskItemCard({
   const metadataRow = (
     <div
       className={cn(
-        "flex min-w-0 max-w-full flex-wrap items-center gap-1.5",
+        "flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground",
         compact ? "mt-0.5" : "mt-1",
       )}
     >
       {effectivePriority !== "none" && (
-        <span
-          className={cn(
-            "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold",
-            priorityStyle.pillClass,
-          )}
-        >
-          <FlagIcon className="size-2.5" />
+        <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
+          <span
+            aria-hidden="true"
+            className={cn("size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)}
+          />
+          <FlagIcon className={cn("size-3", priorityStyle.iconClass)} />
           <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
         </span>
       )}
 
       {effectiveScheduledDate ? (
-        <Badge
-          size="sm"
-          variant={isOverdue ? "warning" : isToday ? "info" : "outline"}
+        <span
+          className={cn(
+            "inline-flex items-center gap-1",
+            isOverdue
+              ? "font-medium text-warning-foreground"
+              : isToday
+                ? "font-medium text-primary"
+                : "text-muted-foreground",
+          )}
         >
-          <CalendarDaysIcon className="size-3" />
-          <span className="font-mono">{effectiveScheduledDate}</span>
+          <CalendarDaysIcon className="size-3 shrink-0" />
+          <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
           {isToday && <span>· {t("tasks.todayBadge")}</span>}
           {isTomorrow && <span>· {t("tasks.tomorrowBadge")}</span>}
-        </Badge>
+        </span>
       ) : (
-        <Badge size="sm" variant="outline">
-          <InboxIcon className="size-3 text-muted-foreground" />
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
+          <InboxIcon className="size-3 shrink-0" />
           <span>{t("tasks.anytimeBadge")}</span>
-        </Badge>
+        </span>
       )}
 
       {effectiveStartMin !== null && (
-        <Badge className="font-mono tabular-nums" size="sm" variant="secondary">
-          <ClockIcon className="size-3 text-primary" />
+        <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums">
+          <ClockIcon className="size-3 shrink-0 text-primary" />
           <span>{formatScheduledStartMin(effectiveStartMin)}</span>
-        </Badge>
+        </span>
       )}
 
       {effectiveSlot && effectiveSlot !== "today" && (
-        <Badge size="sm" variant="secondary">
+        <span className="inline-flex items-center gap-1 text-muted-foreground">
           {effectiveSlot === "morning" ? (
-            <SunIcon className="size-3 text-amber-500" />
+            <SunIcon className="size-3 shrink-0 text-amber-500" />
           ) : effectiveSlot === "evening" ? (
-            <MoonIcon className="size-3 text-indigo-500" />
+            <MoonIcon className="size-3 shrink-0 text-indigo-500" />
           ) : (
-            <ClockIcon className="size-3 text-sky-500" />
+            <ClockIcon className="size-3 shrink-0 text-sky-500" />
           )}
           <span>
             {effectiveSlot === "evening" && isToday
               ? t("tasks.eveningBadge")
               : t(getTaskSlotLabelKey(effectiveSlot))}
           </span>
-        </Badge>
+        </span>
       )}
 
       {effectiveDuration !== null && effectiveDuration > 0 && (
-        <Badge className="font-mono tabular-nums" size="sm" variant="outline">
-          <ClockIcon className="size-3" />
+        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+          <ClockIcon className="size-3 shrink-0" />
           <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
-        </Badge>
+        </span>
       )}
 
       {item.node.recurrenceRule && (
-        <Badge size="sm" variant="outline">
-          <RepeatIcon className="size-3" />
+        <span className="inline-flex items-center gap-1">
+          <RepeatIcon className="size-3 shrink-0" />
           <span>{t(getTaskRecurrenceLabelKey(item.node.recurrenceRule))}</span>
-        </Badge>
+        </span>
       )}
 
       {item.node.dueDate && (
-        <Badge
-          size="sm"
-          variant={
+        <span
+          className={cn(
+            "inline-flex items-center font-mono tabular-nums",
             timing.deadlineStatus === "overdue"
-              ? "destructive"
+              ? "font-medium text-destructive-foreground"
               : timing.deadlineStatus === "due_today"
-                ? "warning"
+                ? "font-medium text-warning-foreground"
                 : timing.deadlineStatus === "due_soon"
-                  ? "info"
-                  : "outline"
-          }
+                  ? "text-info-foreground"
+                  : "text-muted-foreground",
+          )}
         >
-          <span className="font-mono tabular-nums">
-            {timing.deadlineStatus === "overdue" && timing.daysUntilDue !== null
-              ? t("tasks.dueOverdueDays", { days: Math.abs(timing.daysUntilDue) })
-              : timing.deadlineStatus === "due_today"
-                ? t("tasks.dueTodayBadge")
-                : timing.deadlineStatus === "due_soon" && timing.daysUntilDue !== null
-                  ? t("tasks.dueInDays", { days: timing.daysUntilDue })
-                  : t("tasks.dueBadge", { date: item.node.dueDate })}
-          </span>
-        </Badge>
+          {timing.deadlineStatus === "overdue" && timing.daysUntilDue !== null
+            ? t("tasks.dueOverdueDays", { days: Math.abs(timing.daysUntilDue) })
+            : timing.deadlineStatus === "due_today"
+              ? t("tasks.dueTodayBadge")
+              : timing.deadlineStatus === "due_soon" && timing.daysUntilDue !== null
+                ? t("tasks.dueInDays", { days: timing.daysUntilDue })
+                : t("tasks.dueBadge", { date: item.node.dueDate })}
+        </span>
       )}
 
       {subtasks.length > 0 && (
         <button
           aria-expanded={subtasksExpanded}
           aria-label={t("tasks.expandSubtasksAria")}
-          className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-muted/45 px-1.5 font-mono text-[11px] font-medium text-foreground/85 tabular-nums transition-colors hover:bg-muted"
+          className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-[11px] font-medium text-foreground/80 tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground"
           onClick={(e) => {
             e.stopPropagation();
             setSubtasksExpanded((prev) => !prev);
           }}
           type="button"
         >
-          <ListChecksIcon className="size-3" />
+          <ListChecksIcon className="size-3 shrink-0" />
           <span>
             {t("tasks.subtasksProgress", {
               done: subtasksDone,
@@ -304,8 +307,8 @@ export function TaskItemCard({
         </button>
       )}
 
-      {space && !compact && (
-        <span className="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-foreground/85">
+      {space && !compact && !isDailyDoc && (
+        <span className="inline-flex items-center gap-1 text-foreground/75">
           <SpaceIcon color={space.color} icon={space.icon} size="xs" />
           <span className="max-w-28 truncate">{space.name}</span>
         </span>
@@ -313,7 +316,7 @@ export function TaskItemCard({
 
       <button
         className={cn(
-          "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-md border border-border/75 bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/25 hover:text-foreground",
+          "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
           !compact && "sm:max-w-56",
         )}
         onClick={(e) => {
@@ -323,30 +326,32 @@ export function TaskItemCard({
         title={t("tasks.jumpToContext")}
         type="button"
       >
-        <FileTextIcon className="size-3 shrink-0" />
-        <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1 py-px text-[10px] font-medium text-foreground/80">
-          {t(sourceBadgeKey)}
-        </span>
+        <FileTextIcon className="size-3 shrink-0 opacity-75" />
+        {!isDailyDoc && (
+          <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground/80">
+            {t(sourceBadgeKey)} ·
+          </span>
+        )}
         <span className="min-w-0 flex-1 truncate">
           {compact && item.document.dailyDate ? item.document.dailyDate : item.document.title}
         </span>
       </button>
 
       {item.node.rolledOverToDocId && (
-        <Badge size="sm" variant="secondary">
+        <span className="text-[11px] text-muted-foreground">
           {t("tasks.rescheduledBadge")}
-        </Badge>
+        </span>
       )}
 
       {mergedTags.length > 0 && (
         <span
-          className="min-w-16 max-w-full"
+          className="min-w-12 max-w-full"
           onClick={(e) => e.stopPropagation()}
         >
           <TagList
             activeTag={activeTagFilter || undefined}
             formatOverflow={(count) => t("library.moreTagsCount", { count })}
-            maxFallbackVisible={compact ? 2 : 4}
+            maxFallbackVisible={1}
             onTagClick={(tag) => onClickTag?.(tag)}
             size="sm"
             tags={mergedTags}
@@ -408,42 +413,36 @@ export function TaskItemCard({
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-1.5 overflow-hidden rounded-xl border transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
+        "group relative flex flex-col gap-1.5 overflow-hidden transition-[border-color,background-color,opacity] duration-[var(--duration-micro)] focus:outline-none",
         compact
-          ? effectivePriority !== "none"
-            ? "p-2.5 pl-3"
-            : "p-2.5"
-          : effectivePriority !== "none"
-            ? "px-3 py-2 pl-3"
-            : "px-2.5 py-2",
+          ? "rounded-lg border p-2.5"
+          : "rounded-md border-b border-border/45 px-2.5 py-2",
         recentlyCompleted
-          ? "border-border/60 bg-card opacity-55"
+          ? compact
+            ? "border-border/60 bg-card opacity-55"
+            : "bg-transparent opacity-55"
           : checkedForBatch
-            ? "border-primary/65 bg-primary/[0.04]"
+            ? compact
+              ? "border-primary/65 bg-primary/[0.04]"
+              : "bg-primary/[0.05] ring-1 ring-inset ring-primary/35"
             : selected
-              ? "border-primary/60 bg-accent/30"
-              : "border-border bg-card hover:border-border/90",
+              ? compact
+                ? "border-primary/60 bg-accent/30"
+                : "bg-accent/55"
+              : compact
+                ? "border-border/80 bg-card hover:border-foreground/20"
+                : "bg-transparent hover:bg-muted/45",
         draggable && !readonly && "cursor-grab active:cursor-grabbing",
         isDragging && "border-primary/60 opacity-45",
       )}
       data-batch-selected={checkedForBatch ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
+      data-slot="task-item-card"
       onClick={onSelectCard}
       onDoubleClick={onOpenDetail ? () => onOpenDetail(item) : undefined}
       ref={cardRef}
       tabIndex={onSelectCard ? -1 : undefined}
     >
-      {/* Left semantic priority stripe — flush edge only when priority is explicitly set */}
-      {effectivePriority !== "none" && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-r-full",
-            priorityStyle.barClass,
-          )}
-        />
-      )}
-
       <div className="flex items-start gap-2">
         {/* Batch multi-select toggle (distinct from completion checkbox to keep a11y & checkbox queries clean) */}
         {!readonly && onToggleBatchSelect && !compact && (

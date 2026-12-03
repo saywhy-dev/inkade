@@ -333,7 +333,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                 ))}
               </div>
             ) : visibleBindings.length === 0 ? (
-              <Empty className="m-3 rounded-lg border border-dashed py-12">
+              <Empty className="mx-3 my-4 py-6" density="compact">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <MessageSquareCodeIcon />

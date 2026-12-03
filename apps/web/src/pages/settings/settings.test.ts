@@ -269,9 +269,9 @@ describe("theme & V3 appearance helpers", () => {
     expect(isReaderMeasure("100ch")).toBe(false);
   });
 
-  test("defaults return inset, light, mono, sans, 72ch, and yjs-offline true", () => {
+  test("defaults return flush, light, mono, sans, 72ch, and yjs-offline true", () => {
     const state = usePreferencesStore.getState();
-    expect(state.shellStyle).toBe("inset");
+    expect(state.shellStyle).toBe("flush");
     expect(state.surfaceTheme).toBe("light");
     expect(state.accentPreset).toBe("mono");
     expect(state.preferences.reader.fontFamily).toBe("sans");

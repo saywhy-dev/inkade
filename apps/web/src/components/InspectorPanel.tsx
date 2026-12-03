@@ -363,7 +363,7 @@ export function InspectorPanel({
       )}
 
       {!doc ? (
-        <Empty className="py-12">
+        <Empty className="py-8" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <BotIcon />

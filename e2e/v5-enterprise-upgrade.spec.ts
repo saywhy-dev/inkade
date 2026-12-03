@@ -355,7 +355,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(page.getByText(syntaxTaskTitle).first()).toBeVisible();
 
     // Complete recurring task -> spawns next week's occurrence -> Undo cleanly
-    const recurCard = page.locator("div.rounded-xl", { hasText: recurTitle }).first();
+    const recurCard = page.locator('[data-slot="task-item-card"]', { hasText: recurTitle }).first();
     await expect(recurCard).toBeVisible();
     await recurCard.getByRole("checkbox").click();
     await expect(page.getByText(new RegExp(`已完成「${recurTitle}」并生成下一次`))).toBeVisible();
@@ -382,7 +382,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // Click Undo toast button -> restores original completion
     await page.getByRole("button", { name: "撤销" }).first().click();
-    await expect(page.locator("div.rounded-xl", { hasText: recurTitle }).first()).toBeVisible();
+    await expect(page.locator('[data-slot="task-item-card"]', { hasText: recurTitle }).first()).toBeVisible();
 
     // Switch to Board view (看板) & toggle Priority grouping
     await page.getByRole("button", { name: "看板", exact: true }).click();
@@ -594,6 +594,14 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await priorityTrigger.click();
     await page.getByRole("button", { name: "P1", exact: true }).click();
     await expect(priorityTrigger).toContainText("P1");
+
+    // Enable Tags & Properties in Display Options (V8 defaults both to false)
+    await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
+    const displayPopover = page.locator('[data-slot="popover-popup"]');
+    await expect(displayPopover).toBeVisible();
+    await displayPopover.getByRole("checkbox", { name: "显示 #标签" }).click();
+    await displayPopover.getByRole("checkbox", { name: "显示结构化属性" }).click();
+    await page.keyboard.press("Escape");
 
     const tagsTrigger = page.getByTestId(`library-inline-tags-${articleId}`);
     await tagsTrigger.click();

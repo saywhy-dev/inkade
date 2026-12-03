@@ -62,7 +62,7 @@ export function InspectorThreadsTab({
           </Button>
         </div>
       ) : bindings.length === 0 ? (
-        <Empty className="py-10">
+        <Empty className="py-6" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <BotIcon />

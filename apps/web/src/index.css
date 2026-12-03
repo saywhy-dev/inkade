@@ -65,9 +65,8 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
 }
 
 .inkade-fc-container .inkade-fc-task-event {
-  background-color: color-mix(in srgb, var(--primary) 13%, var(--card));
+  background-color: color-mix(in srgb, var(--primary) 10%, var(--card));
   border: 1px solid color-mix(in srgb, var(--border) 88%, var(--foreground) 14%);
-  border-left-width: 3px;
   color: var(--foreground);
 }
 
@@ -76,7 +75,6 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
 }
 
 .inkade-fc-container .inkade-fc-external-event {
-  border-left-width: 3px;
   border-style: solid;
   opacity: 0.85;
   cursor: default;

@@ -22,7 +22,7 @@ export function ThreadsConflictList({
 
   if (filteredConflicts.length === 0) {
     return (
-      <Empty className="rounded-xl border border-dashed py-14">
+      <Empty className="py-8" density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <ShieldCheckIcon />

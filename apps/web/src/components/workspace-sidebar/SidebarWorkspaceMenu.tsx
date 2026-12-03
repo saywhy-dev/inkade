@@ -32,6 +32,7 @@ import {
   PanelLeftOpenIcon,
   SearchIcon,
   SettingsIcon,
+  SparklesIcon,
   SunIcon,
   XIcon,
 } from "lucide-react";
@@ -57,6 +58,7 @@ export interface SidebarWorkspaceMenuProps {
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onOpenCommandPalette: () => void;
   readonly onOpenShortcuts: () => void;
+  readonly onOpenOnboarding?: (() => void) | undefined;
   readonly onOpenSettingsModal: () => void;
   readonly onCloseDrawers: () => void;
   readonly onExportZip: () => Promise<void>;
@@ -76,6 +78,7 @@ export function SidebarWorkspaceMenu({
   onSetSidebarCollapsed,
   onOpenCommandPalette,
   onOpenShortcuts,
+  onOpenOnboarding,
   onOpenSettingsModal,
   onCloseDrawers,
   onExportZip,
@@ -164,6 +167,18 @@ export function SidebarWorkspaceMenu({
               <KeyboardIcon />
               <span>{t("nav.keyboardShortcuts")}</span>
             </MenuItem>
+
+            {onOpenOnboarding ? (
+              <MenuItem
+                onClick={() => {
+                  onCloseDrawers();
+                  onOpenOnboarding();
+                }}
+              >
+                <SparklesIcon />
+                <span>{t("nav.onboardingGuideTrigger")}</span>
+              </MenuItem>
+            ) : null}
 
             <MenuSeparator />
 

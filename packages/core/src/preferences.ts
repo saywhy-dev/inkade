@@ -127,7 +127,7 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = Object.free
   surfaceTheme: "light",
   preferredLightSurface: "light",
   preferredDarkSurface: "dark",
-  shellStyle: "inset",
+  shellStyle: "flush",
   accentPreset: "mono",
   typesetPreset: "standard",
   motionProfile: "comfort",
@@ -236,9 +236,9 @@ const libraryDisplayOptionsBaseShape = {
 
 export const libraryDisplayOptionsPrefSchema = z.object({
   showExcerpt: libraryDisplayOptionsBaseShape.showExcerpt.default(true),
-  showTags: libraryDisplayOptionsBaseShape.showTags.default(true),
+  showTags: libraryDisplayOptionsBaseShape.showTags.default(false),
   showAdeBadge: libraryDisplayOptionsBaseShape.showAdeBadge.default(true),
-  showProperties: libraryDisplayOptionsBaseShape.showProperties.default(true),
+  showProperties: libraryDisplayOptionsBaseShape.showProperties.default(false),
   showEmptyDailies: libraryDisplayOptionsBaseShape.showEmptyDailies.default(false),
   density: libraryDisplayOptionsBaseShape.density.default("comfortable"),
 });
@@ -397,9 +397,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = Object.freeze({
     sortDir: "desc",
     displayOptions: {
       showExcerpt: true,
-      showTags: true,
+      showTags: false,
       showAdeBadge: true,
-      showProperties: true,
+      showProperties: false,
       showEmptyDailies: false,
       density: "comfortable",
     },

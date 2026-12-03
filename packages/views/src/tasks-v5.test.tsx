@@ -254,7 +254,8 @@ describe("Phase 32 Enterprise Todo UI", () => {
   });
 
   it("renders unprioritized TaskItemCard without a pale left vertical stripe", () => {
-    expect(TASK_PRIORITY_STYLES.none.barClass).toBe("");
+    expect("barClass" in TASK_PRIORITY_STYLES.none).toBe(false);
+    expect(TASK_PRIORITY_STYLES.none.iconClass).toBe("");
     expect(typeof bindPragmaticDraggable).toBe("function");
 
     const item = makeTaskItem({

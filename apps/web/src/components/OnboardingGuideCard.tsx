@@ -120,19 +120,23 @@ function defaultNavigate(to: string): void {
 
 export interface OnboardingGuideCardProps {
   readonly variant?: "card" | "sidebar" | undefined;
+  readonly forceVisible?: boolean | undefined;
   readonly onOpenCommandPalette?: (() => void) | undefined;
   readonly onOpenSettings?: (() => void) | undefined;
   readonly onNavigate?: ((to: string) => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
+  readonly onAfterDismiss?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
 
 export function OnboardingGuideCard({
   variant = "card",
+  forceVisible = false,
   onOpenCommandPalette,
   onOpenSettings,
   onNavigate,
   onDismiss,
+  onAfterDismiss,
   className,
 }: OnboardingGuideCardProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -162,7 +166,8 @@ export function OnboardingGuideCard({
       }
     }
     onDismiss?.();
-  }, [onDismiss]);
+    onAfterDismiss?.();
+  }, [onAfterDismiss, onDismiss]);
 
   const steps = useMemo(
     () =>
@@ -229,7 +234,7 @@ export function OnboardingGuideCard({
     [t, markStepCompleted, onOpenCommandPalette, onOpenSettings, onNavigate],
   );
 
-  if (dismissed) {
+  if (dismissed && !forceVisible) {
     return null;
   }
 
@@ -395,12 +400,12 @@ export function OnboardingGuideCard({
                 <SparklesIcon className="size-3" />
                 <span>{t("library.onboarding.badge")}</span>
               </Badge>
-              <Badge size="sm" variant="outline">
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
                 {t("library.onboarding.progress", {
                   completed: completedSteps.size,
                   total: steps.length,
                 })}
-              </Badge>
+              </span>
             </div>
             <CardTitle className="text-base">{t("library.onboarding.title")}</CardTitle>
             <CardDescription className="text-xs">

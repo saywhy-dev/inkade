@@ -168,7 +168,7 @@ test.describe("Outline, Daily & Global Tasks", () => {
 
     const searchInput = page.getByPlaceholder("搜索待办内容、文档标题或 #标签…");
     await searchInput.fill(taskTitle);
-    const taskCard = page.locator("div.rounded-xl", { hasText: taskTitle }).first();
+    const taskCard = page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first();
     await expect(taskCard).toBeVisible();
 
     // Filter by Today group
@@ -178,6 +178,6 @@ test.describe("Outline, Daily & Global Tasks", () => {
     // Complete task in /tasks
     await taskCard.getByRole("checkbox").click();
     await page.getByRole("button", { name: "已完成", exact: true }).click();
-    await expect(page.locator("div.rounded-xl", { hasText: taskTitle }).first()).toBeVisible();
+    await expect(page.locator('[data-slot="task-item-card"]', { hasText: taskTitle }).first()).toBeVisible();
   });
 });

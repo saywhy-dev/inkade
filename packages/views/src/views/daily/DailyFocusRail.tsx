@@ -160,18 +160,9 @@ export function DailyFocusRail({
 
                       return (
                         <div
-                          className="group relative flex items-start gap-2 rounded-lg py-1.5 pr-1.5 pl-2.5 transition-colors hover:bg-accent/70"
+                          className="group relative flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
                           key={task.id}
                         >
-                          {priority !== "none" && (
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                "pointer-events-none absolute inset-y-1.5 left-0.5 w-[2.5px] rounded-full",
-                                priorityStyle.barClass,
-                              )}
-                            />
-                          )}
                           <div className="mt-0.5 shrink-0">
                             <Checkbox
                               checked={false}
@@ -184,7 +175,7 @@ export function DailyFocusRail({
                             />
                           </div>
                           <button
-                            className="min-w-0 flex-1 cursor-pointer text-left text-xs leading-snug text-foreground/90 hover:text-primary"
+                            className="flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 text-left text-xs leading-snug text-foreground/90 hover:text-primary"
                             onClick={() => {
                               if (railEntry.isExternal) {
                                 navigation.openDocument(task.documentId);
@@ -196,9 +187,16 @@ export function DailyFocusRail({
                             title={t("daily.jumpToNode")}
                             type="button"
                           >
-                            <span className="line-clamp-2">
-                              {task.contentText || task.contentMarkdown}
-                            </span>
+                            {priority !== "none" && (
+                              <span
+                                aria-hidden="true"
+                                className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)}
+                              />
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="line-clamp-2">
+                                {task.contentText || task.contentMarkdown}
+                              </span>
                             {(railEntry.isExternal || task.recurrenceRule) && (
                               <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                                 {task.recurrenceRule && (
@@ -212,6 +210,7 @@ export function DailyFocusRail({
                                 )}
                               </span>
                             )}
+                            </span>
                           </button>
                           {!isReadOnly && (
                             <TaskSchedulePopover

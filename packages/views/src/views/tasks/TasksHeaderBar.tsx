@@ -2,7 +2,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
-  NumberTicker,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -36,7 +35,7 @@ export interface TasksHeaderBarProps {
 export function TasksHeaderBar({
   canvasWidth,
   groupFilter,
-  isPending,
+  isPending: _isPending,
   isReadOnly,
   isWideMode,
   kpiGroups,
@@ -73,7 +72,7 @@ export function TasksHeaderBar({
                 className={cn(
                   "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
                   active
-                    ? "bg-foreground text-background shadow-xs"
+                    ? "bg-surface-active font-semibold text-foreground"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
                 )}
                 key={grp.key}
@@ -84,22 +83,17 @@ export function TasksHeaderBar({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "inline-flex items-center justify-center rounded px-1.5 py-0.5 font-mono text-[11px] leading-tight tabular-nums [--number-flow-mask-height:0em]",
+                    "font-mono text-[11px] leading-tight tabular-nums",
                     active
-                      ? "bg-background/20 text-background"
+                      ? "text-foreground"
                       : grp.tone === "warning" && grp.count > 0
-                        ? "bg-warning/15 text-warning-foreground"
+                        ? "text-warning-foreground"
                         : grp.tone === "primary" && grp.count > 0
-                          ? "bg-primary/12 text-primary"
-                          : "bg-muted text-muted-foreground",
+                          ? "text-primary"
+                          : "text-muted-foreground",
                   )}
                 >
-                  <NumberTicker
-                    animated={!isPending}
-                    durationMs={180}
-                    mode={isPending ? "interpolate" : "odometer"}
-                    value={grp.count}
-                  />
+                  {grp.count}
                 </span>
               </button>
             );
@@ -122,40 +116,12 @@ export function TasksHeaderBar({
           </Button>
         )}
 
-        <div
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border/80 bg-card px-2 text-xs shadow-[var(--shadow-card)]"
+        <span
+          className="hidden text-xs font-medium text-muted-foreground tabular-nums sm:inline"
           title={t("agentControl.tasksCompletionTitle")}
         >
-          <svg
-            aria-hidden="true"
-            className="size-4 -rotate-90 text-muted-foreground/35"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              cx="12"
-              cy="12"
-              fill="none"
-              r="9"
-              stroke="currentColor"
-              strokeWidth="2.75"
-            />
-            <circle
-              className="text-primary transition-[stroke-dashoffset] duration-[var(--duration-medium)] ease-[var(--ease-smooth-out)]"
-              cx="12"
-              cy="12"
-              fill="none"
-              r="9"
-              stroke="currentColor"
-              strokeDasharray={56.548}
-              strokeDashoffset={56.548 * (1 - stats.completionPercent / 100)}
-              strokeLinecap="round"
-              strokeWidth="2.75"
-            />
-          </svg>
-          <span className="font-semibold text-foreground tabular-nums">
-            <NumberTicker suffix="%" value={stats.completionPercent} />
-          </span>
-        </div>
+          {stats.completed}/{stats.total} · {stats.completionPercent}%
+        </span>
 
         <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
           <SegmentedControlItem

@@ -169,21 +169,20 @@ export function TagPill({
   const Icon = TAG_ICON_COMPONENTS[iconName];
 
   const classes = cn(
-    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border font-medium transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
-    size === "sm" ? "h-5 px-1.5 text-xs" : "h-6 px-2 text-xs",
+    "inline-flex max-w-full shrink-0 items-center gap-1 rounded-sm border border-transparent font-medium transition-[transform,background-color,color,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)]",
+    size === "sm" ? "h-4.5 px-1.5 text-[11px]" : "h-5.5 px-2 text-xs",
     tone === "tinted"
       ? cn(
           "inkade-tinted-tag",
           token.chipBg,
-          token.chipBorder,
           token.iconText,
-          active && "border-current/45! brightness-95 dark:brightness-115",
+          active && "border-current/40! brightness-95 dark:brightness-115",
           onClick && "cursor-pointer active:scale-[0.96] hover:brightness-95 dark:hover:brightness-115",
         )
       : cn(
           active
             ? "border-border bg-foreground/8 text-foreground"
-            : "border-border/75 bg-muted/60 text-muted-foreground",
+            : "bg-muted/65 text-muted-foreground",
           onClick && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
         ),
     onClick &&
@@ -327,7 +326,7 @@ export const HOST_TONE_STYLES: Readonly<Record<HostBadgeTone, HostToneStyle>> = 
     badgeClass:
       "border-slate-500/20 bg-slate-500/10 text-slate-700 dark:border-slate-400/25 dark:bg-slate-400/14 dark:text-slate-300",
     dotClass: "bg-slate-500 dark:bg-slate-400",
-    pillClass: "bg-muted text-muted-foreground",
+    pillClass: "bg-muted text-slate-700 dark:bg-slate-400/18 dark:text-slate-300",
   },
 };
 
@@ -353,9 +352,9 @@ export function AdePlatformBadge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full border font-medium whitespace-nowrap",
-        size === "sm" ? "h-5 px-2 text-xs" : "h-5.5 px-2.5 text-xs",
-        style.badgeClass,
+        "inline-flex shrink-0 items-center gap-1.5 rounded-sm font-medium whitespace-nowrap",
+        size === "sm" ? "h-4.5 px-1.5 text-[11px]" : "h-5 px-2 text-[11px]",
+        style.pillClass,
         className,
       )}
       data-ade-kind={kind}

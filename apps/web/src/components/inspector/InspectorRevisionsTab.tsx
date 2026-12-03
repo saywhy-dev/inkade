@@ -76,7 +76,7 @@ export function InspectorRevisionsTab({
           </Button>
         </div>
       ) : revisions.length === 0 ? (
-        <Empty className="py-10">
+        <Empty className="py-6" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <HistoryIcon />

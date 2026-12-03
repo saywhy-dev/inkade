@@ -180,13 +180,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await page.goto("/tasks");
     const tasksHeader = page.getByTestId("tasks-header");
     await expect(tasksHeader).toBeVisible();
-    await expect(tasksHeader.locator('[data-slot="number-ticker"]').first()).toBeVisible();
-    const tickerTexts = await tasksHeader
-      .locator('[data-slot="number-ticker"]')
-      .allTextContents();
-    for (const txt of tickerTexts) {
-      expect(txt).not.toContain("0123456789");
-    }
+    await expect(tasksHeader).toContainText(/\d+\/\d+ · \d+%/);
+    const headerText = await tasksHeader.innerText();
+    expect(headerText).not.toContain("0123456789");
 
     // Seed two Research articles and run a silent multi-document batch with shared x-inkade-batch-id
     const originalBody1 = `Original body one ${suffix}`;
@@ -345,7 +341,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     // Open TaskDetailDrawer to set Schedule x Deadline + duration
     const taskCard = page
       .getByRole("checkbox", { name: new RegExp(taskTitle) })
-      .locator("xpath=ancestor::div[contains(@class, 'rounded-xl')][1]");
+      .locator('xpath=ancestor::div[@data-slot="task-item-card"][1]');
     await taskCard.getByRole("button", { name: "查看与编辑待办详情" }).click();
 
     const drawer = page.getByRole("dialog");

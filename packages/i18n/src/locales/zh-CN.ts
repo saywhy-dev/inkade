@@ -154,6 +154,7 @@ export const zhCN = {
     workspacePrincipal: "主体：{{name}}",
     goToSettings: "前往设置",
     keyboardShortcuts: "快捷键速查",
+    onboardingGuideTrigger: "快速上手引导",
     switchTheme: "切换深浅外观",
     switchAccent: "品牌强调色",
     exportWorkspaceZip: "导出工作区 ZIP",

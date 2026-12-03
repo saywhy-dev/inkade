@@ -91,7 +91,7 @@ export function BacklinksPanel({
 
   if (grouped.length === 0 && unlinkedMentions.length === 0) {
     return (
-      <Empty className={cn("py-8", className)}>
+      <Empty className={cn("py-6", className)} density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <Link2Icon />

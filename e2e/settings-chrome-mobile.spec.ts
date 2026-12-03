@@ -31,8 +31,8 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(settingsNav.getByText("智能与离线同步")).toBeVisible();
     await expect(settingsNav.getByText("Agent 与安全治理")).toBeVisible();
 
-    // Default V4.0 attributes: Inset shell, crisp light surface, mono accent
-    await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
+    // Default V8 attributes: Flush shell, crisp light surface, mono accent
+    await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
     await expect(page.locator("html")).toHaveAttribute("data-accent", "mono");
 

@@ -155,6 +155,7 @@ export const enUS: InkadeTranslationSchema = {
     workspacePrincipal: "Principal: {{name}}",
     goToSettings: "Go to Settings",
     keyboardShortcuts: "Keyboard Shortcuts",
+    onboardingGuideTrigger: "Quick Start Guide",
     switchTheme: "Toggle Light / Dark",
     switchAccent: "Brand Accent",
     exportWorkspaceZip: "Export Workspace ZIP",

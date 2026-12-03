@@ -338,11 +338,11 @@ export function DailyHeaderBar({
               className={cn(
                 "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[calc(var(--radius-md)-2px)] px-1 py-1.5 transition-colors sm:flex-row sm:gap-1.5 sm:px-1.5 sm:py-1",
                 day.isSelected
-                  ? "bg-foreground text-background shadow-xs"
+                  ? "bg-background font-semibold text-foreground ring-1 ring-border/75"
                   : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 day.isToday &&
                   !day.isSelected &&
-                  "ring-1 ring-inset ring-foreground/25 text-foreground",
+                  "ring-1 ring-inset ring-foreground/20 text-foreground",
               )}
               data-date={day.date}
               key={day.date}
@@ -360,8 +360,8 @@ export function DailyHeaderBar({
                     "size-1 shrink-0 rounded-full",
                     hasActivity
                       ? day.isSelected
-                        ? "bg-background/85"
-                        : "bg-foreground/60"
+                        ? "bg-primary/80"
+                        : "bg-foreground/55"
                       : "bg-transparent",
                   )}
                 />

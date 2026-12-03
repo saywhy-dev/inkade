@@ -22,9 +22,9 @@ const E2E_DEFAULT_PREFERENCES = {
     sortDir: "desc",
     displayOptions: {
       showExcerpt: true,
-      showTags: true,
+      showTags: false,
       showAdeBadge: true,
-      showProperties: true,
+      showProperties: false,
       showEmptyDailies: false,
       density: "comfortable",
     },

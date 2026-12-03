@@ -84,8 +84,8 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
       expect(borders).toEqual(["0px", "0px", "0px"]);
     };
 
-    // Default shell is Inset Studio
-    await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
+    // Default shell is Classic Flush
+    await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await assertTopbarAlignment();
 
     // Open SettingsModal to switch shell, all 4 surface tiers, ReaderFont & ReaderMeasure
@@ -93,8 +93,8 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
 
-    await modal.getByRole("radio", { name: /Classic Flush/ }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
+    await modal.getByRole("radio", { name: /Inset Studio/ }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
 
     await modal.getByRole("radio", { name: "浅色", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-surface", "light");
@@ -130,11 +130,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(modal).toHaveCount(0);
     await assertTopbarAlignment();
 
-    // Switch back to Inset Studio
+    // Switch back to Classic Flush
     await page.keyboard.press(`${MOD_KEY}+Comma`);
     await expect(modal).toBeVisible();
-    await modal.getByRole("radio", { name: /Inset Studio/ }).click();
-    await expect(page.locator("html")).toHaveAttribute("data-shell", "inset");
+    await modal.getByRole("radio", { name: /Classic Flush/ }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-shell", "flush");
     await page.keyboard.press("Escape");
     await expect(modal).toHaveCount(0);
 
@@ -380,20 +380,20 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     expect(outlineBox).not.toBeNull();
     expect(outlineBox!.y).toBeLessThan(420);
 
-    // Compact sidebar OnboardingGuideCard: opens Checklist Popover, updates progress, dismiss persists
+    // OnboardingGuideCard is no longer pinned to permanent sidebar; opens cleanly from workspace menu
+    await expect(page.locator('[data-slot="onboarding-guide-card"]')).toHaveCount(0);
+    await page.getByRole("button", { name: "工作区菜单" }).click();
+    await page.getByRole("menuitem", { name: "快速上手引导" }).click();
+
     const onboardingCard = page.locator('[data-slot="onboarding-guide-card"]');
     await expect(onboardingCard).toBeVisible();
     await expect(onboardingCard).toContainText("0/4 已完成");
-    await onboardingCard.getByRole("button", { name: "展开工作区快速上手清单" }).click();
-
-    const onboardingPopover = page.locator('[data-slot="popover-popup"]');
-    await expect(onboardingPopover).toBeVisible();
-    await onboardingPopover
+    await onboardingCard
       .getByRole("checkbox", { name: /标记步骤.*体验今日大纲工作流/ })
       .click();
     await expect(onboardingCard).toContainText("1/4 已完成");
 
-    await onboardingPopover.getByRole("button", { name: "关闭新手引导卡片" }).click();
+    await onboardingCard.getByRole("button", { name: "关闭新手引导卡片" }).click();
     await expect(onboardingCard).toHaveCount(0);
     expect(await page.evaluate(() => window.localStorage.getItem("inkade:onboarding:dismissed"))).toBe(
       "true",
@@ -563,9 +563,14 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     await expect(page.getByText(alphaTitle).first()).toBeVisible();
     await expect(page.getByText(zetaTitle).first()).toBeVisible();
 
-    // Switch List -> Grid
+    // Switch List -> Grid, opt into showing typed properties (V8 defaults showProperties to false)
     const viewSwitcher = page.locator('[aria-label="视图模式"]');
     await viewSwitcher.getByRole("button", { name: "卡片墙" }).click();
+    await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
+    const displayPopover = page.locator('[data-slot="popover-popup"]');
+    await expect(displayPopover).toBeVisible();
+    await displayPopover.getByRole("checkbox", { name: "显示结构化属性" }).click();
+    await page.keyboard.press("Escape");
     await expect(page.locator("main").getByText("in_review").first()).toBeVisible();
     await expect(page.locator("main").getByText("3200").first()).toBeVisible();
 
