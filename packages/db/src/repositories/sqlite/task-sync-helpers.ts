@@ -3,9 +3,7 @@ import {
   createId,
   extractMarkdownTasks,
   ID_PREFIXES,
-  jsonRecordSchema,
   markdownToPlainText,
-  parseJsonWithSchema,
   type DocumentKind,
   type DocumentTaskRecord,
 } from "@inkade/core";
@@ -18,22 +16,163 @@ import { loadTagsForDocumentsSync, type SqliteRepoContext } from "./helpers.ts";
 import { mapDocumentTaskRow } from "./mappers.ts";
 
 export function isDocRowIndexableForTasks(
-  doc: Pick<typeof documents.$inferSelect, "spaceId" | "propertiesJson" | "trashedAt">,
+  doc: Pick<typeof documents.$inferSelect, "visibility" | "trashedAt">,
 ): boolean {
   if (doc.trashedAt !== null) return false;
-  const props = doc.propertiesJson
-    ? parseJsonWithSchema(doc.propertiesJson, jsonRecordSchema.nullable(), null)
-    : null;
-  const systemRole = typeof props?.systemRole === "string" ? props.systemRole : null;
-  const isSystemInternal = props?.isSystemInternal === true;
-  if (systemRole === "tasks_inbox") return true;
-  if (systemRole !== null || isSystemInternal) return false;
-  if (doc.spaceId === "_system" || doc.spaceId.startsWith("spc__system")) return false;
-  return true;
+  return doc.visibility === "user" || doc.visibility === "tasks_inbox";
 }
 
 export function deleteDocumentTasksSync(ctx: SqliteRepoContext, documentId: string): void {
   ctx.db.delete(documentTasks).where(eq(documentTasks.docId, documentId)).run();
+}
+
+export function deleteOutlineNodeTasksSync(
+  ctx: SqliteRepoContext,
+  nodeIds: readonly string[],
+): void {
+  if (nodeIds.length === 0) return;
+  ctx.db.delete(documentTasks).where(inArray(documentTasks.id, [...nodeIds])).run();
+}
+
+export function updateDocumentTasksMetadataSync(
+  ctx: SqliteRepoContext,
+  documentId: string,
+  patch: { readonly spaceId?: string | undefined; readonly tagsJson?: string | undefined },
+): void {
+  if (patch.spaceId === undefined && patch.tagsJson === undefined) return;
+  ctx.db
+    .update(documentTasks)
+    .set({
+      ...(patch.spaceId !== undefined ? { spaceId: patch.spaceId } : {}),
+      ...(patch.tagsJson !== undefined ? { tagsJson: patch.tagsJson } : {}),
+    })
+    .where(eq(documentTasks.docId, documentId))
+    .run();
+}
+
+function buildOutlineTaskInsertRow(
+  workspaceId: string,
+  doc: Pick<typeof documents.$inferSelect, "id" | "spaceId">,
+  node: typeof outlineNodes.$inferSelect,
+  lineIndex: number,
+  tagsJson: string,
+): typeof documentTasks.$inferInsert {
+  return {
+    id: node.id,
+    workspaceId,
+    sourceEngine: "outline",
+    docId: doc.id,
+    blockKey: node.id,
+    lineIndex,
+    title: node.contentText || markdownToPlainText(node.contentMarkdown),
+    completed: node.checked === true,
+    priority: node.taskPriority,
+    scheduledDate: node.taskScheduledDate,
+    scheduledStartMin: node.taskScheduledStartMin,
+    durationMin: node.taskDurationMin,
+    dueDate: node.taskDueDate,
+    recurrenceRule: node.taskRecurrenceRule,
+    spaceId: doc.spaceId,
+    tagsJson,
+    updatedAt: node.updatedAt,
+  };
+}
+
+function upsertDocumentTasksDiffSync(
+  ctx: SqliteRepoContext,
+  docId: string,
+  desiredRows: readonly (typeof documentTasks.$inferInsert)[],
+): void {
+  if (desiredRows.length === 0) {
+    deleteDocumentTasksSync(ctx, docId);
+    return;
+  }
+  const existingIds = ctx.db
+    .select({ id: documentTasks.id })
+    .from(documentTasks)
+    .where(eq(documentTasks.docId, docId))
+    .all()
+    .map((r) => r.id);
+  const desiredIdSet = new Set(desiredRows.map((r) => r.id));
+  const staleIds = existingIds.filter((id) => !desiredIdSet.has(id));
+  if (staleIds.length > 0) {
+    ctx.db.delete(documentTasks).where(inArray(documentTasks.id, staleIds)).run();
+  }
+  for (const row of desiredRows) {
+    ctx.db
+      .insert(documentTasks)
+      .values(row)
+      .onConflictDoUpdate({
+        target: documentTasks.id,
+        set: {
+          workspaceId: row.workspaceId,
+          sourceEngine: row.sourceEngine,
+          docId: row.docId,
+          blockKey: row.blockKey,
+          lineIndex: row.lineIndex,
+          title: row.title,
+          completed: row.completed,
+          priority: row.priority,
+          scheduledDate: row.scheduledDate,
+          scheduledStartMin: row.scheduledStartMin,
+          durationMin: row.durationMin,
+          dueDate: row.dueDate,
+          recurrenceRule: row.recurrenceRule,
+          spaceId: row.spaceId,
+          tagsJson: row.tagsJson,
+          updatedAt: row.updatedAt,
+        },
+      })
+      .run();
+  }
+}
+
+export function upsertOutlineNodeTaskSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  doc: Pick<typeof documents.$inferSelect, "id" | "spaceId" | "visibility" | "trashedAt">,
+  node: typeof outlineNodes.$inferSelect,
+): void {
+  if (!isDocRowIndexableForTasks(doc) || node.deletedAt !== null || node.checked === null) {
+    ctx.db.delete(documentTasks).where(eq(documentTasks.id, node.id)).run();
+    return;
+  }
+  const rankRow = ctx.sqlite
+    .query<{ rank: number }, [string, string, string, string]>(
+      `SELECT COUNT(*) AS rank FROM outline_nodes
+       WHERE document_id = ? AND deleted_at IS NULL AND checked IS NOT NULL
+         AND (order_key < ? OR (order_key = ? AND id < ?))`,
+    )
+    .get(doc.id, node.orderKey, node.orderKey, node.id);
+  const tags = loadTagsForDocumentsSync(ctx.db, [doc.id]).get(doc.id) ?? [];
+  const row = buildOutlineTaskInsertRow(
+    workspaceId,
+    doc,
+    node,
+    rankRow?.rank ?? 0,
+    JSON.stringify(tags),
+  );
+  ctx.db
+    .insert(documentTasks)
+    .values(row)
+    .onConflictDoUpdate({
+      target: documentTasks.id,
+      set: {
+        lineIndex: row.lineIndex,
+        title: row.title,
+        completed: row.completed,
+        priority: row.priority,
+        scheduledDate: row.scheduledDate,
+        scheduledStartMin: row.scheduledStartMin,
+        durationMin: row.durationMin,
+        dueDate: row.dueDate,
+        recurrenceRule: row.recurrenceRule,
+        spaceId: row.spaceId,
+        tagsJson: row.tagsJson,
+        updatedAt: row.updatedAt,
+      },
+    })
+    .run();
 }
 
 export function syncDocumentTasksForDocumentSync(
@@ -69,30 +208,10 @@ export function syncDocumentTasksForDocumentSync(
       .orderBy(asc(outlineNodes.orderKey), asc(outlineNodes.id))
       .all();
 
-    const rows: (typeof documentTasks.$inferInsert)[] = taskNodes.map((node, index) => ({
-      id: node.id,
-      workspaceId,
-      sourceEngine: "outline",
-      docId: doc.id,
-      blockKey: node.id,
-      lineIndex: index,
-      title: node.contentText || markdownToPlainText(node.contentMarkdown),
-      completed: node.checked === true,
-      priority: node.taskPriority,
-      scheduledDate: node.taskScheduledDate,
-      scheduledStartMin: node.taskScheduledStartMin,
-      durationMin: node.taskDurationMin,
-      dueDate: node.taskDueDate,
-      recurrenceRule: node.taskRecurrenceRule,
-      spaceId: doc.spaceId,
-      tagsJson,
-      updatedAt: node.updatedAt,
-    }));
-
-    deleteDocumentTasksSync(ctx, doc.id);
-    if (rows.length > 0) {
-      ctx.db.insert(documentTasks).values(rows).run();
-    }
+    const rows = taskNodes.map((node, index) =>
+      buildOutlineTaskInsertRow(workspaceId, doc, node, index, tagsJson),
+    );
+    upsertDocumentTasksDiffSync(ctx, doc.id, rows);
     return rows.map((r) => mapDocumentTaskRow(r as typeof documentTasks.$inferSelect));
   }
 
@@ -153,10 +272,7 @@ export function syncDocumentTasksForDocumentSync(
     updatedAt: doc.updatedAt,
   }));
 
-  deleteDocumentTasksSync(ctx, doc.id);
-  if (mdRows.length > 0) {
-    ctx.db.insert(documentTasks).values(mdRows).run();
-  }
+  upsertDocumentTasksDiffSync(ctx, doc.id, mdRows);
   return mdRows.map((r) => mapDocumentTaskRow(r as typeof documentTasks.$inferSelect));
 }
 
@@ -171,8 +287,7 @@ export function listDocumentTasksSync(
   const conds: SQL[] = [
     eq(documentTasks.workspaceId, workspaceId),
     isNull(documents.trashedAt),
-    sql`(${documents.propertiesJson} IS NULL OR json_extract(${documents.propertiesJson}, '$.systemRole') = 'tasks_inbox' OR (json_extract(${documents.propertiesJson}, '$.systemRole') IS NULL AND coalesce(json_extract(${documents.propertiesJson}, '$.isSystemInternal'), 0) != 1))`,
-    sql`(${documentTasks.spaceId} != '_system' OR json_extract(${documents.propertiesJson}, '$.systemRole') = 'tasks_inbox')`,
+    inArray(documents.visibility, ["user", "tasks_inbox"]),
   ];
 
   if (filter?.status === "open") {

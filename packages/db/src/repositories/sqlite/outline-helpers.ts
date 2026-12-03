@@ -9,13 +9,67 @@ import {
   type AuditBatchId,
   type ExecutionMode,
   type OutlineNode,
+  type OutlineNodeId,
+  type ThreadBindingId,
 } from "@inkade/core";
+import type { TaskPriority, TaskRecurrenceRule, TaskScheduleSlot } from "@inkade/core";
 import { documents, outlineNodes } from "../../schema/sqlite.ts";
-import type {
-  InsertOutlineNodeDirectInput,
-  ResolveOrderKeyOptions,
-  UpdateOutlineNodeDirectPatch,
-} from "../ports/outline.port.ts";
+
+export interface ResolveOrderKeyOptions {
+  readonly excludeNodeId?: string | undefined;
+  readonly afterNodeId?: string | null | undefined;
+  readonly beforeNodeId?: string | null | undefined;
+  readonly explicitOrderKey?: string | undefined;
+}
+
+export interface InsertOutlineNodeRowInput {
+  readonly id?: OutlineNodeId | undefined;
+  readonly documentId: string;
+  readonly parentNodeId: string | null;
+  readonly orderKey: string;
+  readonly contentMarkdown: string;
+  readonly contentText: string;
+  readonly noteMarkdown: string;
+  readonly noteText: string;
+  readonly checked: boolean | null;
+  readonly collapsed: boolean;
+  readonly authorType: "human" | "agent";
+  readonly authorId: string | null;
+  readonly sourceBindingId: ThreadBindingId | string | null;
+  readonly mirrorOfNodeId: string | null;
+  readonly priority?: TaskPriority | null | undefined;
+  readonly scheduledDate?: string | null | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
+  readonly scheduledStartMin?: number | null | undefined;
+  readonly dueDate?: string | null | undefined;
+  readonly durationMin?: number | null | undefined;
+  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
+  readonly completedAt?: string | null | undefined;
+  readonly spawnedNextNodeId?: string | null | undefined;
+  readonly ts?: string | undefined;
+}
+
+export interface UpdateOutlineNodeRowPatch {
+  readonly contentMarkdown?: string | undefined;
+  readonly contentText?: string | undefined;
+  readonly noteMarkdown?: string | undefined;
+  readonly noteText?: string | undefined;
+  readonly checked?: boolean | null | undefined;
+  readonly collapsed?: boolean | undefined;
+  readonly sourceBindingId?: ThreadBindingId | string | null | undefined;
+  readonly mirrorOfNodeId?: string | null | undefined;
+  readonly rolledOverToDocId?: string | null | undefined;
+  readonly priority?: TaskPriority | null | undefined;
+  readonly scheduledDate?: string | null | undefined;
+  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
+  readonly scheduledStartMin?: number | null | undefined;
+  readonly dueDate?: string | null | undefined;
+  readonly durationMin?: number | null | undefined;
+  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
+  readonly completedAt?: string | null | undefined;
+  readonly spawnedNextNodeId?: string | null | undefined;
+  readonly updatedAt: string;
+}
 import {
   addDocumentTagsSync,
   nowIso,
@@ -25,7 +79,10 @@ import {
 } from "./helpers.ts";
 import { mapOutlineNodeRow } from "./mappers.ts";
 import { recordOutlinePostMutationRevisionSync } from "./revision-helpers.ts";
-import { syncDocumentTasksForDocumentSync } from "./task-sync-helpers.ts";
+import {
+  updateDocumentTasksMetadataSync,
+  upsertOutlineNodeTaskSync,
+} from "./task-sync-helpers.ts";
 
 export function syncOutlineNodeContentEffectsSync(
   ctx: SqliteRepoContext,
@@ -50,8 +107,10 @@ export function syncOutlineNodeContentEffectsSync(
   );
   const tags = extractInlineTags(combined);
   if (tags.length > 0) {
-    addDocumentTagsSync(ctx.sqlite, ctx.db, params.doc.id, tags);
-    syncDocumentTasksForDocumentSync(ctx, params.workspaceId, params.doc.id);
+    const updatedTags = addDocumentTagsSync(ctx.sqlite, ctx.db, params.doc.id, tags);
+    updateDocumentTasksMetadataSync(ctx, params.doc.id, {
+      tagsJson: JSON.stringify(updatedTags),
+    });
   }
   upsertFtsEntrySync(ctx.sqlite, {
     entityKey: `nod:${params.nodeId}`,
@@ -208,7 +267,7 @@ export function resolveOutlineOrderKeySync(
 
 export function insertOutlineNodeRowSync(
   ctx: SqliteRepoContext,
-  input: InsertOutlineNodeDirectInput,
+  input: InsertOutlineNodeRowInput,
 ): OutlineNode {
   const ts = input.ts ?? nowIso();
   const row: typeof outlineNodes.$inferSelect = {
@@ -241,13 +300,21 @@ export function insertOutlineNodeRowSync(
     deletedAt: null,
   };
   ctx.db.insert(outlineNodes).values(row).run();
-  const docRow = ctx.db
-    .select({ workspaceId: documents.workspaceId })
-    .from(documents)
-    .where(eq(documents.id, input.documentId))
-    .get();
-  if (docRow && input.checked !== null) {
-    syncDocumentTasksForDocumentSync(ctx, docRow.workspaceId, input.documentId);
+  if (input.checked !== null) {
+    const docRow = ctx.db
+      .select({
+        id: documents.id,
+        workspaceId: documents.workspaceId,
+        spaceId: documents.spaceId,
+        visibility: documents.visibility,
+        trashedAt: documents.trashedAt,
+      })
+      .from(documents)
+      .where(eq(documents.id, input.documentId))
+      .get();
+    if (docRow) {
+      upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, row);
+    }
   }
   return mapOutlineNodeRow(row);
 }
@@ -256,7 +323,7 @@ export function updateOutlineNodeRowSync(
   ctx: SqliteRepoContext,
   documentId: string,
   nodeId: string,
-  patch: UpdateOutlineNodeDirectPatch,
+  patch: UpdateOutlineNodeRowPatch,
 ): OutlineNode {
   ctx.db
     .update(outlineNodes)
@@ -283,15 +350,22 @@ export function updateOutlineNodeRowSync(
     })
     .where(and(eq(outlineNodes.documentId, documentId), eq(outlineNodes.id, nodeId)))
     .run();
+  const updatedRow = requireActiveNodeSync(ctx, documentId, nodeId);
   const docRow = ctx.db
-    .select({ workspaceId: documents.workspaceId })
+    .select({
+      id: documents.id,
+      workspaceId: documents.workspaceId,
+      spaceId: documents.spaceId,
+      visibility: documents.visibility,
+      trashedAt: documents.trashedAt,
+    })
     .from(documents)
     .where(eq(documents.id, documentId))
     .get();
   if (docRow) {
-    syncDocumentTasksForDocumentSync(ctx, docRow.workspaceId, documentId);
+    upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, updatedRow);
   }
-  return mapOutlineNodeRow(requireActiveNodeSync(ctx, documentId, nodeId));
+  return mapOutlineNodeRow(updatedRow);
 }
 
 export function recordOutlineOrTouchDocSync(

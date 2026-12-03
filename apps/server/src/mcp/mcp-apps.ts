@@ -1,8 +1,10 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   documentIdSchema,
+  escapeHtml,
   InkadeError,
   INKADE_EMBED_PROTOCOL,
+  isPlainRecord,
   type DocumentId,
 } from "@inkade/core";
 import { z } from "zod";
@@ -35,10 +37,6 @@ export const showInkadeViewInputShape = {
 
 export const showInkadeViewInputSchema = z.object(showInkadeViewInputShape);
 export type ShowInkadeViewInput = z.infer<typeof showInkadeViewInputSchema>;
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isCapabilityEntryEnabled(value: unknown): boolean {
   if (value === true) return true;
@@ -225,15 +223,6 @@ export function buildInkadeViewUrls(options: {
     browserUrl: browserUrlObj.toString(),
     expectedOrigin: embedUrlObj.origin,
   };
-}
-
-function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function serializeInlineScriptJson(value: unknown): string {

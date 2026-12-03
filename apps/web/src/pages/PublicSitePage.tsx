@@ -155,7 +155,6 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
       createdAt: activeDocument.createdAt,
       updatedAt: activeDocument.updatedAt,
       contentMarkdown: activeDocument.contentMarkdown,
-      contentJson: null,
       contentText: activeDocument.excerpt,
     };
     if (activeDocument.kind === "outline") return { ...base, kind: "outline" };

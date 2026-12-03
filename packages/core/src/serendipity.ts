@@ -1,5 +1,5 @@
 import type { DocumentId } from "./ids.ts";
-import { fnv1a32 } from "./rag.ts";
+import { fnv1a32 } from "./utils/index.ts";
 import type { DocumentSummary } from "./types/index.ts";
 
 export type SerendipityDocCandidate = Pick<

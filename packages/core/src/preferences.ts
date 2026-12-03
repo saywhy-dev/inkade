@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { libraryViewModeSchema, sortDirectionSchema } from "./types/index.ts";
+import { isPlainRecord } from "./utils/index.ts";
 
 export const WORKSPACE_CANVAS_WIDTHS = ["fluid", "centered"] as const;
 export const workspaceCanvasWidthSchema = z.enum(WORKSPACE_CANVAS_WIDTHS);
@@ -212,16 +213,6 @@ export const INBOX_TABS = ["exceptions", "digest", "clips", "snoozed"] as const;
 export const inboxTabSchema = z.enum(INBOX_TABS);
 export type InboxTabPref = z.infer<typeof inboxTabSchema>;
 
-/** Maps legacy 6-tab Inbox values cleanly onto the Quiet Autonomy 4-bucket tabs. */
-export function normalizeLegacyInboxTab(value: unknown): InboxTabPref | undefined {
-  if (typeof value !== "string") return undefined;
-  const direct = inboxTabSchema.safeParse(value);
-  if (direct.success) return direct.data;
-  if (value === "approvals" || value === "alerts") return "exceptions";
-  if (value === "reviews" || value === "all") return "digest";
-  return undefined;
-}
-
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
 
@@ -302,7 +293,7 @@ export const threadsPreferencesSchema = z.object({
 });
 
 const inboxPreferencesBaseShape = {
-  defaultTab: z.preprocess((val) => normalizeLegacyInboxTab(val) ?? val, inboxTabSchema),
+  defaultTab: inboxTabSchema,
 };
 
 export const inboxPreferencesSchema = z.object({
@@ -440,10 +431,6 @@ export function cloneDefaultUserPreferences(): UserPreferences {
   };
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function stripInvalidFields(
   input: Record<string, unknown>,
   shape: Record<string, z.ZodTypeAny>,
@@ -495,12 +482,7 @@ export function parseUserPreferences(raw: unknown): UserPreferences {
       ? stripInvalidFields(raw.threads, threadsPreferencesSchema.shape)
       : undefined,
     inbox: isPlainRecord(raw.inbox)
-      ? stripInvalidFields(
-          raw.inbox.defaultTab !== undefined
-            ? { ...raw.inbox, defaultTab: normalizeLegacyInboxTab(raw.inbox.defaultTab) }
-            : raw.inbox,
-          inboxPreferencesSchema.shape,
-        )
+      ? stripInvalidFields(raw.inbox, inboxPreferencesSchema.shape)
       : undefined,
     layout: isPlainRecord(raw.layout)
       ? stripInvalidFields(raw.layout, layoutPreferencesSchema.shape)

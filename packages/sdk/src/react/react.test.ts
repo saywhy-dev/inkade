@@ -60,7 +60,6 @@ function makeDoc(id: ReturnType<typeof asDocumentId>, kind: DocumentRecord["kind
     slug: "test-doc",
     dailyDate: null,
     contentMarkdown: "",
-    contentJson: null,
     contentText: "",
     excerpt: "",
     tags: [],

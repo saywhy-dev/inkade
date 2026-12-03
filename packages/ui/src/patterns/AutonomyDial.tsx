@@ -1,7 +1,6 @@
 "use client";
 
-import type { AutonomyLevel, AutonomyPolicySummary, QuietGovernanceSummary } from "@inkade/core";
-import { AUTONOMY_LEVELS } from "@inkade/core";
+import { EXECUTION_MODES, type ExecutionMode, type QuietGovernanceSummary } from "@inkade/core";
 import { type InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { LockIcon } from "@solar-icons/react/linear/lock";
@@ -13,10 +12,10 @@ import { SegmentedControl, SegmentedControlItem } from "../primitives/segmented-
 
 type SettingsTranslationKey = `settings.${keyof InkadeTranslationSchema["settings"]}`;
 
-const STOP_LABEL_KEYS: Readonly<Record<AutonomyLevel, SettingsTranslationKey>> = {
-  auto: "settings.autonomyStopAuto",
-  draft: "settings.autonomyStopDraft",
-  ask: "settings.autonomyStopAsk",
+const STOP_LABEL_KEYS: Readonly<Record<ExecutionMode, SettingsTranslationKey>> = {
+  autonomous: "settings.autonomyStopAuto",
+  sandbox_only: "settings.autonomyStopDraft",
+  read_only: "settings.autonomyStopAsk",
 };
 
 const ACTION_LABEL_KEYS: Readonly<Record<string, SettingsTranslationKey>> = {
@@ -29,10 +28,9 @@ const ACTION_LABEL_KEYS: Readonly<Record<string, SettingsTranslationKey>> = {
 };
 
 export interface AutonomyDialProps {
-  readonly value: AutonomyLevel;
-  readonly onChange?: ((level: AutonomyLevel) => void) | undefined;
-  readonly policy: AutonomyPolicySummary;
-  readonly quietSummary?: QuietGovernanceSummary | undefined;
+  readonly value: ExecutionMode;
+  readonly onChange?: ((mode: ExecutionMode) => void) | undefined;
+  readonly summary: QuietGovernanceSummary;
   readonly disabled?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
   readonly variant?: "card" | "embedded" | undefined;
@@ -48,8 +46,7 @@ export interface AutonomyDialProps {
 export function AutonomyDial({
   value,
   onChange,
-  policy,
-  quietSummary,
+  summary,
   disabled = false,
   readOnly = false,
   variant = "card",
@@ -59,8 +56,8 @@ export function AutonomyDial({
   const isEmbedded = variant === "embedded";
   const interactive = Boolean(onChange) && !disabled && !readOnly;
 
-  const allowedActions = quietSummary?.allowedActions ?? policy.autoActions;
-  const blockedActions = quietSummary?.blockedActions ?? policy.lockedActions;
+  const allowedActions = summary.allowedActions;
+  const blockedActions = summary.blockedActions;
 
   return (
     <div
@@ -69,7 +66,7 @@ export function AutonomyDial({
         !isEmbedded && "rounded-lg border border-border bg-card p-3.5 sm:p-4",
         className,
       )}
-      data-level={value}
+      data-mode={value}
       data-slot="autonomy-dial"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -90,22 +87,22 @@ export function AutonomyDial({
         className="grid w-full grid-cols-1 sm:grid-cols-3"
         role="radiogroup"
       >
-        {AUTONOMY_LEVELS.map((level) => {
-          const checked = value === level;
+        {EXECUTION_MODES.map((mode) => {
+          const checked = value === mode;
           return (
             <SegmentedControlItem
               aria-checked={checked}
-              data-autonomy-stop={level}
+              data-autonomy-stop={mode}
               data-checked={checked ? "" : undefined}
               disabled={!interactive}
-              key={level}
+              key={mode}
               onClick={() => {
                 if (!interactive) return;
-                onChange?.(level);
+                onChange?.(mode);
               }}
               role="radio"
             >
-              {t(STOP_LABEL_KEYS[level])}
+              {t(STOP_LABEL_KEYS[mode])}
             </SegmentedControlItem>
           );
         })}
@@ -133,7 +130,7 @@ export function AutonomyDial({
               );
             })}
           </div>
-          {value === "ask" && (
+          {value === "read_only" && (
             <span className="text-[11px] text-muted-foreground">
               {t("settings.autonomyNoAutoActions")}
             </span>
@@ -162,7 +159,7 @@ export function AutonomyDial({
             })}
           </div>
           <span className="text-[11px] leading-relaxed text-muted-foreground">
-            {value === "ask"
+            {value === "read_only"
               ? t("settings.autonomyNoAutoActions")
               : t("settings.autonomyNoExtraApprovals")}
           </span>

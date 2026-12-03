@@ -84,13 +84,13 @@ describe("Phase 41 SQLite document_tasks sync and ICS calendar repositories", ()
       const repos = createSqliteRepositories(sqlite, db);
       const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
 
-      const sub = await repos.searchConfig.createCalendarSubscription(workspace.id, {
+      const sub = await repos.calendar.createCalendarSubscription(workspace.id, {
         name: "Team Calendar",
         url: "https://calendar.example.com/team.ics",
         color: "#0ea5e9",
       });
 
-      const cached = await repos.searchConfig.replaceCalendarEventsCache(workspace.id, sub.id, [
+      const cached = await repos.calendar.replaceCalendarEventsCache(workspace.id, sub.id, [
         {
           uid: "evt-1",
           title: "Weekly Architecture Sync",
@@ -106,13 +106,13 @@ describe("Phase 41 SQLite document_tasks sync and ICS calendar repositories", ()
       ]);
       expect(cached).toHaveLength(1);
 
-      const loaded = await repos.searchConfig.listCalendarEventsCache(workspace.id);
+      const loaded = await repos.calendar.listCalendarEventsCache(workspace.id);
       expect(loaded).toHaveLength(1);
       expect(loaded[0]?.subscriptionName).toBe("Team Calendar");
       expect(loaded[0]?.color).toBe("#0ea5e9");
 
-      await repos.searchConfig.updateCalendarSubscription(workspace.id, sub.id, { enabled: false });
-      expect(await repos.searchConfig.listCalendarEventsCache(workspace.id)).toHaveLength(0);
+      await repos.calendar.updateCalendarSubscription(workspace.id, sub.id, { enabled: false });
+      expect(await repos.calendar.listCalendarEventsCache(workspace.id)).toHaveLength(0);
     } finally {
       sqlite.close();
     }

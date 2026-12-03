@@ -1,8 +1,6 @@
 import {
   asOutlineNodeId,
-  createId,
   extractInlineTags,
-  ID_PREFIXES,
   InkadeError,
   markdownToPlainText,
   type ActorType,
@@ -23,7 +21,7 @@ import type {
   OutlineRepo,
   OutlineRevisionRestoreResult,
   RevisionLinkRepo,
-  SearchConfigRepo,
+  SearchFtsRepo,
   TransactionRunner,
 } from "@inkade/db";
 
@@ -32,7 +30,7 @@ export interface OutlineTxRepos {
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly searchFtsRepo: SearchFtsRepo;
 }
 
 export interface OutlineTxActorOptions {
@@ -43,7 +41,7 @@ export interface OutlineTxActorOptions {
 }
 
 async function syncNodeSideEffects(
-  repos: Pick<OutlineTxRepos, "revisionLinkRepo" | "searchConfigRepo">,
+  repos: Pick<OutlineTxRepos, "revisionLinkRepo" | "searchFtsRepo">,
   workspaceId: WorkspaceId,
   doc: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "title">,
   node: OutlineNode,
@@ -59,7 +57,7 @@ async function syncNodeSideEffects(
     node.id,
     combinedMarkdown,
   );
-  await repos.searchConfigRepo.upsertFtsEntry({
+  await repos.searchFtsRepo.upsertFtsEntry({
     entityKey: `nod:${node.id}`,
     workspaceId,
     entityType: "outline_node",
@@ -70,33 +68,6 @@ async function syncNodeSideEffects(
     title: doc.title,
     body: [node.contentText, node.noteText].filter(Boolean).join(" "),
   });
-}
-
-function collectSubtreeIds(
-  rootId: string,
-  nodeMap: ReadonlyMap<string, OutlineNode>,
-): OutlineNodeId[] {
-  const result: OutlineNodeId[] = [asOutlineNodeId(rootId)];
-  const visited = new Set<string>([rootId]);
-  const childrenByParent = new Map<string, OutlineNode[]>();
-  for (const node of nodeMap.values()) {
-    if (!node.parentNodeId) continue;
-    const list = childrenByParent.get(node.parentNodeId);
-    if (list) list.push(node);
-    else childrenByParent.set(node.parentNodeId, [node]);
-  }
-  const queue = [rootId];
-  while (queue.length > 0) {
-    const parentId = queue.shift()!;
-    const children = childrenByParent.get(parentId) ?? [];
-    for (const child of children) {
-      if (visited.has(child.id)) continue;
-      visited.add(child.id);
-      result.push(child.id);
-      queue.push(child.id);
-    }
-  }
-  return result;
 }
 
 function orderSnapshotTopologically(snapshot: readonly OutlineNode[]): OutlineNode[] {
@@ -150,64 +121,55 @@ export async function batchMutateOutlineInTx(
     const updated: OutlineNode[] = [];
     const moved: OutlineNode[] = [];
     const deletedIds: OutlineNodeId[] = [];
-    const inlineTags = new Set<string>();
 
-    const resolveOptionalId = (raw?: string | null): string | null => {
+    const resolveOptionalNodeId = (raw?: string | null): OutlineNodeId | null => {
       if (!raw) return null;
-      return tempIdMap[raw] ?? raw;
+      return asOutlineNodeId(tempIdMap[raw] ?? raw);
     };
     const resolveRequiredId = (raw: string): string => tempIdMap[raw] ?? raw;
 
     for (const op of operations) {
       if (op.op === "create") {
-        const parentNodeId = resolveOptionalId(op.parentNodeId);
-        const orderKey = await repos.outlineRepo.resolveOrderKeyForParent(doc.id, parentNodeId, {
-          afterNodeId: resolveOptionalId(op.afterNodeId),
-          beforeNodeId: resolveOptionalId(op.beforeNodeId),
-          explicitOrderKey: op.orderKey,
-        });
-        const nodeId = createId(ID_PREFIXES.outlineNode);
-        const contentMarkdown = op.contentMarkdown;
-        const noteMarkdown = op.noteMarkdown ?? "";
-        const checked = op.checked ?? null;
-        const node = await repos.outlineRepo.insertOutlineNodeDirect({
-          id: nodeId,
-          documentId: doc.id,
-          parentNodeId,
-          orderKey,
-          contentMarkdown,
-          contentText: markdownToPlainText(contentMarkdown),
-          noteMarkdown,
-          noteText: markdownToPlainText(noteMarkdown),
-          checked,
-          collapsed: op.collapsed ?? false,
-          authorType: op.authorType ?? (actorType === "agent" ? "agent" : "human"),
-          authorId: op.authorId ?? actorId,
-          sourceBindingId: op.sourceBindingId ?? null,
-          mirrorOfNodeId: resolveOptionalId(op.mirrorOfNodeId),
-          priority: op.priority ?? null,
-          scheduledDate:
-            op.scheduledDate !== undefined
-              ? op.scheduledDate
-              : checked !== null
-                ? doc.dailyDate
-                : null,
-          scheduledSlot: op.scheduledSlot ?? null,
-          scheduledStartMin: op.scheduledStartMin ?? null,
-          dueDate: op.dueDate ?? null,
-          durationMin: op.durationMin ?? null,
-          recurrenceRule: op.recurrenceRule ?? null,
-          completedAt: checked === true ? now : null,
-          spawnedNextNodeId: null,
-          ts: now,
-        });
+        const node = await repos.outlineRepo.createOutlineNode(
+          workspaceId,
+          {
+            documentId: doc.id,
+            parentNodeId: resolveOptionalNodeId(op.parentNodeId),
+            ...(op.afterNodeId !== undefined
+              ? { afterNodeId: resolveOptionalNodeId(op.afterNodeId) }
+              : {}),
+            ...(op.beforeNodeId !== undefined
+              ? { beforeNodeId: resolveOptionalNodeId(op.beforeNodeId) }
+              : {}),
+            ...(op.orderKey !== undefined ? { orderKey: op.orderKey } : {}),
+            contentMarkdown: op.contentMarkdown,
+            ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
+            ...(op.checked !== undefined ? { checked: op.checked } : {}),
+            ...(op.collapsed !== undefined ? { collapsed: op.collapsed } : {}),
+            authorType: op.authorType ?? (actorType === "agent" ? "agent" : "human"),
+            authorId: op.authorId ?? actorId,
+            ...(op.sourceBindingId !== undefined ? { sourceBindingId: op.sourceBindingId } : {}),
+            ...(op.mirrorOfNodeId !== undefined
+              ? { mirrorOfNodeId: resolveOptionalNodeId(op.mirrorOfNodeId) }
+              : {}),
+            ...(op.priority !== undefined ? { priority: op.priority } : {}),
+            ...(op.scheduledDate !== undefined ? { scheduledDate: op.scheduledDate } : {}),
+            ...(op.scheduledSlot !== undefined ? { scheduledSlot: op.scheduledSlot } : {}),
+            ...(op.scheduledStartMin !== undefined
+              ? { scheduledStartMin: op.scheduledStartMin }
+              : {}),
+            ...(op.dueDate !== undefined ? { dueDate: op.dueDate } : {}),
+            ...(op.durationMin !== undefined ? { durationMin: op.durationMin } : {}),
+            ...(op.recurrenceRule !== undefined ? { recurrenceRule: op.recurrenceRule } : {}),
+          },
+          { recordRevision: false, timestamp: now },
+        );
 
         if (op.tempId) {
           tempIdMap[op.tempId] = node.id;
         }
         nodeMap.set(node.id, node);
         created.push(node);
-        await syncNodeSideEffects(repos, workspaceId, doc, node, inlineTags);
         continue;
       }
 
@@ -219,57 +181,42 @@ export async function batchMutateOutlineInTx(
         }
 
         const resolvedMirrorId =
-          op.mirrorOfNodeId !== undefined ? resolveOptionalId(op.mirrorOfNodeId) : undefined;
+          op.mirrorOfNodeId !== undefined ? resolveOptionalNodeId(op.mirrorOfNodeId) : undefined;
         if (resolvedMirrorId === targetId) {
           throw new InkadeError("INVALID_PARENT_CYCLE", `Outline node "${targetId}" cannot mirror itself`);
         }
 
-        const nextContentMd = op.contentMarkdown;
-        const nextNoteMd = op.noteMarkdown;
-        const updatedNode = await repos.outlineRepo.updateOutlineNodeDirect(doc.id, targetId, {
-          ...(nextContentMd !== undefined
-            ? {
-                contentMarkdown: nextContentMd,
-                contentText: markdownToPlainText(nextContentMd),
-              }
-            : {}),
-          ...(nextNoteMd !== undefined
-            ? {
-                noteMarkdown: nextNoteMd,
-                noteText: markdownToPlainText(nextNoteMd),
-              }
-            : {}),
-          ...(op.checked !== undefined
-            ? {
-                checked: op.checked,
-                completedAt: op.checked === true ? (existing.completedAt ?? now) : null,
-              }
-            : {}),
-          ...(op.collapsed !== undefined ? { collapsed: op.collapsed } : {}),
-          ...(op.sourceBindingId !== undefined ? { sourceBindingId: op.sourceBindingId } : {}),
-          ...(op.mirrorOfNodeId !== undefined
-            ? { mirrorOfNodeId: resolvedMirrorId }
-            : {}),
-          ...(op.rolledOverToDocId !== undefined
-            ? { rolledOverToDocId: op.rolledOverToDocId }
-            : {}),
-          ...(op.priority !== undefined ? { priority: op.priority } : {}),
-          ...(op.scheduledDate !== undefined ? { scheduledDate: op.scheduledDate } : {}),
-          ...(op.scheduledSlot !== undefined ? { scheduledSlot: op.scheduledSlot } : {}),
-          ...(op.scheduledStartMin !== undefined ? { scheduledStartMin: op.scheduledStartMin } : {}),
-          ...(op.dueDate !== undefined ? { dueDate: op.dueDate } : {}),
-          ...(op.durationMin !== undefined ? { durationMin: op.durationMin } : {}),
-          ...(op.recurrenceRule !== undefined ? { recurrenceRule: op.recurrenceRule } : {}),
-          ...(op.spawnedNextNodeId !== undefined
-            ? { spawnedNextNodeId: op.spawnedNextNodeId }
-            : {}),
-          updatedAt: now,
-        });
+        const updatedNode = await repos.outlineRepo.updateOutlineNode(
+          workspaceId,
+          doc.id,
+          targetId,
+          {
+            ...(op.contentMarkdown !== undefined ? { contentMarkdown: op.contentMarkdown } : {}),
+            ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
+            ...(op.checked !== undefined ? { checked: op.checked } : {}),
+            ...(op.collapsed !== undefined ? { collapsed: op.collapsed } : {}),
+            ...(op.sourceBindingId !== undefined ? { sourceBindingId: op.sourceBindingId } : {}),
+            ...(op.mirrorOfNodeId !== undefined ? { mirrorOfNodeId: resolvedMirrorId } : {}),
+            ...(op.rolledOverToDocId !== undefined
+              ? { rolledOverToDocId: op.rolledOverToDocId }
+              : {}),
+            ...(op.priority !== undefined ? { priority: op.priority } : {}),
+            ...(op.scheduledDate !== undefined ? { scheduledDate: op.scheduledDate } : {}),
+            ...(op.scheduledSlot !== undefined ? { scheduledSlot: op.scheduledSlot } : {}),
+            ...(op.scheduledStartMin !== undefined
+              ? { scheduledStartMin: op.scheduledStartMin }
+              : {}),
+            ...(op.dueDate !== undefined ? { dueDate: op.dueDate } : {}),
+            ...(op.durationMin !== undefined ? { durationMin: op.durationMin } : {}),
+            ...(op.recurrenceRule !== undefined ? { recurrenceRule: op.recurrenceRule } : {}),
+            ...(op.spawnedNextNodeId !== undefined
+              ? { spawnedNextNodeId: op.spawnedNextNodeId }
+              : {}),
+          },
+          { recordRevision: false, timestamp: now },
+        );
         nodeMap.set(updatedNode.id, updatedNode);
         updated.push(updatedNode);
-        if (nextContentMd !== undefined || nextNoteMd !== undefined) {
-          await syncNodeSideEffects(repos, workspaceId, doc, updatedNode, inlineTags);
-        }
         continue;
       }
 
@@ -278,20 +225,21 @@ export async function batchMutateOutlineInTx(
         if (!nodeMap.has(targetId)) {
           throw new InkadeError("NOT_FOUND", `Outline node "${op.nodeId}" not found`);
         }
-        const newParentId = resolveOptionalId(op.parentNodeId);
-        await repos.outlineRepo.assertNoOutlineNodeCycle(doc.id, targetId, newParentId);
-        const orderKey = await repos.outlineRepo.resolveOrderKeyForParent(doc.id, newParentId, {
-          excludeNodeId: targetId,
-          afterNodeId: resolveOptionalId(op.afterNodeId),
-          beforeNodeId: resolveOptionalId(op.beforeNodeId),
-          explicitOrderKey: op.orderKey,
-        });
-        const movedNode = await repos.outlineRepo.moveOutlineNodeDirect(
+        const movedNode = await repos.outlineRepo.moveOutlineNode(
+          workspaceId,
           doc.id,
           targetId,
-          newParentId,
-          orderKey,
-          now,
+          {
+            parentNodeId: resolveOptionalNodeId(op.parentNodeId),
+            ...(op.afterNodeId !== undefined
+              ? { afterNodeId: resolveOptionalNodeId(op.afterNodeId) }
+              : {}),
+            ...(op.beforeNodeId !== undefined
+              ? { beforeNodeId: resolveOptionalNodeId(op.beforeNodeId) }
+              : {}),
+            ...(op.orderKey !== undefined ? { orderKey: op.orderKey } : {}),
+          },
+          { recordRevision: false, timestamp: now },
         );
         nodeMap.set(movedNode.id, movedNode);
         moved.push(movedNode);
@@ -303,19 +251,17 @@ export async function batchMutateOutlineInTx(
         if (!nodeMap.has(targetId)) {
           throw new InkadeError("NOT_FOUND", `Outline node "${op.nodeId}" not found`);
         }
-        const subtreeIds = collectSubtreeIds(targetId, nodeMap);
-        await repos.outlineRepo.softDeleteOutlineNodesDirect(doc.id, subtreeIds, now);
-        await repos.revisionLinkRepo.deleteLinksForNodes(subtreeIds);
-        await repos.searchConfigRepo.deleteNodesFts(subtreeIds);
-        for (const sid of subtreeIds) {
-          nodeMap.delete(sid);
-          deletedIds.push(sid);
+        const deletedSubtree = await repos.outlineRepo.softDeleteOutlineNode(
+          workspaceId,
+          doc.id,
+          targetId,
+          { recordRevision: false, timestamp: now },
+        );
+        for (const removed of deletedSubtree) {
+          nodeMap.delete(removed.id);
+          deletedIds.push(removed.id);
         }
       }
-    }
-
-    if (inlineTags.size > 0) {
-      await repos.documentRepo.addDocumentTags(doc.id, [...inlineTags]);
     }
 
     if (operations.length > 0) {
@@ -396,42 +342,34 @@ export async function rolloverUncheckedNodesInTx(
 
     const oldToNewId = new Map<string, OutlineNodeId>();
     const insertedNodes: OutlineNode[] = [];
-    const inlineTags = new Set<string>();
 
     for (const src of orderedSources) {
       const targetParentId = src.parentNodeId ? (oldToNewId.get(src.parentNodeId) ?? null) : null;
-      const orderKey = await repos.outlineRepo.resolveOrderKeyForParent(toDoc.id, targetParentId);
-      const newId = createId(ID_PREFIXES.outlineNode);
-      oldToNewId.set(src.id, newId);
-
-      const inserted = await repos.outlineRepo.insertOutlineNodeDirect({
-        id: newId,
-        documentId: toDoc.id,
-        parentNodeId: targetParentId,
-        orderKey,
-        contentMarkdown: src.contentMarkdown,
-        contentText: src.contentText,
-        noteMarkdown: src.noteMarkdown ?? "",
-        noteText: src.noteText ?? "",
-        checked: src.checked,
-        collapsed: src.collapsed,
-        authorType: src.authorType,
-        authorId: src.authorId,
-        sourceBindingId: src.sourceBindingId,
-        mirrorOfNodeId: src.mirrorOfNodeId ?? null,
-        priority: src.priority ?? null,
-        scheduledDate: src.scheduledDate ?? toDoc.dailyDate ?? null,
-        scheduledSlot: src.scheduledSlot ?? null,
-        dueDate: src.dueDate ?? null,
-        durationMin: src.durationMin ?? null,
-        recurrenceRule: src.recurrenceRule ?? null,
-        completedAt: null,
-        spawnedNextNodeId: null,
-        ts: now,
-      });
-
+      const inserted = await repos.outlineRepo.createOutlineNode(
+        workspaceId,
+        {
+          documentId: toDoc.id,
+          parentNodeId: targetParentId ? asOutlineNodeId(targetParentId) : null,
+          contentMarkdown: src.contentMarkdown,
+          ...(src.noteMarkdown ? { noteMarkdown: src.noteMarkdown } : {}),
+          checked: src.checked,
+          collapsed: src.collapsed,
+          authorType: src.authorType,
+          authorId: src.authorId,
+          sourceBindingId: src.sourceBindingId,
+          mirrorOfNodeId: src.mirrorOfNodeId ?? null,
+          priority: src.priority ?? null,
+          scheduledDate: src.scheduledDate ?? toDoc.dailyDate ?? null,
+          scheduledSlot: src.scheduledSlot ?? null,
+          scheduledStartMin: src.scheduledStartMin ?? null,
+          dueDate: src.dueDate ?? null,
+          durationMin: src.durationMin ?? null,
+          recurrenceRule: src.recurrenceRule ?? null,
+        },
+        { recordRevision: false, timestamp: now },
+      );
+      oldToNewId.set(src.id, inserted.id);
       insertedNodes.push(inserted);
-      await syncNodeSideEffects(repos, workspaceId, toDoc, inserted, inlineTags);
     }
 
     await repos.outlineRepo.markNodesRolledOver(
@@ -439,10 +377,6 @@ export async function rolloverUncheckedNodesInTx(
       toDoc.id,
       now,
     );
-
-    if (inlineTags.size > 0) {
-      await repos.documentRepo.addDocumentTags(toDoc.id, [...inlineTags]);
-    }
 
     await repos.revisionLinkRepo.recordOutlinePostMutationRevision({
       documentId: toDoc.id,
@@ -490,10 +424,15 @@ export async function restoreOutlineRevisionInTx(
 
     const existingNodes = await repos.outlineRepo.listOutlineNodes(doc.id);
     if (existingNodes.length > 0) {
-      const existingIds = existingNodes.map((n) => n.id);
-      await repos.outlineRepo.softDeleteOutlineNodesDirect(doc.id, existingIds, now);
-      await repos.revisionLinkRepo.deleteLinksForNodes(existingIds);
-      await repos.searchConfigRepo.deleteNodesFts(existingIds);
+      const existingIdSet = new Set(existingNodes.map((n) => n.id));
+      for (const node of existingNodes) {
+        if (!node.parentNodeId || !existingIdSet.has(node.parentNodeId)) {
+          await repos.outlineRepo.softDeleteOutlineNode(workspaceId, doc.id, node.id, {
+            recordRevision: false,
+            timestamp: now,
+          });
+        }
+      }
     }
 
     const orderedSnapshot = orderSnapshotTopologically(targetRevision.outlineSnapshot);

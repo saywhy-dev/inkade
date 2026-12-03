@@ -3,14 +3,14 @@ import {
   type SearchHit,
   type SearchQueryInput,
 } from "@inkade/core";
-import type { SearchConfigRepo, SpaceRepo } from "@inkade/db";
+import type { SearchFtsRepo, SpaceRepo } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export class SearchService {
   constructor(
-    private readonly searchConfigRepo: SearchConfigRepo,
+    private readonly searchFtsRepo: SearchFtsRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
@@ -44,7 +44,7 @@ export class SearchService {
       return [];
     }
 
-    return this.searchConfigRepo.searchFts(principal.workspaceId, input.q, {
+    return this.searchFtsRepo.searchFts(principal.workspaceId, input.q, {
       spaceIds: searchSpaceIds,
       kind: input.kind,
       allowedKinds: principal.scope.allowedKinds,

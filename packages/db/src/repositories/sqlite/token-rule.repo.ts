@@ -161,25 +161,6 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     });
   }
 
-  getProjectScopeRuleById(
-    workspaceId: string,
-    ruleId: string,
-  ): Promise<ProjectScopeRule | null> {
-    return syncToPromise(() => {
-      const row = this.ctx.db
-        .select()
-        .from(projectScopeRules)
-        .where(
-          and(
-            eq(projectScopeRules.workspaceId, workspaceId),
-            eq(projectScopeRules.id, ruleId),
-          ),
-        )
-        .get();
-      return row ? mapProjectRuleRow(row) : null;
-    });
-  }
-
   createProjectScopeRule(
     workspaceId: string,
     input: ProjectScopeRuleInput,

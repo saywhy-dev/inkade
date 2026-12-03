@@ -295,19 +295,6 @@ CREATE TABLE `document_chunks` (
 --> statement-breakpoint
 CREATE INDEX `idx_document_chunks_workspace_doc` ON `document_chunks` (`workspace_id`,`doc_id`);--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_document_chunks_doc_idx` ON `document_chunks` (`doc_id`,`chunk_index`);--> statement-breakpoint
-CREATE TABLE `document_embeddings` (
-	`document_id` text PRIMARY KEY NOT NULL,
-	`workspace_id` text NOT NULL,
-	`model` text NOT NULL,
-	`dimensions` integer NOT NULL,
-	`vector_json` text NOT NULL,
-	`content_hash` text NOT NULL,
-	`updated_at` text NOT NULL,
-	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
-	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
-);
---> statement-breakpoint
-CREATE INDEX `idx_document_embeddings_workspace` ON `document_embeddings` (`workspace_id`,`model`);--> statement-breakpoint
 CREATE TABLE `document_highlights` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -417,6 +404,19 @@ CREATE TABLE `document_templates` (
 );
 --> statement-breakpoint
 CREATE INDEX `idx_document_templates_workspace` ON `document_templates` (`workspace_id`,`kind`);--> statement-breakpoint
+CREATE TABLE `document_triage` (
+	`document_id` text PRIMARY KEY NOT NULL,
+	`workspace_id` text NOT NULL,
+	`archived` integer DEFAULT false NOT NULL,
+	`snoozed_until` text,
+	`marked_unread` integer DEFAULT false NOT NULL,
+	`updated_at` text NOT NULL,
+	FOREIGN KEY (`document_id`) REFERENCES `documents`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`workspace_id`) REFERENCES `workspaces`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE INDEX `idx_document_triage_workspace_archived` ON `document_triage` (`workspace_id`,`archived`);--> statement-breakpoint
+CREATE INDEX `idx_document_triage_workspace_snoozed` ON `document_triage` (`workspace_id`,`snoozed_until`);--> statement-breakpoint
 CREATE TABLE `document_yjs_states` (
 	`document_id` text PRIMARY KEY NOT NULL,
 	`workspace_id` text NOT NULL,
@@ -435,8 +435,9 @@ CREATE TABLE `documents` (
 	`title` text NOT NULL,
 	`slug` text NOT NULL,
 	`daily_date` text,
+	`visibility` text DEFAULT 'user' NOT NULL,
+	`trust_tier` text DEFAULT 'owner_authored' NOT NULL,
 	`content_markdown` text DEFAULT '' NOT NULL,
-	`content_json` text,
 	`content_text` text DEFAULT '' NOT NULL,
 	`excerpt` text DEFAULT '' NOT NULL,
 	`source_url` text,
@@ -454,8 +455,11 @@ CREATE TABLE `documents` (
 );
 --> statement-breakpoint
 CREATE INDEX `idx_documents_workspace_space` ON `documents` (`workspace_id`,`space_id`,`trashed_at`);--> statement-breakpoint
+CREATE INDEX `idx_documents_workspace_visibility` ON `documents` (`workspace_id`,`visibility`,`trashed_at`);--> statement-breakpoint
+CREATE INDEX `idx_documents_workspace_trust_tier` ON `documents` (`workspace_id`,`trust_tier`);--> statement-breakpoint
 CREATE INDEX `idx_documents_workspace_kind` ON `documents` (`workspace_id`,`kind`,`updated_at`);--> statement-breakpoint
 CREATE INDEX `idx_documents_workspace_slug` ON `documents` (`workspace_id`,`slug`);--> statement-breakpoint
+CREATE INDEX `idx_documents_workspace_source_url` ON `documents` (`workspace_id`,`source_url`);--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_documents_workspace_daily_date` ON `documents` (`workspace_id`,`daily_date`) WHERE daily_date IS NOT NULL AND trashed_at IS NULL;--> statement-breakpoint
 CREATE TABLE `highlight_comments` (
 	`id` text PRIMARY KEY NOT NULL,

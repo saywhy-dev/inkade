@@ -11,7 +11,6 @@ import type {
   ExecutionMode,
   RevisionId,
   SpaceId,
-  StorageBucketsResponse,
 } from "@inkade/core";
 
 export interface CreateAuditLogInput {
@@ -47,11 +46,6 @@ export interface ListAuditLogsOptions {
   readonly offset?: number | undefined;
 }
 
-export interface GetStorageBucketsOptions {
-  readonly visibleDocumentIds?: ReadonlySet<DocumentId | string> | "*" | undefined;
-  readonly quotaLimitBytes?: number | undefined;
-}
-
 export interface AuditRepo {
   createAuditLog(workspaceId: string, input: CreateAuditLogInput): Promise<AuditLogRecord>;
   getAuditLogById(
@@ -71,8 +65,4 @@ export interface AuditRepo {
     auditLogIds: readonly (AuditLogId | string)[],
     reversedByAuditId: AuditLogId | string,
   ): Promise<void>;
-  getStorageBuckets(
-    workspaceId: string,
-    options?: GetStorageBucketsOptions,
-  ): Promise<StorageBucketsResponse>;
 }

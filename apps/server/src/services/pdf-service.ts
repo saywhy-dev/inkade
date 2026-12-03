@@ -21,10 +21,11 @@ import {
 } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
+  type AiConfigRepo,
   type AttachmentRepo,
   type DocumentRepo,
   type OutlineRepo,
-  type SearchConfigRepo,
+  type SearchFtsRepo,
   type SpaceRepo,
 } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
@@ -75,7 +76,8 @@ export class PdfService {
       readonly documentRepo: DocumentRepo;
       readonly outlineRepo: OutlineRepo;
       readonly spaceRepo: SpaceRepo;
-      readonly searchConfigRepo: SearchConfigRepo;
+      readonly searchFtsRepo: SearchFtsRepo;
+      readonly aiConfigRepo: AiConfigRepo;
       readonly attachmentService: AttachmentService;
       readonly documentService: DocumentService;
       readonly outlineService: OutlineService;
@@ -126,7 +128,7 @@ export class PdfService {
   ): Promise<void> {
     for (const p of pages) {
       if (!p.text.trim()) continue;
-      await this.deps.searchConfigRepo.upsertFtsEntry({
+      await this.deps.searchFtsRepo.upsertFtsEntry({
         entityKey: `pdf:${asset.id}:p${p.page}`,
         workspaceId,
         entityType: "document",
@@ -516,7 +518,7 @@ export class PdfService {
 
     const pageEntry = (asset.extractedPages ?? []).find((p) => p.page === input.page);
     const pageText = pageEntry?.text?.trim() ?? "";
-    const settings = await this.deps.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     const canUseLlm =
       pageText.length > 0 &&
       settings.enabled &&

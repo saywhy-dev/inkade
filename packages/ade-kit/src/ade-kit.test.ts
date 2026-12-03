@@ -360,7 +360,6 @@ describe("dispatch & companion reply helpers", () => {
       slug: "daily-2026-11-24",
       dailyDate: "2026-11-24",
       contentMarkdown: "",
-      contentJson: null,
       contentText: "",
       excerpt: "",
       tags: [],

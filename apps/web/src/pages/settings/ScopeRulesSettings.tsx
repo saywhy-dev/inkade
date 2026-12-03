@@ -2,10 +2,10 @@ import {
   type ApiTokenId,
   asProjectRuleId,
   asSpaceId,
-  autonomyLevelToScopePatch,
-  deriveAutonomyPolicy,
+  deriveQuietGovernanceSummary,
   PROJECT_SCOPE_RULE_MATCH_TYPES,
-  type AutonomyLevel,
+  quietModeToScopePatch,
+  type ExecutionMode,
   type ProjectRuleId,
   type ProjectScopeRule,
   type ProjectScopeRuleMatchType,
@@ -155,7 +155,7 @@ export function ScopeRulesSettings(): React.ReactElement {
       },
     [primaryActiveToken?.scope, whoamiQuery.data?.scope],
   );
-  const effectivePolicy = useMemo(() => deriveAutonomyPolicy(effectiveScope), [effectiveScope]);
+  const effectiveSummary = useMemo(() => deriveQuietGovernanceSummary(effectiveScope), [effectiveScope]);
 
   const updateTokenAutonomyMutation = useMutation({
     mutationFn: (vars: { readonly id: ApiTokenId; readonly scope: TokenScope }) =>
@@ -280,19 +280,19 @@ export function ScopeRulesSettings(): React.ReactElement {
           disabled={updateTokenAutonomyMutation.isPending}
           onChange={
             primaryActiveToken
-              ? (level: AutonomyLevel) =>
+              ? (mode: ExecutionMode) =>
                   updateTokenAutonomyMutation.mutate({
                     id: primaryActiveToken.id,
                     scope: {
                       ...primaryActiveToken.scope,
-                      ...autonomyLevelToScopePatch(level),
+                      ...quietModeToScopePatch(mode),
                     },
                   })
               : undefined
           }
-          policy={effectivePolicy}
           readOnly={!primaryActiveToken}
-          value={effectivePolicy.level}
+          summary={effectiveSummary}
+          value={effectiveSummary.mode}
           variant="embedded"
         />
       </div>

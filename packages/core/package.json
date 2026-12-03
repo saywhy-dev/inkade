@@ -14,8 +14,6 @@
     "github-slugger": "^2.0.0",
     "gpt-tokenizer": "^4.1.2",
     "mdast-util-to-string": "^4.0.0",
-    "mdast-util-wiki-link": "^0.1.2",
-    "micromark-extension-wiki-link": "^0.0.4",
     "nanoid": "^6.0.0",
     "picomatch": "^4.0.7",
     "remark-frontmatter": "^5.0.0",

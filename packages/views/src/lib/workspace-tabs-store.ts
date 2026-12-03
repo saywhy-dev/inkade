@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentKind } from "@inkade/core";
+import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 
@@ -105,11 +105,6 @@ const safeStateStorage: StateStorage = {
     memoryFallbackStorage.delete(name);
   },
 };
-
-function clampSplitRatio(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_SPLIT_PRIMARY_RATIO;
-  return Math.max(MIN_SPLIT_PRIMARY_RATIO, Math.min(MAX_SPLIT_PRIMARY_RATIO, Math.round(value)));
-}
 
 let tabCounter = 0;
 
@@ -390,7 +385,9 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
 
       setSplitPrimaryRatio: (ratio) =>
         set((prev) => {
-          const clamped = clampSplitRatio(ratio);
+          const clamped = Number.isFinite(ratio)
+            ? clamp(Math.round(ratio), MIN_SPLIT_PRIMARY_RATIO, MAX_SPLIT_PRIMARY_RATIO)
+            : DEFAULT_SPLIT_PRIMARY_RATIO;
           return Math.abs(prev.splitPrimaryRatio - clamped) < 0.25
             ? prev
             : { splitPrimaryRatio: clamped };

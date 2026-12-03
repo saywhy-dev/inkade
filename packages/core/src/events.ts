@@ -258,12 +258,3 @@ export type PublishableInkadeEvent<K extends InkadeEventType = InkadeEventType> 
 }[K];
 
 export type InkadeEventEnvelope<K extends InkadeEventType = InkadeEventType> = InkadeEvent<K>;
-
-/**
- * Abstraction boundary reserved for local-first Yjs sync without rewriting UI surfaces.
- */
-export interface SyncAdapter {
-  readonly kind: "sse-optimistic" | "yjs-indexeddb";
-  connect(workspaceId: WorkspaceId): Promise<void>;
-  disconnect(): Promise<void>;
-}

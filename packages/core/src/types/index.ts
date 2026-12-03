@@ -15,3 +15,5 @@ export * from "./graph.ts";
 export * from "./garden.ts";
 export * from "./briefing.ts";
 export * from "./artifact.ts";
+export * from "./docx.ts";
+export * from "./trust.ts";

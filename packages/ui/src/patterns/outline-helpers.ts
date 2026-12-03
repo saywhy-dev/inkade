@@ -1,4 +1,4 @@
-import { createOrderKeyBetween, type OutlineNode, type OutlineNodeId } from "@inkade/core";
+import { collectSubtreeIds, createOrderKeyBetween, type OutlineNode, type OutlineNodeId } from "@inkade/core";
 
 export interface FlattenedOutlineNode {
   readonly node: OutlineNode;
@@ -192,32 +192,6 @@ export function flattenVisibleOutline(
 }
 
 /**
- * Collects all active descendant IDs under `rootNodeId` (excluding `rootNodeId` itself).
- */
-export function collectSubtreeIds(
-  nodes: readonly OutlineNode[],
-  rootNodeId: OutlineNodeId,
-): OutlineNodeId[] {
-  const childrenMap = buildOutlineChildrenMap(nodes);
-  const collected: OutlineNodeId[] = [];
-  const queue = [...(childrenMap.get(rootNodeId) ?? [])];
-  const seen = new Set<OutlineNodeId>([rootNodeId]);
-
-  while (queue.length > 0) {
-    const next = queue.shift();
-    if (!next || seen.has(next.id)) continue;
-    seen.add(next.id);
-    collected.push(next.id);
-    const children = childrenMap.get(next.id);
-    if (children) {
-      queue.push(...children);
-    }
-  }
-
-  return collected;
-}
-
-/**
  * Computes hierarchical breadcrumbs from root down to `focusRootId`.
  */
 export function getOutlineBreadcrumbs(
@@ -283,7 +257,7 @@ export function computeDropMoveTarget(
   const targetNode = activeById.get(targetId);
   if (!targetNode || !activeById.has(draggedId)) return null;
 
-  const subtreeIds = new Set(collectSubtreeIds(nodes, draggedId));
+  const subtreeIds = new Set(collectSubtreeIds(nodes, draggedId, { activeOnly: true }));
   if (subtreeIds.has(targetId)) {
     return null;
   }

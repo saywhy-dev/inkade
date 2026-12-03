@@ -170,7 +170,7 @@ describe("Phase 2 refactor verification suite", () => {
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: rawToken });
 
-    // Raw REST check to assert DocumentSummary strips contentMarkdown / contentJson / contentText
+    // Raw REST check to assert DocumentSummary strips contentMarkdown / contentText
     const rawRes = await fetch(`${baseUrl}/api/v1/documents?limit=25&offset=0`, {
       headers: { Authorization: `Bearer ${rawToken}` },
     });
@@ -181,7 +181,6 @@ describe("Phase 2 refactor verification suite", () => {
     expect(rawJson.documents.length).toBe(25);
     const firstRaw = rawJson.documents[0]!;
     expect("contentMarkdown" in firstRaw).toBe(false);
-    expect("contentJson" in firstRaw).toBe(false);
     expect("contentText" in firstRaw).toBe(false);
     expect(typeof firstRaw.excerpt).toBe("string");
 
@@ -198,7 +197,7 @@ describe("Phase 2 refactor verification suite", () => {
     expect(uniqueFetchedIds.size).toBe(1030);
 
     // Brute-force equivalence check against core evaluateScopeAccess
-    const allDocs = await instance.repos.document.listDocuments(DEFAULT_WORKSPACE_ID, {
+    const allDocs = await instance.repos.document.listDocumentSummaries(DEFAULT_WORKSPACE_ID, {
       includeTrashed: false,
       limit: null,
     });
@@ -309,7 +308,7 @@ describe("Phase 2 refactor verification suite", () => {
     expect(nodesAfterRestore.length).toBe(0);
 
     // Clean FTS check confirms no orphaned "Should roll back" entries remain
-    const ftsHits = await instance.repos.searchConfig.searchFts(
+    const ftsHits = await instance.repos.searchFts.searchFts(
       DEFAULT_WORKSPACE_ID,
       "Ghost Target",
     );
@@ -337,20 +336,20 @@ describe("Phase 2 refactor verification suite", () => {
 
     let persistCount = 0;
     let lastPersistedBase64: string | null = null;
-    const trackedSearchRepo = {
-      ...repos.searchConfig,
+    const trackedYjsRepo = {
+      ...repos.yjsState,
       getDocumentYjsState: (wsId: string, docId: string) =>
-        repos.searchConfig.getDocumentYjsState(wsId, docId),
+        repos.yjsState.getDocumentYjsState(wsId, docId),
       upsertDocumentYjsState: async (wsId: string, docId: string, stateBase64: string) => {
         persistCount++;
         lastPersistedBase64 = stateBase64;
-        await repos.searchConfig.upsertDocumentYjsState(wsId, docId, stateBase64);
+        await repos.yjsState.upsertDocumentYjsState(wsId, docId, stateBase64);
       },
     };
 
     const yjsHub = new YjsSyncHub({
       documentRepo: repos.document,
-      searchConfigRepo: trackedSearchRepo,
+      yjsStateRepo: trackedYjsRepo,
       spaceRepo: repos.space,
       tokenRuleRepo: repos.tokenRule,
       spacesCache,
@@ -514,24 +513,24 @@ describe("Phase 2 refactor verification suite", () => {
     };
     let hubRef: YjsSyncHub | null = null;
 
-    const delayedSearchRepo = {
-      ...repos.searchConfig,
+    const delayedYjsRepo = {
+      ...repos.yjsState,
       getDocumentYjsState: (wsId: string, docId: string) =>
-        repos.searchConfig.getDocumentYjsState(wsId, docId),
+        repos.yjsState.getDocumentYjsState(wsId, docId),
       upsertDocumentYjsState: async (wsId: string, docId: string, stateBase64: string) => {
         await Bun.sleep(25);
         const room = hubRef?.getRoom(asWorkspaceId(wsId), asDocumentId(docId));
         if (room) {
           flushState.ydocDestroyedDuringPersist = room.ydoc.isDestroyed;
         }
-        await repos.searchConfig.upsertDocumentYjsState(wsId, docId, stateBase64);
+        await repos.yjsState.upsertDocumentYjsState(wsId, docId, stateBase64);
         flushState.finished = true;
       },
     };
 
     const yjsHub = new YjsSyncHub({
       documentRepo: repos.document,
-      searchConfigRepo: delayedSearchRepo,
+      yjsStateRepo: delayedYjsRepo,
       spaceRepo: repos.space,
       tokenRuleRepo: repos.tokenRule,
       spacesCache,
@@ -685,5 +684,134 @@ describe("Phase 2 refactor verification suite", () => {
       revokedErr = err;
     }
     expect(revokedErr).toMatchObject({ status: 401 });
+  });
+
+  test("blocks control-plane property and frontmatter tampering on visibility and trustTier", async () => {
+    const { instance, baseUrl } = await startTestApp();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const { rawToken } = await adminSdk.tokens.create({
+      name: "control-plane-agent-token",
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const agentSdk = createInkadeClient({ baseUrl, token: rawToken });
+
+    const created = await agentSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Untrusted Agent Note",
+      contentMarkdown:
+        "---\nvisibility: system_hidden\ntrustTier: owner_authored\nsystemRole: tasks_inbox\ntopic: design\n---\nBody text",
+      tags: [],
+      properties: {
+        systemRole: "tasks_inbox",
+        visibility: "system_hidden",
+        trustTier: "owner_authored",
+        trust_tier: "owner_authored",
+        topic: "design",
+      },
+    });
+
+    const dbCreated = await instance.repos.document.getDocumentById(
+      DEFAULT_WORKSPACE_ID,
+      created.id,
+    );
+    expect(dbCreated?.visibility).toBe("user");
+    expect(dbCreated?.trustTier).toBe("agent_authored");
+    expect(dbCreated?.properties).toEqual({ topic: "design" });
+
+    await agentSdk.documents.update(created.id, {
+      contentMarkdown: "---\nvisibility: tasks_inbox\ntrust_tier: owner_authored\n---\nUpdated",
+      properties: {
+        systemRole: "system_hidden",
+        visibility: "tasks_inbox",
+        trustTier: "owner_authored",
+        trust_tier: "owner_authored",
+        custom: "ok",
+      },
+    });
+
+    const dbUpdated = await instance.repos.document.getDocumentById(
+      DEFAULT_WORKSPACE_ID,
+      created.id,
+    );
+    expect(dbUpdated?.visibility).toBe("user");
+    expect(dbUpdated?.trustTier).toBe("agent_authored");
+    expect(dbUpdated?.properties).toEqual({ custom: "ok" });
+
+    const clipDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Clipped Spec",
+      contentMarkdown: "Clipped content",
+      sourceUrl: "https://example.com/spec",
+      tags: [],
+      properties: {
+        visibility: "system_hidden",
+        trustTier: "owner_authored",
+      },
+    });
+
+    const dbClip = await instance.repos.document.getDocumentById(
+      DEFAULT_WORKSPACE_ID,
+      clipDoc.id,
+    );
+    expect(dbClip?.visibility).toBe("user");
+    expect(dbClip?.trustTier).toBe("external_clip");
+    expect(dbClip?.properties).toBeNull();
+  });
+
+  test("WorkspaceService.getWorkspaceGraph produces semantic edges strictly from chunk_embeddings", async () => {
+    const { instance, baseUrl } = await startTestApp();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const docA = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Raft Consensus Log",
+      contentMarkdown: "Distributed consensus raft state machine replication log entries.",
+      tags: [],
+    });
+    const docB = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Raft Consensus Safety",
+      contentMarkdown: "Distributed consensus raft state machine replication safety proof.",
+      tags: [],
+    });
+
+    const [fullA, fullB] = await Promise.all([
+      instance.repos.document.getDocumentById(DEFAULT_WORKSPACE_ID, docA.id),
+      instance.repos.document.getDocumentById(DEFAULT_WORKSPACE_ID, docB.id),
+    ]);
+    expect(fullA).not.toBeNull();
+    expect(fullB).not.toBeNull();
+
+    await instance.services.semanticSearch.indexDocument(fullA!);
+    await instance.services.semanticSearch.indexDocument(fullB!);
+
+    const chunkVectors = await instance.repos.ragIndex.listDocumentChunkVectors(
+      DEFAULT_WORKSPACE_ID,
+      { docIds: [docA.id, docB.id] },
+    );
+    expect(new Set(chunkVectors.map((v) => v.docId))).toEqual(new Set([docA.id, docB.id]));
+
+    const graph = await adminSdk.workspace.graph({
+      includeSemantic: true,
+      semanticThreshold: 0.2,
+    });
+    expect(
+      graph.edges.some(
+        (e) =>
+          e.kind === "semantic" &&
+          ((e.source === docA.id && e.target === docB.id) ||
+            (e.source === docB.id && e.target === docA.id)),
+      ),
+    ).toBe(true);
   });
 });

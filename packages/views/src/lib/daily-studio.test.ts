@@ -30,7 +30,6 @@ function makeDoc(overrides: Partial<DocumentRecord> & { readonly id: DocumentId 
     slug: overrides.id,
     dailyDate: null,
     contentMarkdown: "",
-    contentJson: null,
     contentText: "",
     excerpt: "",
     tags: [],

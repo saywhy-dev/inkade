@@ -104,9 +104,8 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
         kind: "article",
         title: "Internal Tasks Backing Store",
         contentMarkdown: "Orama confidential system store secret payroll token.",
-        properties: { systemRole: "tasks_inbox" },
       },
-      { actorType: "system" },
+      { actorType: "system", visibility: "tasks_inbox" },
     );
 
     const reindex = await adminSdk.search.reindex();

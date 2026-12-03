@@ -25,16 +25,10 @@ import {
 } from "./types/index.ts";
 
 export {
-  AUTONOMY_LEVELS,
   QUIET_AUTONOMY_MODES,
-  autonomyLevelSchema,
-  autonomyLevelToScopePatch,
-  deriveAutonomyPolicy,
   deriveQuietGovernanceSummary,
   quietAutonomyModeSchema,
   quietModeToScopePatch,
-  type AutonomyLevel,
-  type AutonomyPolicySummary,
   type QuietAutonomyMode,
   type QuietGovernanceSummary,
 } from "./scope.ts";

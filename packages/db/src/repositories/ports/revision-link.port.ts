@@ -102,11 +102,6 @@ export interface RevisionLinkRepo {
     sourceNodeId: string | null,
     markdown: string,
   ): Promise<void>;
-  resolvePendingIncomingLinks(
-    workspaceId: string,
-    targetDoc: { readonly id: string; readonly slug: string; readonly title: string },
-  ): Promise<void>;
-  deleteLinksForNodes(nodeIds: readonly string[]): Promise<void>;
 
   listDocumentHighlights(
     workspaceId: string,

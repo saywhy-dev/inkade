@@ -453,7 +453,7 @@ describe("Phase 12B Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
 
     // 5. Persisted Yjs snapshot survives room eviction / new client reconnect
     const persistedBase64 = await waitFor(() =>
-      instance.repos.searchConfig.getDocumentYjsState(
+      instance.repos.yjsState.getDocumentYjsState(
         asWorkspaceId("ws_default"),
         article.id,
       ),

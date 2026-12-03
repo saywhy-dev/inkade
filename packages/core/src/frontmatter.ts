@@ -1,4 +1,5 @@
 import type { Nodes } from "mdast";
+import { isPlainRecord } from "./utils/index.ts";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
@@ -31,6 +32,9 @@ export const SYSTEM_FRONTMATTER_KEYS = [
 export const INTERNAL_HIDDEN_PROPERTY_KEYS = new Set([
   "systemRole",
   "isSystemInternal",
+  "visibility",
+  "trustTier",
+  "trust_tier",
   "inboxArchived",
   "inboxSnoozedUntil",
   "inboxMarkedUnread",
@@ -40,16 +44,42 @@ export const INTERNAL_HIDDEN_PROPERTY_KEYS = new Set([
   "pdfPageCount",
 ]);
 
+export const CONTROL_PLANE_PROPERTY_KEYS = new Set([
+  "systemRole",
+  "isSystemInternal",
+  "visibility",
+  "trustTier",
+  "trust_tier",
+  "inboxArchived",
+  "inboxSnoozedUntil",
+  "inboxMarkedUnread",
+]);
+
+/**
+ * Strips server-managed control-plane keys from arbitrary property bags so frontmatter or
+ * generic property writes cannot spoof visibility, trust tier, or inbox triage state.
+ */
+export function stripControlPlaneProperties(
+  raw: Readonly<Record<string, unknown>> | null | undefined,
+): Record<string, unknown> | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (Object.keys(raw).length === 0) return {};
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!CONTROL_PLANE_PROPERTY_KEYS.has(key)) {
+      cleaned[key] = value;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
+
 export interface ParsedFrontmatterResult {
   readonly hasFrontmatter: boolean;
   readonly frontmatter: Record<string, unknown>;
   readonly bodyMarkdown: string;
   readonly rawYaml: string | null;
   readonly warnings: readonly string[];
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 /**

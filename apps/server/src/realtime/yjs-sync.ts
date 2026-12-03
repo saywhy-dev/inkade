@@ -25,7 +25,7 @@ import {
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
-import type { DocumentRepo, SearchConfigRepo, SpaceRepo, TokenRuleRepo } from "@inkade/db";
+import type { DocumentRepo, SpaceRepo, TokenRuleRepo, YjsStateRepo } from "@inkade/db";
 import {
   resolveCurrentPrincipalScope,
   resolvePrincipalFromRequest,
@@ -97,7 +97,7 @@ export interface YjsWsSocketData {
 
 export interface YjsSyncHubDeps {
   readonly documentRepo: DocumentRepo;
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly yjsStateRepo: YjsStateRepo;
   readonly spaceRepo: SpaceRepo;
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
@@ -169,7 +169,7 @@ export class YjsSyncHub {
 
     const loader = (async (): Promise<YjsRoom> => {
       const ydoc = new Y.Doc();
-      const savedBase64 = await this.deps.searchConfigRepo.getDocumentYjsState(
+      const savedBase64 = await this.deps.yjsStateRepo.getDocumentYjsState(
         workspaceId,
         documentId,
       );
@@ -331,7 +331,7 @@ export class YjsSyncHub {
           "base64",
         );
         try {
-          await this.deps.searchConfigRepo.upsertDocumentYjsState(
+          await this.deps.yjsStateRepo.upsertDocumentYjsState(
             room.workspaceId,
             room.documentId,
             stateBase64,

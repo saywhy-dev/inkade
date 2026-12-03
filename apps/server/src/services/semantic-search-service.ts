@@ -1,23 +1,17 @@
 import {
   buildEmbeddingModelKey,
   chunkDocumentContent,
-  computeLocalTextEmbedding,
-  computeRrfFusion,
-  cosineSimilarity,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   EMBEDDING_PROVIDER_DEFAULTS,
-  evaluateScopeAccess,
-  hashTextForEmbedding,
   InkadeError,
   isSystemInternalDocument,
-  resolveAllowedSpaceIds,
   type ChunkEmbeddingRecord,
   type DocumentChunkId,
   type DocumentChunkRecord,
-  type DocumentEmbeddingRecord,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type DocumentSummary,
   type EmbeddingProviderPreset,
   type OutlineNode,
   type OutlineNodeId,
@@ -33,14 +27,22 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type {
+  AiConfigRepo,
   AttachmentRepo,
   DocumentRepo,
   OutlineRepo,
-  SearchConfigRepo,
+  RagIndexRepo,
+  SearchFtsRepo,
   SpaceRepo,
 } from "@inkade/db";
 import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import {
+  averageVectors,
+  computeLocalTextEmbedding,
+  computeRrfFusion,
+  cosineSimilarity,
+} from "../lib/rag.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -50,7 +52,7 @@ import {
 import type { AuditService } from "./audit-service.ts";
 import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
 import { OramaIndexService, type OramaChunkEntry } from "./orama-index-service.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
 export interface EmbeddingProvider {
   readonly providerName: "local" | "ollama" | "openai" | "openai-compatible";
@@ -65,7 +67,9 @@ export type EmbeddingFetchFn = (
 ) => Promise<Response>;
 
 export interface SemanticSearchRepos {
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly ragIndexRepo: RagIndexRepo;
+  readonly aiConfigRepo: AiConfigRepo;
+  readonly searchFtsRepo: SearchFtsRepo;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
   readonly spaceRepo: SpaceRepo;
@@ -205,58 +209,6 @@ export function createEmbeddingProviderFromEnv(
   return new LocalEmbeddingProvider();
 }
 
-function averageVectors(vectors: readonly (readonly number[])[]): number[] {
-  const first = vectors[0];
-  if (!first || first.length === 0) return [];
-  const dim = first.length;
-  const sum = new Array<number>(dim).fill(0);
-  let count = 0;
-  for (const vec of vectors) {
-    if (vec.length !== dim) continue;
-    count += 1;
-    for (let i = 0; i < dim; i++) {
-      sum[i] = (sum[i] ?? 0) + (vec[i] ?? 0);
-    }
-  }
-  if (count === 0) return [];
-  let normSq = 0;
-  for (let i = 0; i < dim; i++) {
-    const v = (sum[i] ?? 0) / count;
-    sum[i] = v;
-    normSq += v * v;
-  }
-  if (normSq === 0) return sum;
-  const norm = Math.sqrt(normSq);
-  for (let i = 0; i < dim; i++) {
-    sum[i] = Number(((sum[i] ?? 0) / norm).toFixed(8));
-  }
-  return sum;
-}
-
-function buildDocumentEmbeddingText(
-  doc: DocumentRecord,
-  outlineNodes?: readonly OutlineNode[],
-): string {
-  const parts: string[] = [doc.title];
-  if (doc.tags.length > 0) {
-    parts.push(doc.tags.map((tag) => `#${tag}`).join(" "));
-  }
-  const bodyText = (doc.contentText || doc.contentMarkdown).trim();
-  if (bodyText) {
-    parts.push(bodyText);
-  }
-  if (outlineNodes && outlineNodes.length > 0) {
-    const outlineLines = outlineNodes
-      .filter((n) => n.deletedAt === null)
-      .map((n) => [n.contentText, n.noteText].filter(Boolean).join(" "))
-      .filter(Boolean);
-    if (outlineLines.length > 0) {
-      parts.push(outlineLines.join("\n"));
-    }
-  }
-  return parts.join("\n").trim();
-}
-
 export class SemanticSearchService {
   private readonly injectedProvider: EmbeddingProvider | undefined;
   private readonly envFallbackProvider: EmbeddingProvider;
@@ -317,7 +269,7 @@ export class SemanticSearchService {
       return this.injectedProvider;
     }
 
-    const settings = await this.repos.searchConfigRepo.getAiSettingsSecret(workspaceId);
+    const settings = await this.repos.aiConfigRepo.getAiSettingsSecret(workspaceId);
     if (settings.embeddingProvider === "local") {
       if ((process.env.INKADE_EMBEDDING_PROVIDER ?? "local").trim().toLowerCase() !== "local") {
         return this.envFallbackProvider;
@@ -420,7 +372,7 @@ export class SemanticSearchService {
     );
     assertAdminPrincipal(principal, allSpaces);
 
-    const settings = await this.repos.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const settings = await this.repos.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     const preset: EmbeddingProviderPreset = input.embeddingProvider ?? settings.embeddingProvider;
     const defaults = EMBEDDING_PROVIDER_DEFAULTS[preset];
     const model = (input.embeddingModel ?? settings.embeddingModel ?? "").trim() || defaults.model;
@@ -496,7 +448,7 @@ export class SemanticSearchService {
   async getIndexStatus(principal: Principal): Promise<SearchIndexStatus> {
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-    const stats = await this.repos.searchConfigRepo.getEmbeddingIndexStats(
+    const stats = await this.repos.ragIndexRepo.getEmbeddingIndexStats(
       principal.workspaceId,
       modelKey,
     );
@@ -538,15 +490,13 @@ export class SemanticSearchService {
     doc: DocumentRecord,
     outlineNodes?: readonly OutlineNode[],
   ): Promise<{
-    readonly record: DocumentEmbeddingRecord | null;
     readonly skipped: boolean;
     readonly chunksCount: number;
   }> {
     if (doc.trashedAt !== null || isSystemInternalDocument(doc)) {
-      await this.repos.searchConfigRepo.deleteDocumentChunks(doc.workspaceId, doc.id);
-      await this.repos.searchConfigRepo.deleteDocumentEmbedding(doc.workspaceId, doc.id);
+      await this.repos.ragIndexRepo.deleteDocumentChunks(doc.workspaceId, doc.id);
       await this.oramaIndex.removeDocument(doc.workspaceId, doc.id);
-      return { record: null, skipped: true, chunksCount: 0 };
+      return { skipped: true, chunksCount: 0 };
     }
 
     const embedder = await this.resolveActiveEmbedder(doc.workspaceId);
@@ -571,13 +521,13 @@ export class SemanticSearchService {
       pdfPages: pdfAsset?.assetKind === "pdf" ? pdfAsset.extractedPages : undefined,
     });
 
-    const persistedChunks = await this.repos.searchConfigRepo.replaceDocumentChunks(
+    const persistedChunks = await this.repos.ragIndexRepo.replaceDocumentChunks(
       doc.workspaceId,
       doc.id,
       drafts,
     );
 
-    const existingChunkEmbeddings = await this.repos.searchConfigRepo.listChunkEmbeddings(
+    const existingChunkEmbeddings = await this.repos.ragIndexRepo.listChunkEmbeddings(
       doc.workspaceId,
       preferredModelKey,
       { docIds: [doc.id] },
@@ -592,7 +542,6 @@ export class SemanticSearchService {
     });
 
     let effectiveModelKey = preferredModelKey;
-    let effectiveModel = embedder.model;
     let changedEmbeddings = false;
 
     if (missingChunks.length > 0) {
@@ -601,7 +550,6 @@ export class SemanticSearchService {
         missingChunks.map((c) => c.contentText),
       );
       effectiveModelKey = embedded.modelKey;
-      effectiveModel = embedded.model;
 
       const toStore = missingChunks.map((chunk, idx) => {
         const vector = embedded.vectors[idx] ?? [];
@@ -613,7 +561,7 @@ export class SemanticSearchService {
         };
       });
 
-      await this.repos.searchConfigRepo.upsertChunkEmbeddings(doc.workspaceId, toStore);
+      await this.repos.ragIndexRepo.upsertChunkEmbeddings(doc.workspaceId, toStore);
       changedEmbeddings = true;
 
       if (effectiveModelKey === preferredModelKey) {
@@ -629,7 +577,7 @@ export class SemanticSearchService {
         }
       } else {
         // Reload embeddings under fallback model key if provider degraded
-        const fallbackList = await this.repos.searchConfigRepo.listChunkEmbeddings(
+        const fallbackList = await this.repos.ragIndexRepo.listChunkEmbeddings(
           doc.workspaceId,
           effectiveModelKey,
           { docIds: [doc.id] },
@@ -650,7 +598,7 @@ export class SemanticSearchService {
             dimensions: (fallbackVecs[idx] ?? []).length,
             vector: fallbackVecs[idx] ?? [],
           }));
-          await this.repos.searchConfigRepo.upsertChunkEmbeddings(doc.workspaceId, extraStore);
+          await this.repos.ragIndexRepo.upsertChunkEmbeddings(doc.workspaceId, extraStore);
           for (const item of extraStore) {
             embByChunkId.set(item.chunkId, {
               chunkId: item.chunkId,
@@ -692,39 +640,8 @@ export class SemanticSearchService {
       await this.oramaIndex.removeDocument(doc.workspaceId, doc.id);
     }
 
-    // Keep legacy doc-level `document_embeddings` synchronized for related docs compatibility
-    const fullText = buildDocumentEmbeddingText(doc, nodes);
-    const contentHash = hashTextForEmbedding(fullText);
-    const docVector = averageVectors(oramaEntries.map((e) => e.vector));
-    const existingDocEmb = await this.repos.searchConfigRepo.getDocumentEmbedding(
-      doc.workspaceId,
-      doc.id,
-    );
-
-    if (
-      existingDocEmb &&
-      existingDocEmb.contentHash === contentHash &&
-      existingDocEmb.model === effectiveModel &&
-      existingDocEmb.vector.length === docVector.length &&
-      !changedEmbeddings
-    ) {
-      return { record: existingDocEmb, skipped: true, chunksCount: persistedChunks.length };
-    }
-
-    const saved =
-      docVector.length > 0
-        ? await this.repos.searchConfigRepo.upsertDocumentEmbedding(doc.workspaceId, {
-            documentId: doc.id,
-            model: effectiveModel,
-            dimensions: docVector.length,
-            vector: docVector,
-            contentHash,
-          })
-        : null;
-
     return {
-      record: saved,
-      skipped: !changedEmbeddings && Boolean(existingDocEmb),
+      skipped: !changedEmbeddings && persistedChunks.length > 0,
       chunksCount: persistedChunks.length,
     };
   }
@@ -737,8 +654,7 @@ export class SemanticSearchService {
       try {
         const doc = await this.repos.documentRepo.getDocumentById(workspaceId, documentId);
         if (!doc) {
-          await this.repos.searchConfigRepo.deleteDocumentChunks(workspaceId, documentId);
-          await this.repos.searchConfigRepo.deleteDocumentEmbedding(workspaceId, documentId);
+          await this.repos.ragIndexRepo.deleteDocumentChunks(workspaceId, documentId);
           await this.oramaIndex.removeDocument(workspaceId, documentId);
           return;
         }
@@ -761,7 +677,7 @@ export class SemanticSearchService {
     assertAdminPrincipal(principal, allSpaces);
 
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
-    const docs = await this.repos.documentRepo.listDocuments(principal.workspaceId, {
+    const docs = await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
       includeTrashed: false,
       includeSystem: false,
       limit: null,
@@ -779,7 +695,12 @@ export class SemanticSearchService {
     let indexedCount = 0;
     let skippedCount = 0;
     try {
-      for (const doc of visibleDocs) {
+      for (const docSummary of visibleDocs) {
+        const doc = await this.repos.documentRepo.getDocumentById(
+          principal.workspaceId,
+          docSummary.id,
+        );
+        if (!doc) continue;
         const res = await this.indexDocument(doc);
         if (res.skipped) skippedCount++;
         else indexedCount++;
@@ -800,7 +721,7 @@ export class SemanticSearchService {
 
   private async ensureHydratedAndIndexed(
     workspaceId: WorkspaceId,
-    authorizedDocs: readonly DocumentRecord[],
+    authorizedDocs: readonly DocumentSummary[],
     embedder: EmbeddingProvider,
   ): Promise<{
     readonly modelKey: string;
@@ -814,8 +735,8 @@ export class SemanticSearchService {
     const docIds = authorizedDocs.map((d) => d.id);
     const docMap = new Map(authorizedDocs.map((d) => [d.id, d]));
 
-    let chunks = await this.repos.searchConfigRepo.listDocumentChunks(workspaceId, { docIds });
-    let embeddings = await this.repos.searchConfigRepo.listChunkEmbeddings(
+    let chunks = await this.repos.ragIndexRepo.listDocumentChunks(workspaceId, { docIds });
+    let embeddings = await this.repos.ragIndexRepo.listChunkEmbeddings(
       workspaceId,
       targetModelKey,
       { docIds },
@@ -831,7 +752,7 @@ export class SemanticSearchService {
       embeddings.map((e) => [e.chunkId, e]),
     );
 
-    const docsNeedingIndex: DocumentRecord[] = [];
+    const docsNeedingIndex: DocumentSummary[] = [];
     for (const doc of authorizedDocs) {
       const docChunks = chunksByDocPre.get(doc.id);
       if (!docChunks || docChunks.length === 0) {
@@ -852,11 +773,14 @@ export class SemanticSearchService {
     let effectiveModelKey = targetModelKey;
 
     if (docsNeedingIndex.length > 0) {
-      for (const doc of docsNeedingIndex) {
-        await this.indexDocument(doc);
+      for (const docSummary of docsNeedingIndex) {
+        const fullDoc = await this.repos.documentRepo.getDocumentById(workspaceId, docSummary.id);
+        if (fullDoc) {
+          await this.indexDocument(fullDoc);
+        }
       }
-      chunks = await this.repos.searchConfigRepo.listDocumentChunks(workspaceId, { docIds });
-      embeddings = await this.repos.searchConfigRepo.listChunkEmbeddings(
+      chunks = await this.repos.ragIndexRepo.listDocumentChunks(workspaceId, { docIds });
+      embeddings = await this.repos.ragIndexRepo.listChunkEmbeddings(
         workspaceId,
         targetModelKey,
         { docIds },
@@ -865,7 +789,7 @@ export class SemanticSearchService {
       // Check if provider fell back to local during indexDocument
       if (embeddings.length === 0 && targetModelKey !== "local:local-ngram-128") {
         const localKey = "local:local-ngram-128";
-        const localEmbeddings = await this.repos.searchConfigRepo.listChunkEmbeddings(
+        const localEmbeddings = await this.repos.ragIndexRepo.listChunkEmbeddings(
           workspaceId,
           localKey,
           { docIds },
@@ -897,7 +821,7 @@ export class SemanticSearchService {
 
     if (!this.oramaIndex.isBucketHydrated(workspaceId, effectiveModelKey, activeDimensions)) {
       // Load ALL workspace non-system chunks for this modelKey into Orama at once
-      const allWorkspaceDocs = await this.repos.documentRepo.listDocuments(workspaceId, {
+      const allWorkspaceDocs = await this.repos.documentRepo.listDocumentSummaries(workspaceId, {
         includeTrashed: false,
         includeSystem: false,
         limit: null,
@@ -907,8 +831,8 @@ export class SemanticSearchService {
           .filter((d) => !isSystemInternalDocument(d))
           .map((d) => [d.id, d]),
       );
-      const allChunks = await this.repos.searchConfigRepo.listDocumentChunks(workspaceId);
-      const allEmbs = await this.repos.searchConfigRepo.listChunkEmbeddings(
+      const allChunks = await this.repos.ragIndexRepo.listDocumentChunks(workspaceId);
+      const allEmbs = await this.repos.ragIndexRepo.listChunkEmbeddings(
         workspaceId,
         effectiveModelKey,
       );
@@ -956,8 +880,8 @@ export class SemanticSearchService {
     },
   ): Promise<{
     readonly allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>;
-    readonly searchSpaceIds: SpaceId[] | undefined;
-    readonly authorizedDocs: DocumentRecord[];
+    readonly searchSpaceIds: readonly SpaceId[] | undefined;
+    readonly authorizedDocs: readonly DocumentSummary[];
   }> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.spacesCache ?? this.repos.spaceRepo,
@@ -973,45 +897,44 @@ export class SemanticSearchService {
       );
     }
 
-    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    const searchSpaceIds = input.spaceId
-      ? [input.spaceId]
-      : allowedSpaces === "*"
-        ? undefined
-        : [...allowedSpaces];
-
-    if (searchSpaceIds && searchSpaceIds.length === 0) {
-      return { allSpaces, searchSpaceIds: [], authorizedDocs: [] };
-    }
-
     const docIdFilterSet =
       input.documentIds !== undefined ? new Set<DocumentId>(input.documentIds) : null;
     if (docIdFilterSet && docIdFilterSet.size === 0) {
-      return { allSpaces, searchSpaceIds, authorizedDocs: [] };
+      const { spaceIds } = await listAuthorizedSummaries(
+        {
+          documentRepo: this.repos.documentRepo,
+          spaceRepo: this.repos.spaceRepo,
+          spacesCache: this.spacesCache,
+        },
+        principal,
+        {
+          allSpaces,
+          ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+          limit: 0,
+        },
+      );
+      return { allSpaces, searchSpaceIds: spaceIds, authorizedDocs: [] };
     }
 
-    const allDocs = await this.repos.documentRepo.listDocuments(principal.workspaceId, {
-      spaceIds: searchSpaceIds,
-      kind: input.kind,
-      allowedKinds: principal.scope.allowedKinds,
-      tag: input.tag,
-      tagAllowlist: principal.scope.tagAllowlist,
-      includeTrashed: false,
-      includeSystem: false,
-      limit: null,
-    });
+    const { spaceIds: searchSpaceIds, documents: authorizedSummaries } =
+      await listAuthorizedSummaries(
+        {
+          documentRepo: this.repos.documentRepo,
+          spaceRepo: this.repos.spaceRepo,
+          spacesCache: this.spacesCache,
+        },
+        principal,
+        {
+          allSpaces,
+          ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+          ...(input.kind !== undefined ? { kind: input.kind } : {}),
+          ...(input.tag !== undefined ? { tag: input.tag } : {}),
+        },
+      );
 
-    const authorizedDocs = allDocs.filter((doc) => {
-      if (isSystemInternalDocument(doc)) return false;
-      if (docIdFilterSet && !docIdFilterSet.has(doc.id)) return false;
-      if (input.tag && !doc.tags.includes(input.tag)) return false;
-      return evaluateScopeAccess(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
-      ).allowed;
-    });
+    const authorizedDocs = docIdFilterSet
+      ? authorizedSummaries.filter((doc) => docIdFilterSet.has(doc.id))
+      : authorizedSummaries;
 
     return { allSpaces, searchSpaceIds, authorizedDocs };
   }
@@ -1040,7 +963,7 @@ export class SemanticSearchService {
     }> = [];
 
     if (input.mode === "keyword" || input.mode === "hybrid") {
-      const ftsHits = await this.repos.searchConfigRepo.searchFts(
+      const ftsHits = await this.repos.searchFtsRepo.searchFts(
         principal.workspaceId,
         input.q,
         {
@@ -1300,35 +1223,72 @@ export class SemanticSearchService {
     );
 
     const { authorizedDocs } = await this.resolveAuthorizedDocs(principal, {});
+    if (authorizedDocs.length === 0) {
+      return [];
+    }
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
+    const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
+    const authorizedDocIds = authorizedDocs.map((d) => d.id);
 
-    for (const doc of authorizedDocs) {
-      const existing = await this.repos.searchConfigRepo.getDocumentEmbedding(
+    let chunkVectors = await this.repos.ragIndexRepo.listDocumentChunkVectors(
+      principal.workspaceId,
+      {
+        modelKey,
+        docIds: authorizedDocIds,
+      },
+    );
+    const indexedDocIds = new Set(chunkVectors.map((row) => row.docId));
+
+    let indexedMissing = false;
+    for (const docSummary of authorizedDocs) {
+      if (!indexedDocIds.has(docSummary.id)) {
+        const fullDoc = await this.repos.documentRepo.getDocumentById(
+          principal.workspaceId,
+          docSummary.id,
+        );
+        if (fullDoc) {
+          await this.indexDocument(fullDoc);
+          indexedMissing = true;
+        }
+      }
+    }
+    if (indexedMissing) {
+      chunkVectors = await this.repos.ragIndexRepo.listDocumentChunkVectors(
         principal.workspaceId,
-        doc.id,
+        {
+          modelKey,
+          docIds: authorizedDocIds,
+        },
       );
-      if (!existing || existing.vector.length === 0 || existing.model !== embedder.model) {
-        await this.indexDocument(doc);
+    }
+
+    const vectorsByDocId = new Map<DocumentId, Array<readonly number[]>>();
+    for (const row of chunkVectors) {
+      if (row.vector.length === 0) continue;
+      const list = vectorsByDocId.get(row.docId);
+      if (list) list.push(row.vector);
+      else vectorsByDocId.set(row.docId, [row.vector]);
+    }
+
+    const docCentroidById = new Map<DocumentId, readonly number[]>();
+    for (const [docId, vecs] of vectorsByDocId.entries()) {
+      const centroid = averageVectors(vecs);
+      if (centroid.length > 0) {
+        docCentroidById.set(docId, centroid);
       }
     }
 
-    const existingList = await this.repos.searchConfigRepo.listDocumentEmbeddings(
-      principal.workspaceId,
-    );
-    const byDocId = new Map<DocumentId, DocumentEmbeddingRecord>(
-      existingList.map((e) => [e.documentId, e]),
-    );
-    const sourceEmbedding = byDocId.get(sourceDoc.id);
-    if (!sourceEmbedding || sourceEmbedding.vector.length === 0) {
+    const sourceEmbedding = docCentroidById.get(sourceDoc.id);
+    if (!sourceEmbedding || sourceEmbedding.length === 0) {
       return [];
     }
 
     const candidates: RelatedDocumentHit[] = [];
     for (const doc of authorizedDocs) {
       if (doc.id === sourceDoc.id) continue;
-      const emb = byDocId.get(doc.id);
-      if (!emb || emb.vector.length !== sourceEmbedding.vector.length) continue;
-      const similarity = cosineSimilarity(sourceEmbedding.vector, emb.vector);
+      const emb = docCentroidById.get(doc.id);
+      if (!emb || emb.length !== sourceEmbedding.length) continue;
+      const similarity = cosineSimilarity(sourceEmbedding, emb);
       if (similarity <= 0) continue;
       candidates.push({
         documentId: doc.id,

@@ -9,7 +9,7 @@ import {
   type AiSettingsRecord,
   type UpdateAiSettingsInput,
 } from "@inkade/core";
-import type { DocumentRepo, SearchConfigRepo, SpaceRepo } from "@inkade/db";
+import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
@@ -94,7 +94,7 @@ function buildRewritePrompts(input: AiRewriteStreamInput): {
 }
 
 export class AiRewriteService {
-  private readonly searchConfigRepo: SearchConfigRepo;
+  private readonly aiConfigRepo: AiConfigRepo;
   private readonly documentRepo: DocumentRepo;
   private readonly spaceRepo: SpaceRepo;
   private readonly spacesCache?: WorkspaceSpacesCache | undefined;
@@ -105,7 +105,7 @@ export class AiRewriteService {
 
   constructor(
     deps: {
-      readonly searchConfigRepo: SearchConfigRepo;
+      readonly aiConfigRepo: AiConfigRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
       readonly spacesCache?: WorkspaceSpacesCache | undefined;
@@ -113,7 +113,7 @@ export class AiRewriteService {
     audit?: AuditService,
     transport?: AiRewriteTestTransport,
   ) {
-    this.searchConfigRepo = deps.searchConfigRepo;
+    this.aiConfigRepo = deps.aiConfigRepo;
     this.documentRepo = deps.documentRepo;
     this.spaceRepo = deps.spaceRepo;
     this.spacesCache = deps.spacesCache;
@@ -147,7 +147,7 @@ export class AiRewriteService {
   }
 
   async getSettings(principal: Principal): Promise<AiSettingsRecord> {
-    return this.searchConfigRepo.getAiSettings(principal.workspaceId);
+    return this.aiConfigRepo.getAiSettings(principal.workspaceId);
   }
 
   async updateSettings(
@@ -160,7 +160,7 @@ export class AiRewriteService {
     );
     assertAdminPrincipal(principal, allSpaces);
 
-    const existing = await this.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const existing = await this.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     const nextProvider = input.provider ?? existing.provider;
     const providerChanged = input.provider !== undefined && input.provider !== existing.provider;
     const defaults = AI_PROVIDER_DEFAULTS[nextProvider];
@@ -192,7 +192,7 @@ export class AiRewriteService {
       await this.validateBaseUrl(candidateEmbBaseUrl, nextEmbProvider === "ollama");
     }
 
-    const updated = await this.searchConfigRepo.upsertAiSettings(principal.workspaceId, input);
+    const updated = await this.aiConfigRepo.upsertAiSettings(principal.workspaceId, input);
     await this.audit?.recordCapturedEvent(principal, {
       action: "ai.settings.update",
       resource: `ai_settings:${principal.workspaceId}`,
@@ -236,7 +236,7 @@ export class AiRewriteService {
       );
     }
 
-    const settings = await this.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const settings = await this.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     if (!settings.enabled) {
       throw new InkadeError(
         "VALIDATION_ERROR",

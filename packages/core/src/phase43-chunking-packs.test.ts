@@ -1,49 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asContextPackId,
   asDocumentId,
   asOutlineNodeId,
-  asSpaceId,
-  asWorkspaceId,
-  assembleContextPack,
   buildHostConnectConfig,
   chunkDocumentContent,
   CONNECT_HOST_KINDS,
   connectHostToHarnessName,
   countBpeTokens,
-  truncateToTokenBudget,
-  type ContextPack,
-  type DocumentRecord,
   type OutlineNode,
 } from "./index.ts";
-
-function makeDoc(
-  overrides: Partial<DocumentRecord> & { readonly id: DocumentRecord["id"] },
-): DocumentRecord {
-  const now = "2026-11-25T10:00:00.000Z";
-  return {
-    id: overrides.id,
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: overrides.spaceId ?? asSpaceId("spc_research"),
-    kind: overrides.kind ?? "article",
-    title: overrides.title ?? "Untitled",
-    slug: overrides.slug ?? "untitled",
-    dailyDate: overrides.dailyDate ?? null,
-    excerpt: overrides.excerpt ?? "",
-    contentMarkdown: overrides.contentMarkdown ?? "",
-    contentJson: null,
-    contentText: overrides.contentText ?? overrides.contentMarkdown ?? "",
-    tags: overrides.tags ?? [],
-    properties: overrides.properties ?? {},
-    pinned: overrides.pinned ?? false,
-    version: overrides.version ?? 1,
-    unreadAgentUpdate: false,
-    lastEditedByType: "human",
-    createdAt: overrides.createdAt ?? now,
-    updatedAt: overrides.updatedAt ?? now,
-    trashedAt: overrides.trashedAt ?? null,
-  };
-}
 
 describe("Phase 43 — Chunking, Context Packs & Connect Config Helpers", () => {
   test("chunkDocumentContent splits long Markdown sections under H1-H3 headings with BPE bounds and ~15% overlap", () => {
@@ -192,62 +157,6 @@ describe("Phase 43 — Chunking, Context Packs & Connect Config Helpers", () => 
     expect(chunks.some((c) => c.nodeId === rootB && c.contentText.includes("weekly release"))).toBe(
       true,
     );
-  });
-
-  test("assembleContextPack prioritizes pinned docs over recent docs and enforces BPE token budget", () => {
-    const pinnedDoc = makeDoc({
-      id: asDocumentId("doc_pinned"),
-      title: "Pinned Constitution",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    });
-    const recentDocA = makeDoc({
-      id: asDocumentId("doc_recent_a"),
-      title: "Recent Architecture Note",
-      updatedAt: "2026-11-25T10:00:00.000Z",
-    });
-    const recentDocB = makeDoc({
-      id: asDocumentId("doc_recent_b"),
-      title: "Large Secondary Log",
-      updatedAt: "2026-11-24T10:00:00.000Z",
-    });
-
-    const largeBody = Array.from(
-      { length: 45 },
-      (_, idx) => `Entry ${idx}: Detailed telemetry event and structured audit log verification block.`,
-    ).join("\n");
-
-    const pack: ContextPack = {
-      id: asContextPackId("pack_core"),
-      workspaceId: asWorkspaceId("ws_default"),
-      slug: "core-architecture",
-      name: "Core Architecture",
-      description: "Important workspace references",
-      rules: {
-        pinnedDocIds: [pinnedDoc.id],
-        excludeSystem: true,
-      },
-      maxTokens: 280,
-      createdAt: "2026-11-25T00:00:00.000Z",
-      updatedAt: "2026-11-25T00:00:00.000Z",
-    };
-
-    const rendered = assembleContextPack({
-      pack,
-      candidates: [
-        { doc: recentDocA, bodyText: "Concise architecture summary paragraph.", explicitPinned: false },
-        { doc: recentDocB, bodyText: largeBody, explicitPinned: false },
-        { doc: pinnedDoc, bodyText: "Always enforce server-side TokenScope boundaries.", explicitPinned: true },
-      ],
-    });
-
-    expect(rendered.uri).toBe("inkade://pack/core-architecture");
-    expect(rendered.budgetTokens).toBe(280);
-    expect(rendered.totalTokens).toBeLessThanOrEqual(280);
-    expect(rendered.items[0]?.docId).toBe(pinnedDoc.id);
-    expect(rendered.items[0]?.pinned).toBe(true);
-    expect(rendered.truncated).toBe(true);
-    expect(rendered.renderedMarkdown).toContain("Pinned Constitution");
-    expect(truncateToTokenBudget("one two three four five six seven eight", 4).length).toBeGreaterThan(0);
   });
 
   test("buildHostConnectConfig formats Claude Code, Cursor, Codex, OpenCode, BB/Paseo, and HTTP URL", () => {

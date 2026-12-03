@@ -1,22 +1,20 @@
 import {
   evaluateScopeAccess,
   evaluateViewQueryOnDocuments,
-  isSystemInternalDocument,
-  resolveAllowedSpaceIds,
-  type DocumentSummary,
   type PropertyFieldDefinition,
   type ViewQueryRequest,
   type ViewQueryResponse,
 } from "@inkade/core";
-import type { DocumentRepo, SpaceRepo } from "@inkade/db";
+import type { DocumentRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
 export class ViewQueryService {
   constructor(
     private readonly documentRepo: DocumentRepo,
     private readonly spaceRepo: SpaceRepo,
+    private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
 
@@ -47,43 +45,29 @@ export class ViewQueryService {
       }
     }
 
-    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    const spaceFilterIds = input.spaceId
-      ? [input.spaceId]
-      : allowedSpaces === "*"
-        ? undefined
-        : [...allowedSpaces];
-
-    const candidates = await this.documentRepo.listDocuments(principal.workspaceId, {
-      spaceIds: spaceFilterIds,
-      allowedKinds: principal.scope.allowedKinds,
-      tagAllowlist: principal.scope.tagAllowlist,
-      includeTrashed: false,
-      limit: null,
-    });
-
-    const authorizedDocs: DocumentSummary[] = candidates.filter(
-      (doc) =>
-        doc.trashedAt === null &&
-        !isSystemInternalDocument(doc) &&
-        evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed,
+    const { documents: authorizedDocs } = await listAuthorizedSummaries(
+      {
+        documentRepo: this.documentRepo,
+        spaceRepo: this.spaceRepo,
+        spacesCache: this.spacesCache,
+      },
+      principal,
+      {
+        allSpaces,
+        ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+      },
     );
 
     const schemaFields: PropertyFieldDefinition[] = [];
     if (input.spaceId) {
-      const schema = await this.spaceRepo.getSpacePropertySchema(principal.workspaceId, {
+      const schema = await this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
         spaceId: input.spaceId,
       });
       if (schema) {
         schemaFields.push(...schema.fields);
       }
     } else {
-      const allSchemas = await this.spaceRepo.listSpacePropertySchemas(principal.workspaceId);
+      const allSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
       const seenKeys = new Set<string>();
       for (const schema of allSchemas) {
         if (!schema.spaceId) continue;

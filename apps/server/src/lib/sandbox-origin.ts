@@ -1,8 +1,9 @@
-import { InkadeError } from "./errors.ts";
-
-export const ARTIFACT_HTML_MAX_BYTES = 512 * 1024;
-
-export type SandboxIsolationMode = "dual_origin" | "dev_localhost" | "same_site";
+import {
+  ARTIFACT_HTML_MAX_BYTES,
+  InkadeError,
+  type ArtifactHtmlValidationResult,
+  type SandboxIsolationMode,
+} from "@inkade/core";
 
 export interface DualOriginConfigInput {
   readonly appOrigin: string;
@@ -32,14 +33,6 @@ export interface ArtifactHtmlValidationCapabilities {
   readonly sources?: boolean | undefined;
   readonly comment?: boolean | undefined;
   readonly network?: "none" | readonly string[] | undefined;
-}
-
-export interface ArtifactHtmlValidationResult {
-  readonly valid: boolean;
-  readonly byteSize: number;
-  readonly title: string | null;
-  readonly errors: readonly string[];
-  readonly warnings: readonly string[];
 }
 
 const THREE_LABEL_PUBLIC_SUFFIXES = new Set([
@@ -103,11 +96,7 @@ function isIpv6Address(host: string): boolean {
 }
 
 /**
- * Extracts the registrable site key used for dual-origin isolation checks:
- * - IPv4 and IPv6 literals are treated as distinct standalone sites
- * - `localhost` and `*.localhost` collapse to `localhost`
- * - `nip.io`, `sslip.io`, and `home.arpa` keep the last 3 DNS labels
- * - Regular domains keep the last 2 DNS labels
+ * Extracts the registrable site key used for dual-origin isolation checks.
  */
 export function extractRegistrableSite(hostname: string): string {
   const normalized = normalizeHostnameInput(hostname);
@@ -203,8 +192,6 @@ function parseSandboxOriginPattern(rawPattern: string): {
 
 /**
  * Validates dual-origin sandbox configuration.
- * Production deployments require two distinct registrable sites unless `sameSiteOptIn: true`
- * is explicitly enabled. Local development supports `*.sandbox.localhost` with zero config.
  */
 export function validateDualOriginConfig(
   input: DualOriginConfigInput,
@@ -381,8 +368,7 @@ function sanitizeAllowedHttpsOrigins(origins?: readonly string[]): readonly stri
 }
 
 /**
- * Parses space/comma-separated CSP `frame-ancestors` entries into sanitized tokens
- * (`'self'`, explicit `http(s)` origins, `https://*.domain`, or `http(s)://loopback:*`).
+ * Parses space/comma-separated CSP `frame-ancestors` entries into sanitized tokens.
  */
 export function sanitizeExtraFrameAncestors(
   raw?: string | readonly string[] | null,
@@ -483,8 +469,7 @@ function stripJsCommentsPreservingStrings(code: string): string {
 }
 
 /**
- * Statically validates single-file artifact HTML against size limits, CSP restrictions
- * (no external script src, no forms/formaction, no `<base>`, `<title>` required),
+ * Statically validates single-file artifact HTML against size limits, CSP restrictions,
  * and consistency with declared `capabilities`.
  */
 export function validateArtifactHtml(
@@ -532,7 +517,6 @@ export function validateArtifactHtml(
     errors.push("Meta Content-Security-Policy and refresh directives are forbidden inside sandboxed artifacts.");
   }
 
-  // Validate declared network capability entries.
   const declaredNetwork = capabilities.network;
   const allowedNetworkOrigins = new Set<string>();
   if (Array.isArray(declaredNetwork)) {
@@ -555,7 +539,6 @@ export function validateArtifactHtml(
     }
   }
 
-  // Check consistency between `window.inkade.use(...)` calls and `capabilities`.
   const scriptBlocks: string[] = [];
   const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
   let scriptMatch: RegExpExecArray | null;
@@ -587,7 +570,6 @@ export function validateArtifactHtml(
     }
   }
 
-  // Check obvious outbound network API calls against declared capabilities.network.
   const networkCallRegex =
     /(?:\bfetch\s*\(|\bnew\s+(?:WebSocket|EventSource)\s*\(|\bXMLHttpRequest\b[\s\S]{0,120}\.open\s*\([^,]+,)\s*["'](https?:\/\/[^"']+|wss?:\/\/[^"']+)["']/gi;
   let netMatch: RegExpExecArray | null;

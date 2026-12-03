@@ -1,20 +1,20 @@
 import { basename, extname, posix } from "node:path";
 import { unzipSync } from "fflate";
 import Papa from "papaparse";
+import { rewriteObsidianWikiLinks } from "../lib/wikilink-ast.ts";
+import { parseDocxPackageFiles } from "../lib/docx.ts";
+import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import {
   createId,
-  extractExcerpt,
   extractInlineTags,
   hashTextForEmbedding,
   ID_PREFIXES,
   InkadeError,
-  markdownToPlainText,
-  parseDocxPackageFiles,
   parseMarkdownWithFrontmatter,
   PROPERTY_KEY_REGEX,
-  rewriteObsidianWikiLinks,
   serializeMarkdownWithFrontmatter,
   slugifyTitle,
+  stripControlPlaneProperties,
   stripLeadingDuplicateTitle,
   stripNotionUuidSuffix,
   type AttachmentId,
@@ -22,6 +22,7 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type DocumentSummary,
   type ImportCommitInput,
   type ImportCommitResult,
   type ImportConflictPolicy,
@@ -37,6 +38,7 @@ import {
 import {
   DEFAULT_SPACE_IDS,
   type DocumentRepo,
+  type PropertySchemaRepo,
   type RevisionLinkRepo,
   type SpaceRepo,
 } from "@inkade/db";
@@ -865,6 +867,7 @@ export class ImportService {
       readonly documentRepo: DocumentRepo;
       readonly revisionLinkRepo: RevisionLinkRepo;
       readonly spaceRepo: SpaceRepo;
+      readonly propertySchemaRepo: PropertySchemaRepo;
       readonly spacesCache?: WorkspaceSpacesCache | undefined;
       readonly documentService: DocumentService;
       readonly attachmentService: AttachmentService;
@@ -939,11 +942,33 @@ export class ImportService {
     return { space: resolved, allSpaces };
   }
 
-  private findExistingMatch(
+  private createFingerprintMatcher(
+    workspaceId: Principal["workspaceId"],
+    existingDocs: readonly DocumentSummary[],
+  ): (fingerprint: string) => Promise<DocumentSummary | null> {
+    let cachedIndex: Map<string, DocumentSummary> | null = null;
+    return async (fingerprint: string): Promise<DocumentSummary | null> => {
+      if (!cachedIndex) {
+        cachedIndex = new Map<string, DocumentSummary>();
+        for (const summary of existingDocs) {
+          const full = await this.deps.documentRepo.getDocumentById(workspaceId, summary.id);
+          if (!full) continue;
+          const fp = hashTextForEmbedding(`${full.title}\n${full.contentMarkdown}`);
+          if (!cachedIndex.has(fp)) {
+            cachedIndex.set(fp, summary);
+          }
+        }
+      }
+      return cachedIndex.get(fingerprint) ?? null;
+    };
+  }
+
+  private async findExistingMatch(
     candidate: ParsedImportDocCandidate,
-    existingDocs: readonly DocumentRecord[],
+    existingDocs: readonly DocumentSummary[],
     targetSpaceId: SpaceId,
-  ): DocumentRecord | null {
+    matchFingerprint: (fingerprint: string) => Promise<DocumentSummary | null>,
+  ): Promise<DocumentSummary | null> {
     if (candidate.sourceUrl) {
       const byUrl = existingDocs.find(
         (d) => d.sourceUrl && d.sourceUrl.trim().toLowerCase() === candidate.sourceUrl!.toLowerCase(),
@@ -957,11 +982,7 @@ export class ImportService {
     );
     if (byTitleInSpace) return byTitleInSpace;
 
-    const byFingerprint = existingDocs.find(
-      (d) =>
-        hashTextForEmbedding(`${d.title}\n${d.contentMarkdown}`) === candidate.contentFingerprint,
-    );
-    return byFingerprint ?? null;
+    return matchFingerprint(candidate.contentFingerprint);
   }
 
   async previewImport(
@@ -975,7 +996,7 @@ export class ImportService {
       input.format,
     );
     const policy: ImportConflictPolicy = input.conflictPolicy ?? "rename";
-    const existingDocs = await this.deps.documentRepo.listDocuments(principal.workspaceId, {
+    const existingDocs = await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
       includeTrashed: false,
       includeSystem: false,
       limit: null,
@@ -984,6 +1005,8 @@ export class ImportService {
       this.deps.spacesCache ?? this.deps.spaceRepo,
       principal.workspaceId,
     );
+
+    const matchFingerprint = this.createFingerprintMatcher(principal.workspaceId, existingDocs);
 
     const plannedSpaces = new Set<string>();
     const items: ImportPreviewItem[] = [];
@@ -1006,10 +1029,11 @@ export class ImportService {
         plannedSpaces.add(folderPath);
       }
 
-      const existing = this.findExistingMatch(
+      const existing = await this.findExistingMatch(
         doc,
         existingDocs,
         matchedSpace?.id ?? rootSpace.id,
+        matchFingerprint,
       );
       let action: ImportPreviewItem["action"] = "create";
       if (existing) {
@@ -1126,7 +1150,7 @@ export class ImportService {
     const batchId: AuditBatchId = createId(ID_PREFIXES.auditBatch);
 
     const existingDocs = [
-      ...(await this.deps.documentRepo.listDocuments(principal.workspaceId, {
+      ...(await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
         includeTrashed: false,
         includeSystem: false,
         limit: null,
@@ -1212,7 +1236,7 @@ export class ImportService {
     for (const schemaPlan of bundle.schemas) {
       const segs = schemaPlan.folderPath.split("/").filter(Boolean);
       const targetSpace = await ensureFolderSpace(segs);
-      const priorSchema = await this.deps.spaceRepo.getSpacePropertySchema(
+      const priorSchema = await this.deps.propertySchemaRepo.getSpacePropertySchema(
         principal.workspaceId,
         { spaceId: targetSpace.id },
       );
@@ -1225,7 +1249,7 @@ export class ImportService {
           existingKeys.add(f.key);
         }
       }
-      const savedSchema = await this.deps.spaceRepo.upsertSpacePropertySchema(
+      const savedSchema = await this.deps.propertySchemaRepo.upsertSpacePropertySchema(
         principal.workspaceId,
         { spaceId: targetSpace.id, fields: mergedFields },
       );
@@ -1281,6 +1305,8 @@ export class ImportService {
 
     const activeTitleSet = new Set(existingDocs.map((d) => d.title.trim().toLowerCase()));
 
+    const matchFingerprint = this.createFingerprintMatcher(principal.workspaceId, existingDocs);
+
     await this.deps.auditService.runSuppressed(async () => {
       for (const candidate of bundle.docs) {
         const effectiveCandidate =
@@ -1293,10 +1319,11 @@ export class ImportService {
           attachmentDownloadByKey,
         );
         const targetSpace = await ensureFolderSpace(effectiveCandidate.folderSegments);
-        const existing = this.findExistingMatch(
+        const existing = await this.findExistingMatch(
           effectiveCandidate,
           existingDocs,
           targetSpace.id,
+          matchFingerprint,
         );
 
         if (existing && policy === "skip") {
@@ -1307,13 +1334,16 @@ export class ImportService {
         }
 
         if (existing && policy === "overwrite") {
-          const preRev = await this.deps.revisionLinkRepo.getLatestRevision(existing.id);
+          const [preRev, fullExisting] = await Promise.all([
+            this.deps.revisionLinkRepo.getLatestRevision(existing.id),
+            this.deps.documentRepo.getDocumentById(principal.workspaceId, existing.id),
+          ]);
           const mergedContent =
             Object.keys(effectiveCandidate.properties).length > 0
               ? serializeMarkdownWithFrontmatter({
                   bodyMarkdown: resolvedBody,
                   frontmatter: effectiveCandidate.properties,
-                  existingMarkdown: existing.contentMarkdown,
+                  existingMarkdown: fullExisting?.contentMarkdown,
                 })
               : resolvedBody;
           const updated = await this.deps.documentService.updateDocument(principal, existing.id, {
@@ -1358,13 +1388,25 @@ export class ImportService {
         }
         activeTitleSet.add(finalTitle.toLowerCase());
 
-        const bodyWithFrontmatter =
+        const sanitizedProps = stripControlPlaneProperties(
           Object.keys(effectiveCandidate.properties).length > 0
+            ? effectiveCandidate.properties
+            : undefined,
+        );
+        const bodyWithFrontmatter =
+          sanitizedProps && Object.keys(sanitizedProps).length > 0
             ? serializeMarkdownWithFrontmatter({
                 bodyMarkdown: resolvedBody,
-                frontmatter: effectiveCandidate.properties,
+                frontmatter: sanitizedProps,
               })
             : resolvedBody;
+        const trustTier = deriveDocumentTrustTier({
+          kind: effectiveCandidate.kind,
+          sourceUrl: effectiveCandidate.sourceUrl,
+          sourceMeta: effectiveCandidate.sourceMeta,
+          properties: sanitizedProps ?? null,
+          lastEditedByType: principal.actorType,
+        });
 
         const created = await this.deps.documentRepo.createDocument(
           principal.workspaceId,
@@ -1375,8 +1417,8 @@ export class ImportService {
             contentMarkdown: bodyWithFrontmatter,
             tags: [...effectiveCandidate.tags],
             properties:
-              Object.keys(effectiveCandidate.properties).length > 0
-                ? effectiveCandidate.properties
+              sanitizedProps && Object.keys(sanitizedProps).length > 0
+                ? sanitizedProps
                 : undefined,
             sourceUrl: effectiveCandidate.sourceUrl,
             sourceMeta: effectiveCandidate.sourceMeta,
@@ -1384,6 +1426,8 @@ export class ImportService {
           {
             actorType: principal.actorType,
             actorId: principal.actorId,
+            visibility: "user",
+            trustTier,
             batchId,
             executionMode: "autonomous",
             changeSummary: `Imported (${input.format})`,
@@ -1481,22 +1525,18 @@ export class ImportService {
         }
 
         if (nextMarkdown !== doc.contentMarkdown) {
-          await this.deps.documentRepo.updateDocumentContentDirect(
+          await this.deps.documentRepo.updateDocument(
             principal.workspaceId,
             doc.id,
             {
               contentMarkdown: nextMarkdown,
-              contentText: markdownToPlainText(nextMarkdown),
-              excerpt: extractExcerpt(nextMarkdown),
-              version: doc.version,
-              updatedAt: new Date().toISOString(),
+              unreadAgentUpdate: doc.unreadAgentUpdate,
             },
-          );
-          await this.deps.revisionLinkRepo.syncOutgoingLinks(
-            principal.workspaceId,
-            doc.id,
-            null,
-            nextMarkdown,
+            {
+              actorType: principal.actorType,
+              actorId: principal.actorId,
+              skipRevision: true,
+            },
           );
           wikilinksReboundCount += docRebound;
         }

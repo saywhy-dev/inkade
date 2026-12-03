@@ -12,6 +12,7 @@ import {
   evaluateScopeAccess,
   InkadeError,
   normalizeClipUrl,
+  resolveAllowedSpaceIds,
   type ClipLookupResult,
   type DocumentRecord,
   type IngestClipUrlInput,
@@ -380,33 +381,37 @@ export class ClipperService {
       };
     }
 
-    const [allSpaces, clips] = await Promise.all([
-      getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
-      this.deps.documentRepo.listDocuments(principal.workspaceId, {
-        kind: "clip",
-        allowedKinds: principal.scope.allowedKinds,
-        tagAllowlist: principal.scope.tagAllowlist,
-        includeTrashed: false,
-        limit: null,
-      }),
-    ]);
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.deps.spacesCache ?? this.deps.spaceRepo,
+      principal.workspaceId,
+    );
+    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+    const candidate =
+      allowedSpaces !== "*" && allowedSpaces.size === 0
+        ? null
+        : await this.deps.documentRepo.findDocumentBySourceUrl(
+            principal.workspaceId,
+            normalizedUrl,
+            {
+              kind: "clip",
+              spaceIds: allowedSpaces === "*" ? undefined : [...allowedSpaces],
+              allowedKinds: principal.scope.allowedKinds,
+              tagAllowlist: principal.scope.tagAllowlist,
+              includeTrashed: false,
+              matchNormalized: true,
+            },
+          );
 
-    const matches = clips
-      .filter(
-        (doc) =>
-          typeof doc.sourceUrl === "string" &&
-          doc.sourceUrl.trim().length > 0 &&
-          normalizeClipUrl(doc.sourceUrl) === normalizedUrl &&
-          evaluateScopeAccess(
-            principal.scope,
-            "read",
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-            allSpaces,
-          ).allowed,
-      )
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-    const match = matches[0] ?? null;
+    const match =
+      candidate &&
+      evaluateScopeAccess(
+        principal.scope,
+        "read",
+        { spaceId: candidate.spaceId, kind: candidate.kind, tags: candidate.tags },
+        allSpaces,
+      ).allowed
+        ? candidate
+        : null;
     if (!match) {
       return {
         found: false,

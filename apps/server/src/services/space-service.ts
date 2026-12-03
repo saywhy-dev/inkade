@@ -10,7 +10,7 @@ import {
   type UpdateSpaceInput,
   type UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
-import type { ListSpacesOptions, SpaceRepo } from "@inkade/db";
+import type { ListSpacesOptions, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -19,6 +19,7 @@ import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scop
 export class SpaceService {
   constructor(
     private readonly spaceRepo: SpaceRepo,
+    private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly sseHub: SseHub,
     private readonly spacesCache?: WorkspaceSpacesCache,
   ) {}
@@ -155,7 +156,7 @@ export class SpaceService {
   async listSpaceSchemas(principal: Principal): Promise<readonly SpacePropertySchema[]> {
     const [allSpaces, schemas] = await Promise.all([
       getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
-      this.spaceRepo.listSpacePropertySchemas(principal.workspaceId),
+      this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId),
     ]);
     return schemas.filter((schema) => {
       if (schema.spaceId) {
@@ -181,7 +182,7 @@ export class SpaceService {
     );
     if (options?.templateId) {
       assertScope(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces);
-      return this.spaceRepo.getSpacePropertySchema(principal.workspaceId, {
+      return this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
         templateId: options.templateId,
       });
     }
@@ -190,7 +191,7 @@ export class SpaceService {
       throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
     }
     assertScope(principal.scope, "read", { spaceId: space.id, resourceType: "space" }, allSpaces);
-    return this.spaceRepo.getSpacePropertySchema(principal.workspaceId, { spaceId });
+    return this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, { spaceId });
   }
 
   async upsertSpaceSchema(
@@ -213,7 +214,7 @@ export class SpaceService {
     }
 
     const fields = spacePropertySchemaFieldsArraySchema.parse(input.fields);
-    const saved = await this.spaceRepo.upsertSpacePropertySchema(
+    const saved = await this.propertySchemaRepo.upsertSpacePropertySchema(
       principal.workspaceId,
       input.templateId ? { templateId: input.templateId, fields } : { spaceId, fields },
     );

@@ -4,10 +4,10 @@ import {
   asOutlineNodeId,
   type DocumentId,
   type DocumentKind,
+  inboxTabSchema,
   type InkadeEventPayloadMap,
   type InkadePlaceChangedPayload,
   type InkadeSaveStateChangedPayload,
-  normalizeLegacyInboxTab,
   type Space,
   type SpaceId,
 } from "@inkade/core";
@@ -727,7 +727,8 @@ function AppShellInner(): React.ReactElement {
         void navigate({ to: "/tasks" });
       },
       openInbox: (options) => {
-        const tab = normalizeLegacyInboxTab(options?.tab);
+        const parsed = options?.tab ? inboxTabSchema.safeParse(options.tab) : null;
+        const tab = parsed?.success ? parsed.data : undefined;
         void navigate({ to: "/inbox", search: tab ? { tab } : {} });
       },
       openTrash: () => {

@@ -124,7 +124,6 @@ describe("Phase 51 UI: InkadeArtifactExtension, InkadeArtifactBlock, Reader & HT
         "",
         "Closing note.",
       ].join("\n"),
-      contentJson: null,
       contentText: "Intro section. Loan Amortization Chart Closing note.",
       excerpt: "Intro section.",
       tags: ["finance"],

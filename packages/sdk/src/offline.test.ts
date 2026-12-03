@@ -33,7 +33,6 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     slug: "mobile-offline-test",
     dailyDate: null,
     contentMarkdown: "# Offline",
-    contentJson: null,
     contentText: "Offline",
     excerpt: "Offline",
     tags: ["mobile"],

@@ -57,8 +57,9 @@ export const documents = sqliteTable(
     title: text("title").notNull(),
     slug: text("slug").notNull(),
     dailyDate: text("daily_date"),
+    visibility: text("visibility").notNull().default("user"),
+    trustTier: text("trust_tier").notNull().default("owner_authored"),
     contentMarkdown: text("content_markdown").notNull().default(""),
-    contentJson: text("content_json"),
     contentText: text("content_text").notNull().default(""),
     excerpt: text("excerpt").notNull().default(""),
     sourceUrl: text("source_url"),
@@ -76,11 +77,38 @@ export const documents = sqliteTable(
   },
   (table) => [
     index("idx_documents_workspace_space").on(table.workspaceId, table.spaceId, table.trashedAt),
+    index("idx_documents_workspace_visibility").on(
+      table.workspaceId,
+      table.visibility,
+      table.trashedAt,
+    ),
+    index("idx_documents_workspace_trust_tier").on(table.workspaceId, table.trustTier),
     index("idx_documents_workspace_kind").on(table.workspaceId, table.kind, table.updatedAt),
     index("idx_documents_workspace_slug").on(table.workspaceId, table.slug),
+    index("idx_documents_workspace_source_url").on(table.workspaceId, table.sourceUrl),
     uniqueIndex("idx_documents_workspace_daily_date")
       .on(table.workspaceId, table.dailyDate)
       .where(sql`daily_date IS NOT NULL AND trashed_at IS NULL`),
+  ],
+);
+
+export const documentTriage = sqliteTable(
+  "document_triage",
+  {
+    documentId: text("document_id")
+      .primaryKey()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    snoozedUntil: text("snoozed_until"),
+    markedUnread: integer("marked_unread", { mode: "boolean" }).notNull().default(false),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    index("idx_document_triage_workspace_archived").on(table.workspaceId, table.archived),
+    index("idx_document_triage_workspace_snoozed").on(table.workspaceId, table.snoozedUntil),
   ],
 );
 
@@ -483,24 +511,6 @@ export const spacePropertySchemas = sqliteTable(
       .on(table.workspaceId, table.templateId)
       .where(sql`template_id IS NOT NULL`),
   ],
-);
-
-export const documentEmbeddings = sqliteTable(
-  "document_embeddings",
-  {
-    documentId: text("document_id")
-      .primaryKey()
-      .references(() => documents.id, { onDelete: "cascade" }),
-    workspaceId: text("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
-    model: text("model").notNull(),
-    dimensions: integer("dimensions").notNull(),
-    vectorJson: text("vector_json").notNull(),
-    contentHash: text("content_hash").notNull(),
-    updatedAt: text("updated_at").notNull(),
-  },
-  (table) => [index("idx_document_embeddings_workspace").on(table.workspaceId, table.model)],
 );
 
 export const documentYjsStates = sqliteTable(

@@ -35,16 +35,21 @@ describe("UserPreferences domain schema & helpers", () => {
       },
     });
 
+    expect(parseUserPreferences({ inbox: { defaultTab: "exceptions" } }).inbox.defaultTab).toBe(
+      "exceptions",
+    );
+    expect(parseUserPreferences({ inbox: { defaultTab: "digest" } }).inbox.defaultTab).toBe(
+      "digest",
+    );
+    expect(parseUserPreferences({ inbox: { defaultTab: "clips" } }).inbox.defaultTab).toBe(
+      "clips",
+    );
+    expect(parseUserPreferences({ inbox: { defaultTab: "snoozed" } }).inbox.defaultTab).toBe(
+      "snoozed",
+    );
     expect(parseUserPreferences({ inbox: { defaultTab: "approvals" } }).inbox.defaultTab).toBe(
       "exceptions",
     );
-    expect(parseUserPreferences({ inbox: { defaultTab: "alerts" } }).inbox.defaultTab).toBe(
-      "exceptions",
-    );
-    expect(parseUserPreferences({ inbox: { defaultTab: "reviews" } }).inbox.defaultTab).toBe(
-      "digest",
-    );
-    expect(parseUserPreferences({ inbox: { defaultTab: "all" } }).inbox.defaultTab).toBe("digest");
   });
 
   test("deep-merges partial preference patches without dropping siblings", () => {

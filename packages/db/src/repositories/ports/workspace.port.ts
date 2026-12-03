@@ -22,7 +22,6 @@ export interface CreateWorkspaceInput {
 
 export interface WorkspaceRepo {
   getWorkspaceById(workspaceId: string): Promise<Workspace | null>;
-  getWorkspaceBySlug(slug: string): Promise<Workspace | null>;
   ensureWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
   hasRegisteredUsers(): Promise<boolean>;
   claimWorkspaceOwnerIfUnset(workspaceId: string, ownerUserId: UserId | string): Promise<Workspace>;

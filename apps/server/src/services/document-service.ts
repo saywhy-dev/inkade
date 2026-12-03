@@ -3,18 +3,19 @@ import {
   buildScaffoldMarkdown,
   computeRevisionDiff,
   evaluateScopeAccess,
-  extractExcerpt,
   extractInlineTags,
   extractPendingBlocks,
   InkadeError,
   isSystemInternalDocument,
-  markdownToPlainText,
   patchMarkdownSection,
   replacePendingBlock,
   resolveAllowedSpaceIds,
   rewriteWikilinksTitle,
   scaffoldDocumentInputSchema,
+  stripControlPlaneProperties,
   validatePropertiesAgainstSchema,
+  type ActorType,
+  type ContentTrustTier,
   type CreateDocumentInput,
   type DocumentId,
   type DocumentLink,
@@ -37,8 +38,8 @@ import type {
   ListDocumentsOptions,
   OutlineRepo,
   OutlineRevisionRestoreResult,
+  PropertySchemaRepo,
   RevisionLinkRepo,
-  SearchConfigRepo,
   SpaceRepo,
   TransactionRunner,
 } from "@inkade/db";
@@ -47,6 +48,7 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import { buildSubtreeMarkdown } from "./document-promote.ts";
+import { deriveDocumentTrustTier, pickLeastTrustedTier } from "../lib/trust.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
@@ -60,7 +62,7 @@ export interface DocumentServiceRepos {
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly propertySchemaRepo: PropertySchemaRepo;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
@@ -94,18 +96,37 @@ export class DocumentService {
     private readonly wakeService?: WakeService,
   ) {}
 
+  private resolveUpdatedTrustTier(
+    current: DocumentRecord,
+    actorType: ActorType,
+    overrides?: {
+      readonly sourceUrl?: string | null | undefined;
+      readonly sourceMeta?: Record<string, unknown> | null | undefined;
+      readonly properties?: Record<string, unknown> | null | undefined;
+    },
+  ): ContentTrustTier {
+    const derived = deriveDocumentTrustTier({
+      kind: current.kind,
+      sourceUrl: overrides?.sourceUrl !== undefined ? overrides.sourceUrl : current.sourceUrl,
+      sourceMeta: overrides?.sourceMeta !== undefined ? overrides.sourceMeta : current.sourceMeta,
+      properties: overrides?.properties !== undefined ? overrides.properties : current.properties,
+      lastEditedByType: actorType,
+    });
+    return current.trustTier ? pickLeastTrustedTier([current.trustTier, derived]) : derived;
+  }
+
   private async normalizePropertiesInput(
     workspaceId: WorkspaceId,
     spaceId: SpaceId,
     rawProperties: Readonly<Record<string, unknown>> | null | undefined,
   ): Promise<Record<string, unknown> | null | undefined> {
-    if (rawProperties === undefined) return undefined;
-    if (rawProperties === null) return null;
-    const schema = await this.repos.spaceRepo.getSpacePropertySchema(workspaceId, { spaceId });
+    const sanitized = stripControlPlaneProperties(rawProperties);
+    if (sanitized === undefined || sanitized === null) return sanitized;
+    const schema = await this.repos.propertySchemaRepo.getSpacePropertySchema(workspaceId, { spaceId });
     if (!schema || schema.fields.length === 0) {
-      return { ...rawProperties };
+      return { ...sanitized };
     }
-    const validation = validatePropertiesAgainstSchema(rawProperties, schema.fields);
+    const validation = validatePropertiesAgainstSchema(sanitized, schema.fields);
     if (!validation.valid) {
       throw new InkadeError(
         "VALIDATION_ERROR",
@@ -121,7 +142,7 @@ export class DocumentService {
     spaceId: SpaceId,
     properties: Readonly<Record<string, unknown>> | null | undefined,
   ): Promise<PropertySchemaValidationResult | null> {
-    const schema = await this.repos.spaceRepo.getSpacePropertySchema(principal.workspaceId, {
+    const schema = await this.repos.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
       spaceId,
     });
     if (!schema || schema.fields.length === 0) {
@@ -216,6 +237,13 @@ export class DocumentService {
     );
     const createPayload: CreateDocumentInput =
       normalizedInput !== undefined ? { ...input, properties: normalizedInput } : input;
+    const trustTier = deriveDocumentTrustTier({
+      kind: input.kind,
+      sourceUrl: input.sourceUrl,
+      sourceMeta: input.sourceMeta,
+      properties: normalizedInput ?? null,
+      lastEditedByType: principal.actorType,
+    });
 
     const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
     const created = await this.repos.documentRepo.createDocument(
@@ -224,6 +252,8 @@ export class DocumentService {
       {
         actorType: principal.actorType,
         actorId: principal.actorId,
+        visibility: "user",
+        trustTier,
         unreadAgentUpdate: principal.actorType === "agent",
         changeSummary: auditMeta?.changeSummary,
         batchId: batchCtx?.batchId,
@@ -364,6 +394,11 @@ export class DocumentService {
     );
     const updatePayload: UpdateDocumentInput =
       normalizedProperties !== undefined ? { ...input, properties: normalizedProperties } : input;
+    const nextTrustTier = this.resolveUpdatedTrustTier(current, principal.actorType, {
+      sourceUrl: input.sourceUrl,
+      sourceMeta: input.sourceMeta,
+      properties: normalizedProperties,
+    });
 
     const batchCtx = this.auditService?.ensureActiveBatchContext(principal);
     const { beforeRev, updated, updatedBacklinkSources } = await this.repos.tx.runInTx(async () => {
@@ -375,6 +410,7 @@ export class DocumentService {
         {
           actorType: principal.actorType,
           actorId: principal.actorId,
+          trustTier: nextTrustTier,
           batchId: batchCtx?.batchId,
           executionMode: batchCtx?.executionMode,
         },
@@ -422,47 +458,20 @@ export class DocumentService {
               input.title,
             );
             if (rewriteRes.changed && rewriteRes.markdown !== srcDoc.contentMarkdown) {
-              const rewritten = rewriteRes.markdown;
-              const nextText = markdownToPlainText(rewritten);
-              const nextExcerpt = extractExcerpt(rewritten);
-              latestVersion += 1;
-              await this.repos.documentRepo.updateDocumentContentDirect(
+              const updatedSrc = await this.repos.documentRepo.updateDocument(
                 principal.workspaceId,
                 srcDoc.id,
                 {
-                  contentMarkdown: rewritten,
-                  contentText: nextText,
-                  excerpt: nextExcerpt,
-                  version: latestVersion,
-                  updatedAt: now,
+                  contentMarkdown: rewriteRes.markdown,
+                  changeSummary,
+                  unreadAgentUpdate: srcDoc.unreadAgentUpdate,
+                },
+                {
+                  actorType: principal.actorType,
+                  actorId: principal.actorId,
                 },
               );
-              await this.repos.revisionLinkRepo.createRevision({
-                documentId: srcDoc.id,
-                version: latestVersion,
-                contentMarkdown: rewritten,
-                changeSummary,
-                actorType: principal.actorType,
-                actorId: principal.actorId,
-                createdAt: now,
-              });
-              await this.repos.revisionLinkRepo.syncOutgoingLinks(
-                principal.workspaceId,
-                srcDoc.id,
-                null,
-                rewritten,
-              );
-              await this.repos.searchConfigRepo.upsertFtsEntry({
-                entityKey: `doc:${srcDoc.id}`,
-                workspaceId: principal.workspaceId,
-                entityType: "document",
-                documentId: srcDoc.id,
-                nodeId: null,
-                spaceId: srcDoc.spaceId,
-                kind: srcDoc.kind,
-                title: srcDoc.title,
-                body: nextText,
-              });
+              latestVersion = updatedSrc.version;
               srcModified = true;
             }
           }
@@ -484,8 +493,6 @@ export class DocumentService {
               if (!contentRewrite.changed && !noteRewrite.changed) {
                 continue;
               }
-              const nextNodeMd = contentRewrite.markdown;
-              const nextNoteMd = noteRewrite.markdown;
               if (!outlineChanged) {
                 await this.repos.revisionLinkRepo.ensureOutlineBaselineRevision(
                   { id: srcDoc.id, version: latestVersion, createdAt: srcDoc.createdAt },
@@ -493,32 +500,16 @@ export class DocumentService {
                 );
                 outlineChanged = true;
               }
-              const nextNodeText = markdownToPlainText(nextNodeMd);
-              const nextNoteText = markdownToPlainText(nextNoteMd);
-              await this.repos.outlineRepo.updateOutlineNodeDirect(srcDoc.id, node.id, {
-                contentMarkdown: nextNodeMd,
-                contentText: nextNodeText,
-                noteMarkdown: nextNoteMd,
-                noteText: nextNoteText,
-                updatedAt: now,
-              });
-              await this.repos.revisionLinkRepo.syncOutgoingLinks(
+              await this.repos.outlineRepo.updateOutlineNode(
                 principal.workspaceId,
                 srcDoc.id,
                 node.id,
-                [nextNodeMd, nextNoteMd].filter(Boolean).join("\n"),
+                {
+                  ...(contentRewrite.changed ? { contentMarkdown: contentRewrite.markdown } : {}),
+                  ...(noteRewrite.changed ? { noteMarkdown: noteRewrite.markdown } : {}),
+                },
+                { recordRevision: false, timestamp: now },
               );
-              await this.repos.searchConfigRepo.upsertFtsEntry({
-                entityKey: `nod:${node.id}`,
-                workspaceId: principal.workspaceId,
-                entityType: "outline_node",
-                documentId: srcDoc.id,
-                nodeId: node.id,
-                spaceId: srcDoc.spaceId,
-                kind: srcDoc.kind,
-                title: srcDoc.title,
-                body: [nextNodeText, nextNoteText].filter(Boolean).join(" "),
-              });
             }
 
             if (outlineChanged) {
@@ -701,6 +692,7 @@ export class DocumentService {
       {
         actorType: principal.actorType,
         actorId: principal.actorId,
+        trustTier: this.resolveUpdatedTrustTier(current, principal.actorType),
         batchId: batchCtx?.batchId,
         executionMode: batchCtx?.executionMode,
       },
@@ -985,6 +977,7 @@ export class DocumentService {
         {
           actorType: principal.actorType,
           actorId: principal.actorId,
+          trustTier: this.resolveUpdatedTrustTier(current, principal.actorType),
         },
       );
     }

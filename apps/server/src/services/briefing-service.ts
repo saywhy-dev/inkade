@@ -36,11 +36,14 @@ import {
 } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
+  type AiConfigRepo,
+  type BriefingRepo,
+  type ContextPackRepo,
   type DocumentRepo,
+  type IngestRepo,
   type ListBriefingRunsOptions,
   type OutlineRepo,
   type RevisionLinkRepo,
-  type SearchConfigRepo,
   type SpaceRepo,
   type ThreadBindingRepo,
   type TokenRuleRepo,
@@ -88,11 +91,14 @@ export interface BriefingServiceTransport {
 
 export interface BriefingServiceDeps {
   readonly threadBindingRepo: ThreadBindingRepo;
+  readonly briefingRepo: BriefingRepo;
+  readonly ingestRepo: IngestRepo;
+  readonly contextPackRepo: ContextPackRepo;
+  readonly aiConfigRepo: AiConfigRepo;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
   readonly spaceRepo: SpaceRepo;
   readonly tokenRuleRepo: TokenRuleRepo;
-  readonly searchConfigRepo: SearchConfigRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly documentService: DocumentService;
   readonly outlineService: OutlineService;
@@ -445,7 +451,7 @@ export class BriefingService {
       return;
     }
 
-    const jobs = await this.deps.threadBindingRepo.listAllEnabledBriefingJobs();
+    const jobs = await this.deps.briefingRepo.listAllEnabledBriefingJobs();
     for (const job of jobs) {
       this.scheduleSingleJob(job);
     }
@@ -503,7 +509,7 @@ export class BriefingService {
 
   async listJobs(principal: Principal): Promise<ListBriefingJobsResult> {
     const [jobs, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.listBriefingJobs(principal.workspaceId),
+      this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
 
@@ -527,7 +533,7 @@ export class BriefingService {
     jobId: BriefingJobId,
   ): Promise<AgentBriefingJobRecord> {
     const [job, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.getBriefingJobById(principal.workspaceId, jobId),
+      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!job) {
@@ -573,7 +579,7 @@ export class BriefingService {
       }
     }
 
-    const created = await this.deps.threadBindingRepo.createBriefingJob(
+    const created = await this.deps.briefingRepo.createBriefingJob(
       principal.workspaceId,
       input,
     );
@@ -601,7 +607,7 @@ export class BriefingService {
   ): Promise<AgentBriefingJobRecord> {
     const input = updateBriefingJobInputSchema.parse(rawInput);
     const [existing, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.getBriefingJobById(principal.workspaceId, jobId),
+      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
@@ -627,7 +633,7 @@ export class BriefingService {
 
     validateScheduleConfig(input.cronExpr ?? existing.cronExpr, input.timezone ?? existing.timezone);
 
-    const updated = await this.deps.threadBindingRepo.updateBriefingJob(
+    const updated = await this.deps.briefingRepo.updateBriefingJob(
       principal.workspaceId,
       jobId,
       input,
@@ -651,7 +657,7 @@ export class BriefingService {
 
   async deleteJob(principal: Principal, jobId: BriefingJobId): Promise<void> {
     const [existing, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.getBriefingJobById(principal.workspaceId, jobId),
+      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
@@ -665,7 +671,7 @@ export class BriefingService {
       allSpaces,
     );
 
-    await this.deps.threadBindingRepo.deleteBriefingJob(principal.workspaceId, jobId);
+    await this.deps.briefingRepo.deleteBriefingJob(principal.workspaceId, jobId);
     const liveCron = this.activeCronJobs.get(jobId);
     if (liveCron) {
       liveCron.stop();
@@ -689,8 +695,8 @@ export class BriefingService {
     options?: ListBriefingRunsOptions,
   ): Promise<readonly AgentBriefingRunRecord[]> {
     const [runs, jobs, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.listBriefingRuns(principal.workspaceId, options),
-      this.deps.threadBindingRepo.listBriefingJobs(principal.workspaceId),
+      this.deps.briefingRepo.listBriefingRuns(principal.workspaceId, options),
+      this.deps.briefingRepo.listBriefingJobs(principal.workspaceId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
 
@@ -713,21 +719,21 @@ export class BriefingService {
     runId: BriefingRunId,
   ): Promise<AgentBriefingRunRecord> {
     const [existing, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.getBriefingRunById(principal.workspaceId, runId),
+      this.deps.briefingRepo.getBriefingRunById(principal.workspaceId, runId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Briefing run "${runId}" not found`);
     }
 
-    const job = await this.deps.threadBindingRepo.getBriefingJobById(
+    const job = await this.deps.briefingRepo.getBriefingJobById(
       principal.workspaceId,
       existing.jobId,
     );
     const spaceId = job ? this.resolveTargetSpaceId(job, allSpaces) : DEFAULT_SPACE_IDS.inbox;
     assertScope(principal.scope, "append", { spaceId, resourceType: "space" }, allSpaces);
 
-    const updated = await this.deps.threadBindingRepo.dismissBriefingRun(
+    const updated = await this.deps.briefingRepo.dismissBriefingRun(
       principal.workspaceId,
       runId,
     );
@@ -755,7 +761,7 @@ export class BriefingService {
     },
   ): Promise<AgentBriefingRunRecord> {
     const [job, allSpaces] = await Promise.all([
-      this.deps.threadBindingRepo.getBriefingJobById(principal.workspaceId, jobId),
+      this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
       getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!job) {
@@ -788,7 +794,7 @@ export class BriefingService {
   ): Promise<void> {
     try {
       const [job, allSpaces] = await Promise.all([
-        this.deps.threadBindingRepo.getBriefingJobById(workspaceId, jobId),
+        this.deps.briefingRepo.getBriefingJobById(workspaceId, jobId),
         getAllWorkspaceSpaces(this.deps.spacesCache ?? this.deps.spaceRepo, workspaceId),
       ]);
       if (!job || !job.enabled) {
@@ -897,7 +903,7 @@ export class BriefingService {
       allSpaces,
     );
 
-    const run = await this.deps.threadBindingRepo.createBriefingRun(callerPrincipal.workspaceId, {
+    const run = await this.deps.briefingRepo.createBriefingRun(callerPrincipal.workspaceId, {
       jobId: job.id,
       triggerKind: options.triggerKind,
       status: job.executionPath === "external_ade" ? "dispatched" : "succeeded",
@@ -910,7 +916,7 @@ export class BriefingService {
       const durationMs = Math.max(0, Date.now() - startedMs);
       const errorMessage = rawMessage.trim() || "Briefing execution failed";
 
-      const failedRun = await this.deps.threadBindingRepo.updateBriefingRun(
+      const failedRun = await this.deps.briefingRepo.updateBriefingRun(
         callerPrincipal.workspaceId,
         run.id,
         {
@@ -920,7 +926,7 @@ export class BriefingService {
           finishedAt,
         },
       );
-      await this.deps.threadBindingRepo.updateBriefingJob(callerPrincipal.workspaceId, job.id, {
+      await this.deps.briefingRepo.updateBriefingJob(callerPrincipal.workspaceId, job.id, {
         lastRunAt: finishedAt,
         lastStatus: "failed",
       });
@@ -1109,7 +1115,7 @@ export class BriefingService {
 
       // Include RSS feed titles if configured and clips are sparse
       if (job.sources.includeRssFeeds && rssCount === 0) {
-        const feeds = await this.deps.searchConfigRepo.listRssFeeds(workspaceId);
+        const feeds = await this.deps.ingestRepo.listRssFeeds(workspaceId);
         const scopedFeedIds = new Set(effectiveSourceSpaces ?? []);
         for (const feed of feeds) {
           if (
@@ -1125,7 +1131,7 @@ export class BriefingService {
 
     // 2. Context packs
     for (const packId of job.sources.contextPackIds) {
-      const pack = await this.deps.searchConfigRepo.getContextPackById(workspaceId, packId);
+      const pack = await this.deps.contextPackRepo.getContextPackById(workspaceId, packId);
       if (!pack) continue;
       try {
         const rendered = await this.deps.contextPackService.renderPackBySlug(principal, pack.slug);
@@ -1249,7 +1255,7 @@ export class BriefingService {
     job: AgentBriefingJobRecord,
     evidence: GatheredBriefingEvidence,
   ): Promise<string> {
-    const settings = await this.deps.searchConfigRepo.getAiSettingsSecret(workspaceId);
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(workspaceId);
     const hasConfiguredLlm =
       Boolean(this.generateBriefingText) ||
       (settings.enabled &&
@@ -1513,7 +1519,7 @@ export class BriefingService {
     const durationMs = Math.max(0, Date.now() - startedMs);
     const summaryText = `Briefing "${job.name}" completed (${evidence.citations.length} citations)`;
 
-    const completedRun = await this.deps.threadBindingRepo.updateBriefingRun(workspaceId, run.id, {
+    const completedRun = await this.deps.briefingRepo.updateBriefingRun(workspaceId, run.id, {
       status: "succeeded",
       batchId,
       documentId: targetDocumentId,
@@ -1522,7 +1528,7 @@ export class BriefingService {
       durationMs,
       finishedAt,
     });
-    await this.deps.threadBindingRepo.updateBriefingJob(workspaceId, job.id, {
+    await this.deps.briefingRepo.updateBriefingJob(workspaceId, job.id, {
       lastRunAt: finishedAt,
       lastStatus: "succeeded",
     });
@@ -1592,7 +1598,7 @@ export class BriefingService {
     const durationMs = Math.max(0, Date.now() - startedMs);
     const summaryText = `Dispatched ADE wakeup for "${job.name}" (${evidence.allowedDocumentIds.length} scoped docs)`;
 
-    const completedRun = await this.deps.threadBindingRepo.updateBriefingRun(workspaceId, run.id, {
+    const completedRun = await this.deps.briefingRepo.updateBriefingRun(workspaceId, run.id, {
       status: "dispatched",
       batchId,
       summary: summaryText,
@@ -1600,7 +1606,7 @@ export class BriefingService {
       durationMs,
       finishedAt,
     });
-    await this.deps.threadBindingRepo.updateBriefingJob(workspaceId, job.id, {
+    await this.deps.briefingRepo.updateBriefingJob(workspaceId, job.id, {
       lastRunAt: finishedAt,
       lastStatus: "dispatched",
     });

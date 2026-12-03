@@ -221,7 +221,6 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
     slug: shared.document.slug,
     dailyDate: shared.document.dailyDate,
     contentMarkdown: shared.document.contentMarkdown,
-    contentJson: null,
     contentText: shared.document.excerpt,
     excerpt: shared.document.excerpt,
     tags: shared.document.tags,

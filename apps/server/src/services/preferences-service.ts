@@ -1,5 +1,5 @@
 import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
-import type { SearchConfigRepo } from "@inkade/db";
+import type { PreferencesRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 
@@ -12,13 +12,13 @@ export function resolvePreferencePrincipalKey(principal: Principal): string {
 
 export class PreferencesService {
   constructor(
-    private readonly searchConfigRepo: SearchConfigRepo,
+    private readonly preferencesRepo: PreferencesRepo,
     private readonly sseHub: SseHub,
   ) {}
 
   async getPreferences(principal: Principal): Promise<UserPreferencesRecord> {
     const principalKey = resolvePreferencePrincipalKey(principal);
-    return this.searchConfigRepo.getUserPreferences(principal.workspaceId, principalKey);
+    return this.preferencesRepo.getUserPreferences(principal.workspaceId, principalKey);
   }
 
   async updatePreferences(
@@ -26,7 +26,7 @@ export class PreferencesService {
     patch: UserPreferencesPatch,
   ): Promise<UserPreferencesRecord> {
     const principalKey = resolvePreferencePrincipalKey(principal);
-    const updated = await this.searchConfigRepo.upsertUserPreferences(
+    const updated = await this.preferencesRepo.upsertUserPreferences(
       principal.workspaceId,
       principalKey,
       patch,

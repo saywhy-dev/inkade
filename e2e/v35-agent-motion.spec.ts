@@ -479,8 +479,8 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const autonomyDial = page.locator('[data-slot="autonomy-dial"]').first();
     await expect(autonomyDial).toBeVisible();
     await expect(autonomyDial.locator('[data-slot="autonomy-dial-server-lock"]')).toBeVisible();
-    await autonomyDial.locator('[data-autonomy-stop="draft"]').click();
-    await expect(autonomyDial).toHaveAttribute("data-level", "draft");
+    await autonomyDial.locator('[data-autonomy-stop="sandbox_only"]').click();
+    await expect(autonomyDial).toHaveAttribute("data-mode", "sandbox_only");
 
     // 4) AgentLedgerRow cascade hover + revision rollback
     await page.getByRole("link", { name: "Agent 审计日志" }).click();

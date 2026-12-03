@@ -37,7 +37,7 @@ import type {
   CreateBriefingRunInput,
   ListBriefingRunsOptions,
   UpdateBriefingRunInput,
-} from "../ports/thread-binding.port.ts";
+} from "../ports/briefing.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers.ts";
 
 export function mapBriefingJobRow(

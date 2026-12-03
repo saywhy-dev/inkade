@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 import {
   asSpaceId,
-  deriveDocumentTrustTier,
   DOCX_MIME_TYPE,
   splitMarkdownIntoSlides,
 } from "@inkade/core";
+import { deriveDocumentTrustTier } from "./lib/trust.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
@@ -197,7 +197,7 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     const { baseUrl } = await startPhase54Server();
     const sdk = createInkadeClient({ baseUrl });
 
-    const { bytes: sampleDocx } = buildDocxBytesFromMarkdown({
+    const { bytes: sampleDocx } = await buildDocxBytesFromMarkdown({
       title: "Quick Word Brief",
       markdown: [
         "# Quick Word Brief",
@@ -238,12 +238,12 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     );
 
     // Multi-DOCX ZIP bundle import creates folder spaces cleanly without image collision
-    const { bytes: docxOne } = buildDocxBytesFromMarkdown({
+    const { bytes: docxOne } = await buildDocxBytesFromMarkdown({
       title: "Alpha Report",
       markdown: "# Alpha Report\n\n![A](mem://a.png)",
       media: [{ url: "mem://a.png", bytes: TINY_PNG_BYTES, mimeType: "image/png", filename: "a.png" }],
     });
-    const { bytes: docxTwo } = buildDocxBytesFromMarkdown({
+    const { bytes: docxTwo } = await buildDocxBytesFromMarkdown({
       title: "Beta Report",
       markdown: "# Beta Report\n\n![B](mem://b.png)",
       media: [{ url: "mem://b.png", bytes: TINY_PNG_BYTES, mimeType: "image/png", filename: "b.png" }],

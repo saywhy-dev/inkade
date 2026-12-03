@@ -1,5 +1,6 @@
 "use client";
 
+import { clamp } from "@inkade/core";
 import * as React from "react";
 import { cn } from "../lib/utils.ts";
 
@@ -12,11 +13,9 @@ export function clampScrubValue(
   max: number,
   step = 1,
 ): number {
-  if (!Number.isFinite(value)) return min;
   const safeStep = Number.isFinite(step) && step > 0 ? step : 1;
-  const snapped = Math.round(value / safeStep) * safeStep;
-  const clamped = Math.min(max, Math.max(min, snapped));
-  return Number(clamped.toFixed(6));
+  const snapped = Number.isFinite(value) ? Math.round(value / safeStep) * safeStep : value;
+  return Number(clamp(snapped, min, max).toFixed(6));
 }
 
 export interface ScrubInputProps {

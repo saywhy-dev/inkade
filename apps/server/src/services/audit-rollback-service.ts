@@ -22,8 +22,9 @@ import type {
   AttachmentRepo,
   AuditRepo,
   DocumentRepo,
+  PropertySchemaRepo,
+  RagIndexRepo,
   RevisionLinkRepo,
-  SearchConfigRepo,
   SpaceRepo,
 } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
@@ -40,8 +41,9 @@ export interface AuditRollbackServiceDeps {
   readonly documentRepo: DocumentRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly spaceRepo: SpaceRepo;
+  readonly propertySchemaRepo: PropertySchemaRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
-  readonly searchConfigRepo?: SearchConfigRepo | undefined;
+  readonly ragIndexRepo?: RagIndexRepo | undefined;
   readonly oramaIndex?: OramaIndexService | undefined;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
   readonly auditService: AuditService;
@@ -415,8 +417,7 @@ export class AuditRollbackService {
             await this.deps.attachmentRepo?.deleteAttachment(principal.workspaceId, item.id);
           }
         }
-        await this.deps.searchConfigRepo?.deleteDocumentChunks(principal.workspaceId, ctx.doc.id);
-        await this.deps.searchConfigRepo?.deleteDocumentEmbedding(principal.workspaceId, ctx.doc.id);
+        await this.deps.ragIndexRepo?.deleteDocumentChunks(principal.workspaceId, ctx.doc.id);
         await this.deps.oramaIndex?.removeDocument(principal.workspaceId, ctx.doc.id);
         await this.deps.documentRepo.hardDeleteDocument(principal.workspaceId, ctx.doc.id);
 
@@ -586,7 +587,7 @@ export class AuditRollbackService {
       } catch {
         priorFields = [];
       }
-      const restoredSchema = await this.deps.spaceRepo.upsertSpacePropertySchema(
+      const restoredSchema = await this.deps.propertySchemaRepo.upsertSpacePropertySchema(
         principal.workspaceId,
         { spaceId: entry.spaceId, fields: priorFields },
       );

@@ -13,10 +13,9 @@ import {
   buildUnifiedInboxEntries,
   countUnifiedInboxActive,
   countUnifiedInboxBadge,
+  getDocInboxSnoozedUntil,
   isDocInboxUnread,
   isInboxArchivedDoc,
-  withDocInboxSnooze,
-  withDocInboxUnread,
 } from "./inbox.ts";
 import {
   isSystemInternalDocument,
@@ -35,7 +34,6 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     slug: "test-clip",
     dailyDate: null,
     contentMarkdown: "Body",
-    contentJson: null,
     contentText: "Body",
     excerpt: "Body",
     tags: [],
@@ -83,27 +81,27 @@ describe("inbox core unification", () => {
         id: asDocumentId("doc_system_tasks_inbox"),
         spaceId: asSpaceId("spc_inbox"),
         kind: "outline",
+        visibility: "tasks_inbox",
         title: "Tasks Inbox",
         slug: "tasks-inbox",
-        properties: { systemRole: "tasks_inbox" },
         unreadAgentUpdate: true,
       }),
       makeDoc({
         id: asDocumentId("doc_clip_archived"),
         kind: "clip",
-        properties: { inboxArchived: true },
+        triage: { archived: true, snoozedUntil: null, markedUnread: false },
         title: "Clip Archived",
       }),
       makeDoc({
         id: asDocumentId("doc_clip_snoozed"),
         kind: "clip",
-        properties: { inboxSnoozedUntil: "2026-11-24T18:00:00.000Z" },
+        triage: { archived: false, snoozedUntil: "2026-11-24T18:00:00.000Z", markedUnread: false },
         title: "Clip Snoozed",
       }),
       makeDoc({
         id: asDocumentId("doc_clip_expired_snooze"),
         kind: "clip",
-        properties: { inboxSnoozedUntil: "2026-11-24T10:00:00.000Z", inboxMarkedUnread: true },
+        triage: { archived: false, snoozedUntil: "2026-11-24T10:00:00.000Z", markedUnread: true },
         title: "Clip Expired Snooze",
       }),
       makeDoc({
@@ -183,24 +181,22 @@ describe("inbox core unification", () => {
     expect(expiredItem?.snoozedUntil).toBeNull();
   });
 
-  test("handles property helpers without mutating existing properties", () => {
-    const doc = makeDoc({ properties: { status: "open", inboxArchived: true } });
+  test("reads document triage helpers from dedicated triage state", () => {
+    const doc = makeDoc({
+      triage: {
+        archived: true,
+        snoozedUntil: "2026-11-25T09:00:00.000Z",
+        markedUnread: false,
+      },
+    });
     expect(isInboxArchivedDoc(doc)).toBe(true);
     expect(isDocInboxUnread(doc)).toBe(false);
+    expect(getDocInboxSnoozedUntil(doc)).toBe("2026-11-25T09:00:00.000Z");
 
-    const withSnooze = withDocInboxSnooze(doc.properties, "2026-11-25T09:00:00.000Z");
-    expect(withSnooze).toEqual({
-      status: "open",
-      inboxArchived: true,
-      inboxSnoozedUntil: "2026-11-25T09:00:00.000Z",
-    });
-
-    const clearedSnooze = withDocInboxSnooze(withSnooze, null);
-    expect(clearedSnooze).toEqual({ status: "open", inboxArchived: true });
-
-    const withUnread = withDocInboxUnread(null, true);
-    expect(withUnread).toEqual({ inboxMarkedUnread: true });
-    expect(withDocInboxUnread(withUnread, false)).toBeNull();
+    const plainDoc = makeDoc();
+    expect(isInboxArchivedDoc(plainDoc)).toBe(false);
+    expect(isDocInboxUnread(plainDoc)).toBe(false);
+    expect(getDocInboxSnoozedUntil(plainDoc)).toBeNull();
   });
 
   test("routes failed briefing runs to exceptions and succeeded briefing writes to digest with batch attribution", () => {

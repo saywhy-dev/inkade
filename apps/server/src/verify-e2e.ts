@@ -546,12 +546,12 @@ async function runE2E(): Promise<void> {
       title: "V6 standalone isolated inbox task",
     });
     assert.ok(standaloneTask.node.contentMarkdown.includes("V6 standalone isolated inbox task"));
-    assert.equal(standaloneTask.document.properties?.systemRole, "tasks_inbox");
+    assert.equal(standaloneTask.document.visibility, "tasks_inbox");
 
     const allListedDocs = await ownerSdk.documents.list({ limit: 200 });
     assert.equal(
       allListedDocs.some(
-        (doc) => doc.title === "Tasks Inbox" || doc.properties?.systemRole === "tasks_inbox",
+        (doc) => doc.title === "Tasks Inbox" || doc.visibility === "tasks_inbox",
       ),
       false,
       "Library listing must hide Tasks Inbox container",

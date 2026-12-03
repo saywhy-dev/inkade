@@ -3,15 +3,12 @@ import {
   asDocumentArtifactId,
   asDocumentId,
   asSpaceId,
-  buildUntrustedDataNotice,
-  deriveDocumentTrustTier,
   evaluateScopeAccess,
   extractPendingBlocks,
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   isInkadeError,
-  summarizeCollectionTrust,
   todayLocalDateString,
   type AgentToolActivityPayload,
   type DocumentArtifactId,
@@ -25,6 +22,11 @@ import {
   type InkadeToolArgsMap,
   type SpaceId,
 } from "@inkade/core";
+import {
+  buildUntrustedDataNotice,
+  deriveDocumentTrustTier,
+  summarizeCollectionTrust,
+} from "../lib/trust.ts";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
 import type { z } from "zod";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";

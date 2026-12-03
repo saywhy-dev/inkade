@@ -1,19 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import {
   ARTIFACT_HTML_MAX_BYTES,
-  buildSandboxArtifactOrigin,
-  buildSandboxCspHeader,
   extractArtifactBlocks,
-  extractRegistrableSite,
   formatInkadeArtifactFence,
   markdownToPlainText,
-  matchesSandboxHostname,
   parseInkadeArtifactPayload,
   replaceInkadeArtifactFencesWithFallback,
+} from "@inkade/core";
+import {
+  buildSandboxArtifactOrigin,
+  buildSandboxCspHeader,
+  extractRegistrableSite,
+  matchesSandboxHostname,
   sanitizeExtraFrameAncestors,
   validateArtifactHtml,
   validateDualOriginConfig,
-} from "./index.ts";
+} from "./sandbox-origin.ts";
 
 describe("Phase 51 sandbox-origin & artifact helpers", () => {
   test("extractRegistrableSite classifies standard TLDs, multi-label suffixes, loopback, wildcard DNS, and local suffixes", () => {

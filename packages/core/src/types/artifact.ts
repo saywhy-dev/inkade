@@ -8,11 +8,13 @@ import {
   type DocumentId,
   type WorkspaceId,
 } from "../ids.ts";
-import {
-  ARTIFACT_HTML_MAX_BYTES,
-  type SandboxIsolationMode,
-} from "../sandbox-origin.ts";
 import type { ViewQueryResponse } from "./property-schema.ts";
+
+export const ARTIFACT_HTML_MAX_BYTES = 512 * 1024;
+
+export const SANDBOX_ISOLATION_MODES = ["dual_origin", "dev_localhost", "same_site"] as const;
+export type SandboxIsolationMode = (typeof SANDBOX_ISOLATION_MODES)[number];
+export const sandboxIsolationModeSchema = z.enum(SANDBOX_ISOLATION_MODES);
 
 export const ARTIFACT_MIN_HEIGHT_PX = 160;
 export const ARTIFACT_MAX_HEIGHT_PX = 1200;
@@ -68,7 +70,15 @@ export const artifactSourceMetaSchema = z.discriminatedUnion("kind", [
 
 export type ArtifactSourceMeta = z.infer<typeof artifactSourceMetaSchema>;
 
-export const artifactCapabilitiesArraySchema = z.array(artifactSourceMetaSchema).max(50);
+export const artifactSourcesArraySchema = z.array(artifactSourceMetaSchema).max(50);
+
+export interface ArtifactHtmlValidationResult {
+  readonly valid: boolean;
+  readonly byteSize: number;
+  readonly title: string | null;
+  readonly errors: readonly string[];
+  readonly warnings: readonly string[];
+}
 
 export interface DocumentArtifact {
   readonly id: DocumentArtifactId;

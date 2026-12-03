@@ -2,11 +2,13 @@ import type {
   ActorType,
   ApiTokenId,
   AuditBatchId,
+  ContentTrustTier,
   CreateDocumentInput,
   DocumentId,
   DocumentKind,
   DocumentRecord,
   DocumentSummary,
+  DocumentVisibility,
   ExecutionMode,
   SpaceId,
   UpdateDocumentInput,
@@ -18,6 +20,7 @@ export interface ListDocumentsOptions {
   readonly spaceIds?: readonly SpaceId[] | undefined;
   readonly kind?: DocumentKind | undefined;
   readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly tag?: string | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly pinnedOnly?: boolean | undefined;
@@ -27,10 +30,22 @@ export interface ListDocumentsOptions {
   readonly offset?: number | undefined;
 }
 
+export interface FindDocumentBySourceUrlOptions {
+  readonly kind?: DocumentKind | undefined;
+  readonly spaceIds?: readonly SpaceId[] | undefined;
+  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly includeTrashed?: boolean | undefined;
+  readonly includeSystem?: boolean | undefined;
+  readonly matchNormalized?: boolean | undefined;
+}
+
 export interface CreateDocumentOptions {
   readonly id?: DocumentId | undefined;
   readonly actorType?: ActorType | undefined;
   readonly actorId?: UserId | ApiTokenId | string | null | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly unreadAgentUpdate?: boolean | undefined;
   readonly changeSummary?: string | null | undefined;
   readonly batchId?: AuditBatchId | null | undefined;
@@ -40,16 +55,10 @@ export interface CreateDocumentOptions {
 export interface UpdateDocumentOptions {
   readonly actorType?: ActorType | undefined;
   readonly actorId?: UserId | ApiTokenId | string | null | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
-}
-
-export interface UpdateDocumentContentDirectInput {
-  readonly contentMarkdown: string;
-  readonly contentText: string;
-  readonly excerpt: string;
-  readonly version: number;
-  readonly updatedAt: string;
+  readonly skipRevision?: boolean | undefined;
 }
 
 export interface DocumentRepo {
@@ -63,6 +72,11 @@ export interface DocumentRepo {
   ): Promise<readonly DocumentRecord[]>;
   getDocumentById(workspaceId: string, documentId: string): Promise<DocumentRecord | null>;
   getDocumentBySlug(workspaceId: string, slug: string): Promise<DocumentRecord | null>;
+  findDocumentBySourceUrl(
+    workspaceId: string,
+    sourceUrl: string,
+    options?: FindDocumentBySourceUrlOptions,
+  ): Promise<DocumentRecord | null>;
   findActiveDailyDocumentId(workspaceId: string, dailyDate: string): Promise<DocumentId | null>;
   getOrCreateDailyOutline(
     workspaceId: string,
@@ -90,25 +104,5 @@ export interface DocumentRepo {
     documentId: string,
     unread: boolean,
   ): Promise<DocumentRecord>;
-
-  updateDocumentContentDirect(
-    workspaceId: string,
-    documentId: string,
-    patch: UpdateDocumentContentDirectInput,
-  ): Promise<void>;
-  bumpDocumentVersion(
-    documentId: string,
-    version: number,
-    updatedAt: string,
-    actorType?: ActorType,
-  ): Promise<void>;
-  touchDocumentUpdatedAt(
-    documentId: string,
-    updatedAt: string,
-    actorType?: ActorType,
-  ): Promise<void>;
   addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]>;
-  listTagsForDocuments(
-    documentIds: readonly string[],
-  ): Promise<ReadonlyMap<string, readonly string[]>>;
 }

@@ -2,11 +2,10 @@ import { posix } from "node:path";
 import { unzipSync, zipSync, type Zippable } from "fflate";
 import {
   InkadeError,
-  markdownToDocxFiles,
-  parseDocxPackageFiles,
   type MarkdownToDocxOptions,
   type ParsedDocxDocument,
 } from "@inkade/core";
+import { markdownToDocxBytes, parseDocxPackageFiles } from "../lib/docx.ts";
 
 const DEFAULT_MAX_DOCX_ENTRIES = 2000;
 const DEFAULT_MAX_DOCX_BYTES = 50 * 1024 * 1024;
@@ -94,15 +93,10 @@ export function parseDocxBytesToDocument(
 /**
  * Convenience codec helper converting Markdown + optional embedded media directly into `.docx` bytes.
  */
-export function buildDocxBytesFromMarkdown(options: MarkdownToDocxOptions): {
+export async function buildDocxBytesFromMarkdown(options: MarkdownToDocxOptions): Promise<{
   readonly bytes: Uint8Array;
   readonly mediaCount: number;
   readonly hyperlinkCount: number;
-} {
-  const pkg = markdownToDocxFiles(options);
-  return {
-    bytes: encodeDocxPackage(pkg.files),
-    mediaCount: pkg.mediaCount,
-    hyperlinkCount: pkg.hyperlinkCount,
-  };
+}> {
+  return markdownToDocxBytes(options);
 }

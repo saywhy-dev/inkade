@@ -1,5 +1,6 @@
 "use client";
 
+import { clamp } from "@inkade/core";
 import { GripHorizontalIcon } from "@solar-icons/react/linear/grip-horizontal";
 import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import type React from "react";
@@ -12,10 +13,7 @@ export function clampPaneWidth(
   minWidth: number,
   maxWidth: number,
 ): number {
-  const safeMin = Number.isFinite(minWidth) ? minWidth : 0;
-  const safeMax = Number.isFinite(maxWidth) ? Math.max(safeMin, maxWidth) : safeMin;
-  if (!Number.isFinite(width)) return Math.round(safeMin);
-  return Math.round(Math.min(safeMax, Math.max(safeMin, width)));
+  return Math.round(clamp(width, minWidth, maxWidth));
 }
 
 export interface UseResizablePaneOptions {

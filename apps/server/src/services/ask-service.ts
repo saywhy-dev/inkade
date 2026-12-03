@@ -1,7 +1,6 @@
 import {
   cleanDisplaySnippet,
   countBpeTokens,
-  evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
@@ -13,7 +12,7 @@ import {
   type DocumentRecord,
   type ParsedAskRequestInput,
 } from "@inkade/core";
-import type { DocumentRepo, SearchConfigRepo, SpaceRepo } from "@inkade/db";
+import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
@@ -25,7 +24,7 @@ import {
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import { defaultDnsResolver, type DnsResolver, type FetchFn } from "./clipper-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 import type { SemanticSearchService } from "./semantic-search-service.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
 
@@ -115,7 +114,7 @@ export class AskService {
 
   constructor(
     private readonly deps: {
-      readonly searchConfigRepo: SearchConfigRepo;
+      readonly aiConfigRepo: AiConfigRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
       readonly workspaceRepo: {
@@ -219,29 +218,21 @@ export class AskService {
     if (!narrowedDocIds && spaceFilterIds !== undefined && spaceFilterIds.length === 0) {
       narrowedDocIds = new Set<DocumentId>();
     } else if (!narrowedDocIds && mode === "tag" && context?.tag) {
-      const taggedDocs = await this.deps.documentRepo.listDocuments(principal.workspaceId, {
-        spaceIds: spaceFilterIds,
-        kind: context.kind,
-        allowedKinds: principal.scope.allowedKinds,
-        tag: context.tag,
-        tagAllowlist: principal.scope.tagAllowlist,
-        includeTrashed: false,
-        limit: null,
-      });
-      narrowedDocIds = new Set(
-        taggedDocs
-          .filter(
-            (doc) =>
-              !isSystemInternalDocument(doc) &&
-              evaluateScopeAccess(
-                principal.scope,
-                "read",
-                { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-                allSpaces,
-              ).allowed,
-          )
-          .map((d) => d.id),
+      const { documents: taggedDocs } = await listAuthorizedSummaries(
+        {
+          documentRepo: this.deps.documentRepo,
+          spaceRepo: this.deps.spaceRepo,
+          spacesCache: this.deps.spacesCache,
+        },
+        principal,
+        {
+          allSpaces,
+          ...(context.kind !== undefined ? { kind: context.kind } : {}),
+          tag: context.tag,
+          ...(spaceFilterIds !== undefined ? { spaceIds: spaceFilterIds } : {}),
+        },
       );
+      narrowedDocIds = new Set(taggedDocs.map((d) => d.id));
     }
 
     const limit = Math.min(Math.max(rawInput.limit ?? 8, 1), 20);
@@ -329,7 +320,7 @@ export class AskService {
       contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(No relevant excerpts found)",
     ].join("\n");
 
-    const settings = await this.deps.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     const hasConfiguredLlm =
       settings.enabled &&
       Boolean(settings.model.trim()) &&

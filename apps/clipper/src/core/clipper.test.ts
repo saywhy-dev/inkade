@@ -251,7 +251,6 @@ describe("@inkade/clipper Phase C1 engine", () => {
       slug: "clipped-post",
       dailyDate: null,
       contentMarkdown: "Intro ![fig](https://cdn.example.com/fig.png)",
-      contentJson: null,
       contentText: "Intro",
       excerpt: "Intro",
       tags: ["research"],

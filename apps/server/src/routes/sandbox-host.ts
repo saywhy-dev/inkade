@@ -1,11 +1,14 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import {
+  escapeHtml,
   INKADE_ARTIFACT_CHANNEL,
+  type ArtifactSandboxResolvedPayload,
+} from "@inkade/core";
+import {
   isLoopbackHostname,
   matchesSandboxHostname,
   normalizeHostnameInput,
-  type ArtifactSandboxResolvedPayload,
-} from "@inkade/core";
+} from "../lib/sandbox-origin.ts";
 import type { SandboxRuntimeConfig } from "../services/artifact-service.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
@@ -17,15 +20,6 @@ function extractRequestHostname(req: Request, headerHost?: string): string {
 
 function isSandboxPath(pathname: string): boolean {
   return pathname === "/sandbox" || pathname.startsWith("/sandbox/");
-}
-
-function escapeHtmlText(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function safeJsonForInlineScript(value: unknown): string {
@@ -308,7 +302,7 @@ export function injectInkadeSandboxRuntime(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtmlText(payload.title)}</title>
+  <title>${escapeHtml(payload.title)}</title>
   ${runtimeScript}
 </head>
 <body>

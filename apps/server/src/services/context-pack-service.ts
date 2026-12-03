@@ -1,27 +1,30 @@
 import {
   asContextPackId,
-  assembleContextPack,
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
   slugifyContextPackName,
   summarizeEffectiveScope,
-  type AssembleContextPackCandidate,
   type ConnectPingStatus,
   type ContextPack,
   type ContextPackId,
   type CreateContextPackInput,
   type DocumentRecord,
+  type DocumentSummary,
   type RenderedContextPack,
   type UpdateContextPackInput,
   INKADE_MCP_TOOL_NAMES,
 } from "@inkade/core";
+import {
+  assembleContextPack,
+  type AssembleContextPackCandidate,
+} from "../lib/context-pack-assembler.ts";
 import type {
   AuditRepo,
+  ContextPackRepo,
   DocumentRepo,
   OutlineRepo,
-  SearchConfigRepo,
   SpaceRepo,
   TokenRuleRepo,
   WorkspaceRepo,
@@ -30,13 +33,13 @@ import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertAdminPrincipal, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
 
 export class ContextPackService {
   constructor(
     private readonly deps: {
-      readonly searchConfigRepo: SearchConfigRepo;
+      readonly contextPackRepo: ContextPackRepo;
       readonly documentRepo: DocumentRepo;
       readonly outlineRepo: OutlineRepo;
       readonly spaceRepo: SpaceRepo;
@@ -55,7 +58,7 @@ export class ContextPackService {
       this.deps.spacesCache ?? this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const packs = await this.deps.searchConfigRepo.listContextPacks(principal.workspaceId);
+    const packs = await this.deps.contextPackRepo.listContextPacks(principal.workspaceId);
 
     // Filter space-pinned packs out if caller has zero overlapping access on explicitly targeted spaces
     return packs.filter((pack) => {
@@ -80,7 +83,7 @@ export class ContextPackService {
     assertAdminPrincipal(principal, allSpaces);
 
     const slug = (input.slug?.trim() || slugifyContextPackName(input.name)).toLowerCase();
-    const created = await this.deps.searchConfigRepo.createContextPack(principal.workspaceId, {
+    const created = await this.deps.contextPackRepo.createContextPack(principal.workspaceId, {
       ...input,
       slug,
     });
@@ -110,7 +113,7 @@ export class ContextPackService {
     );
     assertAdminPrincipal(principal, allSpaces);
 
-    const updated = await this.deps.searchConfigRepo.updateContextPack(
+    const updated = await this.deps.contextPackRepo.updateContextPack(
       principal.workspaceId,
       asContextPackId(packId),
       input,
@@ -137,7 +140,7 @@ export class ContextPackService {
     assertAdminPrincipal(principal, allSpaces);
 
     const cleanId = asContextPackId(packId);
-    await this.deps.searchConfigRepo.deleteContextPack(principal.workspaceId, cleanId);
+    await this.deps.contextPackRepo.deleteContextPack(principal.workspaceId, cleanId);
     this.sseHub.publish({
       workspaceId: principal.workspaceId,
       spaceId: null,
@@ -172,7 +175,7 @@ export class ContextPackService {
     slug: string,
     maxTokensOverride?: number,
   ): Promise<RenderedContextPack> {
-    const pack = await this.deps.searchConfigRepo.getContextPackBySlug(
+    const pack = await this.deps.contextPackRepo.getContextPackBySlug(
       principal.workspaceId,
       slug.trim().toLowerCase(),
     );
@@ -242,17 +245,22 @@ export class ContextPackService {
       }
     }
 
-    const docs =
+    const { documents: docs } =
       candidateSpaceIds && candidateSpaceIds.length === 0
-        ? []
-        : await this.deps.documentRepo.listDocuments(principal.workspaceId, {
-            spaceIds: candidateSpaceIds as never,
-            allowedKinds: principal.scope.allowedKinds,
-            tagAllowlist: principal.scope.tagAllowlist,
-            includeTrashed: false,
-            includeSystem: pack.rules.excludeSystem === false,
-            limit: null,
-          });
+        ? { documents: [] as readonly DocumentSummary[] }
+        : await listAuthorizedSummaries(
+            {
+              documentRepo: this.deps.documentRepo,
+              spaceRepo: this.deps.spaceRepo,
+              spacesCache: this.deps.spacesCache,
+            },
+            principal,
+            {
+              allSpaces,
+              ...(candidateSpaceIds !== undefined ? { spaceIds: candidateSpaceIds as never } : {}),
+              includeSystem: pack.rules.excludeSystem === false,
+            },
+          );
 
     const cutoffIso =
       pack.rules.recentDays && pack.rules.recentDays > 0
@@ -266,16 +274,6 @@ export class ContextPackService {
     for (const doc of docs) {
       if (doc.trashedAt !== null) continue;
       if (pack.rules.excludeSystem !== false && isSystemInternalDocument(doc)) continue;
-      if (
-        !evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed
-      ) {
-        continue;
-      }
 
       const isExplicitlyPinned = pinnedSet.has(doc.id);
       if (!isExplicitlyPinned) {
@@ -293,9 +291,11 @@ export class ContextPackService {
         }
       }
 
-      const bodyText = await this.buildCandidateBody(doc);
+      const fullDoc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, doc.id);
+      if (!fullDoc || fullDoc.trashedAt !== null) continue;
+      const bodyText = await this.buildCandidateBody(fullDoc);
       authorizedCandidates.push({
-        doc,
+        doc: fullDoc,
         bodyText,
         explicitPinned: isExplicitlyPinned,
       });

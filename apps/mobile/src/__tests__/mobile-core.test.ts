@@ -44,7 +44,6 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     slug: "mobile-research",
     dailyDate: null,
     contentMarkdown: "# Heading",
-    contentJson: null,
     contentText: "Heading",
     excerpt: "Heading",
     tags: ["rn"],

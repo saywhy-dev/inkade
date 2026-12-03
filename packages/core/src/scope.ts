@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
 import {
@@ -24,17 +23,6 @@ export interface QuietGovernanceSummary {
   readonly allowedActions: readonly string[];
   readonly blockedActions: readonly string[];
   readonly rollbackGuaranteed: boolean;
-}
-
-export const AUTONOMY_LEVELS = ["auto", "draft", "ask"] as const;
-export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
-export const autonomyLevelSchema = z.enum(AUTONOMY_LEVELS);
-
-export interface AutonomyPolicySummary {
-  readonly level: AutonomyLevel;
-  readonly autoActions: readonly string[];
-  readonly approvalRequiredActions: readonly string[];
-  readonly lockedActions: readonly string[];
 }
 
 export const ADMIN_USER_SCOPE: TokenScope = {
@@ -315,63 +303,6 @@ export function deriveQuietGovernanceSummary(scope: TokenScope): QuietGovernance
         allowedActions: ["read"],
         blockedActions: ["append", "write", "soft_delete", "hard_delete", "admin"],
         rollbackGuaranteed: true,
-      };
-    default: {
-      const _exhaustive: never = scope.permission;
-      return _exhaustive;
-    }
-  }
-}
-
-/**
- * Maps a high-level agent autonomy preset onto a server-enforced TokenScope patch.
- * Hard delete is ALWAYS denied regardless of autonomy level.
- */
-export function autonomyLevelToScopePatch(
-  level: AutonomyLevel,
-): Pick<TokenScope, "permission" | "denyHardDelete"> {
-  switch (level) {
-    case "auto":
-      return quietModeToScopePatch("autonomous");
-    case "draft":
-      return quietModeToScopePatch("sandbox_only");
-    case "ask":
-      return quietModeToScopePatch("read_only");
-    default: {
-      const _exhaustive: never = level;
-      return _exhaustive;
-    }
-  }
-}
-
-/**
- * Summarizes effective autonomous, approval-gated, and locked actions for a TokenScope.
- * Kept for compatibility with legacy callers; routine writes never gate behind human pre-approval.
- */
-export function deriveAutonomyPolicy(scope: TokenScope): AutonomyPolicySummary {
-  const quiet = deriveQuietGovernanceSummary(scope);
-  switch (scope.permission) {
-    case "admin":
-    case "write":
-      return {
-        level: "auto",
-        autoActions: quiet.allowedActions,
-        approvalRequiredActions: [],
-        lockedActions: quiet.blockedActions,
-      };
-    case "append":
-      return {
-        level: "draft",
-        autoActions: quiet.allowedActions,
-        approvalRequiredActions: [],
-        lockedActions: quiet.blockedActions,
-      };
-    case "read":
-      return {
-        level: "ask",
-        autoActions: quiet.allowedActions,
-        approvalRequiredActions: [],
-        lockedActions: quiet.blockedActions,
       };
     default: {
       const _exhaustive: never = scope.permission;

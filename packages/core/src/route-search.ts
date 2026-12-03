@@ -3,14 +3,13 @@ import { asId, type BrandedId, ID_PREFIXES, type IdPrefix } from "./ids.ts";
 import {
   dailyKanbanGroupBySchema,
   dailyViewModeSchema,
+  inboxTabSchema,
   librarySortBySchema,
-  normalizeLegacyInboxTab,
   tasksBoardGroupBySchema,
   tasksGroupFilterSchema,
   tasksStatusFilterSchema,
   tasksViewModeSchema,
   threadsViewModeSchema,
-  type InboxTabPref,
 } from "./preferences.ts";
 import { taskPrioritySchema } from "./tasks.ts";
 import { documentKindSchema, libraryViewModeSchema, sortDirectionSchema } from "./types/common.ts";
@@ -61,9 +60,7 @@ export const tasksSearchSchema = z.object({
 });
 export type TasksSearchParams = z.infer<typeof tasksSearchSchema>;
 
-const optionalInboxTabParam = z
-  .unknown()
-  .transform((val): InboxTabPref | undefined => normalizeLegacyInboxTab(val));
+const optionalInboxTabParam = optionalEnumParam(inboxTabSchema);
 
 export const inboxSearchSchema = z.object({
   title: optionalStringParam.optional(),

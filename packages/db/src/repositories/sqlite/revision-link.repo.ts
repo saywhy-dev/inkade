@@ -39,7 +39,6 @@ import type {
 } from "../ports/revision-link.port.ts";
 import {
   nowIso,
-  resolvePendingIncomingLinksSync,
   syncOutgoingLinksSync,
   syncToPromise,
   type SqliteRepoContext,
@@ -247,25 +246,6 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
         markdown,
       ),
     );
-  }
-
-  resolvePendingIncomingLinks(
-    workspaceId: string,
-    targetDoc: { readonly id: string; readonly slug: string; readonly title: string },
-  ): Promise<void> {
-    return syncToPromise(() =>
-      resolvePendingIncomingLinksSync(this.ctx.sqlite, workspaceId, targetDoc),
-    );
-  }
-
-  deleteLinksForNodes(nodeIds: readonly string[]): Promise<void> {
-    return syncToPromise(() => {
-      if (nodeIds.length === 0) return;
-      this.ctx.db
-        .delete(documentLinks)
-        .where(inArray(documentLinks.sourceNodeId, [...nodeIds]))
-        .run();
-    });
   }
 
   private countCommentsForHighlightSync(workspaceId: string, highlightId: string): number {

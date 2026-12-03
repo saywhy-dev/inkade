@@ -27,9 +27,10 @@ import {
 } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
+  type AiConfigRepo,
   type AttachmentRepo,
   type DocumentRepo,
-  type SearchConfigRepo,
+  type IngestRepo,
   type SpaceRepo,
 } from "@inkade/db";
 import { sha256Hex } from "../auth/tokens.ts";
@@ -187,7 +188,8 @@ export class IngestService {
 
   constructor(
     private readonly deps: {
-      readonly searchConfigRepo: SearchConfigRepo;
+      readonly ingestRepo: IngestRepo;
+      readonly aiConfigRepo: AiConfigRepo;
       readonly attachmentRepo: AttachmentRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
@@ -248,7 +250,7 @@ export class IngestService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    return this.deps.searchConfigRepo.listIngestWebhooks(principal.workspaceId);
+    return this.deps.ingestRepo.listIngestWebhooks(principal.workspaceId);
   }
 
   async createWebhook(
@@ -268,7 +270,7 @@ export class IngestService {
     const rawToken = `ink_whk_${randomBytes(24).toString("base64url")}`;
     const tokenHash = await sha256Hex(rawToken);
     const tokenPrefix = rawToken.slice(0, 14);
-    const webhook = await this.deps.searchConfigRepo.createIngestWebhook(principal.workspaceId, {
+    const webhook = await this.deps.ingestRepo.createIngestWebhook(principal.workspaceId, {
       name: input.name,
       targetSpaceId,
       defaultKind: input.defaultKind ?? "clip",
@@ -306,7 +308,7 @@ export class IngestService {
     if (patch.targetSpaceId) {
       await this.resolveDefaultCaptureSpaceId(principal, patch.targetSpaceId);
     }
-    const updated = await this.deps.searchConfigRepo.updateIngestWebhook(
+    const updated = await this.deps.ingestRepo.updateIngestWebhook(
       principal.workspaceId,
       webhookId,
       patch,
@@ -327,7 +329,7 @@ export class IngestService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    await this.deps.searchConfigRepo.deleteIngestWebhook(principal.workspaceId, webhookId);
+    await this.deps.ingestRepo.deleteIngestWebhook(principal.workspaceId, webhookId);
     this.deps.sseHub.publish({
       type: "ingest_webhook.updated",
       workspaceId: principal.workspaceId,
@@ -362,7 +364,7 @@ export class IngestService {
       throw new InkadeError("UNAUTHORIZED", "Missing webhook token");
     }
     const tokenHash = await sha256Hex(cleanToken);
-    const webhook = await this.deps.searchConfigRepo.findIngestWebhookByTokenHash(tokenHash);
+    const webhook = await this.deps.ingestRepo.findIngestWebhookByTokenHash(tokenHash);
     if (!webhook || !webhook.enabled) {
       throw new InkadeError("UNAUTHORIZED", "Invalid or disabled webhook token");
     }
@@ -429,7 +431,7 @@ export class IngestService {
       return doc;
     });
 
-    await this.deps.searchConfigRepo.touchIngestWebhookLastUsed(
+    await this.deps.ingestRepo.touchIngestWebhookLastUsed(
       webhook.id,
       new Date().toISOString(),
     );
@@ -517,7 +519,7 @@ export class IngestService {
       this.deps.spacesCache ?? this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const feeds = await this.deps.searchConfigRepo.listRssFeeds(principal.workspaceId);
+    const feeds = await this.deps.ingestRepo.listRssFeeds(principal.workspaceId);
     return feeds.filter((f) => {
       try {
         assertScope(principal.scope, "read", { spaceId: f.targetSpaceId, resourceType: "space" }, allSpaces);
@@ -538,7 +540,7 @@ export class IngestService {
     );
     const derivedTitle =
       input.title?.trim() || new URL(input.url).hostname.replace(/^www\./i, "");
-    const feed = await this.deps.searchConfigRepo.createRssFeed(principal.workspaceId, {
+    const feed = await this.deps.ingestRepo.createRssFeed(principal.workspaceId, {
       url: input.url,
       title: derivedTitle,
       targetSpaceId,
@@ -559,7 +561,7 @@ export class IngestService {
     feedId: RssFeedId,
     patch: UpdateRssFeedInput,
   ): Promise<RssFeedRecord> {
-    const existing = await this.deps.searchConfigRepo.getRssFeedById(
+    const existing = await this.deps.ingestRepo.getRssFeedById(
       principal.workspaceId,
       feedId,
     );
@@ -579,7 +581,7 @@ export class IngestService {
     if (patch.targetSpaceId) {
       await this.resolveDefaultCaptureSpaceId(principal, patch.targetSpaceId);
     }
-    const updated = await this.deps.searchConfigRepo.updateRssFeed(
+    const updated = await this.deps.ingestRepo.updateRssFeed(
       principal.workspaceId,
       feedId,
       patch,
@@ -595,7 +597,7 @@ export class IngestService {
   }
 
   async deleteFeed(principal: Principal, feedId: RssFeedId): Promise<void> {
-    const existing = await this.deps.searchConfigRepo.getRssFeedById(
+    const existing = await this.deps.ingestRepo.getRssFeedById(
       principal.workspaceId,
       feedId,
     );
@@ -612,7 +614,7 @@ export class IngestService {
       { spaceId: existing.targetSpaceId, resourceType: "space" },
       allSpaces,
     );
-    await this.deps.searchConfigRepo.deleteRssFeed(principal.workspaceId, feedId);
+    await this.deps.ingestRepo.deleteRssFeed(principal.workspaceId, feedId);
     this.deps.sseHub.publish({
       type: "rss_feed.updated",
       workspaceId: principal.workspaceId,
@@ -623,7 +625,7 @@ export class IngestService {
   }
 
   async syncFeed(principal: Principal, feedId: RssFeedId): Promise<RssSyncResult> {
-    const feed = await this.deps.searchConfigRepo.getRssFeedById(principal.workspaceId, feedId);
+    const feed = await this.deps.ingestRepo.getRssFeedById(principal.workspaceId, feedId);
     if (!feed) {
       throw new InkadeError("NOT_FOUND", `RSS feed "${feedId}" not found`);
     }
@@ -648,7 +650,7 @@ export class IngestService {
       fetched = await this.safeFetchFeed(feed.url, headers);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      await this.deps.searchConfigRepo.updateRssFeed(principal.workspaceId, feed.id, {
+      await this.deps.ingestRepo.updateRssFeed(principal.workspaceId, feed.id, {
         lastFetchedAt: now,
         lastError: message,
       });
@@ -656,7 +658,7 @@ export class IngestService {
     }
 
     if (fetched.status === 304) {
-      const updatedFeed = await this.deps.searchConfigRepo.updateRssFeed(
+      const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
         principal.workspaceId,
         feed.id,
         {
@@ -677,27 +679,30 @@ export class IngestService {
     }
 
     const { feedTitle, items } = extractFeedEntries(fetched.text, feed.url);
-    const existingDocs = await this.deps.documentRepo.listDocuments(principal.workspaceId, {
-      includeTrashed: false,
-      includeSystem: false,
-      limit: null,
-    });
-    const seenUrls = new Set(
-      existingDocs
-        .map((d) => d.sourceUrl?.trim().toLowerCase())
-        .filter((u): u is string => Boolean(u)),
-    );
+    const seenUrls = new Set<string>();
 
     const createdDocumentIds: DocumentId[] = [];
     let skippedCount = 0;
 
     for (const item of items) {
-      const urlKey = item.url?.trim().toLowerCase();
-      if (urlKey && seenUrls.has(urlKey)) {
-        skippedCount += 1;
-        continue;
+      const rawUrl = item.url?.trim();
+      const urlKey = rawUrl?.toLowerCase();
+      if (urlKey) {
+        if (seenUrls.has(urlKey)) {
+          skippedCount += 1;
+          continue;
+        }
+        seenUrls.add(urlKey);
+        const existingDoc = await this.deps.documentRepo.findDocumentBySourceUrl(
+          principal.workspaceId,
+          rawUrl!,
+          { includeTrashed: false, includeSystem: false },
+        );
+        if (existingDoc) {
+          skippedCount += 1;
+          continue;
+        }
       }
-      if (urlKey) seenUrls.add(urlKey);
 
       const created = await this.deps.documentService.createDocument(principal, {
         spaceId: feed.targetSpaceId,
@@ -717,7 +722,7 @@ export class IngestService {
       createdDocumentIds.push(created.id);
     }
 
-    const updatedFeed = await this.deps.searchConfigRepo.updateRssFeed(
+    const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
       principal.workspaceId,
       feed.id,
       {
@@ -784,7 +789,7 @@ export class IngestService {
       throw new InkadeError("VALIDATION_ERROR", `Audio exceeds maximum ${MAX_AUDIO_BYTES} bytes`);
     }
 
-    const settings = await this.deps.searchConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     const rawEndpoint =
       input.transcriptionEndpoint?.trim() ||
       (settings.baseUrl.trim()

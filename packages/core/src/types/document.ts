@@ -37,11 +37,32 @@ import {
 import type { WakeEnvelope } from "../wake.ts";
 import type { OutlineNode } from "./outline.ts";
 import type { ViewQueryResponse } from "./property-schema.ts";
+import type { ContentTrustTier } from "./trust.ts";
+
+export const DOCUMENT_VISIBILITIES = ["user", "system_hidden", "tasks_inbox"] as const;
+export type DocumentVisibility = (typeof DOCUMENT_VISIBILITIES)[number];
+export const documentVisibilitySchema = z.enum(DOCUMENT_VISIBILITIES);
+
+export interface DocumentTriageState {
+  readonly archived: boolean;
+  readonly snoozedUntil: string | null;
+  readonly markedUnread: boolean;
+}
+
+export const documentTriagePatchSchema = z.object({
+  archived: z.boolean().optional(),
+  snoozedUntil: isoTimestampSchema.nullable().optional(),
+  markedUnread: z.boolean().optional(),
+});
+export type DocumentTriagePatch = z.infer<typeof documentTriagePatchSchema>;
 
 export interface DocumentSummaryBase {
   readonly id: DocumentId;
   readonly workspaceId: WorkspaceId;
   readonly spaceId: SpaceId;
+  readonly visibility?: DocumentVisibility | undefined;
+  readonly trustTier?: ContentTrustTier | undefined;
+  readonly triage?: DocumentTriageState | undefined;
   readonly title: string;
   readonly slug: string;
   readonly dailyDate: string | null;
@@ -78,7 +99,6 @@ export type DocumentSummary =
 
 export interface DocumentBase extends DocumentSummaryBase {
   readonly contentMarkdown: string;
-  readonly contentJson: Record<string, unknown> | null;
   readonly contentText: string;
 }
 
@@ -112,23 +132,16 @@ export interface DocumentRevision {
 }
 
 /**
- * Identifies internal system backing documents (such as `systemRole: "tasks_inbox"` or
- * `_system`-prefixed internal stores) that must remain hidden from normal Library, Inbox,
- * Search, and RAG user views unless explicitly requested for diagnostics.
+ * Identifies internal system backing documents (such as `visibility: "tasks_inbox"` or
+ * `visibility: "system_hidden"` / `_system`-prefixed stores) that must remain hidden from normal
+ * Library, Inbox, Search, and RAG user views unless explicitly requested for diagnostics.
  */
 export function isSystemInternalDocument(doc: {
-  readonly properties?: Record<string, unknown> | null | undefined;
+  readonly visibility?: DocumentVisibility | undefined;
   readonly spaceId?: SpaceId | string | null | undefined;
 }): boolean {
-  const props = doc.properties;
-  if (props && typeof props === "object" && !Array.isArray(props)) {
-    const systemRole = props.systemRole;
-    if (typeof systemRole === "string" && systemRole.trim().length > 0) {
-      return true;
-    }
-    if (props.isSystemInternal === true) {
-      return true;
-    }
+  if (doc.visibility !== undefined) {
+    return doc.visibility !== "user";
   }
   const spaceId = doc.spaceId;
   return (
@@ -354,7 +367,6 @@ export const createDocumentInputSchema = z.object({
   slug: z.string().trim().min(1).max(160).optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().default(""),
-  contentJson: z.record(z.string(), z.unknown()).nullable().optional(),
   tags: z.array(z.string().trim().min(1)).default([]),
   sourceUrl: z.string().url().optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -369,11 +381,11 @@ export const updateDocumentInputSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   slug: z.string().trim().min(1).max(160).optional(),
   contentMarkdown: z.string().optional(),
-  contentJson: z.record(z.string(), z.unknown()).nullable().optional(),
   tags: z.array(z.string().trim().min(1)).optional(),
   sourceUrl: z.string().url().nullable().optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),
   properties: z.record(z.string(), z.unknown()).nullable().optional(),
+  triage: documentTriagePatchSchema.optional(),
   pinned: z.boolean().optional(),
   unreadAgentUpdate: z.boolean().optional(),
   expectedVersion: z.number().int().positive().optional(),

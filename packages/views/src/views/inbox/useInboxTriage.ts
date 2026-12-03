@@ -13,13 +13,11 @@ import {
   type DocumentSummary,
   extractSourceDomain,
   type InboxBatchDigestMetadata,
-  normalizeLegacyInboxTab,
+  inboxTabSchema,
   renderOutlineNodesToMarkdown,
   type SpaceId,
   type ThreadBindingId,
   type UnifiedInboxEntry,
-  withDocInboxSnooze,
-  withDocInboxUnread,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -83,7 +81,8 @@ export function useInboxTriage({
 
   const effectiveUrlQuery = urlState?.q ?? initialQuery;
   const effectiveUrlItemId = urlState?.item ?? initialItemId;
-  const explicitRequestedTab = normalizeLegacyInboxTab(urlState?.tab ?? initialTab);
+  const parsedRequestedTab = inboxTabSchema.safeParse(urlState?.tab ?? initialTab);
+  const explicitRequestedTab = parsedRequestedTab.success ? parsedRequestedTab.data : undefined;
   const [sessionSelectedTab, setSessionSelectedTab] = useState<InboxFilterTab | null>(null);
 
   const [filterText, setFilterTextState] = useState<string>(() => effectiveUrlQuery ?? "");
@@ -266,9 +265,7 @@ export function useInboxTriage({
   const activeTab: InboxFilterTab =
     explicitRequestedTab ??
     sessionSelectedTab ??
-    (tabCounts.exceptions > 0
-      ? "exceptions"
-      : (normalizeLegacyInboxTab(preferences.inbox.defaultTab) ?? "exceptions"));
+    (tabCounts.exceptions > 0 ? "exceptions" : preferences.inbox.defaultTab);
 
   const filteredItems = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -446,10 +443,7 @@ export function useInboxTriage({
     mutationFn: (vars: { readonly doc: DocumentSummary; readonly spaceId: SpaceId }) =>
       client.documents.update(vars.doc.id, {
         spaceId: vars.spaceId,
-        properties: {
-          ...(vars.doc.properties ?? {}),
-          inboxArchived: true,
-        },
+        triage: { archived: true },
       }),
     onSuccess: (updated, vars) => {
       const itemId = selectedItem?.id ?? `clip:${vars.doc.id}`;
@@ -463,13 +457,9 @@ export function useInboxTriage({
   const archiveOutMutation = useMutation({
     mutationFn: async (doc: DocumentSummary) => {
       const targetSpaceId = doc.spaceId === inboxSpaceId ? researchSpaceId : doc.spaceId;
-      const nextProps: Record<string, unknown> = {
-        ...(doc.properties ?? {}),
-        inboxArchived: true,
-      };
       const updated = await client.documents.update(doc.id, {
         spaceId: targetSpaceId,
-        properties: nextProps,
+        triage: { archived: true },
       });
       return { updated, originalDoc: doc };
     },
@@ -481,11 +471,9 @@ export function useInboxTriage({
         title: t("inbox.archivedToast"),
         description: updated.title,
         onUndo: async () => {
-          const restoredProps: Record<string, unknown> = { ...(originalDoc.properties ?? {}) };
-          delete restoredProps["inboxArchived"];
           await client.documents.update(originalDoc.id, {
             spaceId: originalDoc.spaceId,
-            properties: Object.keys(restoredProps).length > 0 ? restoredProps : null,
+            triage: { archived: originalDoc.triage?.archived ?? false },
           });
           invalidateAllTriageQueries(originalDoc.id);
           setSelectedItemId(`clip:${originalDoc.id}`);
@@ -508,7 +496,7 @@ export function useInboxTriage({
     }) => {
       if (vars.item.kind === "clip" || vars.item.kind === "digest") {
         await client.documents.update(vars.item.doc.id, {
-          properties: withDocInboxSnooze(vars.item.doc.properties, vars.untilIso),
+          triage: { snoozedUntil: vars.untilIso },
         });
       } else {
         setBindingInboxSnooze(vars.item.id, vars.untilIso);
@@ -535,7 +523,7 @@ export function useInboxTriage({
       const nextUnread = !item.unread;
       if (item.kind === "clip" || item.kind === "digest") {
         await client.documents.update(item.doc.id, {
-          properties: withDocInboxUnread(item.doc.properties, nextUnread),
+          triage: { markedUnread: nextUnread },
         });
         return { item, nextUnread, docId: item.doc.id };
       }
@@ -567,10 +555,7 @@ export function useInboxTriage({
         const targetSpaceId = doc.spaceId === inboxSpaceId ? researchSpaceId : doc.spaceId;
         await client.documents.update(doc.id, {
           spaceId: targetSpaceId,
-          properties: {
-            ...(doc.properties ?? {}),
-            inboxArchived: true,
-          },
+          triage: { archived: true },
         });
       }
       return snapshots;
@@ -585,14 +570,12 @@ export function useInboxTriage({
         title: t("inbox.clearedReadToast", { count: snapshots.length }),
         onUndo: async () => {
           await Promise.all(
-            snapshots.map((orig) => {
-              const restoredProps: Record<string, unknown> = { ...(orig.properties ?? {}) };
-              delete restoredProps["inboxArchived"];
-              return client.documents.update(orig.id, {
+            snapshots.map((orig) =>
+              client.documents.update(orig.id, {
                 spaceId: orig.spaceId,
-                properties: Object.keys(restoredProps).length > 0 ? restoredProps : null,
-              });
-            }),
+                triage: { archived: orig.triage?.archived ?? false },
+              }),
+            ),
           );
           invalidateAllTriageQueries();
           notifier.success(t("inbox.restoredClip"));

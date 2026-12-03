@@ -50,7 +50,7 @@ describe("scripts/db-reset-or-migrate", () => {
         tags: [],
         pinned: false,
       });
-      const hits = await repos.searchConfig.searchFts(DEFAULT_WORKSPACE_ID, "知识库");
+      const hits = await repos.searchFts.searchFts(DEFAULT_WORKSPACE_ID, "知识库");
       expect(hits.some((h) => h.documentId === doc.id)).toBe(true);
       sqlite.close();
     } finally {

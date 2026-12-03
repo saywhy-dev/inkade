@@ -8,6 +8,7 @@ import remarkRehype from "remark-rehype";
 import { codeToHast } from "shiki";
 import { unified } from "unified";
 import {
+  escapeHtml,
   formatPropertyScalar,
   parseMarkdownWithFrontmatter,
   renderOutlineNodesToMarkdown,
@@ -19,15 +20,6 @@ import {
   type PublicSiteSpaceInfo,
   type ViewQueryResponse,
 } from "@inkade/core";
-
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function resolveGardenDocFilename(doc: Pick<PublicSiteDocSummary, "slug" | "id">): string {
   const safe = doc.slug.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");

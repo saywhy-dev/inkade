@@ -6,6 +6,7 @@ import {
   harnessWakeProfileSchema,
   normalizeHostKind,
   SHIPPED_HARNESS_WAKE_PROFILES,
+  tryParseOrigin,
   type HarnessWakeProfile,
 } from "@inkade/core";
 import {
@@ -90,17 +91,6 @@ function isLoopbackHost(hostname: string): boolean {
     clean === "::1" ||
     clean.endsWith(".localhost")
   );
-}
-
-function tryParseOrigin(raw: string | undefined): { readonly origin: string; readonly hostname: string } | null {
-  if (!raw?.trim()) return null;
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    return { origin: u.origin, hostname: u.hostname };
-  } catch {
-    return null;
-  }
 }
 
 export interface LoopbackProxyCheckResult {

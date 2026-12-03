@@ -13,6 +13,8 @@ import {
   patchMarkdownSection,
   replacePendingBlock,
   slugifyTitle,
+  splitMarkdownIntoSlides,
+  stripMarkdownSpeakerNotes,
 } from "./index.ts";
 
 const SAMPLE_DOC = `# Inkade Research Report
@@ -148,6 +150,112 @@ describe("markdown AST utilities", () => {
     expect(isValidDailyDate("2026-02-30")).toBe(false);
     expect(isValidDailyDate("2026-13-01")).toBe(false);
     expect(isValidDailyDate("not-a-date")).toBe(false);
+  });
+
+  test("splitMarkdownIntoSlides splits by thematicBreak, ignores code blocks & frontmatter, and extracts speaker notes", () => {
+    const mdWithBreaks = [
+      "---",
+      "title: Ignored Frontmatter Title",
+      "tags: [research]",
+      "---",
+      "# Opening Slide",
+      "",
+      "Overview of the architecture.",
+      "",
+      "<!-- notes: Welcome everyone to the briefing. -->",
+      "",
+      "---",
+      "",
+      "## Code Sample Slide",
+      "",
+      "```yaml",
+      "---",
+      "<!-- notes: Fake note inside code fence must remain visible -->",
+      "key: value",
+      "```",
+      "",
+      "<!-- notes:",
+      "  Line 1 of multiline note",
+      "  Line 2 of multiline note",
+      "-->",
+      "",
+      "---",
+      "",
+      "## Closing",
+      "",
+      "Thank you!",
+    ].join("\n");
+
+    const result = splitMarkdownIntoSlides(mdWithBreaks, "Deck Title");
+    expect(result.slides).toHaveLength(3);
+
+    expect(result.slides[0]).toMatchObject({
+      index: 0,
+      title: "Opening Slide",
+      speakerNotes: "Welcome everyone to the briefing.",
+    });
+    expect(result.slides[0]?.markdown).toContain("# Opening Slide");
+    expect(result.slides[0]?.markdown).not.toContain("Welcome everyone");
+    expect(result.slides[0]?.markdown).not.toContain("Ignored Frontmatter Title");
+
+    expect(result.slides[1]).toMatchObject({
+      index: 1,
+      title: "Code Sample Slide",
+      speakerNotes: "Line 1 of multiline note\nLine 2 of multiline note",
+    });
+    expect(result.slides[1]?.markdown).toContain("---\n<!-- notes: Fake note inside code fence must remain visible -->");
+
+    expect(result.slides[2]).toMatchObject({
+      index: 2,
+      title: "Closing",
+      speakerNotes: "",
+    });
+  });
+
+  test("splitMarkdownIntoSlides falls back to ## headings with a cover slide when no --- exists", () => {
+    const mdWithH2 = [
+      "Executive intro paragraph.",
+      "",
+      "<!-- notes: Cover presenter talking point -->",
+      "",
+      "## Market Analysis",
+      "",
+      "TAM expanded 3x.",
+      "",
+      "## Next Steps",
+      "",
+      "Ship Phase 54.",
+    ].join("\n");
+
+    const result = splitMarkdownIntoSlides(mdWithH2, "2026 Strategy Review");
+    expect(result.slides).toHaveLength(3);
+    expect(result.slides[0]?.title).toBe("2026 Strategy Review");
+    expect(result.slides[0]?.markdown).toContain("# 2026 Strategy Review");
+    expect(result.slides[0]?.markdown).toContain("Executive intro paragraph.");
+    expect(result.slides[0]?.speakerNotes).toBe("Cover presenter talking point");
+    expect(result.slides[1]?.title).toBe("Market Analysis");
+    expect(result.slides[1]?.markdown).toContain("## Market Analysis");
+    expect(result.slides[2]?.title).toBe("Next Steps");
+  });
+
+  test("stripMarkdownSpeakerNotes removes HTML note comments while preserving code blocks", () => {
+    const raw = [
+      "# Public Heading",
+      "",
+      "<!-- notes: Secret speaker comment -->",
+      "",
+      "Visible paragraph.",
+      "",
+      "```html",
+      "<!-- notes: Keep inside code block -->",
+      "```",
+    ].join("\n");
+
+    const stripped = stripMarkdownSpeakerNotes(raw);
+    expect(stripped).toContain("# Public Heading");
+    expect(stripped).toContain("Visible paragraph.");
+    expect(stripped).toContain("<!-- notes: Keep inside code block -->");
+    expect(stripped).not.toContain("Secret speaker comment");
   });
 
   test("Phase 50: buildScaffoldMarkdown, extractPendingBlocks, and replacePendingBlock preserve AST integrity and reject deleted blocks", () => {

@@ -26,7 +26,6 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     slug: "default-title",
     dailyDate: null,
     contentMarkdown: "",
-    contentJson: null,
     contentText: "",
     excerpt: "",
     tags: [],

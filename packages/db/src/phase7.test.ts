@@ -115,12 +115,12 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
         pinned: false,
       });
 
-      const ranked = await repos.searchConfig.searchFts(workspace.id, "架构");
+      const ranked = await repos.searchFts.searchFts(workspace.id, "架构");
       expect(ranked.length).toBeGreaterThanOrEqual(2);
       expect(ranked[0]?.documentId).toBe(titleMatchDoc.id);
       expect(ranked.some((h) => h.documentId === bodyOnlyDoc.id)).toBe(true);
 
-      const tagScopedHits = await repos.searchConfig.searchFts(workspace.id, "架构", {
+      const tagScopedHits = await repos.searchFts.searchFts(workspace.id, "架构", {
         tagAllowlist: ["arch"],
       });
       expect(tagScopedHits.some((h) => h.documentId === titleMatchDoc.id)).toBe(true);
@@ -142,7 +142,7 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
       });
       expect(noteNode.noteText).toContain("副行备注");
 
-      const noteHits = await repos.searchConfig.searchFts(workspace.id, "副行");
+      const noteHits = await repos.searchFts.searchFts(workspace.id, "副行");
       expect(noteHits.some((h) => h.nodeId === noteNode.id)).toBe(true);
       const refreshedDaily = await repos.document.getDocumentById(workspace.id, daily.id);
       expect(refreshedDaily?.tags).toContain("notes-tag");
@@ -166,17 +166,20 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
       }
       expect(restoreConflict).toBe(true);
 
-      // System internal docs (`systemRole: "tasks_inbox"`) stay hidden unless includeSystem: true
-      const sysDoc = await repos.document.createDocument(workspace.id, {
-        spaceId: DEFAULT_SPACE_IDS.inbox,
-        kind: "outline",
-        title: "Tasks Inbox",
-        contentMarkdown: "- [ ] Secret system task 架构检查",
-        properties: { systemRole: "tasks_inbox" },
-      });
+      // System internal docs (`visibility: "tasks_inbox"`) stay hidden unless includeSystem: true
+      const sysDoc = await repos.document.createDocument(
+        workspace.id,
+        {
+          spaceId: DEFAULT_SPACE_IDS.inbox,
+          kind: "outline",
+          title: "Tasks Inbox",
+          contentMarkdown: "- [ ] Secret system task 架构检查",
+        },
+        { visibility: "tasks_inbox" },
+      );
       const defaultDocs = await repos.document.listDocumentSummaries(workspace.id);
       expect(defaultDocs.some((d) => d.id === sysDoc.id)).toBe(false);
-      const defaultFts = await repos.searchConfig.searchFts(workspace.id, "架构");
+      const defaultFts = await repos.searchFts.searchFts(workspace.id, "架构");
       expect(defaultFts.some((h) => h.documentId === sysDoc.id)).toBe(false);
       const sysIncludedDocs = await repos.document.listDocuments(workspace.id, {
         includeSystem: true,

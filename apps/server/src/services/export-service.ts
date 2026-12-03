@@ -2,12 +2,9 @@ import { zipSync, type Zippable } from "fflate";
 import {
   asAttachmentId,
   buildDocumentExportFrontmatter,
-  evaluateScopeAccess,
   formatUtcIsoDate,
-  markdownToDocxFiles,
   parseMarkdownWithFrontmatter,
   renderOutlineNodesToMarkdown,
-  resolveAllowedSpaceIds,
   serializeMarkdownWithFrontmatter,
   type DocxExportMediaAsset,
   type DocumentId,
@@ -17,14 +14,14 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
-import type { DocumentRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
+import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
-import { encodeDocxPackage } from "./docx-codec.ts";
+import { buildDocxBytesFromMarkdown } from "./docx-codec.ts";
 import type { DocumentService } from "./document-service.ts";
-import { getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
 function buildSpacePathMap(spaces: readonly Space[]): Map<SpaceId, string> {
   const byId = new Map(spaces.map((s) => [s.id, s]));
@@ -81,6 +78,7 @@ export class ExportService {
     private readonly documentRepo: DocumentRepo,
     private readonly outlineRepo: OutlineRepo,
     private readonly spaceRepo: SpaceRepo,
+    private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly documentService: DocumentService,
     private readonly auditService?: AuditService,
     private readonly spacesCache?: WorkspaceSpacesCache,
@@ -130,14 +128,13 @@ export class ExportService {
       }
     }
 
-    const pkg = markdownToDocxFiles({
+    const { bytes } = await buildDocxBytesFromMarkdown({
       title: doc.title,
       markdown: body,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
       media,
     });
-    const bytes = encodeDocxPackage(pkg.files);
 
     await this.auditService
       ?.recordCapturedEvent(principal, {
@@ -164,7 +161,7 @@ export class ExportService {
     const doc = await this.documentService.getDocument(principal, documentId);
     const [allSpaces, spaceSchema] = await Promise.all([
       getAllWorkspaceSpaces(this.spacesCache ?? this.spaceRepo, principal.workspaceId),
-      this.spaceRepo.getSpacePropertySchema(principal.workspaceId, { spaceId: doc.spaceId }),
+      this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, { spaceId: doc.spaceId }),
     ]);
     const spacePaths = buildSpacePathMap(allSpaces);
     const outlineNodes =
@@ -195,42 +192,33 @@ export class ExportService {
   async exportWorkspaceZip(
     principal: Principal,
   ): Promise<{ readonly filename: string; readonly bytes: Uint8Array }> {
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.spacesCache ?? this.spaceRepo,
-      principal.workspaceId,
+    const { allSpaces, documents: authorizedSummaries } = await listAuthorizedSummaries(
+      {
+        documentRepo: this.documentRepo,
+        spaceRepo: this.spaceRepo,
+        spacesCache: this.spacesCache,
+      },
+      principal,
     );
-    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    const authorizedDocs = await this.documentRepo.listDocuments(principal.workspaceId, {
-      spaceIds: allowedSpaces === "*" ? undefined : [...allowedSpaces],
-      allowedKinds: principal.scope.allowedKinds,
-      tagAllowlist: principal.scope.tagAllowlist,
-      includeTrashed: false,
-      limit: null,
-    });
 
     const spacePaths = buildSpacePathMap(allSpaces);
-    const spaceSchemas = await this.spaceRepo.listSpacePropertySchemas(principal.workspaceId);
+    const spaceSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
     const schemaBySpaceId = new Map<string, readonly PropertyFieldDefinition[]>();
     for (const schema of spaceSchemas) {
       if (schema.spaceId) {
         schemaBySpaceId.set(schema.spaceId, schema.fields);
       }
     }
-    const filteredDocs = authorizedDocs.filter(
-      (doc) =>
-        evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed,
-    );
 
     const encoder = new TextEncoder();
     const files: Zippable = {};
     const usedPaths = new Set<string>();
+    let exportedCount = 0;
 
-    for (const doc of filteredDocs) {
+    for (const summary of authorizedSummaries) {
+      const doc = await this.documentRepo.getDocumentById(principal.workspaceId, summary.id);
+      if (!doc || doc.trashedAt !== null) continue;
+      exportedCount++;
       const spacePath = spacePaths.get(doc.spaceId) ?? "uncategorized";
       const baseName = doc.slug || doc.id;
       let candidatePath = `${spacePath}/${baseName}.md`;
@@ -262,7 +250,7 @@ export class ExportService {
         documentId: null,
         reversible: false,
         irreversibleReason: "Exported ZIP archive leaves server control",
-        summary: `Exported ${filteredDocs.length} documents to ZIP archive`,
+        summary: `Exported ${exportedCount} documents to ZIP archive`,
       })
       .catch(() => {});
     return {

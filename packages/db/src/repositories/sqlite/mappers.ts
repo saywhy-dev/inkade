@@ -49,6 +49,7 @@ import {
   type AuditTransport,
   type CalendarEventCacheRecord,
   type CalendarSubscription,
+  type ContentTrustTier,
   type DocumentHighlight,
   type DocumentKind,
   type DocumentLink,
@@ -57,6 +58,8 @@ import {
   type DocumentSummary,
   type DocumentTaskRecord,
   type DocumentTemplate,
+  type DocumentTriageState,
+  type DocumentVisibility,
   type ExecutionMode,
   type HighlightColor,
   type HighlightComment,
@@ -110,7 +113,7 @@ const EMPTY_TOKEN_SCOPE_FALLBACK: TokenScope = {
 
 export type DocumentSummaryRow = Omit<
   typeof documents.$inferSelect,
-  "contentMarkdown" | "contentJson" | "contentText"
+  "contentMarkdown" | "contentText"
 >;
 
 export function mapWorkspaceRow(row: typeof workspaces.$inferSelect): Workspace {
@@ -144,12 +147,16 @@ export function mapSpaceRow(row: typeof spaces.$inferSelect): Space {
 export function mapDocumentSummaryRow(
   row: DocumentSummaryRow,
   tags: readonly string[],
+  triage?: DocumentTriageState,
 ): DocumentSummary {
   return {
     id: asDocumentId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
     spaceId: asSpaceId(row.spaceId),
     kind: row.kind as DocumentKind,
+    visibility: row.visibility as DocumentVisibility,
+    trustTier: row.trustTier as ContentTrustTier,
+    ...(triage ? { triage } : {}),
     title: row.title,
     slug: row.slug,
     dailyDate: row.dailyDate,
@@ -171,11 +178,11 @@ export function mapDocumentSummaryRow(
 export function mapDocumentRow(
   row: typeof documents.$inferSelect,
   tags: readonly string[],
+  triage?: DocumentTriageState,
 ): DocumentRecord {
   return {
-    ...mapDocumentSummaryRow(row, tags),
+    ...mapDocumentSummaryRow(row, tags, triage),
     contentMarkdown: row.contentMarkdown,
-    contentJson: parseJsonWithSchema(row.contentJson, jsonRecordSchema.nullable(), null),
     contentText: row.contentText,
   };
 }

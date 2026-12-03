@@ -105,7 +105,6 @@ function PropertiesProbe() {
     slug: "schema-probe",
     dailyDate: null,
     contentMarkdown: "hello",
-    contentJson: null,
     contentText: "hello",
     excerpt: "hello",
     tags: [],

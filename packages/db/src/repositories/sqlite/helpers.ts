@@ -6,9 +6,10 @@ import {
   ID_PREFIXES,
   slugifyTitle,
   tokenizeForSearch,
+  type DocumentTriageState,
 } from "@inkade/core";
 import type { InkadeSqliteDb } from "../../client.ts";
-import { documentLinks, documentTags } from "../../schema/sqlite.ts";
+import { documentLinks, documentTags, documentTriage } from "../../schema/sqlite.ts";
 import type { SqliteTransactionRunner } from "./transaction.ts";
 
 export interface SqliteRepoContext {
@@ -46,6 +47,29 @@ export function loadTagsForDocumentsSync(
     const list = map.get(row.documentId);
     if (list) list.push(row.tag);
     else map.set(row.documentId, [row.tag]);
+  }
+  return map;
+}
+
+export function loadTriageForDocumentsSync(
+  db: InkadeSqliteDb,
+  docIds: readonly string[],
+): Map<string, DocumentTriageState> {
+  const map = new Map<string, DocumentTriageState>();
+  if (docIds.length === 0) return map;
+
+  const rows = db
+    .select()
+    .from(documentTriage)
+    .where(inArray(documentTriage.documentId, [...docIds]))
+    .all();
+
+  for (const row of rows) {
+    map.set(row.documentId, {
+      archived: Boolean(row.archived),
+      snoozedUntil: row.snoozedUntil,
+      markedUnread: Boolean(row.markedUnread),
+    });
   }
   return map;
 }

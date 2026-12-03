@@ -119,7 +119,9 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const oramaIndex = new OramaIndexService();
   const semanticSearch = new SemanticSearchService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      ragIndexRepo: deps.repos.ragIndex,
+      aiConfigRepo: deps.repos.aiConfig,
+      searchFtsRepo: deps.repos.searchFts,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
@@ -142,13 +144,19 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const wake = new WakeService(
     {
       threadBindingRepo: deps.repos.threadBinding,
+      wakeRepo: deps.repos.wake,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
       spacesCache,
     },
     deps.sseHub,
   );
-  const space = new SpaceService(deps.repos.space, deps.sseHub, spacesCache);
+  const space = new SpaceService(
+    deps.repos.space,
+    deps.repos.propertySchema,
+    deps.sseHub,
+    spacesCache,
+  );
   const outline = new OutlineService(
     {
       tx: deps.repos.tx,
@@ -157,7 +165,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       revisionLinkRepo: deps.repos.revisionLink,
       workspaceRepo: deps.repos.workspace,
       spaceRepo: deps.repos.space,
-      searchConfigRepo: deps.repos.searchConfig,
+      searchFtsRepo: deps.repos.searchFts,
       spacesCache,
     },
     deps.sseHub,
@@ -172,7 +180,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       outlineRepo: deps.repos.outline,
       revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
-      searchConfigRepo: deps.repos.searchConfig,
+      propertySchemaRepo: deps.repos.propertySchema,
       spacesCache,
     },
     deps.sseHub,
@@ -187,8 +195,9 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     documentRepo: deps.repos.document,
     revisionLinkRepo: deps.repos.revisionLink,
     spaceRepo: deps.repos.space,
+    propertySchemaRepo: deps.repos.propertySchema,
     attachmentRepo: deps.repos.attachment,
-    searchConfigRepo: deps.repos.searchConfig,
+    ragIndexRepo: deps.repos.ragIndex,
     oramaIndex,
     spacesCache,
     auditService: audit,
@@ -216,7 +225,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     audit,
     wake,
   );
-  const search = new SearchService(deps.repos.searchConfig, deps.repos.space, spacesCache);
+  const search = new SearchService(deps.repos.searchFts, deps.repos.space, spacesCache);
   const token = new TokenService(
     deps.repos.tokenRule,
     deps.repos.space,
@@ -236,6 +245,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.outline,
     deps.repos.space,
+    deps.repos.propertySchema,
     document,
     audit,
     spacesCache,
@@ -265,6 +275,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   );
   const share = new ShareService(
     deps.repos.space,
+    deps.repos.share,
+    deps.repos.propertySchema,
     deps.repos.document,
     deps.repos.outline,
     deps.sseHub,
@@ -283,9 +295,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       outlineRepo: deps.repos.outline,
       revisionLinkRepo: deps.repos.revisionLink,
       threadBindingRepo: deps.repos.threadBinding,
-      auditRepo: deps.repos.audit,
+      briefingRepo: deps.repos.briefing,
+      storageStatsRepo: deps.repos.storageStats,
       spaceRepo: deps.repos.space,
-      searchConfigRepo: deps.repos.searchConfig,
+      ragIndexRepo: deps.repos.ragIndex,
       spacesCache,
     },
     document,
@@ -293,6 +306,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const publicSite = new PublicSiteService(
     {
       spaceRepo: deps.repos.space,
+      publicSiteRepo: deps.repos.publicSite,
+      propertySchemaRepo: deps.repos.propertySchema,
       workspaceRepo: deps.repos.workspace,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
@@ -316,7 +331,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   });
   const aiRewrite = new AiRewriteService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
       spacesCache,
@@ -324,7 +339,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     audit,
     deps.aiRewriteTransport,
   );
-  const preferences = new PreferencesService(deps.repos.searchConfig, deps.sseHub);
+  const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
   const task = new TaskService(
     {
       outlineRepo: deps.repos.outline,
@@ -337,7 +352,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   );
   const calendar = new CalendarService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      calendarRepo: deps.repos.calendar,
       spaceRepo: deps.repos.space,
       spacesCache,
     },
@@ -347,10 +362,15 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       resolveDns: deps.calendarResolveDns ?? deps.clipperResolveDns,
     },
   );
-  const viewQuery = new ViewQueryService(deps.repos.document, deps.repos.space, spacesCache);
+  const viewQuery = new ViewQueryService(
+    deps.repos.document,
+    deps.repos.space,
+    deps.repos.propertySchema,
+    spacesCache,
+  );
   const ask = new AskService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
       workspaceRepo: deps.repos.workspace,
@@ -363,7 +383,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   );
   const contextPack = new ContextPackService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      contextPackRepo: deps.repos.contextPack,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
@@ -381,6 +401,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     documentRepo: deps.repos.document,
     revisionLinkRepo: deps.repos.revisionLink,
     spaceRepo: deps.repos.space,
+    propertySchemaRepo: deps.repos.propertySchema,
     spacesCache,
     documentService: document,
     attachmentService: attachment,
@@ -394,7 +415,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
-      searchConfigRepo: deps.repos.searchConfig,
+      searchFtsRepo: deps.repos.searchFts,
+      aiConfigRepo: deps.repos.aiConfig,
       attachmentService: attachment,
       documentService: document,
       outlineService: outline,
@@ -406,7 +428,8 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   );
   const ingest = new IngestService(
     {
-      searchConfigRepo: deps.repos.searchConfig,
+      ingestRepo: deps.repos.ingest,
+      aiConfigRepo: deps.repos.aiConfig,
       attachmentRepo: deps.repos.attachment,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
@@ -423,11 +446,14 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   const briefing = new BriefingService(
     {
       threadBindingRepo: deps.repos.threadBinding,
+      briefingRepo: deps.repos.briefing,
+      ingestRepo: deps.repos.ingest,
+      contextPackRepo: deps.repos.contextPack,
+      aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
       spaceRepo: deps.repos.space,
       tokenRuleRepo: deps.repos.tokenRule,
-      searchConfigRepo: deps.repos.searchConfig,
       revisionLinkRepo: deps.repos.revisionLink,
       documentService: document,
       outlineService: outline,

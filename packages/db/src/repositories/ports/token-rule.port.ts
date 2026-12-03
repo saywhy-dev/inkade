@@ -32,10 +32,6 @@ export interface TokenRuleRepo {
   touchApiTokenLastUsed(tokenId: string, atIso?: string): Promise<void>;
 
   listProjectScopeRules(workspaceId: string): Promise<readonly ProjectScopeRule[]>;
-  getProjectScopeRuleById(
-    workspaceId: string,
-    ruleId: string,
-  ): Promise<ProjectScopeRule | null>;
   createProjectScopeRule(
     workspaceId: string,
     input: ProjectScopeRuleInput,

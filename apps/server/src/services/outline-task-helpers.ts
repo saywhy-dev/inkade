@@ -23,14 +23,15 @@ export async function getOrCreateTasksInboxDocument(
   const outlineDocs = await documentRepo.listDocuments(principal.workspaceId, {
     ...(requestedSpaceId ? { spaceId: requestedSpaceId } : {}),
     kind: "outline",
+    visibility: "tasks_inbox",
     includeTrashed: false,
     includeSystem: true,
-    limit: 500,
+    limit: 50,
     offset: 0,
   });
   const existingInbox = outlineDocs.find(
     (d) =>
-      d.properties?.systemRole === "tasks_inbox" &&
+      d.visibility === "tasks_inbox" &&
       evaluateScopeAccess(
         principal.scope,
         "append",
@@ -78,11 +79,12 @@ export async function getOrCreateTasksInboxDocument(
       contentMarkdown: "",
       tags: [],
       pinned: false,
-      properties: { systemRole: "tasks_inbox" },
+      properties: null,
     },
     {
       actorType: principal.actorType,
       actorId: principal.actorId,
+      visibility: "tasks_inbox",
     },
   );
 

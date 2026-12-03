@@ -38,13 +38,6 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     });
   }
 
-  getWorkspaceBySlug(slug: string): Promise<Workspace | null> {
-    return syncToPromise(() => {
-      const row = this.ctx.db.select().from(workspaces).where(eq(workspaces.slug, slug)).get();
-      return row ? mapWorkspaceRow(row) : null;
-    });
-  }
-
   ensureWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
     return syncToPromise(() => {
       const existing = this.ctx.db

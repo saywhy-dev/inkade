@@ -9,7 +9,6 @@ import type {
   DocumentKind,
   DocumentRecord,
   SpaceId,
-  SyncAdapter,
   WorkspaceId,
 } from "@inkade/core";
 import type { InkadeClient } from "./client.ts";
@@ -107,6 +106,12 @@ export function createDefaultOfflineCacheBackend(dbName?: string): OfflineCacheB
     return new IndexedDbOfflineCacheBackend(dbName);
   }
   return new MemoryOfflineCacheBackend();
+}
+
+export interface SyncAdapter {
+  readonly kind: "sse-optimistic" | "yjs-indexeddb";
+  connect(workspaceId: WorkspaceId): Promise<void>;
+  disconnect(): Promise<void>;
 }
 
 export class InkadeOfflineSyncAdapter implements SyncAdapter {

@@ -1,5 +1,6 @@
 import {
   DOCX_MIME_TYPE,
+  escapeHtml,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   parseInkadeArtifactPayload,
@@ -36,15 +37,6 @@ export interface StandaloneHtmlExportInput {
   readonly measure?: ReaderMeasurePref | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly updatedAt?: string | undefined;
-}
-
-export function escapeHtml(raw: string): string {
-  return raw
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function getClassList(node: Element): string[] {

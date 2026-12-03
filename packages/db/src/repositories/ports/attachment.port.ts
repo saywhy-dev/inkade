@@ -102,10 +102,6 @@ export interface AttachmentRepo {
     workspaceId: string,
     documentId: DocumentId | string,
   ): Promise<DocumentAsset | null>;
-  getDocumentAssetByAttachmentId(
-    workspaceId: string,
-    attachmentId: AttachmentId | string,
-  ): Promise<DocumentAsset | null>;
   listDocumentAssets(
     workspaceId: string,
     options?: { readonly assetKind?: AssetKind | undefined },

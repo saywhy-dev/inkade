@@ -1,16 +1,9 @@
 import {
   buildCompactDiffPreview,
-  buildSandboxArtifactOrigin,
-  buildSandboxCspHeader,
   evaluateScopeAccess,
   formatInkadeArtifactFence,
   InkadeError,
-  isLocalDevSandboxHostname,
-  isLoopbackHostname,
-  normalizeHostnameInput,
-  sanitizeExtraFrameAncestors,
-  validateArtifactHtml,
-  validateDualOriginConfig,
+  tryParseOrigin,
   viewQueryRequestSchema,
   type ArtifactCapabilities,
   type ArtifactHtmlValidationResult,
@@ -29,9 +22,19 @@ import {
   type SandboxRuntimeConfigStatus,
   type SendHighlightToAgentResult,
   type SubmitArtifactCommentInput,
-  type ValidatedDualOriginConfig,
   type ViewQueryResponse,
 } from "@inkade/core";
+import {
+  buildSandboxArtifactOrigin,
+  buildSandboxCspHeader,
+  isLocalDevSandboxHostname,
+  isLoopbackHostname,
+  normalizeHostnameInput,
+  sanitizeExtraFrameAncestors,
+  validateArtifactHtml,
+  validateDualOriginConfig,
+  type ValidatedDualOriginConfig,
+} from "../lib/sandbox-origin.ts";
 import type { AttachmentRepo, DocumentRepo, SpaceRepo, TokenRuleRepo } from "@inkade/db";
 import { resolveCurrentPrincipalScope } from "../auth/principal.ts";
 import { sha256Hex } from "../auth/tokens.ts";
@@ -147,19 +150,6 @@ function randomBase64Url(byteLength: number): string {
     binary += String.fromCharCode(byte);
   }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function tryParseOrigin(raw?: string | null): URL | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 interface SandboxTicketEntry {

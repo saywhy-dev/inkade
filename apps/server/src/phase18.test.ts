@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { asApprovalId, autonomyLevelToScopePatch, type InkadeEvent } from "@inkade/core";
+import { asApprovalId, quietModeToScopePatch, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
 import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
@@ -150,7 +150,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: askToken } = await adminSdk.tokens.create({
       name: "ask-token",
       scope: {
-        ...autonomyLevelToScopePatch("ask"),
+        ...quietModeToScopePatch("read_only"),
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
       },
@@ -158,7 +158,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: draftToken } = await adminSdk.tokens.create({
       name: "draft-token",
       scope: {
-        ...autonomyLevelToScopePatch("draft"),
+        ...quietModeToScopePatch("sandbox_only"),
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
       },
@@ -166,7 +166,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: otherSpaceToken } = await adminSdk.tokens.create({
       name: "daily-only-token",
       scope: {
-        ...autonomyLevelToScopePatch("auto"),
+        ...quietModeToScopePatch("autonomous"),
         spaceIds: [DEFAULT_SPACE_IDS.daily],
         includeDescendants: true,
       },
@@ -490,7 +490,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: readToken } = await adminSdk.tokens.create({
       name: "read-only",
       scope: {
-        ...autonomyLevelToScopePatch("ask"),
+        ...quietModeToScopePatch("read_only"),
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
       },
@@ -498,7 +498,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: wrongSpaceToken } = await adminSdk.tokens.create({
       name: "daily-write",
       scope: {
-        ...autonomyLevelToScopePatch("auto"),
+        ...quietModeToScopePatch("autonomous"),
         spaceIds: [DEFAULT_SPACE_IDS.daily],
         includeDescendants: true,
       },
@@ -506,7 +506,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: researchWriteToken } = await adminSdk.tokens.create({
       name: "research-write",
       scope: {
-        ...autonomyLevelToScopePatch("auto"),
+        ...quietModeToScopePatch("autonomous"),
         spaceIds: [DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
       },
@@ -571,7 +571,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     const { rawToken: mcpWriteToken } = await adminSdk.tokens.create({
       name: "mcp-outline-agent",
       scope: {
-        ...autonomyLevelToScopePatch("auto"),
+        ...quietModeToScopePatch("autonomous"),
         spaceIds: [DEFAULT_SPACE_IDS.daily, DEFAULT_SPACE_IDS.research],
         includeDescendants: true,
       },

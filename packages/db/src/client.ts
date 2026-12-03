@@ -30,27 +30,6 @@ export function resolveSqliteMigrationsFolder(): string {
   return DEFAULT_MIGRATIONS_FOLDER;
 }
 
-/**
- * Optionally loads the `sqlite-vec` native extension when explicitly enabled and installed.
- * Default single-process startup works without any native vector extension via SQLite JSON vectors.
- */
-export async function tryLoadSqliteVec(sqlite: Database): Promise<boolean> {
-  if (process.env.INKADE_SQLITE_VEC !== "true") {
-    return false;
-  }
-  try {
-    const modName = "sqlite-vec";
-    const sqliteVec = (await import(modName)) as { load?: (db: Database) => void };
-    if (typeof sqliteVec.load === "function") {
-      sqliteVec.load(sqlite);
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
 export interface CreateSqliteDatabaseOptions {
   readonly migrationsFolder?: string;
 }

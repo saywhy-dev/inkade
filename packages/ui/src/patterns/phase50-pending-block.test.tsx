@@ -238,7 +238,6 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
       dailyDate: null,
       excerpt: "",
       contentMarkdown: markdown,
-      contentJson: null,
       contentText: "",
       tags: [],
       sourceUrl: undefined,

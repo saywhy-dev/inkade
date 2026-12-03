@@ -1,4 +1,4 @@
-import { asOutlineNodeId, type DocumentId, type OutlineNode } from "@inkade/core";
+import { asOutlineNodeId, collectSubtreeIds, type DocumentId, type OutlineNode } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
@@ -6,7 +6,6 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { computeMentionDateCandidates } from "../../editor/markdown-utils.ts";
 import { extractBlockRefTrigger, extractTagTrigger } from "../outline-diff-ops.ts";
 import {
-  collectSubtreeIds,
   extractSlashTrigger,
   extractWikilinkTrigger,
 } from "../outline-helpers.ts";
@@ -419,7 +418,7 @@ export function useOutlineTriggers({
           if (cmd === "dispatch") {
             latestRef.current.onDispatchToAde?.(node);
           } else if (cmd === "promote") {
-            const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, node.id));
+            const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, node.id, { activeOnly: true }));
             const subtree = latestRef.current.activeNodes.filter((n) => subtreeIds.has(n.id));
             latestRef.current.onPromoteToArticle?.(node, subtree);
           }

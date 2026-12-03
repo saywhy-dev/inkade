@@ -21,7 +21,14 @@ import {
   type ViewQueryDocumentItem,
   type ViewQueryResponse,
 } from "@inkade/core";
-import type { AttachmentRepo, DocumentRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
+import type {
+  AttachmentRepo,
+  DocumentRepo,
+  OutlineRepo,
+  PropertySchemaRepo,
+  ShareRepo,
+  SpaceRepo,
+} from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -30,6 +37,8 @@ import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 export class ShareService {
   constructor(
     private readonly spaceRepo: SpaceRepo,
+    private readonly shareRepo: ShareRepo,
+    private readonly propertySchemaRepo: PropertySchemaRepo,
     private readonly documentRepo: DocumentRepo,
     private readonly outlineRepo: OutlineRepo,
     private readonly sseHub: SseHub,
@@ -57,10 +66,10 @@ export class ShareService {
         { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
         allSpaces,
       );
-      return this.spaceRepo.listShareLinks(principal.workspaceId, documentId);
+      return this.shareRepo.listShareLinks(principal.workspaceId, documentId);
     }
 
-    const links = await this.spaceRepo.listShareLinks(principal.workspaceId);
+    const links = await this.shareRepo.listShareLinks(principal.workspaceId);
     if (links.length === 0) return [];
 
     const docCache = new Map<DocumentId, DocumentRecord | null>();
@@ -109,7 +118,7 @@ export class ShareService {
     }
 
     const token = randomBytes(24).toString("base64url");
-    const shareLink = await this.spaceRepo.createShareLink(principal.workspaceId, {
+    const shareLink = await this.shareRepo.createShareLink(principal.workspaceId, {
       documentId: input.documentId,
       token,
       expiresAt: input.expiresAt ?? null,
@@ -131,7 +140,7 @@ export class ShareService {
 
   async revokeShareLink(principal: Principal, shareLinkId: ShareLinkId): Promise<ShareLink> {
     assertGovernanceAllowed(principal.kind, principal.scope, "share_link.revoke");
-    const existing = await this.spaceRepo.getShareLinkById(principal.workspaceId, shareLinkId);
+    const existing = await this.shareRepo.getShareLinkById(principal.workspaceId, shareLinkId);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Share link "${shareLinkId}" not found`);
     }
@@ -149,7 +158,7 @@ export class ShareService {
       allSpaces,
     );
 
-    const revoked = await this.spaceRepo.revokeShareLink(principal.workspaceId, shareLinkId);
+    const revoked = await this.shareRepo.revokeShareLink(principal.workspaceId, shareLinkId);
     this.sseHub.publish({
       type: "share.revoked",
       workspaceId: principal.workspaceId,
@@ -164,7 +173,7 @@ export class ShareService {
   }
 
   async getPublicShare(token: string): Promise<PublicSharedDocument> {
-    const shareLink = await this.spaceRepo.getShareLinkByToken(token);
+    const shareLink = await this.shareRepo.getShareLinkByToken(token);
     if (!shareLink || shareLink.revokedAt !== null) {
       throw new InkadeError("NOT_FOUND", "Share link not found or revoked");
     }
@@ -252,8 +261,8 @@ export class ShareService {
     if (validBlocks.length === 0) return undefined;
 
     const [activeLinks, schemas] = await Promise.all([
-      this.spaceRepo.listActiveShareLinksByWorkspace(workspaceId),
-      this.spaceRepo.listSpacePropertySchemas(workspaceId),
+      this.shareRepo.listActiveShareLinksByWorkspace(workspaceId),
+      this.propertySchemaRepo.listSpacePropertySchemas(workspaceId),
     ]);
 
     const tokenByDocId = new Map<DocumentId, string>();
@@ -265,8 +274,9 @@ export class ShareService {
 
     const publicDocs: DocumentSummary[] = [];
     if (tokenByDocId.size > 0) {
-      const workspaceDocs = await this.documentRepo.listDocuments(workspaceId, {
+      const workspaceDocs = await this.documentRepo.listDocumentSummaries(workspaceId, {
         includeTrashed: false,
+        includeSystem: false,
         limit: null,
       });
       for (const candidate of workspaceDocs) {

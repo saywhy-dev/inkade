@@ -1,11 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { applyUnownedWakeTransferNotice, formatWakePromptText } from "../lib/wake-prompt.ts";
 import {
-  applyUnownedWakeTransferNotice,
   asDocumentId,
   createId,
   DEFAULT_HOST_KIND,
   evaluateScopeAccess,
-  formatWakePromptText,
   ID_PREFIXES,
   InkadeError,
   normalizeHostKind,
@@ -33,6 +32,7 @@ import type {
   DocumentRepo,
   SpaceRepo,
   ThreadBindingRepo,
+  WakeRepo,
 } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -53,6 +53,7 @@ export interface BridgeRequestContext {
 
 export interface WakeServiceRepos {
   readonly threadBindingRepo: ThreadBindingRepo;
+  readonly wakeRepo: WakeRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
@@ -188,7 +189,7 @@ export class WakeService {
     }
 
     const sinceIso = new Date(nowMs - WAKE_RATE_LIMIT_WINDOW_MS).toISOString();
-    const dbCount = await this.repos.threadBindingRepo.countRecentWakeEvents(workspaceId, {
+    const dbCount = await this.repos.wakeRepo.countRecentWakeEvents(workspaceId, {
       bindingId: target.bindingId ?? null,
       documentId: target.documentId,
       sinceIso,
@@ -263,7 +264,7 @@ export class WakeService {
 
     let resolvedBridgeSession: BridgeSessionRecord | null = null;
     if (input.bridgeSessionId && !resolvedBinding) {
-      resolvedBridgeSession = await this.repos.threadBindingRepo.getBridgeSessionById(
+      resolvedBridgeSession = await this.repos.wakeRepo.getBridgeSessionById(
         principal.workspaceId,
         input.bridgeSessionId,
       );
@@ -364,7 +365,7 @@ export class WakeService {
       nowMs,
     );
 
-    const { wake } = await this.repos.threadBindingRepo.enqueueOrCoalesceWakeEvent(
+    const { wake } = await this.repos.wakeRepo.enqueueOrCoalesceWakeEvent(
       principal.workspaceId,
       {
         id: wakeId,
@@ -430,7 +431,7 @@ export class WakeService {
     principal: Principal,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
-    const result = await this.repos.threadBindingRepo.upsertBridgeSession(
+    const result = await this.repos.wakeRepo.upsertBridgeSession(
       principal.workspaceId,
       input,
     );
@@ -451,7 +452,7 @@ export class WakeService {
     principal: Principal,
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]> {
-    return this.repos.threadBindingRepo.listBridgeSessions(principal.workspaceId, options);
+    return this.repos.wakeRepo.listBridgeSessions(principal.workspaceId, options);
   }
 
   async pollWakeEvents(
@@ -503,7 +504,7 @@ export class WakeService {
     }
 
     const ctx = this.getBridgeContext();
-    const candidates = await this.repos.threadBindingRepo.listPendingWakeEvents(
+    const candidates = await this.repos.wakeRepo.listPendingWakeEvents(
       principal.workspaceId,
       {
         adeKind: input.adeKind ?? ctx?.host,
@@ -547,7 +548,7 @@ export class WakeService {
       return [];
     }
 
-    return this.repos.threadBindingRepo.claimPendingWakeEvents(
+    return this.repos.wakeRepo.claimPendingWakeEvents(
       principal.workspaceId,
       authorizedIds,
       { markDelivered: input.markDelivered },
@@ -626,7 +627,7 @@ export class WakeService {
     wakeId: WakeEventId,
     input: AckWakeEventInput,
   ): Promise<WakeEnvelope> {
-    const existing = await this.repos.threadBindingRepo.getWakeEventById(
+    const existing = await this.repos.wakeRepo.getWakeEventById(
       principal.workspaceId,
       wakeId,
     );
@@ -649,7 +650,7 @@ export class WakeService {
       allSpaces,
     );
 
-    const acked = await this.repos.threadBindingRepo.ackWakeEvent(
+    const acked = await this.repos.wakeRepo.ackWakeEvent(
       principal.workspaceId,
       wakeId,
       input,
@@ -679,7 +680,7 @@ export class WakeService {
     principal: Principal,
     binding: AdeThreadBinding,
   ): Promise<readonly WakeEnvelope[]> {
-    const hasUnowned = await this.repos.threadBindingRepo.hasPendingUnownedWakeEvents(
+    const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
       principal.workspaceId,
       binding.documentId,
     );
@@ -696,7 +697,7 @@ export class WakeService {
     }
 
     const now = new Date();
-    const transferred = await this.repos.threadBindingRepo.claimUnownedWakeEvents(
+    const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
       principal.workspaceId,
       {
         documentId: doc.id,
@@ -725,7 +726,7 @@ export class WakeService {
       return [];
     }
 
-    const hasUnowned = await this.repos.threadBindingRepo.hasPendingUnownedWakeEvents(
+    const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
       principal.workspaceId,
       documentId,
     );
@@ -747,7 +748,7 @@ export class WakeService {
       (principal.kind === "token" ? `token:${principal.tokenId}` : `user:${principal.userId}`);
     const now = new Date();
 
-    const transferred = await this.repos.threadBindingRepo.claimUnownedWakeEvents(
+    const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
       principal.workspaceId,
       {
         documentId: asDocumentId(doc.id),

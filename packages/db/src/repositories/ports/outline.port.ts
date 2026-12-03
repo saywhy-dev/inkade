@@ -10,25 +10,14 @@ import type {
   ExecutionMode,
   MoveOutlineNodeInput,
   OutlineNode,
-  OutlineNodeId,
   SpaceId,
   TaskPriority,
-  TaskRecurrenceRule,
-  TaskScheduleSlot,
   TaskSourceEngine,
-  ThreadBindingId,
   UpdateOutlineNodeInput,
 } from "@inkade/core";
 
 export interface ListOutlineNodesOptions {
   readonly includeDeleted?: boolean | undefined;
-}
-
-export interface ResolveOrderKeyOptions {
-  readonly excludeNodeId?: string | undefined;
-  readonly afterNodeId?: string | null | undefined;
-  readonly beforeNodeId?: string | null | undefined;
-  readonly explicitOrderKey?: string | undefined;
 }
 
 export interface OutlineRevisionRestoreResult {
@@ -38,53 +27,17 @@ export interface OutlineRevisionRestoreResult {
   readonly afterRevision: DocumentRevision;
 }
 
-export interface InsertOutlineNodeDirectInput {
-  readonly id?: OutlineNodeId | undefined;
-  readonly documentId: string;
-  readonly parentNodeId: string | null;
-  readonly orderKey: string;
-  readonly contentMarkdown: string;
-  readonly contentText: string;
-  readonly noteMarkdown: string;
-  readonly noteText: string;
-  readonly checked: boolean | null;
-  readonly collapsed: boolean;
-  readonly authorType: "human" | "agent";
-  readonly authorId: string | null;
-  readonly sourceBindingId: ThreadBindingId | string | null;
-  readonly mirrorOfNodeId: string | null;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-  readonly completedAt?: string | null | undefined;
-  readonly spawnedNextNodeId?: string | null | undefined;
-  readonly ts?: string | undefined;
+export interface OutlineNodeMutationOptions {
+  readonly actorType?: ActorType | undefined;
+  readonly actorId?: string | null | undefined;
+  readonly batchId?: AuditBatchId | null | undefined;
+  readonly executionMode?: ExecutionMode | undefined;
+  readonly recordRevision?: boolean | undefined;
+  readonly timestamp?: string | undefined;
 }
 
-export interface UpdateOutlineNodeDirectPatch {
-  readonly contentMarkdown?: string | undefined;
-  readonly contentText?: string | undefined;
-  readonly noteMarkdown?: string | undefined;
-  readonly noteText?: string | undefined;
-  readonly checked?: boolean | null | undefined;
-  readonly collapsed?: boolean | undefined;
-  readonly sourceBindingId?: ThreadBindingId | string | null | undefined;
-  readonly mirrorOfNodeId?: string | null | undefined;
-  readonly rolledOverToDocId?: string | null | undefined;
-  readonly priority?: TaskPriority | null | undefined;
-  readonly scheduledDate?: string | null | undefined;
-  readonly scheduledSlot?: TaskScheduleSlot | null | undefined;
-  readonly scheduledStartMin?: number | null | undefined;
-  readonly dueDate?: string | null | undefined;
-  readonly durationMin?: number | null | undefined;
-  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-  readonly completedAt?: string | null | undefined;
-  readonly spawnedNextNodeId?: string | null | undefined;
-  readonly updatedAt: string;
+export interface OutlineCreateNodeOptions extends OutlineNodeMutationOptions {
+  readonly id?: string | undefined;
 }
 
 export interface ListDocumentTasksFilter {
@@ -136,76 +89,28 @@ export interface OutlineRepo {
   createOutlineNode(
     workspaceId: string,
     input: CreateOutlineNodeInput,
-    options?: {
-      readonly id?: string | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineCreateNodeOptions,
   ): Promise<OutlineNode>;
   updateOutlineNode(
     workspaceId: string,
     documentId: string,
     nodeId: string,
     input: UpdateOutlineNodeInput,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode>;
   moveOutlineNode(
     workspaceId: string,
     documentId: string,
     nodeId: string,
     input: MoveOutlineNodeInput,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode>;
   softDeleteOutlineNode(
     workspaceId: string,
     documentId: string,
     nodeId: string,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<readonly OutlineNode[]>;
-
-  assertNoOutlineNodeCycle(
-    documentId: string,
-    nodeId: string,
-    newParentNodeId: string | null,
-  ): Promise<void>;
-  resolveOrderKeyForParent(
-    documentId: string,
-    parentNodeId: string | null,
-    options?: ResolveOrderKeyOptions,
-  ): Promise<string>;
-  insertOutlineNodeDirect(input: InsertOutlineNodeDirectInput): Promise<OutlineNode>;
-  updateOutlineNodeDirect(
-    documentId: string,
-    nodeId: string,
-    patch: UpdateOutlineNodeDirectPatch,
-  ): Promise<OutlineNode>;
-  moveOutlineNodeDirect(
-    documentId: string,
-    nodeId: string,
-    parentNodeId: string | null,
-    orderKey: string,
-    updatedAt: string,
-  ): Promise<OutlineNode>;
-  softDeleteOutlineNodesDirect(
-    documentId: string,
-    nodeIds: readonly string[],
-    deletedAt: string,
-  ): Promise<void>;
   markNodesRolledOver(
     nodeIds: readonly string[],
     toDocumentId: string,
@@ -222,10 +127,6 @@ export interface OutlineRepo {
     },
   ): Promise<void>;
 
-  syncDocumentTasksForDocument(
-    workspaceId: string,
-    documentId: string,
-  ): Promise<readonly DocumentTaskRecord[]>;
   listDocumentTasks(
     workspaceId: string,
     filter?: ListDocumentTasksFilter,

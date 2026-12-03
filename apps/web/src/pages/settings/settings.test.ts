@@ -6,9 +6,9 @@ import {
   asRevisionId,
   asSpaceId,
   asWorkspaceId,
-  autonomyLevelToScopePatch,
   computeLedgerCascade,
-  deriveAutonomyPolicy,
+  deriveQuietGovernanceSummary,
+  quietModeToScopePatch,
   isDarkSurfaceTheme,
   isMotionProfile,
   isReaderFontFamily,
@@ -400,27 +400,27 @@ describe("theme & V3 appearance helpers", () => {
     expect(resolveToggledSurfaceTheme("dark")).toBe("light");
   });
 
-  test("autonomy policy mapping keeps denyHardDelete locked across all stops", () => {
-    const autoPatch = autonomyLevelToScopePatch("auto");
+  test("quiet governance policy mapping keeps denyHardDelete locked across all execution modes", () => {
+    const autoPatch = quietModeToScopePatch("autonomous");
     expect(autoPatch.permission).toBe("write");
     expect(autoPatch.denyHardDelete).toBe(true);
 
-    const draftPatch = autonomyLevelToScopePatch("draft");
-    expect(draftPatch.permission).toBe("append");
-    expect(draftPatch.denyHardDelete).toBe(true);
+    const sandboxPatch = quietModeToScopePatch("sandbox_only");
+    expect(sandboxPatch.permission).toBe("append");
+    expect(sandboxPatch.denyHardDelete).toBe(true);
 
-    const askPatch = autonomyLevelToScopePatch("ask");
-    expect(askPatch.permission).toBe("read");
-    expect(askPatch.denyHardDelete).toBe(true);
+    const readOnlyPatch = quietModeToScopePatch("read_only");
+    expect(readOnlyPatch.permission).toBe("read");
+    expect(readOnlyPatch.denyHardDelete).toBe(true);
 
-    const draftPolicy = deriveAutonomyPolicy({
-      ...draftPatch,
+    const sandboxSummary = deriveQuietGovernanceSummary({
+      ...sandboxPatch,
       spaceIds: [asSpaceId("spc_1")],
       includeDescendants: true,
     });
-    expect(draftPolicy.level).toBe("draft");
-    expect(draftPolicy.approvalRequiredActions).toEqual([]);
-    expect(draftPolicy.lockedActions).toContain("hard_delete");
+    expect(sandboxSummary.mode).toBe("sandbox_only");
+    expect(sandboxSummary.rollbackGuaranteed).toBe(true);
+    expect(sandboxSummary.blockedActions).toContain("hard_delete");
   });
 
   test("audit ledger cascade highlights downstream document edits and bucket meter detects high watermark", () => {

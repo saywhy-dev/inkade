@@ -1,24 +1,9 @@
-import { z } from "zod";
-import type { ActorType, DocumentKind } from "./types/index.ts";
-
-export const CONTENT_TRUST_TIERS = [
-  "owner_authored",
-  "agent_authored",
-  "external_clip",
-  "external_ingest",
-  "collaborator_input",
-] as const;
-
-export type ContentTrustTier = (typeof CONTENT_TRUST_TIERS)[number];
-export const contentTrustTierSchema = z.enum(CONTENT_TRUST_TIERS);
-
-export interface TrustClassifiableDocument {
-  readonly kind?: DocumentKind | (string & {}) | undefined;
-  readonly sourceUrl?: string | null | undefined;
-  readonly sourceMeta?: Record<string, unknown> | null | undefined;
-  readonly properties?: Record<string, unknown> | null | undefined;
-  readonly lastEditedByType?: ActorType | (string & {}) | null | undefined;
-}
+import {
+  CONTENT_TRUST_TIERS,
+  isPlainRecord,
+  type ContentTrustTier,
+  type TrustClassifiableDocument,
+} from "@inkade/core";
 
 const TRUST_TIER_RISK_RANK: Readonly<Record<ContentTrustTier, number>> = {
   owner_authored: 0,
@@ -65,12 +50,8 @@ const EXTERNAL_INGEST_SOURCES = new Set([
 
 const OWNER_OR_AGENT_SOURCES = new Set(["owner", "owner_authored", "human", "agent", "agent_authored"]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function readNonEmptyString(record: Record<string, unknown> | null | undefined, key: string): string | null {
-  if (!isRecord(record)) return null;
+  if (!isPlainRecord(record)) return null;
   const raw = record[key];
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -86,7 +67,7 @@ function sanitizeInlineHint(raw: string, maxLength = 80): string {
 }
 
 function formatSourceHint(sourceMeta?: Record<string, unknown> | null): string {
-  if (!isRecord(sourceMeta)) return "";
+  if (!isPlainRecord(sourceMeta)) return "";
   const candidate =
     readNonEmptyString(sourceMeta, "domain") ??
     readNonEmptyString(sourceMeta, "feedTitle") ??
@@ -99,15 +80,13 @@ function formatSourceHint(sourceMeta?: Record<string, unknown> | null): string {
   return clean ? ` (${clean})` : "";
 }
 
-/**
- * Deterministically derives a document's content trust tier from provenance fields
- * without allowing user-supplied metadata to elevate trust back to `owner_authored`.
- */
-export function deriveDocumentTrustTier(doc: TrustClassifiableDocument): ContentTrustTier {
+const TRUST_TIER_SET: ReadonlySet<string> = new Set(CONTENT_TRUST_TIERS);
+
+function inferProvenanceTrustTier(doc: TrustClassifiableDocument): ContentTrustTier {
   const props = doc.properties ?? null;
   const meta = doc.sourceMeta ?? null;
 
-  if (isRecord(props) && props.collaboratorInput === true) {
+  if (isPlainRecord(props) && props.collaboratorInput === true) {
     return "collaborator_input";
   }
 
@@ -165,6 +144,18 @@ export function deriveDocumentTrustTier(doc: TrustClassifiableDocument): Content
 }
 
 /**
+ * Deterministically derives a document's content trust tier from server-side column and provenance
+ * fields without allowing user-supplied metadata to elevate trust back to `owner_authored`.
+ */
+export function deriveDocumentTrustTier(doc: TrustClassifiableDocument): ContentTrustTier {
+  const provenanceTier = inferProvenanceTrustTier(doc);
+  if (typeof doc.trustTier === "string" && TRUST_TIER_SET.has(doc.trustTier)) {
+    return pickLeastTrustedTier([doc.trustTier, provenanceTier]);
+  }
+  return provenanceTier;
+}
+
+/**
  * Generates a concise data-isolation notice for non-owner content tiers.
  * Returns `null` for `owner_authored` content.
  */
@@ -208,7 +199,7 @@ export function wrapUntrustedDataBlock(label: string, text: string): string {
   const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, "_") || "untrusted_data";
   const escaped = text
     .replace(/\0/g, "")
-    .replace(new RegExp(`<(\/?${safeLabel})(?=[\\s>/])`, "gi"), "&lt;$1");
+    .replace(new RegExp(`<(\\/?${safeLabel})(?=[\\s>/])`, "gi"), "&lt;$1");
   return `<${safeLabel}>\n${escaped}\n</${safeLabel}>`;
 }
 

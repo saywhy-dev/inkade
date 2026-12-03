@@ -125,9 +125,8 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
         kind: "article",
         title: "Internal Tasks Inbox Store",
         contentMarkdown: "System internal document hidden from graph",
-        properties: { systemRole: "tasks_inbox" },
       },
-      { actorType: "system" },
+      { actorType: "system", visibility: "tasks_inbox" },
     );
 
     const fullGraph = await adminSdk.workspace.graph({
@@ -344,9 +343,8 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
         kind: "article",
         title: "System Backing Doc",
         contentMarkdown: "SYSTEM_ROLE_SHOULD_NOT_APPEAR",
-        properties: { systemRole: "tasks_inbox" },
       },
-      { actorType: "system" },
+      { actorType: "system", visibility: "tasks_inbox" },
     );
 
     // Non-admin scoped token cannot manage public_sites

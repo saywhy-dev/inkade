@@ -15,7 +15,6 @@ import {
   slugifyTitle,
   type CreatePublicSiteInput,
   type DocumentId,
-  type DocumentRecord,
   type DocumentSummary,
   type InkadeViewSpec,
   type OutlineNode,
@@ -40,6 +39,8 @@ import type {
   AttachmentRepo,
   DocumentRepo,
   OutlineRepo,
+  PropertySchemaRepo,
+  PublicSiteRepo,
   RevisionLinkRepo,
   SpaceRepo,
   WorkspaceRepo,
@@ -52,6 +53,8 @@ import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export interface PublicSiteServiceRepos {
   readonly spaceRepo: SpaceRepo;
+  readonly publicSiteRepo: PublicSiteRepo;
+  readonly propertySchemaRepo: PropertySchemaRepo;
   readonly workspaceRepo: WorkspaceRepo;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
@@ -126,17 +129,16 @@ function toPublicMeta(site: PublicSite): PublicSiteMeta {
 }
 
 function matchesSavedViewFilter(
-  doc: DocumentRecord,
+  doc: DocumentSummary,
   filter: SavedViewFilter,
   allSpaces: readonly Space[],
   allSchemaFields: readonly PropertyFieldDefinition[],
 ): boolean {
-  const { contentMarkdown: _m, contentJson: _j, contentText: _t, ...summaryBase } = doc;
   const matchingSpaceIds = filter.spaceId
     ? collectSpaceSubtreeIds(filter.spaceId, allSpaces)
     : null;
   const evaluated = evaluateViewQueryOnDocuments(
-    [summaryBase],
+    [doc],
     allSchemaFields,
     {
       spaceId: filter.spaceId,
@@ -156,8 +158,7 @@ function matchesSavedViewFilter(
     const q = filter.query.trim().toLowerCase();
     return (
       doc.title.toLowerCase().includes(q) ||
-      doc.excerpt.toLowerCase().includes(q) ||
-      doc.contentText.toLowerCase().includes(q)
+      doc.excerpt.toLowerCase().includes(q)
     );
   }
   return false;
@@ -168,7 +169,7 @@ interface ResolvedGardenContext {
   readonly meta: PublicSiteMeta;
   readonly spaces: readonly PublicSiteSpaceInfo[];
   readonly schemaFields: readonly PropertyFieldDefinition[];
-  readonly visibleDocs: readonly DocumentRecord[];
+  readonly visibleDocs: readonly DocumentSummary[];
   readonly visibleSummaries: readonly PublicSiteDocSummary[];
   readonly sanitizedSummaryDocs: readonly DocumentSummary[];
 }
@@ -216,7 +217,7 @@ export class PublicSiteService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    return this.repos.spaceRepo.listPublicSites(principal.workspaceId);
+    return this.repos.publicSiteRepo.listPublicSites(principal.workspaceId);
   }
 
   async createPublicSite(
@@ -233,7 +234,7 @@ export class PublicSiteService {
 
     const slug = this.normalizeSlugOrGenerate(input.slug, input.title);
     const exposedFields = sanitizeExposedFieldKeys(input.exposedFields ?? []);
-    const created = await this.repos.spaceRepo.createPublicSite(principal.workspaceId, {
+    const created = await this.repos.publicSiteRepo.createPublicSite(principal.workspaceId, {
       ...input,
       slug,
       exposedFields,
@@ -253,7 +254,7 @@ export class PublicSiteService {
     );
     assertAdminPrincipal(principal, allSpaces);
 
-    const current = await this.repos.spaceRepo.getPublicSiteById(principal.workspaceId, siteId);
+    const current = await this.repos.publicSiteRepo.getPublicSiteById(principal.workspaceId, siteId);
     if (!current) {
       throw new InkadeError("NOT_FOUND", `Public site "${siteId}" not found`);
     }
@@ -269,7 +270,7 @@ export class PublicSiteService {
     const nextExposedFields =
       input.exposedFields !== undefined ? sanitizeExposedFieldKeys(input.exposedFields) : undefined;
 
-    return this.repos.spaceRepo.updatePublicSite(principal.workspaceId, siteId, {
+    return this.repos.publicSiteRepo.updatePublicSite(principal.workspaceId, siteId, {
       ...input,
       ...(nextSlug !== undefined ? { slug: nextSlug } : {}),
       ...(nextExposedFields !== undefined ? { exposedFields: nextExposedFields } : {}),
@@ -283,7 +284,7 @@ export class PublicSiteService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    await this.repos.spaceRepo.deletePublicSite(principal.workspaceId, siteId);
+    await this.repos.publicSiteRepo.deletePublicSite(principal.workspaceId, siteId);
   }
 
   private async resolveGardenContext(
@@ -294,9 +295,10 @@ export class PublicSiteService {
 
     const [allSpaces, schemas, workspaceDocs] = await Promise.all([
       this.repos.spaceRepo.listSpaces(site.workspaceId, { includeArchived: false }),
-      this.repos.spaceRepo.listSpacePropertySchemas(site.workspaceId),
-      this.repos.documentRepo.listDocuments(site.workspaceId, {
+      this.repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId),
+      this.repos.documentRepo.listDocumentSummaries(site.workspaceId, {
         includeTrashed: false,
+        includeSystem: false,
         limit: null,
       }),
     ]);
@@ -313,7 +315,7 @@ export class PublicSiteService {
       }
     }
 
-    let matchingDocs: DocumentRecord[] = [];
+    let matchingDocs: DocumentSummary[] = [];
     if (site.sourceType === "space") {
       const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
       if (targetSpaceExists) {
@@ -373,9 +375,8 @@ export class PublicSiteService {
     const sanitizedSummaryDocs: DocumentSummary[] = [];
     const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
       const safeProps = sanitizeProperties(doc.properties, allowedFieldSet);
-      const { contentMarkdown: _m, contentJson: _j, contentText: _t, ...summaryBase } = doc;
       sanitizedSummaryDocs.push({
-        ...summaryBase,
+        ...doc,
         properties: safeProps,
         pinned: false,
         unreadAgentUpdate: false,
@@ -428,11 +429,15 @@ export class PublicSiteService {
 
   private async resolveDocDetail(
     ctx: ResolvedGardenContext,
-    doc: DocumentRecord,
+    docSummary: DocumentSummary,
   ): Promise<{
     readonly detail: PublicSiteDocDetail;
     readonly outlineNodes?: readonly OutlineNode[] | undefined;
   }> {
+    const doc = await this.repos.documentRepo.getDocumentById(ctx.site.workspaceId, docSummary.id);
+    if (!doc || doc.trashedAt !== null) {
+      throw new InkadeError("NOT_FOUND", `Document "${docSummary.id}" not found`);
+    }
     const visibleById = new Map(ctx.visibleSummaries.map((d) => [d.id, d]));
     const allowedFieldSet = new Set(ctx.meta.exposedFields);
     const { bodyMarkdown: rawBodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
@@ -510,7 +515,7 @@ export class PublicSiteService {
   }
 
   private async requireEnabledSiteBySlug(slug: string): Promise<PublicSite> {
-    const site = await this.repos.spaceRepo.getPublicSiteBySlug(slug);
+    const site = await this.repos.publicSiteRepo.getPublicSiteBySlug(slug);
     if (!site || !site.enabled) {
       throw new InkadeError("NOT_FOUND", `Public garden "${slug}" not found`);
     }
@@ -578,7 +583,9 @@ export class PublicSiteService {
       },
     });
 
-    for (const doc of ctx.visibleDocs.slice(0, 40)) {
+    for (const docSummary of ctx.visibleDocs.slice(0, 40)) {
+      const doc = await this.repos.documentRepo.getDocumentById(ctx.site.workspaceId, docSummary.id);
+      if (!doc) continue;
       const docUrl = `${siteUrl}/${encodeURIComponent(doc.slug)}`;
       const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
       const rawMdSource =
@@ -636,7 +643,7 @@ export class PublicSiteService {
     );
     assertAdminPrincipal(principal, allSpaces);
 
-    const site = await this.repos.spaceRepo.getPublicSiteById(principal.workspaceId, siteId);
+    const site = await this.repos.publicSiteRepo.getPublicSiteById(principal.workspaceId, siteId);
     if (!site) {
       throw new InkadeError("NOT_FOUND", `Public site "${siteId}" not found`);
     }

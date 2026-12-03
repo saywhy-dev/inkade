@@ -1,8 +1,6 @@
 import {
   asOutlineNodeId,
   classifyTaskBucket,
-  computeLocalTextEmbedding,
-  cosineSimilarity,
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   evaluateScopeAccess,
@@ -39,18 +37,20 @@ import {
 } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
-  type AuditRepo,
+  type BriefingRepo,
   type DocumentRepo,
   type OutlineRepo,
+  type RagIndexRepo,
   type RevisionLinkRepo,
-  type SearchConfigRepo,
   type SpaceRepo,
+  type StorageStatsRepo,
   type ThreadBindingRepo,
 } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
+import { averageVectors, computeLocalTextEmbedding, cosineSimilarity } from "../lib/rag.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
 export type ListTasksServiceQuery = {
   readonly [K in keyof ParsedListTasksQuery]?: ParsedListTasksQuery[K] | undefined;
@@ -96,9 +96,10 @@ export interface WorkspaceServiceRepos {
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly threadBindingRepo: ThreadBindingRepo;
-  readonly auditRepo: AuditRepo;
+  readonly briefingRepo: BriefingRepo;
+  readonly storageStatsRepo: StorageStatsRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly searchConfigRepo?: SearchConfigRepo | undefined;
+  readonly ragIndexRepo?: RagIndexRepo | undefined;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 
@@ -136,7 +137,7 @@ export class WorkspaceService {
             limit: null,
           }),
       this.repos.threadBindingRepo.listThreadBindings(principal.workspaceId),
-      this.repos.threadBindingRepo.listBriefingRuns(principal.workspaceId, {
+      this.repos.briefingRepo.listBriefingRuns(principal.workspaceId, {
         status: "failed",
         undismissedOnly: true,
         limit: 200,
@@ -499,62 +500,50 @@ export class WorkspaceService {
     );
     if (terms.length === 0) return [];
 
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spacesCache ?? this.repos.spaceRepo,
-      principal.workspaceId,
+    const { documents: authorizedSummaries } = await listAuthorizedSummaries(
+      {
+        documentRepo: this.repos.documentRepo,
+        spaceRepo: this.repos.spaceRepo,
+        spacesCache: this.repos.spacesCache,
+      },
+      principal,
     );
-    const filter = buildScopeFilter(principal, allSpaces);
-    const allDocs = filter.isEmpty
-      ? []
-      : await this.repos.documentRepo.listDocuments(principal.workspaceId, {
-          spaceIds: filter.spaceIds,
-          allowedKinds: filter.allowedKinds,
-          tagAllowlist: filter.tagAllowlist,
-          includeTrashed: false,
-          limit: null,
-        });
 
-    const visibleDocs = allDocs.filter(
-      (doc) =>
-        doc.id !== documentId &&
-        evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed,
-    );
+    const visibleDocs = authorizedSummaries.filter((doc) => doc.id !== documentId);
 
     const mentions: UnlinkedMentionItem[] = [];
 
     for (const doc of visibleDocs) {
-      if (doc.contentMarkdown) {
-        const cleaned = stripCodeAndWikilinks(doc.contentMarkdown);
-        let bestCount = 0;
-        let bestIdx = -1;
-        let matchedLen = 0;
-        for (const term of terms) {
-          const { count, firstIndex } = countOccurrences(cleaned, term);
-          if (count > 0) {
-            bestCount += count;
-            if (bestIdx < 0 || firstIndex < bestIdx) {
-              bestIdx = firstIndex;
-              matchedLen = term.length;
+      if (doc.kind !== "outline") {
+        const fullDoc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, doc.id);
+        if (fullDoc?.contentMarkdown) {
+          const cleaned = stripCodeAndWikilinks(fullDoc.contentMarkdown);
+          let bestCount = 0;
+          let bestIdx = -1;
+          let matchedLen = 0;
+          for (const term of terms) {
+            const { count, firstIndex } = countOccurrences(cleaned, term);
+            if (count > 0) {
+              bestCount += count;
+              if (bestIdx < 0 || firstIndex < bestIdx) {
+                bestIdx = firstIndex;
+                matchedLen = term.length;
+              }
             }
           }
-        }
-        if (bestCount > 0 && bestIdx >= 0) {
-          const start = Math.max(0, bestIdx - 40);
-          const end = Math.min(cleaned.length, bestIdx + matchedLen + 40);
-          mentions.push({
-            documentId: doc.id,
-            documentTitle: doc.title,
-            spaceId: doc.spaceId,
-            kind: doc.kind,
-            nodeId: null,
-            snippet: cleaned.slice(start, end).replace(/\s+/g, " ").trim(),
-            matchCount: bestCount,
-          });
+          if (bestCount > 0 && bestIdx >= 0) {
+            const start = Math.max(0, bestIdx - 40);
+            const end = Math.min(cleaned.length, bestIdx + matchedLen + 40);
+            mentions.push({
+              documentId: doc.id,
+              documentTitle: doc.title,
+              spaceId: doc.spaceId,
+              kind: doc.kind,
+              nodeId: null,
+              snippet: cleaned.slice(start, end).replace(/\s+/g, " ").trim(),
+              matchCount: bestCount,
+            });
+          }
         }
       }
 
@@ -870,7 +859,7 @@ export class WorkspaceService {
       (!principal.scope.tagAllowlist || principal.scope.tagAllowlist.length === 0);
 
     if (isUnrestrictedAdmin) {
-      return this.repos.auditRepo.getStorageBuckets(principal.workspaceId, {
+      return this.repos.storageStatsRepo.getStorageBuckets(principal.workspaceId, {
         visibleDocumentIds: "*",
         quotaLimitBytes,
       });
@@ -905,7 +894,7 @@ export class WorkspaceService {
       }
     }
 
-    return this.repos.auditRepo.getStorageBuckets(principal.workspaceId, {
+    return this.repos.storageStatsRepo.getStorageBuckets(principal.workspaceId, {
       visibleDocumentIds: visibleDocIds,
       quotaLimitBytes,
     });
@@ -989,11 +978,13 @@ export class WorkspaceService {
     const visibleIds = new Set(visibleDocs.map((d) => d.id));
     const includeSemantic = query.includeSemantic !== false;
 
-    const [rawLinks, rawMirrors, rawEmbeddings] = await Promise.all([
+    const [rawLinks, rawMirrors, rawChunkVectors] = await Promise.all([
       this.repos.revisionLinkRepo.listWorkspaceDocumentLinks(principal.workspaceId),
       this.repos.outlineRepo.listWorkspaceMirrorNodePairs(principal.workspaceId),
-      includeSemantic && this.repos.searchConfigRepo
-        ? this.repos.searchConfigRepo.listDocumentEmbeddings(principal.workspaceId)
+      includeSemantic && this.repos.ragIndexRepo
+        ? this.repos.ragIndexRepo.listDocumentChunkVectors(principal.workspaceId, {
+            docIds: [...visibleIds],
+          })
         : Promise.resolve([]),
     ]);
 
@@ -1044,15 +1035,27 @@ export class WorkspaceService {
 
     if (includeSemantic && visibleDocs.length >= 2) {
       const semanticThreshold = query.semanticThreshold ?? 0.45;
-      const byModel = new Map<string, Map<DocumentId, readonly number[]>>();
-      for (const emb of rawEmbeddings) {
-        if (!visibleIds.has(emb.documentId) || emb.vector.length === 0) continue;
-        let modelMap = byModel.get(emb.model);
+      const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
+      for (const row of rawChunkVectors) {
+        if (!visibleIds.has(row.docId) || row.vector.length === 0) continue;
+        let modelMap = byModelChunks.get(row.modelKey);
         if (!modelMap) {
           modelMap = new Map();
-          byModel.set(emb.model, modelMap);
+          byModelChunks.set(row.modelKey, modelMap);
         }
-        modelMap.set(emb.documentId, emb.vector);
+        const vecs = modelMap.get(row.docId);
+        if (vecs) vecs.push(row.vector);
+        else modelMap.set(row.docId, [row.vector]);
+      }
+
+      const byModel = new Map<string, Map<DocumentId, readonly number[]>>();
+      for (const [modelKey, docVecsMap] of byModelChunks.entries()) {
+        const centroids = new Map<DocumentId, readonly number[]>();
+        for (const [docId, vecs] of docVecsMap.entries()) {
+          const centroid = averageVectors(vecs);
+          if (centroid.length > 0) centroids.set(docId, centroid);
+        }
+        if (centroids.size > 0) byModel.set(modelKey, centroids);
       }
 
       let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;

@@ -14,7 +14,7 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
       const repos = createSqliteRepositories(sqlite, db);
       const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
 
-      const created = await repos.space.createPublicSite(workspace.id, {
+      const created = await repos.publicSite.createPublicSite(workspace.id, {
         slug: "research-garden",
         title: "Research Garden",
         subtitle: "Public field notes",
@@ -31,7 +31,7 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
 
       let duplicateRejected = false;
       try {
-        await repos.space.createPublicSite(workspace.id, {
+        await repos.publicSite.createPublicSite(workspace.id, {
           slug: "research-garden",
           title: "Duplicate Slug",
           subtitle: "",
@@ -46,10 +46,10 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
       }
       expect(duplicateRejected).toBe(true);
 
-      const bySlug = await repos.space.getPublicSiteBySlug("research-garden");
+      const bySlug = await repos.publicSite.getPublicSiteBySlug("research-garden");
       expect(bySlug?.id).toBe(created.id);
 
-      const updated = await repos.space.updatePublicSite(workspace.id, created.id, {
+      const updated = await repos.publicSite.updatePublicSite(workspace.id, created.id, {
         title: "Updated Garden",
         enabled: false,
         exposedFields: ["status"],
@@ -58,11 +58,11 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
       expect(updated.enabled).toBe(false);
       expect(updated.exposedFields).toEqual(["status"]);
 
-      const listed = await repos.space.listPublicSites(workspace.id);
+      const listed = await repos.publicSite.listPublicSites(workspace.id);
       expect(listed).toHaveLength(1);
 
-      await repos.space.deletePublicSite(workspace.id, created.id);
-      expect(await repos.space.getPublicSiteById(workspace.id, created.id)).toBeNull();
+      await repos.publicSite.deletePublicSite(workspace.id, created.id);
+      expect(await repos.publicSite.getPublicSiteById(workspace.id, created.id)).toBeNull();
     } finally {
       sqlite.close();
     }

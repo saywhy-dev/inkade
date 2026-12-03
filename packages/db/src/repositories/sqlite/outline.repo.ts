@@ -6,13 +6,9 @@ import {
   InkadeError,
   markdownToPlainText,
   slotForScheduledStartMin,
-  type ActorType,
-  type AuditBatchId,
   type CreateOutlineNodeInput,
   type DocumentId,
   type DocumentKind,
-  type DocumentTaskRecord,
-  type ExecutionMode,
   type MoveOutlineNodeInput,
   type OutlineNode,
   type UpdateOutlineNodeInput,
@@ -20,13 +16,12 @@ import {
 import { documentLinks, documents, outlineNodes } from "../../schema/sqlite.ts";
 import type {
   IndexedDocumentTaskRow,
-  InsertOutlineNodeDirectInput,
   ListDocumentTasksFilter,
   ListOutlineNodesOptions,
+  OutlineCreateNodeOptions,
+  OutlineNodeMutationOptions,
   OutlineRepo,
-  ResolveOrderKeyOptions,
   SearchOutlineNodesOptions,
-  UpdateOutlineNodeDirectPatch,
   WorkspaceMirrorNodePair,
   WorkspaceOutlineNodeMatch,
 } from "../ports/outline.port.ts";
@@ -45,9 +40,10 @@ import {
 } from "./outline-helpers.ts";
 import { ensureOutlineBaselineRevisionSync } from "./revision-helpers.ts";
 import {
+  deleteOutlineNodeTasksSync,
   getDocumentTaskByIdSync,
   listDocumentTasksSync,
-  syncDocumentTasksForDocumentSync,
+  upsertOutlineNodeTaskSync,
 } from "./task-sync-helpers.ts";
 
 export class SqliteOutlineRepo implements OutlineRepo {
@@ -98,11 +94,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
   createOutlineNode(
     workspaceId: string,
     input: CreateOutlineNodeInput,
-    options?: {
-      readonly id?: string | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineCreateNodeOptions,
   ): Promise<OutlineNode> {
     return syncToPromise(() =>
       this.ctx.tx.runSyncAtomic(() => {
@@ -114,8 +106,9 @@ export class SqliteOutlineRepo implements OutlineRepo {
           beforeNodeId: input.beforeNodeId,
           explicitOrderKey: input.orderKey,
         });
-        const ts = nowIso();
-        if (doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+        const ts = options?.timestamp ?? nowIso();
+        const shouldRecordRevision = options?.recordRevision !== false;
+        if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
 
         const contentText = markdownToPlainText(input.contentMarkdown);
         const noteMarkdown = input.noteMarkdown ?? "";
@@ -164,16 +157,18 @@ export class SqliteOutlineRepo implements OutlineRepo {
           noteMarkdown,
           noteText,
         });
-        recordOutlineOrTouchDocSync(
-          this.ctx,
-          doc,
-          node.authorType,
-          node.authorId,
-          "Added outline node",
-          ts,
-          true,
-          { batchId: options?.batchId, executionMode: options?.executionMode },
-        );
+        if (shouldRecordRevision) {
+          recordOutlineOrTouchDocSync(
+            this.ctx,
+            doc,
+            node.authorType,
+            node.authorId,
+            "Added outline node",
+            ts,
+            true,
+            { batchId: options?.batchId, executionMode: options?.executionMode },
+          );
+        }
         return node;
       }),
     );
@@ -184,19 +179,15 @@ export class SqliteOutlineRepo implements OutlineRepo {
     documentId: string,
     nodeId: string,
     input: UpdateOutlineNodeInput,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode> {
     return syncToPromise(() =>
       this.ctx.tx.runSyncAtomic(() => {
         const doc = requireActiveDocSync(this.ctx, workspaceId, documentId);
         const current = requireActiveNodeSync(this.ctx, documentId, nodeId);
-        const ts = nowIso();
-        if (doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+        const ts = options?.timestamp ?? nowIso();
+        const shouldRecordRevision = options?.recordRevision !== false;
+        if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
 
         const nextMd = input.contentMarkdown ?? current.contentMarkdown;
         const mdChanged = input.contentMarkdown !== undefined && nextMd !== current.contentMarkdown;
@@ -259,11 +250,13 @@ export class SqliteOutlineRepo implements OutlineRepo {
             workspaceId, doc, nodeId, contentMarkdown: nextMd, contentText: nextText, noteMarkdown: nextNote, noteText: nextNoteText,
           });
         }
-        recordOutlineOrTouchDocSync(
-          this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
-          "Updated outline node", ts, options?.actorType !== undefined,
-          { batchId: options?.batchId, executionMode: options?.executionMode },
-        );
+        if (shouldRecordRevision) {
+          recordOutlineOrTouchDocSync(
+            this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
+            "Updated outline node", ts, options?.actorType !== undefined,
+            { batchId: options?.batchId, executionMode: options?.executionMode },
+          );
+        }
         return updated;
       }),
     );
@@ -274,12 +267,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
     documentId: string,
     nodeId: string,
     input: MoveOutlineNodeInput,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode> {
     return syncToPromise(() =>
       this.ctx.tx.runSyncAtomic(() => {
@@ -289,18 +277,21 @@ export class SqliteOutlineRepo implements OutlineRepo {
         const nextOrderKey = resolveOutlineOrderKeySync(this.ctx, documentId, input.parentNodeId, {
           excludeNodeId: nodeId, afterNodeId: input.afterNodeId, beforeNodeId: input.beforeNodeId, explicitOrderKey: input.orderKey,
         });
-        const ts = nowIso();
-        if (doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+        const ts = options?.timestamp ?? nowIso();
+        const shouldRecordRevision = options?.recordRevision !== false;
+        if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
         this.ctx.db
           .update(outlineNodes)
           .set({ parentNodeId: input.parentNodeId, orderKey: nextOrderKey, updatedAt: ts })
           .where(and(eq(outlineNodes.documentId, documentId), eq(outlineNodes.id, nodeId)))
           .run();
-        recordOutlineOrTouchDocSync(
-          this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
-          "Moved outline node", ts, options?.actorType !== undefined,
-          { batchId: options?.batchId, executionMode: options?.executionMode },
-        );
+        if (shouldRecordRevision) {
+          recordOutlineOrTouchDocSync(
+            this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
+            "Moved outline node", ts, options?.actorType !== undefined,
+            { batchId: options?.batchId, executionMode: options?.executionMode },
+          );
+        }
         return mapOutlineNodeRow(requireActiveNodeSync(this.ctx, documentId, nodeId));
       }),
     );
@@ -310,12 +301,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
     workspaceId: string,
     documentId: string,
     nodeId: string,
-    options?: {
-      readonly actorType?: ActorType | undefined;
-      readonly actorId?: string | null | undefined;
-      readonly batchId?: AuditBatchId | null | undefined;
-      readonly executionMode?: ExecutionMode | undefined;
-    },
+    options?: OutlineNodeMutationOptions,
   ): Promise<readonly OutlineNode[]> {
     return syncToPromise(() =>
       this.ctx.tx.runSyncAtomic(() => {
@@ -329,73 +315,28 @@ export class SqliteOutlineRepo implements OutlineRepo {
         if (!nodeMap.has(nodeId)) throw new InkadeError("NOT_FOUND", `Outline node "${nodeId}" not found`);
 
         const subtreeIds = collectOutlineSubtreeIdsSync(allNodes, nodeId);
-        const ts = nowIso();
-        if (doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
+        const ts = options?.timestamp ?? nowIso();
+        const shouldRecordRevision = options?.recordRevision !== false;
+        if (shouldRecordRevision && doc.kind === "outline") ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts);
         this.ctx.db.update(outlineNodes).set({ deletedAt: ts, updatedAt: ts }).where(inArray(outlineNodes.id, subtreeIds)).run();
         for (const id of subtreeIds) {
           this.ctx.sqlite.query("DELETE FROM search_fts WHERE entity_key = ?").run(`nod:${id}`);
           this.ctx.db.delete(documentLinks).where(eq(documentLinks.sourceNodeId, id)).run();
         }
-        syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
-        recordOutlineOrTouchDocSync(
-          this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
-          `Deleted outline subtree (${subtreeIds.length} nodes)`, ts, options?.actorType !== undefined,
-          { batchId: options?.batchId, executionMode: options?.executionMode },
-        );
+        deleteOutlineNodeTasksSync(this.ctx, subtreeIds);
+        if (shouldRecordRevision) {
+          recordOutlineOrTouchDocSync(
+            this.ctx, doc, options?.actorType ?? "human", options?.actorId ?? null,
+            `Deleted outline subtree (${subtreeIds.length} nodes)`, ts, options?.actorType !== undefined,
+            { batchId: options?.batchId, executionMode: options?.executionMode },
+          );
+        }
         return subtreeIds
           .map((id) => nodeMap.get(id))
           .filter((n): n is typeof outlineNodes.$inferSelect => n !== undefined)
           .map((n) => mapOutlineNodeRow({ ...n, deletedAt: ts, updatedAt: ts }));
       }),
     );
-  }
-
-  assertNoOutlineNodeCycle(documentId: string, nodeId: string, newParentNodeId: string | null): Promise<void> {
-    return syncToPromise(() => assertOutlineCycleSync(this.ctx, documentId, nodeId, newParentNodeId));
-  }
-
-  resolveOrderKeyForParent(documentId: string, parentNodeId: string | null, options?: ResolveOrderKeyOptions): Promise<string> {
-    return syncToPromise(() => resolveOutlineOrderKeySync(this.ctx, documentId, parentNodeId, options));
-  }
-
-  insertOutlineNodeDirect(input: InsertOutlineNodeDirectInput): Promise<OutlineNode> {
-    return syncToPromise(() => insertOutlineNodeRowSync(this.ctx, input));
-  }
-
-  updateOutlineNodeDirect(documentId: string, nodeId: string, patch: UpdateOutlineNodeDirectPatch): Promise<OutlineNode> {
-    return syncToPromise(() => updateOutlineNodeRowSync(this.ctx, documentId, nodeId, patch));
-  }
-
-  moveOutlineNodeDirect(
-    documentId: string, nodeId: string, parentNodeId: string | null, orderKey: string, updatedAt: string,
-  ): Promise<OutlineNode> {
-    return syncToPromise(() => {
-      this.ctx.db
-        .update(outlineNodes)
-        .set({ parentNodeId, orderKey, updatedAt })
-        .where(and(eq(outlineNodes.documentId, documentId), eq(outlineNodes.id, nodeId)))
-        .run();
-      return mapOutlineNodeRow(requireActiveNodeSync(this.ctx, documentId, nodeId));
-    });
-  }
-
-  softDeleteOutlineNodesDirect(documentId: string, nodeIds: readonly string[], deletedAt: string): Promise<void> {
-    return syncToPromise(() => {
-      if (nodeIds.length === 0) return;
-      this.ctx.db
-        .update(outlineNodes)
-        .set({ deletedAt, updatedAt: deletedAt })
-        .where(and(eq(outlineNodes.documentId, documentId), inArray(outlineNodes.id, [...nodeIds])))
-        .run();
-      const docRow = this.ctx.db
-        .select({ workspaceId: documents.workspaceId })
-        .from(documents)
-        .where(eq(documents.id, documentId))
-        .get();
-      if (docRow) {
-        syncDocumentTasksForDocumentSync(this.ctx, docRow.workspaceId, documentId);
-      }
-    });
   }
 
   markNodesRolledOver(nodeIds: readonly string[], toDocumentId: string, updatedAt: string): Promise<void> {
@@ -444,18 +385,21 @@ export class SqliteOutlineRepo implements OutlineRepo {
           .run();
       }
       const docRow = this.ctx.db
-        .select({ workspaceId: documents.workspaceId })
+        .select({
+          id: documents.id,
+          workspaceId: documents.workspaceId,
+          spaceId: documents.spaceId,
+          visibility: documents.visibility,
+          trashedAt: documents.trashedAt,
+        })
         .from(documents)
         .where(eq(documents.id, documentId))
         .get();
       if (docRow) {
-        syncDocumentTasksForDocumentSync(this.ctx, docRow.workspaceId, documentId);
+        const nodeRow = requireActiveNodeSync(this.ctx, documentId, snap.id);
+        upsertOutlineNodeTaskSync(this.ctx, docRow.workspaceId, docRow, nodeRow);
       }
     });
-  }
-
-  syncDocumentTasksForDocument(workspaceId: string, documentId: string): Promise<readonly DocumentTaskRecord[]> {
-    return syncToPromise(() => syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId));
   }
 
   listDocumentTasks(
@@ -555,11 +499,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
         isNull(outlineNodes.deletedAt),
       ];
       if (!options?.includeSystem) {
-        conds.push(
-          sql`(${documents.propertiesJson} IS NULL OR (json_extract(${documents.propertiesJson}, '$.systemRole') IS NULL AND coalesce(json_extract(${documents.propertiesJson}, '$.isSystemInternal'), 0) != 1))`,
-          sql`${documents.spaceId} != '_system'`,
-          sql`${documents.spaceId} NOT LIKE 'spc\\_\\_system%' ESCAPE '\\'`,
-        );
+        conds.push(eq(documents.visibility, "user"));
       }
       if (options?.spaceIds && options.spaceIds.length > 0) {
         conds.push(inArray(documents.spaceId, [...options.spaceIds]));

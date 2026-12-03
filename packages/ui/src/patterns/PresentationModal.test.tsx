@@ -113,7 +113,6 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       dailyDate: null,
       excerpt: "",
       contentMarkdown: markdown,
-      contentJson: null,
       contentText: "",
       tags: [],
       sourceUrl: undefined,

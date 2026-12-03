@@ -213,7 +213,7 @@ describe("Narrow SQLite Repositories", () => {
       expect(deleted.map((d) => d.id)).toContain(n1Child.id);
       expect(deleted.map((d) => d.id)).toContain(n2.id);
 
-      const hitsAfterDelete = await repos.searchConfig.searchFts(workspace.id, "Streamable");
+      const hitsAfterDelete = await repos.searchFts.searchFts(workspace.id, "Streamable");
       expect(hitsAfterDelete).toHaveLength(0);
     } finally {
       sqlite.close();
@@ -300,20 +300,20 @@ describe("Narrow SQLite Repositories", () => {
       const acked = await repos.document.markDocumentAgentUpdateRead(workspace.id, article.id);
       expect(acked.unreadAgentUpdate).toBe(false);
 
-      const searchHits = await repos.searchConfig.searchFts(workspace.id, 'C++ "foo-bar"');
+      const searchHits = await repos.searchFts.searchFts(workspace.id, 'C++ "foo-bar"');
       expect(searchHits.some((h) => h.nodeId === refNode.id)).toBe(true);
 
-      const filteredHits = await repos.searchConfig.searchFts(workspace.id, "enforces", {
+      const filteredHits = await repos.searchFts.searchFts(workspace.id, "enforces", {
         spaceIds: [DEFAULT_SPACE_IDS.research],
         kind: "article",
       });
       expect(filteredHits.some((h) => h.documentId === article.id)).toBe(true);
 
       await repos.document.trashDocument(workspace.id, article.id);
-      expect(await repos.searchConfig.searchFts(workspace.id, "enforces")).toHaveLength(0);
+      expect(await repos.searchFts.searchFts(workspace.id, "enforces")).toHaveLength(0);
 
       await repos.document.restoreDocument(workspace.id, article.id);
-      expect((await repos.searchConfig.searchFts(workspace.id, "enforces")).length).toBeGreaterThan(
+      expect((await repos.searchFts.searchFts(workspace.id, "enforces")).length).toBeGreaterThan(
         0,
       );
     } finally {
@@ -442,35 +442,47 @@ describe("Narrow SQLite Repositories", () => {
         sha256: "abc",
         storageKey: "ws_default/att_1",
       });
-      await repos.searchConfig.upsertDocumentEmbedding(workspace.id, {
-        documentId: clip.id,
-        model: "local",
-        dimensions: 4,
-        vector: [0.5, 0.5, 0.5, 0.5],
-        contentHash: "hash_1",
-      });
-      const buckets = await repos.audit.getStorageBuckets(workspace.id);
+      const chunkRows = await repos.ragIndex.replaceDocumentChunks(workspace.id, clip.id, [
+        {
+          chunkIndex: 0,
+          headingPath: null,
+          nodeId: null,
+          tokenCount: 3,
+          snippet: "Clipped content body",
+          contentText: "Clipped content body",
+          contentHash: "hash_1",
+        },
+      ]);
+      await repos.ragIndex.upsertChunkEmbeddings(workspace.id, [
+        {
+          chunkId: chunkRows[0]!.id,
+          modelKey: "local:local-ngram-128",
+          dimensions: 4,
+          vector: [0.5, 0.5, 0.5, 0.5],
+        },
+      ]);
+      const buckets = await repos.storageStats.getStorageBuckets(workspace.id);
       expect(buckets.clipCount).toBe(1);
       expect(buckets.attachmentBytes).toBe(2048);
 
-      const updatedAi = await repos.searchConfig.upsertAiSettings(workspace.id, {
+      const updatedAi = await repos.aiConfig.upsertAiSettings(workspace.id, {
         enabled: true,
         provider: "deepseek",
         apiKey: "sk-secret-value-9876",
         temperature: 0.5,
       });
       expect(updatedAi.apiKeyMasked).toBe("sk-...9876");
-      const clearedAi = await repos.searchConfig.upsertAiSettings(workspace.id, {
+      const clearedAi = await repos.aiConfig.upsertAiSettings(workspace.id, {
         clearApiKey: true,
       });
       expect(clearedAi.hasApiKey).toBe(false);
 
-      const prefs1 = await repos.searchConfig.upsertUserPreferences(workspace.id, "user:usr_1", {
+      const prefs1 = await repos.preferences.upsertUserPreferences(workspace.id, "user:usr_1", {
         tasks: { viewMode: "board", boardGroupBy: "priority" },
         layout: { workspaceCanvasWidth: "centered" },
       });
       expect(prefs1.preferences.tasks.viewMode).toBe("board");
-      const prefs2 = await repos.searchConfig.upsertUserPreferences(workspace.id, "user:usr_1", {
+      const prefs2 = await repos.preferences.upsertUserPreferences(workspace.id, "user:usr_1", {
         tasks: { viewMode: "agenda" },
       });
       expect(prefs2.preferences.tasks.boardGroupBy).toBe("priority");
@@ -523,9 +535,9 @@ describe("Narrow SQLite Repositories", () => {
         const stmt = sqlite.query(
           `INSERT INTO documents (
             id, workspace_id, space_id, kind, title, slug, daily_date,
-            content_markdown, content_json, content_text, excerpt,
+            content_markdown, content_text, excerpt,
             version, pinned, unread_agent_update, last_edited_by_type, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, 1, 0, 0, 'human', ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, 0, 0, 'human', ?, ?)`,
         );
         const tagStmt = sqlite.query("INSERT INTO document_tags (document_id, tag) VALUES (?, ?)");
         for (let i = 0; i < 1150; i++) {
@@ -557,7 +569,6 @@ describe("Narrow SQLite Repositories", () => {
       expect(pageLate.length).toBeGreaterThanOrEqual(100);
       const sample = pageLate[0]!;
       expect("contentMarkdown" in sample).toBe(false);
-      expect("contentJson" in sample).toBe(false);
       expect("contentText" in sample).toBe(false);
 
       const scopedAll = await repos.document.listDocumentSummaries(workspace.id, {
@@ -595,7 +606,7 @@ describe("Narrow SQLite Repositories", () => {
       );
       expect(unclaimedSecond.ownerUserId).toBe(asUserId("usr_real_owner"));
 
-      // System space and isSystemInternal outline docs must not leak in searchOutlineNodes
+      // System space and visibility != "user" outline docs must not leak in searchOutlineNodes
       await repos.space.createSpace(
         DEFAULT_WORKSPACE_ID,
         {
@@ -621,15 +632,18 @@ describe("Narrow SQLite Repositories", () => {
         checked: null,
       });
 
-      const hiddenFlagDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-        spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "outline",
-        title: "Hidden Internal Flag Doc",
-        contentMarkdown: "",
-        tags: ["allowed-tag"],
-        pinned: false,
-        properties: { isSystemInternal: true },
-      });
+      const hiddenFlagDoc = await repos.document.createDocument(
+        DEFAULT_WORKSPACE_ID,
+        {
+          spaceId: DEFAULT_SPACE_IDS.research,
+          kind: "outline",
+          title: "Hidden Internal Flag Doc",
+          contentMarkdown: "",
+          tags: ["allowed-tag"],
+          pinned: false,
+        },
+        { visibility: "system_hidden" },
+      );
       await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
         documentId: hiddenFlagDoc.id,
         parentNodeId: null,
@@ -674,6 +688,121 @@ describe("Narrow SQLite Repositories", () => {
         tagAllowlist: ["allowed-tag"],
       });
       expect(hits.map((h) => h.documentId)).toEqual([allowedDoc.id]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("updates document_tasks incrementally on single outline node edits without deleting untouched sibling rows", async () => {
+    const { sqlite, repos } = setupMemoryRepos();
+    try {
+      await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+      const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "outline",
+        title: "Incremental Task Sync Spec",
+        contentMarkdown: "",
+        tags: [],
+        pinned: false,
+      });
+      const nodeA = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: outlineDoc.id,
+        parentNodeId: null,
+        contentMarkdown: "Task Alpha",
+        checked: false,
+      });
+      const nodeB = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: outlineDoc.id,
+        parentNodeId: null,
+        contentMarkdown: "Task Beta",
+        checked: false,
+      });
+
+      const rowsBefore = sqlite
+        .query<{ id: string; rowid: number; updated_at: string; title: string }, [string]>(
+          "SELECT id, rowid, updated_at, title FROM document_tasks WHERE doc_id = ? ORDER BY id",
+        )
+        .all(outlineDoc.id);
+      expect(rowsBefore).toHaveLength(2);
+      const betaBefore = rowsBefore.find((r) => r.id === nodeB.id);
+      expect(betaBefore).toBeDefined();
+
+      const futureTs = "2099-01-01T00:00:00.000Z";
+      await repos.outline.updateOutlineNode(
+        DEFAULT_WORKSPACE_ID,
+        outlineDoc.id,
+        nodeA.id,
+        { contentMarkdown: "Task Alpha Edited", checked: true },
+        { timestamp: futureTs },
+      );
+
+      const rowsAfter = sqlite
+        .query<{ id: string; rowid: number; updated_at: string; title: string }, [string]>(
+          "SELECT id, rowid, updated_at, title FROM document_tasks WHERE doc_id = ? ORDER BY id",
+        )
+        .all(outlineDoc.id);
+      expect(rowsAfter).toHaveLength(2);
+      const alphaAfter = rowsAfter.find((r) => r.id === nodeA.id);
+      const betaAfter = rowsAfter.find((r) => r.id === nodeB.id);
+      expect(alphaAfter?.title).toBe("Task Alpha Edited");
+      expect(alphaAfter?.updated_at).toBe(futureTs);
+      expect(betaAfter?.rowid).toBe(betaBefore!.rowid);
+      expect(betaAfter?.updated_at).toBe(betaBefore!.updated_at);
+      expect(betaAfter?.title).toBe("Task Beta");
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("findDocumentBySourceUrl performs indexed exact/normalized URL lookup with SQL scope pushdown", async () => {
+    const { sqlite, repos } = setupMemoryRepos();
+    try {
+      await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+      const clipResearch = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "clip",
+        title: "Normalized URL Clip",
+        contentMarkdown: "Body 1",
+        sourceUrl: "https://Example.COM/articles/42/?utm_source=x&b=2&a=1#frag",
+        tags: ["public"],
+        pinned: false,
+      });
+      const clipInbox = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "clip",
+        title: "Scoped Secret Clip",
+        contentMarkdown: "Body 2",
+        sourceUrl: "https://example.com/secret",
+        tags: ["private"],
+        pinned: false,
+      });
+
+      const foundNormalized = await repos.document.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        "https://example.com/articles/42?a=1&b=2",
+        { kind: "clip", matchNormalized: true },
+      );
+      expect(foundNormalized?.id).toBe(clipResearch.id);
+
+      const foundExact = await repos.document.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        "https://example.com/secret",
+      );
+      expect(foundExact?.id).toBe(clipInbox.id);
+
+      const deniedBySpace = await repos.document.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        "https://example.com/secret",
+        { spaceIds: [DEFAULT_SPACE_IDS.research], matchNormalized: true },
+      );
+      expect(deniedBySpace).toBeNull();
+
+      const deniedByTag = await repos.document.findDocumentBySourceUrl(
+        DEFAULT_WORKSPACE_ID,
+        "https://example.com/secret",
+        { tagAllowlist: ["public"], matchNormalized: true },
+      );
+      expect(deniedByTag).toBeNull();
     } finally {
       sqlite.close();
     }

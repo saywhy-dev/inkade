@@ -32,7 +32,7 @@ import type {
   ClaimUnownedWakeEventsInput,
   EnqueueWakeEventRepoInput,
   ListPendingWakeEventsOptions,
-} from "../ports/thread-binding.port.ts";
+} from "../ports/wake.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers.ts";
 
 function buildFallbackSourcePayload(row: typeof threadWakeEvents.$inferSelect): WakeSourcePayload {

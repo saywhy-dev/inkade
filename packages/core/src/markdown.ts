@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { InkadeError } from "./errors.ts";
+import { clamp } from "./utils/index.ts";
 import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,
@@ -1226,12 +1227,12 @@ export interface InkadeArtifactBlock extends InkadeArtifactFencePayload {
   readonly rawBody: string;
 }
 
-function clampArtifactHeightPx(raw: unknown): number | undefined {
+function parseArtifactHeightPx(raw: unknown): number | undefined {
   if (raw === undefined || raw === null || raw === "") return undefined;
   const num =
     typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : Number.NaN;
   if (!Number.isFinite(num) || num <= 0) return undefined;
-  return Math.min(ARTIFACT_MAX_HEIGHT_PX, Math.max(ARTIFACT_MIN_HEIGHT_PX, Math.round(num)));
+  return clamp(Math.round(num), ARTIFACT_MIN_HEIGHT_PX, ARTIFACT_MAX_HEIGHT_PX);
 }
 
 /**
@@ -1256,7 +1257,7 @@ export function parseInkadeArtifactPayload(rawBody: string): InkadeArtifactFence
   const record = parsedRecord ?? {};
   const id = readPendingField(record, "id");
   const title = readPendingField(record, "title") || undefined;
-  const height = clampArtifactHeightPx(record.height ?? record.heightPx);
+  const height = parseArtifactHeightPx(record.height ?? record.heightPx);
   return {
     id,
     ...(title ? { title } : {}),
@@ -1279,7 +1280,7 @@ export function serializeInkadeArtifactPayload(payload: {
   if (title) {
     obj.title = title;
   }
-  const height = clampArtifactHeightPx(payload.height);
+  const height = parseArtifactHeightPx(payload.height);
   if (height !== undefined) {
     obj.height = height;
   }

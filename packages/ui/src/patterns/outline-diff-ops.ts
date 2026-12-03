@@ -1,4 +1,5 @@
 import {
+  collectSubtreeIds,
   createOrderKeysBetween,
   type DocumentId,
   type OutlineBatchOperation,
@@ -7,7 +8,7 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
-import { buildOutlineChildrenMap, collectSubtreeIds, compareOrderKeys } from "./outline-helpers.ts";
+import { buildOutlineChildrenMap, compareOrderKeys } from "./outline-helpers.ts";
 import { getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";
 
 function buildPMTextChildren(schema: Schema, text: string): PMNode[] {
@@ -163,7 +164,7 @@ export function prosemirrorToOutlineBatchOps(
 
   let prevScoped: OutlineNode[];
   if (scopedRootId) {
-    const subtreeSet = new Set(collectSubtreeIds(allActive, scopedRootId));
+    const subtreeSet = new Set(collectSubtreeIds(allActive, scopedRootId, { activeOnly: true }));
     prevScoped = allActive.filter((n) => subtreeSet.has(n.id));
   } else {
     prevScoped = allActive;

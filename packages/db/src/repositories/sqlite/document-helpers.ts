@@ -23,6 +23,8 @@ export const DOCUMENT_SUMMARY_COLUMNS = {
   workspaceId: documents.workspaceId,
   spaceId: documents.spaceId,
   kind: documents.kind,
+  visibility: documents.visibility,
+  trustTier: documents.trustTier,
   title: documents.title,
   slug: documents.slug,
   dailyDate: documents.dailyDate,
@@ -79,12 +81,10 @@ export function buildDocumentListConditions(
 
   const conditions: SQL[] = [eq(documents.workspaceId, workspaceId)];
   if (!options?.includeTrashed) conditions.push(isNull(documents.trashedAt));
-  if (!options?.includeSystem) {
-    conditions.push(
-      sql`(${documents.propertiesJson} IS NULL OR (json_extract(${documents.propertiesJson}, '$.systemRole') IS NULL AND coalesce(json_extract(${documents.propertiesJson}, '$.isSystemInternal'), 0) != 1))`,
-    );
-    conditions.push(sql`${documents.spaceId} != '_system'`);
-    conditions.push(sql`${documents.spaceId} NOT LIKE 'spc\\_\\_system%' ESCAPE '\\'`);
+  if (options?.visibility) {
+    conditions.push(eq(documents.visibility, options.visibility));
+  } else if (!options?.includeSystem) {
+    conditions.push(eq(documents.visibility, "user"));
   }
   if (options?.spaceId) conditions.push(eq(documents.spaceId, options.spaceId));
   if (options?.spaceIds && options.spaceIds.length > 0) {

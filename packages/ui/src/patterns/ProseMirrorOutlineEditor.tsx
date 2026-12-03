@@ -3,6 +3,7 @@
 import {
   asOutlineNodeId,
   buildOutlineBlockDeepLink,
+  collectSubtreeIds,
   type AdeThreadBinding,
   type BatchOutlineNodesResult,
   type DocumentId,
@@ -67,7 +68,7 @@ import type {
 import { useAnchoredFloatingPosition } from "./outline-editor/use-anchored-floating.ts";
 import { useOutlineSync } from "./outline-editor/use-outline-sync.ts";
 import { useOutlineTriggers } from "./outline-editor/use-outline-triggers.ts";
-import { collectSubtreeIds, getOutlineBreadcrumbs } from "./outline-helpers.ts";
+import { getOutlineBreadcrumbs } from "./outline-helpers.ts";
 import { outlineSchema } from "./outline-schema.ts";
 import {
   createInkadeYjsProseMirrorPlugins,
@@ -866,7 +867,7 @@ export function ProseMirrorOutlineEditor({
           onPromoteToArticle={(itemPos, nodeId) => {
             void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
               if (!nodeObj) return;
-              const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, nodeObj.id));
+              const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, nodeObj.id, { activeOnly: true }));
               const subtree = latestRef.current.activeNodes.filter((n) => subtreeIds.has(n.id));
               latestRef.current.onPromoteToArticle?.(nodeObj, subtree);
             });

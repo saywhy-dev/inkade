@@ -96,7 +96,6 @@ describe("@inkade/clipper UX V2 unified pipeline, pairing & helpers", () => {
       slug: "inkade",
       dailyDate: null,
       contentMarkdown: "Custom edited notes in Inkade",
-      contentJson: null,
       contentText: "Custom edited notes in Inkade",
       excerpt: "Custom",
       tags: ["existing-tag"],

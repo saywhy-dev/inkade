@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { hashTextForEmbedding } from "@inkade/core";
 import {
   computeLocalTextEmbedding,
   computeRrfFusion,
   cosineSimilarity,
-  hashTextForEmbedding,
 } from "./rag.ts";
 
-describe("packages/core rag utilities", () => {
+describe("apps/server rag utilities", () => {
   test("cosineSimilarity handles identical, orthogonal, mismatched, and zero vectors", () => {
     expect(cosineSimilarity([1, 0, 0], [1, 0, 0])).toBeCloseTo(1, 6);
     expect(cosineSimilarity([1, 0, 0], [0, 1, 0])).toBeCloseTo(0, 6);

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "88218307-fb3d-43a8-a8ea-137b6c82816d",
+  "id": "8bfc035d-b418-4a07-bb6c-be2e54bc4aec",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "ade_thread_bindings": {
@@ -2197,101 +2197,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "document_embeddings": {
-      "name": "document_embeddings",
-      "columns": {
-        "document_id": {
-          "name": "document_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "dimensions": {
-          "name": "dimensions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "vector_json": {
-          "name": "vector_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "content_hash": {
-          "name": "content_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "idx_document_embeddings_workspace": {
-          "name": "idx_document_embeddings_workspace",
-          "columns": [
-            "workspace_id",
-            "model"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "document_embeddings_document_id_documents_id_fk": {
-          "name": "document_embeddings_document_id_documents_id_fk",
-          "tableFrom": "document_embeddings",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "document_embeddings_workspace_id_workspaces_id_fk": {
-          "name": "document_embeddings_workspace_id_workspaces_id_fk",
-          "tableFrom": "document_embeddings",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "document_highlights": {
       "name": "document_highlights",
       "columns": {
@@ -3106,6 +3011,104 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "document_triage": {
+      "name": "document_triage",
+      "columns": {
+        "document_id": {
+          "name": "document_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "archived": {
+          "name": "archived",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "snoozed_until": {
+          "name": "snoozed_until",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "marked_unread": {
+          "name": "marked_unread",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_document_triage_workspace_archived": {
+          "name": "idx_document_triage_workspace_archived",
+          "columns": [
+            "workspace_id",
+            "archived"
+          ],
+          "isUnique": false
+        },
+        "idx_document_triage_workspace_snoozed": {
+          "name": "idx_document_triage_workspace_snoozed",
+          "columns": [
+            "workspace_id",
+            "snoozed_until"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "document_triage_document_id_documents_id_fk": {
+          "name": "document_triage_document_id_documents_id_fk",
+          "tableFrom": "document_triage",
+          "tableTo": "documents",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "document_triage_workspace_id_workspaces_id_fk": {
+          "name": "document_triage_workspace_id_workspaces_id_fk",
+          "tableFrom": "document_triage",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "document_yjs_states": {
       "name": "document_yjs_states",
       "columns": {
@@ -3231,6 +3234,22 @@
           "notNull": false,
           "autoincrement": false
         },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'user'"
+        },
+        "trust_tier": {
+          "name": "trust_tier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'owner_authored'"
+        },
         "content_markdown": {
           "name": "content_markdown",
           "type": "text",
@@ -3238,13 +3257,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
-        },
-        "content_json": {
-          "name": "content_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "content_text": {
           "name": "content_text",
@@ -3347,6 +3359,23 @@
           ],
           "isUnique": false
         },
+        "idx_documents_workspace_visibility": {
+          "name": "idx_documents_workspace_visibility",
+          "columns": [
+            "workspace_id",
+            "visibility",
+            "trashed_at"
+          ],
+          "isUnique": false
+        },
+        "idx_documents_workspace_trust_tier": {
+          "name": "idx_documents_workspace_trust_tier",
+          "columns": [
+            "workspace_id",
+            "trust_tier"
+          ],
+          "isUnique": false
+        },
         "idx_documents_workspace_kind": {
           "name": "idx_documents_workspace_kind",
           "columns": [
@@ -3361,6 +3390,14 @@
           "columns": [
             "workspace_id",
             "slug"
+          ],
+          "isUnique": false
+        },
+        "idx_documents_workspace_source_url": {
+          "name": "idx_documents_workspace_source_url",
+          "columns": [
+            "workspace_id",
+            "source_url"
           ],
           "isUnique": false
         },

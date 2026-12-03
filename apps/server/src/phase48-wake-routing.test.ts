@@ -201,7 +201,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
 
     // Insert stale (>1h old) unowned wake on docA
     const staleCreatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    await instance.repos.threadBinding.enqueueOrCoalesceWakeEvent(DEFAULT_WORKSPACE_ID, {
+    await instance.repos.wake.enqueueOrCoalesceWakeEvent(DEFAULT_WORKSPACE_ID, {
       bindingId: null,
       documentId: docA.id,
       targetAdeKind: null,

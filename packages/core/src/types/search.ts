@@ -64,16 +64,6 @@ export interface WorkspaceSummary {
   }[];
 }
 
-export interface DocumentEmbeddingRecord {
-  readonly documentId: DocumentId;
-  readonly workspaceId: WorkspaceId;
-  readonly model: string;
-  readonly dimensions: number;
-  readonly vector: readonly number[];
-  readonly contentHash: string;
-  readonly updatedAt: string;
-}
-
 export interface DocumentChunkRecord {
   readonly id: DocumentChunkId;
   readonly workspaceId: WorkspaceId;

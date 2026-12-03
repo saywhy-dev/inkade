@@ -9,11 +9,9 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
-  autonomyLevelToScopePatch,
   buildCompactDiffPreview,
   computeLedgerCascade,
   createThreadBindingInputSchema,
-  deriveAutonomyPolicy,
   deriveQuietGovernanceSummary,
   detectBindingConflicts,
   quietModeToScopePatch,
@@ -81,34 +79,6 @@ describe("Phase 18 agent control & autonomy core primitives", () => {
       denyHardDelete: false,
     };
 
-    const autoScope: TokenScope = { ...baseScope, ...autonomyLevelToScopePatch("auto") };
-    expect(autoScope.permission).toBe("write");
-    expect(autoScope.denyHardDelete).toBe(true);
-    const autoPolicy = deriveAutonomyPolicy(autoScope);
-    expect(autoPolicy.level).toBe("auto");
-    expect(autoPolicy.lockedActions).toContain("hard_delete");
-    expect(autoPolicy.autoActions).toContain("write");
-
-    const draftScope: TokenScope = { ...baseScope, ...autonomyLevelToScopePatch("draft") };
-    expect(draftScope.permission).toBe("append");
-    expect(draftScope.denyHardDelete).toBe(true);
-    const draftPolicy = deriveAutonomyPolicy(draftScope);
-    expect(draftPolicy.level).toBe("draft");
-    expect(draftPolicy.autoActions).toEqual(["read", "append"]);
-    expect(draftPolicy.approvalRequiredActions).toEqual([]);
-    expect(draftPolicy.lockedActions).toContain("write");
-    expect(draftPolicy.lockedActions).toContain("hard_delete");
-
-    const askScope: TokenScope = { ...baseScope, ...autonomyLevelToScopePatch("ask") };
-    expect(askScope.permission).toBe("read");
-    expect(askScope.denyHardDelete).toBe(true);
-    const askPolicy = deriveAutonomyPolicy(askScope);
-    expect(askPolicy.level).toBe("ask");
-    expect(askPolicy.autoActions).toEqual(["read"]);
-    expect(askPolicy.approvalRequiredActions).toEqual([]);
-    expect(askPolicy.lockedActions).toContain("append");
-    expect(askPolicy.lockedActions).toContain("hard_delete");
-
     const quietAutonomous = deriveQuietGovernanceSummary({
       ...baseScope,
       ...quietModeToScopePatch("autonomous"),
@@ -123,22 +93,24 @@ describe("Phase 18 agent control & autonomy core primitives", () => {
     });
     expect(quietSandbox.mode).toBe("sandbox_only");
     expect(quietSandbox.allowedActions).toEqual(["read", "append"]);
+    expect(quietSandbox.blockedActions).toContain("write");
 
     const quietReadOnly = deriveQuietGovernanceSummary({
       ...baseScope,
       ...quietModeToScopePatch("read_only"),
     });
     expect(quietReadOnly.mode).toBe("read_only");
+    expect(quietReadOnly.allowedActions).toEqual(["read"]);
     expect(quietReadOnly.blockedActions).toContain("append");
 
-    const adminPolicy = deriveAutonomyPolicy({
+    const adminSummary = deriveQuietGovernanceSummary({
       permission: "admin",
       spaceIds: "*",
       includeDescendants: true,
       denyHardDelete: true,
     });
-    expect(adminPolicy.level).toBe("auto");
-    expect(adminPolicy.lockedActions).toContain("hard_delete");
+    expect(adminSummary.mode).toBe("autonomous");
+    expect(adminSummary.blockedActions).toContain("hard_delete");
   });
 
   test("validates extended thread binding schemas and control inputs", () => {

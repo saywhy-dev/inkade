@@ -12,7 +12,7 @@ import {
   type ListCalendarEventsQuery,
   type UpdateCalendarSubscriptionInput,
 } from "@inkade/core";
-import type { SearchConfigRepo, SpaceRepo } from "@inkade/db";
+import type { CalendarRepo, SpaceRepo } from "@inkade/db";
 import type { WorkspaceSpacesCache } from "../cache/workspace-spaces-cache.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
@@ -142,7 +142,7 @@ function parseIcsEventToCacheRecord(
 }
 
 export interface CalendarServiceRepos {
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly calendarRepo: CalendarRepo;
   readonly spaceRepo: SpaceRepo;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
@@ -193,7 +193,7 @@ export class CalendarService {
 
   async listSubscriptions(principal: Principal): Promise<readonly CalendarSubscription[]> {
     await this.assertSubscriptionPermission(principal, "read");
-    return this.repos.searchConfigRepo.listCalendarSubscriptions(principal.workspaceId);
+    return this.repos.calendarRepo.listCalendarSubscriptions(principal.workspaceId);
   }
 
   async createSubscription(
@@ -204,7 +204,7 @@ export class CalendarService {
     const fetchUrl = normalizeCalendarFeedUrl(input.url);
     await assertSafeExternalUrl(fetchUrl, this.resolveDns);
 
-    const created = await this.repos.searchConfigRepo.createCalendarSubscription(
+    const created = await this.repos.calendarRepo.createCalendarSubscription(
       principal.workspaceId,
       input,
     );
@@ -224,7 +224,7 @@ export class CalendarService {
     if (input.url !== undefined) {
       await assertSafeExternalUrl(normalizeCalendarFeedUrl(input.url), this.resolveDns);
     }
-    const updated = await this.repos.searchConfigRepo.updateCalendarSubscription(
+    const updated = await this.repos.calendarRepo.updateCalendarSubscription(
       principal.workspaceId,
       subscriptionId,
       input,
@@ -241,7 +241,7 @@ export class CalendarService {
 
   async deleteSubscription(principal: Principal, subscriptionId: CalendarSubId): Promise<void> {
     await this.assertSubscriptionPermission(principal, "write");
-    await this.repos.searchConfigRepo.deleteCalendarSubscription(
+    await this.repos.calendarRepo.deleteCalendarSubscription(
       principal.workspaceId,
       subscriptionId,
     );
@@ -259,7 +259,7 @@ export class CalendarService {
     subscriptionId: CalendarSubId,
   ): Promise<{ readonly subscription: CalendarSubscription; readonly syncedCount: number }> {
     await this.assertSubscriptionPermission(principal, "write");
-    const existing = await this.repos.searchConfigRepo.getCalendarSubscriptionById(
+    const existing = await this.repos.calendarRepo.getCalendarSubscriptionById(
       principal.workspaceId,
       subscriptionId,
     );
@@ -299,12 +299,12 @@ export class CalendarService {
       }
 
       if (response.status === 304) {
-        const updated = await this.repos.searchConfigRepo.updateCalendarSubscription(
+        const updated = await this.repos.calendarRepo.updateCalendarSubscription(
           principal.workspaceId,
           sub.id,
           { lastSyncedAt: ts, lastError: null },
         );
-        const existingEvents = await this.repos.searchConfigRepo.listCalendarEventsCache(
+        const existingEvents = await this.repos.calendarRepo.listCalendarEventsCache(
           principal.workspaceId,
           { subscriptionId: sub.id, onlyEnabledSubscriptions: false },
         );
@@ -325,13 +325,13 @@ export class CalendarService {
         .map(parseIcsEventToCacheRecord)
         .filter((ev): ev is NonNullable<typeof ev> => ev !== null);
 
-      await this.repos.searchConfigRepo.replaceCalendarEventsCache(
+      await this.repos.calendarRepo.replaceCalendarEventsCache(
         principal.workspaceId,
         sub.id,
         eventRecords,
       );
 
-      const updated = await this.repos.searchConfigRepo.updateCalendarSubscription(
+      const updated = await this.repos.calendarRepo.updateCalendarSubscription(
         principal.workspaceId,
         sub.id,
         {
@@ -356,7 +356,7 @@ export class CalendarService {
         throw error;
       }
       const message = error instanceof Error ? error.message : String(error);
-      const failed = await this.repos.searchConfigRepo.updateCalendarSubscription(
+      const failed = await this.repos.calendarRepo.updateCalendarSubscription(
         principal.workspaceId,
         sub.id,
         { lastError: message.slice(0, 500) },
@@ -376,7 +376,7 @@ export class CalendarService {
       return [];
     }
 
-    const cached = await this.repos.searchConfigRepo.listCalendarEventsCache(principal.workspaceId, {
+    const cached = await this.repos.calendarRepo.listCalendarEventsCache(principal.workspaceId, {
       subscriptionId: query.subscriptionId,
       onlyEnabledSubscriptions: true,
     });

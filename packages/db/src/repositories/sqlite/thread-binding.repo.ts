@@ -4,62 +4,18 @@ import {
   DEFAULT_HOST_KIND,
   ID_PREFIXES,
   InkadeError,
-  type AckWakeEventInput,
   type AdeThreadBinding,
-  type AgentBriefingJobRecord,
-  type AgentBriefingRunRecord,
-  type BridgeSessionRecord,
-  type BriefingJobId,
-  type BriefingRunId,
-  type BriefingRunStatus,
   type ClaimThreadBindingInput,
   type CreateThreadBindingInput,
-  type HeartbeatBridgeSessionInput,
-  type ListBridgeSessionsInput,
-  type ParsedCreateBriefingJobInput,
-  type UpdateBriefingJobInput,
   type UpdateThreadBindingInput,
-  type WakeEnvelope,
 } from "@inkade/core";
 import { adeThreadBindings, documents, outlineNodes } from "../../schema/sqlite.ts";
 import type {
-  ClaimUnownedWakeEventsInput,
-  CreateBriefingRunInput,
-  EnqueueWakeEventRepoInput,
-  ListBriefingRunsOptions,
-  ListPendingWakeEventsOptions,
   ListThreadBindingsOptions,
   ThreadBindingRepo,
-  UpdateBriefingRunInput,
 } from "../ports/thread-binding.port.ts";
-import {
-  createBriefingJobSync,
-  createBriefingRunSync,
-  deleteBriefingJobSync,
-  dismissBriefingRunSync,
-  getBriefingJobByIdSync,
-  getBriefingRunByIdSync,
-  listAllEnabledBriefingJobsSync,
-  listBriefingJobsSync,
-  listBriefingRunsSync,
-  updateBriefingJobSync,
-  updateBriefingRunSync,
-} from "./briefing-helpers.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapThreadBindingRow } from "./mappers.ts";
-import {
-  ackWakeEventSync,
-  claimPendingWakeEventsSync,
-  claimUnownedWakeEventsSync,
-  countRecentWakeEventsSync,
-  enqueueOrCoalesceWakeEventSync,
-  getBridgeSessionByIdSync,
-  getWakeEventByIdSync,
-  hasPendingUnownedWakeEventsSync,
-  listBridgeSessionsSync,
-  listPendingWakeEventsSync,
-  upsertBridgeSessionSync,
-} from "./wake-helpers.ts";
 
 export class SqliteThreadBindingRepo implements ThreadBindingRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -460,156 +416,5 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
       }
       this.ctx.db.delete(adeThreadBindings).where(eq(adeThreadBindings.id, bindingId)).run();
     });
-  }
-
-  listBriefingJobs(workspaceId: string): Promise<readonly AgentBriefingJobRecord[]> {
-    return syncToPromise(() => listBriefingJobsSync(this.ctx, workspaceId));
-  }
-
-  listAllEnabledBriefingJobs(): Promise<readonly AgentBriefingJobRecord[]> {
-    return syncToPromise(() => listAllEnabledBriefingJobsSync(this.ctx));
-  }
-
-  getBriefingJobById(
-    workspaceId: string,
-    jobId: BriefingJobId | string,
-  ): Promise<AgentBriefingJobRecord | null> {
-    return syncToPromise(() => getBriefingJobByIdSync(this.ctx, workspaceId, jobId));
-  }
-
-  createBriefingJob(
-    workspaceId: string,
-    input: ParsedCreateBriefingJobInput,
-    options?: { readonly id?: string | undefined },
-  ): Promise<AgentBriefingJobRecord> {
-    return syncToPromise(() => createBriefingJobSync(this.ctx, workspaceId, input, options));
-  }
-
-  updateBriefingJob(
-    workspaceId: string,
-    jobId: BriefingJobId | string,
-    input: UpdateBriefingJobInput & {
-      readonly lastRunAt?: string | null | undefined;
-      readonly lastStatus?: BriefingRunStatus | null | undefined;
-    },
-  ): Promise<AgentBriefingJobRecord> {
-    return syncToPromise(() => updateBriefingJobSync(this.ctx, workspaceId, jobId, input));
-  }
-
-  deleteBriefingJob(workspaceId: string, jobId: BriefingJobId | string): Promise<void> {
-    return syncToPromise(() => deleteBriefingJobSync(this.ctx, workspaceId, jobId));
-  }
-
-  listBriefingRuns(
-    workspaceId: string,
-    options?: ListBriefingRunsOptions,
-  ): Promise<readonly AgentBriefingRunRecord[]> {
-    return syncToPromise(() => listBriefingRunsSync(this.ctx, workspaceId, options));
-  }
-
-  getBriefingRunById(
-    workspaceId: string,
-    runId: BriefingRunId | string,
-  ): Promise<AgentBriefingRunRecord | null> {
-    return syncToPromise(() => getBriefingRunByIdSync(this.ctx, workspaceId, runId));
-  }
-
-  createBriefingRun(
-    workspaceId: string,
-    input: CreateBriefingRunInput,
-  ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => createBriefingRunSync(this.ctx, workspaceId, input));
-  }
-
-  updateBriefingRun(
-    workspaceId: string,
-    runId: BriefingRunId | string,
-    patch: UpdateBriefingRunInput,
-  ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => updateBriefingRunSync(this.ctx, workspaceId, runId, patch));
-  }
-
-  dismissBriefingRun(
-    workspaceId: string,
-    runId: BriefingRunId | string,
-  ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => dismissBriefingRunSync(this.ctx, workspaceId, runId));
-  }
-
-  countRecentWakeEvents(
-    workspaceId: string,
-    filter: {
-      readonly bindingId?: string | null | undefined;
-      readonly documentId?: string | undefined;
-      readonly sinceIso: string;
-    },
-  ): Promise<number> {
-    return syncToPromise(() => countRecentWakeEventsSync(this.ctx, workspaceId, filter));
-  }
-
-  enqueueOrCoalesceWakeEvent(
-    workspaceId: string,
-    input: EnqueueWakeEventRepoInput,
-  ): Promise<{ readonly wake: WakeEnvelope; readonly coalesced: boolean }> {
-    return syncToPromise(() => enqueueOrCoalesceWakeEventSync(this.ctx, workspaceId, input));
-  }
-
-  listPendingWakeEvents(
-    workspaceId: string,
-    options?: ListPendingWakeEventsOptions,
-  ): Promise<readonly WakeEnvelope[]> {
-    return syncToPromise(() => listPendingWakeEventsSync(this.ctx, workspaceId, options));
-  }
-
-  claimPendingWakeEvents(
-    workspaceId: string,
-    wakeIds: readonly string[],
-    options?: { readonly markDelivered?: boolean | undefined },
-  ): Promise<readonly WakeEnvelope[]> {
-    return syncToPromise(() => claimPendingWakeEventsSync(this.ctx, workspaceId, wakeIds, options));
-  }
-
-  getWakeEventById(workspaceId: string, wakeId: string): Promise<WakeEnvelope | null> {
-    return syncToPromise(() => getWakeEventByIdSync(this.ctx, workspaceId, wakeId));
-  }
-
-  ackWakeEvent(
-    workspaceId: string,
-    wakeId: string,
-    input: AckWakeEventInput,
-  ): Promise<WakeEnvelope> {
-    return syncToPromise(() => ackWakeEventSync(this.ctx, workspaceId, wakeId, input));
-  }
-
-  hasPendingUnownedWakeEvents(workspaceId: string, documentId: string): Promise<boolean> {
-    return syncToPromise(() => hasPendingUnownedWakeEventsSync(this.ctx, workspaceId, documentId));
-  }
-
-  claimUnownedWakeEvents(
-    workspaceId: string,
-    input: ClaimUnownedWakeEventsInput,
-  ): Promise<readonly WakeEnvelope[]> {
-    return syncToPromise(() => claimUnownedWakeEventsSync(this.ctx, workspaceId, input));
-  }
-
-  upsertBridgeSession(
-    workspaceId: string,
-    input: HeartbeatBridgeSessionInput,
-  ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
-    return syncToPromise(() => upsertBridgeSessionSync(this.ctx, workspaceId, input));
-  }
-
-  getBridgeSessionById(
-    workspaceId: string,
-    sessionId: string,
-  ): Promise<BridgeSessionRecord | null> {
-    return syncToPromise(() => getBridgeSessionByIdSync(this.ctx, workspaceId, sessionId));
-  }
-
-  listBridgeSessions(
-    workspaceId: string,
-    options?: ListBridgeSessionsInput,
-  ): Promise<readonly BridgeSessionRecord[]> {
-    return syncToPromise(() => listBridgeSessionsSync(this.ctx, workspaceId, options));
   }
 }

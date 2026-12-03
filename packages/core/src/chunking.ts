@@ -5,7 +5,7 @@ import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { hashTextForEmbedding } from "./rag.ts";
+import { hashTextForEmbedding } from "./utils/index.ts";
 import {
   INKADE_ARTIFACT_FENCE_LANG,
   parseInkadeArtifactPayload,

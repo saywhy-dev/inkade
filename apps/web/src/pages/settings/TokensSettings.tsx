@@ -1,9 +1,9 @@
 import {
   type ApiTokenId,
   type ApiTokenRecord,
-  type AutonomyLevel,
-  autonomyLevelToScopePatch,
-  deriveAutonomyPolicy,
+  deriveQuietGovernanceSummary,
+  type ExecutionMode,
+  quietModeToScopePatch,
   type TokenPermission,
   type TokenScope,
 } from "@inkade/core";
@@ -143,13 +143,13 @@ export function TokensSettings(): React.ReactElement {
     () => activeTokens.find((tok) => tok.id === quickTokenId) ?? activeTokens[0] ?? null,
     [activeTokens, quickTokenId],
   );
-  const createPolicy = useMemo(() => deriveAutonomyPolicy(tokenScope), [tokenScope]);
-  const editPolicy = useMemo(
-    () => deriveAutonomyPolicy(editingTokenScope),
+  const createSummary = useMemo(() => deriveQuietGovernanceSummary(tokenScope), [tokenScope]);
+  const editSummary = useMemo(
+    () => deriveQuietGovernanceSummary(editingTokenScope),
     [editingTokenScope],
   );
-  const quickTargetPolicy = useMemo(
-    () => (quickTargetToken ? deriveAutonomyPolicy(quickTargetToken.scope) : null),
+  const quickTargetSummary = useMemo(
+    () => (quickTargetToken ? deriveQuietGovernanceSummary(quickTargetToken.scope) : null),
     [quickTargetToken],
   );
 
@@ -254,7 +254,7 @@ export function TokensSettings(): React.ReactElement {
         </Button>
       </div>
 
-      {quickTargetToken && quickTargetPolicy ? (
+      {quickTargetToken && quickTargetSummary ? (
         <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
@@ -289,8 +289,8 @@ export function TokensSettings(): React.ReactElement {
 
           <AutonomyDial
             disabled={updateTokenMutation.isPending}
-            onChange={(level: AutonomyLevel) => {
-              const patch = autonomyLevelToScopePatch(level);
+            onChange={(mode: ExecutionMode) => {
+              const patch = quietModeToScopePatch(mode);
               updateTokenMutation.mutate({
                 id: quickTargetToken.id,
                 scope: {
@@ -299,8 +299,8 @@ export function TokensSettings(): React.ReactElement {
                 },
               });
             }}
-            policy={quickTargetPolicy}
-            value={quickTargetPolicy.level}
+            summary={quickTargetSummary}
+            value={quickTargetSummary.mode}
             variant="embedded"
           />
         </div>
@@ -451,14 +451,14 @@ export function TokensSettings(): React.ReactElement {
                   )}
                 />
                 <AutonomyDial
-                  onChange={(level: AutonomyLevel) =>
+                  onChange={(mode: ExecutionMode) =>
                     setTokenScope((prev) => ({
                       ...prev,
-                      ...autonomyLevelToScopePatch(level),
+                      ...quietModeToScopePatch(mode),
                     }))
                   }
-                  policy={createPolicy}
-                  value={createPolicy.level}
+                  summary={createSummary}
+                  value={createSummary.mode}
                   variant="embedded"
                 />
                 <Separator />
@@ -556,14 +556,14 @@ export function TokensSettings(): React.ReactElement {
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4">
             <AutonomyDial
-              onChange={(level: AutonomyLevel) =>
+              onChange={(mode: ExecutionMode) =>
                 setEditingTokenScope((prev) => ({
                   ...prev,
-                  ...autonomyLevelToScopePatch(level),
+                  ...quietModeToScopePatch(mode),
                 }))
               }
-              policy={editPolicy}
-              value={editPolicy.level}
+              summary={editSummary}
+              value={editSummary.mode}
               variant="embedded"
             />
             <Separator />

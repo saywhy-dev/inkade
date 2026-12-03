@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
-  artifactCapabilitiesArraySchema,
+  artifactSourcesArraySchema,
   artifactCapabilitiesSchema,
   asAttachmentId,
   asDocumentArtifactId,
@@ -14,7 +14,6 @@ import {
   pdfAnnotationArraySchema,
   pdfExtractedPageArraySchema,
   type AssetKind,
-  type AttachmentId,
   type AttachmentRecord,
   type DocumentArtifact,
   type DocumentArtifactId,
@@ -81,7 +80,7 @@ function mapDocumentArtifactRow(
     title: row.title,
     htmlSource: row.htmlSource,
     capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-    sources: parseJsonWithSchema(row.sourcesJson, artifactCapabilitiesArraySchema, []),
+    sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
     fallbackMarkdown: row.fallbackMarkdown,
     heightPx: row.heightPx,
     sha256: row.sha256,
@@ -112,7 +111,7 @@ function mapDocumentArtifactSummaryRow(row: {
     documentId: asDocumentId(row.documentId),
     title: row.title,
     capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-    sources: parseJsonWithSchema(row.sourcesJson, artifactCapabilitiesArraySchema, []),
+    sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
     fallbackMarkdown: row.fallbackMarkdown,
     heightPx: row.heightPx,
     sha256: row.sha256,
@@ -315,26 +314,6 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
           and(
             eq(documentAssets.workspaceId, workspaceId),
             eq(documentAssets.companionDocumentId, documentId),
-          ),
-        )
-        .orderBy(desc(documentAssets.updatedAt))
-        .get();
-      return this.hydrateDocumentAssetRow(row);
-    });
-  }
-
-  getDocumentAssetByAttachmentId(
-    workspaceId: string,
-    attachmentId: AttachmentId | string,
-  ): Promise<DocumentAsset | null> {
-    return syncToPromise(() => {
-      const row = this.ctx.db
-        .select()
-        .from(documentAssets)
-        .where(
-          and(
-            eq(documentAssets.workspaceId, workspaceId),
-            eq(documentAssets.attachmentId, attachmentId),
           ),
         )
         .orderBy(desc(documentAssets.updatedAt))

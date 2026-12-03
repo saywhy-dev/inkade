@@ -5,6 +5,7 @@ import {
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
   asDocumentArtifactId,
+  clamp,
   documentArtifactIdSchema,
   INKADE_ARTIFACT_CHANNEL,
   type ArtifactSandboxTicket,
@@ -70,11 +71,11 @@ function fallbackUrlTransform(url: string): string {
   return /^(https?:|mailto:|tel:|#|\/)/i.test(url) ? url : "";
 }
 
-function clampHeightPx(raw?: number): number {
+function resolveArtifactHeightPx(raw?: number): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
     return ARTIFACT_DEFAULT_HEIGHT_PX;
   }
-  return Math.min(ARTIFACT_MAX_HEIGHT_PX, Math.max(ARTIFACT_MIN_HEIGHT_PX, Math.round(raw)));
+  return clamp(Math.round(raw), ARTIFACT_MIN_HEIGHT_PX, ARTIFACT_MAX_HEIGHT_PX);
 }
 
 function buildSandboxThemePayload(theme: "light" | "dark", paper: ReaderPaperModePref) {
@@ -195,7 +196,7 @@ export function InkadeArtifactBlock({
   const [showFallback, setShowFallback] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
-  const [heightPx, setHeightPx] = useState<number>(() => clampHeightPx(initialHeightPx));
+  const [heightPx, setHeightPx] = useState<number>(() => resolveArtifactHeightPx(initialHeightPx));
   const [handshakeTimedOut, setHandshakeTimedOut] = useState(false);
   const [handshakeReady, setHandshakeReady] = useState(false);
 
@@ -203,7 +204,7 @@ export function InkadeArtifactBlock({
   const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
-    setHeightPx(clampHeightPx(initialHeightPx));
+    setHeightPx(resolveArtifactHeightPx(initialHeightPx));
   }, [initialHeightPx]);
 
   useEffect(() => {
@@ -235,7 +236,7 @@ export function InkadeArtifactBlock({
         setTicket(nextTicket);
         setLoading(false);
         if (initialHeightPx === undefined && nextTicket.heightPx) {
-          setHeightPx(clampHeightPx(nextTicket.heightPx));
+          setHeightPx(resolveArtifactHeightPx(nextTicket.heightPx));
         }
       })
       .catch((err: unknown) => {
@@ -317,7 +318,7 @@ export function InkadeArtifactBlock({
             ? (record.payload as Record<string, unknown>)
             : null;
         if (payload && typeof payload.heightPx === "number") {
-          setHeightPx(clampHeightPx(payload.heightPx));
+          setHeightPx(resolveArtifactHeightPx(payload.heightPx));
         }
         return;
       }
@@ -411,7 +412,7 @@ export function InkadeArtifactBlock({
     : "allow-scripts allow-same-origin";
 
   const applyHeightPreset = (presetPx: number): void => {
-    const clamped = clampHeightPx(presetPx);
+    const clamped = resolveArtifactHeightPx(presetPx);
     setHeightPx(clamped);
     onUpdateHeight?.(clamped);
   };

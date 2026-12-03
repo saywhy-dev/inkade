@@ -40,7 +40,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     const createdTask = await ownerSdk.tasks.create({
       title: "隐身系统文档中的待办验证 #hidden-check p1",
     });
-    expect(createdTask.document.properties?.systemRole).toBe("tasks_inbox");
+    expect(createdTask.document.visibility).toBe("tasks_inbox");
 
     const docs = await ownerSdk.documents.list({ limit: 200 });
     expect(docs.some((d) => d.id === createdTask.document.id)).toBe(false);

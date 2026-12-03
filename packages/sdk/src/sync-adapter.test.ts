@@ -28,7 +28,6 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
     slug: "local-first-architecture",
     dailyDate: null,
     contentMarkdown: "# Local First",
-    contentJson: null,
     contentText: "Local First",
     excerpt: "Local First",
     tags: ["local-first"],

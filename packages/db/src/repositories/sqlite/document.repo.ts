@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   createId,
   extractExcerpt,
@@ -7,6 +7,7 @@ import {
   InkadeError,
   isValidDailyDate,
   markdownToPlainText,
+  normalizeClipUrl,
   type ActorType,
   type CreateDocumentInput,
   type DocumentId,
@@ -14,12 +15,12 @@ import {
   type DocumentSummary,
   type UpdateDocumentInput,
 } from "@inkade/core";
-import { documentRevisions, documents } from "../../schema/sqlite.ts";
+import { documentRevisions, documents, documentTriage } from "../../schema/sqlite.ts";
 import type {
   CreateDocumentOptions,
   DocumentRepo,
+  FindDocumentBySourceUrlOptions,
   ListDocumentsOptions,
-  UpdateDocumentContentDirectInput,
   UpdateDocumentOptions,
 } from "../ports/document.port.ts";
 import {
@@ -36,6 +37,7 @@ import {
   computeUniqueDocumentSlugSync,
   deleteDocumentFtsSync,
   loadTagsForDocumentsSync,
+  loadTriageForDocumentsSync,
   nowIso,
   replaceDocumentTagsSync,
   resolvePendingIncomingLinksSync,
@@ -45,7 +47,11 @@ import {
   type SqliteRepoContext,
 } from "./helpers.ts";
 import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers.ts";
-import { deleteDocumentTasksSync, syncDocumentTasksForDocumentSync } from "./task-sync-helpers.ts";
+import {
+  deleteDocumentTasksSync,
+  syncDocumentTasksForDocumentSync,
+  updateDocumentTasksMetadataSync,
+} from "./task-sync-helpers.ts";
 
 export class SqliteDocumentRepo implements DocumentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -67,8 +73,12 @@ export class SqliteDocumentRepo implements DocumentRepo {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
       }
       const rows = query.all();
-      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, rows.map((r) => r.id));
-      return rows.map((row) => mapDocumentSummaryRow(row, tagsMap.get(row.id) ?? []));
+      const docIds = rows.map((r) => r.id);
+      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
+      const triageMap = loadTriageForDocumentsSync(this.ctx.db, docIds);
+      return rows.map((row) =>
+        mapDocumentSummaryRow(row, tagsMap.get(row.id) ?? [], triageMap.get(row.id)),
+      );
     });
   }
 
@@ -89,8 +99,12 @@ export class SqliteDocumentRepo implements DocumentRepo {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
       }
       const rows = query.all();
-      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, rows.map((r) => r.id));
-      return rows.map((row) => mapDocumentRow(row, tagsMap.get(row.id) ?? []));
+      const docIds = rows.map((r) => r.id);
+      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
+      const triageMap = loadTriageForDocumentsSync(this.ctx.db, docIds);
+      return rows.map((row) =>
+        mapDocumentRow(row, tagsMap.get(row.id) ?? [], triageMap.get(row.id)),
+      );
     });
   }
 
@@ -103,7 +117,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .get();
       if (!row) return null;
       const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
-      return mapDocumentRow(row, tags);
+      const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
+      return mapDocumentRow(row, tags, triage);
     });
   }
 
@@ -116,7 +131,86 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .get();
       if (!row) return null;
       const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
-      return mapDocumentRow(row, tags);
+      const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
+      return mapDocumentRow(row, tags, triage);
+    });
+  }
+
+  findDocumentBySourceUrl(
+    workspaceId: string,
+    sourceUrl: string,
+    options?: FindDocumentBySourceUrlOptions,
+  ): Promise<DocumentRecord | null> {
+    return syncToPromise(() => {
+      const trimmed = sourceUrl.trim();
+      if (!trimmed) return null;
+
+      const baseConditions = buildDocumentListConditions(workspaceId, {
+        ...(options?.spaceIds !== undefined ? { spaceIds: options.spaceIds } : {}),
+        ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+        ...(options?.allowedKinds !== undefined ? { allowedKinds: options.allowedKinds } : {}),
+        ...(options?.tagAllowlist !== undefined ? { tagAllowlist: options.tagAllowlist } : {}),
+        includeTrashed: options?.includeTrashed ?? false,
+        includeSystem: options?.includeSystem ?? false,
+      });
+      if (!baseConditions) return null;
+
+      baseConditions.push(isNotNull(documents.sourceUrl));
+
+      if (!options?.matchNormalized) {
+        const lowerTrimmed = trimmed.toLowerCase();
+        const row = this.ctx.db
+          .select()
+          .from(documents)
+          .where(
+            and(
+              ...baseConditions,
+              sql`lower(trim(${documents.sourceUrl})) = ${lowerTrimmed}`,
+            ),
+          )
+          .orderBy(desc(documents.updatedAt), asc(documents.id))
+          .limit(1)
+          .get();
+        if (!row) return null;
+        const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
+        const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
+        return mapDocumentRow(row, tags, triage);
+      }
+
+      const targetNormalized = normalizeClipUrl(trimmed);
+      let likePattern: string | null = null;
+      try {
+        const parsed = new URL(targetNormalized);
+        const escapeLike = (val: string): string => val.replace(/[\\%_]/g, "\\$&");
+        const proto = escapeLike(parsed.protocol.toLowerCase());
+        const host = escapeLike(parsed.hostname.toLowerCase());
+        const pathNoTrail = escapeLike(parsed.pathname.replace(/\/+$/, ""));
+        likePattern = `${proto}//${host}%${pathNoTrail}%`;
+      } catch {
+        likePattern = null;
+      }
+
+      const matchCond = likePattern
+        ? sql`(lower(trim(${documents.sourceUrl})) = ${trimmed.toLowerCase()} OR trim(${documents.sourceUrl}) LIKE ${likePattern} ESCAPE '\\')`
+        : sql`lower(trim(${documents.sourceUrl})) = ${targetNormalized.toLowerCase()}`;
+
+      const candidates = this.ctx.db
+        .select()
+        .from(documents)
+        .where(and(...baseConditions, matchCond))
+        .orderBy(desc(documents.updatedAt), asc(documents.id))
+        .all();
+
+      const matched = candidates.find(
+        (candidate) =>
+          candidate.sourceUrl !== null &&
+          candidate.sourceUrl.trim().length > 0 &&
+          normalizeClipUrl(candidate.sourceUrl) === targetNormalized,
+      );
+      if (!matched) return null;
+      const tags = loadTagsForDocumentsSync(this.ctx.db, [matched.id]).get(matched.id) ?? [];
+      const triage = loadTriageForDocumentsSync(this.ctx.db, [matched.id]).get(matched.id);
+      return mapDocumentRow(matched, tags, triage);
     });
   }
 
@@ -153,7 +247,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
           .get();
         if (existing) {
           const tags = loadTagsForDocumentsSync(this.ctx.db, [existing.id]).get(existing.id) ?? [];
-          return { document: mapDocumentRow(existing, tags), created: false };
+          const triage = loadTriageForDocumentsSync(this.ctx.db, [existing.id]).get(existing.id);
+          return { document: mapDocumentRow(existing, tags, triage), created: false };
         }
         requireSpaceSync(this.ctx, workspaceId, dailySpaceId);
 
@@ -163,7 +258,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
         const ts = nowIso();
         const row: typeof documents.$inferSelect = {
           id: docId, workspaceId, spaceId: dailySpaceId, kind: "outline", title: docTitle, slug,
-          dailyDate, contentMarkdown: "", contentJson: null, contentText: "", excerpt: "",
+          dailyDate, visibility: "user", trustTier: "owner_authored",
+          contentMarkdown: "", contentText: "", excerpt: "",
           sourceUrl: null, sourceMetaJson: null, propertiesJson: null, version: 1, pinned: false,
           unreadAgentUpdate: false, lastEditedByType: "system", trashedAt: null, createdAt: ts, updatedAt: ts,
         };
@@ -202,10 +298,15 @@ export class SqliteDocumentRepo implements DocumentRepo {
         const contentMarkdown = input.contentMarkdown ?? "";
         const actorType: ActorType = options?.actorType ?? "human";
         const ts = nowIso();
+        const visibility =
+          options?.visibility ??
+          (input.spaceId === "_system" || input.spaceId.startsWith("spc__system")
+            ? "system_hidden"
+            : "user");
+        const trustTier = options?.trustTier ?? "owner_authored";
         const row: typeof documents.$inferSelect = {
           id: docId, workspaceId, spaceId: input.spaceId, kind: input.kind, title: input.title, slug,
-          dailyDate: input.dailyDate ?? null, contentMarkdown,
-          contentJson: input.contentJson ? JSON.stringify(input.contentJson) : null,
+          dailyDate: input.dailyDate ?? null, visibility, trustTier, contentMarkdown,
           contentText: markdownToPlainText(contentMarkdown), excerpt: extractExcerpt(contentMarkdown),
           sourceUrl: input.sourceUrl ?? null,
           sourceMetaJson: input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
@@ -259,7 +360,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
         const mdChanged = input.contentMarkdown !== undefined && nextMarkdown !== current.contentMarkdown;
         const nextText = mdChanged ? markdownToPlainText(nextMarkdown) : current.contentText;
         const actorType: ActorType = options?.actorType ?? "human";
-        const nextVersion = mdChanged ? current.version + 1 : current.version;
+        const shouldRecordRevision = mdChanged && !options?.skipRevision;
+        const nextVersion = shouldRecordRevision ? current.version + 1 : current.version;
         const nextUnread =
           input.unreadAgentUpdate !== undefined
             ? input.unreadAgentUpdate
@@ -272,16 +374,51 @@ export class SqliteDocumentRepo implements DocumentRepo {
           .update(documents)
           .set({
             spaceId: nextSpaceId, title: nextTitle, slug: nextSlug, contentMarkdown: nextMarkdown,
-            contentJson: encodeOptionalJson(input.contentJson, current.contentJson),
             contentText: nextText, excerpt: mdChanged ? extractExcerpt(nextMarkdown) : current.excerpt,
             sourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl,
             sourceMetaJson: encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
             propertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
+            ...(options?.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
             version: nextVersion, pinned: input.pinned ?? current.pinned,
             unreadAgentUpdate: nextUnread, lastEditedByType: actorType, updatedAt: ts,
           })
           .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
           .run();
+
+        if (input.triage !== undefined) {
+          const prevTriage = this.ctx.db
+            .select()
+            .from(documentTriage)
+            .where(eq(documentTriage.documentId, documentId))
+            .get();
+          const nextArchived = input.triage.archived ?? Boolean(prevTriage?.archived ?? false);
+          const nextSnoozedUntil =
+            input.triage.snoozedUntil !== undefined
+              ? input.triage.snoozedUntil
+              : (prevTriage?.snoozedUntil ?? null);
+          const nextMarkedUnread =
+            input.triage.markedUnread ?? Boolean(prevTriage?.markedUnread ?? false);
+          this.ctx.db
+            .insert(documentTriage)
+            .values({
+              documentId,
+              workspaceId,
+              archived: nextArchived,
+              snoozedUntil: nextSnoozedUntil,
+              markedUnread: nextMarkedUnread,
+              updatedAt: ts,
+            })
+            .onConflictDoUpdate({
+              target: documentTriage.documentId,
+              set: {
+                archived: nextArchived,
+                snoozedUntil: nextSnoozedUntil,
+                markedUnread: nextMarkedUnread,
+                updatedAt: ts,
+              },
+            })
+            .run();
+        }
 
         const inlineTags = extractInlineTags(nextMarkdown);
         const savedTags =
@@ -291,7 +428,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
               ? addDocumentTagsSync(this.ctx.sqlite, this.ctx.db, documentId, inlineTags)
               : (loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? []);
 
-        if (mdChanged) {
+        if (shouldRecordRevision) {
           this.ctx.db
             .insert(documentRevisions)
             .values({
@@ -304,6 +441,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
               createdAt: ts,
             })
             .run();
+        }
+        if (mdChanged) {
           syncOutgoingLinksSync(this.ctx.sqlite, this.ctx.db, workspaceId, documentId, null, nextMarkdown);
         }
         if (nextTitle !== current.title || nextSlug !== current.slug) {
@@ -319,16 +458,19 @@ export class SqliteDocumentRepo implements DocumentRepo {
               .query("UPDATE search_fts SET space_id = ? WHERE document_id = ? AND entity_type = 'outline_node'")
               .run(nextSpaceId, documentId);
           }
-          if (
-            mdChanged ||
-            input.tags !== undefined ||
-            input.spaceId !== undefined ||
-            input.properties !== undefined
-          ) {
-            syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
+          if (mdChanged || input.tags !== undefined || input.spaceId !== undefined) {
+            if (current.kind === "outline" && !mdChanged) {
+              updateDocumentTasksMetadataSync(this.ctx, documentId, {
+                ...(input.spaceId !== undefined ? { spaceId: nextSpaceId } : {}),
+                ...(input.tags !== undefined ? { tagsJson: JSON.stringify(savedTags) } : {}),
+              });
+            } else {
+              syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
+            }
           }
         }
-        return mapDocumentRow(requireDocumentSync(this.ctx, workspaceId, documentId), savedTags);
+        const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
+        return mapDocumentRow(requireDocumentSync(this.ctx, workspaceId, documentId), savedTags, triage);
       }),
     );
   }
@@ -346,7 +488,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
         deleteDocumentFtsSync(this.ctx.sqlite, documentId);
         deleteDocumentTasksSync(this.ctx, documentId);
         const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-        return mapDocumentRow({ ...current, trashedAt: ts, updatedAt: ts }, tags);
+        const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
+        return mapDocumentRow({ ...current, trashedAt: ts, updatedAt: ts }, tags, triage);
       }),
     );
   }
@@ -380,7 +523,8 @@ export class SqliteDocumentRepo implements DocumentRepo {
         restoreActiveOutlineNodesFtsSync(this.ctx, workspaceId, current);
         syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
         const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-        return mapDocumentRow({ ...current, trashedAt: null, updatedAt: ts }, tags);
+        const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
+        return mapDocumentRow({ ...current, trashedAt: null, updatedAt: ts }, tags, triage);
       }),
     );
   }
@@ -412,46 +556,12 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .run();
       const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-      return mapDocumentRow({ ...current, unreadAgentUpdate: unread }, tags);
-    });
-  }
-
-  updateDocumentContentDirect(workspaceId: string, documentId: string, patch: UpdateDocumentContentDirectInput): Promise<void> {
-    return syncToPromise(() => {
-      this.ctx.db
-        .update(documents)
-        .set({ contentMarkdown: patch.contentMarkdown, contentText: patch.contentText, excerpt: patch.excerpt, version: patch.version, updatedAt: patch.updatedAt })
-        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
-        .run();
-      syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
-    });
-  }
-
-  bumpDocumentVersion(documentId: string, version: number, updatedAt: string, actorType?: ActorType): Promise<void> {
-    return syncToPromise(() => {
-      this.ctx.db
-        .update(documents)
-        .set({ version, updatedAt, ...(actorType !== undefined ? { lastEditedByType: actorType } : {}) })
-        .where(eq(documents.id, documentId))
-        .run();
-    });
-  }
-
-  touchDocumentUpdatedAt(documentId: string, updatedAt: string, actorType?: ActorType): Promise<void> {
-    return syncToPromise(() => {
-      this.ctx.db
-        .update(documents)
-        .set({ updatedAt, ...(actorType !== undefined ? { lastEditedByType: actorType } : {}) })
-        .where(eq(documents.id, documentId))
-        .run();
+      const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
+      return mapDocumentRow({ ...current, unreadAgentUpdate: unread }, tags, triage);
     });
   }
 
   addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]> {
     return syncToPromise(() => addDocumentTagsSync(this.ctx.sqlite, this.ctx.db, documentId, extraTags));
-  }
-
-  listTagsForDocuments(documentIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> {
-    return syncToPromise(() => loadTagsForDocumentsSync(this.ctx.db, documentIds));
   }
 }

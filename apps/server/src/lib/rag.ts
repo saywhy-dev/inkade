@@ -1,6 +1,4 @@
-import { tokenizeForSearch } from "./cjk.ts";
-
-export const DEFAULT_LOCAL_EMBEDDING_DIMENSIONS = 128;
+import { DEFAULT_LOCAL_EMBEDDING_DIMENSIONS, fnv1a32, tokenizeForSearch } from "@inkade/core";
 
 export interface RrfEntry<T> {
   readonly key: string;
@@ -17,24 +15,6 @@ export interface RrfFusedItem<T> {
   readonly item: T;
   readonly score: number;
   readonly ranks: readonly (number | null)[];
-}
-
-export function fnv1a32(input: string, seed = 0x811c9dc5): number {
-  let hash = seed >>> 0;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
-}
-
-/**
- * Computes a deterministic 64-bit hex fingerprint for embedding change detection.
- */
-export function hashTextForEmbedding(text: string): string {
-  const h1 = fnv1a32(text, 0x811c9dc5).toString(16).padStart(8, "0");
-  const h2 = fnv1a32(text, 0x9e3779b9).toString(16).padStart(8, "0");
-  return `${h1}${h2}`;
 }
 
 /**
@@ -78,7 +58,6 @@ function extractWeightedFeatures(text: string): Map<string, number> {
     const baseWeight = isSingleChar ? 0.65 : 1.35;
     counts.set(`t:${token}`, (counts.get(`t:${token}`) ?? 0) + baseWeight);
 
-    // Add Latin character 3-grams for morphological overlap ("semantic" / "semantics").
     if (/^[a-z0-9_]+$/.test(token) && token.length >= 4) {
       for (let i = 0; i <= token.length - 3; i++) {
         const trigram = token.slice(i, i + 3);
@@ -132,7 +111,6 @@ export function computeLocalTextEmbedding(
 
 /**
  * Pure MIT Reciprocal Rank Fusion (RRF) combining multiple ranked retrieval lists.
- * Score for each document key is `sum_i (weight_i / (k + rank_i))` with 1-based ranks.
  */
 export function computeRrfFusion<T>(
   rankedLists: readonly (readonly RrfEntry<T>[])[],
@@ -195,4 +173,35 @@ export function computeRrfFusion<T>(
       score,
       ranks,
     }));
+}
+
+/**
+ * Computes the L2-normalized centroid vector across non-empty vectors of matching dimension.
+ */
+export function averageVectors(vectors: readonly (readonly number[])[]): number[] {
+  const first = vectors[0];
+  if (!first || first.length === 0) return [];
+  const dim = first.length;
+  const sum = new Array<number>(dim).fill(0);
+  let count = 0;
+  for (const vec of vectors) {
+    if (vec.length !== dim) continue;
+    count += 1;
+    for (let i = 0; i < dim; i++) {
+      sum[i] = (sum[i] ?? 0) + (vec[i] ?? 0);
+    }
+  }
+  if (count === 0) return [];
+  let normSq = 0;
+  for (let i = 0; i < dim; i++) {
+    const v = (sum[i] ?? 0) / count;
+    sum[i] = v;
+    normSq += v * v;
+  }
+  if (normSq === 0) return sum;
+  const norm = Math.sqrt(normSq);
+  for (let i = 0; i < dim; i++) {
+    sum[i] = Number(((sum[i] ?? 0) / norm).toFixed(8));
+  }
+  return sum;
 }

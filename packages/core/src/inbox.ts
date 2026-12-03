@@ -7,10 +7,6 @@ import {
   type DocumentSummary,
 } from "./types/index.ts";
 
-export const INBOX_ARCHIVED_PROP = "inboxArchived";
-export const INBOX_SNOOZED_UNTIL_PROP = "inboxSnoozedUntil";
-export const INBOX_MARKED_UNREAD_PROP = "inboxMarkedUnread";
-
 export const UNIFIED_INBOX_BUCKETS = ["exceptions", "digest", "clips", "snoozed"] as const;
 export type UnifiedInboxBucket = (typeof UNIFIED_INBOX_BUCKETS)[number];
 export type UnifiedInboxActiveBucket = Exclude<UnifiedInboxBucket, "snoozed">;
@@ -194,31 +190,21 @@ export function getUnifiedInboxBucket(kind: UnifiedInboxKind): UnifiedInboxActiv
   }
 }
 
-function readPropsRecord(doc: Pick<DocumentSummary, "properties">): Record<string, unknown> | null {
-  if (!doc.properties || typeof doc.properties !== "object" || Array.isArray(doc.properties)) {
-    return null;
-  }
-  return doc.properties;
-}
-
 /** Returns true when a document was explicitly triaged/archived out of Inbox. */
-export function isInboxArchivedDoc(doc: Pick<DocumentSummary, "properties">): boolean {
-  const props = readPropsRecord(doc);
-  return props?.[INBOX_ARCHIVED_PROP] === true;
+export function isInboxArchivedDoc(doc: Pick<DocumentSummary, "triage">): boolean {
+  return doc.triage?.archived === true;
 }
 
-/** Reads the ISO snooze deadline stored on a document's properties, if valid. */
-export function getDocInboxSnoozedUntil(doc: Pick<DocumentSummary, "properties">): string | null {
-  const props = readPropsRecord(doc);
-  const raw = props?.[INBOX_SNOOZED_UNTIL_PROP];
+/** Reads the ISO snooze deadline stored on a document's triage state, if valid. */
+export function getDocInboxSnoozedUntil(doc: Pick<DocumentSummary, "triage">): string | null {
+  const raw = doc.triage?.snoozedUntil;
   if (typeof raw !== "string" || !raw.trim()) return null;
   return raw.trim();
 }
 
 /** Returns true when a document in Inbox has been manually flagged unread. */
-export function isDocInboxUnread(doc: Pick<DocumentSummary, "properties">): boolean {
-  const props = readPropsRecord(doc);
-  return props?.[INBOX_MARKED_UNREAD_PROP] === true;
+export function isDocInboxUnread(doc: Pick<DocumentSummary, "triage">): boolean {
+  return doc.triage?.markedUnread === true;
 }
 
 /** Checks whether an ISO timestamp snooze deadline is still in the future relative to `nowMs`. */
@@ -229,40 +215,6 @@ export function isSnoozeActive(
   if (typeof snoozedUntil !== "string" || !snoozedUntil.trim()) return false;
   const targetMs = Date.parse(snoozedUntil);
   return !Number.isNaN(targetMs) && targetMs > nowMs;
-}
-
-/** Returns a shallow clone of `properties` with Inbox snooze updated or cleared. */
-export function withDocInboxSnooze(
-  properties: Record<string, unknown> | null | undefined,
-  snoozedUntil: string | null,
-): Record<string, unknown> | null {
-  const next: Record<string, unknown> =
-    properties && typeof properties === "object" && !Array.isArray(properties)
-      ? { ...properties }
-      : {};
-  if (snoozedUntil) {
-    next[INBOX_SNOOZED_UNTIL_PROP] = snoozedUntil;
-  } else {
-    delete next[INBOX_SNOOZED_UNTIL_PROP];
-  }
-  return Object.keys(next).length > 0 ? next : null;
-}
-
-/** Returns a shallow clone of `properties` with Inbox manual unread flag updated. */
-export function withDocInboxUnread(
-  properties: Record<string, unknown> | null | undefined,
-  unread: boolean,
-): Record<string, unknown> | null {
-  const next: Record<string, unknown> =
-    properties && typeof properties === "object" && !Array.isArray(properties)
-      ? { ...properties }
-      : {};
-  if (unread) {
-    next[INBOX_MARKED_UNREAD_PROP] = true;
-  } else {
-    delete next[INBOX_MARKED_UNREAD_PROP];
-  }
-  return Object.keys(next).length > 0 ? next : null;
 }
 
 function resolveNonDocSnooze(

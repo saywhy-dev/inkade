@@ -35,7 +35,7 @@ import {
   type OutlineRepo,
   type OutlineRevisionRestoreResult,
   type RevisionLinkRepo,
-  type SearchConfigRepo,
+  type SearchFtsRepo,
   type SpaceRepo,
   type TransactionRunner,
   type WorkspaceOutlineNodeMatch,
@@ -66,7 +66,7 @@ export interface OutlineServiceRepos {
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly workspaceRepo: WorkspaceRepo;
   readonly spaceRepo: SpaceRepo;
-  readonly searchConfigRepo: SearchConfigRepo;
+  readonly searchFtsRepo: SearchFtsRepo;
   readonly spacesCache?: WorkspaceSpacesCache | undefined;
 }
 

@@ -384,7 +384,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const principalMiddleware = createPrincipalMiddleware(principalDeps);
   const yjsHub = new YjsSyncHub({
     documentRepo: repos.document,
-    searchConfigRepo: repos.searchConfig,
+    yjsStateRepo: repos.yjsState,
     spaceRepo: repos.space,
     tokenRuleRepo: repos.tokenRule,
     spacesCache,
