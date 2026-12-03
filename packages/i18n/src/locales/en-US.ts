@@ -3862,6 +3862,12 @@ export const enUS: InkadeTranslationSchema = {
     densityComfortable: "Comfy",
     openGraphLabel: "Open Knowledge Graph",
   },
+  composites: {
+    removeTagAria: "Remove tag {{tag}}",
+    dismissAria: "Dismiss",
+    settingsEmptyTitle: "Nothing here yet",
+    settingsEmptyDescription: "There is nothing to show here yet.",
+  },
   controlUi: {
     close: "Close",
     commandNoResults: "No results found",

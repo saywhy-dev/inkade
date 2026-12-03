@@ -44,7 +44,7 @@ import {
   type ClipperSettings,
   type ClipperSurfaceTheme,
 } from "../../shared/storage.ts";
-import type { TagSuggestionItem } from "../TagChipsInput.tsx";
+import type { TagSuggestionItem } from "@inkade/ui/composites";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 

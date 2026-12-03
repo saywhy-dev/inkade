@@ -5,7 +5,7 @@ import { DownloadIcon } from "@solar-icons/react/linear/download";
 import type React from "react";
 import { useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingRow, SettingsGroup } from "./SettingRow.tsx";
+import { SettingRow, SettingsGroup } from "@inkade/ui";
 
 export function BackupExportTab(): React.ReactElement {
   const { t } = useInkadeTranslation();

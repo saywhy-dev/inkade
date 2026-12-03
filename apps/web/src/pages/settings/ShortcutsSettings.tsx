@@ -1,11 +1,11 @@
 import { MOTION_PROFILES, type MotionProfile } from "@inkade/core";
 import { useInkadeTranslation, type InkadeTranslationSchema } from "@inkade/i18n";
-import { Badge, Input, Kbd, SegmentedControl, SegmentedControlItem, Switch } from "@inkade/ui";
+import { Badge, Input, KbdChordGroup, SegmentedControl, SegmentedControlItem, Switch, SettingsEmptyCard } from "@inkade/ui";
 import { useHoverPeekPreference, useMotionProfile } from "../../features/shell/preferences-store.ts";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import type { SettingsTranslationKey } from "./types.ts";
 
 type ShortcutLabelKey =
@@ -276,9 +276,7 @@ export function ShortcutsSettings(): React.ReactElement {
         </div>
 
         {filteredByCategory.length === 0 ? (
-          <div className="rounded-xl border border-dashed py-8 text-center text-xs text-muted-foreground">
-            {t("settings.shortcutsNoResults")}
-          </div>
+          <SettingsEmptyCard title={t("settings.shortcutsNoResults")} />
         ) : (
           <div className="flex flex-col gap-4">
             {filteredByCategory.map(({ category, items }) => (
@@ -289,11 +287,7 @@ export function ShortcutsSettings(): React.ReactElement {
                     key={item.id}
                   >
                     <span className="text-sm text-foreground">{t(item.labelKey)}</span>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {item.keys.map((keycap, index) => (
-                        <Kbd key={`${item.id}-${keycap}-${index}`}>{keycap}</Kbd>
-                      ))}
-                    </div>
+                    <KbdChordGroup className="shrink-0" keys={item.keys} />
                   </div>
                 ))}
               </SettingsGroup>

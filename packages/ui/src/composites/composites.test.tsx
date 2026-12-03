@@ -1,0 +1,221 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { initInkadeI18n } from "@inkade/i18n";
+import {
+  ConfirmActionDialog,
+  CopyableField,
+  DangerZone,
+  EmptyState,
+  FloatingBulkActionBar,
+  InlineCallout,
+  KbdChordGroup,
+  KeyValueGrid,
+  MonoPreviewBlock,
+  SettingRow,
+  SettingsEmptyCard,
+  SettingsGroup,
+  SettingsSectionHeader,
+  SidebarHoverPeek,
+  TagChipsInput,
+} from "./index.ts";
+
+beforeAll(() => {
+  initInkadeI18n("zh-CN");
+});
+
+afterAll(() => {
+  initInkadeI18n("zh-CN");
+});
+
+describe("TagChipsInput", () => {
+  it("renders default chips with a localized remove label and injects custom chips", () => {
+    const html = renderToStaticMarkup(
+      <TagChipsInput onChange={() => {}} tags={["alpha", "beta"]} />,
+    );
+    expect(html).toContain("alpha");
+    expect(html).toContain("beta");
+    expect(html).toContain("移除标签 alpha");
+    expect(html).toContain('type="text"');
+
+    const customHtml = renderToStaticMarkup(
+      <TagChipsInput
+        onChange={() => {}}
+        renderTag={(tag, onRemove) => (
+          <button data-custom-tag={tag} onClick={onRemove} type="button">
+            {tag}
+          </button>
+        )}
+        tags={["gamma"]}
+      />,
+    );
+    expect(customHtml).toContain('data-custom-tag="gamma"');
+  });
+});
+
+describe("SettingRow family", () => {
+  it("renders section header, group, horizontal/vertical rows and danger zone", () => {
+    const headerHtml = renderToStaticMarkup(
+      <SettingsSectionHeader description="desc" title="Title" />,
+    );
+    expect(headerHtml).toContain("Title");
+    expect(headerHtml).toContain("<h1");
+
+    const groupHtml = renderToStaticMarkup(
+      <SettingsGroup title="Group">
+        <SettingRow description="row desc" title="Row" />
+      </SettingsGroup>,
+    );
+    expect(groupHtml).toContain("Group");
+    expect(groupHtml).toContain("Row");
+    expect(groupHtml).toContain('data-control-ui="item"');
+
+    const verticalHtml = renderToStaticMarkup(
+      <SettingRow layout="vertical" title="Vertical">
+        <span>child</span>
+      </SettingRow>,
+    );
+    expect(verticalHtml).toContain("child");
+
+    const dangerHtml = renderToStaticMarkup(
+      <DangerZone>
+        <span>danger child</span>
+      </DangerZone>,
+    );
+    expect(dangerHtml).toContain("危险操作区");
+    expect(dangerHtml).toContain("danger child");
+  });
+});
+
+describe("FloatingBulkActionBar", () => {
+  it("renders the selected label, clear control and children", () => {
+    const html = renderToStaticMarkup(
+      <FloatingBulkActionBar onClear={() => {}} selectedLabel="已选 3 项" testId="bulk-bar">
+        <button type="button">Action</button>
+      </FloatingBulkActionBar>,
+    );
+    expect(html).toContain('data-testid="bulk-bar"');
+    expect(html).toContain("已选 3 项");
+    expect(html).toContain("清除");
+    expect(html).toContain("Action");
+    expect(html).toContain("radius-panel");
+  });
+});
+
+describe("EmptyState family", () => {
+  it("renders the main empty state and the settings dashed card", () => {
+    const emptyHtml = renderToStaticMarkup(
+      <EmptyState actions={<button type="button">Create</button>} description="Nothing yet" title="Empty" />,
+    );
+    expect(emptyHtml).toContain('data-control-ui="empty"');
+    expect(emptyHtml).toContain("Empty");
+    expect(emptyHtml).toContain("Nothing yet");
+    expect(emptyHtml).toContain("Create");
+
+    const settingsHtml = renderToStaticMarkup(<SettingsEmptyCard title="No tokens" />);
+    expect(settingsHtml).toContain("border-dashed");
+    expect(settingsHtml).toContain("No tokens");
+  });
+});
+
+describe("CopyableField & MonoPreviewBlock", () => {
+  it("renders read-only mono values with copy affordances", () => {
+    const fieldHtml = renderToStaticMarkup(
+      <CopyableField description="Keep it secret" label="Token" value="ink_secret" />,
+    );
+    expect(fieldHtml).toContain("ink_secret");
+    expect(fieldHtml).toContain("readOnly");
+    expect(fieldHtml).toContain("Token");
+    expect(fieldHtml).toContain("Keep it secret");
+    expect(fieldHtml).toContain("复制");
+
+    const previewHtml = renderToStaticMarkup(
+      <MonoPreviewBlock content='{"a":1}' title="Config" />,
+    );
+    expect(previewHtml).toContain("Config");
+    expect(previewHtml).toContain('{&quot;a&quot;:1}');
+    expect(previewHtml).toContain("<pre");
+  });
+});
+
+describe("KeyValueGrid", () => {
+  it("renders definition rows and mono values", () => {
+    const html = renderToStaticMarkup(
+      <KeyValueGrid
+        rows={[
+          { label: "Origin", value: "https://example.com", mono: true },
+          { label: "Mode", value: "Isolated" },
+        ]}
+      />,
+    );
+    expect(html).toContain("<dl");
+    expect(html).toContain("Origin");
+    expect(html).toContain("https://example.com");
+    expect(html).toContain("font-mono");
+  });
+});
+
+describe("InlineCallout", () => {
+  it("renders tone, title, actions and a localized dismiss control", () => {
+    const html = renderToStaticMarkup(
+      <InlineCallout
+        actions={<button type="button">Retry</button>}
+        onDismiss={() => {}}
+        title="Heads up"
+        tone="warning"
+      >
+        body
+      </InlineCallout>,
+    );
+    expect(html).toContain('data-tone="warning"');
+    expect(html).toContain("Heads up");
+    expect(html).toContain("Retry");
+    expect(html).toContain("关闭提示");
+  });
+});
+
+describe("KbdChordGroup", () => {
+  it("renders key caps from an array or a raw chord", () => {
+    const arrayHtml = renderToStaticMarkup(<KbdChordGroup keys={["⌘", "K"]} />);
+    expect(arrayHtml).toContain('data-control-ui="kbd"');
+    expect(arrayHtml.match(/data-control-ui="kbd"/g)?.length).toBe(2);
+
+    const chordHtml = renderToStaticMarkup(<KbdChordGroup chord="⌘+⇧+K" />);
+    expect(chordHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
+  });
+});
+
+describe("SidebarHoverPeek", () => {
+  it("renders the edge trigger and inert offscreen aside", () => {
+    const html = renderToStaticMarkup(
+      <SidebarHoverPeek enabled onOpenChange={() => {}} open={false}>
+        <span>peek</span>
+      </SidebarHoverPeek>,
+    );
+    expect(html).toContain('data-slot="sidebar-hover-peek"');
+    expect(html).toContain('data-open="false"');
+    expect(html).toContain("inert");
+
+    const disabledHtml = renderToStaticMarkup(
+      <SidebarHoverPeek enabled={false} onOpenChange={() => {}} open={false}>
+        <span>peek</span>
+      </SidebarHoverPeek>,
+    );
+    expect(disabledHtml).toBe("");
+  });
+});
+
+describe("ConfirmActionDialog", () => {
+  // Open-state rendering runs in a portal; the settings/clipper E2E suites cover it live.
+  it("renders nothing while closed and exposes the confirm/cancel contract", () => {
+    const closedHtml = renderToStaticMarkup(
+      <ConfirmActionDialog
+        onConfirm={() => {}}
+        onOpenChange={() => {}}
+        open={false}
+        title="Delete it?"
+      />,
+    );
+    expect(closedHtml).toBe("");
+    expect(typeof ConfirmActionDialog).toBe("function");
+  });
+});

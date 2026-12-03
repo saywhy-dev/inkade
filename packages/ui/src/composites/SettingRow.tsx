@@ -1,7 +1,16 @@
+"use client";
+
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@ctrl-ui/react/ui/item";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn } from "@inkade/ui";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import type React from "react";
+import { cn } from "../lib/utils.ts";
 
 export interface SettingsSectionHeaderProps {
   readonly title: string;
@@ -87,41 +96,55 @@ export function SettingRow({
 }: SettingRowProps): React.ReactElement {
   if (layout === "vertical") {
     return (
-      <div className={cn("flex flex-col gap-3.5 px-4 py-4 sm:px-5", className)}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground">{title}</span>
-              {badge}
+      <Item
+        className={cn("flex-col gap-3.5 px-4 py-4 sm:px-5", className)}
+        variant="default"
+      >
+        <ItemContent className="w-full gap-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <ItemTitle className="text-sm font-medium text-foreground">
+                  {title}
+                </ItemTitle>
+                {badge}
+              </div>
+              {description ? (
+                <ItemDescription className="text-xs text-muted-foreground">
+                  {description}
+                </ItemDescription>
+              ) : null}
             </div>
-            {description ? (
-              <p className="text-xs text-muted-foreground">{description}</p>
-            ) : null}
           </div>
-        </div>
+        </ItemContent>
         {children}
-      </div>
+      </Item>
     );
   }
 
   return (
-    <div
+    <Item
       className={cn(
-        "flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
+        "flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
         className,
       )}
+      variant="default"
     >
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <ItemContent className="min-w-0 flex-1 gap-0">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-foreground">{title}</span>
+          <ItemTitle className="text-sm font-medium text-foreground">{title}</ItemTitle>
           {badge}
         </div>
         {description ? (
-          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          <ItemDescription className="text-xs leading-relaxed text-muted-foreground">
+            {description}
+          </ItemDescription>
         ) : null}
-      </div>
-      {children ? <div className="flex shrink-0 items-center gap-2">{children}</div> : null}
-    </div>
+      </ItemContent>
+      {children ? (
+        <ItemActions className="flex shrink-0 items-center gap-2">{children}</ItemActions>
+      ) : null}
+    </Item>
   );
 }
 

@@ -15,7 +15,7 @@ import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
 
 const INKADE_YJS_DB_PREFIX = "inkade-yjs:";

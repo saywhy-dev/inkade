@@ -3834,6 +3834,12 @@ export const zhCN = {
     densityComfortable: "宽松",
     openGraphLabel: "打开知识图谱",
   },
+  composites: {
+    removeTagAria: "移除标签 {{tag}}",
+    dismissAria: "关闭提示",
+    settingsEmptyTitle: "暂无内容",
+    settingsEmptyDescription: "这里还没有可显示的条目。",
+  },
   controlUi: {
     close: "关闭",
     commandNoResults: "没有匹配结果",

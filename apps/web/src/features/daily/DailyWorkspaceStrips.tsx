@@ -1,4 +1,4 @@
-import { Button, Checkbox, cn } from "@inkade/ui";
+import { Button, Checkbox, cn, InlineCallout } from "@inkade/ui";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
@@ -23,32 +23,31 @@ export function DailyTemplateOfferBanner({
   if (!showManualTemplateOffer || !defaultDailyTemplate || !dailyDoc) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/25 px-2.5 py-1 text-xs">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        <SparklesIcon className="size-3.5 shrink-0" />
-        <span>
-          {t("daily.templateBannerTitle", { name: defaultDailyTemplate.name })}
-        </span>
-      </div>
-      <div className="flex items-center gap-1">
-        <Button
-          disabled={applyTemplateMutation.isPending}
-          onClick={() => applyTemplateMutation.mutate(defaultDailyTemplate.id)}
-          size="xs"
-        >
-          {t("daily.applyDefaultTemplate")}
-        </Button>
-        <Button
-          onClick={() =>
-            setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id))
-          }
-          size="xs"
-          variant="ghost"
-        >
-          {t("outline.rolloverDismiss")}
-        </Button>
-      </div>
-    </div>
+    <InlineCallout
+      actions={
+        <>
+          <Button
+            disabled={applyTemplateMutation.isPending}
+            onClick={() => applyTemplateMutation.mutate(defaultDailyTemplate.id)}
+            size="xs"
+          >
+            {t("daily.applyDefaultTemplate")}
+          </Button>
+          <Button
+            onClick={() =>
+              setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id))
+            }
+            size="xs"
+            variant="ghost"
+          >
+            {t("outline.rolloverDismiss")}
+          </Button>
+        </>
+      }
+      icon={<SparklesIcon />}
+      title={t("daily.templateBannerTitle", { name: defaultDailyTemplate.name })}
+      tone="neutral"
+    />
   );
 }
 

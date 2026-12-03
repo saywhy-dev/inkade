@@ -13,6 +13,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  FloatingBulkActionBar,
   Input,
   Menu,
   MenuItem,
@@ -138,9 +139,11 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const renderBulkBar = (): React.ReactElement | null => {
     if (selectedDocs.length === 0) return null;
     return (
-      <div
-        className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-overlay)] bg-popover/96 px-3 py-2 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md md:inset-x-auto md:bottom-6 md:left-1/2 md:max-w-[94vw] md:-translate-x-1/2 md:flex-row md:flex-nowrap md:items-center md:gap-1.5 md:rounded-xl md:py-1.5"
-        data-testid="library-bulk-bar"
+      <FloatingBulkActionBar
+        clearLabel={t("library.clearSelection")}
+        onClear={() => setSelectedDocIds(new Set())}
+        selectedLabel={t("library.selectedCount", { count: selectedDocs.length })}
+        testId="library-bulk-bar"
       >
         <LibraryBulkActionBar
           activeSpaces={activeSpaces}
@@ -153,14 +156,13 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           onBulkTagDraftChange={setBulkTagDraft}
           onBulkTagPopoverOpenChange={setBulkTagPopoverOpen}
           onBulkTrash={() => bulkTrashMutation.mutate()}
-          onClearSelection={() => setSelectedDocIds(new Set())}
           pinPending={bulkPinMutation.isPending}
           selectedCount={selectedDocs.length}
           shouldPin={shouldPinSelected}
           tagPending={bulkAddTagMutation.isPending}
           trashPending={bulkTrashMutation.isPending}
         />
-      </div>
+      </FloatingBulkActionBar>
     );
   };
 

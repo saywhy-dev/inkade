@@ -1,7 +1,6 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
   Input,
   Menu,
@@ -13,7 +12,6 @@ import {
   PopoverTrigger,
   SpaceIcon,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
 import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
@@ -32,7 +30,6 @@ export interface LibraryBulkActionBarProps {
   readonly onBulkTagDraftChange: (value: string) => void;
   readonly onBulkTagPopoverOpenChange: (open: boolean) => void;
   readonly onBulkTrash: () => void;
-  readonly onClearSelection: () => void;
   readonly pinPending: boolean;
   readonly selectedCount: number;
   readonly shouldPin: boolean;
@@ -51,7 +48,6 @@ export function LibraryBulkActionBar({
   onBulkTagDraftChange,
   onBulkTagPopoverOpenChange,
   onBulkTrash,
-  onClearSelection,
   pinPending,
   selectedCount,
   shouldPin,
@@ -62,25 +58,7 @@ export function LibraryBulkActionBar({
   if (selectedCount === 0) return null;
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2 md:contents">
-        <Badge className="shrink-0 tabular-nums" size="sm" variant="secondary">
-          {t("library.selectedCount", { count: selectedCount })}
-        </Badge>
-
-        <Button
-          aria-label={t("library.clearSelection")}
-          className="shrink-0 md:order-last"
-          onClick={onClearSelection}
-          size="icon-xs"
-          title={t("library.clearSelection")}
-          variant="ghost"
-        >
-          <CloseIcon className="size-3.5" />
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
+    <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
         <Menu>
           <MenuTrigger
             render={
@@ -152,7 +130,6 @@ export function LibraryBulkActionBar({
           <TrashBinMinimalisticIcon className="size-3.5 text-destructive" />
           <span className="text-destructive">{t("library.bulkTrash")}</span>
         </Button>
-      </div>
-    </>
+    </div>
   );
 }

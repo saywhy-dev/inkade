@@ -5,7 +5,12 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeDocuments, useInkadeSpaces, useInkadeWhoami } from "@inkade/sdk/react";
-import { CopyButton, HostBrandIcon, Input, cn } from "@inkade/ui";
+import {
+  HostBrandIcon,
+  Input,
+  MonoPreviewBlock,
+  cn,
+} from "@inkade/ui";
 import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
 import { PlugCircleIcon } from "@solar-icons/react/bold-duotone/plug-circle";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
@@ -135,27 +140,20 @@ export function ConnectAiPage(): React.ReactElement {
           ))}
         </div>
 
-        <div className="overflow-hidden rounded-lg border bg-muted/40">
-          <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-3 py-1">
+        <MonoPreviewBlock
+          content={snippetText}
+          copiedLabel={t("connect.copiedConfigToast", {
+            host: hostLabelMap[selectedHost],
+          })}
+          copyLabel={t("connect.copyConfigBtn")}
+          title={
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
               <HostBrandIcon className="size-3.5 shrink-0" kind={selectedHost} variant="color" />
               <span>{hostLabelMap[selectedHost]}</span>
             </span>
-            <CopyButton
-              copiedLabel={t("connect.copiedConfigToast", {
-                host: hostLabelMap[selectedHost],
-              })}
-              label={t("connect.copyConfigBtn")}
-              showLabel
-              size="xs"
-              value={snippetText}
-              variant="outline"
-            />
-          </div>
-          <pre className="w-full overflow-x-auto whitespace-pre-wrap break-words px-3 py-1.5 font-mono text-[11px] leading-snug text-foreground">
-            {snippetText}
-          </pre>
-        </div>
+          }
+          wrap
+        />
       </section>
 
       <BridgeDiagnosticsSection

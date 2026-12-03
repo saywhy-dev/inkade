@@ -1,7 +1,13 @@
+"use client";
+
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input, TagPill } from "@inkade/ui/primitives";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
+import { Badge } from "../control-ui/adapters/inkade-badge.tsx";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
+import { Input } from "../control-ui/adapters/inkade-input.tsx";
+import { cn } from "../lib/utils.ts";
 
 export interface TagSuggestionItem {
   readonly tag: string;
@@ -15,6 +21,9 @@ export interface TagChipsInputProps {
   readonly suggestions?: readonly TagSuggestionItem[] | undefined;
   readonly placeholder?: string | undefined;
   readonly disabled?: boolean | undefined;
+  readonly className?: string | undefined;
+  /** Injects a business chip (e.g. Inkade TagPill) while the shell stays core-free. */
+  readonly renderTag?: (tag: string, onRemove: () => void) => React.ReactNode;
 }
 
 function cleanTagToken(raw: string): string {
@@ -28,7 +37,9 @@ export function TagChipsInput({
   suggestions = [],
   placeholder,
   disabled = false,
-}: TagChipsInputProps) {
+  className,
+  renderTag,
+}: TagChipsInputProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [draft, setDraft] = useState("");
   const [focused, setFocused] = useState(false);
@@ -86,27 +97,37 @@ export function TagChipsInput({
       .slice(0, 6);
   }, [tags, suggestions, draft]);
 
+  const defaultRenderTag = (tag: string, onRemove: () => void): React.ReactNode => (
+    <span
+      className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/75 bg-muted/60 pr-1"
+      key={tag}
+    >
+      <Badge className="border-0 bg-transparent" size="sm" variant="secondary">
+        {tag}
+      </Badge>
+      <button
+        aria-label={t("composites.removeTagAria", { tag })}
+        className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
+        disabled={disabled}
+        onClick={onRemove}
+        type="button"
+      >
+        <CloseIcon className="size-2.5" />
+      </button>
+    </span>
+  );
+
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div className={cn("flex w-full flex-col gap-1.5", className)}>
       {tags.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1">
-          {tags.map((tag) => (
-            <span
-              className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-border/75 bg-muted/60 pr-1"
-              key={tag}
-            >
-              <TagPill className="border-0 bg-transparent" size="sm" tag={tag} />
-              <button
-                aria-label={t("scope.removeTagAria", { tag })}
-                className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
-                disabled={disabled}
-                onClick={() => removeTag(tag)}
-                type="button"
-              >
-                <CloseIcon className="size-2.5" />
-              </button>
-            </span>
-          ))}
+          {tags.map((tag) =>
+            renderTag ? (
+              <span key={tag}>{renderTag(tag, () => removeTag(tag))}</span>
+            ) : (
+              defaultRenderTag(tag, () => removeTag(tag))
+            ),
+          )}
         </div>
       ) : null}
 

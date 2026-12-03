@@ -8,6 +8,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  KeyValueGrid,
   Skeleton,
 } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -97,47 +98,35 @@ export function SecuritySettings(): React.ReactElement {
               <CardDescription>{t("settings.securityModeIsolatedSummary")}</CardDescription>
             </CardHeader>
             <CardContent>
-              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityAppOriginLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.appOrigin}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securitySandboxPatternLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.sandboxOriginPattern}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityHostCookieLabel")}
-                  </dt>
-                  <dd className="mt-1 text-xs font-medium text-foreground">
-                    {status.hostCookiePrefixEnabled
+              <KeyValueGrid
+                rows={[
+                  {
+                    label: t("settings.securityAppOriginLabel"),
+                    value: status.appOrigin,
+                    mono: true,
+                  },
+                  {
+                    label: t("settings.securitySandboxPatternLabel"),
+                    value: status.sandboxOriginPattern,
+                    mono: true,
+                  },
+                  {
+                    label: t("settings.securityHostCookieLabel"),
+                    value: status.hostCookiePrefixEnabled
                       ? t("settings.securityEnabledValue")
-                      : t("settings.securityDisabledValue")}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityNetworkAllowlistLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.allowedNetworkOrigins.length > 0
-                      ? status.allowedNetworkOrigins.join(", ")
-                      : t("settings.securityNetworkNoneValue")}
-                  </dd>
-                </div>
-              </dl>
+                      : t("settings.securityDisabledValue"),
+                  },
+                  {
+                    label: t("settings.securityNetworkAllowlistLabel"),
+                    value:
+                      status.allowedNetworkOrigins.length > 0
+                        ? status.allowedNetworkOrigins.join(", ")
+                        : t("settings.securityNetworkNoneValue"),
+                    mono: true,
+                  },
+                ]}
+                variant="card"
+              />
             </CardContent>
           </Card>
 

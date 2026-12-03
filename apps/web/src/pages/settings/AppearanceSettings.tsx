@@ -43,7 +43,7 @@ import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { runWithThemeRipple } from "../../lib/theme.ts";
 import type { SettingsSectionId, SettingsTranslationKey } from "./types.ts";
 

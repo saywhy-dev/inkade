@@ -1,5 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, Kbd, Separator } from "@inkade/ui/primitives";
+import { Badge, Button, Card, Separator } from "@inkade/ui/primitives";
+import { KbdChordGroup } from "@inkade/ui/composites";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import React, { useEffect, useState } from "react";
@@ -111,7 +112,7 @@ export function ShortcutsPanel() {
               <div className="flex items-center justify-between gap-3 py-1">
                 <span className="text-xs text-foreground">{t(item.labelKey)}</span>
                 {shortcut ? (
-                  <Kbd className="px-1.5 font-mono text-[11px]">{shortcut}</Kbd>
+                  <KbdChordGroup chord={shortcut} size="sm" />
                 ) : (
                   <Badge size="sm" variant="outline">
                     {t("clipper.shortcutUnassigned")}

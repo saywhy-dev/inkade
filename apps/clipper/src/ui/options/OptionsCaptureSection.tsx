@@ -15,7 +15,7 @@ import {
 } from "@inkade/ui/primitives";
 import type { ClipperSettings } from "../../shared/storage.ts";
 import { HostKindPicker } from "../HostKindPicker.tsx";
-import { TagChipsInput, type TagSuggestionItem } from "../TagChipsInput.tsx";
+import { TagChipsInput, type TagSuggestionItem } from "@inkade/ui/composites";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { getHighlightColorLabel } from "../shared/clipper-ui-helpers.ts";
 import type { OptionsCaptureState } from "./useOptionsController.ts";

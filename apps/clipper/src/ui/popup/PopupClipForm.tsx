@@ -26,7 +26,7 @@ import { CropIcon } from "@solar-icons/react/linear/crop";
 import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { isAiInterpreterReady } from "../../core/interpreter.ts";
-import { TagChipsInput } from "../TagChipsInput.tsx";
+import { TagChipsInput } from "@inkade/ui/composites";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";

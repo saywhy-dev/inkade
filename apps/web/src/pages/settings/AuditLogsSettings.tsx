@@ -34,6 +34,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  SettingsEmptyCard,
 } from "@inkade/ui";
 import {
   AgentLedgerRow,
@@ -50,7 +51,7 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { getInkadeClient } from "../../lib/api.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingsSectionHeader } from "@inkade/ui";
 
 export function AuditLogsSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -282,9 +283,7 @@ export function AuditLogsSettings(): React.ReactElement {
           <SettingsTableSkeleton columns={5} rows={5} />
         )
       ) : logs.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-          {t("settings.noAuditLogs")}
-        </div>
+        <SettingsEmptyCard title={t("settings.noAuditLogs")} />
       ) : viewMode === "timeline" ? (
         <div
           className="overflow-hidden rounded-xl border border-border bg-card"

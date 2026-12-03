@@ -10,7 +10,8 @@
     "./primitives": "./src/primitives/index.ts",
     "./styles.css": "./src/theme/tokens.css",
     "./control-ui.css": "./src/control-ui/control-ui.css",
-    "./control-ui-clipper.css": "./src/control-ui/control-ui-clipper.css"
+    "./control-ui-clipper.css": "./src/control-ui/control-ui-clipper.css",
+    "./composites": "./src/composites/index.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

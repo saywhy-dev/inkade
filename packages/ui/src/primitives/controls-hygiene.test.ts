@@ -270,7 +270,7 @@ describe("controls-hygiene", () => {
       "utf8",
     );
 
-    expect(libraryPageSource).toContain('data-testid="library-bulk-bar"');
-    expect(libraryPageSource).toContain("bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]");
+    expect(libraryPageSource).toContain('testId="library-bulk-bar"');
+    expect(libraryPageSource).toContain("FloatingBulkActionBar");
   });
 });

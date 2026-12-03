@@ -6,9 +6,9 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
   cn,
+  FloatingBulkActionBar,
   Menu,
   MenuItem,
   MenuPopup,
@@ -17,7 +17,6 @@ import {
 import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
 import { FlagIcon } from "@solar-icons/react/linear/flag";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { SunIcon } from "@solar-icons/react/linear/sun";
@@ -51,27 +50,12 @@ export function TasksBulkActionBar({
   const { t } = useInkadeTranslation();
 
   return (
-    <div
-      className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-overlay)] bg-popover/96 px-3 py-2 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md md:inset-x-auto md:bottom-6 md:left-1/2 md:max-w-[94vw] md:-translate-x-1/2 md:flex-row md:flex-nowrap md:items-center md:gap-1.5 md:rounded-xl md:py-1.5"
-      data-testid="tasks-bulk-bar"
+    <FloatingBulkActionBar
+      clearLabel={t("tasks.clearSelection")}
+      onClear={onClearSelection}
+      selectedLabel={t("tasks.selectedCount", { count: selectedCount })}
+      testId="tasks-bulk-bar"
     >
-      <div className="flex items-center justify-between gap-2 md:contents">
-        <Badge className="shrink-0 tabular-nums" size="sm" variant="secondary">
-          {t("tasks.selectedCount", { count: selectedCount })}
-        </Badge>
-
-        <Button
-          aria-label={t("tasks.clearSelection")}
-          className="shrink-0 md:order-last"
-          onClick={onClearSelection}
-          size="icon-xs"
-          title={t("tasks.clearSelection")}
-          variant="ghost"
-        >
-          <CloseIcon className="size-3.5" />
-        </Button>
-      </div>
-
       <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
         {visibleOrderedTasks.length > selectedCount && (
           <Button onClick={onSelectAllVisible} size="xs" variant="ghost">
@@ -174,6 +158,6 @@ export function TasksBulkActionBar({
           </MenuPopup>
         </Menu>
       </div>
-    </div>
+    </FloatingBulkActionBar>
   );
 }

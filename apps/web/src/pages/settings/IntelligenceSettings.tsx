@@ -54,7 +54,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
 
 export function IntelligenceSettings(): React.ReactElement {

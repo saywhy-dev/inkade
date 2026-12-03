@@ -44,6 +44,7 @@ import {
   SelectValue,
   SpaceIcon,
   Textarea,
+  SettingsEmptyCard,
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
@@ -64,7 +65,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 export function ScopeRulesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -389,9 +390,7 @@ export function ScopeRulesSettings(): React.ReactElement {
       {rulesQuery.isPending ? (
         <SettingsGroupSkeleton rows={3} variant="rule" />
       ) : rules.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-          {t("settings.noRules")}
-        </div>
+        <SettingsEmptyCard title={t("settings.noRules")} />
       ) : (
         <SettingsGroup>
           {rules.map((rule) => {
