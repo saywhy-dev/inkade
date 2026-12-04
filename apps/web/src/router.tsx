@@ -325,7 +325,7 @@ function InkadeRouteErrorFallback({ error, reset }: ErrorComponentProps) {
   const detail = error instanceof Error ? error.message : String(error);
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-background p-6 text-foreground">
+    <div className="flex h-full min-h-[24rem] w-full flex-1 items-center justify-center bg-background p-6 text-foreground">
       <div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-6 shadow-sm">
         <div className="flex items-start gap-3">
           <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-destructive/25 bg-destructive/10 text-destructive">
@@ -798,6 +798,7 @@ const basepath = getAppBasePath();
 export const router = createRouter({
   routeTree,
   defaultPreload: "intent",
+  defaultErrorComponent: InkadeRouteErrorFallback,
   ...(basepath ? { basepath } : {}),
 });
 

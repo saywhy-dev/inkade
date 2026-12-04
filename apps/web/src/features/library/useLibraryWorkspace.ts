@@ -31,7 +31,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import {
+  getUnsavedNavigationBlocker,
+  useWorkspaceShellStore,
+} from "../shell/workspace-shell-store.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
 import { tagMatchesFilter } from "../shell/super-command-parser.ts";
@@ -144,12 +147,21 @@ export function useLibraryWorkspace({
     : localSelectedDocId;
   const setSelectedDocId = useCallback(
     (next: DocumentId | null) => {
+      const blocker = getUnsavedNavigationBlocker();
+      if (
+        blocker.shouldBlock &&
+        isUrlSearchControlled &&
+        urlState?.doc !== (next ?? undefined)
+      ) {
+        onUrlStateChange?.({ doc: next ?? undefined });
+        return;
+      }
       setLocalSelectedDocId(next);
       if (isUrlSearchControlled) {
         onUrlStateChange?.({ doc: next ?? undefined });
       }
     },
-    [isUrlSearchControlled, onUrlStateChange],
+    [isUrlSearchControlled, onUrlStateChange, urlState?.doc],
   );
 
   const [activeCursorDocId, setActiveCursorDocId] = useState<DocumentId | null>(null);
@@ -159,7 +171,21 @@ export function useLibraryWorkspace({
   const [openTagEditorDocId, setOpenTagEditorDocId] = useState<DocumentId | null>(null);
   const [inlineTagDraft, setInlineTagDraft] = useState("");
   const [openPriorityEditorDocId, setOpenPriorityEditorDocId] = useState<DocumentId | null>(null);
-  const [studioDocId, setStudioDocId] = useState<DocumentId | null>(null);
+  const [studioDocId, setStudioDocId] = useState<DocumentId | null>(() =>
+    viewMode !== "list" ? (urlState?.doc ?? null) : null,
+  );
+  const prevUrlDocRef = useRef<DocumentId | undefined>(urlState?.doc);
+
+  useEffect(() => {
+    const prevUrlDoc = prevUrlDocRef.current;
+    prevUrlDocRef.current = urlState?.doc;
+    if (!isUrlSearchControlled) return;
+    if (prevUrlDoc === urlState?.doc) return;
+    setLocalSelectedDocId(urlState?.doc ?? null);
+    if (viewMode !== "list") {
+      setStudioDocId(urlState?.doc ?? null);
+    }
+  }, [isUrlSearchControlled, urlState?.doc, viewMode]);
   const [splitDocId, setSplitDocId] = useState<DocumentId | null>(null);
   const [localKindFilter, setLocalKindFilter] = useState<"all" | DocumentKind>(
     () => initialKind ?? urlState?.kind ?? "all",
@@ -504,7 +530,11 @@ export function useLibraryWorkspace({
       if (!activeCursorDocId || !filteredDocs.some((d) => d.id === activeCursorDocId)) {
         setActiveCursorDocId(filteredDocs[0]?.id ?? null);
       }
-      if (studioDocId && !filteredDocs.some((d) => d.id === studioDocId)) {
+      if (
+        studioDocId &&
+        !filteredDocs.some((d) => d.id === studioDocId) &&
+        !getUnsavedNavigationBlocker().shouldBlock
+      ) {
         setStudioDocId(null);
       }
     }
@@ -632,10 +662,60 @@ export function useLibraryWorkspace({
     onBulkTagApplied: handleBulkTagApplied,
   });
 
+  const requestStudioDocChange = useCallback(
+    async (nextDocId: DocumentId | null): Promise<boolean> => {
+      if (studioDocId === nextDocId) {
+        return true;
+      }
+      const blocker = getUnsavedNavigationBlocker();
+      if (studioDocId !== null && blocker.shouldBlock) {
+        if (isUrlSearchControlled && urlState?.doc !== (nextDocId ?? undefined)) {
+          onUrlStateChange?.({ doc: nextDocId ?? undefined });
+          return false;
+        }
+        if (blocker.options?.onSaveAndLeave) {
+          const saved = await blocker.options.onSaveAndLeave();
+          if (!saved) {
+            return false;
+          }
+        }
+      }
+      setStudioDocId(nextDocId);
+      setLocalSelectedDocId(nextDocId);
+      if (isUrlSearchControlled) {
+        onUrlStateChange?.({ doc: nextDocId ?? undefined });
+      }
+      return true;
+    },
+    [isUrlSearchControlled, onUrlStateChange, studioDocId, urlState?.doc],
+  );
+
+  const handleCloseStudioDoc = useCallback(() => {
+    void requestStudioDocChange(null);
+  }, [requestStudioDocChange]);
+
   const handleViewModeChange = (next: LibraryViewMode): void => {
+    const blocker = getUnsavedNavigationBlocker();
+    if (studioDocId !== null && blocker.shouldBlock) {
+      if (isUrlSearchControlled) {
+        onUrlStateChange?.({ view: next, doc: undefined });
+        return;
+      }
+      if (blocker.options?.onSaveAndLeave) {
+        void Promise.resolve(blocker.options.onSaveAndLeave()).then((ok) => {
+          if (!ok) return;
+          setViewMode(next);
+          setStudioDocId(null);
+        });
+        return;
+      }
+    }
     setViewMode(next);
     if (next !== "list") {
       setStudioDocId(null);
+      if (isUrlSearchControlled && urlState?.doc) {
+        onUrlStateChange?.({ view: next, doc: undefined });
+      }
     }
   };
 
@@ -664,33 +744,55 @@ export function useLibraryWorkspace({
   const handleOpenStudioDoc = useCallback(
     (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>): void => {
       if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
-        if (selectedDocId && selectedDocId !== doc.id) {
-          setStudioDocId(selectedDocId);
-          setSplitDocId(doc.id);
+        const primaryDocId = studioDocId ?? selectedDocId;
+        if (primaryDocId && primaryDocId !== doc.id) {
+          if (studioDocId !== primaryDocId) {
+            void requestStudioDocChange(primaryDocId).then((ok) => {
+              if (ok) {
+                setSplitDocId(doc.id);
+              }
+            });
+          } else {
+            setSplitDocId(doc.id);
+          }
           return;
         }
         useWorkspaceShellStore.getState().openSplitDocument(doc.id);
       }
-      setSelectedDocId(doc.id);
       setActiveCursorDocId(doc.id);
       if (onSelectDocument) {
+        setSelectedDocId(doc.id);
         onSelectDocument(doc);
         return;
       }
-      setStudioDocId(doc.id);
+      void requestStudioDocChange(doc.id);
     },
-    [isLgUp, onSelectDocument, selectedDocId, setSelectedDocId],
+    [
+      isLgUp,
+      onSelectDocument,
+      requestStudioDocChange,
+      selectedDocId,
+      setSelectedDocId,
+      studioDocId,
+    ],
   );
 
   const handleSplitFromStudio = (doc: DocumentSummary): void => {
-    if (selectedDocId && selectedDocId !== doc.id) {
-      setStudioDocId(selectedDocId);
-      setSplitDocId(doc.id);
+    const primaryDocId = studioDocId ?? selectedDocId;
+    if (primaryDocId && primaryDocId !== doc.id) {
+      if (studioDocId !== primaryDocId) {
+        void requestStudioDocChange(primaryDocId).then((ok) => {
+          if (ok) {
+            setSplitDocId(doc.id);
+          }
+        });
+      } else {
+        setSplitDocId(doc.id);
+      }
       return;
     }
     useWorkspaceShellStore.getState().openSplitDocument(doc.id);
-    setSelectedDocId(doc.id);
-    setStudioDocId(doc.id);
+    void requestStudioDocChange(doc.id);
   };
 
   const handleResetFilters = (): void => {
@@ -860,6 +962,8 @@ export function useLibraryWorkspace({
     setOpenPriorityEditorDocId,
     studioDocId,
     setStudioDocId,
+    handleCloseStudioDoc,
+    requestStudioDocChange,
     splitDocId,
     setSplitDocId,
     kindFilter,

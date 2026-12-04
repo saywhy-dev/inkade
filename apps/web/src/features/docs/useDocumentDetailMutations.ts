@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  stripLeadingDuplicateTitle,
   type AuditBatchId,
   type BatchOutlineNodesResult,
   type BatchRollbackConflict,
@@ -41,6 +42,8 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+
+const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
 
 export interface UseDocumentDetailMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -153,16 +156,42 @@ export function useDocumentDetailMutations({
   );
 
   const saveMutation = useMutation({
-    mutationFn: (payload: {
+    mutationFn: async (payload: {
       readonly targetDocId: DocumentId;
       readonly markdown: string;
       readonly expectedVersion: number;
       readonly silent?: boolean;
-    }) =>
-      client.documents.update(payload.targetDocId, {
-        contentMarkdown: payload.markdown,
-        expectedVersion: payload.expectedVersion,
-      }),
+    }) => {
+      try {
+        return await client.documents.update(payload.targetDocId, {
+          contentMarkdown: payload.markdown,
+          expectedVersion: payload.expectedVersion,
+        });
+      } catch (err) {
+        if (
+          err instanceof InkadeApiError &&
+          (err.status === 409 || err.code === "VERSION_CONFLICT")
+        ) {
+          const latest = await client.documents.get(payload.targetDocId).catch(() => null);
+          if (latest) {
+            const normalizedLatest = stripLeadingDuplicateTitle(
+              latest.contentMarkdown,
+              latest.title,
+            );
+            if (
+              latest.contentMarkdown === payload.markdown ||
+              normalizedLatest === payload.markdown
+            ) {
+              return latest;
+            }
+            if (typeof err === "object" && err !== null) {
+              conflictLatestDocMap.set(err, latest);
+            }
+          }
+        }
+        throw err;
+      }
+    },
     onSuccess: (updated, vars) => {
       queryClient.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
@@ -187,11 +216,17 @@ export function useDocumentDetailMutations({
       if (err instanceof InkadeApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
         setHasConflict(true);
         setAutosaveStatus("unsaved");
-        try {
-          const latest = await client.documents.get(vars.targetDocId);
-          setConflictServerDoc(latest);
-        } catch {
-          // ignore secondary fetch failure
+        const cachedLatest =
+          typeof err === "object" && err !== null ? conflictLatestDocMap.get(err) : undefined;
+        if (cachedLatest) {
+          setConflictServerDoc(cachedLatest);
+        } else {
+          try {
+            const latest = await client.documents.get(vars.targetDocId);
+            setConflictServerDoc(latest);
+          } catch {
+            // ignore secondary fetch failure
+          }
         }
         inkadeNotifier.error(t("document.conflictToastTitle"), t("document.conflictToastDesc"));
         return;

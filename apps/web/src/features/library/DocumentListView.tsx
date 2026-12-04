@@ -96,7 +96,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     bulkTagDraft,
     setBulkTagDraft,
     studioDocId,
-    setStudioDocId,
+    handleCloseStudioDoc,
     splitDocId,
     setSplitDocId,
     kindFilter,
@@ -281,7 +281,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         }
         testId="library-header"
         title={
-          <Button onClick={() => setStudioDocId(null)} size="xs" variant="ghost">
+          <Button onClick={handleCloseStudioDoc} size="xs" variant="ghost">
             <ArrowLeftIcon />
             {t("library.backToStudio")}
           </Button>
@@ -300,6 +300,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               documentId={studioDocId}
               embeddedInList
               externalSplitDocId={splitDocId}
+              key={studioDocId}
               onExternalSplitClear={() => setSplitDocId(null)}
               readonly={isReadOnly}
               spaces={spaces}
@@ -762,6 +763,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     documentId={selectedDocId}
                     embeddedInList
                     externalSplitDocId={splitDocId}
+                    key={selectedDocId}
                     listPaneHidden={listPaneHidden}
                     onExternalSplitClear={() => setSplitDocId(null)}
                     onToggleListPane={handleToggleListPane}

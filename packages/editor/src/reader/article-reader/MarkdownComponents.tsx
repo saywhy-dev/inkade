@@ -5,6 +5,7 @@ import {
   INKADE_PENDING_FENCE_LANG,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
+  safeDecodeUriComponent,
   type AdeThreadBinding,
   type ArtifactSandboxTicket,
   type DocumentArtifactId,
@@ -266,7 +267,7 @@ function MarkdownAnchor({
 
   if (href?.startsWith("ade-thread:")) {
     const [idPart] = href.slice("ade-thread:".length).split("?");
-    const bindingId = decodeURIComponent(idPart ?? "");
+    const bindingId = safeDecodeUriComponent(idPart ?? "");
     return (
       <button
         className="mx-0.5 inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary/25 bg-brand-subtle px-2 py-0.5 text-xs font-medium text-brand-subtle-foreground hover:bg-brand-subtle/80"
@@ -280,7 +281,7 @@ function MarkdownAnchor({
   }
 
   if (href?.startsWith("wikilink:") && ctx) {
-    const fullTarget = decodeURIComponent(href.slice("wikilink:".length));
+    const fullTarget = safeDecodeUriComponent(href.slice("wikilink:".length));
     const baseTarget = (fullTarget.split("#")[0] ?? fullTarget).trim().toLowerCase();
     const matchedDoc = ctx.docsByKey.get(baseTarget);
     const matchedSpace = matchedDoc ? ctx.spaceById.get(matchedDoc.spaceId) : undefined;

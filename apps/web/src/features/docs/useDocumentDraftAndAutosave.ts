@@ -9,11 +9,17 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ArticleEditorHandle, MarginaliaAnchorPosition } from "@inkade/editor";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
 import { useUnsavedChangesBlocker } from "../shell/navigation.ts";
 import type { ActiveHeadingStore } from "./types.ts";
 import type { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+
+export interface AutosaveFlightState {
+  inFlight: boolean;
+  pendingMarkdown: string | null;
+  latestAckVersion: number;
+}
 
 export interface UseDocumentDraftAndAutosaveOptions {
   readonly documentId: DocumentId;
@@ -202,7 +208,134 @@ export function useDocumentDraftAndAutosave({
     event.returnValue = "";
   });
 
-  const { mutate: triggerSaveDocument } = saveMutation;
+  const { mutateAsync: triggerSaveDocumentAsync } = saveMutation;
+  const saveMutateAsyncRef = useRef(triggerSaveDocumentAsync);
+  saveMutateAsyncRef.current = triggerSaveDocumentAsync;
+
+  const flightRef = useRef<{
+    docId: DocumentId;
+    state: AutosaveFlightState;
+    pendingSilent: boolean;
+    activePromise: Promise<boolean> | null;
+    disposed: boolean;
+  }>({
+    docId: documentId,
+    state: {
+      inFlight: false,
+      pendingMarkdown: null,
+      latestAckVersion: doc?.id === documentId ? doc.version : 0,
+    },
+    pendingSilent: true,
+    activePromise: null,
+    disposed: false,
+  });
+
+  useEffect(() => {
+    const flight = flightRef.current;
+    flight.disposed = false;
+    return () => {
+      flight.disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const flight = flightRef.current;
+    if (flight.docId !== documentId) {
+      flight.docId = documentId;
+      flight.state = {
+        inFlight: false,
+        pendingMarkdown: null,
+        latestAckVersion: doc?.id === documentId ? doc.version : 0,
+      };
+      flight.pendingSilent = true;
+      flight.activePromise = null;
+      return;
+    }
+    if (doc && doc.id === documentId && doc.version > flight.state.latestAckVersion) {
+      flight.state.latestAckVersion = doc.version;
+    }
+  }, [doc, documentId]);
+
+  const enqueueSingleFlightSave = useCallback(
+    (payload: {
+      readonly targetDocId: DocumentId;
+      readonly markdown: string;
+      readonly expectedVersion: number;
+      readonly silent?: boolean;
+    }): Promise<boolean> => {
+      const flight = flightRef.current;
+      if (flight.disposed || payload.targetDocId !== flight.docId) {
+        return Promise.resolve(false);
+      }
+      if (payload.expectedVersion > flight.state.latestAckVersion) {
+        flight.state.latestAckVersion = payload.expectedVersion;
+      }
+      if (flight.state.inFlight) {
+        flight.state.pendingMarkdown = payload.markdown;
+        if (payload.silent === false) {
+          flight.pendingSilent = false;
+        }
+        setAutosaveStatus("saving");
+        return flight.activePromise ?? Promise.resolve(true);
+      }
+
+      flight.state.inFlight = true;
+      flight.state.pendingMarkdown = null;
+      const runLoop = async (): Promise<boolean> => {
+        let currentMarkdown = payload.markdown;
+        let currentSilent = payload.silent ?? true;
+        try {
+          while (true) {
+            if (flight.disposed || payload.targetDocId !== flight.docId) {
+              return false;
+            }
+            setAutosaveStatus("saving");
+            const updated = await saveMutateAsyncRef.current({
+              targetDocId: payload.targetDocId,
+              markdown: currentMarkdown,
+              expectedVersion: flight.state.latestAckVersion,
+              silent: currentSilent,
+            });
+            flight.state.latestAckVersion = Math.max(
+              flight.state.latestAckVersion,
+              updated.version,
+            );
+            if (flight.disposed || payload.targetDocId !== flight.docId) {
+              return false;
+            }
+            if (
+              flight.state.pendingMarkdown !== null &&
+              flight.state.pendingMarkdown !== currentMarkdown
+            ) {
+              currentMarkdown = flight.state.pendingMarkdown;
+              currentSilent = flight.pendingSilent;
+              flight.state.pendingMarkdown = null;
+              flight.pendingSilent = true;
+              continue;
+            }
+            flight.state.pendingMarkdown = null;
+            flight.pendingSilent = true;
+            return true;
+          }
+        } catch {
+          flight.state.pendingMarkdown = null;
+          flight.pendingSilent = true;
+          return false;
+        } finally {
+          if (flight.docId === payload.targetDocId) {
+            flight.state.inFlight = false;
+            flight.activePromise = null;
+          }
+        }
+      };
+
+      const promise = runLoop();
+      flight.activePromise = promise;
+      return promise;
+    },
+    [setAutosaveStatus],
+  );
+
   const autosaveDocId = doc?.id ?? null;
   const autosaveDocVersion = doc?.version ?? null;
   const runDebouncedAutosave = useCallback(
@@ -211,10 +344,9 @@ export function useDocumentDraftAndAutosave({
       readonly markdown: string;
       readonly expectedVersion: number;
     }) => {
-      setAutosaveStatus("saving");
-      triggerSaveDocument({ ...payload, silent: true });
+      void enqueueSingleFlightSave({ ...payload, silent: true });
     },
-    [setAutosaveStatus, triggerSaveDocument],
+    [enqueueSingleFlightSave],
   );
   const debouncedAutosave = useDebounceCallback(runDebouncedAutosave, 1500);
 
@@ -223,7 +355,7 @@ export function useDocumentDraftAndAutosave({
       debouncedAutosave.cancel();
       return;
     }
-    setAutosaveStatus("unsaved");
+    setAutosaveStatus(flightRef.current.state.inFlight ? "saving" : "unsaved");
     debouncedAutosave({
       targetDocId: autosaveDocId,
       markdown: draftMarkdown,
@@ -251,10 +383,14 @@ export function useDocumentDraftAndAutosave({
     (markdown: string, expectedVersion: number) => {
       debouncedAutosave.cancel();
       latestDraftRef.current = markdown;
-      setAutosaveStatus("saving");
-      saveMutation.mutate({ targetDocId: documentId, markdown, expectedVersion });
+      void enqueueSingleFlightSave({
+        targetDocId: documentId,
+        markdown,
+        expectedVersion,
+        silent: false,
+      });
     },
-    [debouncedAutosave, documentId, latestDraftRef, saveMutation, setAutosaveStatus],
+    [debouncedAutosave, documentId, enqueueSingleFlightSave, latestDraftRef],
   );
 
   const handleSaveForLeave = useCallback(async (): Promise<boolean> => {
@@ -262,22 +398,17 @@ export function useDocumentDraftAndAutosave({
     debouncedAutosave.cancel();
     const markdown = editorRef.current?.flushMarkdown() ?? latestDraftRef.current;
     latestDraftRef.current = markdown;
-    setAutosaveStatus("saving");
-    try {
-      await saveMutation.mutateAsync({
-        targetDocId: documentId,
-        markdown,
-        expectedVersion: doc.version,
-        silent: true,
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }, [debouncedAutosave, doc, documentId, editorRef, isReadOnly, latestDraftRef, saveMutation, setAutosaveStatus]);
+    return enqueueSingleFlightSave({
+      targetDocId: documentId,
+      markdown,
+      expectedVersion: doc.version,
+      silent: true,
+    });
+  }, [debouncedAutosave, doc, documentId, editorRef, enqueueSingleFlightSave, isReadOnly, latestDraftRef]);
 
   const handleDiscardForLeave = useCallback((): void => {
     debouncedAutosave.cancel();
+    flightRef.current.state.pendingMarkdown = null;
     latestDraftRef.current = canonicalEditorBody;
     setDraftMarkdown(canonicalEditorBody);
     setIsDirty(false);

@@ -52,7 +52,11 @@ import {
   useInboxLocalState,
 } from "./inbox-local-state.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
-import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+import {
+  isEditableEventTarget,
+  isImeEvent,
+  isTextEditableEventTarget,
+} from "../shell/shortcuts.ts";
 import {
   formatSnoozeUntilShort,
   getInboxItemSubtitle,
@@ -238,6 +242,16 @@ export function useInboxTriage({
     [spaces, inboxSpaceId],
   );
 
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const {
     active: unifiedItems,
     snoozed: snoozedItems,
@@ -249,6 +263,7 @@ export function useInboxTriage({
         bindings: allBindings,
         briefingRuns: briefingRunsQuery.data ?? [],
         inboxSpaceId,
+        nowMs,
         recentApprovalIds,
         bindingSnoozeMap: inboxLocalState.snoozeMap,
         bindingUnreadMap: inboxLocalState.unreadMap,
@@ -260,6 +275,7 @@ export function useInboxTriage({
       briefingRunsQuery.data,
       docLatestBatchMap,
       inboxSpaceId,
+      nowMs,
       recentApprovalIds,
       inboxLocalState.snoozeMap,
       inboxLocalState.unreadMap,
@@ -314,6 +330,8 @@ export function useInboxTriage({
     () => filteredItems.find((item) => item.id === selectedItemId) ?? null,
     [filteredItems, selectedItemId],
   );
+  const selectedItemIdRef = useRef<string | null>(selectedItemId);
+  selectedItemIdRef.current = selectedItemId;
 
   const selectedDoc = useMemo<DocumentSummary | null>(() => {
     if (!selectedItem) return null;
@@ -405,6 +423,65 @@ export function useInboxTriage({
     [filteredItems],
   );
 
+  const advanceSelectionIfActive = useCallback(
+    (removedItemId: string): void => {
+      if (selectedItemIdRef.current !== removedItemId) {
+        return;
+      }
+      setSelectedItemId(getNextSelectionIdAfterRemoving(removedItemId));
+    },
+    [getNextSelectionIdAfterRemoving, setSelectedItemId],
+  );
+
+  const resolveDocItemId = useCallback(
+    (docId: DocumentId, fallbackPrefix: "clip" | "rev" = "clip"): string => {
+      if (
+        selectedItem &&
+        (selectedItem.kind === "clip" || selectedItem.kind === "digest") &&
+        selectedItem.doc.id === docId
+      ) {
+        return selectedItem.id;
+      }
+      for (const list of [filteredItems, unifiedItems, snoozedItems]) {
+        const match = list.find(
+          (entry) =>
+            (entry.kind === "clip" || entry.kind === "digest") && entry.doc.id === docId,
+        );
+        if (match) return match.id;
+      }
+      return `${fallbackPrefix}:${docId}`;
+    },
+    [filteredItems, selectedItem, snoozedItems, unifiedItems],
+  );
+
+  const resolveBindingItemId = useCallback(
+    (bindingId: ThreadBindingId): string => {
+      if (
+        selectedItem &&
+        (selectedItem.kind === "blocking_question" ||
+          selectedItem.kind === "failed" ||
+          selectedItem.kind === "completed" ||
+          selectedItem.kind === "attention") &&
+        selectedItem.binding.id === bindingId
+      ) {
+        return selectedItem.id;
+      }
+      for (const list of [filteredItems, unifiedItems, snoozedItems]) {
+        const match = list.find(
+          (entry) =>
+            (entry.kind === "blocking_question" ||
+              entry.kind === "failed" ||
+              entry.kind === "completed" ||
+              entry.kind === "attention") &&
+            entry.binding.id === bindingId,
+        );
+        if (match) return match.id;
+      }
+      return `fail:${bindingId}`;
+    },
+    [filteredItems, selectedItem, snoozedItems, unifiedItems],
+  );
+
   const invalidateAllTriageQueries = useCallback(
     (docId?: DocumentId) => {
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
@@ -442,34 +519,78 @@ export function useInboxTriage({
     [invalidateAllTriageQueries],
   );
 
-  const moveToSpaceMutation = useMutation({
-    mutationFn: (vars: { readonly doc: DocumentSummary; readonly spaceId: SpaceId }) =>
+  const moveToSpaceBase = useMutation({
+    mutationFn: (vars: {
+      readonly doc: DocumentSummary;
+      readonly spaceId: SpaceId;
+      readonly itemId: string;
+    }) =>
       client.documents.update(vars.doc.id, {
         spaceId: vars.spaceId,
         triage: { archived: true },
       }),
     onSuccess: (updated, vars) => {
-      const itemId = selectedItem?.id ?? `clip:${vars.doc.id}`;
-      setSelectedItemId(getNextSelectionIdAfterRemoving(itemId));
-      animateTriageExit(itemId, updated.id);
+      advanceSelectionIfActive(vars.itemId);
+      animateTriageExit(vars.itemId, updated.id);
       notifier.success(t("inbox.movedToSpace"), updated.title);
     },
     onError: (err) => notifier.error(t("inbox.moveFailed"), err),
   });
 
-  const archiveOutMutation = useMutation({
-    mutationFn: async (doc: DocumentSummary) => {
-      const targetSpaceId = doc.spaceId === inboxSpaceId ? researchSpaceId : doc.spaceId;
-      const updated = await client.documents.update(doc.id, {
+  const { mutate: moveToSpaceBaseMutate, mutateAsync: moveToSpaceBaseMutateAsync } =
+    moveToSpaceBase;
+  const moveToSpaceMutate = useCallback(
+    (
+      vars: {
+        readonly doc: DocumentSummary;
+        readonly spaceId: SpaceId;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof moveToSpaceBaseMutate>[1],
+    ) => {
+      moveToSpaceBaseMutate(
+        { ...vars, itemId: vars.itemId ?? resolveDocItemId(vars.doc.id, "clip") },
+        options,
+      );
+    },
+    [moveToSpaceBaseMutate, resolveDocItemId],
+  );
+  const moveToSpaceMutateAsync = useCallback(
+    (
+      vars: {
+        readonly doc: DocumentSummary;
+        readonly spaceId: SpaceId;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof moveToSpaceBaseMutateAsync>[1],
+    ) =>
+      moveToSpaceBaseMutateAsync(
+        { ...vars, itemId: vars.itemId ?? resolveDocItemId(vars.doc.id, "clip") },
+        options,
+      ),
+    [moveToSpaceBaseMutateAsync, resolveDocItemId],
+  );
+  const moveToSpaceMutation = useMemo(
+    () => ({
+      ...moveToSpaceBase,
+      mutate: moveToSpaceMutate,
+      mutateAsync: moveToSpaceMutateAsync,
+    }),
+    [moveToSpaceBase, moveToSpaceMutate, moveToSpaceMutateAsync],
+  );
+
+  const archiveOutBase = useMutation({
+    mutationFn: async (vars: { readonly doc: DocumentSummary; readonly itemId: string }) => {
+      const targetSpaceId = vars.doc.spaceId === inboxSpaceId ? researchSpaceId : vars.doc.spaceId;
+      const updated = await client.documents.update(vars.doc.id, {
         spaceId: targetSpaceId,
         triage: { archived: true },
       });
-      return { updated, originalDoc: doc };
+      return { updated, originalDoc: vars.doc };
     },
-    onSuccess: ({ updated, originalDoc }) => {
-      const itemId = selectedItem?.id ?? `clip:${originalDoc.id}`;
-      setSelectedItemId(getNextSelectionIdAfterRemoving(itemId));
-      animateTriageExit(itemId, updated.id);
+    onSuccess: ({ updated, originalDoc }, vars) => {
+      advanceSelectionIfActive(vars.itemId);
+      animateTriageExit(vars.itemId, updated.id);
       const undoOpts = {
         title: t("inbox.archivedToast"),
         description: updated.title,
@@ -479,7 +600,7 @@ export function useInboxTriage({
             triage: { archived: originalDoc.triage?.archived ?? false },
           });
           invalidateAllTriageQueries(originalDoc.id);
-          setSelectedItemId(`clip:${originalDoc.id}`);
+          setSelectedItemId(vars.itemId);
           notifier.success(t("inbox.restoredClip"), originalDoc.title);
         },
       };
@@ -492,10 +613,45 @@ export function useInboxTriage({
     onError: (err) => notifier.error(t("inbox.archiveFailed"), err),
   });
 
-  const snoozeItemMutation = useMutation({
+  const { mutate: archiveOutBaseMutate, mutateAsync: archiveOutBaseMutateAsync } = archiveOutBase;
+  const archiveOutMutate = useCallback(
+    (
+      arg: DocumentSummary | { readonly doc: DocumentSummary; readonly itemId?: string | undefined },
+      options?: Parameters<typeof archiveOutBaseMutate>[1],
+    ) => {
+      const doc = "doc" in arg ? arg.doc : arg;
+      const itemId =
+        ("doc" in arg ? arg.itemId : undefined) ?? resolveDocItemId(doc.id, "clip");
+      archiveOutBaseMutate({ doc, itemId }, options);
+    },
+    [archiveOutBaseMutate, resolveDocItemId],
+  );
+  const archiveOutMutateAsync = useCallback(
+    (
+      arg: DocumentSummary | { readonly doc: DocumentSummary; readonly itemId?: string | undefined },
+      options?: Parameters<typeof archiveOutBaseMutateAsync>[1],
+    ) => {
+      const doc = "doc" in arg ? arg.doc : arg;
+      const itemId =
+        ("doc" in arg ? arg.itemId : undefined) ?? resolveDocItemId(doc.id, "clip");
+      return archiveOutBaseMutateAsync({ doc, itemId }, options);
+    },
+    [archiveOutBaseMutateAsync, resolveDocItemId],
+  );
+  const archiveOutMutation = useMemo(
+    () => ({
+      ...archiveOutBase,
+      mutate: archiveOutMutate,
+      mutateAsync: archiveOutMutateAsync,
+    }),
+    [archiveOutBase, archiveOutMutate, archiveOutMutateAsync],
+  );
+
+  const snoozeItemBase = useMutation({
     mutationFn: async (vars: {
       readonly item: UnifiedInboxEntry;
       readonly untilIso: string | null;
+      readonly itemId: string;
     }) => {
       if (vars.item.kind === "clip" || vars.item.kind === "digest") {
         await client.documents.update(vars.item.doc.id, {
@@ -506,11 +662,11 @@ export function useInboxTriage({
       }
       return vars;
     },
-    onSuccess: ({ item, untilIso }) => {
+    onSuccess: ({ item, untilIso, itemId }) => {
       setSnoozePopoverOpen(false);
-      setSelectedItemId(getNextSelectionIdAfterRemoving(item.id));
+      advanceSelectionIfActive(itemId);
       if (item.kind === "clip" || item.kind === "digest") {
-        animateTriageExit(item.id, item.doc.id);
+        animateTriageExit(itemId, item.doc.id);
       }
       if (untilIso) {
         notifier.success(t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) }));
@@ -520,6 +676,40 @@ export function useInboxTriage({
     },
     onError: (err) => notifier.error(t("inbox.snoozeFailed"), err),
   });
+
+  const { mutate: snoozeItemBaseMutate, mutateAsync: snoozeItemBaseMutateAsync } = snoozeItemBase;
+  const snoozeItemMutate = useCallback(
+    (
+      vars: {
+        readonly item: UnifiedInboxEntry;
+        readonly untilIso: string | null;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof snoozeItemBaseMutate>[1],
+    ) => {
+      snoozeItemBaseMutate({ ...vars, itemId: vars.itemId ?? vars.item.id }, options);
+    },
+    [snoozeItemBaseMutate],
+  );
+  const snoozeItemMutateAsync = useCallback(
+    (
+      vars: {
+        readonly item: UnifiedInboxEntry;
+        readonly untilIso: string | null;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof snoozeItemBaseMutateAsync>[1],
+    ) => snoozeItemBaseMutateAsync({ ...vars, itemId: vars.itemId ?? vars.item.id }, options),
+    [snoozeItemBaseMutateAsync],
+  );
+  const snoozeItemMutation = useMemo(
+    () => ({
+      ...snoozeItemBase,
+      mutate: snoozeItemMutate,
+      mutateAsync: snoozeItemMutateAsync,
+    }),
+    [snoozeItemBase, snoozeItemMutate, snoozeItemMutateAsync],
+  );
 
   const toggleUnreadMutation = useMutation({
     mutationFn: async (item: UnifiedInboxEntry) => {
@@ -593,9 +783,13 @@ export function useInboxTriage({
     onError: (err) => notifier.error(t("inbox.archiveFailed"), err),
   });
 
-  const convertToArticleMutation = useMutation({
-    mutationFn: async (doc: DocumentSummary | DocumentRecord) => {
-      const fullDoc = "contentMarkdown" in doc ? doc : await client.documents.get(doc.id);
+  const convertToArticleBase = useMutation({
+    mutationFn: async (vars: {
+      readonly doc: DocumentSummary | DocumentRecord;
+      readonly itemId: string;
+    }) => {
+      const fullDoc =
+        "contentMarkdown" in vars.doc ? vars.doc : await client.documents.get(vars.doc.id);
       const article = await client.documents.create({
         spaceId: researchSpaceId,
         kind: "article",
@@ -607,10 +801,9 @@ export function useInboxTriage({
       await client.documents.trash(fullDoc.id);
       return { article, origId: fullDoc.id };
     },
-    onSuccess: ({ article, origId }) => {
-      const itemId = selectedItem?.id ?? `clip:${origId}`;
-      setSelectedItemId(getNextSelectionIdAfterRemoving(itemId));
-      animateTriageExit(itemId, origId);
+    onSuccess: ({ article, origId }, vars) => {
+      advanceSelectionIfActive(vars.itemId);
+      animateTriageExit(vars.itemId, origId);
       const targetSpaceName =
         spaces.find((s) => s.id === researchSpaceId)?.name ?? researchSpaceId;
       notifier.success(
@@ -621,18 +814,59 @@ export function useInboxTriage({
     onError: (err) => notifier.error(t("inbox.convertFailed"), err),
   });
 
-  const trashMutation = useMutation({
-    mutationFn: (docId: DocumentId) => client.documents.trash(docId),
-    onSuccess: (trashed) => {
-      const itemId = selectedItem?.id ?? `clip:${trashed.id}`;
-      setSelectedItemId(getNextSelectionIdAfterRemoving(itemId));
-      animateTriageExit(itemId, trashed.id);
+  const { mutate: convertToArticleBaseMutate, mutateAsync: convertToArticleBaseMutateAsync } =
+    convertToArticleBase;
+  const convertToArticleMutate = useCallback(
+    (
+      arg:
+        | DocumentSummary
+        | DocumentRecord
+        | { readonly doc: DocumentSummary | DocumentRecord; readonly itemId?: string | undefined },
+      options?: Parameters<typeof convertToArticleBaseMutate>[1],
+    ) => {
+      const doc = "doc" in arg ? arg.doc : arg;
+      const itemId =
+        ("doc" in arg ? arg.itemId : undefined) ?? resolveDocItemId(doc.id, "clip");
+      convertToArticleBaseMutate({ doc, itemId }, options);
+    },
+    [convertToArticleBaseMutate, resolveDocItemId],
+  );
+  const convertToArticleMutateAsync = useCallback(
+    (
+      arg:
+        | DocumentSummary
+        | DocumentRecord
+        | { readonly doc: DocumentSummary | DocumentRecord; readonly itemId?: string | undefined },
+      options?: Parameters<typeof convertToArticleBaseMutateAsync>[1],
+    ) => {
+      const doc = "doc" in arg ? arg.doc : arg;
+      const itemId =
+        ("doc" in arg ? arg.itemId : undefined) ?? resolveDocItemId(doc.id, "clip");
+      return convertToArticleBaseMutateAsync({ doc, itemId }, options);
+    },
+    [convertToArticleBaseMutateAsync, resolveDocItemId],
+  );
+  const convertToArticleMutation = useMemo(
+    () => ({
+      ...convertToArticleBase,
+      mutate: convertToArticleMutate,
+      mutateAsync: convertToArticleMutateAsync,
+    }),
+    [convertToArticleBase, convertToArticleMutate, convertToArticleMutateAsync],
+  );
+
+  const trashBase = useMutation({
+    mutationFn: (vars: { readonly docId: DocumentId; readonly itemId: string }) =>
+      client.documents.trash(vars.docId),
+    onSuccess: (trashed, vars) => {
+      advanceSelectionIfActive(vars.itemId);
+      animateTriageExit(vars.itemId, trashed.id);
       const undoOpts = {
         title: t("inbox.removedClip", { title: trashed.title }),
         onUndo: async () => {
           await client.documents.restore(trashed.id);
           invalidateAllTriageQueries(trashed.id);
-          setSelectedItemId(`clip:${trashed.id}`);
+          setSelectedItemId(vars.itemId);
           notifier.success(t("inbox.restoredClip"), trashed.title);
         },
       };
@@ -645,10 +879,45 @@ export function useInboxTriage({
     onError: (err) => notifier.error(t("inbox.trashFailed"), err),
   });
 
-  const applyReviewMutation = useMutation({
+  const { mutate: trashBaseMutate, mutateAsync: trashBaseMutateAsync } = trashBase;
+  const trashMutate = useCallback(
+    (
+      arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof trashBaseMutate>[1],
+    ) => {
+      const docId = typeof arg === "string" ? arg : arg.docId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, "clip");
+      trashBaseMutate({ docId, itemId }, options);
+    },
+    [resolveDocItemId, trashBaseMutate],
+  );
+  const trashMutateAsync = useCallback(
+    (
+      arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof trashBaseMutateAsync>[1],
+    ) => {
+      const docId = typeof arg === "string" ? arg : arg.docId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, "clip");
+      return trashBaseMutateAsync({ docId, itemId }, options);
+    },
+    [resolveDocItemId, trashBaseMutateAsync],
+  );
+  const trashMutation = useMemo(
+    () => ({
+      ...trashBase,
+      mutate: trashMutate,
+      mutateAsync: trashMutateAsync,
+    }),
+    [trashBase, trashMutate, trashMutateAsync],
+  );
+
+  const applyReviewBase = useMutation({
     mutationFn: async (vars: {
       readonly doc: DocumentRecord;
       readonly resolvedMarkdown: string;
+      readonly itemId: string;
     }) => {
       if (vars.resolvedMarkdown !== vars.doc.contentMarkdown) {
         return client.documents.update(vars.doc.id, {
@@ -660,27 +929,108 @@ export function useInboxTriage({
       }
       return client.documents.markAgentUpdateRead(vars.doc.id);
     },
-    onSuccess: (updated) => {
-      setSelectedItemId(getNextSelectionIdAfterRemoving(`rev:${updated.id}`));
+    onSuccess: (updated, vars) => {
+      advanceSelectionIfActive(vars.itemId);
       invalidateAllTriageQueries(updated.id);
       notifier.success(t("reviewCenter.reviewAppliedToast"));
     },
     onError: (err) => notifier.error(t("reviewCenter.reviewApplyFailed"), err),
   });
 
-  const markReadMutation = useMutation({
-    mutationFn: (docId: DocumentId) => client.documents.acknowledgeSilent(docId),
-    onSuccess: (updated) => {
-      setSelectedItemId(getNextSelectionIdAfterRemoving(`rev:${updated.id}`));
+  const { mutate: applyReviewBaseMutate, mutateAsync: applyReviewBaseMutateAsync } =
+    applyReviewBase;
+  const applyReviewMutate = useCallback(
+    (
+      vars: {
+        readonly doc: DocumentRecord;
+        readonly resolvedMarkdown: string;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof applyReviewBaseMutate>[1],
+    ) => {
+      applyReviewBaseMutate(
+        { ...vars, itemId: vars.itemId ?? resolveDocItemId(vars.doc.id, "rev") },
+        options,
+      );
+    },
+    [applyReviewBaseMutate, resolveDocItemId],
+  );
+  const applyReviewMutateAsync = useCallback(
+    (
+      vars: {
+        readonly doc: DocumentRecord;
+        readonly resolvedMarkdown: string;
+        readonly itemId?: string | undefined;
+      },
+      options?: Parameters<typeof applyReviewBaseMutateAsync>[1],
+    ) =>
+      applyReviewBaseMutateAsync(
+        { ...vars, itemId: vars.itemId ?? resolveDocItemId(vars.doc.id, "rev") },
+        options,
+      ),
+    [applyReviewBaseMutateAsync, resolveDocItemId],
+  );
+  const applyReviewMutation = useMemo(
+    () => ({
+      ...applyReviewBase,
+      mutate: applyReviewMutate,
+      mutateAsync: applyReviewMutateAsync,
+    }),
+    [applyReviewBase, applyReviewMutate, applyReviewMutateAsync],
+  );
+
+  const markReadBase = useMutation({
+    mutationFn: (vars: { readonly docId: DocumentId; readonly itemId: string }) =>
+      client.documents.acknowledgeSilent(vars.docId),
+    onSuccess: (updated, vars) => {
+      advanceSelectionIfActive(vars.itemId);
       invalidateAllTriageQueries(updated.id);
       notifier.success(t("reviewCenter.reviewMarkedReadToast"));
     },
     onError: (err) => notifier.error(t("reviewCenter.reviewApplyFailed"), err),
   });
 
-  const undoBatchMutation = useMutation({
-    mutationFn: (vars: { readonly batchId: AuditBatchId; readonly force?: boolean | undefined }) =>
-      client.auditLogs.rollbackBatch(vars.batchId, vars.force ? { force: true } : undefined),
+  const { mutate: markReadBaseMutate, mutateAsync: markReadBaseMutateAsync } = markReadBase;
+  const markReadMutate = useCallback(
+    (
+      arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof markReadBaseMutate>[1],
+    ) => {
+      const docId = typeof arg === "string" ? arg : arg.docId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, "rev");
+      markReadBaseMutate({ docId, itemId }, options);
+    },
+    [markReadBaseMutate, resolveDocItemId],
+  );
+  const markReadMutateAsync = useCallback(
+    (
+      arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof markReadBaseMutateAsync>[1],
+    ) => {
+      const docId = typeof arg === "string" ? arg : arg.docId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, "rev");
+      return markReadBaseMutateAsync({ docId, itemId }, options);
+    },
+    [markReadBaseMutateAsync, resolveDocItemId],
+  );
+  const markReadMutation = useMemo(
+    () => ({
+      ...markReadBase,
+      mutate: markReadMutate,
+      mutateAsync: markReadMutateAsync,
+    }),
+    [markReadBase, markReadMutate, markReadMutateAsync],
+  );
+
+  const undoBatchBase = useMutation({
+    mutationFn: (vars: {
+      readonly batchId: AuditBatchId;
+      readonly force?: boolean | undefined;
+      readonly itemId?: string | undefined;
+      readonly docId?: DocumentId | undefined;
+    }) => client.auditLogs.rollbackBatch(vars.batchId, vars.force ? { force: true } : undefined),
     onSuccess: (result, vars) => {
       if (result.conflicts.length > 0 && !vars.force) {
         setRollbackConflictPrompt({
@@ -690,14 +1040,84 @@ export function useInboxTriage({
         return;
       }
       setRollbackConflictPrompt(null);
-      if (selectedItem?.kind === "digest" && selectedItem.batchId === vars.batchId) {
-        setSelectedItemId(getNextSelectionIdAfterRemoving(selectedItem.id));
+      if (vars.itemId) {
+        advanceSelectionIfActive(vars.itemId);
       }
-      invalidateAllTriageQueries(selectedDoc?.id);
+      invalidateAllTriageQueries(vars.docId);
       notifier.success(t("inbox.undoBatchSuccess", { count: result.rolledBackCount }));
     },
     onError: (err) => notifier.error(t("inbox.undoBatchFailed"), err),
   });
+
+  const resolveDigestForBatch = useCallback(
+    (batchId: AuditBatchId): { itemId?: string; docId?: DocumentId } => {
+      if (selectedItem?.kind === "digest" && selectedItem.batchId === batchId) {
+        return { itemId: selectedItem.id, docId: selectedItem.doc.id };
+      }
+      for (const list of [filteredItems, unifiedItems, snoozedItems]) {
+        const match = list.find((entry) => entry.kind === "digest" && entry.batchId === batchId);
+        if (match && match.kind === "digest") {
+          return { itemId: match.id, docId: match.doc.id };
+        }
+      }
+      return {};
+    },
+    [filteredItems, selectedItem, snoozedItems, unifiedItems],
+  );
+
+  const { mutate: undoBatchBaseMutate, mutateAsync: undoBatchBaseMutateAsync } = undoBatchBase;
+  const undoBatchMutate = useCallback(
+    (
+      vars: {
+        readonly batchId: AuditBatchId;
+        readonly force?: boolean | undefined;
+        readonly itemId?: string | undefined;
+        readonly docId?: DocumentId | undefined;
+      },
+      options?: Parameters<typeof undoBatchBaseMutate>[1],
+    ) => {
+      const resolved = resolveDigestForBatch(vars.batchId);
+      undoBatchBaseMutate(
+        {
+          ...vars,
+          itemId: vars.itemId ?? resolved.itemId,
+          docId: vars.docId ?? resolved.docId,
+        },
+        options,
+      );
+    },
+    [resolveDigestForBatch, undoBatchBaseMutate],
+  );
+  const undoBatchMutateAsync = useCallback(
+    (
+      vars: {
+        readonly batchId: AuditBatchId;
+        readonly force?: boolean | undefined;
+        readonly itemId?: string | undefined;
+        readonly docId?: DocumentId | undefined;
+      },
+      options?: Parameters<typeof undoBatchBaseMutateAsync>[1],
+    ) => {
+      const resolved = resolveDigestForBatch(vars.batchId);
+      return undoBatchBaseMutateAsync(
+        {
+          ...vars,
+          itemId: vars.itemId ?? resolved.itemId,
+          docId: vars.docId ?? resolved.docId,
+        },
+        options,
+      );
+    },
+    [resolveDigestForBatch, undoBatchBaseMutateAsync],
+  );
+  const undoBatchMutation = useMemo(
+    () => ({
+      ...undoBatchBase,
+      mutate: undoBatchMutate,
+      mutateAsync: undoBatchMutateAsync,
+    }),
+    [undoBatchBase, undoBatchMutate, undoBatchMutateAsync],
+  );
 
   const patchBindingCaches = useCallback(
     (updated: AdeThreadBinding) => {
@@ -778,27 +1198,97 @@ export function useInboxTriage({
     onError: (err) => notifier.error(t("agentControl.steeringFailedToast"), err),
   });
 
-  const retryBindingMutation = useMutation({
-    mutationFn: (bindingId: ThreadBindingId) =>
-      client.threadBindings.update(bindingId, { status: "queued" }),
-    onSuccess: (_data, bindingId) => {
-      setSelectedItemId(getNextSelectionIdAfterRemoving(`fail:${bindingId}`));
+  const retryBindingBase = useMutation({
+    mutationFn: (vars: { readonly bindingId: ThreadBindingId; readonly itemId: string }) =>
+      client.threadBindings.update(vars.bindingId, { status: "queued" }),
+    onSuccess: (_data, vars) => {
+      advanceSelectionIfActive(vars.itemId);
       invalidateAllTriageQueries();
       notifier.success(t("agentControl.threadsRetrySuccess"));
     },
     onError: (err) => notifier.error(t("threads.updateFailed"), err),
   });
 
-  const archiveBindingMutation = useMutation({
-    mutationFn: (bindingId: ThreadBindingId) =>
-      client.threadBindings.update(bindingId, { status: "archived" }),
-    onSuccess: (_data, bindingId) => {
-      setSelectedItemId(getNextSelectionIdAfterRemoving(`fail:${bindingId}`));
+  const { mutate: retryBindingBaseMutate, mutateAsync: retryBindingBaseMutateAsync } =
+    retryBindingBase;
+  const retryBindingMutate = useCallback(
+    (
+      arg: ThreadBindingId | { readonly bindingId: ThreadBindingId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof retryBindingBaseMutate>[1],
+    ) => {
+      const bindingId = typeof arg === "string" ? arg : arg.bindingId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveBindingItemId(bindingId);
+      retryBindingBaseMutate({ bindingId, itemId }, options);
+    },
+    [resolveBindingItemId, retryBindingBaseMutate],
+  );
+  const retryBindingMutateAsync = useCallback(
+    (
+      arg: ThreadBindingId | { readonly bindingId: ThreadBindingId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof retryBindingBaseMutateAsync>[1],
+    ) => {
+      const bindingId = typeof arg === "string" ? arg : arg.bindingId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveBindingItemId(bindingId);
+      return retryBindingBaseMutateAsync({ bindingId, itemId }, options);
+    },
+    [resolveBindingItemId, retryBindingBaseMutateAsync],
+  );
+  const retryBindingMutation = useMemo(
+    () => ({
+      ...retryBindingBase,
+      mutate: retryBindingMutate,
+      mutateAsync: retryBindingMutateAsync,
+    }),
+    [retryBindingBase, retryBindingMutate, retryBindingMutateAsync],
+  );
+
+  const archiveBindingBase = useMutation({
+    mutationFn: (vars: { readonly bindingId: ThreadBindingId; readonly itemId: string }) =>
+      client.threadBindings.update(vars.bindingId, { status: "archived" }),
+    onSuccess: (_data, vars) => {
+      advanceSelectionIfActive(vars.itemId);
       invalidateAllTriageQueries();
       notifier.success(t("inbox.archivedThreadToast"));
     },
     onError: (err) => notifier.error(t("threads.updateFailed"), err),
   });
+
+  const { mutate: archiveBindingBaseMutate, mutateAsync: archiveBindingBaseMutateAsync } =
+    archiveBindingBase;
+  const archiveBindingMutate = useCallback(
+    (
+      arg: ThreadBindingId | { readonly bindingId: ThreadBindingId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof archiveBindingBaseMutate>[1],
+    ) => {
+      const bindingId = typeof arg === "string" ? arg : arg.bindingId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveBindingItemId(bindingId);
+      archiveBindingBaseMutate({ bindingId, itemId }, options);
+    },
+    [archiveBindingBaseMutate, resolveBindingItemId],
+  );
+  const archiveBindingMutateAsync = useCallback(
+    (
+      arg: ThreadBindingId | { readonly bindingId: ThreadBindingId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof archiveBindingBaseMutateAsync>[1],
+    ) => {
+      const bindingId = typeof arg === "string" ? arg : arg.bindingId;
+      const itemId =
+        (typeof arg === "string" ? undefined : arg.itemId) ?? resolveBindingItemId(bindingId);
+      return archiveBindingBaseMutateAsync({ bindingId, itemId }, options);
+    },
+    [archiveBindingBaseMutateAsync, resolveBindingItemId],
+  );
+  const archiveBindingMutation = useMemo(
+    () => ({
+      ...archiveBindingBase,
+      mutate: archiveBindingMutate,
+      mutateAsync: archiveBindingMutateAsync,
+    }),
+    [archiveBindingBase, archiveBindingMutate, archiveBindingMutateAsync],
+  );
 
   const retryBriefingMutation = useMutation({
     mutationFn: ({ jobId }: { readonly jobId: BriefingJobId; readonly itemId: string }) =>
@@ -809,21 +1299,55 @@ export function useInboxTriage({
         notifier.error(t("briefings.runFailedToast"), run.errorMessage ?? undefined);
         return;
       }
-      setSelectedItemId(getNextSelectionIdAfterRemoving(vars.itemId));
+      advanceSelectionIfActive(vars.itemId);
       notifier.success(t("inbox.retryBriefingSuccess"));
     },
     onError: (err) => notifier.error(t("briefings.runFailedToast"), err),
   });
 
-  const dismissBriefingMutation = useMutation({
-    mutationFn: (runId: BriefingRunId) => client.briefings.dismissRun(runId),
-    onSuccess: (_data, runId) => {
-      setSelectedItemId(getNextSelectionIdAfterRemoving(`brf:${runId}`));
+  const dismissBriefingBase = useMutation({
+    mutationFn: (vars: { readonly runId: BriefingRunId; readonly itemId: string }) =>
+      client.briefings.dismissRun(vars.runId),
+    onSuccess: (_data, vars) => {
+      advanceSelectionIfActive(vars.itemId);
       invalidateAllTriageQueries();
       notifier.success(t("inbox.dismissBriefingSuccess"));
     },
     onError: (err) => notifier.error(t("briefings.saveFailedToast"), err),
   });
+
+  const { mutate: dismissBriefingBaseMutate, mutateAsync: dismissBriefingBaseMutateAsync } =
+    dismissBriefingBase;
+  const dismissBriefingMutate = useCallback(
+    (
+      arg: BriefingRunId | { readonly runId: BriefingRunId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof dismissBriefingBaseMutate>[1],
+    ) => {
+      const runId = typeof arg === "string" ? arg : arg.runId;
+      const itemId = (typeof arg === "string" ? undefined : arg.itemId) ?? `brf:${runId}`;
+      dismissBriefingBaseMutate({ runId, itemId }, options);
+    },
+    [dismissBriefingBaseMutate],
+  );
+  const dismissBriefingMutateAsync = useCallback(
+    (
+      arg: BriefingRunId | { readonly runId: BriefingRunId; readonly itemId?: string | undefined },
+      options?: Parameters<typeof dismissBriefingBaseMutateAsync>[1],
+    ) => {
+      const runId = typeof arg === "string" ? arg : arg.runId;
+      const itemId = (typeof arg === "string" ? undefined : arg.itemId) ?? `brf:${runId}`;
+      return dismissBriefingBaseMutateAsync({ runId, itemId }, options);
+    },
+    [dismissBriefingBaseMutateAsync],
+  );
+  const dismissBriefingMutation = useMemo(
+    () => ({
+      ...dismissBriefingBase,
+      mutate: dismissBriefingMutate,
+      mutateAsync: dismissBriefingMutateAsync,
+    }),
+    [dismissBriefingBase, dismissBriefingMutate, dismissBriefingMutateAsync],
+  );
 
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string) => {
@@ -846,12 +1370,19 @@ export function useInboxTriage({
     (event: KeyboardEvent): void => {
       if (
         isImeEvent(event) ||
-        isEditableEventTarget(event.target) ||
+        isTextEditableEventTarget(event.target) ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey
       ) {
         return;
+      }
+      if (isEditableEventTarget(event.target)) {
+        const queueRow =
+          event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
+        if (!queueRow || event.key === " " || event.key === "Enter") {
+          return;
+        }
       }
 
       const target = event.target as HTMLElement | null;

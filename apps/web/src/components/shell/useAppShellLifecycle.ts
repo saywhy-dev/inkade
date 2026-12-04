@@ -2,6 +2,7 @@ import {
   asDocumentId,
   asHighlightId,
   asOutlineNodeId,
+  safeDecodeUriComponent,
   type InkadeEventPayloadMap,
   type InkadeSaveStateChangedPayload,
 } from "@inkade/core";
@@ -245,13 +246,13 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
       typeof leafParams["docId"] === "string"
         ? leafParams["docId"]
         : pathname.startsWith("/docs/")
-          ? decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? "")
+          ? safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "")
           : undefined;
     const spaceId =
       typeof leafParams["spaceId"] === "string"
         ? leafParams["spaceId"]
         : pathname.startsWith("/spaces/")
-          ? decodeURIComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "")
+          ? safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "")
           : undefined;
     const dailyDate =
       typeof leafParams["date"] === "string"

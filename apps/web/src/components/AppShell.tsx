@@ -29,6 +29,7 @@ import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
 import { ShellShortcutsBridge } from "./shell/ShellShortcutsBridge.tsx";
 import { useAppShellLifecycle } from "./shell/useAppShellLifecycle.ts";
+import { ViewErrorBoundary } from "./shell/ViewErrorBoundary.tsx";
 import { WorkspaceLayout } from "./shell/WorkspaceLayout.tsx";
 import { MobileNavChrome } from "./TopHeaderBar.tsx";
 import { SidebarHoverPeek, WorkspaceSidebar } from "./WorkspaceSidebar.tsx";
@@ -209,9 +210,11 @@ function AppShellInner(): React.ReactElement {
   );
 
   const outletContent = (
-    <Suspense fallback={<RouteContentFallback />}>
-      <Outlet />
-    </Suspense>
+    <ViewErrorBoundary onGoToday={() => void navigate({ to: "/daily" })} resetKey={pathname}>
+      <Suspense fallback={<RouteContentFallback />}>
+        <Outlet />
+      </Suspense>
+    </ViewErrorBoundary>
   );
 
   return (

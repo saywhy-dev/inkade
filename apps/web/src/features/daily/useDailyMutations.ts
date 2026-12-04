@@ -24,7 +24,7 @@ import type { OutlineDeferTarget } from "@inkade/editor";
 import type { AgentComposerSubmitPayload } from "../agents/AgentComposerPanel.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import type { TaskSchedulePatch } from "../tasks/TaskSchedulePopover.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
@@ -70,28 +70,65 @@ export function useDailyMutations({
 }: UseDailyMutationsOptions) {
   const client = useInkadeClient();
   const queryClient = useQueryClient();
-  const dailyQueryKey = inkadeQueryKeys.dailyOutline(activeDate);
 
-  const toggleReviewedMutation = useMutation({
-    mutationFn: async (nextReviewed: boolean) => {
-      if (!dailyDoc) return null;
-      const nextValue = nextReviewed ? new Date().toISOString() : null;
-      return client.documents.update(dailyDoc.id, {
-        properties: withDailyReviewedAt(dailyDoc.properties, nextValue),
+  const toggleReviewedBase = useMutation({
+    mutationFn: async (vars: {
+      readonly nextReviewed: boolean;
+      readonly date: string;
+      readonly targetDoc: DocumentRecord | null;
+    }) => {
+      if (!vars.targetDoc) return null;
+      const nextValue = vars.nextReviewed ? new Date().toISOString() : null;
+      return client.documents.update(vars.targetDoc.id, {
+        properties: withDailyReviewedAt(vars.targetDoc.properties, nextValue),
       });
     },
-    onSuccess: (updated, nextReviewed) => {
+    onSuccess: (updated, vars) => {
       if (updated) {
-        queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, (prev) =>
-          prev ? { ...prev, document: updated } : prev,
+        queryClient.setQueryData<DailyOutlineResponse>(
+          inkadeQueryKeys.dailyOutline(vars.date),
+          (prev) => (prev ? { ...prev, document: updated } : prev),
         );
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documents() });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(updated.id) });
       }
-      inkadeNotifier.success(nextReviewed ? t("daily.reviewedToast") : t("daily.unreviewedToast"));
+      inkadeNotifier.success(
+        vars.nextReviewed ? t("daily.reviewedToast") : t("daily.unreviewedToast"),
+      );
     },
     onError: (err) => inkadeNotifier.error(t("daily.reviewedUpdateFailed"), err),
   });
+
+  const { mutate: toggleReviewedBaseMutate, mutateAsync: toggleReviewedBaseMutateAsync } =
+    toggleReviewedBase;
+  const toggleReviewedMutate = useCallback(
+    (
+      nextReviewed: boolean,
+      options?: Parameters<typeof toggleReviewedBaseMutate>[1],
+    ) => {
+      toggleReviewedBaseMutate({ nextReviewed, date: activeDate, targetDoc: dailyDoc }, options);
+    },
+    [activeDate, dailyDoc, toggleReviewedBaseMutate],
+  );
+  const toggleReviewedMutateAsync = useCallback(
+    (
+      nextReviewed: boolean,
+      options?: Parameters<typeof toggleReviewedBaseMutateAsync>[1],
+    ) =>
+      toggleReviewedBaseMutateAsync(
+        { nextReviewed, date: activeDate, targetDoc: dailyDoc },
+        options,
+      ),
+    [activeDate, dailyDoc, toggleReviewedBaseMutateAsync],
+  );
+  const toggleReviewedMutation = useMemo(
+    () => ({
+      ...toggleReviewedBase,
+      mutate: toggleReviewedMutate,
+      mutateAsync: toggleReviewedMutateAsync,
+    }),
+    [toggleReviewedBase, toggleReviewedMutate, toggleReviewedMutateAsync],
+  );
 
   const handleDeferNode = useCallback(
     async (
@@ -154,41 +191,82 @@ export function useDailyMutations({
     [client.documents, client.outlineNodes, queryClient, setExtraRolloverDatesById, t],
   );
 
-  const applyTemplateMutation = useMutation({
-    mutationFn: async (templateId: TemplateId) => {
-      return client.templates.apply(templateId, { dailyDate: activeDate });
+  const applyTemplateBase = useMutation({
+    mutationFn: async (vars: {
+      readonly templateId: TemplateId;
+      readonly date: string;
+      readonly targetDocId: DocumentId | null;
+    }) => {
+      return client.templates.apply(vars.templateId, { dailyDate: vars.date });
     },
-    onSuccess: (res) => {
-      if (dailyDoc) {
+    onSuccess: (res, vars) => {
+      if (vars.targetDocId) {
         try {
-          window.localStorage.setItem(`inkade:daily-tpl-applied:${dailyDoc.id}`, "1");
+          window.localStorage.setItem(`inkade:daily-tpl-applied:${vars.targetDocId}`, "1");
         } catch {
           // ignore
         }
       }
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
       if (res.nodes) {
-        queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, (prev) =>
+        queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
           prev ? { ...prev, nodes: res.nodes ?? prev.nodes } : prev,
         );
       }
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+      void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       inkadeNotifier.success(t("daily.templateApplied"));
     },
     onError: (err) => inkadeNotifier.error(t("daily.templateApplyFailed"), err),
   });
 
+  const { mutate: applyTemplateBaseMutate, mutateAsync: applyTemplateBaseMutateAsync } =
+    applyTemplateBase;
+  const applyTemplateMutate = useCallback(
+    (
+      templateId: TemplateId,
+      options?: Parameters<typeof applyTemplateBaseMutate>[1],
+    ) => {
+      applyTemplateBaseMutate(
+        { templateId, date: activeDate, targetDocId: dailyDoc?.id ?? null },
+        options,
+      );
+    },
+    [activeDate, applyTemplateBaseMutate, dailyDoc?.id],
+  );
+  const applyTemplateMutateAsync = useCallback(
+    (
+      templateId: TemplateId,
+      options?: Parameters<typeof applyTemplateBaseMutateAsync>[1],
+    ) =>
+      applyTemplateBaseMutateAsync(
+        { templateId, date: activeDate, targetDocId: dailyDoc?.id ?? null },
+        options,
+      ),
+    [activeDate, applyTemplateBaseMutateAsync, dailyDoc?.id],
+  );
+  const applyTemplateMutation = useMemo(
+    () => ({
+      ...applyTemplateBase,
+      mutate: applyTemplateMutate,
+      mutateAsync: applyTemplateMutateAsync,
+    }),
+    [applyTemplateBase, applyTemplateMutate, applyTemplateMutateAsync],
+  );
+
   const handleBatchMutate = useCallback(
     async (
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
-      if (!dailyDoc) return;
+      const targetDoc = dailyDoc;
+      const targetQueryKey = inkadeQueryKeys.dailyOutline(activeDate);
+      if (!targetDoc) return;
       try {
         const result = await client.outlineNodes.batch({
-          documentId: dailyDoc.id,
+          documentId: targetDoc.id,
           operations: [...operations],
         });
-        queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, (prev) =>
+        queryClient.setQueryData<DailyOutlineResponse>(targetQueryKey, (prev) =>
           prev ? { ...prev, nodes: result.nodes } : prev,
         );
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
@@ -196,11 +274,11 @@ export function useDailyMutations({
         return result;
       } catch (err) {
         inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+        void queryClient.invalidateQueries({ queryKey: targetQueryKey });
         return undefined;
       }
     },
-    [client.outlineNodes, dailyDoc, dailyQueryKey, queryClient, t],
+    [activeDate, client.outlineNodes, dailyDoc, queryClient, t],
   );
 
   const handleBatchCollapseChange = async (
@@ -217,65 +295,97 @@ export function useDailyMutations({
     );
   };
 
-  const createNodeMutation = useMutation({
-    mutationFn: (input: CreateOutlineNodeInput) => client.outlineNodes.create(input),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: dailyQueryKey });
-      const previous = queryClient.getQueryData<DailyOutlineResponse>(dailyQueryKey);
+  const createNodeBase = useMutation({
+    mutationFn: (vars: CreateOutlineNodeInput & { readonly date: string }) => {
+      const { date: _date, ...input } = vars;
+      return client.outlineNodes.create(input);
+    },
+    onMutate: async (vars) => {
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<DailyOutlineResponse>(queryKey);
       if (previous) {
         const siblings = previous.nodes
-          .filter((n) => n.deletedAt === null && n.parentNodeId === (input.parentNodeId ?? null))
+          .filter((n) => n.deletedAt === null && n.parentNodeId === (vars.parentNodeId ?? null))
           .sort((a, b) => (a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0));
-        const afterNode = input.afterNodeId
-          ? siblings.find((s) => s.id === input.afterNodeId) ?? null
+        const afterNode = vars.afterNodeId
+          ? siblings.find((s) => s.id === vars.afterNodeId) ?? null
           : null;
-        const beforeNode = input.beforeNodeId
-          ? siblings.find((s) => s.id === input.beforeNodeId) ?? null
+        const beforeNode = vars.beforeNodeId
+          ? siblings.find((s) => s.id === vars.beforeNodeId) ?? null
           : null;
         const tempOrder =
-          input.orderKey ??
+          vars.orderKey ??
           createOrderKeyBetween(afterNode?.orderKey ?? null, beforeNode?.orderKey ?? null);
         const now = new Date().toISOString();
         const optimisticNode: OutlineNode = {
           id: asOutlineNodeId(
             `temp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           ),
-          documentId: input.documentId,
-          parentNodeId: input.parentNodeId ?? null,
+          documentId: vars.documentId,
+          parentNodeId: vars.parentNodeId ?? null,
           orderKey: tempOrder,
-          contentMarkdown: input.contentMarkdown,
-          contentText: input.contentMarkdown,
-          checked: input.checked ?? null,
-          collapsed: input.collapsed ?? false,
-          authorType: input.authorType ?? "human",
+          contentMarkdown: vars.contentMarkdown,
+          contentText: vars.contentMarkdown,
+          checked: vars.checked ?? null,
+          collapsed: vars.collapsed ?? false,
+          authorType: vars.authorType ?? "human",
           authorId: null,
-          sourceBindingId: input.sourceBindingId ?? null,
+          sourceBindingId: vars.sourceBindingId ?? null,
           createdAt: now,
           updatedAt: now,
           deletedAt: null,
         };
-        queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, {
+        queryClient.setQueryData<DailyOutlineResponse>(queryKey, {
           ...previous,
           nodes: [...previous.nodes, optimisticNode],
         });
       }
       return { previous };
     },
-    onError: (err, _input, context) => {
-      if (context?.previous) queryClient.setQueryData(dailyQueryKey, context.previous);
+    onError: (err, vars, context) => {
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
       inkadeNotifier.error(t("daily.nodeCreateFailed"), err);
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+    onSettled: (_data, _err, vars) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
     },
   });
 
-  const updateNodeMutation = useMutation({
+  const { mutate: createNodeBaseMutate, mutateAsync: createNodeBaseMutateAsync } = createNodeBase;
+  const createNodeMutate = useCallback(
+    (
+      input: CreateOutlineNodeInput & { readonly date?: string | undefined },
+      options?: Parameters<typeof createNodeBaseMutate>[1],
+    ) => {
+      createNodeBaseMutate({ ...input, date: input.date ?? activeDate }, options);
+    },
+    [activeDate, createNodeBaseMutate],
+  );
+  const createNodeMutateAsync = useCallback(
+    (
+      input: CreateOutlineNodeInput & { readonly date?: string | undefined },
+      options?: Parameters<typeof createNodeBaseMutateAsync>[1],
+    ) => createNodeBaseMutateAsync({ ...input, date: input.date ?? activeDate }, options),
+    [activeDate, createNodeBaseMutateAsync],
+  );
+  const createNodeMutation = useMemo(
+    () => ({
+      ...createNodeBase,
+      mutate: createNodeMutate,
+      mutateAsync: createNodeMutateAsync,
+    }),
+    [createNodeBase, createNodeMutate, createNodeMutateAsync],
+  );
+
+  const updateNodeBase = useMutation({
     mutationFn: async (vars: {
       readonly nodeId: OutlineNodeId;
       readonly patch: UpdateOutlineNodeInput;
+      readonly date: string;
     }): Promise<{
       readonly node: OutlineNode;
       readonly spawnedNextNode?: OutlineNode | null | undefined;
@@ -320,10 +430,11 @@ export function useDailyMutations({
       return { node };
     },
     onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: dailyQueryKey });
-      const previous = queryClient.getQueryData<DailyOutlineResponse>(dailyQueryKey);
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<DailyOutlineResponse>(queryKey);
       if (previous) {
-        queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, {
+        queryClient.setQueryData<DailyOutlineResponse>(queryKey, {
           ...previous,
           nodes: previous.nodes.map((n) =>
             n.id === vars.nodeId
@@ -367,76 +478,202 @@ export function useDailyMutations({
         inkadeNotifier.withUndo?.({
           title: t("tasks.recurringSpawnedToast", {
             title: cleanTitle,
-            date: res.spawnedNextNode.scheduledDate ?? activeDate,
+            date: res.spawnedNextNode.scheduledDate ?? vars.date,
           }),
           onUndo: async () => {
             await client.tasks.update(res.node.id, { checked: false });
-            void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+            void queryClient.invalidateQueries({
+              queryKey: inkadeQueryKeys.dailyOutline(vars.date),
+            });
             void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
           },
         });
       }
     },
-    onError: (err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(dailyQueryKey, context.previous);
+    onError: (err, vars, context) => {
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
       inkadeNotifier.error(t("daily.nodeUpdateFailed"), err);
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+    onSettled: (_data, _err, vars) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
     },
   });
 
-  const moveNodeMutation = useMutation({
-    mutationFn: (vars: { readonly nodeId: OutlineNodeId; readonly move: MoveOutlineNodeInput }) =>
-      client.outlineNodes.move(vars.nodeId, vars.move),
+  const { mutate: updateNodeBaseMutate, mutateAsync: updateNodeBaseMutateAsync } = updateNodeBase;
+  const updateNodeMutate = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly patch: UpdateOutlineNodeInput;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof updateNodeBaseMutate>[1],
+    ) => {
+      updateNodeBaseMutate({ ...vars, date: vars.date ?? activeDate }, options);
+    },
+    [activeDate, updateNodeBaseMutate],
+  );
+  const updateNodeMutateAsync = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly patch: UpdateOutlineNodeInput;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof updateNodeBaseMutateAsync>[1],
+    ) => updateNodeBaseMutateAsync({ ...vars, date: vars.date ?? activeDate }, options),
+    [activeDate, updateNodeBaseMutateAsync],
+  );
+  const updateNodeMutation = useMemo(
+    () => ({
+      ...updateNodeBase,
+      mutate: updateNodeMutate,
+      mutateAsync: updateNodeMutateAsync,
+    }),
+    [updateNodeBase, updateNodeMutate, updateNodeMutateAsync],
+  );
+
+  const moveNodeBase = useMutation({
+    mutationFn: (vars: {
+      readonly nodeId: OutlineNodeId;
+      readonly move: MoveOutlineNodeInput;
+      readonly date: string;
+    }) => client.outlineNodes.move(vars.nodeId, vars.move),
     onError: (err) => inkadeNotifier.error(t("daily.nodeMoveFailed"), err),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+    onSettled: (_data, _err, vars) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
     },
   });
 
-  const deleteNodeMutation = useMutation({
-    mutationFn: (nodeId: OutlineNodeId) => client.outlineNodes.delete(nodeId),
-    onSuccess: (deletedNodes) => {
+  const { mutate: moveNodeBaseMutate, mutateAsync: moveNodeBaseMutateAsync } = moveNodeBase;
+  const moveNodeMutate = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly move: MoveOutlineNodeInput;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof moveNodeBaseMutate>[1],
+    ) => {
+      moveNodeBaseMutate({ ...vars, date: vars.date ?? activeDate }, options);
+    },
+    [activeDate, moveNodeBaseMutate],
+  );
+  const moveNodeMutateAsync = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly move: MoveOutlineNodeInput;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof moveNodeBaseMutateAsync>[1],
+    ) => moveNodeBaseMutateAsync({ ...vars, date: vars.date ?? activeDate }, options),
+    [activeDate, moveNodeBaseMutateAsync],
+  );
+  const moveNodeMutation = useMemo(
+    () => ({
+      ...moveNodeBase,
+      mutate: moveNodeMutate,
+      mutateAsync: moveNodeMutateAsync,
+    }),
+    [moveNodeBase, moveNodeMutate, moveNodeMutateAsync],
+  );
+
+  const deleteNodeBase = useMutation({
+    mutationFn: (vars: {
+      readonly nodeId: OutlineNodeId;
+      readonly date: string;
+      readonly targetDocId: DocumentId | null;
+    }) => client.outlineNodes.delete(vars.nodeId),
+    onSuccess: (deletedNodes, vars) => {
       const rootDeleted = deletedNodes[0];
-      if (!rootDeleted || !dailyDoc) return;
+      if (!rootDeleted || !vars.targetDocId) return;
+      const targetDocId = vars.targetDocId;
       inkadeNotifier.withUndo?.({
         title: t("daily.nodeDeleted"),
         description: rootDeleted.contentText.slice(0, 60) || undefined,
         onUndo: async () => {
           await client.outlineNodes.create({
-            documentId: dailyDoc.id,
+            documentId: targetDocId,
             parentNodeId: rootDeleted.parentNodeId,
             orderKey: rootDeleted.orderKey,
             contentMarkdown: rootDeleted.contentMarkdown,
             checked: rootDeleted.checked,
             collapsed: rootDeleted.collapsed,
           });
-          void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+          void queryClient.invalidateQueries({
+            queryKey: inkadeQueryKeys.dailyOutline(vars.date),
+          });
           inkadeNotifier.success(t("daily.nodeRestored"));
         },
       });
     },
     onError: (err) => inkadeNotifier.error(t("daily.nodeDeleteFailed"), err),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+    onSettled: (_data, _err, vars) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
     },
   });
 
-  const rolloverAllMutation = useMutation({
-    mutationFn: async () => {
-      if (!prevOutlineDocId || !dailyDoc) return [];
-      return client.outlineNodes.rollover(prevOutlineDocId, dailyDoc.id);
+  const { mutate: deleteNodeBaseMutate, mutateAsync: deleteNodeBaseMutateAsync } = deleteNodeBase;
+  const deleteNodeMutate = useCallback(
+    (
+      nodeId: OutlineNodeId,
+      options?: Parameters<typeof deleteNodeBaseMutate>[1],
+    ) => {
+      deleteNodeBaseMutate(
+        { nodeId, date: activeDate, targetDocId: dailyDoc?.id ?? null },
+        options,
+      );
     },
-    onSuccess: (rolled) => {
-      dismissRollover();
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
-      if (prevOutlineDocId) {
+    [activeDate, dailyDoc?.id, deleteNodeBaseMutate],
+  );
+  const deleteNodeMutateAsync = useCallback(
+    (
+      nodeId: OutlineNodeId,
+      options?: Parameters<typeof deleteNodeBaseMutateAsync>[1],
+    ) =>
+      deleteNodeBaseMutateAsync(
+        { nodeId, date: activeDate, targetDocId: dailyDoc?.id ?? null },
+        options,
+      ),
+    [activeDate, dailyDoc?.id, deleteNodeBaseMutateAsync],
+  );
+  const deleteNodeMutation = useMemo(
+    () => ({
+      ...deleteNodeBase,
+      mutate: deleteNodeMutate,
+      mutateAsync: deleteNodeMutateAsync,
+    }),
+    [deleteNodeBase, deleteNodeMutate, deleteNodeMutateAsync],
+  );
+
+  const rolloverAllBase = useMutation({
+    mutationFn: async (vars: {
+      readonly date: string;
+      readonly targetDocId: DocumentId | null;
+      readonly sourceDocId: DocumentId | null;
+    }) => {
+      if (!vars.sourceDocId || !vars.targetDocId) return [];
+      return client.outlineNodes.rollover(vars.sourceDocId, vars.targetDocId);
+    },
+    onSuccess: (rolled, vars) => {
+      if (vars.targetDocId && vars.targetDocId === dailyDoc?.id) {
+        dismissRollover();
+      } else if (vars.targetDocId) {
+        try {
+          window.localStorage.setItem(`inkade:rollover-dismissed:${vars.targetDocId}`, "1");
+        } catch {
+          // ignore
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
+      if (vars.sourceDocId) {
         void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(prevOutlineDocId),
+          queryKey: inkadeQueryKeys.outlineNodes(vars.sourceDocId),
         });
       }
       inkadeNotifier.success(t("daily.rolledOverCount", { count: rolled.length }));
@@ -444,37 +681,132 @@ export function useDailyMutations({
     onError: (err) => inkadeNotifier.error(t("daily.rolloverFailed"), err),
   });
 
-  const rolloverSelectedMutation = useMutation({
-    mutationFn: async (nodeIds: readonly OutlineNodeId[]) => {
-      if (!dailyDoc) return;
-      const map = new Map(rolloverTodos.map((n) => [n.id, n]));
-      for (const id of nodeIds) {
+  const { mutate: rolloverAllBaseMutate, mutateAsync: rolloverAllBaseMutateAsync } = rolloverAllBase;
+  const rolloverAllMutate = useCallback(
+    (options?: Parameters<typeof rolloverAllBaseMutate>[1]) => {
+      rolloverAllBaseMutate(
+        {
+          date: activeDate,
+          targetDocId: dailyDoc?.id ?? null,
+          sourceDocId: prevOutlineDocId,
+        },
+        options,
+      );
+    },
+    [activeDate, dailyDoc?.id, prevOutlineDocId, rolloverAllBaseMutate],
+  );
+  const rolloverAllMutateAsync = useCallback(
+    (options?: Parameters<typeof rolloverAllBaseMutateAsync>[1]) =>
+      rolloverAllBaseMutateAsync(
+        {
+          date: activeDate,
+          targetDocId: dailyDoc?.id ?? null,
+          sourceDocId: prevOutlineDocId,
+        },
+        options,
+      ),
+    [activeDate, dailyDoc?.id, prevOutlineDocId, rolloverAllBaseMutateAsync],
+  );
+  const rolloverAllMutation = useMemo(
+    () => ({
+      ...rolloverAllBase,
+      mutate: rolloverAllMutate,
+      mutateAsync: rolloverAllMutateAsync,
+    }),
+    [rolloverAllBase, rolloverAllMutate, rolloverAllMutateAsync],
+  );
+
+  const rolloverSelectedBase = useMutation({
+    mutationFn: async (vars: {
+      readonly nodeIds: readonly OutlineNodeId[];
+      readonly date: string;
+      readonly targetDocId: DocumentId | null;
+      readonly sourceDocId: DocumentId | null;
+      readonly todos: readonly OutlineNode[];
+    }) => {
+      if (!vars.targetDocId) return;
+      const map = new Map(vars.todos.map((n) => [n.id, n]));
+      for (const id of vars.nodeIds) {
         const todo = map.get(id);
         if (!todo) continue;
         await client.outlineNodes.create({
-          documentId: dailyDoc.id,
+          documentId: vars.targetDocId,
           parentNodeId: null,
           contentMarkdown: todo.contentMarkdown,
           ...(todo.noteMarkdown ? { noteMarkdown: todo.noteMarkdown } : {}),
           checked: false,
         });
         await client.outlineNodes.update(todo.id, {
-          rolledOverToDocId: dailyDoc.id,
+          rolledOverToDocId: vars.targetDocId,
         });
       }
     },
-    onSuccess: (_data, nodeIds) => {
-      dismissRollover();
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
-      if (prevOutlineDocId) {
+    onSuccess: (_data, vars) => {
+      if (vars.targetDocId && vars.targetDocId === dailyDoc?.id) {
+        dismissRollover();
+      } else if (vars.targetDocId) {
+        try {
+          window.localStorage.setItem(`inkade:rollover-dismissed:${vars.targetDocId}`, "1");
+        } catch {
+          // ignore
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
+      if (vars.sourceDocId) {
         void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(prevOutlineDocId),
+          queryKey: inkadeQueryKeys.outlineNodes(vars.sourceDocId),
         });
       }
-      inkadeNotifier.success(t("daily.carriedOverCount", { count: nodeIds.length }));
+      inkadeNotifier.success(t("daily.carriedOverCount", { count: vars.nodeIds.length }));
     },
     onError: (err) => inkadeNotifier.error(t("daily.carryOverFailed"), err),
   });
+
+  const { mutate: rolloverSelectedBaseMutate, mutateAsync: rolloverSelectedBaseMutateAsync } =
+    rolloverSelectedBase;
+  const rolloverSelectedMutate = useCallback(
+    (
+      nodeIds: readonly OutlineNodeId[],
+      options?: Parameters<typeof rolloverSelectedBaseMutate>[1],
+    ) => {
+      rolloverSelectedBaseMutate(
+        {
+          nodeIds,
+          date: activeDate,
+          targetDocId: dailyDoc?.id ?? null,
+          sourceDocId: prevOutlineDocId,
+          todos: rolloverTodos,
+        },
+        options,
+      );
+    },
+    [activeDate, dailyDoc?.id, prevOutlineDocId, rolloverSelectedBaseMutate, rolloverTodos],
+  );
+  const rolloverSelectedMutateAsync = useCallback(
+    (
+      nodeIds: readonly OutlineNodeId[],
+      options?: Parameters<typeof rolloverSelectedBaseMutateAsync>[1],
+    ) =>
+      rolloverSelectedBaseMutateAsync(
+        {
+          nodeIds,
+          date: activeDate,
+          targetDocId: dailyDoc?.id ?? null,
+          sourceDocId: prevOutlineDocId,
+          todos: rolloverTodos,
+        },
+        options,
+      ),
+    [activeDate, dailyDoc?.id, prevOutlineDocId, rolloverSelectedBaseMutateAsync, rolloverTodos],
+  );
+  const rolloverSelectedMutation = useMemo(
+    () => ({
+      ...rolloverSelectedBase,
+      mutate: rolloverSelectedMutate,
+      mutateAsync: rolloverSelectedMutateAsync,
+    }),
+    [rolloverSelectedBase, rolloverSelectedMutate, rolloverSelectedMutateAsync],
+  );
 
   const markBindingReadMutation = useMutation({
     mutationFn: (bindingId: ThreadBindingId) =>
@@ -623,10 +955,11 @@ export function useDailyMutations({
     onError: (err) => inkadeNotifier.error(t("dialogs.dispatchFailed"), err),
   });
 
-  const updateTaskScheduleMutation = useMutation({
+  const updateTaskScheduleBase = useMutation({
     mutationFn: async (vars: {
       readonly nodeId: OutlineNodeId;
       readonly patch: TaskSchedulePatch;
+      readonly date: string;
     }) => {
       return client.tasks.update(vars.nodeId, {
         ...(vars.patch.scheduledDate !== undefined
@@ -648,9 +981,10 @@ export function useDailyMutations({
         ...(vars.patch.dueDate !== undefined ? { dueDate: vars.patch.dueDate } : {}),
       });
     },
-    onSuccess: (res) => {
+    onSuccess: (res, vars) => {
       setSchedulePopoverTaskId(null);
-      queryClient.setQueryData<DailyOutlineResponse>(dailyQueryKey, (prev) =>
+      const queryKey = inkadeQueryKeys.dailyOutline(vars.date);
+      queryClient.setQueryData<DailyOutlineResponse>(queryKey, (prev) =>
         prev
           ? {
               ...prev,
@@ -658,12 +992,47 @@ export function useDailyMutations({
             }
           : prev,
       );
-      void queryClient.invalidateQueries({ queryKey: dailyQueryKey });
+      void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
       inkadeNotifier.success(t("daily.scheduleUpdatedToast"));
     },
     onError: (err) => inkadeNotifier.error(t("daily.batchSaveFailed"), err),
   });
+
+  const { mutate: updateTaskScheduleBaseMutate, mutateAsync: updateTaskScheduleBaseMutateAsync } =
+    updateTaskScheduleBase;
+  const updateTaskScheduleMutate = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly patch: TaskSchedulePatch;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof updateTaskScheduleBaseMutate>[1],
+    ) => {
+      updateTaskScheduleBaseMutate({ ...vars, date: vars.date ?? activeDate }, options);
+    },
+    [activeDate, updateTaskScheduleBaseMutate],
+  );
+  const updateTaskScheduleMutateAsync = useCallback(
+    (
+      vars: {
+        readonly nodeId: OutlineNodeId;
+        readonly patch: TaskSchedulePatch;
+        readonly date?: string | undefined;
+      },
+      options?: Parameters<typeof updateTaskScheduleBaseMutateAsync>[1],
+    ) => updateTaskScheduleBaseMutateAsync({ ...vars, date: vars.date ?? activeDate }, options),
+    [activeDate, updateTaskScheduleBaseMutateAsync],
+  );
+  const updateTaskScheduleMutation = useMemo(
+    () => ({
+      ...updateTaskScheduleBase,
+      mutate: updateTaskScheduleMutate,
+      mutateAsync: updateTaskScheduleMutateAsync,
+    }),
+    [updateTaskScheduleBase, updateTaskScheduleMutate, updateTaskScheduleMutateAsync],
+  );
 
   const handleQuoteToToday = useCallback(
     async (doc: { readonly id: DocumentId; readonly title: string }): Promise<void> => {
