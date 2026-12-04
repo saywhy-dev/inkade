@@ -63,7 +63,7 @@ describe("resize-handle", () => {
     const opticalHtml = renderToStaticMarkup(
       React.createElement(ScrollArea, { opticalFade: true }, "Content"),
     );
-    expect(opticalHtml).toContain('data-blur="true"');
+    expect(opticalHtml).not.toContain('data-blur="true"');
     expect(opticalHtml).toContain('data-mask="true"');
 
     expect(

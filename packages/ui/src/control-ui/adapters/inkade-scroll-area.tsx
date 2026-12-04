@@ -77,7 +77,7 @@ export function ScrollArea({
   return (
     <CuScrollArea
       {...(props)}
-      blur={opticalFade}
+      blur={false}
       className={cn("relative size-full min-h-0", className)}
       contentClassName={cn(fill && "size-full", contentClassName)}
       mask={scrollFade || opticalFade}

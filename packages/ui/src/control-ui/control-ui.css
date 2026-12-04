@@ -222,13 +222,55 @@
   gap: calc(var(--spacing) * 3);
 }
 
+/* Keep ScrollArea edge fade crisp and subtle without blurry fog. */
+[data-skin] [data-control-family="scroll-area"][data-slot="root"] {
+  --scroll-fade-size: 1rem;
+}
+
+/* Lock vertical layout metrics in Settings Appearance while the skin dropdown is open
+   so live-previewing skins on hover never shifts the trigger or popup under the cursor. */
+[data-skin] [data-skin-menu-open="true"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --text-body: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.5rem;
+  --padding-y: 0.375rem;
+  --cui-control-border-width: 1px;
+}
+
 /* Keep skin selector dropdown row heights and geometry fixed while live-previewing skins on hover. */
 [data-skin] [data-testid="ui-skin-select-popup"] {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
   padding: 0.375rem;
+  --text-body: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.5rem;
+  --padding-y: 0.25rem;
+  --popover-padding: 0.375rem;
   --cui-popup-item-min-height: 2.25rem;
   --cui-popup-item-padding-block: 0.25rem;
   --cui-popup-item-padding-inline: 0.5rem;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
+  block-size: 2.25rem;
+  min-block-size: 2.25rem;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="group-label"] {
+  block-size: 1.75rem;
+  line-height: 1.75rem;
+  padding-block: 0;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="separator"] {
+  margin-block: 0.25rem;
 }
 
 /* Support transparent no-backdrop floating dialogs (e.g. DocumentHeaderBar typography panel). */

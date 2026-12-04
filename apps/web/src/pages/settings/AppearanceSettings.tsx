@@ -393,7 +393,10 @@ export function AppearanceSettings({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className="flex flex-col gap-6"
+      data-skin-menu-open={skinMenuOpen ? "true" : undefined}
+    >
       <SettingsSectionHeader
         description={t("settings.sectionAppearanceDesc")}
         title={t("settings.sectionAppearanceLabel")}
@@ -570,7 +573,7 @@ export function AppearanceSettings({
           >
             <SelectTrigger
               aria-label={t("settings.uiSkinSelectAria")}
-              className="w-64"
+              className="h-7! min-h-7! w-64"
               data-testid="ui-skin-select-trigger"
               size="sm"
             >
