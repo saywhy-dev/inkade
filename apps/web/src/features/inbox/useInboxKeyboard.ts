@@ -137,7 +137,7 @@ function handleSelectedDocShortcut(
   }
 }
 
-function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
+export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
   if (
     isImeEvent(event) ||
     isTextEditableEventTarget(event.target) ||
@@ -147,11 +147,6 @@ function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): voi
   ) {
     return;
   }
-  if (isEditableEventTarget(event.target)) {
-    const queueRow =
-      event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
-    if (!queueRow || event.key === " " || event.key === "Enter") return;
-  }
   const target = event.target as HTMLElement | null;
   if (target?.closest('[role="dialog"], [role="menu"]')) return;
   if (deps.dispatchTarget || deps.moveMenuOpen) return;
@@ -160,6 +155,11 @@ function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): voi
     event.preventDefault();
     if (!deps.clearReadMutation.isPending && !deps.isReadOnly) deps.clearReadMutation.mutate();
     return;
+  }
+  if (isEditableEventTarget(event.target)) {
+    const queueRow =
+      event.target instanceof Element ? event.target.closest("button[data-inbox-kind]") : null;
+    if (!queueRow || event.key === " " || event.key === "Enter") return;
   }
   if (deps.snoozePopoverOpen || deps.filteredItems.length === 0) return;
 
