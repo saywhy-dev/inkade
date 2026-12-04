@@ -1,12 +1,10 @@
 import type { ViewQueryRequestInput } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import {
-  ArticleEditor,
-  ArticleReader,
-  DocumentFindBar,
-  MarginaliaOverlay,
-  ProseMirrorOutlineEditor,
-} from "@inkade/editor";
+import { ArticleEditor } from "@inkade/editor/article";
+import { DocumentFindBar, MarginaliaOverlay } from "@inkade/editor/core";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ArticleReader } from "@inkade/editor/reader";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
   Button,
   cn,
@@ -59,6 +57,7 @@ import { useDocumentDetailState } from "./useDocumentDetailState.ts";
 export type { DocumentDetailViewProps };
 
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
+  useKatexStylesheet();
   const state = useDocumentDetailState(props);
   const {
     t,

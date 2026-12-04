@@ -1,16 +1,26 @@
-import type { PropertyOptionColor } from "@inkade/core";
-import { cn } from "@inkade/ui";
 import type React from "react";
+import { cn } from "../lib/utils.ts";
+
+export type OptionPillColor =
+  | "indigo"
+  | "blue"
+  | "teal"
+  | "emerald"
+  | "amber"
+  | "orange"
+  | "rose"
+  | "pink"
+  | "violet"
+  | "slate";
+
+export interface PropertyOptionColorStyle {
+  readonly badgeClass: string;
+  readonly dotClass: string;
+  readonly laneTintClass: string;
+}
 
 export const PROPERTY_OPTION_COLOR_STYLES: Readonly<
-  Record<
-    PropertyOptionColor,
-    {
-      readonly badgeClass: string;
-      readonly dotClass: string;
-      readonly laneTintClass: string;
-    }
-  >
+  Record<OptionPillColor, PropertyOptionColorStyle>
 > = {
   indigo: {
     badgeClass: "border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
@@ -64,20 +74,24 @@ export const PROPERTY_OPTION_COLOR_STYLES: Readonly<
   },
 };
 
-export function getPropertyOptionColorStyle(color?: PropertyOptionColor | null) {
+export function getPropertyOptionColorStyle(
+  color?: OptionPillColor | null,
+): PropertyOptionColorStyle {
   if (!color) return PROPERTY_OPTION_COLOR_STYLES.slate;
   return PROPERTY_OPTION_COLOR_STYLES[color] ?? PROPERTY_OPTION_COLOR_STYLES.slate;
+}
+
+export interface PropertyOptionPillProps {
+  readonly label: string;
+  readonly color?: OptionPillColor | null | undefined;
+  readonly className?: string | undefined;
 }
 
 export function PropertyOptionPill({
   label,
   color,
   className,
-}: {
-  readonly label: string;
-  readonly color?: PropertyOptionColor | null | undefined;
-  readonly className?: string | undefined;
-}): React.ReactElement {
+}: PropertyOptionPillProps): React.ReactElement {
   const style = getPropertyOptionColorStyle(color);
   return (
     <span

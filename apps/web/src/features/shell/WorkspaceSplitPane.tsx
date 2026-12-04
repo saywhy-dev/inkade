@@ -19,7 +19,9 @@ import {
   useInkadeOutlineNodes,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
-import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ArticleReader } from "@inkade/editor/reader";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
   Button,
   ScrollArea,
@@ -71,6 +73,7 @@ export function WorkspaceSplitPane({
   onClose,
   onSwapPrimary,
 }: WorkspaceSplitPaneProps): React.ReactElement {
+  useKatexStylesheet();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();

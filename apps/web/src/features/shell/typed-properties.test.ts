@@ -7,7 +7,7 @@ import {
   savedViewFilterSchema,
   type DocumentRecord,
 } from "@inkade/core";
-import { detectEditorTrigger } from "@inkade/editor";
+import { detectEditorTrigger } from "@inkade/editor/article";
 import {
   extractDisplayProperties,
   getDocumentExcerpt,

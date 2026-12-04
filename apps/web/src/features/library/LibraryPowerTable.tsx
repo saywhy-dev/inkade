@@ -7,7 +7,6 @@ import {
   TASK_PRIORITIES,
 } from "@inkade/core";
 import { getInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { PropertyOptionPill } from "@inkade/editor";
 import {
   Badge,
   Button,
@@ -22,6 +21,7 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
+  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,

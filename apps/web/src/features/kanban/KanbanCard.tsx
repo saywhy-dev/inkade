@@ -19,7 +19,7 @@ import { SunIcon } from "@solar-icons/react/linear/sun";
 import { TargetIcon } from "@solar-icons/react/linear/target";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdeThreadChip } from "@inkade/editor";
+import { AdeThreadChip } from "@inkade/editor/core";
 import { Badge, Button, Checkbox, cn, TagPill } from "@inkade/ui";
 import { bindPragmaticDraggable } from "./pragmatic-dnd.ts";
 import {

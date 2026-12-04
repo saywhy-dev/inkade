@@ -17,7 +17,8 @@ import {
   useThemePreference,
   useTypesetPreset,
 } from "../features/shell/preferences-store.ts";
-import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ArticleReader } from "@inkade/editor/reader";
 import {
   Badge,
   Button,
@@ -43,9 +44,10 @@ import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import "@inkade/editor/katex.css";
+import { useKatexStylesheet } from "../lib/katex-css.ts";
 
 export function PublicSharePage({ token }: { readonly token: string }): React.ReactElement {
+  useKatexStylesheet();
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const navigate = useNavigate();

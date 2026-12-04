@@ -1,4 +1,4 @@
-import { DiffViewer, InlineTrackChangesViewer } from "@inkade/editor";
+import { DiffViewer, InlineTrackChangesViewer } from "@inkade/editor/core";
 import { Button } from "@inkade/ui";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";

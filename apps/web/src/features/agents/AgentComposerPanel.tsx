@@ -17,7 +17,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { formatAdeKindLabel } from "@inkade/editor";
+import { formatAdeKindLabel } from "@inkade/editor/core";
 import {
   Button,
   cn,

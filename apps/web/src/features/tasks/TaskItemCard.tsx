@@ -9,7 +9,7 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AdeThreadChip } from "@inkade/editor";
+import { AdeThreadChip } from "@inkade/editor/core";
 import { Button, Checkbox, cn, SpaceIcon, TagList } from "@inkade/ui";
 import {
   formatTaskDurationLabel,

@@ -7,7 +7,7 @@ import {
 } from "@inkade/ui";
 import { type AnyRouter, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { useMediaQuery } from "usehooks-ts";
 import { useSidebarCollapsed } from "../../features/shell/preferences-store.ts";
@@ -16,10 +16,16 @@ import { usePersistedPaneWidth } from "../../features/shell/use-persisted-pane-w
 import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.tsx";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
-import { WorkspaceSplitPane } from "../../features/shell/WorkspaceSplitPane.tsx";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
+import { RouteContentFallback } from "../RouteContentFallback.tsx";
 import { TopHeaderBar } from "../TopHeaderBar.tsx";
 import { RightRailManager } from "./RightRailManager.tsx";
+
+const LazyWorkspaceSplitPane = lazy(() =>
+  import("../../features/shell/WorkspaceSplitPane.tsx").then((mod) => ({
+    default: mod.WorkspaceSplitPane,
+  })),
+);
 
 export interface WorkspaceLayoutRightRail {
   readonly focus?: React.ReactNode | undefined;
@@ -246,22 +252,24 @@ function ConnectedWorkspaceLayout({
         maxSize="65%"
         minSize="25%"
       >
-        <WorkspaceSplitPane
-          isPrimaryDailyToday={pathname === "/daily"}
-          onChangeSplitDocId={(nextId) => setSplitDocId(nextId)}
-          onChangeSplitMode={(nextMode) => setSplitMode(nextMode)}
-          onClose={closeSplit}
-          onSwapPrimary={(targetDocId) => {
-            if (primaryDocId && primaryDocId !== targetDocId) {
-              setSplitDocId(primaryDocId);
-              setSplitMode("doc");
-            }
-            void router.navigate({ to: "/docs/$docId", params: { docId: targetDocId } });
-          }}
-          primaryDocumentId={primaryDocId}
-          splitDocId={splitDocId}
-          splitMode={splitMode}
-        />
+        <Suspense fallback={<RouteContentFallback />}>
+          <LazyWorkspaceSplitPane
+            isPrimaryDailyToday={pathname === "/daily"}
+            onChangeSplitDocId={(nextId) => setSplitDocId(nextId)}
+            onChangeSplitMode={(nextMode) => setSplitMode(nextMode)}
+            onClose={closeSplit}
+            onSwapPrimary={(targetDocId) => {
+              if (primaryDocId && primaryDocId !== targetDocId) {
+                setSplitDocId(primaryDocId);
+                setSplitMode("doc");
+              }
+              void router.navigate({ to: "/docs/$docId", params: { docId: targetDocId } });
+            }}
+            primaryDocumentId={primaryDocId}
+            splitDocId={splitDocId}
+            splitMode={splitMode}
+          />
+        </Suspense>
       </Panel>
     </Group>
   ) : (

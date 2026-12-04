@@ -1,4 +1,4 @@
-import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor";
+import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor/core";
 import {
   Badge,
   Button,

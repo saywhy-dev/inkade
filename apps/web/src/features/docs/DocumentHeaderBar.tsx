@@ -1,4 +1,4 @@
-import { TypographySettingsPanel } from "@inkade/editor";
+import { TypographySettingsPanel } from "@inkade/editor/core";
 import {
   Button,
   cn,

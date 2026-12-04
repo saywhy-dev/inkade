@@ -75,6 +75,14 @@ export {
 export { Input, InputPrimitive, type InputProps } from "./input.tsx";
 export { Kbd, KbdGroup } from "./kbd.tsx";
 export {
+  type OptionPillColor,
+  PROPERTY_OPTION_COLOR_STYLES,
+  PropertyOptionPill,
+  type PropertyOptionColorStyle,
+  type PropertyOptionPillProps,
+  getPropertyOptionColorStyle,
+} from "./property-option-pill.tsx";
+export {
   clampScrubValue,
   ScrubInput,
   type ScrubInputProps,

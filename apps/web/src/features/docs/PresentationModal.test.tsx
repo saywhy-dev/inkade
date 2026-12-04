@@ -12,10 +12,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  ArticleReader,
   buildStandaloneDocumentHtml,
   renderExportMarkdownToHtml,
-} from "@inkade/editor";
+} from "@inkade/editor/core";
+import { ArticleReader } from "@inkade/editor/reader";
 import { PresentationStage } from "./PresentationModal.tsx";
 
 beforeAll(() => {

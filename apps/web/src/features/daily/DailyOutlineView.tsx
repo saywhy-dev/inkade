@@ -1,4 +1,5 @@
-import { ProseMirrorOutlineEditor } from "@inkade/editor";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
   Button,
   cn,
@@ -38,6 +39,7 @@ import { useDailyWorkspace } from "./useDailyWorkspace.ts";
 export type { DailyOutlineViewProps, DailyViewMode, DailyViewUrlState };
 
 export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.ReactElement {
+  useKatexStylesheet();
   const embedded = Boolean(props.embedded);
   const state = useDailyWorkspace(props);
   const {

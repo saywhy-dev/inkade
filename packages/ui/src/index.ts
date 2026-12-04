@@ -290,6 +290,14 @@ export {
   PreviewCardTrigger,
 } from "./primitives/preview-card.tsx";
 export {
+  getPropertyOptionColorStyle,
+  PROPERTY_OPTION_COLOR_STYLES,
+  PropertyOptionPill,
+  type OptionPillColor,
+  type PropertyOptionColorStyle,
+  type PropertyOptionPillProps,
+} from "./primitives/property-option-pill.tsx";
+export {
   clampPaneWidth,
   ResizeHandle,
   useResizablePane,

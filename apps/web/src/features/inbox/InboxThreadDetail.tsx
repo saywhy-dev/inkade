@@ -10,7 +10,7 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { ADE_STATUS_META } from "@inkade/editor";
+import { ADE_STATUS_META } from "@inkade/editor/core";
 import {
   Badge,
   Button,

@@ -105,11 +105,6 @@ export {
   setCachedMermaidSvg,
 } from "./mermaid-theme.ts";
 export {
-  getPropertyOptionColorStyle,
-  PROPERTY_OPTION_COLOR_STYLES,
-  PropertyOptionPill,
-} from "./property-option-badge.tsx";
-export {
   ensureCodeTokens,
   ensureShikiLanguage,
   getCachedShikiHtml,

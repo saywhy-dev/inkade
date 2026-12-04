@@ -17,7 +17,7 @@ import {
   type OutlineDeferTarget,
   ProseMirrorOutlineEditor,
   type ProseMirrorWorkspaceDocSummary,
-} from "@inkade/editor";
+} from "@inkade/editor/outline";
 import { Badge, Button } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";

@@ -470,4 +470,22 @@ export default [
       "inkade-i18n/no-hardcoded-ui-string": "error",
     },
   },
+  {
+    files: ["apps/web/src/**/*.{ts,tsx,mts,cts}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@inkade/editor",
+              allowTypeImports: true,
+              message:
+                "Do not import runtime values from the @inkade/editor barrel in apps/web/src; use @inkade/editor/core, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];

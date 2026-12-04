@@ -1,5 +1,5 @@
 import type { TaskPriority, TaskScheduleSlot } from "@inkade/core";
-import { ADE_STATUS_META } from "@inkade/editor";
+import { ADE_STATUS_META } from "@inkade/editor/core";
 import {
   Badge,
   Button,

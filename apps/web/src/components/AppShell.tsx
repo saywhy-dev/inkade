@@ -11,12 +11,10 @@ import {
   ResizeHandle,
 } from "@inkade/ui";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import "@inkade/editor/katex.css";
 import { WiFiOffIcon } from "@solar-icons/react/linear/wi-fi-off";
 import type React from "react";
-import { Suspense, useCallback, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
-import { DispatchAdeDialog } from "../features/shell/DispatchAdeDialog.tsx";
 import {
   PreferencesServerSyncBridge,
   useShellStyle,
@@ -39,6 +37,12 @@ import { WorkspaceTabStrip } from "./WorkspaceTabStrip.tsx";
 export function AppShell(): React.ReactElement {
   return <AppShellInner />;
 }
+
+const LazyDispatchAdeDialog = lazy(() =>
+  import("../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
+    default: mod.DispatchAdeDialog,
+  })),
+);
 
 function AppShellInner(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -109,6 +113,14 @@ function AppShellInner(): React.ReactElement {
   const setGardenDialogOpen = useWorkspaceShellStore((s) => s.setGardenDialogOpen);
   const dispatchDialogTarget = useWorkspaceShellStore((s) => s.dispatchDialogTarget);
   const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
+  const [hasOpenedDispatchDialog, setHasOpenedDispatchDialog] = useState(
+    () => dispatchDialogTarget !== null,
+  );
+  useEffect(() => {
+    if (dispatchDialogTarget !== null) {
+      setHasOpenedDispatchDialog(true);
+    }
+  }, [dispatchDialogTarget]);
   const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
   const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
   const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
@@ -377,10 +389,14 @@ function AppShellInner(): React.ReactElement {
         unsavedConfirmMessage={unsavedConfirmMessage}
       />
 
-      <DispatchAdeDialog
-        onClose={() => openDispatchAdeDialog(null)}
-        target={dispatchDialogTarget}
-      />
+      {hasOpenedDispatchDialog || dispatchDialogTarget !== null ? (
+        <Suspense fallback={null}>
+          <LazyDispatchAdeDialog
+            onClose={() => openDispatchAdeDialog(null)}
+            target={dispatchDialogTarget}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

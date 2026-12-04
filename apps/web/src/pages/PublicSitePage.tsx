@@ -6,7 +6,9 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
-import { ArticleReader, ProseMirrorOutlineEditor } from "@inkade/editor";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ArticleReader } from "@inkade/editor/reader";
+import { useKatexStylesheet } from "../lib/katex-css.ts";
 import {
   Badge,
   Button,
@@ -46,6 +48,7 @@ export interface PublicSitePageProps {
 }
 
 export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.ReactElement {
+  useKatexStylesheet();
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
   const { effectiveTheme, toggleLightDark } = useThemePreference();

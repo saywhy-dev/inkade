@@ -14,16 +14,46 @@ import {
   DialogTitle,
 } from "@inkade/ui";
 import type React from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { SettingsSectionId } from "../../pages/settings/types.ts";
-import { CreateDocumentDialog } from "../CreateDocumentDialog.tsx";
-import { CreateSpaceDialog } from "../CreateSpaceDialog.tsx";
-import { DigitalGardenDialog, type DigitalGardenPresetSource } from "../DigitalGardenDialog.tsx";
-import { GlobalCommandPalette } from "../GlobalCommandPalette.tsx";
-import { GlobalShortcutsDialog } from "../GlobalShortcutsDialog.tsx";
-import { OnboardingGuideCard } from "../OnboardingGuideCard.tsx";
-import { QuickCaptureDrawer, type QuickCapturePrefill } from "../QuickCaptureDrawer.tsx";
-import { SavedViewCreateDialog } from "../SavedViewCreateDialog.tsx";
+import type { DigitalGardenPresetSource } from "../DigitalGardenDialog.tsx";
+import type { QuickCapturePrefill } from "../QuickCaptureDrawer.tsx";
 import { SettingsModal } from "../SettingsModal.tsx";
+
+const LazyGlobalCommandPalette = lazy(() =>
+  import("../GlobalCommandPalette.tsx").then((mod) => ({ default: mod.GlobalCommandPalette })),
+);
+const LazyQuickCaptureDrawer = lazy(() =>
+  import("../QuickCaptureDrawer.tsx").then((mod) => ({ default: mod.QuickCaptureDrawer })),
+);
+const LazyCreateDocumentDialog = lazy(() =>
+  import("../CreateDocumentDialog.tsx").then((mod) => ({ default: mod.CreateDocumentDialog })),
+);
+const LazyCreateSpaceDialog = lazy(() =>
+  import("../CreateSpaceDialog.tsx").then((mod) => ({ default: mod.CreateSpaceDialog })),
+);
+const LazySavedViewCreateDialog = lazy(() =>
+  import("../SavedViewCreateDialog.tsx").then((mod) => ({ default: mod.SavedViewCreateDialog })),
+);
+const LazyDigitalGardenDialog = lazy(() =>
+  import("../DigitalGardenDialog.tsx").then((mod) => ({ default: mod.DigitalGardenDialog })),
+);
+const LazyGlobalShortcutsDialog = lazy(() =>
+  import("../GlobalShortcutsDialog.tsx").then((mod) => ({ default: mod.GlobalShortcutsDialog })),
+);
+const LazyOnboardingGuideCard = lazy(() =>
+  import("../OnboardingGuideCard.tsx").then((mod) => ({ default: mod.OnboardingGuideCard })),
+);
+
+function useHasOpened(open: boolean): boolean {
+  const [hasOpened, setHasOpened] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setHasOpened(true);
+    }
+  }, [open]);
+  return hasOpened || open;
+}
 
 export interface ShellDialogsRegistryProps {
   readonly effectiveTheme: "light" | "dark";
@@ -116,73 +146,113 @@ export function ShellDialogsRegistry({
   onNavigateRoute,
 }: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const hasOpenedCommand = useHasOpened(commandOpen);
+  const hasOpenedQuickCapture = useHasOpened(quickCaptureOpen);
+  const hasOpenedNewDoc = useHasOpened(newDocDialog.open);
+  const hasOpenedSpace = useHasOpened(spaceDialog.open);
+  const hasOpenedSavedView = useHasOpened(savedViewDialogOpen);
+  const hasOpenedGarden = useHasOpened(gardenDialog.open);
+  const hasOpenedShortcuts = useHasOpened(shortcutsOpen);
+  const hasOpenedOnboarding = useHasOpened(onboardingOpen);
 
   return (
     <>
-      <GlobalCommandPalette
-        effectiveTheme={effectiveTheme}
-        onNewDocument={onOpenNewDocument}
-        onOpenAskDrawer={onOpenAskDrawer}
-        onOpenChange={onCommandOpenChange}
-        onQuickCapture={onOpenQuickCapture}
-        onToggleTheme={onToggleTheme}
-        open={commandOpen}
-      />
-      <QuickCaptureDrawer
-        onOpenChange={onQuickCaptureOpenChange}
-        open={quickCaptureOpen}
-        prefill={quickCapturePrefill}
-        spaces={spaces}
-      />
-      <CreateDocumentDialog
-        defaultKind={newDocDialog.kind}
-        defaultSpaceId={newDocDialog.spaceId}
-        onCreated={(created) => onNavigateDocument(created.id)}
-        onOpenChange={onNewDocDialogOpenChange}
-        open={newDocDialog.open}
-        spaces={spaces}
-      />
-      <CreateSpaceDialog
-        defaultParentId={spaceDialog.defaultParentId}
-        editingSpace={spaceDialog.editingSpace}
-        onOpenChange={onSpaceDialogOpenChange}
-        open={spaceDialog.open}
-        spaces={spaces}
-      />
-      <SavedViewCreateDialog
-        existingCount={savedViewsCount}
-        onOpenChange={onSavedViewDialogOpenChange}
-        open={savedViewDialogOpen}
-        spaces={spaces}
-      />
-      <DigitalGardenDialog
-        onOpenChange={onGardenDialogOpenChange}
-        open={gardenDialog.open}
-        presetSource={gardenDialog.presetSource}
-      />
-      <GlobalShortcutsDialog onOpenChange={onShortcutsOpenChange} open={shortcutsOpen} />
+      {hasOpenedCommand ? (
+        <Suspense fallback={null}>
+          <LazyGlobalCommandPalette
+            effectiveTheme={effectiveTheme}
+            onNewDocument={onOpenNewDocument}
+            onOpenAskDrawer={onOpenAskDrawer}
+            onOpenChange={onCommandOpenChange}
+            onQuickCapture={onOpenQuickCapture}
+            onToggleTheme={onToggleTheme}
+            open={commandOpen}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedQuickCapture ? (
+        <Suspense fallback={null}>
+          <LazyQuickCaptureDrawer
+            onOpenChange={onQuickCaptureOpenChange}
+            open={quickCaptureOpen}
+            prefill={quickCapturePrefill}
+            spaces={spaces}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedNewDoc ? (
+        <Suspense fallback={null}>
+          <LazyCreateDocumentDialog
+            defaultKind={newDocDialog.kind}
+            defaultSpaceId={newDocDialog.spaceId}
+            onCreated={(created) => onNavigateDocument(created.id)}
+            onOpenChange={onNewDocDialogOpenChange}
+            open={newDocDialog.open}
+            spaces={spaces}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedSpace ? (
+        <Suspense fallback={null}>
+          <LazyCreateSpaceDialog
+            defaultParentId={spaceDialog.defaultParentId}
+            editingSpace={spaceDialog.editingSpace}
+            onOpenChange={onSpaceDialogOpenChange}
+            open={spaceDialog.open}
+            spaces={spaces}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedSavedView ? (
+        <Suspense fallback={null}>
+          <LazySavedViewCreateDialog
+            existingCount={savedViewsCount}
+            onOpenChange={onSavedViewDialogOpenChange}
+            open={savedViewDialogOpen}
+            spaces={spaces}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedGarden ? (
+        <Suspense fallback={null}>
+          <LazyDigitalGardenDialog
+            onOpenChange={onGardenDialogOpenChange}
+            open={gardenDialog.open}
+            presetSource={gardenDialog.presetSource}
+          />
+        </Suspense>
+      ) : null}
+      {hasOpenedShortcuts ? (
+        <Suspense fallback={null}>
+          <LazyGlobalShortcutsDialog onOpenChange={onShortcutsOpenChange} open={shortcutsOpen} />
+        </Suspense>
+      ) : null}
       <Dialog onOpenChange={onOnboardingOpenChange} open={onboardingOpen}>
         <DialogPopup className="max-w-2xl p-0" showCloseButton={false}>
           <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
           <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
-          <OnboardingGuideCard
-            className="border-0 shadow-none"
-            forceVisible
-            onAfterDismiss={() => onOnboardingOpenChange(false)}
-            onNavigate={(to) => {
-              onOnboardingOpenChange(false);
-              onNavigateRoute(to);
-            }}
-            onOpenCommandPalette={() => {
-              onOnboardingOpenChange(false);
-              onCommandOpenChange(true);
-            }}
-            onOpenSettings={() => {
-              onOnboardingOpenChange(false);
-              onOpenSettings("appearance");
-            }}
-            variant="card"
-          />
+          {hasOpenedOnboarding ? (
+            <Suspense fallback={null}>
+              <LazyOnboardingGuideCard
+                className="border-0 shadow-none"
+                forceVisible
+                onAfterDismiss={() => onOnboardingOpenChange(false)}
+                onNavigate={(to) => {
+                  onOnboardingOpenChange(false);
+                  onNavigateRoute(to);
+                }}
+                onOpenCommandPalette={() => {
+                  onOnboardingOpenChange(false);
+                  onCommandOpenChange(true);
+                }}
+                onOpenSettings={() => {
+                  onOnboardingOpenChange(false);
+                  onOpenSettings("appearance");
+                }}
+                variant="card"
+              />
+            </Suspense>
+          ) : null}
         </DialogPopup>
       </Dialog>
       <SettingsModal

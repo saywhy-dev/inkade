@@ -15,7 +15,9 @@ import type {
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
-import { ArticleReader, InlineTrackChangesViewer } from "@inkade/editor";
+import { InlineTrackChangesViewer } from "@inkade/editor/core";
+import { ArticleReader } from "@inkade/editor/reader";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
   Badge,
   Button,
@@ -137,6 +139,7 @@ export function InboxDocumentDetail({
   onSubmitArtifactComment,
   onOpenSecuritySettings,
 }: InboxDocumentDetailProps): React.ReactElement {
+  useKatexStylesheet();
   const { t } = useInkadeTranslation();
 
   if (item.kind === "digest") {

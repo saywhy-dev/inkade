@@ -16,7 +16,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { buildOutlineChildrenMap } from "@inkade/editor";
+import { buildOutlineChildrenMap } from "@inkade/editor/outline";
 import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { KanbanColumn } from "./KanbanColumn.tsx";
 import {

@@ -12,15 +12,7 @@ const plugins: PluginOption[] = [
   VitePWA({
     injectRegister: false,
     registerType: "autoUpdate",
-    includeAssets: [
-      "icon.svg",
-      "favicon.ico",
-      "favicon-32.png",
-      "apple-touch-icon.png",
-      "icon-192.png",
-      "icon-512.png",
-      "icon-maskable-512.png",
-    ],
+    includeManifestIcons: false,
     manifest: {
       name: "Inkade — ADE-Native Knowledge Hub",
       short_name: "Inkade",
@@ -73,8 +65,56 @@ const plugins: PluginOption[] = [
       cleanupOutdatedCaches: true,
       navigateFallback: "index.html",
       navigateFallbackDenylist: [/^\/api\//, /^\/mcp$/, /^\/site\/[^/]+\/feed\.xml$/],
-      maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-      globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+      maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+      globPatterns: [
+        "index.html",
+        "icon.svg",
+        "favicon.ico",
+        "favicon-32.png",
+        "apple-touch-icon.png",
+        "icon-192.png",
+        "assets/index-*.{js,css}",
+        "assets/vendor-react-*.js",
+        "assets/vendor-tanstack-*.js",
+        "assets/vendor-base-ui-*.js",
+        "assets/vendor-icons-*.js",
+        "assets/vendor-i18n-*.js",
+        "assets/vendor-forms-*.js",
+        "assets/vendor-temporal-*.js",
+        "assets/preload-helper-*.js",
+      ],
+      globIgnores: [
+        "**/vendor-mermaid*",
+        "**/vendor-tokenizer*",
+        "**/vendor-pdf*",
+        "**/vendor-graph*",
+        "**/vendor-calendar*",
+        "**/vendor-tiptap*",
+        "**/vendor-katex*",
+        "**/vendor-markdown*",
+        "**/vendor-structured*",
+        "**/vendor-shiki-*",
+        "**/pdf.worker*",
+        "**/KaTeX_*.woff2",
+        "**/icon-512*.png",
+        "**/icon-maskable-512*.png",
+      ],
+      runtimeCaching: [
+        {
+          urlPattern: /\/assets\/.*\.(?:js|css|woff2)$/,
+          handler: "CacheFirst",
+          options: {
+            cacheName: "inkade-lazy-assets",
+            expiration: {
+              maxEntries: 180,
+              maxAgeSeconds: 30 * 24 * 60 * 60,
+            },
+            cacheableResponse: {
+              statuses: [0, 200],
+            },
+          },
+        },
+      ],
     },
   }),
 ];
@@ -106,84 +146,131 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
+      treeshake: {
+        moduleSideEffects(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (
+            normalized.includes("/node_modules/gpt-tokenizer/") ||
+            normalized.includes("/node_modules/chrono-node/") ||
+            normalized.includes("/node_modules/rrule-temporal/") ||
+            normalized.includes("/node_modules/temporal-polyfill/") ||
+            normalized.endsWith("/packages/core/src/index.ts") ||
+            normalized.endsWith("/packages/core/src/chunking.ts") ||
+            normalized.endsWith("/packages/core/src/frontmatter.ts") ||
+            normalized.endsWith("/packages/core/src/markdown.ts") ||
+            normalized.endsWith("/packages/core/src/tasks.ts")
+          ) {
+            return false;
+          }
+          return true;
+        },
+      },
       output: {
         manualChunks(id) {
+          const normalized = id.replace(/\\/g, "/");
+          if (normalized.includes("vite/preload-helper")) {
+            return "preload-helper";
+          }
+          const shikiMatch = normalized.match(
+            /\/(?:@shikijs|shiki)\/(?:langs|themes)\/(?:dist\/)?([^/.]+)\./,
+          );
+          if (shikiMatch?.[1]) {
+            return `vendor-shiki-${shikiMatch[1]}`;
+          }
           if (
-            id.includes("node_modules/react/") ||
-            id.includes("node_modules/react-dom/") ||
-            id.includes("node_modules/scheduler/")
+            normalized.includes("node_modules/react/") ||
+            normalized.includes("node_modules/react-dom/") ||
+            normalized.includes("node_modules/scheduler/")
           ) {
             return "vendor-react";
           }
-          if (id.includes("node_modules/@tanstack/")) {
+          if (normalized.includes("node_modules/@tanstack/")) {
             return "vendor-tanstack";
           }
-          if (
-            id.includes("node_modules/@base-ui/") ||
-            id.includes("node_modules/@solar-icons/") ||
-            id.includes("node_modules/kubai-icons")
-          ) {
-            return "vendor-ui";
+          if (normalized.includes("node_modules/@base-ui/")) {
+            return "vendor-base-ui";
           }
           if (
-            id.includes("node_modules/react-hook-form/") ||
-            id.includes("node_modules/@hookform/") ||
-            id.includes("node_modules/zod/")
+            normalized.includes("node_modules/@solar-icons/") ||
+            normalized.includes("node_modules/kubai-icons")
+          ) {
+            return "vendor-icons";
+          }
+          if (
+            normalized.includes("/packages/i18n/src/") ||
+            normalized.includes("node_modules/i18next") ||
+            normalized.includes("node_modules/react-i18next")
+          ) {
+            return "vendor-i18n";
+          }
+          if (
+            normalized.includes("node_modules/react-hook-form/") ||
+            normalized.includes("node_modules/@hookform/") ||
+            normalized.includes("node_modules/zod/")
           ) {
             return "vendor-forms";
           }
           if (
-            id.includes("@tiptap/") ||
-            id.includes("node_modules/prosemirror-") ||
-            id.includes("node_modules/yjs/") ||
-            id.includes("node_modules/y-prosemirror/")
+            normalized.includes("@tiptap/") ||
+            normalized.includes("node_modules/prosemirror-") ||
+            normalized.includes("node_modules/yjs/") ||
+            normalized.includes("node_modules/y-prosemirror/")
           ) {
             return "vendor-tiptap";
           }
-          if (id.includes("node_modules/katex/")) {
+          if (normalized.includes("node_modules/katex/")) {
             return "vendor-katex";
           }
           if (
-            id.includes("node_modules/react-markdown/") ||
-            id.includes("node_modules/rehype-katex/") ||
-            id.includes("node_modules/remark-math/") ||
-            id.includes("node_modules/unified/") ||
-            id.includes("node_modules/remark-") ||
-            id.includes("node_modules/rehype-") ||
-            id.includes("node_modules/mdast-") ||
-            id.includes("node_modules/hast-") ||
-            id.includes("node_modules/micromark")
+            normalized.includes("node_modules/react-markdown/") ||
+            normalized.includes("node_modules/rehype-katex/") ||
+            normalized.includes("node_modules/remark-math/") ||
+            normalized.includes("node_modules/unified/") ||
+            normalized.includes("node_modules/remark-") ||
+            normalized.includes("node_modules/rehype-") ||
+            normalized.includes("node_modules/mdast-") ||
+            normalized.includes("node_modules/hast-") ||
+            normalized.includes("node_modules/micromark")
           ) {
             return "vendor-markdown";
           }
-          if (id.includes("node_modules/mermaid/")) {
+          if (
+            normalized.includes("node_modules/mermaid/") ||
+            normalized.includes("node_modules/@mermaid-js/") ||
+            normalized.includes("node_modules/langium/") ||
+            normalized.includes("node_modules/chevrotain/")
+          ) {
             return "vendor-mermaid";
           }
           if (
-            id.includes("node_modules/sigma/") ||
-            id.includes("node_modules/graphology") ||
-            id.includes("node_modules/@react-sigma/")
+            normalized.includes("node_modules/sigma/") ||
+            normalized.includes("node_modules/graphology") ||
+            normalized.includes("node_modules/@react-sigma/")
           ) {
             return "vendor-graph";
           }
-          if (
-            id.includes("node_modules/@fullcalendar/") ||
-            id.includes("node_modules/temporal-polyfill/")
-          ) {
+          if (normalized.includes("node_modules/@fullcalendar/")) {
             return "vendor-calendar";
           }
-          if (id.includes("node_modules/gpt-tokenizer/")) {
+          if (
+            normalized.includes("node_modules/temporal-polyfill/") ||
+            normalized.includes("node_modules/rrule-temporal/") ||
+            normalized.includes("node_modules/chrono-node/")
+          ) {
+            return "vendor-temporal";
+          }
+          if (normalized.includes("node_modules/gpt-tokenizer/")) {
             return "vendor-tokenizer";
           }
           if (
-            id.includes("node_modules/papaparse/") ||
-            id.includes("node_modules/yaml/")
+            normalized.includes("node_modules/papaparse/") ||
+            normalized.includes("node_modules/yaml/")
           ) {
             return "vendor-structured";
           }
-          if (id.includes("node_modules/pdfjs-dist/")) {
+          if (normalized.includes("node_modules/pdfjs-dist/")) {
             return "vendor-pdf";
           }
           return undefined;

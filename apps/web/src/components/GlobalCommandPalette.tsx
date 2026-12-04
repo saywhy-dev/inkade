@@ -1,9 +1,15 @@
 import type { DocumentSummary } from "@inkade/core";
 import { CommandPalette } from "./command-palette/CommandPalette.tsx";
-import { DispatchAdeDialog } from "../features/shell/DispatchAdeDialog.tsx";
 import type React from "react";
+import { lazy, Suspense } from "react";
 import { useCommandPaletteActions } from "./command-palette/useCommandPaletteActions.tsx";
 import { useCommandPaletteState } from "./command-palette/useCommandPaletteState.ts";
+
+const LazyDispatchAdeDialog = lazy(() =>
+  import("../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
+    default: mod.DispatchAdeDialog,
+  })),
+);
 
 export interface GlobalCommandPaletteProps {
   readonly open: boolean;
@@ -121,7 +127,11 @@ export function GlobalCommandPalette({
         searchMode={searchMode}
         urlClipAction={urlClipAction}
       />
-      <DispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
+      {dispatchTarget ? (
+        <Suspense fallback={null}>
+          <LazyDispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
+        </Suspense>
+      ) : null}
     </>
   );
 }

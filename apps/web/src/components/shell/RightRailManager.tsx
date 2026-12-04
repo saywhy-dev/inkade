@@ -12,13 +12,23 @@ import {
 } from "@inkade/ui";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
-import { useCallback, useEffect } from "react";
-import { DocumentInspectorPanel } from "../../features/docs/DocumentInspectorPanel.tsx";
+import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
 import { showErrorToast } from "../../lib/undo.ts";
-import { AskInkadePanel } from "../ask/AskInkadePanel.tsx";
+
+const LazyDocumentInspectorPanel = lazy(() =>
+  import("../../features/docs/DocumentInspectorPanel.tsx").then((mod) => ({
+    default: mod.DocumentInspectorPanel,
+  })),
+);
+
+const LazyAskInkadePanel = lazy(() =>
+  import("../ask/AskInkadePanel.tsx").then((mod) => ({
+    default: mod.AskInkadePanel,
+  })),
+);
 
 export interface RightRailManagerProps {
   readonly activeRightRail: WorkspaceRightRailKind | null;
@@ -108,19 +118,21 @@ export function RightRailManager({
   const renderContent = (isDrawer: boolean): React.ReactNode => {
     if (activeRightRail === "inspector") {
       return (
-        <DocumentInspectorPanel
-          activeTab={inspectorTab}
-          documentId={inspectorDocument?.id ?? null}
-          fallbackDoc={inspectorDocument}
-          focusSeq={inspectorFocusSeq}
-          focusSubTarget={inspectorFocusSubTarget}
-          isDrawer={isDrawer}
-          onActiveTabChange={setInspectorTab}
-          onClose={onCloseRightRail}
-          onDownloadAttachment={(event, att) => void handleDownloadAttachment(event, att)}
-          open
-          selectedNodeId={inspectorNodeId}
-        />
+        <Suspense fallback={null}>
+          <LazyDocumentInspectorPanel
+            activeTab={inspectorTab}
+            documentId={inspectorDocument?.id ?? null}
+            fallbackDoc={inspectorDocument}
+            focusSeq={inspectorFocusSeq}
+            focusSubTarget={inspectorFocusSubTarget}
+            isDrawer={isDrawer}
+            onActiveTabChange={setInspectorTab}
+            onClose={onCloseRightRail}
+            onDownloadAttachment={(event, att) => void handleDownloadAttachment(event, att)}
+            open
+            selectedNodeId={inspectorNodeId}
+          />
+        </Suspense>
       );
     }
     if (activeRightRail === "focus" && focusPanel) {
@@ -149,7 +161,11 @@ export function RightRailManager({
       );
     }
     if (activeRightRail === "ask") {
-      return <AskInkadePanel onClose={onCloseRightRail} variant="drawer" />;
+      return (
+        <Suspense fallback={null}>
+          <LazyAskInkadePanel onClose={onCloseRightRail} variant="drawer" />
+        </Suspense>
+      );
     }
     return null;
   };

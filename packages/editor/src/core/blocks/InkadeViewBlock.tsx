@@ -37,6 +37,7 @@ import {
   Badge,
   cn,
   DocumentKindIcon,
+  PropertyOptionPill,
   SegmentedControl,
   SegmentedControlItem,
   SpaceIcon,
@@ -49,7 +50,6 @@ import {
   TableRow,
   TagPill,
 } from "@inkade/ui";
-import { PropertyOptionPill } from "../property-option-badge.tsx";
 
 export type EditorWorkspaceDocSummary = Pick<
   DocumentRecord,

@@ -1,6 +1,6 @@
 "use client";
 
-import { formatAdeKindLabel } from "@inkade/editor";
+import { formatAdeKindLabel } from "@inkade/editor/core";
 import {
   Badge,
   Button,

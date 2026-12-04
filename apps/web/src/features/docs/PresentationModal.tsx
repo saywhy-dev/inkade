@@ -22,11 +22,8 @@ import { MinimizeIcon } from "@solar-icons/react/linear/minimize";
 import { NotebookIcon } from "@solar-icons/react/linear/notebook";
 import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-graph";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  DEFAULT_TYPOGRAPHY_PREFS,
-  MemoizedMarkdownProse,
-  type ReaderWorkspaceDoc,
-} from "@inkade/editor";
+import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
+import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
 import { Badge, Button, cn, Dialog, DialogPopup, DialogTitle, Kbd, useResolvedTheme } from "@inkade/ui";
 
 const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];

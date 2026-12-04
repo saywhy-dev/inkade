@@ -11,7 +11,6 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
-import { PropertyOptionPill } from "@inkade/editor";
 import {
   Button,
   cn,
@@ -22,6 +21,7 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
+  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,

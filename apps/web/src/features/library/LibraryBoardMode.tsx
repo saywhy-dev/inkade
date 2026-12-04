@@ -10,7 +10,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { getPropertyOptionColorStyle, PropertyOptionPill } from "@inkade/editor";
 import {
   Badge,
   Button,
@@ -21,6 +20,8 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  getPropertyOptionColorStyle,
+  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,

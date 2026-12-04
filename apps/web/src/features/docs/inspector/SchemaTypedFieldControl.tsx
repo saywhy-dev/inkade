@@ -5,7 +5,6 @@ import {
   type PropertyFieldDefinition,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { PropertyOptionPill } from "@inkade/editor";
 import {
   Button,
   DocumentKindIcon,
@@ -13,6 +12,7 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
+  PropertyOptionPill,
   Select,
   SelectItem,
   SelectPopup,

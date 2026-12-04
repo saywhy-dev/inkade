@@ -1,5 +1,5 @@
 import type { AdeThreadBinding } from "@inkade/core";
-import { AdeThreadChip } from "@inkade/editor";
+import { AdeThreadChip } from "@inkade/editor/core";
 import {
   Badge,
   Button,
