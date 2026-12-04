@@ -553,4 +553,220 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(paletteMetrics.blurFade).toBe("0px");
     await closeCommandPalette(page);
   });
+
+  test("visual and geometric parity across settings, right rails, inspector, and toolbars", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("cu-parity");
+    const doc = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `CU Parity ${suffix}`,
+          contentMarkdown: "# Section One\n\nInitial body.\n\n## Section Two\n\nMore details.\n",
+        },
+      },
+    );
+    expect(doc.status).toBe(201);
+    const docId = doc.body.document.id;
+
+    // 1. Settings vertical & mobile alignment + uniform skin preview cards
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await chooseSkin(page, "inkade");
+
+    const desktopSettings = await page.evaluate(() => {
+      const items = [...document.querySelectorAll<HTMLElement>('[data-control-ui="item"][data-slot="root"]')];
+      const verticalViolations: Array<{ title: string; childWidth: number; innerWidth: number; leftDelta: number }> = [];
+      for (const item of items) {
+        const cs = getComputedStyle(item);
+        if (cs.flexDirection !== "column") continue;
+        const itemRect = item.getBoundingClientRect();
+        const padLeft = Number.parseFloat(cs.paddingLeft) || 0;
+        const padRight = Number.parseFloat(cs.paddingRight) || 0;
+        const innerWidth = itemRect.width - padLeft - padRight;
+        const title = item.querySelector('[data-slot="title"]')?.textContent?.trim() ?? "unknown";
+        for (const child of [...item.children] as HTMLElement[]) {
+          const rect = child.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const leftDelta = Math.abs(rect.left - itemRect.left - padLeft);
+          if (Math.abs(rect.width - innerWidth) > 2 || leftDelta > 2) {
+            verticalViolations.push({
+              title,
+              childWidth: Math.round(rect.width),
+              innerWidth: Math.round(innerWidth),
+              leftDelta: Math.round(leftDelta),
+            });
+          }
+        }
+      }
+      const skinRadii = [...document.querySelectorAll<HTMLElement>('[role="radio"][data-skin]')].map(
+        (el) => getComputedStyle(el).borderTopLeftRadius,
+      );
+      return { verticalViolations, skinRadii };
+    });
+    expect(desktopSettings.verticalViolations).toEqual([]);
+    expect(desktopSettings.skinRadii).toEqual(["10px", "10px", "10px", "10px"]);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const mobileSettings = await page.evaluate(() => {
+      const items = [...document.querySelectorAll<HTMLElement>('[data-control-ui="item"][data-slot="root"]')];
+      return items.map((item) => {
+        const cs = getComputedStyle(item);
+        const itemRect = item.getBoundingClientRect();
+        const padLeft = Number.parseFloat(cs.paddingLeft) || 0;
+        const content = item.querySelector<HTMLElement>('[data-slot="content"]');
+        const actions = item.querySelector<HTMLElement>('[data-slot="actions"]');
+        return {
+          alignItems: cs.alignItems,
+          contentOffsetDiff: content
+            ? Math.abs(content.getBoundingClientRect().left - itemRect.left - padLeft)
+            : 0,
+          actionsOffsetDiff: actions
+            ? Math.abs(actions.getBoundingClientRect().left - itemRect.left - padLeft)
+            : 0,
+        };
+      });
+    });
+    expect(mobileSettings.length).toBeGreaterThan(0);
+    for (const row of mobileSettings) {
+      expect(row.alignItems).toBe("stretch");
+      expect(row.contentOffsetDiff).toBeLessThanOrEqual(2);
+      expect(row.actionsOffsetDiff).toBeLessThanOrEqual(2);
+    }
+
+    // 2. Single 1px dividers, dark surface hierarchy, Inspector underline tabs & Timeline
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/docs/${docId}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    await page.waitForTimeout(200);
+
+    const surfaceCheck = await page.evaluate(() => {
+      const subtree = document.querySelector("[data-skin]") as HTMLElement | null;
+      const probe = document.createElement("div");
+      probe.style.position = "fixed";
+      probe.style.opacity = "0";
+      subtree?.appendChild(probe);
+      const readColor = (token: string): string => {
+        probe.style.backgroundColor = `var(${token})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const bg = readColor("--background");
+      const sidebar = readColor("--sidebar");
+      probe.remove();
+      return { bg, sidebar };
+    });
+    expect(surfaceCheck.bg).not.toBe(surfaceCheck.sidebar);
+
+    await page.getByRole("button", { name: "文档大纲" }).click();
+    const rightRail = page.locator('aside[data-slot="app-right-rail"]');
+    await expect(rightRail).toBeVisible();
+    const tocMetrics = await rightRail.evaluate((aside) => {
+      const handle = aside.previousElementSibling as HTMLElement | null;
+      return {
+        asideBorderLeft: getComputedStyle(aside).borderLeftWidth,
+        handleSlot: handle?.getAttribute("data-slot") ?? null,
+        handleWidth: handle ? Math.round(handle.getBoundingClientRect().width) : 0,
+      };
+    });
+    expect(tocMetrics.asideBorderLeft).toBe("0px");
+    expect(tocMetrics.handleSlot).toBe("resize-handle");
+    expect(tocMetrics.handleWidth).toBe(1);
+
+    await page.keyboard.press(`${MOD_KEY}+.`);
+    const inspector = page.locator('[data-slot="app-inspector"]');
+    await expect(inspector).toBeVisible();
+    const tabsMetrics = await inspector.evaluate((el) => {
+      const list = el.querySelector<HTMLElement>('[data-control-family="tabs"][data-slot="list"]');
+      const indicator = list?.querySelector<HTMLElement>('[data-slot="indicator"]');
+      const ls = list ? getComputedStyle(list) : null;
+      const is = indicator ? getComputedStyle(indicator) : null;
+      return {
+        variant: list?.getAttribute("data-inkade-tabs-variant") ?? null,
+        listShadow: ls?.boxShadow ?? null,
+        listRadius: ls?.borderTopLeftRadius ?? null,
+        indicatorHeight: is ? Math.round(indicator!.getBoundingClientRect().height) : 0,
+      };
+    });
+    expect(tabsMetrics.variant).toBe("underline");
+    expect(tabsMetrics.listShadow).toBe("none");
+    expect(tabsMetrics.listRadius).toBe("0px");
+    expect(tabsMetrics.indicatorHeight).toBe(2);
+
+    await inspector.locator('[data-inspector-tab="activity"]').click();
+    const timeline = inspector.locator('[data-control-family="timeline"][data-slot="root"]');
+    await expect(timeline).toBeVisible();
+    const timelineMetrics = await timeline.evaluate((el) => {
+      const indicator = el.querySelector<HTMLElement>('[data-slot="indicator"]');
+      const svg = indicator?.querySelector("svg");
+      return {
+        indicatorWidth: indicator ? Math.round(indicator.getBoundingClientRect().width) : 0,
+        hasSvg: Boolean(svg),
+      };
+    });
+    expect(timelineMetrics.indicatorWidth).toBeGreaterThanOrEqual(12);
+    expect(timelineMetrics.hasSvg).toBe(true);
+
+    // 3. MasterListPane single 1px divider on /library?view=list and /threads
+    for (const route of ["/library?view=list", "/threads"] as const) {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(500);
+      const borderRight = await page
+        .locator('[data-slot="master-list-pane"]')
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderRightWidth);
+      expect(borderRight, `duplicate border-r on ${route}`).toBe("0px");
+    }
+
+    // 4. Library toolbar control height & radius harmony + SelectPopup concentric radius
+    await page.goto("/library?view=grid", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(600);
+    const toolbarMetrics = await page.evaluate(() => {
+      const input = document.querySelector<HTMLElement>('main [data-control-family="field"][data-slot="root"], main [data-control-ui="input"][data-slot="root"]');
+      const seg = document.querySelector<HTMLElement>('main [data-slot="segmented-control"]');
+      const segIndicator = seg?.querySelector<HTMLElement>('[data-slot="segmented-control-indicator"]');
+      const selectTrigger = document.querySelector<HTMLElement>('main [data-control-ui="select"][data-slot="trigger"]');
+      const heights = [input, seg, selectTrigger]
+        .filter((el): el is HTMLElement => Boolean(el))
+        .map((el) => Math.round(el.getBoundingClientRect().height));
+      return {
+        heights,
+        segRadius: seg ? Number.parseFloat(getComputedStyle(seg).borderTopLeftRadius) : 0,
+        segInnerRadius: segIndicator
+          ? Number.parseFloat(getComputedStyle(segIndicator).borderTopLeftRadius)
+          : 0,
+      };
+    });
+    expect(toolbarMetrics.heights.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...toolbarMetrics.heights) - Math.min(...toolbarMetrics.heights)).toBeLessThanOrEqual(1);
+    expect(toolbarMetrics.segRadius).toBeGreaterThanOrEqual(5);
+    expect(toolbarMetrics.segInnerRadius).toBeGreaterThanOrEqual(3);
+
+    const sortTrigger = page.locator('main [data-control-ui="select"][data-slot="trigger"]').first();
+    await sortTrigger.click();
+    const selectPopup = page.locator('[data-control-ui="select"][data-slot="content"]').first();
+    await expect(selectPopup).toBeVisible();
+    const popupRadius = await selectPopup.evaluate((el) =>
+      Number.parseFloat(getComputedStyle(el).borderTopLeftRadius),
+    );
+    expect(popupRadius).toBeLessThanOrEqual(9);
+    await page.keyboard.press("Escape");
+
+    // 5. QuickCapture preserves CU Dialog data-slot="content"
+    await page.getByRole("button", { name: /^快记/ }).first().click();
+    await expect(
+      page.locator('[data-testid="quick-capture-dialog"][data-control-ui="dialog"][data-slot="content"]'),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  });
 });

@@ -71,7 +71,8 @@ describe("controls-hygiene", () => {
     );
     expect(inputHtml).toContain('data-control-ui="input"');
     expect(inputHtml).toContain('data-control-family="field"');
-    expect(inputHtml).toContain("h-8.5");
+    expect(inputHtml).toContain("h-9");
+    expect(inputHtml).toContain("sm:h-8");
 
     const xsAddonInputHtml = renderToStaticMarkup(
       React.createElement(Input, {
@@ -118,7 +119,8 @@ describe("controls-hygiene", () => {
       ),
     );
 
-    expect(segmentedHtml).toContain("rounded-[calc(var(--radius-md)-2px)]");
+    expect(segmentedHtml).toContain("rounded-[var(--radius-control)]");
+    expect(segmentedHtml).toContain("rounded-[max(2px,calc(var(--radius-control)-2px))]");
     expect(segmentedHtml).toContain("border-border/75");
     expect(segmentedHtml).toContain("sm:h-6");
     expect(segmentedHtml).toContain("sm:text-xs");

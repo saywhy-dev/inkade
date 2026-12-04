@@ -74,7 +74,17 @@ describe("Control UI closed stylesheets", () => {
       );
       const skinBlock = css.slice(css.indexOf('[data-skin="inkade"] {'));
       expect(skinBlock).toContain("--radius: 3px");
+      expect(skinBlock).toContain("--radius-sm: 4px");
+      expect(skinBlock).toContain("--radius-md: 6px");
+      expect(skinBlock).toContain("--radius-lg: 10px");
+      expect(skinBlock).toContain("--radius-xl: 14px");
       expect(skinBlock).toContain("--radius-control: 6px");
+      expect(skinBlock).toContain("--radius-popup-item-fit: 4px");
+      expect(skinBlock).toContain("--control-h-sm: 1.75rem");
+      expect(skinBlock).toContain("--shadow-size: 1");
+      expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
+      expect(skinBlock).toContain("--sidebar: var(--inkade-surface-sidebar)");
+      expect(skinBlock).toContain("--border: var(--inkade-surface-border)");
       for (const z of [
         "--z-raised: 10",
         "--z-sticky: 20",
