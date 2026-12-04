@@ -87,12 +87,36 @@
 /* 2) Inkade skin subtree: opaque fill surfaces + --radius seed algebra (never the 6px result). */
 [data-skin="inkade"] {
   --radius: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
   --radius-control: 6px;
   --radius-field: 6px;
   --radius-panel: 10px;
   --radius-scene: 12px;
-  --radius-popup-item-fit: 6px;
+  --radius-popup-item: 4px;
+  --radius-popup-item-fit: 4px;
   --radius-composer: 12px;
+  --control-h: 2rem;
+  --control-h-xs: 1.5rem;
+  --control-h-sm: 1.75rem;
+  --control-h-md: 2rem;
+  --control-h-lg: 2.25rem;
+  --shadow-size: 1;
+  --background: var(--inkade-surface-background);
+  --foreground: var(--inkade-surface-foreground);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --border: var(--inkade-surface-border);
+  --input: var(--inkade-surface-input);
+  --control-rim: var(--inkade-surface-input);
   --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
@@ -104,6 +128,11 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+}
+
+.dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
+[data-skin="inkade"].dark [data-control-family="tabs"][data-slot="root"] {
+  --cui-tabs-indicator-background: var(--popover);
 }
 
 /* Inkade + refined keep their own tokens; re-anchor the brand accent (and CJK fonts)
@@ -126,4 +155,61 @@
 /* Keep the command palette header divider on the outer row only. */
 [data-control-family="popup"][data-popup-kind="command"][data-slot="input-wrapper"] {
   border-block-end-width: 0;
+}
+
+/* Inkade underline & compact strip Tabs variants (override all 4 skins uniformly). */
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] {
+  min-block-size: 0;
+  padding: 0;
+  gap: 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: stretch;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+  --cui-tabs-list-radius: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"] {
+  block-size: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:hover:not([data-disabled]),
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:is([aria-selected="true"], [data-active]) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="indicator"] {
+  top: auto;
+  bottom: 0;
+  block-size: 2px;
+  border-radius: 9999px;
+  transform: translateX(var(--active-tab-left));
+  background-color: var(--foreground);
+  background-image: none;
+  box-shadow: none;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] {
+  min-block-size: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: center;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] [data-control-family="tabs"][data-slot="indicator"] {
+  display: none;
 }

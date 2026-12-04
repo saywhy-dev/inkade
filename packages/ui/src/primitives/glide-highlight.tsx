@@ -77,7 +77,7 @@ export interface GlideHighlightProps extends React.HTMLAttributes<HTMLDivElement
 export function GlideHighlight({
   mode = "pointer",
   rowSelector = "[data-glide-item]",
-  highlightClassName = "rounded-md bg-accent",
+  highlightClassName = "rounded-[var(--radius-control)] bg-accent",
   insetX,
   disabled = false,
   className,

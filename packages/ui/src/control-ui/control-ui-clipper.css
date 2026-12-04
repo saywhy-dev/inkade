@@ -78,12 +78,36 @@
 
 [data-skin="inkade"] {
   --radius: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
   --radius-control: 6px;
   --radius-field: 6px;
   --radius-panel: 10px;
   --radius-scene: 12px;
-  --radius-popup-item-fit: 6px;
+  --radius-popup-item: 4px;
+  --radius-popup-item-fit: 4px;
   --radius-composer: 12px;
+  --control-h: 2rem;
+  --control-h-xs: 1.5rem;
+  --control-h-sm: 1.75rem;
+  --control-h-md: 2rem;
+  --control-h-lg: 2.25rem;
+  --shadow-size: 1;
+  --background: var(--inkade-surface-background);
+  --foreground: var(--inkade-surface-foreground);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --border: var(--inkade-surface-border);
+  --input: var(--inkade-surface-input);
+  --control-rim: var(--inkade-surface-input);
   --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
@@ -95,4 +119,61 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+}
+
+.dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
+[data-skin="inkade"].dark [data-control-family="tabs"][data-slot="root"] {
+  --cui-tabs-indicator-background: var(--popover);
+}
+
+[data-skin="inkade"],
+.dark [data-skin="inkade"],
+[data-skin="inkade"].dark {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --primary-text: var(--inkade-accent-primary);
+  --ring: var(--inkade-accent-ring);
+  --scale-primary-seed: var(--inkade-accent-primary);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] {
+  min-block-size: 0;
+  padding: 0;
+  gap: 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: stretch;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+  --cui-tabs-list-radius: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"] {
+  block-size: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:hover:not([data-disabled]),
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:is([aria-selected="true"], [data-active]) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="indicator"] {
+  top: auto;
+  bottom: 0;
+  block-size: 2px;
+  border-radius: 9999px;
+  transform: translateX(var(--active-tab-left));
+  background-color: var(--foreground);
+  background-image: none;
+  box-shadow: none;
 }

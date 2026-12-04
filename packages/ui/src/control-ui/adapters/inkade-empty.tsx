@@ -42,7 +42,7 @@ export function EmptyMedia({
       {...(props as React.ComponentProps<typeof CuEmptyMedia>)}
       className={cn(
         variant === "icon" &&
-          "size-9 rounded-md border bg-card text-foreground shadow-[var(--shadow-control)] [&_svg:not([class*='size-'])]:size-4.5",
+          "size-9 rounded-[var(--radius-control)] border bg-card text-foreground shadow-[var(--shadow-control)] [&_svg:not([class*='size-'])]:size-4.5",
         className,
       )}
       data-variant={variant}

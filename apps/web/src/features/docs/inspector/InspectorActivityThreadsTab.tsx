@@ -19,10 +19,13 @@ import {
   TimelineContent,
   TimelineIndicator,
   TimelineItem,
+  TimelineSeparator,
 } from "@inkade/ui";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { CheckIcon } from "@solar-icons/react/linear/check";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useMemo } from "react";
@@ -352,7 +355,10 @@ export function InspectorActivityThreadsTab({
               : t("inspector.noRevisionsOrActivity")}
           </p>
         ) : (
-          <Timeline className="flex flex-col gap-1.5" data-slot="inspector-activity">
+          <Timeline
+            className="[--cui-timeline-item-padding-block:0.5rem] [--cui-timeline-separator-background:var(--input)]"
+            data-inspector-section="activity-timeline"
+          >
             {timelineEntries.map((entry) => {
               if (entry.kind === "revision") {
                 const rev = entry.revision;
@@ -360,7 +366,10 @@ export function InspectorActivityThreadsTab({
                 const isCurrent = rev.version === docVersion;
                 return (
                   <TimelineItem key={entry.id} state={isCurrent ? "success" : "neutral"}>
-                    <TimelineIndicator />
+                    <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                      <ClockCircleIcon className="size-2.5" />
+                    </TimelineIndicator>
+                    <TimelineSeparator />
                     <TimelineContent className="min-w-0 flex-1">
                   <div className="flex flex-col">
                     <button
@@ -423,7 +432,10 @@ export function InspectorActivityThreadsTab({
                           : "neutral"
                     }
                   >
-                    <TimelineIndicator />
+                    <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                      <BotIcon className="size-2.5" />
+                    </TimelineIndicator>
+                    <TimelineSeparator />
                     <TimelineContent className="min-w-0 flex-1">
                   <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
                     <div className="flex items-center justify-between gap-1.5">
@@ -449,7 +461,10 @@ export function InspectorActivityThreadsTab({
               const audit = entry.audit;
               return (
                 <TimelineItem key={entry.id} state="neutral">
-                  <TimelineIndicator />
+                  <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                    <ShieldCheckIcon className="size-2.5" />
+                  </TimelineIndicator>
+                  <TimelineSeparator />
                   <TimelineContent className="min-w-0 flex-1">
                 <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-1.5">

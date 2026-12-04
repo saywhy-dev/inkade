@@ -98,7 +98,7 @@ export function SettingRow({
     return (
       <Item
         className={cn(
-          "flex-col gap-3.5 rounded-none border-0 bg-transparent px-4 py-4 shadow-none hover:bg-transparent sm:px-5",
+          "flex-col flex-nowrap items-stretch gap-3.5 rounded-none border-0 bg-transparent px-4 py-4 shadow-none hover:bg-transparent sm:px-5",
           className,
         )}
         variant="default"
@@ -128,12 +128,12 @@ export function SettingRow({
   return (
     <Item
       className={cn(
-        "flex-col gap-3 rounded-none border-0 bg-transparent px-4 py-3.5 shadow-none hover:bg-transparent sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
+        "flex-col flex-nowrap items-stretch gap-3 rounded-none border-0 bg-transparent px-4 py-3.5 shadow-none hover:bg-transparent sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
         className,
       )}
       variant="default"
     >
-      <ItemContent className="min-w-0 flex-1 gap-0">
+      <ItemContent className="w-full min-w-0 flex-1 gap-0 sm:w-auto">
         <div className="flex flex-wrap items-center gap-2">
           <ItemTitle className="text-sm font-medium text-foreground">{title}</ItemTitle>
           {badge}
@@ -145,7 +145,7 @@ export function SettingRow({
         ) : null}
       </ItemContent>
       {children ? (
-        <ItemActions className="flex shrink-0 items-center gap-2">{children}</ItemActions>
+        <ItemActions className="flex shrink-0 items-center gap-2 self-start sm:self-auto">{children}</ItemActions>
       ) : null}
     </Item>
   );
@@ -169,7 +169,7 @@ export function DangerZone({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-lg border border-destructive/25 bg-destructive/[0.025] dark:border-destructive/30 dark:bg-destructive/[0.05]",
+        "overflow-hidden rounded-[var(--radius-panel)] border border-destructive/25 bg-destructive/[0.025] dark:border-destructive/30 dark:bg-destructive/[0.05]",
         className,
       )}
     >

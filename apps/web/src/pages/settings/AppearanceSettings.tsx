@@ -425,7 +425,7 @@ export function AppearanceSettings({
                 <button
                   aria-checked={selected}
                   className={cn(
-                    "flex cursor-pointer flex-col gap-2 rounded-lg border p-2.5 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
+                    "flex cursor-pointer flex-col gap-2 rounded-[10px] border p-2.5 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
                     selected
                       ? "border-foreground/35 bg-accent/45"
                       : "border-border bg-background/50 hover:border-foreground/20 hover:bg-accent/40",

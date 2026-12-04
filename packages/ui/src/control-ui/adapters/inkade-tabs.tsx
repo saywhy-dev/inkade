@@ -12,7 +12,7 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 
-export type TabsVariant = "default" | "underline" | "browser";
+export type TabsVariant = "default" | "underline" | "browser" | "strip";
 export type TabsSize = "default" | "sm";
 
 export function Tabs({ className, ...props }: CuTabsProps): React.ReactElement {
@@ -33,17 +33,17 @@ export function TabsList({
   size?: TabsSize | undefined;
   variant?: TabsVariant | undefined;
 }): React.ReactElement {
+  const isInkadeVariant = variant === "underline" || variant === "strip";
+  const resolvedVariant =
+    variant === "browser" || variant === "strip" ? "browser" : "default";
+
   return (
     <CuTabsList
       {...props}
-      className={cn(
-        variant === "underline"
-          ? "gap-x-1 border-b border-border/60 bg-transparent px-0"
-          : undefined,
-        className,
-      )}
+      className={className}
+      data-inkade-tabs-variant={isInkadeVariant ? variant : undefined}
       size={size === "sm" ? "sm" : "md"}
-      variant={variant === "browser" ? "browser" : "default"}
+      variant={resolvedVariant}
     />
   );
 }

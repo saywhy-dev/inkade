@@ -39,9 +39,9 @@ export function advanceHoldProgress(
 }
 
 const SIZE_CLASSES: Readonly<Record<HoldConfirmSize, string>> = {
-  sm: "h-7 px-2.5 text-xs rounded-md",
-  default: "h-8 px-3 text-sm rounded-lg",
-  lg: "h-9 px-3.5 text-sm rounded-lg",
+  sm: "h-7 px-2.5 text-xs rounded-[var(--radius-control)]",
+  default: "h-8 px-3 text-sm rounded-[var(--radius-control)]",
+  lg: "h-9 px-3.5 text-sm rounded-[var(--radius-control)]",
 };
 
 /**

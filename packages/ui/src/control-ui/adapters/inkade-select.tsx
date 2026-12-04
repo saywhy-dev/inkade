@@ -13,22 +13,33 @@ import {
   type SelectTriggerProps as CuSelectTriggerProps,
 } from "@ctrl-ui/react/ui/select";
 import type React from "react";
+import { cn } from "../../lib/utils.ts";
 
 type SelectSize = "sm" | "default" | "lg";
 
-function toControlSize(size: SelectSize | undefined): "sm" | "md" | "lg" {
-  if (size === "sm") return "sm";
-  if (size === "lg") return "lg";
-  return "md";
-}
+const SIZE_MAP: Readonly<
+  Record<SelectSize, { readonly size: "sm" | "md" | "lg"; readonly className: string }>
+> = {
+  sm: { size: "sm", className: "h-8 sm:h-7" },
+  default: { size: "md", className: "h-9 sm:h-8" },
+  lg: { size: "lg", className: "h-10 sm:h-9" },
+};
 
 export const Select = CuSelect;
 
 export function SelectTrigger({
-  size,
+  className,
+  size = "default",
   ...props
 }: Omit<CuSelectTriggerProps, "size"> & { size?: SelectSize | undefined }): React.ReactElement {
-  return <CuSelectTrigger {...props} size={toControlSize(size)} />;
+  const sizing = SIZE_MAP[size];
+  return (
+    <CuSelectTrigger
+      {...props}
+      className={cn(sizing.className, className)}
+      size={sizing.size}
+    />
+  );
 }
 
 export const SelectValue = CuSelectValue;

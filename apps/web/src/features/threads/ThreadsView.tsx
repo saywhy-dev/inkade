@@ -280,7 +280,6 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                 }}
               />
             }
-            className="lg:border-r lg:border-border/60"
             defaultWidth={340}
             desktopBreakpoint="lg"
             header={

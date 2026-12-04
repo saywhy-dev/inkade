@@ -228,6 +228,7 @@ function ConnectedWorkspaceLayout({
         }
       }}
       orientation="horizontal"
+      variant="nested"
     >
       <ResizablePanel
         className="flex min-h-0 min-w-0 flex-col"
@@ -239,7 +240,7 @@ function ConnectedWorkspaceLayout({
       </ResizablePanel>
       <ResizableHandle
         aria-label={t("document.splitPaneHeader")}
-        className="hidden w-1.5 shrink-0 cursor-col-resize bg-border/60 transition-colors hover:bg-primary/40 focus-visible:outline-none lg:block"
+        className="hidden shrink-0 after:absolute after:inset-y-0 after:-inset-x-1 after:z-10 after:content-[''] focus-visible:outline-none lg:flex"
       />
       <ResizablePanel
         className="hidden min-h-0 min-w-0 flex-col lg:flex"

@@ -542,7 +542,7 @@ export function CommandPalette({
                           <CommandItem
                             className={
                               entry.entryType === "url-clip"
-                                ? "rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
+                                ? "rounded-[var(--radius-popup-item-fit)] border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
                                 : undefined
                             }
                             key={entry.id}

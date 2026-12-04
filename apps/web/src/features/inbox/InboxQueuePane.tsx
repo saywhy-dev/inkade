@@ -145,7 +145,6 @@ export function InboxQueuePane({
 
   return (
     <MasterListPane
-      className="md:border-r md:border-border/60"
       defaultWidth={360}
       desktopBreakpoint="md"
       footer={
@@ -193,12 +192,13 @@ export function InboxQueuePane({
         >
           <TabsList
             aria-label={t("inbox.filterTabsAria")}
-            className="flex h-11 w-full shrink-0 items-end justify-between gap-1 rounded-none border-b border-border/60 bg-transparent px-2.5"
+            className="flex h-10 w-full shrink-0 items-stretch justify-between gap-1 border-b border-border/60 px-2.5"
+            variant="underline"
           >
             {filterTabs.map((tab) => (
               <TabsTab
                 aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 border-transparent px-1 py-2 text-xs text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:text-foreground data-active:border-foreground data-active:font-medium data-active:text-foreground"
+                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap px-1 py-2 text-xs text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:text-foreground data-active:font-medium data-active:text-foreground"
                 key={tab.id}
                 title={tab.fullLabel}
                 value={tab.id}

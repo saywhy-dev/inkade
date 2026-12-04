@@ -179,7 +179,7 @@ export function WorkspaceTabStrip({
         aria-label={t("tabs.enableLabel")}
         className="no-scrollbar min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         scrollable
-        variant="browser"
+        variant="strip"
       >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
@@ -190,7 +190,7 @@ export function WorkspaceTabStrip({
           return (
             <TabsTab
               className={cn(
-                "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+                "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border pl-2 pr-7 text-xs transition-colors",
                 isActive
                   ? "border-border/80 bg-background font-medium text-foreground shadow-2xs"
                   : "border-transparent bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",

@@ -48,12 +48,12 @@ export function InspectorTabBar({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="flex h-10 shrink-0 items-center border-b border-border/50 px-2.5">
-      <TabsList className="h-full w-full" size="sm" variant="underline">
-        <TabsTab className="gap-1 px-1.5" data-inspector-tab="properties" value="properties">
+    <div className="flex h-10 shrink-0 items-center border-b border-border/60 px-3.5">
+      <TabsList className="h-full w-full gap-4" size="sm" variant="underline">
+        <TabsTab className="flex-none gap-1 px-0.5 text-xs font-medium" data-inspector-tab="properties" value="properties">
           <span>{t("inspector.tabProperties")}</span>
         </TabsTab>
-        <TabsTab className="gap-1 px-1.5" data-inspector-tab="relations" value="relations">
+        <TabsTab className="flex-none gap-1 px-0.5 text-xs font-medium" data-inspector-tab="relations" value="relations">
           <span>{t("inspector.tabRelations")}</span>
           {relationCount > 0 && (
             <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -61,7 +61,7 @@ export function InspectorTabBar({
             </span>
           )}
         </TabsTab>
-        <TabsTab className="gap-1.5 px-1.5" data-inspector-tab="activity" value="activity">
+        <TabsTab className="flex-none gap-1.5 px-0.5 text-xs font-medium" data-inspector-tab="activity" value="activity">
           <span>{t("inspector.tabActivity")}</span>
           {hasActivityAttention && (
             <span

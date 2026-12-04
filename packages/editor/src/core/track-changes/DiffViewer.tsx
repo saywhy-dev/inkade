@@ -348,6 +348,7 @@ export function DiffViewer({
                 )}
 
                 <CodeDiff
+                  className="rounded-none border-0 shadow-none"
                   diffStyle={mode}
                   header={false}
                   newText={hunk.lines

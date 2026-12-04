@@ -2414,6 +2414,7 @@ export const zhCN = {
     embConfigDesc:
       "默认使用零外部依赖本地 128 维向量，也可切换至 Ollama、OpenAI 或 OpenAI 兼容嵌入端点。",
     embProviderLabel: "Embedding Provider",
+    embProviderDesc: "选择用于文档向量索引与语义检索的模型后端。",
     embProviderLocal: "本地内置 (128d)",
     embProviderOllama: "Ollama（本地向量）",
     embProviderOpenAI: "OpenAI Embeddings",

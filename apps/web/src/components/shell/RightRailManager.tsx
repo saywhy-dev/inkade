@@ -171,7 +171,7 @@ export function RightRailManager({
             valueNow={railWidth}
           />
           <aside
-            className="hidden h-full shrink-0 flex-col border-l border-border/60 bg-sidebar/55 lg:flex"
+            className="hidden h-full shrink-0 flex-col bg-sidebar/55 lg:flex"
             data-slot="app-right-rail"
             style={{ width: `${railWidth}px` }}
           >

@@ -2431,6 +2431,7 @@ export const enUS: InkadeTranslationSchema = {
     embConfigDesc:
       "Use zero-dependency local 128d embeddings by default, or switch to Ollama, OpenAI, or any OpenAI-compatible embedding endpoint.",
     embProviderLabel: "Embedding Provider",
+    embProviderDesc: "Choose the embedding backend used for vector indexing and semantic search.",
     embProviderLocal: "Local Built-in (128d)",
     embProviderOllama: "Ollama (Local Embeddings)",
     embProviderOpenAI: "OpenAI Embeddings",

@@ -73,6 +73,11 @@
   --active-fill: oklch(from var(--foreground) l c h / 0.06);
 
   --radius: 0.25rem;
+  --radius-sm: 0.25rem;
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-panel);
+  --radius-xl: var(--radius-scene);
+  --radius-2xl: 1rem;
   --radius-control: calc(var(--radius) * 2);
   --radius-field: calc(var(--radius) * 2);
   --radius-panel: calc(var(--radius) * 3);

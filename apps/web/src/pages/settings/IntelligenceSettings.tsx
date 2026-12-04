@@ -313,6 +313,19 @@ export function IntelligenceSettings(): React.ReactElement {
     write: t("common.permissionWrite"),
     admin: t("common.permissionAdmin"),
   };
+  const embeddingProviderLabels: Readonly<Record<EmbeddingProviderPreset, string>> = {
+    local: t("settings.embProviderLocal"),
+    ollama: t("settings.embProviderOllama"),
+    openai: t("settings.embProviderOpenAI"),
+    "openai-compatible": t("settings.embProviderCustom"),
+  };
+  const aiProviderLabels: Readonly<Record<AiProviderPreset, string>> = {
+    openai: t("settings.aiProviderOpenAI"),
+    anthropic: t("settings.aiProviderAnthropic"),
+    deepseek: t("settings.aiProviderDeepSeek"),
+    ollama: t("settings.aiProviderOllama"),
+    custom: t("settings.aiProviderCustom"),
+  };
 
   const indexStatus = indexStatusQuery.data;
   const providerName =
@@ -590,43 +603,45 @@ export function IntelligenceSettings(): React.ReactElement {
             title={t("settings.embConfigTitle")}
           >
             <SettingRow
-              description={t("settings.embProviderLabel")}
+              description={t("settings.embProviderDesc")}
               title={t("settings.embProviderLabel")}
             >
-              <div className="w-52">
-                <FormField
-                  control={aiForm.control}
-                  name="embeddingProvider"
-                  render={({ field }) => (
-                    <Select
-                      disabled={!canReindex}
-                      onValueChange={(value) => {
-                        if (
-                          value === "local" ||
-                          value === "ollama" ||
-                          value === "openai" ||
-                          value === "openai-compatible"
-                        ) {
-                          handleEmbeddingProviderChange(value);
-                        }
-                      }}
-                      value={field.value}
+              <FormField
+                control={aiForm.control}
+                name="embeddingProvider"
+                render={({ field }) => (
+                  <Select
+                    disabled={!canReindex}
+                    onValueChange={(value) => {
+                      if (
+                        value === "local" ||
+                        value === "ollama" ||
+                        value === "openai" ||
+                        value === "openai-compatible"
+                      ) {
+                        handleEmbeddingProviderChange(value);
+                      }
+                    }}
+                    value={field.value}
+                  >
+                    <SelectTrigger
+                      aria-label={t("settings.embProviderLabel")}
+                      className="w-52"
+                      size="sm"
                     >
-                      <SelectTrigger aria-label={t("settings.embProviderLabel")} size="sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value="local">{t("settings.embProviderLocal")}</SelectItem>
-                        <SelectItem value="ollama">{t("settings.embProviderOllama")}</SelectItem>
-                        <SelectItem value="openai">{t("settings.embProviderOpenAI")}</SelectItem>
-                        <SelectItem value="openai-compatible">
-                          {t("settings.embProviderCustom")}
-                        </SelectItem>
-                      </SelectPopup>
-                    </Select>
-                  )}
-                />
-              </div>
+                      <SelectValue>{embeddingProviderLabels[field.value]}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="local">{embeddingProviderLabels.local}</SelectItem>
+                      <SelectItem value="ollama">{embeddingProviderLabels.ollama}</SelectItem>
+                      <SelectItem value="openai">{embeddingProviderLabels.openai}</SelectItem>
+                      <SelectItem value="openai-compatible">
+                        {embeddingProviderLabels["openai-compatible"]}
+                      </SelectItem>
+                    </SelectPopup>
+                  </Select>
+                )}
+              />
             </SettingRow>
 
             <SettingRow
@@ -636,7 +651,7 @@ export function IntelligenceSettings(): React.ReactElement {
                   : t("settings.aiEndpointDesc")
               }
               layout="vertical"
-              title={t("settings.embModelLabel")}
+              title={t("settings.aiEndpointTitle")}
             >
               <div className="grid gap-3 sm:grid-cols-3">
                 <FormField
@@ -819,44 +834,42 @@ export function IntelligenceSettings(): React.ReactElement {
               description={t("settings.aiProviderDesc")}
               title={t("settings.aiProviderTitle")}
             >
-              <div className="w-52">
-                <FormField
-                  control={aiForm.control}
-                  name="provider"
-                  render={({ field }) => (
-                    <Select
-                      disabled={!canReindex}
-                      onValueChange={(value) => {
-                        if (
-                          value === "openai" ||
-                          value === "anthropic" ||
-                          value === "deepseek" ||
-                          value === "ollama" ||
-                          value === "custom"
-                        ) {
-                          handleProviderChange(value);
-                        }
-                      }}
-                      value={field.value}
+              <FormField
+                control={aiForm.control}
+                name="provider"
+                render={({ field }) => (
+                  <Select
+                    disabled={!canReindex}
+                    onValueChange={(value) => {
+                      if (
+                        value === "openai" ||
+                        value === "anthropic" ||
+                        value === "deepseek" ||
+                        value === "ollama" ||
+                        value === "custom"
+                      ) {
+                        handleProviderChange(value);
+                      }
+                    }}
+                    value={field.value}
+                  >
+                    <SelectTrigger
+                      aria-label={t("settings.aiProviderTitle")}
+                      className="w-52"
+                      size="sm"
                     >
-                      <SelectTrigger aria-label={t("settings.aiProviderTitle")} size="sm">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        <SelectItem value="openai">{t("settings.aiProviderOpenAI")}</SelectItem>
-                        <SelectItem value="anthropic">
-                          {t("settings.aiProviderAnthropic")}
-                        </SelectItem>
-                        <SelectItem value="deepseek">
-                          {t("settings.aiProviderDeepSeek")}
-                        </SelectItem>
-                        <SelectItem value="ollama">{t("settings.aiProviderOllama")}</SelectItem>
-                        <SelectItem value="custom">{t("settings.aiProviderCustom")}</SelectItem>
-                      </SelectPopup>
-                    </Select>
-                  )}
-                />
-              </div>
+                      <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup>
+                      <SelectItem value="openai">{aiProviderLabels.openai}</SelectItem>
+                      <SelectItem value="anthropic">{aiProviderLabels.anthropic}</SelectItem>
+                      <SelectItem value="deepseek">{aiProviderLabels.deepseek}</SelectItem>
+                      <SelectItem value="ollama">{aiProviderLabels.ollama}</SelectItem>
+                      <SelectItem value="custom">{aiProviderLabels.custom}</SelectItem>
+                    </SelectPopup>
+                  </Select>
+                )}
+              />
             </SettingRow>
 
             <SettingRow

@@ -26,12 +26,12 @@ const SIZE_MAP: Readonly<
   },
   sm: {
     size: "sm",
-    box: "h-7.5 px-[calc(--spacing(2.5)-1px)] sm:h-6.5",
+    box: "h-8 px-[calc(--spacing(2.5)-1px)] sm:h-7",
     text: "text-sm",
   },
   default: {
     size: "md",
-    box: "h-8.5 px-[calc(--spacing(3)-1px)] sm:h-7.5",
+    box: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
     text: "text-base sm:text-sm",
   },
   lg: {

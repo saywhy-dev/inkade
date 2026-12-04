@@ -375,7 +375,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           )}
           <Button
             aria-label={t("library.newDoc")}
-            className="active:scale-[0.985] transition-[transform,colors]"
+            className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
             onClick={() =>
               useWorkspaceShellStore.getState().openNewDocumentDialog({
                 spaceId: activeSpace?.id,
@@ -681,7 +681,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   </div>
                 ) : undefined
               }
-              className="md:border-r md:border-border/60"
               defaultWidth={288}
               desktopBreakpoint="md"
               header={

@@ -475,7 +475,7 @@ export function InkadeArtifactBlock({
 
           <div className="flex flex-wrap items-center gap-1">
             {!readOnly && onUpdateHeight ? (
-              <div className="mr-1 hidden items-center rounded-md border border-border/70 bg-background/70 p-0.5 sm:flex">
+              <div className="mr-1 hidden items-center rounded-[var(--radius-panel)] border border-border/70 bg-background/70 p-0.5 sm:flex">
                 <Button
                   onClick={() => applyHeightPreset(260)}
                   size="xs"

@@ -98,7 +98,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     corner-shape: var(--corner-shape, superellipse(1.5));
     border: 1px solid var(--border-overlay);
     background: var(--card);

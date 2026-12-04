@@ -806,7 +806,7 @@ export function QuickCaptureDrawer({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-xl" data-slot="quick-capture-dialog">
+      <DialogPopup className="max-w-xl" data-testid="quick-capture-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <BoltIcon className="size-4 text-info-foreground" />

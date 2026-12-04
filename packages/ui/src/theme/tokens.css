@@ -1116,7 +1116,7 @@ html.inkade-theme-switching *::after {
   padding: 0.875rem 1rem;
   overflow-x: auto;
   white-space: pre;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--code);
   color: var(--code-foreground);
@@ -1150,7 +1150,7 @@ html.inkade-theme-switching *::after {
 .inkade-prose img:not(.not-typeset, .not-typeset *) {
   max-width: 100%;
   height: auto;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
 }
 
@@ -1166,7 +1166,7 @@ html.inkade-theme-switching *::after {
   width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
 }
 
@@ -1316,7 +1316,7 @@ html.inkade-theme-switching *::after {
   padding: 0.5rem 0.75rem;
   overflow-x: auto;
   overflow-y: hidden;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
@@ -1329,7 +1329,7 @@ html.inkade-theme-switching *::after {
   margin-block-start: 0;
   margin-block-end: 0;
   padding: 0.875rem 1rem;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--muted);
   color: var(--foreground);
@@ -1450,7 +1450,7 @@ html.inkade-theme-switching *::after {
 
 .inkade-prose .inkade-editor-column {
   min-width: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px dashed var(--border);
   padding: 0.75rem;
   background: color-mix(in srgb, var(--muted) 30%, transparent);
@@ -1459,7 +1459,7 @@ html.inkade-theme-switching *::after {
 .inkade-prose .inkade-editor-toggle {
   margin-block-start: 0;
   margin-block-end: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--muted) 35%, transparent);
   padding: 0.625rem 0.875rem;
@@ -1857,4 +1857,72 @@ html.inkade-theme-switching *::after {
   --inkade-accent-primary: var(--color-neutral-100);
   --inkade-accent-primary-foreground: var(--color-neutral-900);
   --inkade-accent-ring: var(--color-neutral-500);
+}
+
+/* Inkade surface passthrough: prevents Control UI :where([data-skin]) defaults on
+   <div data-skin="inkade"> from shadowing <html> surface, sidebar and border tokens. */
+:root {
+  --inkade-surface-background: #ffffff;
+  --inkade-surface-foreground: #171717;
+  --inkade-surface-card: #faf9f6;
+  --inkade-surface-popover: #ffffff;
+  --inkade-surface-sidebar: #f6f5f2;
+  --inkade-surface-border: rgba(0, 0, 0, 0.068);
+  --inkade-surface-sidebar-border: rgba(0, 0, 0, 0.065);
+  --inkade-surface-input: rgba(0, 0, 0, 0.11);
+}
+
+.dark {
+  --inkade-surface-background: #141517;
+  --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-card: #18191c;
+  --inkade-surface-popover: #1e2024;
+  --inkade-surface-sidebar: #111214;
+  --inkade-surface-border: rgba(255, 255, 255, 0.075);
+  --inkade-surface-sidebar-border: rgba(255, 255, 255, 0.068);
+  --inkade-surface-input: rgba(255, 255, 255, 0.11);
+}
+
+:root[data-surface="light-dimmed"]:not(.dark) {
+  --inkade-surface-background: #fbfaf7;
+  --inkade-surface-foreground: #1c1b18;
+  --inkade-surface-card: #f7f5f0;
+  --inkade-surface-popover: #ffffff;
+  --inkade-surface-sidebar: #f4f3ef;
+  --inkade-surface-border: rgba(45, 40, 30, 0.08);
+  --inkade-surface-sidebar-border: rgba(45, 40, 30, 0.075);
+  --inkade-surface-input: rgba(45, 40, 30, 0.12);
+}
+
+.dark[data-surface="dark-dimmed"] {
+  --inkade-surface-background: #191b1f;
+  --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-card: #1f2126;
+  --inkade-surface-popover: #25282e;
+  --inkade-surface-sidebar: #141518;
+  --inkade-surface-border: rgba(255, 255, 255, 0.085);
+  --inkade-surface-sidebar-border: rgba(255, 255, 255, 0.075);
+  --inkade-surface-input: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-paper="sepia"]:not(.dark) {
+  --inkade-surface-background: var(--paper-sepia);
+  --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-card: #fdfaf3;
+  --inkade-surface-popover: #fefcf7;
+  --inkade-surface-sidebar: #f3ecdf;
+  --inkade-surface-border: var(--paper-sepia-border);
+  --inkade-surface-sidebar-border: rgba(120, 96, 62, 0.12);
+  --inkade-surface-input: rgba(120, 96, 62, 0.16);
+}
+
+.dark[data-paper="sepia"] {
+  --inkade-surface-background: var(--paper-sepia);
+  --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-card: #1b1814;
+  --inkade-surface-popover: #221e19;
+  --inkade-surface-sidebar: #13110e;
+  --inkade-surface-border: var(--paper-sepia-border);
+  --inkade-surface-sidebar-border: rgba(230, 222, 200, 0.1);
+  --inkade-surface-input: rgba(230, 222, 200, 0.14);
 }
