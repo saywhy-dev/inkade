@@ -107,7 +107,7 @@ export const zhCN = {
   },
   nav: {
     primaryWorkspaces: "主工作区",
-    dailyToday: "Today · 今日",
+    dailyToday: "Today",
     inbox: "Inbox",
     library: "Library",
     threads: "Threads",

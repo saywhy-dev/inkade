@@ -148,7 +148,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     const peekSidebar = page.locator("aside.fixed");
     await expect(peekSidebar).toBeVisible();
     await expect(peekSidebar).toHaveAttribute("data-open", "true");
-    await expect(peekSidebar.getByText("Today · 今日")).toBeVisible();
+    await expect(peekSidebar.getByText("Today", { exact: true })).toBeVisible();
 
     // Restore pinned sidebar
     await page.getByRole("button", { name: "固定展开侧栏" }).click();

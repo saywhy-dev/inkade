@@ -112,18 +112,12 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         )}
         data-testid="daily-body-container"
       >
-        <div className="shrink-0">
-          <DailyTemplateOfferBanner state={state} />
-        </div>
+        <DailyTemplateOfferBanner state={state} />
 
         <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
           <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3.5 overflow-hidden">
-            <div className="shrink-0">
-              <DailyQuietTriageStrip state={state} />
-            </div>
-            <div className="shrink-0">
-              <DailyTodayTodosStrip state={state} />
-            </div>
+            <DailyQuietTriageStrip state={state} />
+            <DailyTodayTodosStrip state={state} />
 
             {dailyQuery.isPending ? (
               <div className="min-h-0 flex-1 overflow-y-auto pb-4">
