@@ -6,7 +6,22 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { createInkadeTailwindVitePlugin } from "../../scripts/tailwind-v4-compiler.ts";
 
+function devCspRelaxPlugin(): PluginOption {
+  return {
+    name: "inkade-dev-csp-relax",
+    apply: "serve",
+    transformIndexHtml(html) {
+      // Vite's React Fast Refresh injects an inline preamble in dev mode; prod keeps strict meta CSP.
+      return html.replace(
+        /\s*<meta\b[^>]*http-equiv=["']Content-Security-Policy["'][^>]*>\s*/i,
+        "\n",
+      );
+    },
+  };
+}
+
 const plugins: PluginOption[] = [
+  devCspRelaxPlugin(),
   createInkadeTailwindVitePlugin({ compile, Scanner }),
   react(),
   VitePWA({
@@ -68,6 +83,7 @@ const plugins: PluginOption[] = [
       maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
       globPatterns: [
         "index.html",
+        "theme-init.js",
         "icon.svg",
         "favicon.ico",
         "favicon-32.png",

@@ -12,7 +12,7 @@ import {
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
 } from "@inkade/core";
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import React from "react";
 import { createInkadeClient } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
@@ -65,9 +65,11 @@ function makeDoc(id: ReturnType<typeof asDocumentId>, kind: DocumentRecord["kind
 describe("@inkade/sdk/react zero-DOM headless layer", () => {
   test("creates InkadeSdkProvider element with injected client without DOM dependencies", () => {
     const client = createInkadeClient({ baseUrl: "http://127.0.0.1:3456", token: "tok_abc" });
+    const queryClient = new QueryClient();
     const child = React.createElement("span", null, "probe");
     const element = InkadeSdkProvider({
       client,
+      queryClient,
       sseConfig: { enabled: true },
       children: child,
     });

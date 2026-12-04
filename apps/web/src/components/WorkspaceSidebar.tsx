@@ -133,7 +133,7 @@ export function WorkspaceSidebar({
   const { exportZip: handleExportZip } = useExportWorkspaceZip();
 
   const handleSignOut = useCallback(async () => {
-    await signOutSession();
+    await signOutSession(queryClient);
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
   }, [queryClient]);

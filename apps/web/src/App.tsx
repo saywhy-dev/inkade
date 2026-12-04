@@ -28,6 +28,13 @@ export function App(): React.ReactElement {
   );
 
   useEffect(() => {
+    return subscribeInkadeClient(() => {
+      queryClient.clear();
+      queryClient.getMutationCache().clear();
+    });
+  }, []);
+
+  useEffect(() => {
     return installMobileShellBridge({
       queryClient,
       navigateToPath: (path) => {
@@ -39,7 +46,7 @@ export function App(): React.ReactElement {
   return (
     <InkadeI18nProvider>
       <QueryClientProvider client={queryClient}>
-        <InkadeSdkProvider client={inkadeClient}>
+        <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
           <ToastProvider position="bottom-right">
             <RouterProvider router={router} />
           </ToastProvider>

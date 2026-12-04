@@ -25,7 +25,13 @@ import { TranslateIcon } from "@solar-icons/react/linear/translate";
 import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getStoredBearerToken } from "../lib/api.ts";
+import {
+  DESKTOP_SERVER_URL_KEY,
+  DESKTOP_SPACE_ID_KEY,
+  DESKTOP_TOKEN_STORAGE_KEY,
+  getStoredBearerToken,
+  TOKEN_STORAGE_KEY,
+} from "../lib/api.ts";
 
 export type QuickCaptureMode = "note" | "clip-url" | "daily";
 
@@ -34,9 +40,9 @@ export interface QuickCapturePageProps {
 }
 
 const STORAGE_KEYS = {
-  serverUrl: "inkade:desktop:serverUrl",
-  token: "inkade:desktop:token",
-  spaceId: "inkade:desktop:spaceId",
+  serverUrl: DESKTOP_SERVER_URL_KEY,
+  token: DESKTOP_TOKEN_STORAGE_KEY,
+  spaceId: DESKTOP_SPACE_ID_KEY,
 } as const;
 
 function readStorage(key: string, fallback = ""): string {
@@ -119,7 +125,10 @@ export function QuickCapturePage({
   );
 
   useEffect(() => {
-    if (!serverUrl.trim() || !token.trim()) return;
+    if (!serverUrl.trim() || !token.trim()) {
+      setSpaces([]);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -140,6 +149,44 @@ export function QuickCapturePage({
       cancelled = true;
     };
   }, [client, serverUrl, token]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null) {
+        setToken("");
+        setSpaces([]);
+        setSpaceId("");
+        setShowSettings(true);
+        return;
+      }
+      if (event.key === STORAGE_KEYS.token) {
+        const nextDesktopToken = (event.newValue ?? readStorage(STORAGE_KEYS.token, "")).trim();
+        if (!nextDesktopToken) {
+          setToken("");
+          setSpaces([]);
+          setSpaceId("");
+          setShowSettings(true);
+        } else {
+          setToken(nextDesktopToken);
+        }
+      } else if (event.key === TOKEN_STORAGE_KEY) {
+        const nextDesktopToken = readStorage(STORAGE_KEYS.token, "").trim();
+        const nextAuthToken = (event.newValue ?? getStoredBearerToken() ?? "").trim();
+        if (!nextDesktopToken && !nextAuthToken) {
+          setToken("");
+          setSpaces([]);
+          setSpaceId("");
+          setShowSettings(true);
+        }
+      }
+      if (event.key === STORAGE_KEYS.spaceId) {
+        const nextSpace = (event.newValue ?? readStorage(STORAGE_KEYS.spaceId, "")).trim();
+        setSpaceId(nextSpace ? asSpaceId(nextSpace) : "");
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   useEffect(() => {
     if (isHttpUrl(content) && mode === "note") {

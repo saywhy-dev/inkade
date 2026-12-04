@@ -40,6 +40,14 @@ export function getMobileShellInjectedToken(): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function clearMobileShellInjectedToken(): void {
+  if (typeof window === "undefined") return;
+  const boot = window.__INKADE_MOBILE_SHELL__;
+  if (boot && boot.token !== undefined) {
+    window.__INKADE_MOBILE_SHELL__ = { ...boot, token: undefined };
+  }
+}
+
 export function postToNativeShell(msg: MobileShellWebToHostMessage): boolean {
   if (typeof window === "undefined") return false;
   const post = window.ReactNativeWebView?.postMessage;
