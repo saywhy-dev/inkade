@@ -10,7 +10,4 @@ import {
 export const TooltipCreateHandle: typeof TooltipPrimitive.createHandle =
   TooltipPrimitive.createHandle;
 
-/** Back-compat alias for the pre-Control-UI popup name. */
-export const TooltipPopup = TooltipContent;
-
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };

@@ -230,7 +230,6 @@ export {
   Tooltip,
   TooltipContent,
   TooltipCreateHandle,
-  TooltipPopup,
   TooltipProvider,
   TooltipTrigger,
 } from "./primitives/index.ts";
@@ -423,7 +422,6 @@ export {
 export {
   toastManager,
   ToastProvider,
-  type ToastPosition,
   type ToastProviderProps,
 } from "./primitives/index.ts";
 export {

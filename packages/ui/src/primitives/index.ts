@@ -195,7 +195,6 @@ export {
   Tooltip,
   TooltipContent,
   TooltipCreateHandle,
-  TooltipPopup,
   TooltipProvider,
   TooltipTrigger,
 } from "../control-ui/adapters/inkade-tooltip.ts";
@@ -329,7 +328,6 @@ export {
 export {
   toastManager,
   ToastProvider,
-  type ToastPosition,
   type ToastProviderProps,
 } from "../control-ui/adapters/inkade-toast.tsx";
 export {

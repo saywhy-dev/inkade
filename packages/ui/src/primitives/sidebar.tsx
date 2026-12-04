@@ -27,7 +27,7 @@ import {
 import { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 import {
   Tooltip,
-  TooltipPopup,
+  TooltipContent,
   TooltipTrigger,
 } from "../control-ui/adapters/inkade-tooltip.ts";
 
@@ -545,7 +545,7 @@ export function SidebarMenuButton({
   ...props
 }: useRender.ComponentProps<"button"> & {
   isActive?: boolean;
-  tooltip?: string | React.ComponentProps<typeof TooltipPopup>;
+  tooltip?: string | React.ComponentProps<typeof TooltipContent>;
 } & VariantProps<typeof sidebarMenuButtonVariants>): React.ReactElement {
   const { isMobile, state } = useSidebar();
 
@@ -580,7 +580,7 @@ export function SidebarMenuButton({
       <TooltipTrigger
         render={buttonElement as React.ReactElement<Record<string, unknown>>}
       />
-      <TooltipPopup
+      <TooltipContent
         align="center"
         hidden={state !== "collapsed" || isMobile}
         side="right"

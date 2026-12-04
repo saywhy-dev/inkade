@@ -10,25 +10,14 @@ import { useControlUiLabels } from "../labels.ts";
 
 export { toastManager };
 
-export type ToastPosition =
-  | "top-left"
-  | "top-center"
-  | "top-right"
-  | "bottom-left"
-  | "bottom-center"
-  | "bottom-right";
-
 export type ToastProviderProps = Omit<CuToasterProps, "label" | "closeLabel"> & {
   children: React.ReactNode;
-  /** Accepted for Inkade API compatibility; Control UI pins the toaster position. */
-  position?: ToastPosition | undefined;
   portalProps?: unknown;
 };
 
-/** Single Control UI toast engine for the whole app. */
+/** Single Control UI toast engine for the whole app. Toasts are pinned bottom-end by Control UI. */
 export function ToastProvider({
   children,
-  position: _position,
   portalProps: _portalProps,
   ...props
 }: ToastProviderProps): React.ReactElement {

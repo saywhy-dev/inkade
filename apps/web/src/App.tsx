@@ -45,7 +45,7 @@ export function App(): React.ReactElement {
       <InkadeSkinBoundary skin={inkadeSkin}>
         <QueryClientProvider client={queryClient}>
           <InkadeSdkProvider client={inkadeClient}>
-            <ToastProvider position="bottom-right">
+            <ToastProvider>
               <RouterProvider router={router} />
             </ToastProvider>
           </InkadeSdkProvider>
