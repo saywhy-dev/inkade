@@ -1,0 +1,423 @@
+import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+
+const SKINS = ["inkade", "refined", "modern-apple", "linear"] as const;
+
+const FORBIDDEN_ENGLISH = [
+  "No results found",
+  "Try a different search term",
+  "Dismiss notification",
+  "Copy failed",
+  "Decrease",
+  "Increase",
+] as const;
+
+const OVERLAY_SELECTOR =
+  '[data-control-ui="dialog"][data-slot="content"], [data-control-ui="dropdown-menu"][data-slot="content"], [data-control-ui="select"][data-slot="content"], [data-control-ui="popover"][data-slot="content"]';
+
+interface OverlayInfo {
+  readonly inViewport: boolean;
+  readonly zIndex: number;
+  readonly skin: string | null;
+  readonly rect: { x: number; y: number; w: number; h: number };
+}
+
+async function visibleOverlays(page: import("@playwright/test").Page): Promise<OverlayInfo[]> {
+  return page.evaluate((selector) => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    return [...document.querySelectorAll(selector)]
+      .filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 8 && rect.height > 8 && getComputedStyle(el).visibility !== "hidden";
+      })
+      .map((el) => {
+        const rect = el.getBoundingClientRect();
+        let zIndex = 0;
+        let node: Element | null = el;
+        while (node) {
+          const value = Number(getComputedStyle(node).zIndex);
+          if (Number.isFinite(value) && value > zIndex) zIndex = value;
+          node = node.parentElement;
+        }
+        return {
+          inViewport:
+            rect.left >= -1 &&
+            rect.top >= -1 &&
+            rect.right <= vw + 1 &&
+            rect.bottom <= vh + 1,
+          zIndex,
+          skin: el.closest("[data-skin]")?.getAttribute("data-skin") ?? null,
+          rect: {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+          },
+        };
+      });
+  }, OVERLAY_SELECTOR);
+}
+
+function parseRgb(value: string): { r: number; g: number; b: number } | null {
+  const match = /rgba?\(([^)]+)\)/.exec(value);
+  if (!match) return null;
+  const parts = match[1]!.split(/[,/]/).map((part) => Number.parseFloat(part.trim()));
+  return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0 };
+}
+
+function relativeLuminance({ r, g, b }: { r: number; g: number; b: number }): number {
+  const channel = (value: number): number => {
+    const s = value / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrastRatio(fg: { r: number; g: number; b: number }, bg: { r: number; g: number; b: number }): number {
+  const a = relativeLuminance(fg);
+  const b = relativeLuminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+async function openCommandPalette(page: import("@playwright/test").Page): Promise<void> {
+  await page.keyboard.press(`${MOD_KEY}+K`);
+  await expect(
+    page.locator('[data-control-ui="dialog"][data-slot="content"]').first(),
+  ).toBeVisible();
+}
+
+async function closeCommandPalette(page: import("@playwright/test").Page): Promise<void> {
+  await page.keyboard.press("Escape");
+}
+
+async function chooseSkin(page: import("@playwright/test").Page, skin: string): Promise<void> {
+  await page.locator(`[role="radio"][data-skin="${skin}"]`).click();
+  await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", skin);
+}
+
+test.describe("Control UI real-browser acceptance", () => {
+  test("routes render with zero console/asset errors and zero horizontal overflow", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("cu-accept");
+    const doc = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `CU Acceptance ${suffix}`,
+          contentMarkdown: "# Acceptance\n\nBody for Control UI probes.\n",
+        },
+      },
+    );
+    expect(doc.status).toBe(201);
+    const docId = doc.body.document.id;
+
+    const errors: string[] = [];
+    const pageErrors: string[] = [];
+    const badResponses: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+    page.on("pageerror", (err) => pageErrors.push(String(err)));
+    page.on("response", (res) => {
+      if (res.status() >= 400 && /\/assets\/|\.js$|\.css$/.test(res.url())) {
+        badResponses.push(`${res.status()} ${res.url()}`);
+      }
+    });
+
+    const routes = [
+      "/daily",
+      `/docs/${docId}`,
+      "/library",
+      "/inbox",
+      "/tasks",
+      "/threads",
+      "/graph",
+      "/settings/appearance",
+      "/settings/tokens",
+      "/settings/backup",
+      "/connect-ai",
+    ] as const;
+
+    for (const route of routes) {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(500);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `horizontal overflow on ${route}`).toBeLessThanOrEqual(1);
+    }
+
+    for (const viewport of [
+      { width: 1024, height: 768 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      for (const route of ["/daily", `/docs/${docId}`, "/library", "/inbox"] as const) {
+        await page.goto(route, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(450);
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow, `overflow at ${viewport.width}x${viewport.height} on ${route}`).toBeLessThanOrEqual(1);
+      }
+    }
+
+    expect(errors, `console errors: ${errors.join(" | ")}`).toEqual([]);
+    expect(pageErrors, `page errors: ${pageErrors.join(" | ")}`).toEqual([]);
+    expect(badResponses, `failed assets: ${badResponses.join(" | ")}`).toEqual([]);
+  });
+
+  test("overlays stay in viewport, layer above masks and inherit the subtree skin", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/daily", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+
+    const assertOverlays = async (label: string, expectedSkin: string): Promise<void> => {
+      const overlays = await visibleOverlays(page);
+      expect(overlays.length, `${label} produced no visible overlay`).toBeGreaterThan(0);
+      for (const overlay of overlays) {
+        expect(overlay.inViewport, `${label} overlay escaped the viewport`).toBe(true);
+        expect(overlay.zIndex, `${label} overlay z-index`).toBeGreaterThanOrEqual(70);
+        expect(overlay.skin, `${label} overlay skin scope`).toBe(expectedSkin);
+      }
+    };
+
+    await openCommandPalette(page);
+    await assertOverlays("command-palette", "inkade");
+    await closeCommandPalette(page);
+
+    const workspaceMenu = page.getByRole("button", { name: /工作区菜单/ }).first();
+    if (await workspaceMenu.isVisible().catch(() => false)) {
+      await workspaceMenu.click();
+      await page.waitForTimeout(350);
+      await assertOverlays("workspace-menu", "inkade");
+      await page.keyboard.press("Escape");
+    }
+
+    await page.goto("/graph", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(900);
+    const combobox = page.getByRole("combobox").first();
+    await combobox.click();
+    await page.waitForTimeout(400);
+    await assertOverlays("graph-select", "inkade");
+    await page.keyboard.press("Escape");
+
+    await page.goto("/settings/tokens", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    const createButton = page.getByRole("button", { name: /创建|新建/ }).first();
+    if (await createButton.isVisible().catch(() => false)) {
+      await createButton.click();
+      await page.waitForTimeout(450);
+      await assertOverlays("tokens-dialog", "inkade");
+      await page.keyboard.press("Escape");
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/daily", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    const navTrigger = page.getByRole("button", { name: /打开导航菜单/ }).first();
+    if (await navTrigger.isVisible().catch(() => false)) {
+      await navTrigger.click();
+      await page.waitForTimeout(450);
+      const drawer = page.getByRole("dialog", { name: /导航菜单/ });
+      await expect(drawer).toBeVisible();
+      const box = await drawer.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(-1);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(391);
+    }
+  });
+
+  test("all four skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(900);
+
+    for (const skin of SKINS) {
+      await chooseSkin(page, skin);
+      const skinId = await page.locator("[data-skin]").first().getAttribute("data-skin");
+      expect(skinId).toBe(skin);
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-skin"))).toBe(false);
+
+      for (const theme of ["light", "dark"] as const) {
+        await page.evaluate(
+          (next) => document.documentElement.classList.toggle("dark", next === "dark"),
+          theme,
+        );
+        await page.waitForTimeout(600);
+        expect(
+          await page.evaluate(() => document.documentElement.classList.contains("dark")),
+          `${skin}/${theme} dark class was stolen back`,
+        ).toBe(theme === "dark");
+
+        const metrics = await page.evaluate(() => {
+          const subtree = document.querySelector("[data-skin]");
+          const button = subtree?.querySelector('[data-control-ui="button"][data-slot="root"]');
+          const style = button ? getComputedStyle(button) : null;
+          const probe = document.createElement("div");
+          probe.style.position = "fixed";
+          probe.style.opacity = "0";
+          subtree?.appendChild(probe);
+          const read = (bg: string, fg: string): { bg: string; fg: string } => {
+            probe.style.backgroundColor = `var(${bg})`;
+            probe.style.color = `var(${fg})`;
+            const computed = getComputedStyle(probe);
+            return { bg: computed.backgroundColor, fg: computed.color };
+          };
+          const pairs = [
+            read("--background", "--foreground"),
+            read("--card", "--card-foreground"),
+            read("--popover", "--popover-foreground"),
+            read("--muted", "--muted-foreground"),
+            read("--background", "--muted-foreground"),
+            read("--primary", "--primary-foreground"),
+          ];
+          probe.remove();
+          return {
+            radius: style?.borderTopLeftRadius ?? null,
+            fontFamily: style?.fontFamily ?? null,
+            pairs,
+          };
+        });
+
+        expect(metrics.fontFamily, `${skin}/${theme} font stack`).toContain("PingFang SC");
+        expect(metrics.fontFamily, `${skin}/${theme} font stack`).toContain("Noto Sans SC");
+        expect(metrics.radius, `${skin}/${theme} button radius`).not.toBeNull();
+        const radiusPx = Number.parseFloat(metrics.radius ?? "0");
+        expect(
+          (radiusPx >= 2 && radiusPx <= 16) || radiusPx >= 9999,
+          `${skin}/${theme} radius ${metrics.radius} looks inflated`,
+        ).toBe(true);
+
+        for (const pair of metrics.pairs) {
+          const fg = parseRgb(pair.fg);
+          const bg = parseRgb(pair.bg);
+          if (!fg || !bg) continue;
+          expect(
+            contrastRatio(fg, bg),
+            `${skin}/${theme} contrast ${pair.fg} on ${pair.bg}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await openCommandPalette(page);
+      await page.waitForTimeout(500);
+      const portalSkin = await visibleOverlays(page);
+      expect(portalSkin.length).toBeGreaterThan(0);
+      expect(portalSkin[0]!.skin, `${skin} portal skin`).toBe(skin);
+      await closeCommandPalette(page);
+    }
+
+    await chooseSkin(page, "inkade");
+  });
+
+  test("zh-CN has no Control UI English leaks and tab middle-click close/reopen works", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("cu-i18n");
+    const docA = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
+      data: {
+        spaceId: "spc_research",
+        kind: "article",
+        title: `TabAlpha-${suffix}`,
+        contentMarkdown: `Alpha ${suffix}`,
+      },
+    });
+    const docB = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
+      data: {
+        spaceId: "spc_research",
+        kind: "article",
+        title: `TabBeta-${suffix}`,
+        contentMarkdown: `Beta ${suffix}`,
+      },
+    });
+    const docC = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
+      data: {
+        spaceId: "spc_research",
+        kind: "article",
+        title: `TabGamma-${suffix}`,
+        contentMarkdown: `Gamma ${suffix}`,
+      },
+    });
+    expect(docA.status).toBe(201);
+    expect(docB.status).toBe(201);
+    expect(docC.status).toBe(201);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/daily", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+
+    await openCommandPalette(page);
+    await page.keyboard.type("zzzz-no-match");
+    await page.waitForTimeout(500);
+    const emptyText = await page
+      .locator('[data-control-ui="dialog"][data-slot="content"]')
+      .first()
+      .innerText();
+    for (const word of FORBIDDEN_ENGLISH) {
+      expect(emptyText, `English leak "${word}" in command palette`).not.toContain(word);
+    }
+    await closeCommandPalette(page);
+
+    const quickCapture = page.getByRole("button", { name: /快速记录/ }).first();
+    if (await quickCapture.isVisible().catch(() => false)) {
+      await quickCapture.click();
+      await page.waitForTimeout(500);
+      const dialog = page.getByRole("dialog").first();
+      const text = await dialog.innerText();
+      for (const word of FORBIDDEN_ENGLISH) {
+        expect(text, `English leak "${word}" in quick capture`).not.toContain(word);
+      }
+      await page.keyboard.press("Escape");
+    }
+
+    // Enable multi-tabs via settings, then close with middle click and reopen.
+    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
+    await expect(tabsSwitch).toBeVisible();
+    if (!(await tabsSwitch.isChecked())) await tabsSwitch.click();
+
+    await page.goto(`/docs/${docA.body.document.id}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await page.goto(`/docs/${docB.body.document.id}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await page.goto(`/docs/${docC.body.document.id}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+
+    const tabStrip = page.getByTestId("workspace-tab-strip");
+    await expect(tabStrip).toBeVisible();
+    const tabA = tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) });
+    await expect(tabA).toBeVisible();
+    const box = await tabA.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: "middle" });
+    await page.waitForTimeout(500);
+    await expect(tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) })).toHaveCount(0);
+
+    const reopen = page.getByRole("button", { name: /恢复已关闭标签/ });
+    await expect(reopen).toBeVisible();
+    const stripBox = await tabStrip.boundingBox();
+    const reopenBox = await reopen.boundingBox();
+    expect(stripBox).not.toBeNull();
+    expect(reopenBox).not.toBeNull();
+    // Guard: strip controls must stay inside the 32px strip, not stack under the topbar.
+    expect(reopenBox!.y).toBeGreaterThanOrEqual(stripBox!.y - 1);
+    expect(reopenBox!.y + reopenBox!.height).toBeLessThanOrEqual(stripBox!.y + stripBox!.height + 1);
+    await reopen.click();
+    await page.waitForTimeout(500);
+    await expect(tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) })).toHaveCount(1);
+  });
+});
