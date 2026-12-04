@@ -62,7 +62,7 @@ export function SettingsModal({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup
-        className="h-[min(764px,calc(100vh-48px))] max-w-[1080px] overflow-hidden p-0 sm:max-w-[1080px] max-sm:h-[calc(100dvh-24px)]"
+        className="top-1/2 -translate-y-1/2 h-[min(764px,calc(100dvh-48px))] max-h-[calc(100dvh-48px)] max-w-[1080px] overflow-hidden p-0 sm:max-w-[1080px] max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-[calc(100dvh-24px)]"
         showCloseButton={false}
       >
         <DialogTitle className="sr-only">{t("common.settings")}</DialogTitle>

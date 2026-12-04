@@ -542,9 +542,9 @@ export function DocumentHeaderBar({
       <Dialog onOpenChange={setTypographyOpen} open={typographyOpen}>
         <DialogPopup
           backdropClassName="bg-transparent dark:bg-transparent backdrop-blur-none"
-          className="row-start-1 max-w-sm p-4"
+          bottomStickOnMobile={false}
+          className="top-14 right-4 left-auto translate-x-0 translate-y-0 max-h-[calc(100dvh-5rem)] max-w-sm p-4 max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto max-sm:max-w-none"
           showCloseButton
-          viewportClassName="grid-rows-1 items-start justify-items-end p-4 pt-12"
         >
           <TypographySettingsPanel onChange={handleTypographyChange} value={typographyPrefs} />
         </DialogPopup>

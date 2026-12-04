@@ -581,8 +581,8 @@ export function PresentationModal({
         className={cn(
           "flex flex-col overflow-hidden bg-[var(--studio-ground,var(--muted))] p-0 text-foreground transition-[width,height,border-radius] duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]",
           isFullscreen
-            ? "row-span-3 h-screen max-h-screen w-screen max-w-none rounded-none border-0"
-            : "row-span-3 h-[92vh] max-h-[92vh] w-[96vw] max-w-none rounded-2xl",
+            ? "inset-0 top-0 left-0 translate-x-0 translate-y-0 h-dvh max-h-dvh w-screen max-w-none rounded-none border-0"
+            : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[92dvh] max-h-[92dvh] w-[96vw] max-w-none rounded-2xl",
         )}
         data-fullscreen={isFullscreen ? "true" : "false"}
         data-testid="presentation-modal"

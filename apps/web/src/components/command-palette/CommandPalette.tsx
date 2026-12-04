@@ -499,7 +499,7 @@ export function CommandPalette({
           )}
           <CommandPanel>
             <CommandList
-              className="pb-4"
+              className="pb-2"
               getResultsLabel={(count: number) => t("command.resultsCount", { count })}
             >
               {loading && (

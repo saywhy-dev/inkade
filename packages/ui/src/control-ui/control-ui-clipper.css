@@ -177,3 +177,20 @@
   background-image: none;
   box-shadow: none;
 }
+
+/* Restore Dialog/Drawer vertical gap when a <form> wraps Panel + Footer. */
+[data-control-family="popup"]:is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"])[data-slot="content"] > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: calc(var(--spacing) * 4);
+}
+
+[data-control-family="popup"][data-popup-kind="drawer"][data-slot="content"] > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: calc(var(--spacing) * 3);
+}
