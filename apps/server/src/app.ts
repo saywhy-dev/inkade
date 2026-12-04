@@ -294,23 +294,22 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     frameAncestors: frameAncestorsRaw || undefined,
   });
 
-  const ownsSqlite = options.dbBundle === undefined;
-  const bundle = options.dbBundle ?? createSqliteDatabase(dbPath);
-  const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
   const logger = createServerLogger();
   const effectiveAuthSecret =
     options.authSecret ??
     process.env.INKADE_AUTH_SECRET ??
     process.env.BETTER_AUTH_SECRET;
-  if (
-    process.env.NODE_ENV === "production" &&
-    !localAutoAuth &&
-    isPlaceholderAuthSecret(effectiveAuthSecret)
-  ) {
-    logger.warn(
-      "INKADE_AUTH_SECRET is using a default/short secret in production; generate a 32+ char random secret immediately",
+  // A shipped placeholder secret in production forges auth cookies for anyone who reads this repo.
+  if (process.env.NODE_ENV === "production" && isPlaceholderAuthSecret(effectiveAuthSecret)) {
+    throw new Error(
+      "INKADE_AUTH_SECRET must be a random secret of at least 32 characters in production; " +
+        "refusing to start with a missing, short, or placeholder secret",
     );
   }
+
+  const ownsSqlite = options.dbBundle === undefined;
+  const bundle = options.dbBundle ?? createSqliteDatabase(dbPath);
+  const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
 
   const auth = createInkadeAuth({
     db: bundle.db,

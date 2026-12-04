@@ -1,0 +1,48 @@
+# Keep the Docker build context small: only what the Dockerfile builds from.
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+
+# Build output and caches (apps/web/dist is rebuilt inside the image)
+dist
+**/dist
+**/*.tsbuildinfo
+.turbo
+.vite
+.next
+
+# Local runtime state, secrets and logs
+data
+**/data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+*.pem
+*.key
+auth.json
+*.log
+.DS_Store
+
+# Native / mobile / desktop build output
+apps/desktop/src-tauri/target
+**/target
+.expo
+.expo-export
+
+# Tests, tooling reports and docs are not needed to build the server image
+e2e
+test-results
+playwright-report
+blob-report
+playwright/.cache
+coverage
+docs
+packaging
+.local-research

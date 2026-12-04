@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInkadeApp, type InkadeAppInstance } from "./app.ts";
+import { KNOWN_PLACEHOLDER_SECRETS } from "./auth/better-auth.ts";
+
+const STRONG_SECRET = "sz01-strong-random-secret-0123456789abcdef";
+
+const tempDirs: string[] = [];
+const instances: InkadeAppInstance[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "inkade-auth-startup-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/** Runs `fn` with the given env overrides applied, restoring the previous values afterwards. */
+function withEnv<T>(overrides: Record<string, string | undefined>, fn: () => T): T {
+  const previous = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(overrides)) {
+    previous.set(key, process.env[key]);
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
+}
+
+function startApp(options: { authSecret?: string | undefined; localAutoAuth?: boolean } = {}): InkadeAppInstance {
+  const dir = makeTempDir();
+  const instance = createInkadeApp({
+    dbPath: join(dir, "inkade.db"),
+    dataDir: dir,
+    localAutoAuth: options.localAutoAuth ?? false,
+    ...(options.authSecret === undefined ? {} : { authSecret: options.authSecret }),
+  });
+  instances.push(instance);
+  return instance;
+}
+
+afterEach(async () => {
+  for (const instance of instances.splice(0).reverse()) {
+    await instance.ready.catch(() => undefined);
+    instance.close();
+  }
+  for (const dir of tempDirs.splice(0).reverse()) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("production auth secret startup guard", () => {
+  test("refuses to start in production with any shipped placeholder secret", () => {
+    expect(KNOWN_PLACEHOLDER_SECRETS.length).toBeGreaterThan(0);
+    for (const placeholder of KNOWN_PLACEHOLDER_SECRETS) {
+      expect(() =>
+        withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: undefined }, () =>
+          startApp({ authSecret: placeholder }),
+        ),
+      ).toThrow(/INKADE_AUTH_SECRET/);
+    }
+  });
+
+  test("refuses to start in production with a secret read from the environment", () => {
+    expect(() =>
+      withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: "change-me-in-production-min-32-chars" }, () =>
+        startApp(),
+      ),
+    ).toThrow(/INKADE_AUTH_SECRET/);
+  });
+
+  test("refuses to start in production with a short or missing secret", () => {
+    expect(() =>
+      withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: undefined }, () =>
+        startApp({ authSecret: "too-short" }),
+      ),
+    ).toThrow(/32/);
+
+    expect(() =>
+      withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: undefined, BETTER_AUTH_SECRET: undefined }, () =>
+        startApp(),
+      ),
+    ).toThrow(/INKADE_AUTH_SECRET/);
+  });
+
+  test("refuses to start in production with a placeholder secret even when local auto-auth is enabled", () => {
+    expect(() =>
+      withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: undefined }, () =>
+        startApp({ authSecret: "change-me-in-production-min-32-chars", localAutoAuth: true }),
+      ),
+    ).toThrow(/INKADE_AUTH_SECRET/);
+  });
+
+  test("starts in production with a strong 32+ char secret", async () => {
+    const instance = withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: STRONG_SECRET }, () => startApp());
+    await instance.ready;
+    expect(instance.app).toBeDefined();
+  });
+
+  test("keeps local test and development runs working with placeholder secrets", async () => {
+    for (const nodeEnv of ["test", "development"]) {
+      const instance = withEnv({ NODE_ENV: nodeEnv, INKADE_AUTH_SECRET: undefined }, () =>
+        startApp({ authSecret: "change-me-in-production-min-32-chars" }),
+      );
+      await instance.ready;
+      expect(instance.app).toBeDefined();
+    }
+  });
+});

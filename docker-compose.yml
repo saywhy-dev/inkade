@@ -14,7 +14,7 @@ services:
       HOST: "0.0.0.0"
       INKADE_DB_PATH: /data/inkade.db
       INKADE_DATA_DIR: /data
-      INKADE_AUTH_SECRET: ${INKADE_AUTH_SECRET:-change-me-in-production-min-32-chars}
+      INKADE_AUTH_SECRET: ${INKADE_AUTH_SECRET:?INKADE_AUTH_SECRET must be set}
       INKADE_BASE_URL: ${INKADE_BASE_URL:-http://localhost:3456}
       INKADE_APP_ORIGIN: ${INKADE_APP_ORIGIN:-}
       INKADE_SANDBOX_ORIGIN: ${INKADE_SANDBOX_ORIGIN:-}

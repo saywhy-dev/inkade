@@ -6,7 +6,6 @@ WORKDIR /app
 COPY package.json bun.lock tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
 COPY apps ./apps
-COPY adapters ./adapters
 COPY scripts ./scripts
 
 RUN bun install --frozen-lockfile
@@ -23,13 +22,19 @@ ENV INKADE_DB_PATH=/data/inkade.db
 ENV INKADE_DATA_DIR=/data
 ENV INKADE_WEB_DIST_DIR=/app/apps/web/dist
 
-COPY --from=builder /app/package.json /app/bun.lock /app/tsconfig.base.json /app/tsconfig.json ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps/server ./apps/server
-COPY --from=builder /app/apps/web/dist ./apps/web/dist
+# Workspace sources and their package.json manifests are required because every
+# @inkade/* package exports TypeScript sources ("./src/index.ts") rather than a build.
+COPY --chown=bun:bun --from=builder /app/package.json /app/bun.lock /app/tsconfig.base.json /app/tsconfig.json ./
+COPY --chown=bun:bun --from=builder /app/packages ./packages
+COPY --chown=bun:bun --from=builder /app/apps ./apps
 
-RUN mkdir -p /data
+# Production dependencies only. `--filter` keeps sibling workspace runtime trees (web/editor/mobile:
+# mermaid, expo, icon sets) out of the runtime image, and --production drops devDependencies.
+RUN bun install --frozen-lockfile --production --filter '@inkade/server' \
+  && mkdir -p /data \
+  && chown -R bun:bun /app /data
+
+USER bun
 
 EXPOSE 3456
 

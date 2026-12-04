@@ -12,11 +12,12 @@ export interface BetterAuthConfigOptions {
 }
 
 const DEFAULT_DEV_SECRET = "inkade-local-development-secret-change-me-32bytes";
-const KNOWN_PLACEHOLDER_SECRETS = new Set([
+/** Shipped example secrets that must never sign cookies in production. */
+export const KNOWN_PLACEHOLDER_SECRETS: readonly string[] = [
   DEFAULT_DEV_SECRET,
   "replace-with-a-random-32-char-secret",
   "change-me-in-production-min-32-chars",
-]);
+];
 
 function splitOriginList(raw?: string): string[] {
   if (!raw) return [];
@@ -41,7 +42,7 @@ function tryExtractOrigin(raw?: string): string | null {
  */
 export function isPlaceholderAuthSecret(rawSecret?: string | null): boolean {
   const trimmed = rawSecret?.trim() ?? "";
-  return trimmed.length < 32 || KNOWN_PLACEHOLDER_SECRETS.has(trimmed);
+  return trimmed.length < 32 || KNOWN_PLACEHOLDER_SECRETS.includes(trimmed);
 }
 
 /**
