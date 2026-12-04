@@ -118,51 +118,53 @@ describe("SZ-14 1,000-Document Performance & Regression Suite", () => {
     });
     await app.ready;
 
-    // Seed 1,000 diverse Markdown documents directly into isolated SQLite DB
+    // Seed 1,000 diverse Markdown documents in a single transaction to avoid 1,800 separate commits
     const modelKey = buildEmbeddingModelKey("openai", "mock-bench-128");
-    for (let i = 0; i < TOTAL_DOCS; i++) {
-      const spaceId = i % 2 === 0 ? DEFAULT_SPACE_IDS.research : DEFAULT_SPACE_IDS.projects;
-      const md = buildDiverseMarkdown(i, 3);
-      const doc = await app.repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-        spaceId,
-        kind: "article",
-        title: `Architecture Note ${i}`,
-        contentMarkdown: md,
-        tags: [i % 2 === 0 ? "research" : "projects", `bucket-${i % 10}`],
-        pinned: i < 2,
-      });
-      createdDocIds.push(doc.id);
-
-      // Pre-index first 400 docs in SQLite chunk_embeddings; leave remaining 600 unindexed
-      if (i < INDEXED_DOCS) {
-        const drafts = chunkDocumentContent({
-          docId: doc.id,
-          title: doc.title,
-          kind: doc.kind,
-          contentMarkdown: doc.contentMarkdown,
-          contentText: doc.contentText,
-          tags: doc.tags,
+    await app.repos.tx.runInTx(async () => {
+      for (let i = 0; i < TOTAL_DOCS; i++) {
+        const spaceId = i % 2 === 0 ? DEFAULT_SPACE_IDS.research : DEFAULT_SPACE_IDS.projects;
+        const md = buildDiverseMarkdown(i, 3);
+        const doc = await app.repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+          spaceId,
+          kind: "article",
+          title: `Architecture Note ${i}`,
+          contentMarkdown: md,
+          tags: [i % 2 === 0 ? "research" : "projects", `bucket-${i % 10}`],
+          pinned: i < 2,
         });
-        const persisted = await app.repos.ragIndex.replaceDocumentChunks(
-          DEFAULT_WORKSPACE_ID,
-          doc.id,
-          drafts,
-        );
-        await app.repos.ragIndex.upsertChunkEmbeddings(
-          DEFAULT_WORKSPACE_ID,
-          persisted.map((chunk) => {
-            const vec = computeLocalTextEmbedding(chunk.contentText, 128);
-            return {
-              chunkId: chunk.id,
-              modelKey,
-              dimensions: vec.length,
-              vector: vec,
-            };
-          }),
-        );
+        createdDocIds.push(doc.id);
+
+        // Pre-index first 400 docs in SQLite chunk_embeddings; leave remaining 600 unindexed
+        if (i < INDEXED_DOCS) {
+          const drafts = chunkDocumentContent({
+            docId: doc.id,
+            title: doc.title,
+            kind: doc.kind,
+            contentMarkdown: doc.contentMarkdown,
+            contentText: doc.contentText,
+            tags: doc.tags,
+          });
+          const persisted = await app.repos.ragIndex.replaceDocumentChunks(
+            DEFAULT_WORKSPACE_ID,
+            doc.id,
+            drafts,
+          );
+          await app.repos.ragIndex.upsertChunkEmbeddings(
+            DEFAULT_WORKSPACE_ID,
+            persisted.map((chunk) => {
+              const vec = computeLocalTextEmbedding(chunk.contentText, 128);
+              return {
+                chunkId: chunk.id,
+                modelKey,
+                dimensions: vec.length,
+                vector: vec,
+              };
+            }),
+          );
+        }
       }
-    }
-  });
+    });
+  }, 30_000);
 
   afterAll(async () => {
     // Allow any background scheduled indexing promises to settle before closing SQLite
