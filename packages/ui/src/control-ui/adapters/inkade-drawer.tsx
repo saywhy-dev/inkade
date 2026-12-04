@@ -74,17 +74,18 @@ export function DrawerPopup({
     <CuDrawerContent
       {...(props as CuDrawerContentProps)}
       className={className}
+      data-inkade-hide-handle={showBar ? undefined : "true"}
       {...(resolvedSide ? { side: resolvedSide } : {})}
       surface={surface === "card" ? "card" : "background"}
       variant={variant === "inset" ? "floating" : "edge"}
     >
-      {showBar ? <DrawerBar /> : null}
       {showCloseButton ? (
         <CuDrawerClose
           render={
             <Button
               aria-label={labels.close}
               className="absolute top-3 right-3 z-10"
+              data-popup-part="close"
               size="icon-sm"
               variant="ghost"
             />

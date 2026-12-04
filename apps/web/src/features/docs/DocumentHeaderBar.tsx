@@ -577,7 +577,7 @@ export function DocumentHeaderBar({
 
         {missingRequiredFields.length > 0 && (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text dark:text-warning"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text"
             data-testid="hero-required-props-banner"
           >
             <span className="inline-flex min-w-0 items-center gap-1.5">

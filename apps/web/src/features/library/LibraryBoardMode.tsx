@@ -92,12 +92,21 @@ function DraggableBoardCard({
   return (
     <div
       className={cn(
-        "group flex cursor-pointer flex-col gap-1.5 rounded-lg border border-border/80 bg-background p-2.5 shadow-xs transition-[border-color,opacity,transform] duration-[var(--duration-quick)] hover:border-primary/45",
+        "group flex cursor-pointer flex-col gap-1.5 rounded-lg border border-border/80 bg-background p-2.5 shadow-xs transition-[border-color,opacity,transform] duration-[var(--duration-quick)] hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-ring",
         dragging && "opacity-45",
       )}
       data-testid={`board-card-${doc.id}`}
       onClick={(e) => onOpen(doc, e)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.currentTarget.click();
+        }
+      }}
       ref={cardRef}
+      role="button"
+      tabIndex={0}
     >
       <div className="flex items-start justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">

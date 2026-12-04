@@ -30,6 +30,9 @@ jobs:
       - name: Check UI motion rules
         run: bun run check:motion
 
+      - name: Check CSS tokens & semantic hygiene
+        run: bun run check:css-tokens
+
       - name: Lint
         run: bun run lint
 

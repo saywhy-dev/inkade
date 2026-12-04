@@ -453,7 +453,7 @@ export function QuickCapturePage({
             className={cn(
               "rounded-md border px-2.5 py-1.5 text-xs",
               status.kind === "success"
-                ? "border-success/30 bg-success/10 text-success-text dark:text-success"
+                ? "border-success/30 bg-success/10 text-success-text"
                 : "border-destructive/30 bg-destructive/10 text-destructive",
             )}
             role="status"

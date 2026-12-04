@@ -147,7 +147,7 @@ export function LibraryListMode({
                 <MasterListRow
                   as="div"
                   className={cn(
-                    "absolute top-0 left-0",
+                    "absolute top-0 left-0 focus-visible:outline-2 focus-visible:outline-ring",
                     isCompact ? "gap-1 py-1.5" : "gap-1.5 py-2.5",
                     isBulkSelected
                       ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/45"
@@ -167,10 +167,19 @@ export function LibraryListMode({
                   }}
                   key={doc.id}
                   onClick={handleSelectRow}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}
+                  role="button"
                   selected={isSelected && !isBulkSelected && !isSplitActive}
                   style={{
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
+                  tabIndex={0}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">

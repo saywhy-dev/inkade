@@ -51,7 +51,7 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
 .inkade-fc-container {
   --fc-classic-background: var(--card);
   --fc-classic-foreground: var(--foreground);
-  --fc-classic-muted: var(--muted-foreground);
+  --fc-classic-muted: var(--muted);
   --fc-classic-faint: color-mix(in srgb, var(--muted) 70%, transparent);
   --fc-classic-strong: color-mix(in srgb, var(--foreground) 12%, transparent);
   --fc-classic-faint-foreground: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
@@ -60,12 +60,12 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
   --fc-classic-strong-border: color-mix(in srgb, var(--foreground) 22%, transparent);
   --fc-classic-primary: var(--primary);
   --fc-classic-primary-foreground: var(--primary-foreground);
-  --fc-classic-button: var(--secondary);
+  --fc-classic-button: color-mix(in srgb, var(--foreground) 72%, var(--background));
   --fc-classic-button-border: var(--border);
-  --fc-classic-button-strong: var(--primary);
-  --fc-classic-button-strong-border: var(--primary);
+  --fc-classic-button-strong: var(--foreground);
+  --fc-classic-button-strong-border: var(--foreground);
   --fc-classic-button-outline: var(--ring);
-  --fc-classic-button-foreground: var(--foreground);
+  --fc-classic-button-foreground: var(--background);
   --fc-classic-highlight: color-mix(in srgb, var(--primary) 16%, transparent);
   --fc-classic-now: var(--primary);
   --fc-classic-today: color-mix(in srgb, var(--primary) 8%, transparent);

@@ -1733,7 +1733,8 @@ html.inkade-theme-switching *::after {
   }
 
   html,
-  body {
+  body,
+  [data-skin] {
     --foreground: #111111 !important;
     --muted-foreground: #52525b !important;
     --code: #f8f8f9 !important;

@@ -22,7 +22,7 @@ const SIZE_MAP: Readonly<
 > = {
   sm: { size: "sm", className: "h-8 sm:h-7" },
   default: { size: "md", className: "h-9 sm:h-8" },
-  lg: { size: "lg", className: "h-10 sm:h-9" },
+  lg: { size: "lg", className: "h-9.5 sm:h-8.5" },
 };
 
 export const Select = CuSelect;

@@ -165,12 +165,8 @@
   --warning-text: var(--color-amber-400);
 }
 
-/* Fixed-light skins must keep high-contrast dark semantic text even when html carries .dark. */
-.dark [data-skin="windows-98"] {
-  --destructive-text: var(--color-red-700);
-  --info-text: var(--color-blue-700);
-  --success-text: var(--color-emerald-700);
-  --warning-text: var(--color-amber-700);
+/* Fixed-light skins keep light overlay shadow even when html carries .dark. */
+.dark :is([data-skin="windows-98"], [data-skin="xp"]) {
   --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
 }
 
@@ -243,8 +239,13 @@
 }
 
 /* Ensure bordered Empty states render visible borders across all skins. */
-[data-skin] [data-control-family="empty"][data-slot="root"].border {
+[data-skin] [data-control-family="empty"][data-slot="root"]:is(.border, .border-dashed) {
   --cui-empty-border-color: var(--border);
+}
+
+/* Allow DrawerPopup(showBar=false) to suppress CU's built-in handle without stacking a second bar. */
+[data-control-family="popup"][data-popup-kind="drawer"][data-inkade-hide-handle="true"] > [data-slot="handle"] {
+  display: none;
 }
 
 [data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {

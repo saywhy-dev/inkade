@@ -18,6 +18,7 @@ const TSX_SCAN_ROOTS = [
   "packages/editor/src",
   "packages/ui/src/primitives",
   "packages/ui/src/composites",
+  "packages/ui/src/control-ui",
 ] as const;
 
 function walkFiles(dir: string): string[] {

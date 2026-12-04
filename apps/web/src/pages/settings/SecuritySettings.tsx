@@ -64,7 +64,7 @@ export function SecuritySettings(): React.ReactElement {
         <>
           {isSameSite ? (
             <div
-              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-text dark:text-amber-100"
+              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-text"
               data-testid="same-site-security-warning"
               role="alert"
             >

@@ -74,7 +74,7 @@ export function BackupImportPreviewPanel({
       </div>
 
       {previewResult.warnings.length > 0 && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-text dark:text-warning">
+        <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-text">
           <div className="mb-1 flex items-center gap-1.5 font-semibold">
             <DangerTriangleIcon className="size-3.5" />
             <span>
@@ -168,7 +168,7 @@ export function BackupImportResultPanel({
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-success/30 bg-success/8 p-4">
-      <div className="flex items-center gap-2 text-sm font-semibold text-success-text dark:text-success">
+      <div className="flex items-center gap-2 text-sm font-semibold text-success-text">
         <CheckCircleIcon className="size-4" />
         <span>{t("importHub.commitSuccessTitle")}</span>
       </div>

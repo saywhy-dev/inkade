@@ -283,7 +283,7 @@ export function BucketMeter({
                 "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
                 layout.warningLevel === "critical"
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                  : "border-warning/30 bg-warning/10 text-warning-text dark:text-warning",
+                  : "border-warning/30 bg-warning/10 text-warning-text",
               )}
               data-slot="bucket-meter-warning"
               role="status"

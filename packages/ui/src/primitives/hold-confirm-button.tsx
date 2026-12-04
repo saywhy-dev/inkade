@@ -259,6 +259,7 @@ export function HoldConfirmButton({
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-destructive/12"
       >
         <span
+          aria-label={resolvedAriaLabel}
           aria-valuemax={100}
           aria-valuemin={0}
           aria-valuenow={Math.round(progress * 100)}
