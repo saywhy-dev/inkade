@@ -456,6 +456,39 @@ export function getPendingSteeringNotes(
   });
 }
 
+function stripControlChars(value: string, keepNewlines: boolean): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (keepNewlines && code === 0x0a) {
+      out += "\n";
+    } else if (keepNewlines && code === 0x0d) {
+      if (value.charCodeAt(i + 1) !== 0x0a) {
+        out += "\n";
+      }
+    } else if (code < 0x20 || code === 0x7f) {
+      continue;
+    } else {
+      out += value[i]!;
+    }
+  }
+  return out;
+}
+
+function sanitizeSteeringAttr(value: string): string {
+  return stripControlChars(value, false)
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function sanitizeSteeringBody(value: string): string {
+  return stripControlChars(value, true).replace(
+    /<\/?\s*user_steering_message\b[^>]*>/gi,
+    (match) => match.replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+  );
+}
+
 /**
  * Formats pending human steering notes for injection into a live ADE thread turn.
  */
@@ -464,7 +497,12 @@ export function formatSteeringPromptAppendix(notes: readonly AgentSteeringNote[]
   const lines = ["## Human Steering Notes"];
   for (const note of notes) {
     const tag = note.mode === "interrupt" ? "[INTERRUPT]" : "[QUEUED]";
-    lines.push(`- ${tag} (${note.createdAt}): ${note.text}`);
+    const mode = sanitizeSteeringAttr(note.mode);
+    const timestamp = sanitizeSteeringAttr(note.createdAt);
+    const body = sanitizeSteeringBody(note.text);
+    lines.push(
+      `${tag}\n<user_steering_message mode="${mode}" timestamp="${timestamp}">\n${body}\n</user_steering_message>`,
+    );
   }
   return lines.join("\n");
 }

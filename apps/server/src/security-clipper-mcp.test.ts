@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { asOutlineNodeId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createInkadeClient } from "@inkade/sdk";
+import { asOutlineNodeId, asUserId } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
+import { ViewerContextStore } from "./services/viewer-context-store.ts";
+import type { Principal } from "./types.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
 const startPhase7Server = (options?: {
@@ -574,5 +576,248 @@ describe("Phase 7 Server, Security, Clipper & MCP Expansion", () => {
     expect(mcpLogs.some((l) => l.action === "get_audit_logs" && l.decision === "denied")).toBe(
       true,
     );
+  });
+
+  test("P1-4: getAttachment & downloadAttachment fail-closed on null documentId, missing doc, or trashed doc", async () => {
+    const { baseUrl } = await startPhase7Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const orphan = await adminSdk.attachments.upload({
+      filename: "orphan-secret.txt",
+      mimeType: "text/plain",
+      data: new TextEncoder().encode("orphan secret payload"),
+    });
+
+    const researchDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Temp Research Doc",
+      contentMarkdown: "body",
+    });
+    const trashedAtt = await adminSdk.attachments.upload({
+      documentId: researchDoc.id,
+      filename: "trashed-doc-att.txt",
+      mimeType: "text/plain",
+      data: new TextEncoder().encode("trashed doc payload"),
+    });
+    await adminSdk.documents.trash(researchDoc.id);
+
+    const { rawToken: readToken } = await adminSdk.tokens.create({
+      name: "read-research",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const { rawToken: writeToken } = await adminSdk.tokens.create({
+      name: "write-research",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    for (const tok of [readToken, writeToken]) {
+      for (const attId of [orphan.attachment.id, trashedAtt.attachment.id]) {
+        const metaRes = await fetch(`${baseUrl}/api/v1/attachments/${attId}`, {
+          headers: { authorization: `Bearer ${tok}` },
+        });
+        expect(metaRes.status).toBe(403);
+
+        const dlRes = await fetch(`${baseUrl}/api/v1/attachments/${attId}/download`, {
+          headers: { authorization: `Bearer ${tok}` },
+        });
+        expect(dlRes.status).toBe(403);
+      }
+    }
+
+    // Admin still accesses orphan & trashed-doc attachments
+    const adminOrphanRes = await fetch(`${baseUrl}/api/v1/attachments/${orphan.attachment.id}`, {
+      headers: { "content-type": "application/json" },
+    });
+    expect(adminOrphanRes.status).toBe(200);
+    const adminTrashedDl = await fetch(
+      `${baseUrl}/api/v1/attachments/${trashedAtt.attachment.id}/download`,
+    );
+    expect(adminTrashedDl.status).toBe(200);
+  });
+
+  test("P1-7a: AI settings & test-embedding require admin, and rewrite/stream blocks read tokens + rate-limits per actor", async () => {
+    const { baseUrl, instance } = await startPhase7Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    instance.services.aiRewrite.setTestTransport({
+      allowLocalForTest: true,
+      fetchFn: () => {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] })}\n\n`,
+              ),
+            );
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      },
+    });
+
+    await adminSdk.ai.updateSettings({
+      enabled: true,
+      provider: "openai",
+      baseUrl: "https://api.openai.example/v1",
+      model: "gpt-4o-mini",
+      apiKey: "sk-test-secret-1234",
+    });
+
+    const researchDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "AI Rewrite Target",
+      contentMarkdown: "Draft content.",
+    });
+
+    const { rawToken: readToken } = await adminSdk.tokens.create({
+      name: "ai-read-only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const { rawToken: writeToken } = await adminSdk.tokens.create({
+      name: "ai-writer",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    const readSdk = createInkadeClient({ baseUrl, token: readToken });
+    const writeSdk = createInkadeClient({ baseUrl, token: writeToken });
+
+    // Non-admin tokens cannot read AI settings or test embedding
+    await expectRejectsMatch(readSdk.ai.getSettings(), { status: 403, code: "FORBIDDEN" });
+    await expectRejectsMatch(writeSdk.ai.getSettings(), { status: 403, code: "FORBIDDEN" });
+    await expectRejectsMatch(writeSdk.ai.testEmbedding({ embeddingProvider: "local" }), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
+
+    // permission === "read" cannot call rewriteStream even on an allowed document or without documentId
+    await expectRejectsMatch(
+      readSdk.ai.rewriteStream({
+        documentId: researchDoc.id,
+        action: "polish",
+        selectedText: "Draft content.",
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    await expectRejectsMatch(
+      readSdk.ai.rewriteStream({
+        action: "polish",
+        selectedText: "Standalone text.",
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+
+    // Per-actor sliding window rate limit on rewrite/stream (configured to 2 for test)
+    instance.services.aiRewrite.setRateLimitForTest({ maxRequests: 2, windowMs: 60_000 });
+    const first = await writeSdk.ai.rewriteStream({
+      documentId: researchDoc.id,
+      action: "polish",
+      selectedText: "Text 1",
+    });
+    expect(first).toBe("ok");
+    const second = await writeSdk.ai.rewriteStream({
+      documentId: researchDoc.id,
+      action: "polish",
+      selectedText: "Text 2",
+    });
+    expect(second).toBe("ok");
+
+    let rateErr: unknown = null;
+    try {
+      await writeSdk.ai.rewriteStream({
+        documentId: researchDoc.id,
+        action: "polish",
+        selectedText: "Text 3",
+      });
+    } catch (err) {
+      rateErr = err;
+    }
+    expect(rateErr).toBeInstanceOf(InkadeApiError);
+    expect((rateErr as InkadeApiError).status).toBe(429);
+  });
+
+  test("P1-7b: ViewerContextStore isolates entries by workspaceId::actorKey across users in the same workspace", async () => {
+    const { baseUrl, instance } = await startPhase7Server();
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const docA = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Alice Private Focus",
+      contentMarkdown: "Alice secret notes.",
+    });
+
+    const store = new ViewerContextStore({
+      documentRepo: instance.repos.document,
+      spaceRepo: instance.repos.space,
+    });
+
+    const makeUser = (id: string): Principal => ({
+      kind: "user",
+      userId: asUserId(id),
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: {
+        permission: "admin",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: false,
+        allowGovernanceMutation: true,
+      },
+      actorType: "human",
+      actorId: asUserId(id),
+    });
+
+    const alice = makeUser("usr_alice");
+    const bob = makeUser("usr_bob");
+
+    await store.updateContext(alice, {
+      documentId: docA.id,
+      viewMode: "editor",
+      selectedQuote: "Alice top secret quote",
+    });
+
+    const aliceSeen = await store.getContext(alice);
+    expect(aliceSeen.visible).toBe(true);
+    if (aliceSeen.visible) {
+      expect(aliceSeen.context.selectedQuote).toBe("Alice top secret quote");
+    }
+
+    // Bob in the SAME workspace must NOT see Alice's selectedQuote
+    const bobSeen = await store.getContext(bob);
+    expect(bobSeen).toEqual({ visible: false, reason: "unavailable" });
+
+    // Bob clearing his context must NOT erase Alice's context
+    await store.updateContext(bob, { documentId: null, viewMode: "reader" });
+    const aliceStillSeen = await store.getContext(alice);
+    expect(aliceStillSeen.visible).toBe(true);
   });
 });

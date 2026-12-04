@@ -42,7 +42,7 @@ describe("Phase 33 — AI Gateway Settings, SSRF Guard & Streaming Rewrite Proxy
     expect(partial.hasApiKey).toBe(true);
     expect(partial.apiKeyMasked).toBe("sk-...abcd");
 
-    // Non-admin scoped token can read masked settings but cannot PUT
+    // Non-admin scoped token cannot read or PUT AI settings (admin-only gateway)
     const issued = await adminSdk.tokens.create({
       name: "Scoped Agent",
       scope: {
@@ -54,9 +54,18 @@ describe("Phase 33 — AI Gateway Settings, SSRF Guard & Streaming Rewrite Proxy
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: issued.rawToken });
 
-    const readByScoped = await scopedSdk.ai.getSettings();
-    expect(readByScoped.apiKeyMasked).toBe("sk-...abcd");
-    expect("apiKey" in (readByScoped as unknown as Record<string, unknown>)).toBe(false);
+    let getError: unknown = null;
+    try {
+      await scopedSdk.ai.getSettings();
+    } catch (err) {
+      getError = err;
+    }
+    expect(getError).toBeInstanceOf(InkadeApiError);
+    expect((getError as InkadeApiError).status).toBe(403);
+
+    const readByAdmin = await adminSdk.ai.getSettings();
+    expect(readByAdmin.apiKeyMasked).toBe("sk-...abcd");
+    expect("apiKey" in (readByAdmin as unknown as Record<string, unknown>)).toBe(false);
 
     let putError: unknown = null;
     try {

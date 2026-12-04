@@ -1,6 +1,5 @@
 import {
   evaluateScopeAccess,
-  InkadeError,
   type GetViewerContextResult,
   type ParsedUpdateViewerContextInput,
   type ViewerContextSnapshot,
@@ -8,14 +7,21 @@ import {
 } from "@inkade/core";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  resolvePrincipalActorKey,
+} from "./scope-guard.ts";
 
 export const DEFAULT_VIEWER_CONTEXT_TTL_MS = 30_000;
 export const DEFAULT_MAX_VIEWER_CONTEXT_ENTRIES = 1_000;
 
 interface StoredViewerContextEntry {
+  readonly workspaceId: WorkspaceId;
+  readonly actorKind: Principal["kind"];
   readonly snapshot: ViewerContextSnapshot;
   readonly expiresAtMs: number;
+  readonly updatedAtMs: number;
 }
 
 export interface ViewerContextStoreDeps {
@@ -31,7 +37,7 @@ export interface ViewerContextStoreDeps {
  * Strictly enforces TokenScope visibility without persisting transient view state.
  */
 export class ViewerContextStore {
-  private readonly entries = new Map<WorkspaceId, StoredViewerContextEntry>();
+  private readonly entries = new Map<string, StoredViewerContextEntry>();
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private readonly now: () => number;
@@ -42,10 +48,33 @@ export class ViewerContextStore {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  private buildEntryKey(principal: Principal): string {
+    return `${principal.workspaceId}::${resolvePrincipalActorKey(principal)}`;
+  }
+
+  private findLatestUserEntryForWorkspace(
+    workspaceId: WorkspaceId,
+    nowMs: number,
+  ): { readonly key: string; readonly entry: StoredViewerContextEntry } | null {
+    const userKeyPrefix = `${workspaceId}::user:`;
+    let latest: { readonly key: string; readonly entry: StoredViewerContextEntry } | null = null;
+    for (const [key, entry] of this.entries) {
+      if (
+        key.startsWith(userKeyPrefix) &&
+        entry.actorKind === "user" &&
+        entry.expiresAtMs > nowMs &&
+        (!latest || entry.updatedAtMs >= latest.entry.updatedAtMs)
+      ) {
+        latest = { key, entry };
+      }
+    }
+    return latest;
+  }
+
   private pruneExpired(nowMs: number): void {
-    for (const [workspaceId, entry] of this.entries) {
+    for (const [entryKey, entry] of this.entries) {
       if (entry.expiresAtMs <= nowMs) {
-        this.entries.delete(workspaceId);
+        this.entries.delete(entryKey);
       }
     }
   }
@@ -64,28 +93,21 @@ export class ViewerContextStore {
   ): Promise<{ readonly cleared: boolean; readonly context: ViewerContextSnapshot | null }> {
     const nowMs = this.now();
     this.pruneExpired(nowMs);
+    const entryKey = this.buildEntryKey(principal);
 
     if (input.documentId === null) {
-      this.entries.delete(principal.workspaceId);
+      this.entries.delete(entryKey);
       return { cleared: true, context: null };
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.deps.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+      principal,
+      input.documentId,
       "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
-    this.entries.delete(principal.workspaceId);
+    this.entries.delete(entryKey);
     this.enforceCapacity();
 
     const snapshot: ViewerContextSnapshot = {
@@ -101,9 +123,12 @@ export class ViewerContextStore {
       updatedAt: new Date(nowMs).toISOString(),
     };
 
-    this.entries.set(principal.workspaceId, {
+    this.entries.set(entryKey, {
+      workspaceId: principal.workspaceId,
+      actorKind: principal.kind,
       snapshot,
       expiresAtMs: nowMs + this.ttlMs,
+      updatedAtMs: nowMs,
     });
 
     return { cleared: false, context: snapshot };
@@ -113,9 +138,22 @@ export class ViewerContextStore {
     const nowMs = this.now();
     this.pruneExpired(nowMs);
 
-    const entry = this.entries.get(principal.workspaceId);
+    const entryKey = this.buildEntryKey(principal);
+    let resolvedKey = entryKey;
+    let entry = this.entries.get(entryKey);
+
+    if (!entry && principal.kind === "token") {
+      const userEntry = this.findLatestUserEntryForWorkspace(principal.workspaceId, nowMs);
+      if (userEntry) {
+        resolvedKey = userEntry.key;
+        entry = userEntry.entry;
+      }
+    }
+
     if (!entry || entry.expiresAtMs <= nowMs) {
-      this.entries.delete(principal.workspaceId);
+      if (entry) {
+        this.entries.delete(resolvedKey);
+      }
       return { visible: false, reason: "unavailable" };
     }
 
@@ -124,7 +162,7 @@ export class ViewerContextStore {
       getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
-      this.entries.delete(principal.workspaceId);
+      this.entries.delete(resolvedKey);
       return { visible: false, reason: "unavailable" };
     }
 

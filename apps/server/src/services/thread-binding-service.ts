@@ -4,6 +4,7 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  isInkadeError,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentPendingApproval,
@@ -29,8 +30,17 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  loadAuthorizedDocument,
+  resolvePrincipalActorKey,
+  SlidingWindowRateLimiter,
+} from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
+
+export const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
+export const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface ThreadBindingServiceRepos {
   readonly threadBindingRepo: ThreadBindingRepo;
@@ -39,6 +49,12 @@ export interface ThreadBindingServiceRepos {
 }
 
 export class ThreadBindingService {
+  private readonly steerRateLimiter = new SlidingWindowRateLimiter({
+    maxRequests: DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN,
+    windowMs: DEFAULT_STEER_RATE_LIMIT_WINDOW_MS,
+    message: "Thread steering rate limit exceeded. Please wait before sending again.",
+  });
+
   constructor(
     private readonly repos: ThreadBindingServiceRepos,
     private readonly sseHub: SseHub,
@@ -46,23 +62,37 @@ export class ThreadBindingService {
     private readonly wakeService?: WakeService,
   ) {}
 
+  setSteerRateLimitForTest(options: {
+    readonly maxRequests?: number | undefined;
+    readonly windowMs?: number | undefined;
+    readonly now?: (() => number) | undefined;
+  }): void {
+    this.steerRateLimiter.configure(options);
+  }
+
+  private get docScopeDeps() {
+    return {
+      documentRepo: this.repos.documentRepo,
+      spaceRepo: this.repos.spaceRepo,
+    };
+  }
+
   async listBindings(
     principal: Principal,
     options?: ListThreadBindingsOptions,
   ): Promise<readonly AdeThreadBinding[]> {
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    let allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>;
 
     if (options?.documentId) {
-      const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, options.documentId);
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${options.documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
+      const loaded = await loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        options.documentId,
         "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
       );
+      allSpaces = loaded.allSpaces;
+    } else {
+      allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     }
 
     const bindings = await this.repos.threadBindingRepo.listThreadBindings(principal.workspaceId, options);
@@ -99,20 +129,12 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
     const consumeSteering = options?.consumeSteering === true;
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
       consumeSteering ? "append" : "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     if (consumeSteering && binding.steeringQueue && binding.steeringQueue.some((n) => !n.deliveredAt)) {
@@ -149,9 +171,13 @@ export class ThreadBindingService {
     principal: Principal,
     input: CreateThreadBindingInput,
   ): Promise<AdeThreadBinding> {
-    const [doc, allSpaces, existing] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
+    const [{ doc, allSpaces }, existing] = await Promise.all([
+      loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        input.documentId,
+        "append",
+      ),
       this.repos.threadBindingRepo.getThreadBindingByExternal(
         principal.workspaceId,
         input.adeKind ?? DEFAULT_HOST_KIND,
@@ -159,33 +185,19 @@ export class ThreadBindingService {
       ),
     ]);
 
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
-      "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    );
-
     if (existing && existing.documentId !== input.documentId) {
-      const previousDoc = await this.repos.documentRepo.getDocumentById(
-        principal.workspaceId,
-        existing.documentId,
-      );
-      if (previousDoc) {
-        assertScope(
-          principal.scope,
+      try {
+        await loadAuthorizedDocument(
+          this.docScopeDeps,
+          principal,
+          existing.documentId,
           "append",
-          {
-            spaceId: previousDoc.spaceId,
-            kind: previousDoc.kind,
-            tags: previousDoc.tags,
-          },
-          allSpaces,
+          { allowTrashed: true, allSpaces },
         );
+      } catch (err) {
+        if (!isInkadeError(err) || err.code !== "NOT_FOUND") {
+          throw err;
+        }
       }
     }
 
@@ -219,19 +231,11 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
       "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const normalizedInput: UpdateThreadBindingInput =
@@ -285,19 +289,11 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
       "write",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const now = new Date().toISOString();
@@ -401,25 +397,28 @@ export class ThreadBindingService {
     input: SteerThreadBindingInput,
     ctx?: ExecutionContext,
   ): Promise<AdeThreadBinding> {
+    if (principal.scope.permission === "read") {
+      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot steer thread bindings');
+    }
+
     const binding = await this.repos.threadBindingRepo.getThreadBindingById(principal.workspaceId, bindingId);
     if (!binding) {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
-      "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+    const requiredAction =
+      principal.kind === "user" || principal.scope.allowGovernanceMutation === true
+        ? "append"
+        : "write";
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
+      requiredAction,
     );
+
+    const actorRateKey = `${principal.workspaceId}::${resolvePrincipalActorKey(principal)}`;
+    this.steerRateLimiter.consume(actorRateKey);
 
     await this.wakeService?.assertRateLimitAvailable(principal.workspaceId, {
       bindingId,
@@ -495,19 +494,11 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
       "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const claimed = await this.repos.threadBindingRepo.claimThreadBinding(principal.workspaceId, bindingId, input);
@@ -571,16 +562,12 @@ export class ThreadBindingService {
       );
     }
 
-    const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, targetDocId);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${targetDocId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.docScopeDeps,
+      principal,
+      targetDocId,
       "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+      { allSpaces },
     );
 
     // Anti-flood guard: cap excessive unresolved blocking questions per workspace
@@ -689,19 +676,12 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, binding.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc) {
-      throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedDocument(
+      this.docScopeDeps,
+      principal,
+      binding.documentId,
       "soft_delete",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+      { allowTrashed: true },
     );
 
     await this.repos.threadBindingRepo.deleteThreadBinding(principal.workspaceId, bindingId);

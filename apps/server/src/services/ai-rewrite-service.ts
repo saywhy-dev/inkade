@@ -25,7 +25,16 @@ import {
   type DnsResolver,
   type FetchFn,
 } from "../lib/ssrf-fetch.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  resolvePrincipalActorKey,
+  SlidingWindowRateLimiter,
+} from "./scope-guard.ts";
+
+export const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
+export const DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface AiRewritePreparedContext {
   readonly provider: AiProviderPreset;
@@ -42,6 +51,9 @@ export interface AiRewriteTestTransport {
   readonly fetchFn?: FetchFn | undefined;
   readonly resolveDns?: DnsResolver | undefined;
   readonly allowLocalForTest?: boolean | undefined;
+  readonly rateLimitMaxRequests?: number | undefined;
+  readonly rateLimitWindowMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 const ACTION_INSTRUCTIONS: Record<AiRewriteAction, string> = {
@@ -101,6 +113,7 @@ export class AiRewriteService {
   private fetchFn: FetchFn;
   private resolveDns: DnsResolver;
   private allowLocalForTest: boolean;
+  private readonly rewriteRateLimiter: SlidingWindowRateLimiter;
 
   constructor(
     deps: {
@@ -118,6 +131,20 @@ export class AiRewriteService {
     this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
     this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
     this.allowLocalForTest = transport?.allowLocalForTest ?? false;
+    this.rewriteRateLimiter = new SlidingWindowRateLimiter({
+      maxRequests: transport?.rateLimitMaxRequests ?? DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN,
+      windowMs: transport?.rateLimitWindowMs ?? DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS,
+      now: transport?.now,
+      message: "AI rewrite rate limit exceeded. Please wait before retrying.",
+    });
+  }
+
+  setRateLimitForTest(options: {
+    readonly maxRequests?: number | undefined;
+    readonly windowMs?: number | undefined;
+    readonly now?: (() => number) | undefined;
+  }): void {
+    this.rewriteRateLimiter.configure(options);
   }
 
   setTestTransport(transport: AiRewriteTestTransport): void {
@@ -144,6 +171,11 @@ export class AiRewriteService {
   }
 
   async getSettings(principal: Principal): Promise<AiSettingsRecord> {
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.spaceRepo,
+      principal.workspaceId,
+    );
+    assertAdminPrincipal(principal, allSpaces);
     return this.aiConfigRepo.getAiSettings(principal.workspaceId);
   }
 
@@ -215,28 +247,21 @@ export class AiRewriteService {
     principal: Principal,
     input: AiRewriteStreamInput,
   ): Promise<AiRewritePreparedContext> {
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.spaceRepo,
-      principal.workspaceId,
-    );
+    if (principal.scope.permission === "read") {
+      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot execute AI rewrite');
+    }
 
     if (input.documentId) {
-      const doc = await this.documentRepo.getDocumentById(principal.workspaceId, input.documentId);
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document ${input.documentId} not found`);
-      }
-      const tags = doc.tags ?? [];
-      assertScope(
-        principal.scope,
+      await loadAuthorizedActiveDocument(
+        { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+        principal,
+        input.documentId,
         "read",
-        {
-          spaceId: doc.spaceId,
-          kind: doc.kind,
-          tags,
-        },
-        allSpaces,
       );
     }
+
+    const actorRateKey = `${principal.workspaceId}::${resolvePrincipalActorKey(principal)}`;
+    this.rewriteRateLimiter.consume(actorRateKey);
 
     const settings = await this.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     if (!settings.enabled) {

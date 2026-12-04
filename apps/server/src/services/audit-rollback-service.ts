@@ -2,8 +2,10 @@ import {
   buildCompactDiffPreview,
   computeLedgerCascade,
   InkadeError,
+  isInkadeError,
   type AuditBatchId,
   type AuditLogId,
+  type AuditLogRecord,
   type AuditRollbackResult,
   type BatchRollbackConflict,
   type BatchRollbackInput,
@@ -32,7 +34,13 @@ import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { DocumentService, PurgedDocumentResources } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertScope,
+  getAllWorkspaceSpaces,
+  loadAuthorizedDocument,
+  type AuthorizedDocument,
+} from "./scope-guard.ts";
 
 export interface AuditRollbackServiceDeps {
   readonly tx: TransactionRunner;
@@ -53,6 +61,39 @@ type PendingSseEvent = Parameters<SseHub["publish"]>[0];
 export class AuditRollbackService {
   constructor(private readonly deps: AuditRollbackServiceDeps) {}
 
+  private async listAllLaterAuditLogs(
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    afterCreatedAt: string,
+    excludeBatchId: AuditBatchId | null,
+  ): Promise<readonly AuditLogRecord[] | null> {
+    if (typeof this.deps.auditRepo.listLaterExternalAuditLogs !== "function") {
+      return null;
+    }
+    const collected: AuditLogRecord[] = [];
+    let cursor = afterCreatedAt;
+    const pageLimit = 1000;
+    for (let pageIndex = 0; pageIndex < 25; pageIndex += 1) {
+      const page = await this.deps.auditRepo.listLaterExternalAuditLogs(
+        workspaceId,
+        documentId,
+        cursor,
+        excludeBatchId,
+        pageLimit,
+      );
+      collected.push(...page);
+      if (page.length < pageLimit) {
+        break;
+      }
+      const lastCreatedAt = page[page.length - 1]?.createdAt;
+      if (!lastCreatedAt || lastCreatedAt <= cursor) {
+        break;
+      }
+      cursor = lastCreatedAt;
+    }
+    return collected;
+  }
+
   async rollback(
     principal: Principal,
     auditLogId: AuditLogId,
@@ -67,17 +108,18 @@ export class AuditRollbackService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
-    let doc: DocumentRecord | null = null;
+    let doc: AuthorizedDocument<"write"> | null = null;
 
     if (record.documentId) {
-      doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, record.documentId);
-      if (doc) {
-        assertScope(
-          principal.scope,
+      try {
+        const loaded = await loadAuthorizedDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          record.documentId,
           "write",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
+          { allowTrashed: true, allSpaces },
         );
+        doc = loaded.doc;
         if (record.spaceId && record.spaceId !== doc.spaceId) {
           assertScope(
             principal.scope,
@@ -86,15 +128,21 @@ export class AuditRollbackService {
             allSpaces,
           );
         }
-      } else if (record.spaceId) {
-        assertScope(
-          principal.scope,
-          "write",
-          { spaceId: record.spaceId, resourceType: "space" },
-          allSpaces,
-        );
-      } else {
-        assertAdminPrincipal(principal, allSpaces);
+      } catch (err) {
+        if (isInkadeError(err) && err.code === "NOT_FOUND") {
+          if (record.spaceId) {
+            assertScope(
+              principal.scope,
+              "write",
+              { spaceId: record.spaceId, resourceType: "space" },
+              allSpaces,
+            );
+          } else {
+            assertAdminPrincipal(principal, allSpaces);
+          }
+        } else {
+          throw err;
+        }
       }
     } else {
       assertAdminPrincipal(principal, allSpaces);
@@ -132,11 +180,26 @@ export class AuditRollbackService {
       );
     }
 
-    const docAuditLogs = await this.deps.auditRepo.listAuditLogs(principal.workspaceId, {
-      documentId: doc.id,
-      limit: 500,
-    });
-    const cascade = computeLedgerCascade(docAuditLogs, record.id);
+    const laterLogs = await this.listAllLaterAuditLogs(
+      principal.workspaceId,
+      doc.id,
+      record.createdAt,
+      null,
+    );
+    const cascadeSource =
+      laterLogs !== null
+        ? [record, ...laterLogs.filter((e) => e.id !== record.id)]
+        : await this.deps.auditRepo.listAuditLogs(principal.workspaceId, {
+            documentId: doc.id,
+            limit: 500,
+          });
+    const cascade = computeLedgerCascade(cascadeSource, record.id);
+    if (!cascade.targetFound) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Audit log "${record.id}" could not be verified in document ledger; refusing rollback`,
+      );
+    }
 
     interface RollbackOutcome {
       readonly restoredDoc: DocumentRecord;
@@ -378,7 +441,7 @@ export class AuditRollbackService {
     }
 
     const docContexts: Array<{
-      readonly doc: DocumentRecord;
+      readonly doc: AuthorizedDocument<"write">;
       readonly earliestEntry: (typeof reversibleEntries)[number];
       readonly docBatchAuditIds: readonly AuditLogId[];
       readonly docBatchAfterRevIds: readonly RevisionId[];
@@ -392,17 +455,22 @@ export class AuditRollbackService {
         (earliestEntry.action === "import.document.create" ||
           earliestEntry.action === "briefing.document.create") &&
         earliestEntry.beforeRevisionId == null;
-      const doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, docId);
-      if (!doc) {
-        if (isCreatedImport) continue;
-        throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
+      let doc: AuthorizedDocument<"write">;
+      try {
+        const loaded = await loadAuthorizedDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          docId,
+          "write",
+          { allowTrashed: true, allSpaces },
+        );
+        doc = loaded.doc;
+      } catch (err) {
+        if (isCreatedImport && isInkadeError(err) && err.code === "NOT_FOUND") {
+          continue;
+        }
+        throw err;
       }
-      assertScope(
-        principal.scope,
-        "write",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
-      );
       if (isCreatedImport && principal.scope?.denyHardDelete) {
         throw new InkadeError("FORBIDDEN", "Token scope denies hard deleting imported documents");
       }
@@ -425,11 +493,26 @@ export class AuditRollbackService {
         }
       }
 
-      const docAuditLogs = await this.deps.auditRepo.listAuditLogs(principal.workspaceId, {
-        documentId: doc.id,
-        limit: 500,
-      });
-      const cascade = computeLedgerCascade(docAuditLogs, earliestEntry.id);
+      const laterLogs = await this.listAllLaterAuditLogs(
+        principal.workspaceId,
+        doc.id,
+        earliestEntry.createdAt,
+        batchId,
+      );
+      const cascadeSource =
+        laterLogs !== null
+          ? [earliestEntry, ...laterLogs.filter((e) => e.id !== earliestEntry.id)]
+          : await this.deps.auditRepo.listAuditLogs(principal.workspaceId, {
+              documentId: doc.id,
+              limit: 500,
+            });
+      const cascade = computeLedgerCascade(cascadeSource, earliestEntry.id);
+      if (!cascade.targetFound) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Audit entry "${earliestEntry.id}" for batch "${batchId}" was not found in document ledger; refusing rollback`,
+        );
+      }
       const externalLater = cascade.affectedEntries.filter(
         (entry) => entry.batchId !== batchId && entry.reversedByAuditId == null,
       );

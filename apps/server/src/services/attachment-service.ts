@@ -5,6 +5,7 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  isInkadeError,
   type AttachmentId,
   type AttachmentRecord,
   type DocumentId,
@@ -18,7 +19,11 @@ import type {
 } from "@inkade/db";
 import { sha256Hex } from "../auth/tokens.ts";
 import type { Principal } from "../types.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+} from "./scope-guard.ts";
 
 export interface UploadAttachmentInput {
   readonly documentId?: DocumentId | null | undefined;
@@ -69,18 +74,11 @@ export class AttachmentService {
     documentId: DocumentId | null | undefined,
   ): Promise<void> {
     if (documentId) {
-      const [doc, allSpaces] = await Promise.all([
-        this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-        getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-      ]);
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
+      await loadAuthorizedActiveDocument(
+        { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+        principal,
+        documentId,
         "append",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
       );
       return;
     }
@@ -151,19 +149,26 @@ export class AttachmentService {
       throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
     }
 
-    if (attachment.documentId) {
-      const [doc, allSpaces] = await Promise.all([
-        this.documentRepo.getDocumentById(principal.workspaceId, attachment.documentId),
-        getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-      ]);
-      if (doc) {
-        assertScope(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        );
+    if (!attachment.documentId) {
+      const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
+      assertAdminPrincipal(principal, allSpaces);
+      return attachment;
+    }
+
+    try {
+      await loadAuthorizedActiveDocument(
+        { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+        principal,
+        attachment.documentId,
+        "read",
+      );
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
+        assertAdminPrincipal(principal, allSpaces);
+        return attachment;
       }
+      throw err;
     }
 
     return attachment;
