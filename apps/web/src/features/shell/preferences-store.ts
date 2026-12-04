@@ -90,7 +90,9 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   ) => SurfaceTheme;
   readonly setShellStyle: (next: ShellStyle) => void;
   readonly setAccentPreset: (next: AccentPreset) => void;
+  readonly previewUiSkinId: InkadeSkinId | null;
   readonly setUiSkinId: (next: InkadeSkinId) => void;
+  readonly setPreviewUiSkinId: (next: InkadeSkinId | null) => void;
   readonly setTypesetPreset: (next: TypesetPreset) => void;
   readonly setMotionProfile: (next: MotionProfile) => void;
   readonly setHoverPeek: (enabled: boolean) => void;
@@ -260,6 +262,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
   persist(
     (set, get) => ({
       ...createInitialPersistedState(),
+      previewUiSkinId: null,
       isSyncing: false,
       pendingServerPatch: null,
 
@@ -364,10 +367,17 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
           const nextState: InkadePreferencesStoreState = {
             ...state,
             uiSkinId: next,
+            previewUiSkinId: null,
           };
           syncAppearanceToDocument(nextState);
           return nextState;
         });
+      },
+
+      setPreviewUiSkinId: (next) => {
+        set((state) =>
+          state.previewUiSkinId === next ? state : { ...state, previewUiSkinId: next },
+        );
       },
 
       setTypesetPreset: (next) => {
@@ -439,6 +449,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
       resetAllPreferences: () => {
         const nextState = {
           ...createInitialPersistedState(),
+          previewUiSkinId: null,
           isSyncing: false,
           pendingServerPatch: null,
         };
@@ -735,12 +746,18 @@ export function useShellStyle(): {
 
 export function useUiSkinId(): {
   readonly uiSkinId: InkadeSkinId;
+  readonly previewUiSkinId: InkadeSkinId | null;
+  readonly effectiveUiSkinId: InkadeSkinId;
   readonly setUiSkinId: (next: InkadeSkinId) => void;
+  readonly setPreviewUiSkinId: (next: InkadeSkinId | null) => void;
 } {
   return usePreferencesStore(
     useShallow((s) => ({
       uiSkinId: s.uiSkinId,
+      previewUiSkinId: s.previewUiSkinId,
+      effectiveUiSkinId: s.previewUiSkinId ?? s.uiSkinId,
       setUiSkinId: s.setUiSkinId,
+      setPreviewUiSkinId: s.setPreviewUiSkinId,
     })),
   );
 }

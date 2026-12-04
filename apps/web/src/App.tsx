@@ -22,8 +22,8 @@ const queryClient = new QueryClient({
 });
 
 export function App(): React.ReactElement {
-  const { uiSkinId } = useUiSkinId();
-  const inkadeSkin = useMemo(() => createInkadeSkin({ id: uiSkinId }), [uiSkinId]);
+  const { effectiveUiSkinId } = useUiSkinId();
+  const inkadeSkin = useMemo(() => createInkadeSkin({ id: effectiveUiSkinId }), [effectiveUiSkinId]);
 
   const inkadeClient = useSyncExternalStore(
     subscribeInkadeClient,

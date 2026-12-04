@@ -41,6 +41,18 @@ describe("Control UI skin contract", () => {
     expect(skin.colorScheme).toBeUndefined();
     expect(skin.motion).toBeUndefined();
     expect(inkadeSkin.id).toBe(DEFAULT_INKADE_SKIN_ID);
+    expect(INKADE_SKIN_IDS).toEqual([
+      "inkade",
+      "refined",
+      "modern-apple",
+      "linear",
+      "sketch",
+      "cuicui",
+      "mastra",
+      "rig",
+      "xp",
+      "windows-98",
+    ]);
   });
 
   it("supports every InkadeSkinId without colorScheme or motion", () => {
@@ -99,6 +111,15 @@ describe("Control UI closed stylesheets", () => {
       }
     });
   }
+
+  it("keeps the 6 expressive/retro skins out of control-ui-clipper.css", () => {
+    const webCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
+    const clipperCss = readFileSync(join(controlUiDir, "control-ui-clipper.css"), "utf8");
+    for (const skin of ["sketch", "cuicui", "mastra", "rig", "xp", "windows-98"]) {
+      expect(webCss).toContain(`../vendor/skins/${skin}/theme.css`);
+      expect(clipperCss).not.toContain(`vendor/skins/${skin}`);
+    }
+  });
 });
 
 describe("InkadeSkinBoundary DOM scope", () => {
@@ -147,6 +168,26 @@ describe("InkadeSkinBoundary DOM scope", () => {
     const scoped = container.querySelector("[data-skin]");
     expect(scoped?.getAttribute("data-skin")).toBe(inkadeSkin.id);
     expect(container.querySelector('[data-testid="child"]')?.textContent).toBe("content");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("renders expressive sketch skin cleanly in jsdom without leaking onto <html>", () => {
+    const container = dom.window.document.getElementById("root") as HTMLElement;
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "sketch" })}>
+          <span data-testid="sketch-child">sketch-ready</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+
+    expect(dom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
+    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("sketch");
+    expect(container.querySelector('[data-testid="sketch-child"]')?.textContent).toBe("sketch-ready");
 
     act(() => {
       root.unmount();

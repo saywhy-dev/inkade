@@ -66,6 +66,7 @@ import { VolumeLoudIcon } from "@solar-icons/react/linear/volume-loud";
 import { WidgetIcon } from "@solar-icons/react/linear/widget";
 
 import type React from "react";
+import { SketchStrokeRuntime } from "../vendor/skins/sketch/sketch-stroke-runtime.tsx";
 import {
   CornerDownLeftIcon,
   Heading1Icon,
@@ -78,6 +79,12 @@ export const INKADE_SKIN_IDS = [
   "refined",
   "modern-apple",
   "linear",
+  "sketch",
+  "cuicui",
+  "mastra",
+  "rig",
+  "xp",
+  "windows-98",
 ] as const;
 
 export type InkadeSkinId = (typeof INKADE_SKIN_IDS)[number];
@@ -246,6 +253,7 @@ export function InkadeSkinBoundary({
   return (
     <SkinProvider skin={skin}>
       <div className="contents" data-skin={skin.id}>
+        {skin.id === "sketch" ? <SketchStrokeRuntime /> : null}
         {children}
       </div>
     </SkinProvider>

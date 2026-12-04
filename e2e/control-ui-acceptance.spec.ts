@@ -1,6 +1,31 @@
 import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
 
-const SKINS = ["inkade", "refined", "modern-apple", "linear"] as const;
+const SKINS = [
+  "inkade",
+  "refined",
+  "modern-apple",
+  "linear",
+  "sketch",
+  "cuicui",
+  "mastra",
+  "rig",
+  "xp",
+  "windows-98",
+] as const;
+
+const ACCENT_INHERITING_SKINS = [
+  "inkade",
+  "refined",
+  "modern-apple",
+  "linear",
+  "sketch",
+  "cuicui",
+  "mastra",
+  "rig",
+  "xp",
+] as const;
+
+const ZERO_RADIUS_SKINS = new Set<string>(["rig", "windows-98"]);
 
 const FORBIDDEN_ENGLISH = [
   "No results found",
@@ -96,7 +121,15 @@ async function closeCommandPalette(page: import("@playwright/test").Page): Promi
 }
 
 async function chooseSkin(page: import("@playwright/test").Page, skin: string): Promise<void> {
-  await page.locator(`[role="radio"][data-skin="${skin}"]`).click();
+  const trigger = page.getByTestId("ui-skin-select-trigger");
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const popup = page.getByTestId("ui-skin-select-popup");
+  await expect(popup).toBeVisible();
+  const option = popup.locator(`[data-skin-option="${skin}"]`);
+  await option.scrollIntoViewIfNeeded();
+  await option.click();
+  await expect(popup).toBeHidden();
   await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", skin);
 }
 
@@ -241,9 +274,10 @@ test.describe("Control UI real-browser acceptance", () => {
     }
   });
 
-  test("all four skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
+  test("all ten skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(900);
@@ -263,7 +297,7 @@ test.describe("Control UI real-browser acceptance", () => {
           (next) => document.documentElement.classList.toggle("dark", next === "dark"),
           theme,
         );
-        await page.waitForTimeout(600);
+        await page.waitForTimeout(250);
         expect(
           await page.evaluate(() => document.documentElement.classList.contains("dark")),
           `${skin}/${theme} dark class was stolen back`,
@@ -331,10 +365,14 @@ test.describe("Control UI real-browser acceptance", () => {
         expect(metrics.fontFamily, `${skin}/${theme} font stack`).toContain("Noto Sans SC");
         expect(metrics.radius, `${skin}/${theme} button radius`).not.toBeNull();
         const radiusPx = Number.parseFloat(metrics.radius ?? "0");
-        expect(
-          (radiusPx >= 2 && radiusPx <= 16) || radiusPx >= 9999,
-          `${skin}/${theme} radius ${metrics.radius} looks inflated`,
-        ).toBe(true);
+        if (ZERO_RADIUS_SKINS.has(skin)) {
+          expect(radiusPx, `${skin}/${theme} radius ${metrics.radius}`).toBeLessThanOrEqual(4);
+        } else {
+          expect(
+            (radiusPx >= 2 && radiusPx <= 16) || radiusPx >= 9999,
+            `${skin}/${theme} radius ${metrics.radius} looks inflated`,
+          ).toBe(true);
+        }
 
         if (theme === "dark" && metrics.switchPair) {
           const thumb = parseRgb(metrics.switchPair.fg);
@@ -495,12 +533,16 @@ test.describe("Control UI real-browser acceptance", () => {
 
     await page.getByRole("radio", { name: /墨靛|Indigo/ }).click();
     await page.waitForTimeout(250);
-    for (const skin of ["inkade", "refined", "modern-apple", "linear"] as const) {
+    for (const skin of ACCENT_INHERITING_SKINS) {
       await chooseSkin(page, skin);
       const [indigoPrimary, indigoInkade] = (await readPrimary()).split("|");
       expect(indigoPrimary, `${skin} accent did not follow indigo`).toBe(indigoInkade);
       expect(indigoPrimary, `${skin} primary is not indigo`).toBe("rgb(79, 70, 229)");
     }
+
+    await chooseSkin(page, "windows-98");
+    const [winPrimary, winInkade] = (await readPrimary()).split("|");
+    expect(winPrimary).not.toBe(winInkade);
 
     await chooseSkin(page, "inkade");
     await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
@@ -534,23 +576,24 @@ test.describe("Control UI real-browser acceptance", () => {
       const inputWrapper = content?.querySelector('[data-slot="input-wrapper"]');
       const header = inputWrapper?.parentElement?.parentElement ?? null;
       const blur = content?.querySelector('[data-control-family="progressive-blur"]');
+      const scrollRoot = content?.querySelector('[data-control-family="scroll-area"][data-slot="root"]');
       return {
         headerBorder: header ? getComputedStyle(header).borderBottomWidth : null,
         headerWidth: header?.getBoundingClientRect().width ?? 0,
         contentWidth: content?.getBoundingClientRect().width ?? 0,
         inputBorder: inputWrapper ? getComputedStyle(inputWrapper).borderBottomWidth : null,
         hasProgressiveBlur: Boolean(blur),
-        blurSide: blur?.getAttribute("data-side") ?? null,
-        blurFade: blur ? getComputedStyle(blur).getPropertyValue("--cui-progressive-blur-fade-size").trim() : null,
+        scrollFadeSize: scrollRoot
+          ? getComputedStyle(scrollRoot).getPropertyValue("--scroll-fade-size").trim()
+          : null,
       };
     });
     // One continuous header divider across the whole palette row, no inner break.
     expect(paletteMetrics.headerBorder).toBe("1px");
     expect(paletteMetrics.headerWidth).toBe(paletteMetrics.contentWidth);
     expect(paletteMetrics.inputBorder).toBe("0px");
-    expect(paletteMetrics.hasProgressiveBlur).toBe(true);
-    expect(paletteMetrics.blurSide).toBe("bottom");
-    expect(paletteMetrics.blurFade).toBe("0px");
+    expect(paletteMetrics.hasProgressiveBlur).toBe(false);
+    expect(paletteMetrics.scrollFadeSize).toBe("1.75rem");
     await closeCommandPalette(page);
   });
 
@@ -606,13 +649,15 @@ test.describe("Control UI real-browser acceptance", () => {
           }
         }
       }
-      const skinRadii = [...document.querySelectorAll<HTMLElement>('[role="radio"][data-skin]')].map(
-        (el) => getComputedStyle(el).borderTopLeftRadius,
-      );
-      return { verticalViolations, skinRadii };
+      const skinTriggerEl = document.querySelector<HTMLElement>('[data-testid="ui-skin-select-trigger"]');
+      const skinTriggerHeight = skinTriggerEl
+        ? Math.round(skinTriggerEl.getBoundingClientRect().height)
+        : 0;
+      return { verticalViolations, skinTriggerHeight };
     });
     expect(desktopSettings.verticalViolations).toEqual([]);
-    expect(desktopSettings.skinRadii).toEqual(["10px", "10px", "10px", "10px"]);
+    expect(desktopSettings.skinTriggerHeight).toBeGreaterThanOrEqual(24);
+    expect(desktopSettings.skinTriggerHeight).toBeLessThanOrEqual(36);
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
@@ -768,5 +813,130 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.keyboard.press("Escape");
 
     await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  });
+
+  test("hover-preview skin dropdown, centered PresentationModal, form drawer spacing, and border/60 dividers", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("cu-wave2");
+    const doc = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `CU Presentation ${suffix}`,
+          contentMarkdown: "# Slide One\n\nBody paragraph.\n\n# Slide Two\n\nSecond section.\n",
+        },
+      },
+    );
+    expect(doc.status).toBe(201);
+    const docId = doc.body.document.id;
+
+    // 1. Skin dropdown hover preview + Escape revert + click commit persistence
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await chooseSkin(page, "inkade");
+
+    const trigger = page.getByTestId("ui-skin-select-trigger");
+    await trigger.click();
+    const popup = page.getByTestId("ui-skin-select-popup");
+    await expect(popup).toBeVisible();
+
+    const sketchOpt = popup.locator('[data-skin-option="sketch"]');
+    await sketchOpt.scrollIntoViewIfNeeded();
+    await sketchOpt.hover();
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "sketch");
+    await expect(page.getByTestId("ui-skin-preview-badge")).toBeVisible();
+
+    const storedBeforeCommit = await page.evaluate(() => {
+      const raw = window.localStorage.getItem("inkade:preferences:v1");
+      return raw ? (JSON.parse(raw) as { state?: { uiSkinId?: string } }).state?.uiSkinId : null;
+    });
+    expect(storedBeforeCommit).toBe("inkade");
+
+    const xpOpt = popup.locator('[data-skin-option="xp"]');
+    await xpOpt.scrollIntoViewIfNeeded();
+    await xpOpt.hover();
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "xp");
+
+    // Closing with Escape reverts live preview back to persisted inkade without committing
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeHidden();
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "inkade");
+    await expect(page.getByTestId("ui-skin-preview-badge")).toHaveCount(0);
+
+    // Explicit click commits and survives reload
+    await chooseSkin(page, "sketch");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+    await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "sketch");
+    await chooseSkin(page, "inkade");
+
+    // 2. PresentationModal vertical centering & fullscreen coverage + divider parity
+    await page.goto(`/docs/${docId}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(700);
+
+    const dividerParity = await page.evaluate(() => {
+      const header = document.querySelector("header");
+      const handle = document.querySelector<HTMLElement>('[data-slot="resize-handle"]');
+      return {
+        headerBorderBottom: header ? getComputedStyle(header).borderBottomColor : null,
+        handleBg: handle ? getComputedStyle(handle).backgroundColor : null,
+      };
+    });
+    expect(dividerParity.headerBorderBottom).not.toBeNull();
+    expect(dividerParity.handleBg).toBe(dividerParity.headerBorderBottom);
+
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByTestId("document-presentation-btn").click();
+    const presentationModal = page.getByTestId("presentation-modal");
+    await expect(presentationModal).toBeVisible();
+
+    const centeredMetrics = await presentationModal.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const progress = el.querySelector<HTMLElement>('[data-testid="presentation-progress"]');
+      const progressRect = progress?.getBoundingClientRect();
+      return {
+        top: rect.top,
+        bottomGap: window.innerHeight - rect.bottom,
+        progressBottom: progressRect?.bottom ?? 0,
+        vh: window.innerHeight,
+      };
+    });
+    expect(Math.abs(centeredMetrics.top - centeredMetrics.bottomGap)).toBeLessThanOrEqual(4);
+    expect(centeredMetrics.progressBottom).toBeLessThanOrEqual(centeredMetrics.vh);
+
+    await page.getByTestId("presentation-toggle-fullscreen").click();
+    await expect(presentationModal).toHaveAttribute("data-fullscreen", "true");
+    await page.waitForTimeout(260);
+    const fullscreenRect = await presentationModal.boundingBox();
+    expect(fullscreenRect).not.toBeNull();
+    expect(fullscreenRect!.y).toBeLessThanOrEqual(1);
+    expect(fullscreenRect!.width).toBeGreaterThanOrEqual(1438);
+    expect(fullscreenRect!.height).toBeGreaterThanOrEqual(898);
+    await page.getByTestId("presentation-close").click();
+
+    // 3. QuickCapture form drawer body/footer separation >= 12px
+    await page.goto("/library", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    await page.getByRole("button", { name: /^快记/ }).first().click();
+    const captureDialog = page.locator('[data-testid="quick-capture-dialog"][data-slot="content"]');
+    await expect(captureDialog).toBeVisible();
+    await captureDialog.getByRole("button", { name: /保存到 Inbox/ }).click().catch(() => {});
+    await page.waitForTimeout(200);
+    const formGap = await captureDialog.evaluate((el) => {
+      const body = el.querySelector<HTMLElement>('[data-slot="body"]');
+      const footer = el.querySelector<HTMLElement>('[data-slot="footer"]');
+      const lastBodyChild = body?.lastElementChild as HTMLElement | null;
+      if (!lastBodyChild || !footer) return -1;
+      return Math.round(footer.getBoundingClientRect().top - lastBodyChild.getBoundingClientRect().bottom);
+    });
+    expect(formGap).toBeGreaterThanOrEqual(12);
+    await page.keyboard.press("Escape");
   });
 });
