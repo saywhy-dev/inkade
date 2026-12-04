@@ -169,4 +169,49 @@ describe("apps/web Phase 45 Workspace Tabs & Split View Zustand store", () => {
     rehydrated.setSplitMode("closed");
     expect(useWorkspaceTabsStore.getState().splitOpen).toBe(false);
   });
+
+  test("reopen + navigation converges to a single tab per document", () => {
+    const docId = asDocumentId("doc_reopen_dup");
+    useWorkspaceTabsStore.getState().syncRouteToActiveTab({
+      path: "/daily",
+      title: "Daily",
+      routeKind: "daily",
+    });
+    useWorkspaceTabsStore.getState().openTab(
+      {
+        path: "/docs/doc_reopen_dup",
+        title: "Dup",
+        routeKind: "doc",
+        docId,
+        kind: "article",
+      },
+      { inNewTab: true },
+    );
+    useWorkspaceTabsStore.getState().openTab(
+      { path: "/graph", title: "Graph", routeKind: "graph" },
+      { inNewTab: true },
+    );
+
+    const target = useWorkspaceTabsStore.getState().tabs.find((tab) => tab.docId === docId);
+    expect(target).toBeDefined();
+    useWorkspaceTabsStore.getState().closeTab(target!.id);
+    const restored = useWorkspaceTabsStore.getState().reopenLastClosedTab();
+    expect(restored?.docId).toBe(docId);
+
+    // A late navigation to the restored doc must activate it, not append a duplicate.
+    useWorkspaceTabsStore.getState().openTab(
+      {
+        path: "/docs/doc_reopen_dup",
+        title: "Dup",
+        routeKind: "doc",
+        docId,
+        kind: "article",
+      },
+      { inNewTab: true },
+    );
+    const duplicates = useWorkspaceTabsStore
+      .getState()
+      .tabs.filter((tab) => tab.docId === docId);
+    expect(duplicates).toHaveLength(1);
+  });
 });

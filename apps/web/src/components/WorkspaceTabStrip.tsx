@@ -115,6 +115,17 @@ export function WorkspaceTabStrip({
       }
     }
 
+    // TanStack Router can expose a transient snapshot where location.pathname already
+    // points at the next document while matches still carry the previous docId.
+    // Syncing that would rewrite a tab with a mismatched (path, docId) pair, so skip
+    // until the route snapshot is consistent.
+    if (tabInput.routeKind === "doc" && tabInput.docId && pathname.startsWith("/docs/")) {
+      const pathDocId = decodeURIComponent(
+        pathname.slice("/docs/".length).split("/")[0] ?? "",
+      );
+      if (pathDocId && pathDocId !== tabInput.docId) return;
+    }
+
     const store = useWorkspaceTabsStore.getState();
     const resolvedBasePath = resolvedTabInput.path.split("?")[0] ?? resolvedTabInput.path;
     const existingTab = store.tabs.find(
@@ -154,7 +165,7 @@ export function WorkspaceTabStrip({
 
   return (
     <Tabs
-      className="hidden h-8 shrink-0 items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
+      className="hidden h-8 shrink-0 flex-row! items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
       data-testid="workspace-tab-strip"
       onValueChange={(id) => {
         const target = activateTab(id);
