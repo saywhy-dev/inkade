@@ -335,6 +335,9 @@ export {
 export {
   createInkadeSkin,
   DEFAULT_INKADE_SKIN_ID,
+  INKADE_SKIN_IDS,
+  type InkadeSkinId,
+  isInkadeSkinId,
   INKADE_SKIN_ICONS,
   InkadeSkinBoundary,
   inkadeSkin,

@@ -32,7 +32,20 @@ import { UploadMinimalisticIcon } from "@solar-icons/react/linear/upload-minimal
 import type React from "react";
 import { CornerDownLeftIcon } from "../icons/SolarCustomIcons.tsx";
 
-export const DEFAULT_INKADE_SKIN_ID = "inkade";
+export const INKADE_SKIN_IDS = [
+  "inkade",
+  "refined",
+  "modern-apple",
+  "linear",
+] as const;
+
+export type InkadeSkinId = (typeof INKADE_SKIN_IDS)[number];
+
+export function isInkadeSkinId(value: unknown): value is InkadeSkinId {
+  return typeof value === "string" && (INKADE_SKIN_IDS as readonly string[]).includes(value);
+}
+
+export const DEFAULT_INKADE_SKIN_ID: InkadeSkinId = "inkade";
 
 /**
  * Inkade skin contract. `colorScheme` and `motion` are intentionally excluded:
@@ -40,7 +53,7 @@ export const DEFAULT_INKADE_SKIN_ID = "inkade";
  * persisted `data-motion` attribute.
  */
 export type InkadeSkin = Omit<ControlUiSkin, "colorScheme" | "motion"> & {
-  readonly id: string;
+  readonly id: InkadeSkinId;
 };
 
 /** Placeholder category glyph for CU's emoji picker, which Inkade never renders. */

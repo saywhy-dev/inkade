@@ -233,8 +233,8 @@ export function LibraryGridMode({
                           >
                             {doc.pinned ? (
                               <>
-                                <PinIcon className="text-amber-500 dark:text-amber-400 group-hover/pin:hidden" />
-                                <PinOffIcon className="hidden text-amber-500 dark:text-amber-400 group-hover/pin:block" />
+                                <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
+                                <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
                               </>
                             ) : (
                               <PinIcon className="text-muted-foreground" />

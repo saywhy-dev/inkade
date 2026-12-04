@@ -192,7 +192,7 @@ export function LibraryListMode({
                         />
                       )}
                       {doc.pinned && (
-                        <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
+                        <PinIcon className="size-3 text-amber-500 dark:text-warning" />
                       )}
                       <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground">
                         <DocumentKindIcon kind={doc.kind} size="xs" />

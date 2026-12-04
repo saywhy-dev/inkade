@@ -48,13 +48,10 @@
 @import "@ctrl-ui/react/styles/recipes/tabs.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
-@import "@ctrl-ui/react/styles/recipes/tree.css";
 @import "@ctrl-ui/react/styles/recipes/timeline.css";
 @import "@ctrl-ui/react/styles/recipes/resizable.css";
 @import "@ctrl-ui/react/styles/recipes/code.css";
 @import "@ctrl-ui/react/styles/recipes/code-diff.css";
-@import "@ctrl-ui/react/styles/recipes/activity.css";
-@import "@ctrl-ui/react/styles/recipes/tool-approval.css";
 
 /* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
 @source "../../node_modules/@ctrl-ui/react/dist";

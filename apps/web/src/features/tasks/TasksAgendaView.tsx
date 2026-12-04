@@ -565,7 +565,7 @@ function CalendarSubscriptionsPopover({
               </div>
               {inlineError && (
                 <p
-                  className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300"
+                  className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning-foreground dark:text-warning"
                   role="alert"
                 >
                   {inlineError}
@@ -783,7 +783,7 @@ export function TasksAgendaView({
 
     for (const ext of externalEvents) {
       const subMeta = subscriptionNamesById.get(ext.subscriptionId);
-      const color = ext.color ?? subMeta?.color ?? "#64748b";
+      const color = ext.color ?? subMeta?.color ?? "var(--muted-foreground)";
       result.push({
         id: `ext:${ext.id}`,
         title: ext.title,

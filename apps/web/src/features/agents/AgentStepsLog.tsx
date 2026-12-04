@@ -168,7 +168,7 @@ export function AgentStepsLog({
           ) : (
             <span
               aria-hidden="true"
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#16A34A]/12 text-[#16A34A] dark:text-emerald-400"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#16A34A]/12 text-[#16A34A] dark:text-success"
             >
               <CheckIcon className="size-2.5" />
             </span>
@@ -257,7 +257,7 @@ export function AgentStepsLog({
                 className={cn(
                   "shrink-0 font-mono text-[11px] tabular-nums",
                   step.status === "running"
-                    ? "font-medium text-[#2563EB] dark:text-blue-400"
+                    ? "font-medium text-[#2563EB] dark:text-info"
                     : step.status === "failed"
                       ? "text-[#DC2626] dark:text-rose-400"
                       : "text-muted-foreground",

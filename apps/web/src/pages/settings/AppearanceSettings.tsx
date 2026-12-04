@@ -59,22 +59,22 @@ const ACCENT_META: Readonly<
 > = {
   indigo: {
     labelKey: "settings.accentIndigo",
-    swatchBg: "bg-[#4f46e5] dark:bg-[#818cf8]",
+    swatchBg: "bg-primary",
     ringClass: "border-foreground/35 bg-accent/45",
   },
   sage: {
     labelKey: "settings.accentSage",
-    swatchBg: "bg-[#15803d] dark:bg-[#4ade80]",
+    swatchBg: "bg-primary",
     ringClass: "border-foreground/35 bg-accent/45",
   },
   terracotta: {
     labelKey: "settings.accentTerracotta",
-    swatchBg: "bg-[#c2410c] dark:bg-[#fb923c]",
+    swatchBg: "bg-primary",
     ringClass: "border-foreground/35 bg-accent/45",
   },
   mono: {
     labelKey: "settings.accentMono",
-    swatchBg: "bg-neutral-800 dark:bg-neutral-100",
+    swatchBg: "bg-primary",
     ringClass: "border-foreground/35 bg-accent/45",
   },
 };
@@ -95,38 +95,38 @@ const SURFACE_PALETTE: Readonly<
 > = {
   light: {
     labelKey: "settings.surfaceLightLabel",
-    groundBg: "bg-[#f6f5f2]",
-    cardBg: "bg-[#ffffff]",
-    borderCol: "border-black/14",
-    inkStrong: "bg-black/26",
-    inkMuted: "bg-black/12",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/26",
+    inkMuted: "bg-foreground/12",
     isDark: false,
   },
   "light-dimmed": {
     labelKey: "settings.surfaceLightDimmedLabel",
-    groundBg: "bg-[#edeae1]",
-    cardBg: "bg-[#faf8f3]",
-    borderCol: "border-[#d8d3c6]",
-    inkStrong: "bg-[#2b251e]/28",
-    inkMuted: "bg-[#2b251e]/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/28",
+    inkMuted: "bg-foreground/14",
     isDark: false,
   },
   dark: {
     labelKey: "settings.surfaceDarkLabel",
-    groundBg: "bg-[#090a0c]",
-    cardBg: "bg-[#111214]",
-    borderCol: "border-white/14",
-    inkStrong: "bg-white/30",
-    inkMuted: "bg-white/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/30",
+    inkMuted: "bg-foreground/14",
     isDark: true,
   },
   "dark-dimmed": {
     labelKey: "settings.surfaceDarkDimmedLabel",
-    groundBg: "bg-[#161a23]",
-    cardBg: "bg-[#202634]",
-    borderCol: "border-[#343d52]",
-    inkStrong: "bg-slate-200/30",
-    inkMuted: "bg-slate-200/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/30",
+    inkMuted: "bg-foreground/14",
     isDark: true,
   },
 };
@@ -134,7 +134,7 @@ const SURFACE_PALETTE: Readonly<
 function ShellWireframeThumb({ style }: { readonly style: ShellStyle }): React.ReactElement {
   if (style === "inset") {
     return (
-      <div className="flex h-16 w-full gap-1.5 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border border-border bg-[#f6f5f1] p-1.5 dark:bg-[#141820]">
+      <div className="flex h-16 w-full gap-1.5 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border border-border bg-muted/50 p-1.5">
         <div className="flex w-1/4 flex-col gap-1.5 px-1 py-1">
           <div className="h-1.5 w-3/4 rounded-full bg-foreground/20" />
           <div className="h-1.5 w-full rounded-full bg-primary/70" />
@@ -171,9 +171,11 @@ function SurfacePreviewThumb({ surface }: { readonly surface: SurfaceTheme }): R
     <div
       className={cn(
         "flex h-14 w-full gap-1 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border p-1.5",
+        palette.isDark && "dark",
         palette.borderCol,
         palette.groundBg,
       )}
+      data-surface-preview={surface}
     >
       <div className="flex w-1/4 flex-col gap-1 px-0.5 py-1">
         <div className={cn("h-1 w-4/5 rounded-full", palette.inkStrong)} />
@@ -382,6 +384,7 @@ export function AppearanceSettings({
                     <span
                       aria-hidden="true"
                       className={cn("size-3.5 shrink-0 rounded-full", meta.swatchBg)}
+                      data-accent={preset}
                     />
                     <span className="truncate text-xs font-medium text-foreground">
                       {t(meta.labelKey)}
@@ -495,7 +498,7 @@ export function AppearanceSettings({
         <SettingRow
           badge={
             <Badge size="sm" variant="secondary">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
               {t("settings.appearanceSmoothStreamBadge")}
             </Badge>
           }

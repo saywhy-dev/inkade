@@ -251,7 +251,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
                 rel="noopener noreferrer"
                 target="_blank"
               >
-                <RssIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
+                <RssIcon className="size-3.5 text-amber-600 dark:text-warning" />
                 <span>{t("garden.publicRssSubscribe")}</span>
               </a>
             ) : null}

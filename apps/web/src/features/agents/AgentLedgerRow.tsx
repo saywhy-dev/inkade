@@ -118,7 +118,7 @@ export function AgentLedgerRow({
         "flex flex-col gap-1.5 border-b border-border px-3.5 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] last:border-b-0",
         cascadeStatus === "target" && "bg-muted/55",
         cascadeStatus === "downstream_review" &&
-          "bg-amber-500/[0.06] dark:bg-amber-400/[0.08]",
+          "bg-warning/[0.06] dark:bg-warning/[0.08]",
         cascadeStatus === "none" && "bg-card hover:bg-muted/30",
         className,
       )}
@@ -134,7 +134,7 @@ export function AgentLedgerRow({
             className={cn(
               "size-1.5 shrink-0 rounded-full",
               cascadeStatus === "downstream_review"
-                ? "bg-amber-500"
+                ? "bg-warning"
                 : canRollback
                   ? "bg-emerald-500"
                   : entry.decision === "denied"
@@ -154,7 +154,7 @@ export function AgentLedgerRow({
         <div className="flex shrink-0 items-center gap-2.5">
           {cascadeStatus === "downstream_review" && !hasDiffPreview ? (
             <span
-              className="inline-flex shrink-0 items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+              className="inline-flex shrink-0 items-center rounded border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-foreground dark:text-warning"
               data-slot="agent-ledger-cascade-badge"
             >
               {t("settings.ledgerCascadeBadge")}
@@ -218,7 +218,7 @@ export function AgentLedgerRow({
           {cascadeStatus === "downstream_review" ? (
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <span
-                className="inline-flex items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+                className="inline-flex items-center rounded border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-foreground dark:text-warning"
                 data-slot="agent-ledger-cascade-badge"
               >
                 {t("settings.ledgerCascadeBadge")}

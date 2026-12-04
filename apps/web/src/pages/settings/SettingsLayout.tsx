@@ -294,7 +294,7 @@ export function SettingsLayout({
           <div className="flex items-center gap-1.5 font-semibold text-foreground">
             <span
               aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+              className="size-1.5 shrink-0 rounded-full bg-success"
             />
             <span className="truncate">{t("settings.railStatusTitle")}</span>
           </div>

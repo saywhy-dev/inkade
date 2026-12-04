@@ -432,7 +432,7 @@ export function TasksBoardView({
       {
         id: "schedule:today",
         title: t("tasks.bucketToday"),
-        accentClass: "bg-amber-500",
+        accentClass: "bg-warning",
         items: today,
         droppable: true,
         targetScheduledDate: todayDate,

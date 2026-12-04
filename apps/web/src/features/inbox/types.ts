@@ -66,14 +66,14 @@ export function getQueueDotClassName(item: UnifiedInboxItem): string {
     case "blocking_question":
       return item.binding.pendingApproval?.urgency === "high"
         ? "bg-destructive"
-        : "bg-amber-500";
+        : "bg-warning";
     case "conflict":
-      return "bg-amber-500";
+      return "bg-warning";
     case "failed":
     case "briefing_failed":
       return "bg-destructive";
     case "completed":
-      return "bg-emerald-500";
+      return "bg-success";
     case "attention":
       return "bg-orange-500";
     case "digest":

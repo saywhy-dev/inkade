@@ -1,12 +1,13 @@
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
-import { InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
+import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
+import { useUiSkinId } from "./features/shell/preferences-store.ts";
 import { router } from "./router.tsx";
 
 initInkadeI18n();
@@ -21,6 +22,9 @@ const queryClient = new QueryClient({
 });
 
 export function App(): React.ReactElement {
+  const { uiSkinId } = useUiSkinId();
+  const inkadeSkin = useMemo(() => createInkadeSkin({ id: uiSkinId }), [uiSkinId]);
+
   const inkadeClient = useSyncExternalStore(
     subscribeInkadeClient,
     getInkadeClient,
@@ -38,7 +42,7 @@ export function App(): React.ReactElement {
 
   return (
     <InkadeI18nProvider>
-      <InkadeSkinBoundary>
+      <InkadeSkinBoundary skin={inkadeSkin}>
         <QueryClientProvider client={queryClient}>
           <InkadeSdkProvider client={inkadeClient}>
             <ToastProvider position="bottom-right">

@@ -244,6 +244,9 @@ export {
 export {
   createInkadeSkin,
   DEFAULT_INKADE_SKIN_ID,
+  INKADE_SKIN_IDS,
+  type InkadeSkinId,
+  isInkadeSkinId,
   INKADE_SKIN_ICONS,
   InkadeSkinBoundary,
   inkadeSkin,
@@ -466,7 +469,7 @@ export {
   type CodeDiffProps,
   type DiffLineRange,
   type DiffSide,
-} from "./control-ui/adapters/inkade-code-diff.tsx";
+} from "./control-ui/adapters/inkade-diff.tsx";
 export {
   ResizableFloatingPanel,
   type ResizableFloatingPanelProps,
@@ -493,54 +496,3 @@ export {
   TimelineTitle,
   type TimelineProps,
 } from "./control-ui/adapters/inkade-timeline.ts";
-export {
-  TriggerMenu,
-  TriggerMenuEmpty,
-  TriggerMenuGroup,
-  TriggerMenuGroupLabel,
-  TriggerMenuIcon,
-  type TriggerMenuItemProps,
-  TriggerMenuItem,
-  TriggerMenuList,
-  type TriggerMenuProps,
-} from "./control-ui/adapters/inkade-trigger-menu.ts";
-export {
-  ToolApproval,
-  ToolApprovalApprove,
-  ToolApprovalBody,
-  ToolApprovalDeny,
-  ToolApprovalDescription,
-  ToolApprovalField,
-  ToolApprovalFooter,
-  ToolApprovalHeader,
-  ToolApprovalIcon,
-  type ToolApprovalProps,
-  ToolApprovalPreview,
-  ToolApprovalRisk,
-  type ToolApprovalRiskLevel,
-  ToolApprovalStatus,
-  type ToolApprovalState,
-  ToolApprovalTitle,
-} from "./control-ui/adapters/inkade-tool-approval.ts";
-export {
-  Activity,
-  ActivityContent,
-  ActivityIcon,
-  ActivityRow,
-  type ActivityState,
-  ActivityStatus,
-  ActivityTitle,
-  ActivityTrigger,
-} from "./control-ui/adapters/inkade-activity.ts";
-export {
-  Code,
-  CodeActions,
-  CodeContent,
-  type CodeContentProps,
-  CodeCopy,
-  CodeEditable,
-  CodeFloatingCopy,
-  CodeHeader,
-  type CodeProps,
-  CodeTitle,
-} from "./control-ui/adapters/inkade-code.ts";

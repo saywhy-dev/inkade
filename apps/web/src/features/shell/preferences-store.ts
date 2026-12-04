@@ -28,6 +28,11 @@ import {
   type UserPreferencesPatch,
   type UserPreferencesRecord,
 } from "@inkade/core";
+import {
+  DEFAULT_INKADE_SKIN_ID,
+  isInkadeSkinId,
+  type InkadeSkinId,
+} from "@inkade/ui";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { inkadeQueries, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
@@ -59,6 +64,7 @@ export interface InkadePersistedPreferencesState {
   readonly preferredDarkSurface: PreferredDarkSurface;
   readonly shellStyle: ShellStyle;
   readonly accentPreset: AccentPreset;
+  readonly uiSkinId: InkadeSkinId;
   readonly typesetPreset: TypesetPreset;
   readonly motionProfile: MotionProfile;
   readonly hoverPeek: boolean;
@@ -84,6 +90,7 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   ) => SurfaceTheme;
   readonly setShellStyle: (next: ShellStyle) => void;
   readonly setAccentPreset: (next: AccentPreset) => void;
+  readonly setUiSkinId: (next: InkadeSkinId) => void;
   readonly setTypesetPreset: (next: TypesetPreset) => void;
   readonly setMotionProfile: (next: MotionProfile) => void;
   readonly setHoverPeek: (enabled: boolean) => void;
@@ -103,6 +110,7 @@ function createInitialPersistedState(): InkadePersistedPreferencesState {
     preferences: cloneDefaultUserPreferences(),
     updatedAt: null,
     ...cloneDefaultAppearancePreferences(),
+    uiSkinId: DEFAULT_INKADE_SKIN_ID,
     sidebarCollapsed: false,
     paneWidths: {},
   };
@@ -351,6 +359,17 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         });
       },
 
+      setUiSkinId: (next) => {
+        set((state) => {
+          const nextState: InkadePreferencesStoreState = {
+            ...state,
+            uiSkinId: next,
+          };
+          syncAppearanceToDocument(nextState);
+          return nextState;
+        });
+      },
+
       setTypesetPreset: (next) => {
         set((state) => {
           const nextState: InkadePreferencesStoreState = {
@@ -440,6 +459,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         preferredDarkSurface: state.preferredDarkSurface,
         shellStyle: state.shellStyle,
         accentPreset: state.accentPreset,
+        uiSkinId: state.uiSkinId,
         typesetPreset: state.typesetPreset,
         motionProfile: state.motionProfile,
         hoverPeek: state.hoverPeek,
@@ -480,6 +500,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
           accentPreset: isAccentPreset(raw.accentPreset)
             ? raw.accentPreset
             : currentState.accentPreset,
+          uiSkinId: isInkadeSkinId(raw.uiSkinId) ? raw.uiSkinId : currentState.uiSkinId,
           typesetPreset: isTypesetPreset(raw.typesetPreset)
             ? raw.typesetPreset
             : currentState.typesetPreset,
@@ -708,6 +729,18 @@ export function useShellStyle(): {
     useShallow((s) => ({
       shellStyle: s.shellStyle,
       setShellStyle: s.setShellStyle,
+    })),
+  );
+}
+
+export function useUiSkinId(): {
+  readonly uiSkinId: InkadeSkinId;
+  readonly setUiSkinId: (next: InkadeSkinId) => void;
+} {
+  return usePreferencesStore(
+    useShallow((s) => ({
+      uiSkinId: s.uiSkinId,
+      setUiSkinId: s.setUiSkinId,
     })),
   );
 }

@@ -293,7 +293,7 @@ export function BridgeDiagnosticsSection({
                           }
                           className={cn(
                             "size-2 shrink-0 rounded-full",
-                            isOnline ? "bg-emerald-500" : "bg-muted-foreground/40",
+                            isOnline ? "bg-success" : "bg-muted-foreground/40",
                           )}
                         />
                         <span className="font-semibold text-foreground">

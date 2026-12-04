@@ -1681,7 +1681,7 @@ html.inkade-theme-switching *::after {
 }
 
 /* Ensure custom editor block cards & floating surfaces inherit V4.3 superellipse curvature */
-.inkade-codeblock,
+.inkade-block-code,
 .inkade-editor-toggle,
 .inkade-editor-columns,
 .inkade-editor-column,
@@ -1762,4 +1762,33 @@ html.inkade-theme-switching *::after {
   .inkade-callout {
     break-inside: avoid;
   }
+}
+
+/* Settings appearance: surface preview scopes (preview-only token isolates). */
+[data-surface-preview="light"]:not(.dark) {
+  --background: #ffffff;
+  --card: #ffffff;
+  --foreground: #171717;
+  --border: rgba(0, 0, 0, 0.14);
+}
+
+[data-surface-preview="light-dimmed"]:not(.dark) {
+  --background: #fbfaf7;
+  --card: #f7f5f0;
+  --foreground: #1c1b18;
+  --border: rgba(45, 40, 30, 0.1);
+}
+
+[data-surface-preview="dark"].dark {
+  --background: #141517;
+  --card: #18191c;
+  --foreground: #eeeeef;
+  --border: rgba(255, 255, 255, 0.14);
+}
+
+[data-surface-preview="dark-dimmed"].dark {
+  --background: #191b1f;
+  --card: #1f2126;
+  --foreground: #eeeeef;
+  --border: rgba(255, 255, 255, 0.12);
 }

@@ -104,7 +104,7 @@ function DraggableBoardCard({
           <DocumentKindIcon kind={doc.kind} size="xs" />
           <span className="line-clamp-2 text-xs font-semibold text-foreground">{doc.title}</span>
         </div>
-        {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-amber-400" />}
+        {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-warning" />}
       </div>
 
       {(() => {

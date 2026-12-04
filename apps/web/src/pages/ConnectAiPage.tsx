@@ -81,7 +81,7 @@ export function ConnectAiPage(): React.ReactElement {
           </h1>
         </div>
         <p className="text-xs text-muted-foreground">{t("connect.pageSubtitle")}</p>
-        <div className="flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
+        <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
           <ShieldCheckIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
           <span>{t("connect.quietAutonomyBanner")}</span>
         </div>
@@ -96,7 +96,7 @@ export function ConnectAiPage(): React.ReactElement {
         spaces={spaces}
       />
 
-      <section className="flex flex-col gap-1.5 rounded-xl border bg-card p-2 shadow-[var(--shadow-card)]">
+      <section className="flex flex-col gap-1.5 rounded-[var(--radius-panel)] border bg-card p-2 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">

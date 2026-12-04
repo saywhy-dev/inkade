@@ -68,7 +68,7 @@ export function InspectorTabBar({
               aria-hidden="true"
               className={cn(
                 "size-1.5 rounded-full",
-                hasUrgentActivity ? "bg-amber-500" : "bg-blue-500",
+                hasUrgentActivity ? "bg-warning" : "bg-blue-500",
               )}
             />
           )}

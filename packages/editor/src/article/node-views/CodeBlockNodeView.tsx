@@ -85,7 +85,7 @@ export function CodeBlockNodeView({
   return (
     <>
       <NodeViewWrapper
-        className="inkade-codeblock my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
+        className="inkade-block-code my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
         data-language={rawLang}
         data-slot="code-block-card"
         data-type="inkade-code-block"
