@@ -1,10 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CopyButton, Form } from "@inkade/ui";
+import { CopyButton, Form, SettingsSectionHeader } from "@inkade/ui";
 import type React from "react";
 import { AiGatewaySection } from "./AiGatewaySection.tsx";
 import { EmbeddingConfigSection } from "./EmbeddingConfigSection.tsx";
 import { RagIndexStatusSection } from "./RagIndexStatusSection.tsx";
-import { SettingsSectionHeader } from "./SettingRow.tsx";
 import { useIntelligenceSettings } from "./useIntelligenceSettings.ts";
 
 export function IntelligenceSettings(): React.ReactElement {

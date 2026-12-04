@@ -392,7 +392,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       expect(gripBox).not.toBeNull();
       if (gripBox) {
         await page.mouse.click(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
-        const blockMenu = page.locator('[data-slot="menu-popup"]');
+        const blockMenu = page.locator('[data-control-ui="dropdown-menu"][data-slot="content"]');
         await expect(blockMenu).toBeVisible();
         await expect(blockMenu).toContainText("上移一段");
         await expect(blockMenu).toContainText("删除该块");
@@ -658,7 +658,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.getByRole("button", { name: "打开阅读排版偏好" }).first().click();
     const prefsPanel = page.getByTestId("typography-popover-panel");
     await expect(prefsPanel).toBeVisible();
-    const prefsPopup = page.locator('[data-slot="popover-popup"]', { has: prefsPanel });
+    const prefsPopup = page.locator('[data-control-ui="popover"][data-slot="content"]', { has: prefsPanel });
     const popupBox = await prefsPopup.boundingBox();
     expect(popupBox).not.toBeNull();
     const popupMetrics = await prefsPopup.evaluate((el) => ({

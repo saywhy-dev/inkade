@@ -40,7 +40,7 @@ import {
 } from "../../shared/storage/settings.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import { loadCachedWorkspaceTags } from "../../shared/storage/tag-cache.ts";
-import type { TagSuggestionItem } from "../TagChipsInput.tsx";
+import type { TagSuggestionItem } from "@inkade/ui/composites";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import { errorText, statusError, statusSuccess } from "../shared/clipper-status.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";

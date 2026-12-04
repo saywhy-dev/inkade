@@ -9,16 +9,11 @@ import {
   useRevokeShareLinkMutation,
 } from "@inkade/sdk/react";
 import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
   Badge,
   Button,
+  ConfirmActionDialog,
   CopyButton,
+  SettingsEmptyCard,
 } from "@inkade/ui";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { Link } from "@tanstack/react-router";
@@ -46,7 +41,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 export function ShareLinksSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -115,9 +110,7 @@ export function ShareLinksSettings(): React.ReactElement {
       {shareLinksQuery.isPending ? (
         <SettingsGroupSkeleton rows={3} variant="share" />
       ) : links.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-          {t("settings.noShareLinks")}
-        </div>
+        <SettingsEmptyCard title={t("settings.noShareLinks")} />
       ) : (
         <SettingsGroup>
           {links.map((link) => {
@@ -340,39 +333,24 @@ export function ShareLinksSettings(): React.ReactElement {
         open={gardenDialogOpen}
       />
 
-      <AlertDialog
+      <ConfirmActionDialog
+        confirmLabel={t("settings.confirmRevoke")}
+        description={t("settings.revokeShareConfirmDesc", {
+          title: revokeTarget
+            ? (docTitleById.get(revokeTarget.documentId) ?? revokeTarget.documentId)
+            : "",
+        })}
+        destructive
+        onConfirm={() => {
+          if (revokeTarget) revokeMutation.mutate(revokeTarget.id);
+        }}
         onOpenChange={(open) => {
           if (!open) setRevokeTarget(null);
         }}
         open={Boolean(revokeTarget)}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("settings.revokeShareConfirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("settings.revokeShareConfirmDesc", {
-                title: revokeTarget
-                  ? (docTitleById.get(revokeTarget.documentId) ?? revokeTarget.documentId)
-                  : "",
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              loading={revokeMutation.isPending}
-              onClick={() => {
-                if (revokeTarget) revokeMutation.mutate(revokeTarget.id);
-              }}
-              variant="destructive"
-            >
-              {t("settings.confirmRevoke")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        pending={revokeMutation.isPending}
+        title={t("settings.revokeShareConfirmTitle")}
+      />
     </div>
   );
 }

@@ -362,7 +362,7 @@ export function DispatchAdeDialog({
                     type="button"
                     variant="ghost"
                   >
-                    {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
+                    {copied ? <CheckIcon className="text-success-text" /> : <CopyIcon />}
                     {copied ? t("common.copied") : t("dialogs.copyPrompt")}
                   </Button>
                 </div>

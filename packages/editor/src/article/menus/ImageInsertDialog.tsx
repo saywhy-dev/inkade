@@ -122,7 +122,7 @@ export function ImageInsertDialog({
                     {t("editor.imageUploadLocal")}
                   </Button>
                   {uploadError && (
-                    <p className="mt-1.5 text-xs text-destructive-foreground">{uploadError}</p>
+                    <p className="mt-1.5 text-xs text-destructive-text">{uploadError}</p>
                   )}
                 </div>
               )}
@@ -143,7 +143,7 @@ export function ImageInsertDialog({
                   value={urlDraft}
                 />
                 {urlError && (
-                  <p className="text-xs text-destructive-foreground">{urlError}</p>
+                  <p className="text-xs text-destructive-text">{urlError}</p>
                 )}
               </div>
 

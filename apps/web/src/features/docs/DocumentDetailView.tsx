@@ -346,7 +346,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         {state.embeddedInList && <DocumentHeaderBar {...selectDocumentHeaderBarProps(state, "bar")} />}
         <div className="relative min-h-0 min-w-0 flex-1">
-          <ScrollArea className="h-full min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:max-w-full" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={state.primaryScrollRef}>
+          <ScrollArea className="h-full min-h-0 w-full min-w-0" contentClassName="w-full min-w-0 max-w-full" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={state.primaryScrollRef}>
             <div className={cn("min-h-full w-full min-w-0 max-w-full", state.typographyPrefs.paper === "sepia" && "inkade-paper-sepia")} data-paper={state.typographyPrefs.paper === "sepia" ? "sepia" : undefined} data-slot="document-canvas">
               <div className="w-full min-w-0 max-w-full px-4 lg:px-8">
                 <div className={cn("mx-auto flex w-full min-w-0 max-w-full flex-col gap-3 pb-6", !state.pdfAsset && !state.embeddedInList ? "pt-6 sm:pt-10" : "pt-3", measureClass)}>

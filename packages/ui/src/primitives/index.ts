@@ -9,30 +9,34 @@ export { clamp, cn, prefersReducedMotion } from "../lib/utils.ts";
 export {
   Badge,
   type BadgeProps,
-  badgeVariants,
-} from "./badge.tsx";
+  type BadgeSize,
+  type BadgeVariant,
+} from "../control-ui/adapters/inkade-badge.tsx";
 export {
   Button,
+  ButtonLabel,
+  type ButtonLabelProps,
   type ButtonProps,
-  buttonVariants,
-} from "./button.tsx";
+  type ButtonSize,
+  type ButtonVariant,
+} from "../control-ui/adapters/inkade-button.tsx";
 export {
   Card,
   CardAction,
   CardContent,
   CardDescription,
   CardFooter,
-  CardFrame,
-  CardFrameAction,
-  CardFrameDescription,
-  CardFrameFooter,
-  CardFrameHeader,
-  CardFrameTitle,
   CardHeader,
   CardPanel,
+  type CardProps,
   CardTitle,
-} from "./card.tsx";
-export { Checkbox, CheckboxPrimitive } from "./checkbox.tsx";
+} from "../control-ui/adapters/inkade-card.tsx";
+export { Checkbox, type CheckboxProps } from "@ctrl-ui/react/ui/checkbox";
+export {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@ctrl-ui/react/ui/collapsible";
 export { CopyButton, type CopyButtonProps } from "./copy-button.tsx";
 export {
   Field,
@@ -41,9 +45,7 @@ export {
   FieldError,
   FieldItem,
   FieldLabel,
-  FieldPrimitive,
-  FieldValidity,
-} from "./field.tsx";
+} from "@ctrl-ui/react/ui/field";
 export {
   Form,
   FormControl,
@@ -72,8 +74,12 @@ export {
   type HoldConfirmButtonProps,
   type HoldConfirmSize,
 } from "./hold-confirm-button.tsx";
-export { Input, InputPrimitive, type InputProps } from "./input.tsx";
-export { Kbd, KbdGroup } from "./kbd.tsx";
+export {
+  Input,
+  type InputProps,
+  type InputSize,
+} from "../control-ui/adapters/inkade-input.tsx";
+export { Kbd, KbdGroup } from "@ctrl-ui/react/ui/kbd";
 export {
   type OptionPillColor,
   PROPERTY_OPTION_COLOR_STYLES,
@@ -89,11 +95,12 @@ export {
 } from "./scrub-input.tsx";
 export {
   computeOpticalFadeOpacities,
+  findClosestScrollAreaViewport,
+  isScrollAreaViewport,
   type OpticalFadeTone,
   ScrollArea,
-  ScrollAreaPrimitive,
-  ScrollBar,
-} from "./scroll-area.tsx";
+  type ScrollAreaProps,
+} from "../control-ui/adapters/inkade-scroll-area.tsx";
 export {
   SegmentedControl,
   SegmentedControlItem,
@@ -104,23 +111,18 @@ export {
 } from "./segmented-control.tsx";
 export {
   Select,
-  SelectButton,
-  type SelectButtonProps,
   SelectContent,
   SelectGroup,
   SelectGroupLabel,
   SelectItem,
-  SelectLabel,
   SelectPopup,
-  SelectPrimitive,
+  type SelectPopupProps,
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-  selectTriggerIconClassName,
-  selectTriggerVariants,
-} from "./select.tsx";
-export { Separator, SeparatorPrimitive } from "./separator.tsx";
-export { Skeleton } from "./skeleton.tsx";
+} from "../control-ui/adapters/inkade-select.tsx";
+export { Separator } from "@ctrl-ui/react/ui/separator";
+export { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 export {
   getSpaceColorToken,
   isEmojiIcon,
@@ -141,24 +143,23 @@ export {
   type SpaceIconSize,
   type SpaceIconTone,
 } from "./space-icon.tsx";
-export { Spinner } from "./spinner.tsx";
+export { Spinner, type SpinnerProps } from "../control-ui/adapters/inkade-spinner.tsx";
 export {
   splitStreamTail,
   StreamText,
   type StreamTextProps,
 } from "./stream-text.tsx";
-export { Switch, SwitchPrimitive } from "./switch.tsx";
+export { Switch, type SwitchProps } from "@ctrl-ui/react/ui/switch";
 export {
   Tabs,
   TabsContent,
   TabsList,
   TabsPanel,
-  TabsPrimitive,
   TabsTab,
   TabsTrigger,
   type TabsSize,
   type TabsVariant,
-} from "./tabs.tsx";
+} from "../control-ui/adapters/inkade-tabs.tsx";
 export {
   computeVisibleTagCount,
   TagList,
@@ -181,7 +182,7 @@ export {
   type UiDocumentKind,
   type UiHostBadgeTone,
 } from "./tag-pill.tsx";
-export { Textarea, type TextareaProps } from "./textarea.tsx";
+export { Textarea, type TextareaProps } from "../control-ui/adapters/inkade-textarea.tsx";
 export {
   computeElapsedSecondsFromIso,
   formatElapsedTimer,
@@ -190,3 +191,161 @@ export {
   type ThinkingIndicatorProps,
   type ThinkingIndicatorSize,
 } from "./thinking-indicator.tsx";
+export {
+  Toolbar,
+  ToolbarButton,
+  ToolbarGroup,
+  ToolbarInput,
+  ToolbarLink,
+  ToolbarSeparator,
+} from "@ctrl-ui/react/ui/toolbar";
+export {
+  Tooltip,
+  TooltipContent,
+  TooltipCreateHandle,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../control-ui/adapters/inkade-tooltip.ts";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  type TableProps,
+  type TableVariant,
+} from "../control-ui/adapters/inkade-table.tsx";
+export {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  type EmptyDensity,
+  EmptyHeader,
+  EmptyMedia,
+  type EmptyProps,
+  EmptyTitle,
+} from "../control-ui/adapters/inkade-empty.tsx";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  type DialogPanelProps,
+  DialogPopup,
+  type DialogPopupProps,
+  DialogTitle,
+  DialogTrigger,
+} from "../control-ui/adapters/inkade-dialog.tsx";
+export {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPanel,
+  AlertDialogPopup,
+  type AlertDialogPopupProps,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "../control-ui/adapters/inkade-alert-dialog.tsx";
+export {
+  Drawer,
+  DrawerBar,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerPanel,
+  type DrawerPanelProps,
+  DrawerPopup,
+  type DrawerPopupProps,
+  type DrawerPosition,
+  type DrawerSide,
+  type DrawerSurface,
+  type DrawerVariant,
+  DrawerTitle,
+  DrawerTrigger,
+} from "../control-ui/adapters/inkade-drawer.tsx";
+export {
+  Popover,
+  PopoverAnchor,
+  PopoverClose,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverPopup,
+  type PopoverPopupProps,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../control-ui/adapters/inkade-popover.tsx";
+export {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  type MenuItemProps,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuShortcut,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../control-ui/adapters/inkade-menu.tsx";
+export {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuPopup,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "../control-ui/adapters/inkade-context-menu.tsx";
+export {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandFooter,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandPanel,
+  CommandSeparator,
+  CommandShortcut,
+} from "../control-ui/adapters/inkade-command.tsx";
+export {
+  toastManager,
+  ToastProvider,
+  type ToastProviderProps,
+} from "../control-ui/adapters/inkade-toast.tsx";
+export {
+  createInkadeSkin,
+  DEFAULT_INKADE_SKIN_ID,
+  INKADE_SKIN_IDS,
+  type InkadeSkinId,
+  isInkadeSkinId,
+  INKADE_SKIN_ICONS,
+  InkadeSkinBoundary,
+  inkadeSkin,
+  type InkadeSkin,
+} from "../control-ui/skin.tsx";

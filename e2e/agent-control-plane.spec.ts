@@ -179,7 +179,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     }
     await composer.getByRole("button", { name: "引用", exact: true }).click();
     await page
-      .locator('[data-slot="popover-popup"]')
+      .locator('[data-control-ui="popover"][data-slot="content"]')
       .getByRole("button", { name: new RegExp(`架构上下文-${suffix}`) })
       .first()
       .click();

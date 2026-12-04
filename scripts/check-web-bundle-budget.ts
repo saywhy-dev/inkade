@@ -30,10 +30,10 @@ export const FORBIDDEN_PRECACHE_PATTERNS: readonly RegExp[] = [
 ];
 
 export interface BundleBudgetConfig {
-  /** Measured initial JS floor (~2.52 MB raw / ~758 KB gzip) + 5% regression headroom. */
+  /** Measured initial JS floor (~2.15 MB raw / ~647 KB gzip) + 5% regression headroom. */
   readonly maxInitialJsRawBytes: number;
   readonly maxInitialJsGzipBytes: number;
-  /** Measured App Shell SW precache floor (~3.00 MB raw / ~900 KB gzip) + 5% regression headroom. */
+  /** Measured App Shell SW precache floor (incl. Control UI + 10 skins CSS, ~3.21 MB raw / ~944 KB gzip) + 5% regression headroom. */
   readonly maxSwPrecacheRawBytes: number;
   readonly maxSwPrecacheGzipBytes: number;
   readonly maxSwPrecacheEntries: number;
@@ -42,8 +42,8 @@ export interface BundleBudgetConfig {
 export const DEFAULT_BUNDLE_BUDGET: BundleBudgetConfig = {
   maxInitialJsRawBytes: Math.ceil(2_175_000 * 1.05), // 2,283,750 B (~2.18 MiB)
   maxInitialJsGzipBytes: Math.ceil(658_000 * 1.05), // 690,900 B (~675 KiB)
-  maxSwPrecacheRawBytes: Math.ceil(2_660_000 * 1.05), // 2,793,000 B (~2.66 MiB)
-  maxSwPrecacheGzipBytes: Math.ceil(800_000 * 1.05), // 840,000 B (~820 KiB)
+  maxSwPrecacheRawBytes: Math.ceil(3_215_000 * 1.05), // 3,375,750 B (~3.22 MiB)
+  maxSwPrecacheGzipBytes: Math.ceil(950_000 * 1.05), // 997,500 B (~974 KiB)
   maxSwPrecacheEntries: 25,
 };
 

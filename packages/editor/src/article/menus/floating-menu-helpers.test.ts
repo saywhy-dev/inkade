@@ -213,7 +213,8 @@ describe("floating-menu-helpers", () => {
         outer.style.overflowY = "scroll";
         const viewport = dom.window.document.createElement("div");
         viewport.id = "viewport";
-        viewport.setAttribute("data-slot", "scroll-area-viewport");
+        viewport.setAttribute("data-slot", "viewport");
+        viewport.setAttribute("data-control-ui", "scroll-area");
         const inner = dom.window.document.createElement("div");
         viewport.appendChild(inner);
         outer.appendChild(viewport);

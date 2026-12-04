@@ -147,7 +147,7 @@ export function LibraryListMode({
                 <MasterListRow
                   as="div"
                   className={cn(
-                    "absolute top-0 left-0",
+                    "absolute top-0 left-0 focus-visible:outline-2 focus-visible:outline-ring",
                     isCompact ? "gap-1 py-1.5" : "gap-1.5 py-2.5",
                     isBulkSelected
                       ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/45"
@@ -167,10 +167,19 @@ export function LibraryListMode({
                   }}
                   key={doc.id}
                   onClick={handleSelectRow}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.currentTarget.click();
+                    }
+                  }}
+                  role="button"
                   selected={isSelected && !isBulkSelected && !isSplitActive}
                   style={{
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
+                  tabIndex={0}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
@@ -192,7 +201,7 @@ export function LibraryListMode({
                         />
                       )}
                       {doc.pinned && (
-                        <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
+                        <PinIcon className="size-3 text-amber-500 dark:text-warning" />
                       )}
                       <span className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground">
                         <DocumentKindIcon kind={doc.kind} size="xs" />
@@ -312,10 +321,11 @@ export function LibraryListMode({
                       {isLgUp && selectedDocId && selectedDocId !== doc.id && (
                         <Button
                           aria-label={t("library.openInSplitPane")}
-                          onClick={() => setSplitDocId(doc.id)}
+                          aria-pressed={isSplitActive}
+                          onClick={() => setSplitDocId(isSplitActive ? null : doc.id)}
                           size="icon-xs"
                           title={t("library.openInSplitPane")}
-                          variant="ghost"
+                          variant={isSplitActive ? "secondary" : "ghost"}
                         >
                           <Columns2Icon />
                         </Button>

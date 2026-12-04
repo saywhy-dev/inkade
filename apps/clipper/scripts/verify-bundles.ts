@@ -7,6 +7,15 @@ const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
+// Only content-loader.js is size-capped: it is injected into every page, so it must stay tiny.
+// Page scripts and styles.css are reported but not capped, to keep headroom for feature growth.
+const FORBIDDEN_BUNDLE_MARKERS = [
+  "useVirtualizer",
+  "virtual-core",
+  "react-resizable-panels",
+  "getPanelGroupElement",
+  "diffArrays",
+] as const;
 const CLASSIC_CONTENT_SCRIPTS = [
   "content-loader.js",
   "content-extractor.js",
@@ -207,6 +216,25 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
     const abs = join(targetDir, pageScript);
     assertCondition(existsSync(abs), `${targetName}: missing ${pageScript}`);
     sizes[pageScript] = statSync(abs).size;
+  }
+
+  const stylesPath = join(targetDir, "styles.css");
+  assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
+  sizes["styles.css"] = statSync(stylesPath).size;
+
+  for (const entry of readdirSync(targetDir)) {
+    if (!entry.endsWith(".js")) continue;
+    const code = readFileSync(join(targetDir, entry), "utf8");
+    for (const marker of FORBIDDEN_BUNDLE_MARKERS) {
+      assertCondition(
+        !code.includes(marker),
+        `${targetName}/${entry} contains forbidden heavy dependency marker "${marker}"`,
+      );
+    }
+    assertCondition(
+      !code.includes(["styles", "index.css"].join("/")),
+      `${targetName}/${entry} references the full Control UI stylesheet`,
+    );
   }
 
   for (const entry of readdirSync(targetDir)) {

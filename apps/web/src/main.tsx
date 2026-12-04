@@ -20,7 +20,17 @@ if (
   "serviceWorker" in navigator
 ) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => undefined);
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    void navigator.serviceWorker
+      .register("./sw.js", { scope: "./" })
+      .then((reg) => reg.update().catch(() => undefined))
+      .catch(() => undefined);
   });
 }
 

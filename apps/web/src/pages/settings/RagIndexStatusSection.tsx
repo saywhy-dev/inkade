@@ -1,6 +1,6 @@
 import type { ReindexSearchResult, StorageBucketsResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Skeleton } from "@inkade/ui";
+import { Badge, Button, SettingRow, SettingsGroup, Skeleton } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { CpuIcon } from "@solar-icons/react/linear/cpu";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";
@@ -9,7 +9,6 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
-import { SettingRow, SettingsGroup } from "./SettingRow.tsx";
 import { formatByteSize } from "./types.ts";
 
 export interface RagIndexStatusSectionProps {
@@ -72,7 +71,7 @@ function ReindexActionRow({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!canReindex ? (
-          <p className="text-xs text-warning-foreground">
+          <p className="text-xs text-warning-text">
             {t("settings.ragAdminRequiredHint", { permission: permissionLabel })}
           </p>
         ) : (
@@ -115,7 +114,7 @@ function ReindexActionRow({
 
       {lastResult ? (
         <div
-          className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-foreground"
+          className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-text"
           role="status"
         >
           <CheckCircleIcon className="size-4 shrink-0" />

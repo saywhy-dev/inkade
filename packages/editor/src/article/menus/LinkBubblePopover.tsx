@@ -109,7 +109,7 @@ export function LinkBubblePopover({
   return (
     <BubbleMenu
       appendTo={getBubbleMenuPortalTarget}
-      className="top-0 left-0 z-50"
+      className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.link}
@@ -117,7 +117,7 @@ export function LinkBubblePopover({
       updateDelay={80}
     >
       <div
-        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-[var(--border-overlay)] bg-popover/98 px-2 py-1 text-popover-foreground shadow-[var(--shadow-overlay)] backdrop-blur-md"
+        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-[var(--border-overlay)] bg-popover/98 px-2 py-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
         data-slot="editor-link-popover"
         data-testid="editor-link-popover"
         onMouseDown={(e) => {
@@ -155,7 +155,7 @@ export function LinkBubblePopover({
               </Button>
             </div>
             {hrefError && (
-              <p className="text-xs text-destructive-foreground">{hrefError}</p>
+              <p className="text-xs text-destructive-text">{hrefError}</p>
             )}
           </form>
         ) : (
@@ -183,7 +183,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
+              {copied ? <CheckIcon className="size-3.5 text-success-text" /> : <CopyIcon className="size-3.5" />}
             </Button>
             <Button
               aria-label={t("editor.linkEditAria")}
@@ -205,7 +205,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              <UnlinkIcon className="size-3.5 text-destructive-foreground" />
+              <UnlinkIcon className="size-3.5 text-destructive-text" />
             </Button>
           </>
         )}

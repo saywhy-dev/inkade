@@ -15,7 +15,7 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-  CopyButton,
+  CopyableField,
   Form,
   FormControl,
   FormField,
@@ -286,7 +286,7 @@ export function ClipperPairPage({
         {pairPhase === "paired" && pairedResult ? (
           <>
             <CardContent className="flex flex-col gap-4">
-              <div className="flex items-start gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-300">
+              <div className="flex items-start gap-3 rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success-text">
                 <CheckCircleIcon className="mt-0.5 size-4.5 shrink-0" />
                 <div className="flex flex-col gap-1">
                   <strong className="font-semibold">{t("clipper.webPairSuccessHeading")}</strong>
@@ -329,25 +329,15 @@ export function ClipperPairPage({
                 </span>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {t("clipper.serverUrlLabel")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Input className="font-mono text-xs" readOnly size="sm" value={pairedResult.serverUrl} />
-                  <CopyButton showLabel size="sm" value={pairedResult.serverUrl} variant="outline" />
-                </div>
-              </div>
+              <CopyableField
+                label={t("clipper.serverUrlLabel")}
+                value={pairedResult.serverUrl}
+              />
 
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {t("clipper.tokenLabel")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Input className="font-mono text-xs" readOnly size="sm" value={pairedResult.rawToken} />
-                  <CopyButton showLabel size="sm" value={pairedResult.rawToken} variant="outline" />
-                </div>
-              </div>
+              <CopyableField
+                label={t("clipper.tokenLabel")}
+                value={pairedResult.rawToken}
+              />
             </CardContent>
             <CardFooter className="justify-between gap-2">
               <Button

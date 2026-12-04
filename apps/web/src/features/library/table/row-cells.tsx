@@ -44,7 +44,7 @@ export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.Rea
           title={t("library.unreadAgentUpdate")}
         />
       )}
-      {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-amber-400" />}
+      {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-warning" />}
     </div>
   );
 }

@@ -78,107 +78,121 @@ interface GraphThemePalette {
   readonly dimNode: string;
   readonly highlightNode: string;
   readonly defaultNode: string;
+  readonly series: readonly string[];
 }
 
-const NODE_SERIES_LIGHT = [
-  "#2563eb",
-  "#059669",
-  "#d97706",
-  "#7c3aed",
-  "#e11d48",
-  "#0891b2",
-  "#4f46e5",
-  "#65a30d",
+const GRAPH_PALETTE_TOKENS = {
+  canvasBg: "--background",
+  labelColor: "--foreground",
+  backdropBg: "--card",
+  explicitEdge: "--muted-foreground",
+  mirrorEdge: "--success",
+  semanticEdge: "--warning",
+  dimEdge: "--muted-foreground",
+  dimNode: "--muted-foreground",
+  highlightNode: "--primary",
+  defaultNode: "--primary",
+} as const;
+
+const NODE_SERIES_TOKENS = [
+  "--primary",
+  "--info",
+  "--success",
+  "--warning",
+  "--destructive",
+  "--ring",
+  "--muted-foreground",
+  "--brand-subtle-foreground",
 ] as const;
 
-const NODE_SERIES_DARK = [
-  "#60a5fa",
-  "#34d399",
-  "#fbbf24",
-  "#a78bfa",
-  "#fb7185",
-  "#22d3ee",
-  "#818cf8",
-  "#a3e635",
-] as const;
+/** Non-DOM fallback only (SSR / jsdom); browsers resolve tokens at runtime. */
+const GRAPH_FALLBACK_PALETTE: GraphThemePalette = {
+  canvasBg: "#ffffff",
+  labelColor: "#111111",
+  backdropBg: "#ffffff",
+  backdropShadow: "rgba(0, 0, 0, 0.3)",
+  explicitEdge: "#94a3b8",
+  mirrorEdge: "#059669",
+  semanticEdge: "#7c3aed",
+  dimEdge: "#e5e7eb",
+  dimNode: "#d4d4d8",
+  highlightNode: "#2563eb",
+  defaultNode: "#52525b",
+  series: [],
+};
 
-function resolveGraphThemePalette(
+/** Normalizes any CSS color (oklch/hsl/color-mix) into canvas-parseable rgb/hex. */
+function normalizeCssColor(value: string): string | null {
+  if (typeof document === "undefined") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return null;
+  const sentinel = "#010203";
+  context.fillStyle = sentinel;
+  context.fillStyle = trimmed;
+  const resolved = String(context.fillStyle);
+  return resolved === sentinel ? null : resolved;
+}
+
+function readThemeTokenColor(probe: HTMLElement | null, token: string): string | null {
+  if (!probe || typeof window === "undefined") return null;
+  const raw = window.getComputedStyle(probe).getPropertyValue(token);
+  return normalizeCssColor(raw);
+}
+
+export function resolveGraphThemePalette(
   surfaceTheme: string,
   paperMode: string,
   effectiveTheme: "light" | "dark",
+  probe: HTMLElement | null = null,
 ): GraphThemePalette {
-  const isDark = effectiveTheme === "dark";
-  if (paperMode === "sepia") {
-    return isDark
-      ? {
-          canvasBg: "#161411",
-          labelColor: "#e6dec8",
-          backdropBg: "#1e1b16",
-          backdropShadow: "rgba(0, 0, 0, 0.65)",
-          explicitEdge: "#7c6f59",
-          mirrorEdge: "#2dd4bf",
-          semanticEdge: "#f59e0b",
-          dimEdge: "#26211a",
-          dimNode: "#3c352a",
-          highlightNode: "#fbbf24",
-          defaultNode: "#d97706",
-        }
-      : {
-          canvasBg: "#fbf8f1",
-          labelColor: "#2b251e",
-          backdropBg: "#fbf8f1",
-          backdropShadow: "rgba(43, 37, 30, 0.25)",
-          explicitEdge: "#b8a890",
-          mirrorEdge: "#0f766e",
-          semanticEdge: "#b45309",
-          dimEdge: "#ebe3d5",
-          dimNode: "#dfd6c7",
-          highlightNode: "#b45309",
-          defaultNode: "#78716c",
-        };
-  }
-  if (isDark && surfaceTheme === "dark-dimmed") {
-    return {
-      canvasBg: "#191b1f",
-      labelColor: "#eeeeef",
-      backdropBg: "#1f2126",
-      backdropShadow: "rgba(0, 0, 0, 0.7)",
-      explicitEdge: "#444b59",
-      mirrorEdge: "#2dd4bf",
-      semanticEdge: "#c084fc",
-      dimEdge: "#23262e",
-      dimNode: "#323741",
-      highlightNode: "#818cf8",
-      defaultNode: "#94a3b8",
-    };
-  }
-  if (isDark) {
-    return {
-      canvasBg: "#141517",
-      labelColor: "#eeeeef",
-      backdropBg: "#18191c",
-      backdropShadow: "rgba(0, 0, 0, 0.72)",
-      explicitEdge: "#64748b",
-      mirrorEdge: "#34d399",
-      semanticEdge: "#a78bfa",
-      dimEdge: "#1f2126",
-      dimNode: "#2e3138",
-      highlightNode: "#60a5fa",
-      defaultNode: "#9ca3af",
-    };
-  }
+  // `surfaceTheme`/`paperMode`/`effectiveTheme` only trigger recomputation; the
+  // concrete colors always come from live theme tokens so every skin follows.
+  void surfaceTheme;
+  void paperMode;
+  void effectiveTheme;
+
+  const resolved = Object.fromEntries(
+    Object.entries(GRAPH_PALETTE_TOKENS).map(([key, token]) => [
+      key,
+      readThemeTokenColor(probe, token),
+    ]),
+  ) as Record<keyof typeof GRAPH_PALETTE_TOKENS, string | null>;
+
+  const palette: GraphThemePalette = {
+    canvasBg: resolved.canvasBg ?? GRAPH_FALLBACK_PALETTE.canvasBg,
+    labelColor: resolved.labelColor ?? GRAPH_FALLBACK_PALETTE.labelColor,
+    backdropBg: resolved.backdropBg ?? GRAPH_FALLBACK_PALETTE.backdropBg,
+    backdropShadow: GRAPH_FALLBACK_PALETTE.backdropShadow,
+    explicitEdge: resolved.explicitEdge ?? GRAPH_FALLBACK_PALETTE.explicitEdge,
+    mirrorEdge: resolved.mirrorEdge ?? GRAPH_FALLBACK_PALETTE.mirrorEdge,
+    semanticEdge: resolved.semanticEdge ?? GRAPH_FALLBACK_PALETTE.semanticEdge,
+    dimEdge: resolved.dimEdge ?? GRAPH_FALLBACK_PALETTE.dimEdge,
+    dimNode: resolved.dimNode ?? GRAPH_FALLBACK_PALETTE.dimNode,
+    highlightNode: resolved.highlightNode ?? GRAPH_FALLBACK_PALETTE.highlightNode,
+    defaultNode: resolved.defaultNode ?? GRAPH_FALLBACK_PALETTE.defaultNode,
+    series: [],
+  };
+
+  const series = NODE_SERIES_TOKENS.map((token) => readThemeTokenColor(probe, token)).filter(
+    (color): color is string => Boolean(color),
+  );
   return {
-    canvasBg: surfaceTheme === "light-dimmed" ? "#fbfaf7" : "#ffffff",
-    labelColor: "#171717",
-    backdropBg: surfaceTheme === "light-dimmed" ? "#fbfaf7" : "#ffffff",
-    backdropShadow: "rgba(0, 0, 0, 0.22)",
-    explicitEdge: "#94a3b8",
-    mirrorEdge: "#059669",
-    semanticEdge: "#7c3aed",
-    dimEdge: "#e5e7eb",
-    dimNode: "#d4d4d8",
-    highlightNode: "#2563eb",
-    defaultNode: "#52525b",
+    ...palette,
+    series:
+      series.length > 0
+        ? series
+        : [
+            palette.highlightNode,
+            palette.mirrorEdge,
+            palette.semanticEdge,
+            palette.explicitEdge,
+            palette.defaultNode,
+            palette.labelColor,
+            palette.dimNode,
+            palette.dimEdge,
+          ],
   };
 }
 
@@ -210,7 +224,6 @@ function buildGraphologyInstance(
   edges: readonly WorkspaceGraphEdge[],
   palette: GraphThemePalette,
   spaceColorMap: ReadonlyMap<SpaceId, string>,
-  isDark: boolean,
 ): Graph<GraphNodeAttr, GraphEdgeAttr> {
   const graph = new Graph<GraphNodeAttr, GraphEdgeAttr>({
     type: "undirected",
@@ -218,7 +231,7 @@ function buildGraphologyInstance(
     allowSelfLoops: false,
   });
 
-  const series = isDark ? NODE_SERIES_DARK : NODE_SERIES_LIGHT;
+  const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
   const total = Math.max(1, nodes.length);
   const isNarrow = typeof window !== "undefined" && window.innerWidth < 640;
 
@@ -371,7 +384,6 @@ interface GraphCanvasControllerProps {
   readonly fitSignal: number;
   readonly palette: GraphThemePalette;
   readonly spaceColorMap: ReadonlyMap<SpaceId, string>;
-  readonly isDark: boolean;
   readonly onSelectNode: (nodeId: DocumentId | null) => void;
   readonly onHoverNode: (nodeId: DocumentId | null) => void;
 }
@@ -386,7 +398,6 @@ function GraphCanvasController({
   fitSignal,
   palette,
   spaceColorMap,
-  isDark,
   onSelectNode,
   onHoverNode,
 }: GraphCanvasControllerProps): null {
@@ -407,9 +418,9 @@ function GraphCanvasController({
       return;
     }
     prevTopologyKeyRef.current = topologyKey;
-    const graph = buildGraphologyInstance(nodes, edges, palette, spaceColorMap, isDark);
+    const graph = buildGraphologyInstance(nodes, edges, palette, spaceColorMap);
     loadGraph(graph, true);
-  }, [edges, isDark, loadGraph, nodes, palette, sigma, spaceColorMap, topologyKey]);
+  }, [edges, loadGraph, nodes, palette, sigma, spaceColorMap, topologyKey]);
 
   useEffect(() => {
     if (layoutVersion === 0) return;
@@ -440,7 +451,7 @@ function GraphCanvasController({
       anchorId && graph.hasNode(anchorId) ? new Set(graph.neighbors(anchorId)) : null;
 
     graph.forEachNode((nodeKey, attrs) => {
-      const series = isDark ? NODE_SERIES_DARK : NODE_SERIES_LIGHT;
+      const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
       const baseColor =
         spaceColorMap.get(attrs.spaceId as SpaceId) ??
         series[attrs.label.length % series.length] ??
@@ -493,7 +504,6 @@ function GraphCanvasController({
   }, [
     focusedNodeId,
     hoveredNodeId,
-    isDark,
     palette,
     searchMatchedIds,
     sigma,
@@ -539,17 +549,39 @@ export function GraphPage(): React.ReactElement {
   const [layoutVersion, setLayoutVersion] = useState(0);
   const [fitSignal, setFitSignal] = useState(0);
 
+  const graphProbeRef = useRef<HTMLDivElement | null>(null);
+  const [paletteVersion, bumpPaletteVersion] = useState(0);
+
+  // Resolve live theme tokens after mount and whenever surface/accent/skin changes.
+  const palette = useMemo(() => {
+    // paletteVersion forces a re-read after mount and on document theme mutations.
+    void paletteVersion;
+    return resolveGraphThemePalette(surfaceTheme, paper, effectiveTheme, graphProbeRef.current);
+  }, [effectiveTheme, paper, surfaceTheme, paletteVersion]);
+  useEffect(() => {
+    bumpPaletteVersion((version) => version + 1);
+  }, []);
+  useEffect(() => {
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => bumpPaletteVersion((version) => version + 1));
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-accent", "data-surface", "data-paper", "data-skin", "data-theme"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const spaceNameMap = useMemo(() => new Map(spaces.map((s) => [s.id, s.name])), [spaces]);
   const spaceColorMap = useMemo(() => {
-    const series = effectiveTheme === "dark" ? NODE_SERIES_DARK : NODE_SERIES_LIGHT;
+    const series = palette.series.length > 0 ? palette.series : [palette.defaultNode];
     const map = new Map<SpaceId, string>();
     spaces.forEach((s, index) => {
       map.set(s.id, series[index % series.length]!);
     });
     return map;
-  }, [effectiveTheme, spaces]);
+  }, [palette, spaces]);
 
   const graphQuery = useInkadeWorkspaceGraph({
     ...(spaceFilter !== "all" ? { spaceId: spaceFilter as SpaceId } : {}),
@@ -604,10 +636,6 @@ export function GraphPage(): React.ReactElement {
     onError: (err) => showErrorToast(t("graph.linkFailedToast"), err),
   });
 
-  const palette = useMemo(
-    () => resolveGraphThemePalette(surfaceTheme, paper, effectiveTheme),
-    [effectiveTheme, paper, surfaceTheme],
-  );
   const paletteRef = useRef(palette);
   paletteRef.current = palette;
 
@@ -733,7 +761,7 @@ export function GraphPage(): React.ReactElement {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="flex h-full min-h-0 flex-col bg-background" ref={graphProbeRef}>
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background/95 px-3 py-2 sm:px-4">
         <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:flex-1">
@@ -892,7 +920,6 @@ export function GraphPage(): React.ReactElement {
                 fitSignal={fitSignal}
                 focusedNodeId={selectedNodeId}
                 hoveredNodeId={hoveredNodeId}
-                isDark={effectiveTheme === "dark"}
                 layoutVersion={layoutVersion}
                 nodes={nodes}
                 onHoverNode={setHoveredNodeId}
@@ -910,8 +937,8 @@ export function GraphPage(): React.ReactElement {
           <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/85 bg-background/95 px-3 py-1.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm">
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="inline-flex items-center -space-x-1">
-                <span className="inline-block size-2 rounded-full bg-sky-500 ring-1 ring-background" />
-                <span className="inline-block size-2 rounded-full bg-emerald-500 ring-1 ring-background" />
+                <span className="inline-block size-2 rounded-full bg-primary ring-1 ring-background" />
+                <span className="inline-block size-2 rounded-full bg-success ring-1 ring-background" />
               </span>
               <span>{t("graph.legendNodeSpace")}</span>
             </span>

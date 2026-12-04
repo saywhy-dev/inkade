@@ -85,7 +85,7 @@ export function CodeBlockNodeView({
   return (
     <>
       <NodeViewWrapper
-        className="inkade-codeblock my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
+        className="inkade-block-code my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
         data-language={rawLang}
         data-slot="code-block-card"
         data-type="inkade-code-block"
@@ -214,7 +214,7 @@ export function CodeBlockNodeView({
               </>
             )}
             <Button onClick={() => void handleCopy()} size="xs" type="button" variant="ghost">
-              {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
+              {copied ? <CheckIcon className="size-3.5 text-success-text" /> : <CopyIcon className="size-3.5" />}
               {copied ? t("common.copied") : t("common.copy")}
             </Button>
           </div>
@@ -245,7 +245,7 @@ export function CodeBlockNodeView({
                   dangerouslySetInnerHTML={{ __html: safeMermaidSvg }}
                 />
               ) : mermaidError ? (
-                <div className="flex flex-col items-center gap-1.5 text-center text-xs text-destructive-foreground">
+                <div className="flex flex-col items-center gap-1.5 text-center text-xs text-destructive-text">
                   <span>{mermaidError}</span>
                   {!readOnly && mermaidMode === "preview" && (
                     <Button

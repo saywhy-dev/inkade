@@ -162,7 +162,7 @@ export function OutlineKanbanBoard({
         id: "status:todo",
         title: t("outline.kanbanColTodo"),
         count: todoCards.length,
-        accentClass: "bg-amber-500",
+        accentClass: "bg-warning",
         cards: todoCards,
         targetParentId: null,
         targetChecked: false,

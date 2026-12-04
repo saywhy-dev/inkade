@@ -97,7 +97,7 @@ function ArtifactHeaderBar({
 
       <div className="flex flex-wrap items-center gap-1">
         {!readOnly && hasUpdateHeight ? (
-          <div className="mr-1 hidden items-center rounded-md border border-border/70 bg-background/70 p-0.5 sm:flex">
+          <div className="mr-1 hidden items-center rounded-[var(--radius-panel)] border border-border/70 bg-background/70 p-0.5 sm:flex">
             <Button onClick={() => onApplyHeightPreset(260)} size="xs" type="button" variant={heightPx <= 300 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetCompact")}</Button>
             <Button onClick={() => onApplyHeightPreset(420)} size="xs" type="button" variant={heightPx > 300 && heightPx <= 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetDefault")}</Button>
             <Button onClick={() => onApplyHeightPreset(680)} size="xs" type="button" variant={heightPx > 540 ? "secondary" : "ghost"}>{t("inkadeArtifact.heightPresetTall")}</Button>
@@ -183,7 +183,7 @@ function ArtifactBlockBody({
   return (
     <div className="flex flex-col gap-3 p-4">
       {frame.loadError ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
           <div className="flex items-center gap-2"><DangerTriangleIcon className="size-4 shrink-0" /><span>{frame.loadError}</span></div>
           {hasIssueTicket ? <Button onClick={frame.triggerRefresh} size="xs" type="button" variant="outline">{t("inkadeArtifact.retryLoad")}</Button> : null}
         </div>

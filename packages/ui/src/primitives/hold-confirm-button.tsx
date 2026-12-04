@@ -39,9 +39,9 @@ export function advanceHoldProgress(
 }
 
 const SIZE_CLASSES: Readonly<Record<HoldConfirmSize, string>> = {
-  sm: "h-7 px-2.5 text-xs rounded-md",
-  default: "h-8 px-3 text-sm rounded-lg",
-  lg: "h-9 px-3.5 text-sm rounded-lg",
+  sm: "h-8 sm:h-7 px-2.5 text-xs rounded-[var(--radius-control)]",
+  default: "h-9 sm:h-8 px-3 text-sm rounded-[var(--radius-control)]",
+  lg: "h-10 sm:h-9 px-3.5 text-sm rounded-[var(--radius-control)]",
 };
 
 /**
@@ -193,11 +193,8 @@ export function HoldConfirmButton({
   return (
     <button
       aria-label={resolvedAriaLabel}
-      aria-valuemax={100}
-      aria-valuemin={0}
-      aria-valuenow={Math.round(progress * 100)}
       className={cn(
-        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive/35 bg-background font-medium text-destructive-foreground shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive/60 disabled:pointer-events-none disabled:opacity-55 dark:bg-card dark:hover:bg-destructive/10",
+        "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 overflow-hidden border border-destructive/35 bg-background font-medium text-destructive-text shadow-[var(--shadow-control)] outline-none transition-[border-color,background-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:border-destructive/55 hover:bg-destructive/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-destructive/60 disabled:pointer-events-none disabled:opacity-55 dark:bg-card dark:hover:bg-destructive/10",
         almostReady && "animate-[inkade-hold-shake_120ms_ease-in-out_infinite]",
         SIZE_CLASSES[size],
         className,
@@ -259,12 +256,16 @@ export function HoldConfirmButton({
       />
       <span className="relative z-10 inline-flex items-center gap-1.5">{visibleContent}</span>
       <span
-        aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-destructive/12"
       >
         <span
+          aria-label={resolvedAriaLabel}
+          aria-valuemax={100}
+          aria-valuemin={0}
+          aria-valuenow={Math.round(progress * 100)}
           className="block h-full origin-left bg-destructive will-change-transform"
           data-slot="hold-confirm-progress"
+          role="progressbar"
           style={{ transform: `scaleX(${progress})` }}
         />
       </span>

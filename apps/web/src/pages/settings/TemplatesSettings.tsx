@@ -14,15 +14,9 @@ import {
 } from "@inkade/sdk/react";
 import { SpaceSchemaEditor } from "../../features/shell/SpaceSchemaEditor.tsx";
 import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
   Badge,
   Button,
+  ConfirmActionDialog,
   Dialog,
   DialogFooter,
   DialogHeader,
@@ -42,6 +36,7 @@ import {
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  SettingsEmptyCard,
   Switch,
   Textarea,
 } from "@inkade/ui";
@@ -63,7 +58,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 export function TemplatesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -215,9 +210,7 @@ export function TemplatesSettings(): React.ReactElement {
       {templatesQuery.isPending ? (
         <SettingsGroupSkeleton rows={3} variant="template" />
       ) : templates.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-          {t("settings.noTemplates")}
-        </div>
+        <SettingsEmptyCard title={t("settings.noTemplates")} />
       ) : (
         <SettingsGroup>
           {templates.map((tpl) => (
@@ -353,7 +346,7 @@ export function TemplatesSettings(): React.ReactElement {
                         <FormControl>
                           <Select
                             onValueChange={(val) =>
-                              field.onChange((val as DocumentKind) ?? "article")
+                              field.onChange((val) ?? "article")
                             }
                             value={field.value}
                           >
@@ -479,39 +472,24 @@ export function TemplatesSettings(): React.ReactElement {
         </DialogPopup>
       </Dialog>
 
-      <AlertDialog
+      <ConfirmActionDialog
+        confirmLabel={t("common.delete")}
+        description={t("settings.deleteTemplateConfirmDesc", {
+          name: confirmDeleteTarget?.name ?? "",
+        })}
+        destructive
+        onConfirm={() => {
+          if (confirmDeleteTarget) {
+            deleteMutation.mutate(confirmDeleteTarget.id);
+          }
+        }}
         onOpenChange={(open) => {
           if (!open) setConfirmDeleteTarget(null);
         }}
         open={Boolean(confirmDeleteTarget)}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("settings.deleteTemplateConfirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("settings.deleteTemplateConfirmDesc", {
-                name: confirmDeleteTarget?.name ?? "",
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              loading={deleteMutation.isPending}
-              onClick={() => {
-                if (confirmDeleteTarget) {
-                  deleteMutation.mutate(confirmDeleteTarget.id);
-                }
-              }}
-              variant="destructive"
-            >
-              {t("common.delete")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        pending={deleteMutation.isPending}
+        title={t("settings.deleteTemplateConfirmTitle")}
+      />
     </div>
   );
 }

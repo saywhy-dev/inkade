@@ -46,7 +46,7 @@ export function InkadeArtifactNodeView({
           !readOnly ? (
             <Button
               aria-label={t("inkadeArtifact.deleteBlockAria")}
-              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
+              className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text"
               onClick={deleteNode}
               size="icon-xs"
               title={t("inkadeArtifact.deleteBlockAria")}

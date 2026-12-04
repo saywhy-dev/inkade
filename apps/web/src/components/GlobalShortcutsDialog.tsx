@@ -7,7 +7,7 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
-  Kbd,
+  KbdChordGroup,
 } from "@inkade/ui";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
@@ -172,7 +172,7 @@ export function GlobalShortcutsDialog({
                         <span className="min-w-0 flex-1 truncate text-foreground">
                           {item.label}
                         </span>
-                        <Kbd className="shrink-0">{item.shortcut}</Kbd>
+                        <KbdChordGroup className="shrink-0" chord={item.shortcut} />
                       </div>
                     ))}
                   </div>

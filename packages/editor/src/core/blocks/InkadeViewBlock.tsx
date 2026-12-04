@@ -415,7 +415,7 @@ export function InkadeViewBlock({
     return (
       <div
         className={cn(
-          "not-typeset my-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive-foreground",
+          "not-typeset my-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive-text",
           className,
         )}
         data-testid="inkade-view-invalid"
@@ -489,7 +489,7 @@ export function InkadeViewBlock({
           {t("inkadeView.loading")}
         </div>
       ) : queryError ? (
-        <div className="px-4 py-4 text-xs text-destructive-foreground">{queryError}</div>
+        <div className="px-4 py-4 text-xs text-destructive-text">{queryError}</div>
       ) : effectiveResponse.documents.length === 0 ? (
         <div className="px-4 py-6 text-center text-xs text-muted-foreground">
           {t("inkadeView.empty")}

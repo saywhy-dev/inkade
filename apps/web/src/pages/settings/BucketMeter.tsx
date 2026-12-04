@@ -205,7 +205,7 @@ export function BucketMeter({
           layout.warningLevel === "critical" && hasWarning
             ? "ring-rose-500/45 bg-rose-500/10"
             : layout.warningLevel === "warning" && hasWarning
-              ? "ring-amber-500/45 bg-amber-500/10"
+              ? "ring-warning/45 bg-warning/10"
               : "ring-border/60",
         )}
         data-slot="bucket-meter-track"
@@ -283,7 +283,7 @@ export function BucketMeter({
                 "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums",
                 layout.warningLevel === "critical"
                   ? "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                  : "border-warning/30 bg-warning/10 text-warning-text",
               )}
               data-slot="bucket-meter-warning"
               role="status"

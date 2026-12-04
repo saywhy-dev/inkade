@@ -135,7 +135,7 @@ export function TasksVirtualList({
           heading: t("tasks.bucketOverdue"),
           icon: "alert",
           items: bucketedGroups.overdue,
-          toneClass: "text-warning-foreground",
+          toneClass: "text-warning-text",
         },
         {
           key: "today",

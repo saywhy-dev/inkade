@@ -15,7 +15,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 export function AccountSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();

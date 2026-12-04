@@ -220,7 +220,7 @@ function AuthEntrySplitLayout({
           data-slot="auth-bento-overview"
         >
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
             <span>{t("auth.bentoEyebrow")}</span>
           </div>
 
@@ -236,7 +236,7 @@ function AuthEntrySplitLayout({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
                 <span>{t("auth.bentoCardLocalTitle")}</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
@@ -246,7 +246,7 @@ function AuthEntrySplitLayout({
 
             <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
                 <span>{t("auth.bentoCardScopeTitle")}</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
@@ -393,7 +393,7 @@ function FirstRunSetupView({
                 />
 
                 {setupMutation.error && (
-                  <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">
+                  <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
                     {setupMutation.error instanceof Error
                       ? setupMutation.error.message
                       : t("auth.setupFailed")}
@@ -680,7 +680,7 @@ function SignInView({
                   </TabsPanel>
 
                   {(authMutation.error || initialError) && (
-                    <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">
+                    <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
                       {authMutation.error instanceof Error
                         ? authMutation.error.message
                         : initialError ?? t("auth.authFailed")}

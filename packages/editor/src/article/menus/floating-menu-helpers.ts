@@ -3,6 +3,7 @@
 import { NodeSelection, type Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { useEffect, useState } from "react";
+import { findClosestScrollAreaViewport } from "@inkade/ui";
 
 export const BUBBLE_MENU_PLUGIN_KEYS = {
   selection: "inkadeSelectionBubble",
@@ -13,7 +14,19 @@ export const BUBBLE_MENU_PLUGIN_KEYS = {
 export type BubbleMenuMetaAction = "hide" | "show" | "updatePosition";
 
 export function getBubbleMenuPortalTarget(): HTMLElement {
-  return document.body;
+  const skinEl = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])");
+  const activeSkin = skinEl?.getAttribute("data-skin") ?? "inkade";
+  let root = document.getElementById("inkade-bubble-portal-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "inkade-bubble-portal-root";
+    root.className = "contents";
+    document.body.appendChild(root);
+  }
+  if (root.getAttribute("data-skin") !== activeSkin) {
+    root.setAttribute("data-skin", activeSkin);
+  }
+  return root;
 }
 
 export function isEditorDragging(editor: Editor): boolean {
@@ -89,7 +102,7 @@ export function resolveEditorScrollTarget(editor: Editor): HTMLElement | Window 
 
   try {
     const dom = editor.view.dom;
-    const scrollViewport = dom.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const scrollViewport = findClosestScrollAreaViewport(dom);
     if (scrollViewport) return scrollViewport;
 
     let parent = dom.parentElement;

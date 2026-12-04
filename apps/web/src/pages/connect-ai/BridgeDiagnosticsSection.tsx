@@ -287,7 +287,7 @@ export function BridgeDiagnosticsSection({
                           }
                           className={cn(
                             "size-2 shrink-0 rounded-full",
-                            isOnline ? "bg-emerald-500" : "bg-muted-foreground/40",
+                            isOnline ? "bg-success" : "bg-muted-foreground/40",
                           )}
                         />
                         <span className="font-semibold text-foreground">
@@ -303,7 +303,7 @@ export function BridgeDiagnosticsSection({
                         </code>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                        <span className="truncate font-mono">
+                        <span className="min-w-0 truncate font-mono">
                           {session.workspacePath ?? t("connect.bridgeNoWorkspace")}
                         </span>
                         <span className="tabular-nums">

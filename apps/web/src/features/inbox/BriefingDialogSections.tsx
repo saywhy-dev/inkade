@@ -168,7 +168,7 @@ export function BriefingTargetSection({
             <span className="text-muted-foreground">{t("briefings.fieldTargetSpace")}</span>
             <Select
               onValueChange={(value) =>
-                setDraft((prev) => ({ ...prev, targetSpaceId: value ? (value as SpaceId) : null }))
+                setDraft((prev) => ({ ...prev, targetSpaceId: value || null }))
               }
               value={draft.targetSpaceId ?? defaultArticleSpaceId ?? ""}
             >

@@ -252,7 +252,7 @@ export function AdeInlineActionMenu({
 
   const content = (
     <div
-      className="not-typeset fixed z-50 flex w-[26rem] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--shadow-overlay)]"
+      className="not-typeset fixed z-[var(--z-popup)] flex w-[26rem] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
       data-inkade-ui-overlay="true"
       data-slot="ade-inline-action-menu"
       data-testid="editor-ade-action-menu"
@@ -359,7 +359,7 @@ export function AdeInlineActionMenu({
       )}
 
       {errorMsg && (
-        <div className="flex flex-col gap-2 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive-foreground">
+        <div className="flex flex-col gap-2 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive-text">
           <p>{errorMsg}</p>
           {errorNeedsSettings && onOpenAiSettings && (
             <div className="flex justify-end">
@@ -481,5 +481,11 @@ export function AdeInlineActionMenu({
   );
 
   if (typeof document === "undefined") return content;
-  return createPortal(content, document.body);
+  const activeSkin = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ?? "inkade";
+  return createPortal(
+    <div className="contents" data-skin={activeSkin}>
+      {content}
+    </div>,
+    document.body,
+  );
 }

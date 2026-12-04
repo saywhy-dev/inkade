@@ -50,7 +50,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(page.getByTestId("document-inline-title")).toBeVisible();
 
     await page.keyboard.press(`${MOD_KEY}+k`);
-    const dialogPopup = page.locator('[data-slot="dialog-popup"], [data-slot="command-dialog-popup"], [role="dialog"]').first();
+    const dialogPopup = page.locator('[data-control-ui="dialog"][data-slot="content"], [role="dialog"]').first();
     await expect(dialogPopup).toBeVisible();
     const opacityVal = await dialogPopup.evaluate((el) =>
       Number.parseFloat(getComputedStyle(el).opacity || "1"),
@@ -599,7 +599,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     // Enable Tags & Properties in Display Options (V8 defaults both to false)
     await page.getByRole("button", { name: "显示选项 (⇧V)" }).click();
-    const displayPopover = page.locator('[data-slot="popover-popup"]');
+    const displayPopover = page.locator('[data-control-ui="popover"][data-slot="content"]');
     await expect(displayPopover).toBeVisible();
     await displayPopover.getByRole("switch", { name: "显示 #标签" }).click();
     await displayPopover.getByRole("switch", { name: "显示结构化属性" }).click();
@@ -622,7 +622,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     // Switch to Grid view -> Rich Clip renders favicon + cover thumbnail
     await page.getByRole("button", { name: "卡片墙" }).click();
     const clipCard = page
-      .locator('[data-slot="card"]', { hasText: "Playwright Mock Fixture Article" })
+      .locator('[data-control-ui="card"][data-slot="root"]', { hasText: "Playwright Mock Fixture Article" })
       .first();
     await expect(clipCard).toBeVisible();
     await expect(clipCard.locator('[data-slot="clip-cover-thumbnail"]')).toBeVisible();

@@ -3,12 +3,14 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   cn,
   INKADE_MEDIA_QUERIES,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
   ScrollArea,
 } from "@inkade/ui";
 import { type AnyRouter, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Group, Panel, Separator } from "react-resizable-panels";
 import { useMediaQuery } from "usehooks-ts";
 import { useSidebarCollapsed } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData, type WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
@@ -219,7 +221,7 @@ function ConnectedWorkspaceLayout({
     isDesktop && splitOpen && !embedConfig.embed && !isSettingsRoute;
 
   const workspaceBody = showWorkspaceSplit ? (
-    <Group
+    <ResizablePanelGroup
       className="flex min-h-0 flex-1 overflow-hidden"
       defaultLayout={{
         primary: splitPrimaryRatio,
@@ -232,20 +234,21 @@ function ConnectedWorkspaceLayout({
         }
       }}
       orientation="horizontal"
+      variant="nested"
     >
-      <Panel
+      <ResizablePanel
         className="flex min-h-0 min-w-0 flex-col"
         defaultSize={`${splitPrimaryRatio}%`}
         id="primary"
         minSize="35%"
       >
         {mainElement}
-      </Panel>
-      <Separator
+      </ResizablePanel>
+      <ResizableHandle
         aria-label={t("document.splitPaneHeader")}
-        className="hidden w-1.5 shrink-0 cursor-col-resize bg-border/60 transition-colors hover:bg-primary/40 focus-visible:outline-none lg:block"
+        className="hidden shrink-0 after:absolute after:inset-y-0 after:-inset-x-1 after:z-10 after:content-[''] focus-visible:outline-none lg:flex"
       />
-      <Panel
+      <ResizablePanel
         className="hidden min-h-0 min-w-0 flex-col lg:flex"
         defaultSize={`${100 - splitPrimaryRatio}%`}
         id="split"
@@ -270,8 +273,8 @@ function ConnectedWorkspaceLayout({
             splitMode={splitMode}
           />
         </Suspense>
-      </Panel>
-    </Group>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   ) : (
     mainElement
   );

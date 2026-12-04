@@ -15,6 +15,8 @@ import {
   GlideHighlight,
   Input,
   ScrollArea,
+  SegmentedControl,
+  SegmentedControlItem,
   Skeleton,
   TagList,
 } from "@inkade/ui";
@@ -142,7 +144,6 @@ export function InboxQueuePane({
 
   return (
     <MasterListPane
-      className="md:border-r md:border-border/60"
       defaultWidth={360}
       desktopBreakpoint="md"
       footer={
@@ -182,38 +183,14 @@ export function InboxQueuePane({
         ) : undefined
       }
       header={
-        <div
-          aria-label={t("inbox.filterTabsAria")}
-          className="flex h-11 shrink-0 items-end justify-between gap-1 border-b border-border/60 px-2.5"
-          role="tablist"
-        >
-          {filterTabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-                aria-selected={active}
-                className={cn(
-                  "inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 py-2 text-xs transition-colors duration-[var(--duration-micro)]",
-                  active
-                    ? "border-foreground font-medium text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
-                key={tab.id}
-                onClick={() => onChangeTab(tab.id)}
-                role="tab"
-                title={tab.fullLabel}
-                type="button"
-              >
-                <span className="truncate">{tab.label}</span>
-                {tab.count > 0 && (
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground tabular-nums">
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="border-b border-border/50 px-2.5 py-2">
+          <Input
+            onChange={(e) => onChangeFilterText(e.target.value)}
+            placeholder={t("inbox.filterPlaceholder")}
+            size="xs"
+            startAddon={<MagnifierIcon />}
+            value={filterText}
+          />
         </div>
       }
       hideOnMobileWhenSelected={Boolean(selectedItemId)}
@@ -222,14 +199,36 @@ export function InboxQueuePane({
       pane="inboxList"
       resizeAriaLabel={t("inbox.resizeQueueAria")}
       secondaryFilters={
-        <div className="border-b border-border/60 px-2.5 py-2">
-          <Input
-            onChange={(e) => onChangeFilterText(e.target.value)}
-            placeholder={t("inbox.filterPlaceholder")}
+        <div className="border-b border-border/50 px-2.5 py-1.5">
+          <SegmentedControl
+            aria-label={t("inbox.filterTabsAria")}
+            className="w-full"
+            role="tablist"
             size="sm"
-            startAddon={<MagnifierIcon />}
-            value={filterText}
-          />
+          >
+            {filterTabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <SegmentedControlItem
+                  aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
+                  aria-selected={selected}
+                  className="min-w-0 flex-1 justify-center gap-1 px-1.5"
+                  data-pressed={selected ? "" : undefined}
+                  key={tab.id}
+                  onClick={() => onChangeTab(tab.id)}
+                  role="tab"
+                  title={tab.fullLabel}
+                >
+                  <span className="truncate">{tab.label}</span>
+                  {tab.count > 0 && (
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                      {tab.count}
+                    </span>
+                  )}
+                </SegmentedControlItem>
+              );
+            })}
+          </SegmentedControl>
         </div>
       }
       testId="inbox-list-pane"

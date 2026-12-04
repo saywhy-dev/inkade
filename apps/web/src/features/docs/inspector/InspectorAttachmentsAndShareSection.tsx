@@ -4,7 +4,7 @@ import {
   Badge,
   Button,
   Collapsible,
-  CollapsiblePanel,
+  CollapsibleContent,
   CollapsibleTrigger,
   Select,
   SelectItem,
@@ -88,12 +88,12 @@ export function InspectorAttachmentsAndShareSection({
             />
           </CollapsibleTrigger>
 
-          <CollapsiblePanel>
+          <CollapsibleContent>
             <div className="mt-2.5 flex flex-col gap-2">
               {!isReadOnly && (
                 <div className="flex items-center gap-1.5">
                   <Select
-                    onValueChange={(v) => onShareExpiryChange(v as ShareExpiryPreset)}
+                    onValueChange={(v) => onShareExpiryChange(v)}
                     value={shareExpiry}
                   >
                     <SelectTrigger className="flex-1" size="sm">
@@ -134,14 +134,14 @@ export function InspectorAttachmentsAndShareSection({
                       key={link.id}
                       link={link}
                       onRevoke={isReadOnly ? undefined : onRevokeShare}
-                      revokeIconClassName="text-muted-foreground hover:text-destructive-foreground"
+                      revokeIconClassName="text-muted-foreground hover:text-destructive-text"
                       url={buildShareUrl(link.token)}
                     />
                   ))}
                 </div>
               )}
             </div>
-          </CollapsiblePanel>
+          </CollapsibleContent>
         </div>
       </Collapsible>
 
@@ -164,7 +164,7 @@ export function InspectorAttachmentsAndShareSection({
             />
           </CollapsibleTrigger>
 
-          <CollapsiblePanel>
+          <CollapsibleContent>
             <div className="mt-2.5 flex flex-col gap-1.5">
               {attachmentsPending ? (
                 <div aria-busy="true" className="flex flex-col gap-1.5">
@@ -229,7 +229,7 @@ export function InspectorAttachmentsAndShareSection({
                 </div>
               )}
             </div>
-          </CollapsiblePanel>
+          </CollapsibleContent>
         </div>
       </Collapsible>
     </>

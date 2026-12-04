@@ -138,7 +138,7 @@ export function useCommandPaletteActions({
               label: b.title,
               description: b.lastSummary ?? t("command.waitingThreadStatus"),
               shortcut: t("command.waitingThreadStatus"),
-              icon: <ChatSquareCodeIcon className="size-4 text-amber-600 dark:text-amber-400" />,
+              icon: <ChatSquareCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
               alwaysShow: true,
               onSelect: () => {
                 const doc = docById.get(b.documentId);
@@ -215,7 +215,7 @@ export function useCommandPaletteActions({
         id: `jump-date:${targetDate}`,
         label: t("command.jumpDateLabel", { date: targetDate }),
         description: t("command.jumpDateDesc", { date: targetDate }),
-        icon: <CalendarIcon className="size-4 text-amber-600 dark:text-amber-400" />,
+        icon: <CalendarIcon className="size-4 text-amber-600 dark:text-warning" />,
         alwaysShow: true,
         onSelect: () => void navigate({ to: "/daily/$date", params: { date: targetDate } }),
       });

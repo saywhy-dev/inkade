@@ -3,15 +3,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeSpaces, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
 import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
   Badge,
   Button,
+  ConfirmActionDialog,
   Select,
   SelectItem,
   SelectPopup,
@@ -34,7 +28,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 interface FlattenedSpaceRow {
   readonly space: Space;
@@ -284,39 +278,24 @@ export function SpacesSettings(): React.ReactElement {
         spaces={spaces}
       />
 
-      <AlertDialog
+      <ConfirmActionDialog
+        confirmLabel={t("settings.confirmArchive")}
+        description={t("settings.archiveConfirmDesc", {
+          name: confirmArchiveSpace?.name ?? "",
+        })}
+        destructive
+        onConfirm={() => {
+          if (confirmArchiveSpace) {
+            archiveSpaceMutation.mutate(confirmArchiveSpace.id);
+          }
+        }}
         onOpenChange={(open) => {
           if (!open) setConfirmArchiveSpace(null);
         }}
         open={Boolean(confirmArchiveSpace)}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("settings.archiveConfirmTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("settings.archiveConfirmDesc", {
-                name: confirmArchiveSpace?.name ?? "",
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              loading={archiveSpaceMutation.isPending}
-              onClick={() => {
-                if (confirmArchiveSpace) {
-                  archiveSpaceMutation.mutate(confirmArchiveSpace.id);
-                }
-              }}
-              variant="destructive"
-            >
-              {t("settings.confirmArchive")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        pending={archiveSpaceMutation.isPending}
+        title={t("settings.archiveConfirmTitle")}
+      />
     </div>
   );
 }

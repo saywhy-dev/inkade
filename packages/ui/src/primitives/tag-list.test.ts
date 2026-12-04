@@ -32,7 +32,7 @@ describe("tag-list", () => {
     );
 
     expect(overflowHtml).toContain('data-slot="tag-list"');
-    expect(overflowHtml).toContain('data-slot="tag-list-overflow"');
+    expect(overflowHtml).toContain('data-testid="tag-list-overflow"');
     expect(overflowHtml).toContain(">alpha<");
     expect(overflowHtml).toContain(">beta<");
     expect(overflowHtml).toContain("2 more");
@@ -46,7 +46,7 @@ describe("tag-list", () => {
       }),
     );
 
-    expect(singleOverflowHtml).toContain('data-slot="tag-list-overflow"');
+    expect(singleOverflowHtml).toContain('data-testid="tag-list-overflow"');
     expect(singleOverflowHtml).toContain("bg-muted/65");
     expect(singleOverflowHtml).not.toContain("border-input");
 
@@ -60,7 +60,7 @@ describe("tag-list", () => {
     expect(livePillClass.split(/\s+/)).not.toContain("shrink-0");
 
     const overflowMatch = singleOverflowHtml.match(
-      /class="([^"]+)"[^>]*data-slot="tag-list-overflow"/,
+      /<[^>]*data-testid="tag-list-overflow"[^>]*class="([^"]+)"/,
     );
     expect(overflowMatch).toBeTruthy();
     expect(overflowMatch?.[1]?.split(/\s+/)).toContain("shrink-0");

@@ -10,7 +10,7 @@ import {
   cn,
   Tooltip,
   TooltipCreateHandle,
-  TooltipPopup,
+  TooltipContent,
   TooltipProvider,
   TooltipTrigger,
   ListTreeIcon,
@@ -270,7 +270,7 @@ export function TopHeaderBar({
               {activeAgentTools.length > 0 && (
                 <span
                   aria-hidden="true"
-                  className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                  className="size-1.5 shrink-0 rounded-full bg-success"
                 />
               )}
               <ChevronsUpDownIcon className="size-3 shrink-0 opacity-60" />
@@ -315,7 +315,7 @@ export function TopHeaderBar({
                 >
                   <span
                     aria-hidden="true"
-                    className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    className="size-1.5 rounded-full bg-success animate-pulse"
                     data-motion-essential="pulse"
                   />
                   <span className="tabular-nums">{activeRunCount}</span>
@@ -394,7 +394,7 @@ export function TopHeaderBar({
                 >
                   <span
                     aria-hidden="true"
-                    className="size-1.5 rounded-full bg-emerald-500 animate-pulse"
+                    className="size-1.5 rounded-full bg-success animate-pulse"
                     data-motion-essential="pulse"
                   />
                   <span className="tabular-nums">{activeRunCount}</span>
@@ -441,9 +441,9 @@ export function TopHeaderBar({
 
         <Tooltip handle={headerTooltipHandle}>
           {({ payload }) => (
-            <TooltipPopup side="bottom">
-              <span>{payload ?? ""}</span>
-            </TooltipPopup>
+            <TooltipContent side="bottom">
+              <span>{typeof payload === "string" ? payload : ""}</span>
+            </TooltipContent>
           )}
         </Tooltip>
 

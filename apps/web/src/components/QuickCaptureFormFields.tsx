@@ -86,7 +86,7 @@ export function QuickCaptureUrlBanner({
       {ingest.ingestedResult && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/15 pt-2.5 text-xs">
           <div className="flex min-w-0 flex-1 items-start gap-2">
-            <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+            <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold text-foreground">{ingest.ingestedResult.document.title}</p>
               {ingest.ingestedResult.document.excerpt && <p className="mt-0.5 line-clamp-2 text-muted-foreground">{ingest.ingestedResult.document.excerpt}</p>}
@@ -125,16 +125,16 @@ function QuickCaptureThoughtField({
         <FormItem className="w-full">
           <div className="flex w-full items-center justify-between gap-2">
             <FormLabel>{t("dialogs.thoughtLabel")}</FormLabel>
-            {ingest.uploadingImage && <span className="inline-flex items-center gap-1.5 text-xs text-primary"><Spinner className="size-3" /><span>{t("dialogs.uploadingImage")}</span></span>}
+            {ingest.uploadingImage && <span className="inline-flex items-center gap-1.5 text-xs text-primary"><Spinner className="size-3" size="xs" /><span>{t("dialogs.uploadingImage")}</span></span>}
           </div>
           <div
-            className={`w-full rounded-md transition-colors ${ingest.isDraggingImage ? "bg-primary/5 [&_[data-slot=textarea-control]]:border-primary" : ""}`}
+            className={`w-full rounded-md transition-colors ${ingest.isDraggingImage ? "bg-primary/5" : ""}`}
             onDragLeave={() => ingest.setIsDraggingImage(false)}
             onDragOver={(e) => { e.preventDefault(); ingest.setIsDraggingImage(true); }}
             onDrop={ingest.handleDrop}
           >
             <FormControl>
-              <Textarea {...field} autoFocus className="min-h-30 w-full" onPaste={ingest.handlePaste} placeholder={t("dialogs.thoughtPlaceholder")} ref={(node) => { ingest.textareaRef.current = node; field.ref(node); }} />
+              <Textarea {...field} autoFocus className={`min-h-30 w-full${ingest.isDraggingImage ? " border-primary" : ""}`} onPaste={ingest.handlePaste} placeholder={t("dialogs.thoughtPlaceholder")} ref={(node) => { ingest.textareaRef.current = node; field.ref(node); }} />
             </FormControl>
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">

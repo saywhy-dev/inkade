@@ -30,11 +30,15 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
         MouseEvent: win.MouseEvent,
         KeyboardEvent: win.KeyboardEvent,
         ResizeObserver: TrackingResizeObserver,
+        MutationObserver: win.MutationObserver,
         getComputedStyle: win.getComputedStyle.bind(win),
         requestAnimationFrame: win.requestAnimationFrame.bind(win),
         cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
       });
       win.ResizeObserver = TrackingResizeObserver;
+      if (!win.Element.prototype.getAnimations) {
+        win.Element.prototype.getAnimations = () => [];
+      }
 
       const React = await import("react");
       const { act, useRef } = React;
@@ -152,7 +156,7 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
         throw new Error("Expected 0 setOpenTagEditorDocIdCalls, got " + setOpenTagEditorDocIdCalls);
       }
 
-      const tagInput = win.document.body.querySelector('[data-slot="popover-popup"] input');
+      const tagInput = win.document.body.querySelector('[data-control-ui="popover"][data-slot="content"] input, [data-slot="popover-popup"] input');
       if (!tagInput) throw new Error("Missing popover tag input");
 
       const desc = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
@@ -169,7 +173,7 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
         throw new Error("Expected 0 host/table re-renders during inline typing, delta=" + (hostRenderCount - rendersAfterMount));
       }
 
-      const groupSelectTrigger = container.querySelector('[data-slot="select-trigger"]');
+      const groupSelectTrigger = container.querySelector('[data-control-ui="select"][data-slot="trigger"], [data-slot="select-trigger"]');
       if (!groupSelectTrigger) throw new Error("Missing group select trigger");
       await act(async () => {
         groupSelectTrigger.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
@@ -242,6 +246,9 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
         cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
       });
       win.ResizeObserver = NoopResizeObserver;
+      if (!win.Element.prototype.getAnimations) {
+        win.Element.prototype.getAnimations = () => [];
+      }
 
       const React = await import("react");
       const { act, useRef } = React;

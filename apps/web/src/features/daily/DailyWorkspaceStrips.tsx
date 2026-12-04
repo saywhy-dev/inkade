@@ -1,4 +1,4 @@
-import { Button, Checkbox, cn } from "@inkade/ui";
+import { Button, Checkbox, cn, InlineCallout } from "@inkade/ui";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
@@ -23,32 +23,32 @@ export function DailyTemplateOfferBanner({
   if (!showManualTemplateOffer || !defaultDailyTemplate || !dailyDoc) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/25 px-2.5 py-1 text-xs">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        <SparklesIcon className="size-3.5 shrink-0" />
-        <span>
-          {t("daily.templateBannerTitle", { name: defaultDailyTemplate.name })}
-        </span>
-      </div>
-      <div className="flex items-center gap-1">
-        <Button
-          disabled={applyTemplateMutation.isPending}
-          onClick={() => applyTemplateMutation.mutate(defaultDailyTemplate.id)}
-          size="xs"
-        >
-          {t("daily.applyDefaultTemplate")}
-        </Button>
-        <Button
-          onClick={() =>
-            setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id))
-          }
-          size="xs"
-          variant="ghost"
-        >
-          {t("outline.rolloverDismiss")}
-        </Button>
-      </div>
-    </div>
+    <InlineCallout
+      className="shrink-0"
+      actions={
+        <>
+          <Button
+            disabled={applyTemplateMutation.isPending}
+            onClick={() => applyTemplateMutation.mutate(defaultDailyTemplate.id)}
+            size="xs"
+          >
+            {t("daily.applyDefaultTemplate")}
+          </Button>
+          <Button
+            onClick={() =>
+              setDismissedTemplateDocIds((prev) => new Set(prev).add(dailyDoc.id))
+            }
+            size="xs"
+            variant="ghost"
+          >
+            {t("outline.rolloverDismiss")}
+          </Button>
+        </>
+      }
+      icon={<SparklesIcon />}
+      title={t("daily.templateBannerTitle", { name: defaultDailyTemplate.name })}
+      tone="neutral"
+    />
   );
 }
 
@@ -71,7 +71,7 @@ export function DailyQuietTriageStrip({
 
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/65 bg-muted/25 px-2.5 py-1 text-xs text-muted-foreground"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border/65 bg-muted/25 px-2.5 py-1 text-xs text-muted-foreground"
       data-testid="daily-quiet-triage-strip"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -136,7 +136,7 @@ export function DailyTodayTodosStrip({
 
   return (
     <section
-      className="border-b border-border/60 pb-2.5"
+      className="shrink-0 border-b border-border/60 pb-2.5"
       data-testid="daily-today-todos"
     >
       <button

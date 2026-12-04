@@ -234,7 +234,7 @@ export function InboxDocumentDetail({
                 className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3.5 text-xs"
                 data-slot="inbox-undo-batch-conflict"
               >
-                <div className="flex items-start gap-2 text-warning-foreground">
+                <div className="flex items-start gap-2 text-warning-text">
                   <DangerTriangleIcon className="mt-0.5 size-4 shrink-0" />
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="font-semibold">{t("inbox.undoBatchConflictTitle")}</p>
@@ -426,7 +426,7 @@ export function InboxDocumentDetail({
             size="xs"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-foreground" />
+            <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-text" />
             <Kbd className="hidden 2xl:inline-flex">⌫</Kbd>
           </Button>
         </div>

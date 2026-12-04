@@ -258,7 +258,7 @@ export function CreateSpaceDialog({
                   <FormItem>
                     <FormLabel>{t("dialogs.defaultKindLabel")}</FormLabel>
                     <Select
-                      onValueChange={(val) => field.onChange((val as DocumentKind) ?? "article")}
+                      onValueChange={(val) => field.onChange((val) ?? "article")}
                       value={field.value}
                     >
                       <FormControl>

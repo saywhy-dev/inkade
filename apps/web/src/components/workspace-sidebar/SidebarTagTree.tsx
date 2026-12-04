@@ -150,7 +150,7 @@ export function SidebarViewsAndTagsSection({
                   {onPublishSavedView ? (
                     <button
                       aria-label={t("garden.publishAction")}
-                      className="hidden size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground group-hover:inline-flex"
+                      className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
                       onClick={() => onPublishSavedView(view)}
                       title={t("garden.publishAction")}
                       type="button"
@@ -160,7 +160,7 @@ export function SidebarViewsAndTagsSection({
                   ) : null}
                   <button
                     aria-label={t("nav.deleteSavedViewAria", { name: view.name })}
-                    className="hidden size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-destructive-foreground group-hover:inline-flex"
+                    className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-destructive-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
                     onClick={() => onDeleteSavedView(view.id)}
                     type="button"
                   >

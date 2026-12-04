@@ -60,11 +60,11 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   };
 
   return (
-    <div className="my-5 overflow-hidden rounded-xl border bg-code text-code-foreground">
+    <div className="my-5 overflow-hidden rounded-[var(--radius-panel)] border bg-code text-code-foreground">
       <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
         <span className="font-mono">{displayLanguage}</span>
         <Button onClick={() => void handleCopy()} size="xs" variant="ghost">
-          {copied ? <CheckIcon className="text-success" /> : <CopyIcon />}
+          {copied ? <CheckIcon className="text-success-text" /> : <CopyIcon />}
           {copied ? t("common.copied") : t("common.copy")}
         </Button>
       </div>

@@ -1,0 +1,84 @@
+@import "./linear-controls.css";
+@import "./linear-forms.css";
+@import "./linear-popups.css";
+@import "./linear-surfaces.css";
+@import "./linear-chat.css";
+
+[data-skin="linear"] {
+  --linear-text-quaternary: oklch(0.6954 0.0033 282.58);
+  --linear-placeholder: oklch(0.7071 0.0026 282.62);
+  --linear-nav-foreground: oklch(0.4638 0.0033 282.46);
+  --linear-nav-active: oklch(0.9099 0.0013 282.73);
+  --linear-popup-border: oklch(0.9302 0 0);
+  --linear-chip-border: oklch(0.8659 0 0);
+  --linear-input-focus-border: oklch(0.8147 0 0);
+  --linear-primary-hover: oklch(0.5204 0.1351 275.53);
+  --linear-control-bg: oklch(1 0 0);
+  --linear-control-hover: oklch(0.9557 0.0013 282.73);
+  --linear-control-selected: oklch(0.9439 0.0013 282.73);
+  --linear-field-hover: oklch(0.9645 0 0);
+  --linear-segment-active: oklch(0.9616 0 0);
+  --linear-menu-highlight: oklch(0.9569 0 0);
+  --linear-switch-off: oklch(0.849 0 0);
+  --linear-checkbox-border: oklch(0.5866 0 0);
+  --linear-tooltip-bg: oklch(1 0 0);
+  --linear-tooltip-border: oklch(0.9302 0 0);
+  --linear-tooltip-foreground: oklch(0.3105 0.0026 282.4);
+  --linear-dialog-bg: oklch(1 0 0);
+  --linear-dialog-border: oklch(0.9302 0 0);
+  --linear-panel-border: var(--border);
+  --linear-rim: oklch(0 0 0 / 0.088);
+  --linear-rim-hover: oklch(0 0 0 / 0.147);
+  --linear-calendar-today: oklch(0.9185 0 0);
+  --linear-calendar-today-ring: oklch(0.7069 0.0033 282.6);
+  --linear-calendar-weekend: oklch(0.9767 0 0);
+  --linear-tree-guide: oklch(0.8357 0 0);
+  --linear-shadow-control: 0 3px 6px -2px oklch(0 0 0 / 0.02), 0 1px 1px 0 oklch(0 0 0 / 0.04);
+  --linear-shadow-menu: 0 6px 18px 0 oklch(0 0 0 / 0.02), 0 3px 9px 0 oklch(0 0 0 / 0.04), 0 1px 1px 0 oklch(0 0 0 / 0.04);
+  --linear-shadow-modal: 0 9px 48px 0 oklch(0 0 0 / 0.08), 0 6px 24px 0 oklch(0 0 0 / 0.1), 0 1px 1px 0 oklch(0 0 0 / 0.04);
+}
+
+:where(.dark) [data-skin="linear"],
+.dark[data-skin="linear"] {
+  --linear-text-quaternary: oklch(0.4568 0.0032 271.25);
+  --linear-placeholder: oklch(0.4782 0.0038 271.21);
+  --linear-nav-foreground: oklch(0.6607 0.0032 271.36);
+  --linear-nav-active: oklch(0.2575 0.0034 270.93);
+  --linear-popup-border: oklch(0.3596 0.0051 270.89);
+  --linear-chip-border: oklch(0.2788 0.0039 270.9);
+  --linear-input-focus-border: oklch(0.3805 0.0186 269.11);
+  --linear-primary-hover: oklch(0.6065 0.1634 275.87);
+  --linear-control-bg: oklch(0.2255 0.0018 271.2);
+  --linear-control-hover: oklch(0.2587 0.0016 271.3);
+  --linear-control-selected: oklch(0.2821 0.0026 271.14);
+  --linear-field-hover: oklch(0.2975 0.004 270.92);
+  --linear-segment-active: oklch(0.3442 0.0038 271.05);
+  --linear-menu-highlight: oklch(0.3176 0.0034 271.06);
+  --linear-switch-off: oklch(0.548 0.0024 271.38);
+  --linear-checkbox-border: oklch(0.548 0.0024 271.38);
+  --linear-tooltip-bg: oklch(0.3118 0.0046 270.86);
+  --linear-tooltip-border: oklch(0.4237 0.0075 270.71);
+  --linear-tooltip-foreground: oklch(0.9307 0.0049 271.33);
+  --linear-dialog-bg: oklch(0.2176 0.0022 271.09);
+  --linear-dialog-border: oklch(0.3295 0.0051 270.83);
+  --linear-panel-border: oklch(0.2509 0.0039 270.82 / var(--ring-opacity));
+  --linear-rim: oklch(1 0 0 / 0.137);
+  --linear-rim-hover: oklch(1 0 0 / 0.229);
+  --linear-calendar-today: oklch(0.2975 0.004 270.92);
+  --linear-calendar-today-ring: oklch(0.51 0.0033 271.3);
+  --linear-calendar-weekend: oklch(0.2406 0.0022 271.09);
+  --linear-tree-guide: oklch(0.31 0.0039 270.9);
+  --linear-shadow-control: 0 0.5px 1px 1px oklch(0 0 0 / 0.3);
+  --linear-shadow-menu: 0 3px 8px 0 oklch(0 0 0 / 0.125), 0 2px 5px 0 oklch(0 0 0 / 0.125), 0 1px 1px 0 oklch(0 0 0 / 0.125);
+  --linear-shadow-modal:
+    0 4px 40px 0 oklch(0 0 0 / 0.1), 0 3px 20px 0 oklch(0 0 0 / 0.125), 0 3px 12px 0 oklch(0 0 0 / 0.125), 0 2px 8px 0 oklch(0 0 0 / 0.125),
+    0 1px 1px 0 oklch(0 0 0 / 0.125);
+}
+
+@layer base {
+  :root[data-skin="linear"] body {
+    font-weight: 450;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}

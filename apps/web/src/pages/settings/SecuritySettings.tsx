@@ -8,6 +8,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  KeyValueGrid,
   Skeleton,
 } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -54,7 +55,7 @@ export function SecuritySettings(): React.ReactElement {
         </div>
       ) : runtimeQuery.isError || !status ? (
         <Card>
-          <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-foreground">
+          <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-text">
             <DangerTriangleIcon className="size-4 shrink-0" />
             <span>{t("settings.securityLoadFailed")}</span>
           </CardContent>
@@ -63,11 +64,11 @@ export function SecuritySettings(): React.ReactElement {
         <>
           {isSameSite ? (
             <div
-              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-950 dark:text-amber-100"
+              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-text"
               data-testid="same-site-security-warning"
               role="alert"
             >
-              <ShieldWarningIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <ShieldWarningIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-warning" />
               <div className="flex flex-col gap-1">
                 <p className="font-semibold">{t("settings.securitySameSiteWarningTitle")}</p>
                 <p className="text-xs leading-relaxed opacity-90">
@@ -84,7 +85,7 @@ export function SecuritySettings(): React.ReactElement {
                   {isSameSite ? (
                     <ShieldWarningIcon className="size-4 text-amber-500" />
                   ) : (
-                    <ShieldCheckIcon className="size-4 text-emerald-500" />
+                    <ShieldCheckIcon className="size-4 text-success-text" />
                   )}
                   {t("settings.securityStatusHeading")}
                 </CardTitle>
@@ -97,47 +98,35 @@ export function SecuritySettings(): React.ReactElement {
               <CardDescription>{t("settings.securityModeIsolatedSummary")}</CardDescription>
             </CardHeader>
             <CardContent>
-              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityAppOriginLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.appOrigin}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securitySandboxPatternLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.sandboxOriginPattern}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityHostCookieLabel")}
-                  </dt>
-                  <dd className="mt-1 text-xs font-medium text-foreground">
-                    {status.hostCookiePrefixEnabled
+              <KeyValueGrid
+                rows={[
+                  {
+                    label: t("settings.securityAppOriginLabel"),
+                    value: status.appOrigin,
+                    mono: true,
+                  },
+                  {
+                    label: t("settings.securitySandboxPatternLabel"),
+                    value: status.sandboxOriginPattern,
+                    mono: true,
+                  },
+                  {
+                    label: t("settings.securityHostCookieLabel"),
+                    value: status.hostCookiePrefixEnabled
                       ? t("settings.securityEnabledValue")
-                      : t("settings.securityDisabledValue")}
-                  </dd>
-                </div>
-
-                <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                  <dt className="text-xs font-medium text-muted-foreground">
-                    {t("settings.securityNetworkAllowlistLabel")}
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs break-all text-foreground">
-                    {status.allowedNetworkOrigins.length > 0
-                      ? status.allowedNetworkOrigins.join(", ")
-                      : t("settings.securityNetworkNoneValue")}
-                  </dd>
-                </div>
-              </dl>
+                      : t("settings.securityDisabledValue"),
+                  },
+                  {
+                    label: t("settings.securityNetworkAllowlistLabel"),
+                    value:
+                      status.allowedNetworkOrigins.length > 0
+                        ? status.allowedNetworkOrigins.join(", ")
+                        : t("settings.securityNetworkNoneValue"),
+                    mono: true,
+                  },
+                ]}
+                variant="card"
+              />
             </CardContent>
           </Card>
 
@@ -151,19 +140,19 @@ export function SecuritySettings(): React.ReactElement {
             <CardContent>
               <ul className="flex flex-col gap-2.5 text-sm text-foreground">
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCookieStrip")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckHostMatch")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCsp")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCapabilities")}</span>
                 </li>
               </ul>

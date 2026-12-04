@@ -25,8 +25,6 @@ export interface DocumentDetailViewProps {
   readonly onToggleListPane?: (() => void) | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
-  readonly externalSplitDocId?: DocumentId | null | undefined;
-  readonly onExternalSplitClear?: (() => void) | undefined;
 }
 
 export type SplitMode = "closed" | "doc" | "daily";

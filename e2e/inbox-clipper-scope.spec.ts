@@ -71,7 +71,7 @@ test.describe("Inbox Triage, URL Clipper Ingest & Server-Enforced Scope Matrix",
     await page.getByPlaceholder("https://...").fill(E2E_FIXTURE_URL);
     await expect(page.getByText("检测到网页链接")).toBeVisible();
     await expect(
-      page.locator('[data-slot="quick-capture-dialog"]').getByText("e2e-fixture.inkade.test", {
+      page.locator('[data-testid="quick-capture-dialog"]').getByText("e2e-fixture.inkade.test", {
         exact: true,
       }),
     ).toBeVisible();

@@ -56,7 +56,7 @@ export function ThreadsConflictList({
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span
                   aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full bg-[#D97706]"
+                  className="size-2 shrink-0 rounded-full bg-warning"
                 />
                 <h2 className="truncate text-sm font-semibold text-foreground">
                   {conflict.bindings.find((b) => b.documentTitle)?.documentTitle ??

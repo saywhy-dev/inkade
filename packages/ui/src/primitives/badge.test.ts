@@ -1,58 +1,51 @@
 import { describe, expect, it } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Badge, badgeVariants } from "./badge.tsx";
+import { Badge } from "./index.ts";
 
 describe("badge", () => {
-  it("uses unified rounded-sm radius and smooth height steps across sm, default, and lg", () => {
-    const smHtml = renderToStaticMarkup(
-      React.createElement(Badge, { size: "sm" }, "Admin"),
-    );
-    const defaultHtml = renderToStaticMarkup(
-      React.createElement(Badge, null, "Workspace"),
-    );
-    const lgHtml = renderToStaticMarkup(
-      React.createElement(Badge, { size: "lg" }, "Featured"),
-    );
+  it("keeps the sm/default/lg height ramp on the Control UI badge contract", () => {
+    const smHtml = renderToStaticMarkup(React.createElement(Badge, { size: "sm" }, "Admin"));
+    const defaultHtml = renderToStaticMarkup(React.createElement(Badge, null, "Workspace"));
+    const lgHtml = renderToStaticMarkup(React.createElement(Badge, { size: "lg" }, "Featured"));
 
-    expect(smHtml).toContain("rounded-sm");
-    expect(smHtml).toContain("h-4.5");
-    expect(smHtml).toContain("px-1.5");
-    expect(smHtml).toContain("text-[11px]");
-
-    expect(defaultHtml).toContain("rounded-sm");
-    expect(defaultHtml).toContain("h-5");
-    expect(defaultHtml).toContain("px-1.5");
-    expect(defaultHtml).toContain("text-[11px]");
-
-    expect(lgHtml).toContain("rounded-sm");
-    expect(lgHtml).toContain("h-5.5");
-    expect(lgHtml).toContain("px-2");
-    expect(lgHtml).toContain("text-xs");
-  });
-
-  it("renders borderless static status variants and keeps outline bordered only by opt-in", () => {
-    const borderlessVariants = [
-      "default",
-      "secondary",
-      "info",
-      "success",
-      "warning",
-      "error",
-      "destructive",
-    ] as const;
-
-    for (const variant of borderlessVariants) {
-      const classes = badgeVariants({ variant });
-      expect(classes).toContain("border-transparent");
-      expect(classes).toContain("rounded-sm");
-      expect(classes).not.toContain("ring-offset-1");
-      expect(classes).not.toContain("ring-2");
+    for (const html of [smHtml, defaultHtml, lgHtml]) {
+      expect(html).toContain('data-control-ui="badge"');
+      expect(html).toContain('data-control-family="badge"');
     }
 
-    expect(badgeVariants({ variant: "outline" })).toContain("border-input");
-    expect(badgeVariants({ variant: "info" })).not.toBe(
-      badgeVariants({ variant: "warning" }),
+    expect(smHtml).toContain('data-size="sm"');
+    expect(smHtml).toContain("h-4.5");
+    expect(defaultHtml).toContain('data-size="md"');
+    expect(defaultHtml).toContain("h-5");
+    expect(lgHtml).toContain("h-5.5");
+  });
+
+  it("maps semantic variants to Control UI color + variant axes", () => {
+    const colorOf = (props: Record<string, unknown>): string =>
+      /data-color="([a-z]+)"/.exec(renderToStaticMarkup(React.createElement(Badge, props, "x")))?.[1] ??
+      "";
+
+    expect(colorOf({ variant: "default" })).toBe("primary");
+    expect(colorOf({ variant: "secondary" })).toBe("neutral");
+    expect(colorOf({ variant: "info" })).toBe("blue");
+    expect(colorOf({ variant: "success" })).toBe("green");
+    expect(colorOf({ variant: "warning" })).toBe("yellow");
+    expect(colorOf({ variant: "error" })).toBe("red");
+    expect(colorOf({ variant: "destructive" })).toBe("red");
+
+    const outlineHtml = renderToStaticMarkup(
+      React.createElement(Badge, { variant: "outline" }, "Tag"),
     );
+    expect(outlineHtml).toContain('data-variant="outline"');
+    expect(outlineHtml).toContain('data-color="neutral"');
+  });
+
+  it("supports an explicit color and a render target", () => {
+    const linkHtml = renderToStaticMarkup(
+      React.createElement(Badge, { color: "purple", render: React.createElement("a", { href: "#" }) }, "x"),
+    );
+    expect(linkHtml).toContain('data-color="purple"');
+    expect(linkHtml).toContain('href="#"');
   });
 });

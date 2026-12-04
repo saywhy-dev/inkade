@@ -199,7 +199,7 @@ export function MobileViewSwitcherSheet({
                 variant="outline"
               >
                 <span className="inline-flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-amber-500" />
+                  <span className="size-2 rounded-full bg-warning" />
                   <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
                 </span>
                 <AltArrowRightIcon className="size-4" />
@@ -215,7 +215,7 @@ export function MobileViewSwitcherSheet({
                 variant="outline"
               >
                 <span className="inline-flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-emerald-500/80" />
+                  <span className="size-2 rounded-full bg-success/80" />
                   <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
                 </span>
                 <AltArrowRightIcon className="size-4" />

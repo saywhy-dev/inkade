@@ -218,7 +218,8 @@ describe("useListVirtualizer and virtualized views", () => {
     });
 
     const viewport = {
-      getAttribute: (name: string) => (name === "data-slot" ? "scroll-area-viewport" : null),
+      getAttribute: (name: string) =>
+        name === "data-control-ui" ? "scroll-area" : name === "data-slot" ? "viewport" : null,
       parentElement: null,
     };
     const middle = {

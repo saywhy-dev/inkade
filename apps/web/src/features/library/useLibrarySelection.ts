@@ -6,6 +6,7 @@ import {
   getUnsavedNavigationBlocker,
   useWorkspaceShellStore,
 } from "../shell/workspace-shell-store.ts";
+import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import { processLibraryKeyDown } from "./library-keyboard.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
@@ -36,7 +37,7 @@ function useStudioNavigation({
   readonly setActiveCursorDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
   readonly studioDocId: DocumentId | null;
   readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly setSplitDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setSplitDocId: (next: DocumentId | null) => void;
 }) {
   const requestStudioDocChange = useCallback(
     async (nextDocId: DocumentId | null): Promise<boolean> => {
@@ -195,7 +196,16 @@ export function useLibrarySelection({
   const [studioDocId, setStudioDocId] = useState<DocumentId | null>(() =>
     viewMode !== "list" ? (urlState?.doc ?? null) : null,
   );
-  const [splitDocId, setSplitDocId] = useState<DocumentId | null>(null);
+  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
+  const globalSplitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
+  const splitDocId = splitOpen ? globalSplitDocId : null;
+  const setSplitDocId = useCallback((nextId: DocumentId | null): void => {
+    if (nextId) {
+      useWorkspaceShellStore.getState().openSplitDocument(nextId);
+    } else {
+      useWorkspaceTabsStore.getState().closeSplit();
+    }
+  }, []);
   const prevUrlDocRef = useRef<DocumentId | undefined>(urlState?.doc);
   const itemRefs = useRef<Map<DocumentId, HTMLElement>>(new Map());
 

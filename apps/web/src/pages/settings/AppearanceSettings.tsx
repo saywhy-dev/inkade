@@ -16,6 +16,7 @@ import { SUPPORTED_LOCALES, useInkadeLocale, useInkadeTranslation } from "@inkad
 import { useInkadeWorkspaceSummary, useReindexSearchMutation } from "@inkade/sdk/react";
 import {
   useAccentPreset,
+  useUiSkinId,
   useMotionProfile,
   usePaperMode,
   useReaderFont,
@@ -30,8 +31,18 @@ import {
   Badge,
   Button,
   cn,
+  type InkadeSkinId,
+  isInkadeSkinId,
   SegmentedControl,
   SegmentedControlItem,
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
   Switch,
 } from "@inkade/ui";
 import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";
@@ -42,10 +53,47 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
+import { useEffect, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { runWithThemeRipple } from "../../lib/theme.ts";
 import type { SettingsSectionId, SettingsTranslationKey } from "./types.ts";
+
+const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
+  "inkade",
+  "refined",
+  "modern-apple",
+  "linear",
+];
+
+const EXPRESSIVE_SKIN_IDS: readonly InkadeSkinId[] = [
+  "sketch",
+  "cuicui",
+  "mastra",
+  "rig",
+  "xp",
+  "windows-98",
+];
+
+const SKIN_SWATCH_STYLES: Readonly<Record<InkadeSkinId, React.CSSProperties>> = {
+  inkade: { backgroundColor: "#334155" },
+  refined: { background: "linear-gradient(135deg, #18181b 50%, #e4e4e7 50%)" },
+  "modern-apple": { backgroundColor: "#007aff" },
+  linear: { backgroundColor: "#5e6ad2" },
+  sketch: {
+    background: "repeating-linear-gradient(-45deg, #334155 0 2px, #f8fafc 2px 4px)",
+  },
+  cuicui: {
+    background: "linear-gradient(135deg, #38bdf8, #a855f7, #fb7185, #fb923c)",
+  },
+  mastra: { background: "linear-gradient(135deg, #09090b 55%, #ffffff 55%)" },
+  rig: { backgroundColor: "#ea580c", borderRadius: "2px" },
+  xp: { background: "linear-gradient(180deg, #245edb 50%, #3d9a3e 50%)" },
+  "windows-98": {
+    background: "linear-gradient(135deg, #000080 55%, #008080 55%)",
+    borderRadius: "0px",
+  },
+};
 
 const ACCENT_META: Readonly<
   Record<
@@ -59,23 +107,23 @@ const ACCENT_META: Readonly<
 > = {
   indigo: {
     labelKey: "settings.accentIndigo",
-    swatchBg: "bg-[#4f46e5] dark:bg-[#818cf8]",
-    ringClass: "border-foreground/35 bg-accent/45",
+    swatchBg: "bg-primary",
+    ringClass: "border-foreground/35 bg-muted/75",
   },
   sage: {
     labelKey: "settings.accentSage",
-    swatchBg: "bg-[#15803d] dark:bg-[#4ade80]",
-    ringClass: "border-foreground/35 bg-accent/45",
+    swatchBg: "bg-primary",
+    ringClass: "border-foreground/35 bg-muted/75",
   },
   terracotta: {
     labelKey: "settings.accentTerracotta",
-    swatchBg: "bg-[#c2410c] dark:bg-[#fb923c]",
-    ringClass: "border-foreground/35 bg-accent/45",
+    swatchBg: "bg-primary",
+    ringClass: "border-foreground/35 bg-muted/75",
   },
   mono: {
     labelKey: "settings.accentMono",
-    swatchBg: "bg-neutral-800 dark:bg-neutral-100",
-    ringClass: "border-foreground/35 bg-accent/45",
+    swatchBg: "bg-primary",
+    ringClass: "border-foreground/35 bg-muted/75",
   },
 };
 
@@ -95,38 +143,38 @@ const SURFACE_PALETTE: Readonly<
 > = {
   light: {
     labelKey: "settings.surfaceLightLabel",
-    groundBg: "bg-[#f6f5f2]",
-    cardBg: "bg-[#ffffff]",
-    borderCol: "border-black/14",
-    inkStrong: "bg-black/26",
-    inkMuted: "bg-black/12",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/26",
+    inkMuted: "bg-foreground/12",
     isDark: false,
   },
   "light-dimmed": {
     labelKey: "settings.surfaceLightDimmedLabel",
-    groundBg: "bg-[#edeae1]",
-    cardBg: "bg-[#faf8f3]",
-    borderCol: "border-[#d8d3c6]",
-    inkStrong: "bg-[#2b251e]/28",
-    inkMuted: "bg-[#2b251e]/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/28",
+    inkMuted: "bg-foreground/14",
     isDark: false,
   },
   dark: {
     labelKey: "settings.surfaceDarkLabel",
-    groundBg: "bg-[#090a0c]",
-    cardBg: "bg-[#111214]",
-    borderCol: "border-white/14",
-    inkStrong: "bg-white/30",
-    inkMuted: "bg-white/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/30",
+    inkMuted: "bg-foreground/14",
     isDark: true,
   },
   "dark-dimmed": {
     labelKey: "settings.surfaceDarkDimmedLabel",
-    groundBg: "bg-[#161a23]",
-    cardBg: "bg-[#202634]",
-    borderCol: "border-[#343d52]",
-    inkStrong: "bg-slate-200/30",
-    inkMuted: "bg-slate-200/14",
+    groundBg: "bg-background",
+    cardBg: "bg-card",
+    borderCol: "border-border",
+    inkStrong: "bg-foreground/30",
+    inkMuted: "bg-foreground/14",
     isDark: true,
   },
 };
@@ -134,7 +182,7 @@ const SURFACE_PALETTE: Readonly<
 function ShellWireframeThumb({ style }: { readonly style: ShellStyle }): React.ReactElement {
   if (style === "inset") {
     return (
-      <div className="flex h-16 w-full gap-1.5 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border border-border bg-[#f6f5f1] p-1.5 dark:bg-[#141820]">
+      <div className="flex h-16 w-full gap-1.5 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border border-border bg-muted/50 p-1.5">
         <div className="flex w-1/4 flex-col gap-1.5 px-1 py-1">
           <div className="h-1.5 w-3/4 rounded-full bg-foreground/20" />
           <div className="h-1.5 w-full rounded-full bg-primary/70" />
@@ -171,9 +219,11 @@ function SurfacePreviewThumb({ surface }: { readonly surface: SurfaceTheme }): R
     <div
       className={cn(
         "flex h-14 w-full gap-1 overflow-hidden rounded-[calc(var(--radius-card)-0.25rem)] border p-1.5",
+        palette.isDark && "dark",
         palette.borderCol,
         palette.groundBg,
       )}
+      data-surface-preview={surface}
     >
       <div className="flex w-1/4 flex-col gap-1 px-0.5 py-1">
         <div className={cn("h-1 w-4/5 rounded-full", palette.inkStrong)} />
@@ -208,6 +258,9 @@ export function AppearanceSettings({
   const { shellStyle, setShellStyle } = useShellStyle();
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
   const { accent, setAccent } = useAccentPreset();
+  const { uiSkinId, previewUiSkinId, effectiveUiSkinId, setUiSkinId, setPreviewUiSkinId } =
+    useUiSkinId();
+  const [skinMenuOpen, setSkinMenuOpen] = useState(false);
   const { paper, setPaper } = usePaperMode();
   const { readerFont, setReaderFont } = useReaderFont();
   const { readerMeasure, setReaderMeasure } = useReaderMeasure();
@@ -243,6 +296,95 @@ export function AppearanceSettings({
     mono: t("settings.readerFontMono"),
   };
 
+  useEffect(() => {
+    return () => {
+      setPreviewUiSkinId(null);
+    };
+  }, [setPreviewUiSkinId]);
+
+  useEffect(() => {
+    if (!skinMenuOpen) {
+      return;
+    }
+    let observer: MutationObserver | null = null;
+    const attach = (): boolean => {
+      const popup = document.querySelector<HTMLElement>('[data-testid="ui-skin-select-popup"]');
+      if (!popup) return false;
+      const syncHighlighted = (): void => {
+        const highlighted = popup.querySelector<HTMLElement>("[data-highlighted][data-skin-option]");
+        const skinAttr = highlighted?.dataset.skinOption;
+        if (isInkadeSkinId(skinAttr)) {
+          setPreviewUiSkinId(skinAttr === uiSkinId ? null : skinAttr);
+        }
+      };
+      observer = new MutationObserver(syncHighlighted);
+      observer.observe(popup, {
+        attributes: true,
+        attributeFilter: ["data-highlighted"],
+        subtree: true,
+      });
+      return true;
+    };
+    const rafId = attach() ? 0 : requestAnimationFrame(() => { attach(); });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [skinMenuOpen, setPreviewUiSkinId, uiSkinId]);
+
+  const updateSkinPreview = (skinId: InkadeSkinId): void => {
+    setPreviewUiSkinId(skinId === uiSkinId ? null : skinId);
+  };
+
+  const skinLabels: Readonly<Record<InkadeSkinId, string>> = {
+    inkade: t("settings.uiSkinInkade"),
+    refined: t("settings.uiSkinRefined"),
+    "modern-apple": t("settings.uiSkinModernApple"),
+    linear: t("settings.uiSkinLinear"),
+    sketch: t("settings.uiSkinSketch"),
+    cuicui: t("settings.uiSkinCuicui"),
+    mastra: t("settings.uiSkinMastra"),
+    rig: t("settings.uiSkinRig"),
+    xp: t("settings.uiSkinXp"),
+    "windows-98": t("settings.uiSkinWindows98"),
+  };
+
+  const skinTags: Readonly<Record<InkadeSkinId, string>> = {
+    inkade: t("settings.uiSkinTagInkade"),
+    refined: t("settings.uiSkinTagRefined"),
+    "modern-apple": t("settings.uiSkinTagModernApple"),
+    linear: t("settings.uiSkinTagLinear"),
+    sketch: t("settings.uiSkinTagSketch"),
+    cuicui: t("settings.uiSkinTagCuicui"),
+    mastra: t("settings.uiSkinTagMastra"),
+    rig: t("settings.uiSkinTagRig"),
+    xp: t("settings.uiSkinTagXp"),
+    "windows-98": t("settings.uiSkinTagWindows98"),
+  };
+
+  const renderSkinOption = (skinId: InkadeSkinId): React.ReactElement => (
+    <SelectItem
+      className="h-9 min-h-9 py-0 font-sans text-xs leading-tight"
+      data-skin-option={skinId}
+      key={skinId}
+      onFocus={() => updateSkinPreview(skinId)}
+      onPointerEnter={() => updateSkinPreview(skinId)}
+      value={skinId}
+    >
+      <span className="flex w-full min-w-0 items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="size-2.5 shrink-0 rounded-full border border-border/80"
+          style={SKIN_SWATCH_STYLES[skinId]}
+        />
+        <span className="truncate font-medium">{skinLabels[skinId]}</span>
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+          {skinTags[skinId]}
+        </span>
+      </span>
+    </SelectItem>
+  );
+
   const measureLabels: Readonly<Record<ReaderMeasurePref, string>> = {
     "65ch": t("settings.measure65ch"),
     "72ch": t("settings.measure72ch"),
@@ -251,7 +393,10 @@ export function AppearanceSettings({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className="flex flex-col gap-6"
+      data-skin-menu-open={skinMenuOpen ? "true" : undefined}
+    >
       <SettingsSectionHeader
         description={t("settings.sectionAppearanceDesc")}
         title={t("settings.sectionAppearanceLabel")}
@@ -277,8 +422,8 @@ export function AppearanceSettings({
                   className={cn(
                     "group flex cursor-pointer flex-col gap-2.5 rounded-lg border p-2.5 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
                     selected
-                      ? "border-foreground/35 bg-accent/45"
-                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-accent/40",
+                      ? "border-foreground/35 bg-muted/75"
+                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-muted/50",
                   )}
                   key={style}
                   onClick={() => setShellStyle(style)}
@@ -317,8 +462,8 @@ export function AppearanceSettings({
                   className={cn(
                     "group flex cursor-pointer flex-col gap-2 rounded-lg border p-2 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
                     selected
-                      ? "border-foreground/35 bg-accent/45"
-                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-accent/40",
+                      ? "border-foreground/35 bg-muted/75"
+                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-muted/50",
                   )}
                   key={surface}
                   onClick={(event) =>
@@ -330,7 +475,7 @@ export function AppearanceSettings({
                   <SurfacePreviewThumb surface={surface} />
                   <div className="flex items-center justify-between gap-1.5 px-0.5">
                     <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                      <Icon className="size-3 shrink-0 text-muted-foreground" />
+                      <Icon className="size-3 shrink-0 text-foreground/70" />
                       <span className="truncate">{t(palette.labelKey)}</span>
                     </span>
                     {selected ? (
@@ -371,7 +516,7 @@ export function AppearanceSettings({
                     "flex cursor-pointer items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
                     selected
                       ? meta.ringClass
-                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-accent/40",
+                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-muted/50",
                   )}
                   key={preset}
                   onClick={() => setAccent(preset)}
@@ -382,6 +527,7 @@ export function AppearanceSettings({
                     <span
                       aria-hidden="true"
                       className={cn("size-3.5 shrink-0 rounded-full", meta.swatchBg)}
+                      data-accent={preset}
                     />
                     <span className="truncate text-xs font-medium text-foreground">
                       {t(meta.labelKey)}
@@ -394,6 +540,73 @@ export function AppearanceSettings({
               );
             })}
           </div>
+        </SettingRow>
+      </SettingsGroup>
+
+      {/* Control UI Skin */}
+      <SettingsGroup>
+        <SettingRow
+          badge={
+            previewUiSkinId ? (
+              <Badge data-testid="ui-skin-preview-badge" size="sm" variant="outline">
+                {t("settings.uiSkinPreviewingBadge", { name: skinLabels[previewUiSkinId] })}
+              </Badge>
+            ) : null
+          }
+          description={t("settings.uiSkinDesc")}
+          title={t("settings.uiSkinTitle")}
+        >
+          <Select<InkadeSkinId>
+            onOpenChange={(nextOpen) => {
+              setSkinMenuOpen(nextOpen);
+              if (!nextOpen) {
+                setPreviewUiSkinId(null);
+              }
+            }}
+            onValueChange={(nextValue) => {
+              if (isInkadeSkinId(nextValue)) {
+                setUiSkinId(nextValue);
+              }
+            }}
+            open={skinMenuOpen}
+            value={uiSkinId}
+          >
+            <SelectTrigger
+              aria-label={t("settings.uiSkinSelectAria")}
+              className="h-7! min-h-7! w-64"
+              data-testid="ui-skin-select-trigger"
+              size="sm"
+            >
+              <SelectValue>
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="size-2.5 shrink-0 rounded-full border border-border/80"
+                    style={SKIN_SWATCH_STYLES[effectiveUiSkinId]}
+                  />
+                  <span className="truncate">{skinLabels[effectiveUiSkinId]}</span>
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup
+              align="end"
+              alignItemWithTrigger={false}
+              className="w-80 max-h-[min(32rem,calc(100dvh-6rem))]"
+              data-testid="ui-skin-select-popup"
+              onPointerLeave={() => setPreviewUiSkinId(null)}
+              side="bottom"
+            >
+              <SelectGroup>
+                <SelectGroupLabel>{t("settings.uiSkinGroupStandard")}</SelectGroupLabel>
+                {STANDARD_SKIN_IDS.map((skinId) => renderSkinOption(skinId))}
+              </SelectGroup>
+              <SelectSeparator />
+              <SelectGroup>
+                <SelectGroupLabel>{t("settings.uiSkinGroupExpressive")}</SelectGroupLabel>
+                {EXPRESSIVE_SKIN_IDS.map((skinId) => renderSkinOption(skinId))}
+              </SelectGroup>
+            </SelectPopup>
+          </Select>
         </SettingRow>
       </SettingsGroup>
 
@@ -495,7 +708,7 @@ export function AppearanceSettings({
         <SettingRow
           badge={
             <Badge size="sm" variant="secondary">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
               {t("settings.appearanceSmoothStreamBadge")}
             </Badge>
           }

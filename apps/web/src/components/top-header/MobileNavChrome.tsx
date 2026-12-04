@@ -40,7 +40,7 @@ function MobileTabLink({
       <span className="relative">
         {icon}
         {badge !== undefined && badge > 0 ? (
-          <span className="absolute -top-1 -right-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[9px] font-bold text-neutral-950 ring-1 ring-background">
+          <span className="absolute -top-1 -right-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warning px-1 text-[9px] font-bold text-neutral-950 ring-1 ring-background">
             {badge > 99 ? "99+" : badge}
           </span>
         ) : null}

@@ -274,7 +274,7 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
         <ViewHeaderBar actions={headerActions} testId="document-header" title={headerTitle} />
       )}
       <Dialog onOpenChange={props.onTypographyOpenChange} open={props.typographyOpen}>
-        <DialogPopup backdropClassName="bg-transparent dark:bg-transparent backdrop-blur-none" className="row-start-1 max-w-sm p-4" showCloseButton viewportClassName="grid-rows-1 items-start justify-items-end p-4 pt-12">
+        <DialogPopup backdropClassName="bg-transparent dark:bg-transparent backdrop-blur-none" bottomStickOnMobile={false} className="top-14 right-4 left-auto translate-x-0 translate-y-0 max-h-[calc(100dvh-5rem)] max-w-sm p-4 max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto max-sm:max-w-none" showCloseButton>
           <TypographySettingsPanel onChange={props.onChangeTypography} value={props.typographyPrefs} />
         </DialogPopup>
       </Dialog>
@@ -292,7 +292,7 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
         title={doc.title}
       />
       {missingRequiredFields.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300" data-testid="hero-required-props-banner">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text" data-testid="hero-required-props-banner">
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <DangerTriangleIcon className="size-3.5 shrink-0" />
             <span className="truncate">{t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}</span>

@@ -13,6 +13,7 @@ import {
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
+  FloatingBulkActionBar,
   Input,
   Menu,
   MenuItem,
@@ -97,8 +98,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     setBulkTagDraft,
     studioDocId,
     handleCloseStudioDoc,
-    splitDocId,
-    setSplitDocId,
     kindFilter,
     setKindFilter,
     searchText,
@@ -138,9 +137,11 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const renderBulkBar = (): React.ReactElement | null => {
     if (selectedDocs.length === 0) return null;
     return (
-      <div
-        className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-40 flex flex-col gap-1.5 rounded-xl border border-[var(--border-overlay)] bg-popover/96 px-3 py-2 shadow-[var(--shadow-overlay)] backdrop-blur-md md:inset-x-auto md:bottom-6 md:left-1/2 md:max-w-[94vw] md:-translate-x-1/2 md:flex-row md:flex-nowrap md:items-center md:gap-1.5 md:rounded-xl md:py-1.5"
-        data-testid="library-bulk-bar"
+      <FloatingBulkActionBar
+        clearLabel={t("library.clearSelection")}
+        onClear={() => setSelectedDocIds(new Set())}
+        selectedLabel={t("library.selectedCount", { count: selectedDocs.length })}
+        testId="library-bulk-bar"
       >
         <LibraryBulkActionBar
           activeSpaces={activeSpaces}
@@ -153,14 +154,13 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           onBulkTagDraftChange={setBulkTagDraft}
           onBulkTagPopoverOpenChange={setBulkTagPopoverOpen}
           onBulkTrash={() => bulkTrashMutation.mutate()}
-          onClearSelection={() => setSelectedDocIds(new Set())}
           pinPending={bulkPinMutation.isPending}
           selectedCount={selectedDocs.length}
           shouldPin={shouldPinSelected}
           tagPending={bulkAddTagMutation.isPending}
           trashPending={bulkTrashMutation.isPending}
         />
-      </div>
+      </FloatingBulkActionBar>
     );
   };
 
@@ -299,9 +299,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             <DocumentDetailView
               documentId={studioDocId}
               embeddedInList
-              externalSplitDocId={splitDocId}
               key={studioDocId}
-              onExternalSplitClear={() => setSplitDocId(null)}
               readonly={isReadOnly}
               spaces={spaces}
               workspaceDocs={allDocs}
@@ -334,7 +332,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   />
                 }
               >
-                <MenuDotsIcon className="size-4" />
+                <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {!isReadOnly && (
@@ -374,7 +372,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           )}
           <Button
             aria-label={t("library.newDoc")}
-            className="active:scale-[0.985] transition-[transform,colors]"
+            className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
             onClick={() =>
               useWorkspaceShellStore.getState().openNewDocumentDialog({
                 spaceId: activeSpace?.id,
@@ -680,7 +678,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   </div>
                 ) : undefined
               }
-              className="md:border-r md:border-border/60"
               defaultWidth={288}
               desktopBreakpoint="md"
               header={
@@ -762,10 +759,8 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   <DocumentDetailView
                     documentId={selectedDocId}
                     embeddedInList
-                    externalSplitDocId={splitDocId}
                     key={selectedDocId}
                     listPaneHidden={listPaneHidden}
-                    onExternalSplitClear={() => setSplitDocId(null)}
                     onToggleListPane={handleToggleListPane}
                     readonly={isReadOnly}
                     spaces={spaces}

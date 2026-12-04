@@ -34,14 +34,14 @@ GlobalWorkerOptions.workerSrc = new URL(
 export type PdfHighlightColor = "amber" | "emerald" | "blue" | "rose";
 
 const HIGHLIGHT_FILL_CLASSES: Readonly<Record<PdfHighlightColor, string>> = {
-  amber: "bg-amber-400/32 border-amber-500/60",
+  amber: "bg-warning/32 border-warning/60",
   emerald: "bg-emerald-400/30 border-emerald-500/60",
   blue: "bg-sky-400/30 border-sky-500/60",
   rose: "bg-rose-400/30 border-rose-500/60",
 };
 
 const SWATCH_CLASSES: Readonly<Record<PdfHighlightColor, string>> = {
-  amber: "bg-amber-400 hover:bg-amber-500",
+  amber: "bg-warning hover:bg-warning",
   emerald: "bg-emerald-400 hover:bg-emerald-500",
   blue: "bg-sky-400 hover:bg-sky-500",
   rose: "bg-rose-400 hover:bg-rose-500",
@@ -606,7 +606,7 @@ export function PdfStudyViewer({
       >
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
-            <Spinner className="size-5" />
+            <Spinner className="size-5" size="md" />
             <span>{t("pdfStudy.loadingPdf")}</span>
           </div>
         ) : errorMsg ? (
@@ -639,7 +639,7 @@ export function PdfStudyViewer({
 
       {pendingSel && (
         <div
-          className="fixed z-50 flex items-center gap-2 rounded-full border border-[var(--border-overlay)] bg-popover px-3 py-1.5 text-xs shadow-[var(--shadow-overlay)]"
+          className="fixed z-[var(--z-popup)] flex items-center gap-2 rounded-full border border-[var(--border-overlay)] bg-popover px-3 py-1.5 text-xs shadow-[var(--inkade-shadow-overlay)]"
           style={{ top: `${pendingSel.top}px`, left: `${pendingSel.left}px` }}
         >
           <span className="text-[11px] text-muted-foreground">

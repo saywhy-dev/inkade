@@ -17,6 +17,8 @@ import {
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  SettingRow,
+  SettingsGroup,
   Switch,
 } from "@inkade/ui";
 import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
@@ -24,7 +26,6 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
-import { SettingRow, SettingsGroup } from "./SettingRow.tsx";
 
 export interface AiGatewaySectionProps {
   readonly form: UseFormReturn<AiFormValues>;
@@ -100,7 +101,7 @@ function AiGatewayCredentialsRow({
                   </Button>
                 )}
               </div>
-              {aiClearKey && <p className="text-[11px] text-warning-foreground">{t("settings.aiKeyWillBeCleared")}</p>}
+              {aiClearKey && <p className="text-[11px] text-warning-text">{t("settings.aiKeyWillBeCleared")}</p>}
               <FormMessage />
             </FormItem>
           )}
@@ -122,7 +123,7 @@ function AiGatewayCredentialsRow({
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         {!canReindex ? (
-          <p className="text-xs text-warning-foreground">{t("settings.aiAdminOnlyHint", { permission: permissionLabel })}</p>
+          <p className="text-xs text-warning-text">{t("settings.aiAdminOnlyHint", { permission: permissionLabel })}</p>
         ) : (
           <p className="text-xs text-muted-foreground">{t("settings.aiSecurityProxyNote")}</p>
         )}
@@ -181,6 +182,13 @@ function AiGatewayEndpointRow({
 export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { form, canReindex, isLlmConfigured, onProviderChange } = props;
+  const aiProviderLabels: Readonly<Record<AiProviderPreset, string>> = {
+    openai: t("settings.aiProviderOpenAI"),
+    anthropic: t("settings.aiProviderAnthropic"),
+    deepseek: t("settings.aiProviderDeepSeek"),
+    ollama: t("settings.aiProviderOllama"),
+    custom: t("settings.aiProviderCustom"),
+  };
 
   return (
     <SettingsGroup description={t("settings.aiGroupDesc")} title={t("settings.aiGroupTitle")}>
@@ -199,32 +207,32 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
       </SettingRow>
 
       <SettingRow description={t("settings.aiProviderDesc")} title={t("settings.aiProviderTitle")}>
-        <div className="w-52">
-          <FormField
-            control={form.control}
-            name="provider"
-            render={({ field }) => (
-              <Select
-                disabled={!canReindex}
-                onValueChange={(value) => {
-                  if (value === "openai" || value === "anthropic" || value === "deepseek" || value === "ollama" || value === "custom") {
-                    onProviderChange(value);
-                  }
-                }}
-                value={field.value}
-              >
-                <SelectTrigger aria-label={t("settings.aiProviderTitle")} size="sm"><SelectValue /></SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="openai">{t("settings.aiProviderOpenAI")}</SelectItem>
-                  <SelectItem value="anthropic">{t("settings.aiProviderAnthropic")}</SelectItem>
-                  <SelectItem value="deepseek">{t("settings.aiProviderDeepSeek")}</SelectItem>
-                  <SelectItem value="ollama">{t("settings.aiProviderOllama")}</SelectItem>
-                  <SelectItem value="custom">{t("settings.aiProviderCustom")}</SelectItem>
-                </SelectPopup>
-              </Select>
-            )}
-          />
-        </div>
+        <FormField
+          control={form.control}
+          name="provider"
+          render={({ field }) => (
+            <Select
+              disabled={!canReindex}
+              onValueChange={(value) => {
+                if (value === "openai" || value === "anthropic" || value === "deepseek" || value === "ollama" || value === "custom") {
+                  onProviderChange(value);
+                }
+              }}
+              value={field.value}
+            >
+              <SelectTrigger aria-label={t("settings.aiProviderTitle")} className="w-52" size="sm">
+                <SelectValue>{aiProviderLabels[field.value]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="openai">{aiProviderLabels.openai}</SelectItem>
+                <SelectItem value="anthropic">{aiProviderLabels.anthropic}</SelectItem>
+                <SelectItem value="deepseek">{aiProviderLabels.deepseek}</SelectItem>
+                <SelectItem value="ollama">{aiProviderLabels.ollama}</SelectItem>
+                <SelectItem value="custom">{aiProviderLabels.custom}</SelectItem>
+              </SelectPopup>
+            </Select>
+          )}
+        />
       </SettingRow>
 
       <AiGatewayEndpointRow aiProvider={props.aiProvider} canReindex={canReindex} form={form} />

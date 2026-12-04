@@ -75,7 +75,7 @@ function DocumentConflictBanner({
   return (
     <div className="overflow-hidden rounded-lg border border-warning/45 bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/25 bg-warning/10 px-4 py-3">
-        <div className="flex items-center gap-2 text-xs text-warning-foreground">
+        <div className="flex items-center gap-2 text-xs text-warning-text">
           <DangerTriangleIcon className="size-4 shrink-0" />
           <div>
             <p className="font-semibold">{t("editor.conflictTitle")}</p>
@@ -213,7 +213,7 @@ function DocumentQuietUpdateBanner({
       </div>
 
       {undoConflict && undoConflict.batchId === latestRevision?.batchId && undoConflict.conflicts.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-warning-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-warning-text">
           <span className="inline-flex items-center gap-1.5">
             <DangerTriangleIcon className="size-3.5 shrink-0" />
             <span>{t("inbox.undoBatchConflictDesc")}</span>

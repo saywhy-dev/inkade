@@ -32,7 +32,7 @@ export function OutlineHoverPreviewCard({
 
   return (
     <div
-      className="pointer-events-none fixed z-50 w-72 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--shadow-overlay)]"
+      className="pointer-events-none fixed z-[var(--z-popup)] w-72 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
       data-inkade-ui-overlay="true"
       ref={floatingRef}
       style={

@@ -13,10 +13,7 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import {
   Badge,
   cn,
-  Command,
-  CommandCollection,
   CommandDialog,
-  CommandDialogPopup,
   CommandEmpty,
   CommandFooter,
   CommandGroup,
@@ -418,22 +415,23 @@ export function CommandPalette({
   };
 
   return (
-    <CommandDialog onOpenChange={onOpenChange} open={open}>
-      <CommandDialogPopup
-        className={cn("max-w-2xl", className)}
-        onKeyDownCapture={handlePopupKeyDownCapture}
-      >
-        <Command
-          items={groups}
-          mode="none"
-          onItemHighlighted={(value) => {
-            const nextId = extractHighlightedEntryId(value);
-            setHighlightedEntryId((prev) => (prev === nextId ? prev : nextId));
-          }}
-          onValueChange={(next) => onQueryChange(next)}
-          value={query}
-        >
-          <div className="flex items-center gap-2 pr-3">
+    <CommandDialog
+      className={cn("max-w-2xl", className)}
+      commandProps={{
+        onKeyDownCapture: handlePopupKeyDownCapture,
+        shouldFilter: false,
+        value: highlightedEntryId ?? "",
+        onValueChange: (value: string) => {
+          const nextId = extractHighlightedEntryId(value);
+          setHighlightedEntryId((prev) => (prev === nextId ? prev : nextId));
+        },
+      }}
+      description={t("command.dialogDescription")}
+      onOpenChange={onOpenChange}
+      open={open}
+      title={t("command.dialogTitle")}
+    >
+          <div className="flex items-center gap-2 border-b border-border/70 pr-3">
             {scopeLockChip && (
               <span
                 className="ml-3 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 py-0.5 pr-1 pl-2 text-xs font-medium text-primary"
@@ -452,7 +450,11 @@ export function CommandPalette({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <CommandInput placeholder={resolvedPlaceholder} />
+              <CommandInput
+                onValueChange={onQueryChange}
+                placeholder={resolvedPlaceholder}
+                value={query}
+              />
             </div>
             {(onSearchModeChange || searchMode === "hybrid") && (
               <button
@@ -496,7 +498,10 @@ export function CommandPalette({
             </div>
           )}
           <CommandPanel>
-            <CommandList className="pb-2">
+            <CommandList
+              className="pb-2"
+              getResultsLabel={(count: number) => t("command.resultsCount", { count })}
+            >
               {loading && (
                 <div aria-busy="true" className="flex flex-col gap-1 px-2 py-2">
                   <Skeleton className="mx-2 mb-1 h-3 w-20" />
@@ -525,10 +530,9 @@ export function CommandPalette({
               {groups.map((group, groupIdx) => (
                 <div key={group.value}>
                   {groupIdx > 0 && <CommandSeparator />}
-                  <CommandGroup items={group.items}>
+                  <CommandGroup>
                     <CommandGroupLabel>{group.value}</CommandGroupLabel>
-                    <CommandCollection>
-                      {(entry: InternalCommandPaletteEntry) => {
+                    {group.items.map((entry: InternalCommandPaletteEntry) => {
                         const hitMatchSource =
                           entry.entryType === "hit"
                             ? (entry.matchSource ?? entry.hit.matchSource)
@@ -538,11 +542,12 @@ export function CommandPalette({
                           <CommandItem
                             className={
                               entry.entryType === "url-clip"
-                                ? "rounded-lg border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
+                                ? "rounded-[var(--radius-popup-item-fit)] border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
                                 : undefined
                             }
                             key={entry.id}
                             onClick={() => handleSelectEntry(entry)}
+                            onSelect={() => handleSelectEntry(entry)}
                             onMouseEnter={() => setHighlightedEntryId(entry.id)}
                             value={entry.id}
                           >
@@ -644,8 +649,7 @@ export function CommandPalette({
                             )}
                           </CommandItem>
                         );
-                      }}
-                    </CommandCollection>
+                    })}
                   </CommandGroup>
                 </div>
               ))}
@@ -682,8 +686,6 @@ export function CommandPalette({
               </span>
             </div>
           </CommandFooter>
-        </Command>
-      </CommandDialogPopup>
     </CommandDialog>
   );
 }

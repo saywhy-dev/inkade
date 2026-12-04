@@ -50,7 +50,7 @@ export function TemplateDryRunTester({
           value={testUrl}
         />
         {preview?.error ? (
-          <span className="text-xs text-destructive-foreground">{preview.error}</span>
+          <span className="text-xs text-destructive-text">{preview.error}</span>
         ) : preview?.plan ? (
           <div className="flex flex-col gap-1.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">

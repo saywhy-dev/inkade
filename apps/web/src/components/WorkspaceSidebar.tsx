@@ -348,7 +348,7 @@ export function WorkspaceSidebar({
                         className={cn(
                           "absolute -top-0.5 -right-0.5 size-1.5 rounded-full",
                           badges.waitingThreadsCount > 0 || badges.failedThreadsCount > 0
-                            ? "bg-amber-500"
+                            ? "bg-warning"
                             : "bg-blue-500 animate-pulse",
                         )}
                         data-motion-essential={runningThreadsCount > 0 ? "pulse" : undefined}

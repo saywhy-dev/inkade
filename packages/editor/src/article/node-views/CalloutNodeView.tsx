@@ -36,19 +36,19 @@ export function CalloutNodeView({
   const headingText = customTitle || labelMap[kind];
 
   const iconMap: Readonly<Record<GfmCalloutKind, React.ReactElement>> = {
-    note: <InfoCircleIcon className="size-3.5 text-info-foreground" />,
-    tip: <LightbulbIcon className="size-3.5 text-success-foreground" />,
+    note: <InfoCircleIcon className="size-3.5 text-info-text" />,
+    tip: <LightbulbIcon className="size-3.5 text-success-text" />,
     important: <DangerCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
-    warning: <DangerTriangleIcon className="size-3.5 text-warning-foreground" />,
-    caution: <ShieldWarningIcon className="size-3.5 text-destructive-foreground" />,
+    warning: <DangerTriangleIcon className="size-3.5 text-warning-text" />,
+    caution: <ShieldWarningIcon className="size-3.5 text-destructive-text" />,
   };
 
   const titleClassMap: Readonly<Record<GfmCalloutKind, string>> = {
-    note: "text-info-foreground",
-    tip: "text-success-foreground",
+    note: "text-info-text",
+    tip: "text-success-text",
     important: "text-violet-600 dark:text-violet-400",
-    warning: "text-warning-foreground",
-    caution: "text-destructive-foreground",
+    warning: "text-warning-text",
+    caution: "text-destructive-text",
   };
 
   return (

@@ -111,7 +111,7 @@ export function ViewDisplayPopover({
           />
         }
       >
-        <SliderHorizontalIcon className="size-3.5" />
+        <SliderHorizontalIcon />
         {!compact ? <span>{t("display.triggerLabel")}</span> : null}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-64" viewportClassName="p-3">

@@ -218,7 +218,7 @@ export function TokenPresetSection({
             </span>
           </Button>
         ) : (
-          <p className="text-xs text-warning-foreground">{t("connect.adminRequiredNote")}</p>
+          <p className="text-xs text-warning-text">{t("connect.adminRequiredNote")}</p>
         )}
         <Input
           aria-label={t("connect.manualTokenPlaceholder")}
@@ -234,7 +234,7 @@ export function TokenPresetSection({
       {issuedSecret ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-xs">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-medium text-success-foreground">
+            <span className="font-medium text-success-text">
               {t("connect.newTokenSecretHint")}
             </span>
             <code className="truncate font-mono text-[11px] text-foreground">{issuedSecret}</code>

@@ -22,7 +22,7 @@ import { TableCellsMergeIcon } from "@solar-icons/react/linear/table-cells-merge
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Separator } from "@inkade/ui";
+import { Button, Separator, Toolbar } from "@inkade/ui";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
@@ -139,7 +139,7 @@ export function TableFloatingToolbar({
   return (
     <BubbleMenu
       appendTo={getBubbleMenuPortalTarget}
-      className="top-0 left-0 z-50"
+      className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       getReferencedVirtualElement={getTableVirtualElement}
       options={bubbleOptions}
@@ -147,13 +147,12 @@ export function TableFloatingToolbar({
       shouldShow={shouldShowBubble}
       updateDelay={80}
     >
-      <div
+      <Toolbar
         aria-label={t("editor.tableToolbarAria")}
-        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/98 p-1 text-popover-foreground shadow-[var(--shadow-overlay)] backdrop-blur-md"
+        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/98 p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
         data-slot="editor-table-toolbar"
         data-testid="editor-table-toolbar"
         onMouseDown={(e) => e.preventDefault()}
-        role="toolbar"
       >
         <Button
           aria-label={t("editor.tableAddRowBefore")}
@@ -184,7 +183,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           <Rows3Icon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
         </Button>
 
         <Separator className="mx-0.5 h-4" orientation="vertical" />
@@ -218,7 +217,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           <TableCellsMergeIcon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
         </Button>
 
         <Separator className="mx-0.5 h-4" orientation="vertical" />
@@ -295,7 +294,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           {copiedMode === "markdown" ? (
-            <CheckIcon className="size-3.5 text-success-foreground" />
+            <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <CopyIcon className="size-3.5" />
           )}
@@ -309,7 +308,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           {copiedMode === "csv" ? (
-            <CheckIcon className="size-3.5 text-success-foreground" />
+            <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <FileSpreadsheetIcon className="size-3.5" />
           )}
@@ -334,7 +333,7 @@ export function TableFloatingToolbar({
           type="button"
           variant="ghost"
         >
-          <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
+          <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
         </Button>
 
         {numericStats && (
@@ -349,7 +348,7 @@ export function TableFloatingToolbar({
             })}
           </span>
         )}
-      </div>
+      </Toolbar>
     </BubbleMenu>
   );
 }

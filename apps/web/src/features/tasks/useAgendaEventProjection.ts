@@ -235,7 +235,7 @@ export function buildAgendaCalendarEvents(options: {
 
   for (const ext of externalEvents) {
     const subMeta = subscriptionMetaById.get(ext.subscriptionId);
-    const color = ext.color ?? subMeta?.color ?? "#64748b";
+    const color = ext.color ?? subMeta?.color ?? "var(--muted-foreground)";
     result.push({
       id: `ext:${ext.id}`,
       title: ext.title,

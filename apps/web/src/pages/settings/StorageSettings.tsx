@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
   TagPill,
+  SettingsEmptyCard,
 } from "@inkade/ui";
 import { BucketMeter } from "./BucketMeter.tsx";
 import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
@@ -34,7 +35,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
 
 export function StorageSettings(): React.ReactElement {
@@ -228,11 +229,9 @@ export function StorageSettings(): React.ReactElement {
         {attachmentsQuery.isPending ? (
           <SettingsTableSkeleton columns={5} rows={4} />
         ) : visibleAttachments.length === 0 ? (
-          <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-            {filterMode === "orphans"
+          <SettingsEmptyCard title={filterMode === "orphans"
               ? t("settings.noOrphanAttachments")
-              : t("settings.noAttachments")}
-          </div>
+              : t("settings.noAttachments")} />
         ) : (
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <Table>

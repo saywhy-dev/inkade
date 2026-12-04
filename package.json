@@ -27,6 +27,7 @@
     "check:i18n": "bun run scripts/check-i18n.ts",
     "check:licenses": "bun run scripts/check-licenses.ts",
     "check:motion": "bun run scripts/check-motion.ts",
+    "check:css-tokens": "bun run scripts/check-css-tokens.ts",
     "verify:e2e": "bun run --filter @inkade/server verify:e2e",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "db:reset": "bun run scripts/db-reset-or-migrate.ts --mode=reset"
@@ -43,5 +44,8 @@
     "fflate": "^0.8.2",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0"
+  },
+  "patchedDependencies": {
+    "@ctrl-ui/react@0.15.0": "patches/@ctrl-ui+react@0.15.0.patch"
   }
 }

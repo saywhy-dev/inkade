@@ -1,6 +1,6 @@
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, buttonVariants, cn, HoldConfirmButton } from "@inkade/ui/primitives";
+import { Badge, Button, ButtonLabel, cn, HoldConfirmButton } from "@inkade/ui/primitives";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CloudDownloadIcon } from "@solar-icons/react/linear/cloud-download";
 import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
@@ -70,7 +70,7 @@ export function TemplateToolbar({
             <DownloadIcon className="size-3" />
             <span>{t("clipper.templateExportBtn")}</span>
           </Button>
-          <label className={cn(buttonVariants({ size: "xs", variant: "outline" }), "cursor-pointer")}>
+          <ButtonLabel size="xs" variant="outline">
             <UploadIcon className="size-3" />
             <span>{t("clipper.templateImportBtn")}</span>
             <input
@@ -79,7 +79,7 @@ export function TemplateToolbar({
               onChange={onImportJson}
               type="file"
             />
-          </label>
+          </ButtonLabel>
           <Button
             disabled={!hasClient || syncing}
             onClick={onPushCloud}

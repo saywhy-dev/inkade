@@ -298,7 +298,7 @@ export function DailyFocusRail({
             </div>
           ) : allBindingsQuery.isError ? (
             <div className="flex flex-col items-start gap-1.5">
-              <p className="text-xs text-destructive-foreground">
+              <p className="text-xs text-destructive-text">
                 {t("daily.focusRailLoadFailed")}
               </p>
               <Button
@@ -526,7 +526,7 @@ export function DailyFocusRail({
           </div>
         ) : allDocsQuery.isError ? (
           <div className="flex flex-col items-start gap-1.5">
-            <p className="text-xs text-destructive-foreground">
+            <p className="text-xs text-destructive-text">
               {t("daily.createdTodayLoadFailed")}
             </p>
             <Button

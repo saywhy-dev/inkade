@@ -119,7 +119,7 @@ export function InkadePendingBlock({
               startedAt={startedAt}
             />
           ) : effectiveStatus === "error" ? (
-            <DangerCircleIcon className="size-3.5 shrink-0 text-destructive-foreground" />
+            <DangerCircleIcon className="size-3.5 shrink-0 text-destructive-text" />
           ) : (
             <ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
           )}
@@ -185,7 +185,7 @@ export function InkadePendingBlock({
             {onRemovePlaceholder ? (
               <Button
                 aria-label={t("inkadePending.removePlaceholderAria")}
-                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
+                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text"
                 onClick={onRemovePlaceholder}
                 size="xs"
                 title={t("inkadePending.removePlaceholderAria")}

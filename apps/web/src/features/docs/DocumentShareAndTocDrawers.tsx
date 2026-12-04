@@ -136,7 +136,7 @@ export function DocumentShareDialog({
                   key={link.id}
                   link={link}
                   onRevoke={onRevokeShareLink}
-                  revokeIconClassName="text-destructive-foreground"
+                  revokeIconClassName="text-destructive-text"
                   revoking={revokingShareLinkId === link.id}
                   showUrlCode
                   url={buildPublicShareUrl(link.token)}

@@ -16,7 +16,7 @@ import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
+import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
 
 const INKADE_YJS_DB_PREFIX = "inkade-yjs:";
@@ -266,7 +266,7 @@ export function OfflineSyncSettings(): React.ReactElement {
           </div>
           {verifyMessage ? (
             <div
-              className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-foreground"
+              className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-text"
               role="status"
             >
               <CheckCircleIcon className="size-4 shrink-0" />

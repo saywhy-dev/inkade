@@ -273,7 +273,7 @@ export function DocumentFindBar({
   return (
     <div
       className={cn(
-        "not-typeset sticky top-2 z-30 ms-auto flex w-fit max-w-full flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-2 text-popover-foreground shadow-[var(--shadow-overlay)]",
+        "not-typeset sticky top-2 z-30 ms-auto flex w-fit max-w-full flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-2 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
         className,
       )}
       data-inkade-ui-overlay="true"

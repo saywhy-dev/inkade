@@ -17,7 +17,7 @@ import {
 import {
   Badge,
   Button,
-  CopyButton,
+  CopyableField,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -33,12 +33,14 @@ import {
   FormMessage,
   HoldConfirmButton,
   Input,
+  MonoPreviewBlock,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
   Separator,
+  SettingsEmptyCard,
 } from "@inkade/ui";
 import { AutonomyDial } from "../../features/agents/AutonomyDial.tsx";
 import { ScopeSentence } from "../../features/agents/ScopeSentence.tsx";
@@ -63,7 +65,7 @@ import {
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
-} from "./SettingRow.tsx";
+} from "@inkade/ui";
 
 const DEFAULT_TOKEN_SCOPE: TokenScope = {
   permission: "write",
@@ -309,9 +311,7 @@ export function TokensSettings(): React.ReactElement {
       {tokensQuery.isPending ? (
         <SettingsGroupSkeleton rows={3} variant="token" />
       ) : tokens.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-          {t("settings.noTokens")}
-        </div>
+        <SettingsEmptyCard title={t("settings.noTokens")} />
       ) : (
         <SettingsGroup>
           {tokens.map((tok) => {
@@ -498,39 +498,18 @@ export function TokensSettings(): React.ReactElement {
             <DialogDescription>{t("settings.tokenCreatedDesc")}</DialogDescription>
           </DialogHeader>
           <DialogPanel className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {t("settings.plaintextTokenLabel")}
-              </span>
-              <div className="flex items-center gap-2">
-                <Input className="font-mono text-xs" readOnly value={revealedToken?.rawToken ?? ""} />
-                <CopyButton
-                  showLabel
-                  size="sm"
-                  value={revealedToken?.rawToken ?? ""}
-                  variant="outline"
-                />
-              </div>
-            </div>
+            <CopyableField
+              label={t("settings.plaintextTokenLabel")}
+              value={revealedToken?.rawToken ?? ""}
+            />
 
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {t("settings.mcpConfigJsonLabel")}
-                </span>
-                <CopyButton
-                  copiedLabel={t("settings.copiedJson")}
-                  label={t("settings.copyMcpJson")}
-                  showLabel
-                  size="xs"
-                  value={mcpSnippet}
-                  variant="default"
-                />
-              </div>
-              <pre className="max-h-56 overflow-auto rounded-xl border bg-muted/40 p-3 font-mono text-xs leading-relaxed">
-                {mcpSnippet}
-              </pre>
-            </div>
+            <MonoPreviewBlock
+              content={mcpSnippet}
+              copyLabel={t("settings.copyMcpJson")}
+              copiedLabel={t("settings.copiedJson")}
+              maxHeightClassName="max-h-56"
+              title={t("settings.mcpConfigJsonLabel")}
+            />
           </DialogPanel>
           <DialogFooter>
             <Button onClick={() => setRevealedToken(null)}>

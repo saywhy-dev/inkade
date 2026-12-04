@@ -1,9 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, cn, Kbd } from "@inkade/ui";
+import { Badge, cn, Kbd, SidebarHoverPeek as CompositeSidebarHoverPeek } from "@inkade/ui";
 import { useHoverPeekPreference } from "../../features/shell/preferences-store.ts";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useEffect, useRef } from "react";
 
 export interface SidebarNavLinkProps {
   readonly to:
@@ -76,6 +75,7 @@ export interface SidebarHoverPeekProps {
   readonly children: React.ReactNode;
 }
 
+/** Reads the hover-peek preference and delegates to the pure UI composite. */
 export function SidebarHoverPeek({
   enabled,
   open,
@@ -83,64 +83,14 @@ export function SidebarHoverPeek({
   children,
 }: SidebarHoverPeekProps): React.ReactElement | null {
   const { hoverPeek: hoverPeekEnabled } = useHoverPeekPreference();
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  const schedulePeek = useCallback(
-    (openNext: boolean, delayMs: number) => {
-      clearTimer();
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        onOpenChange(openNext);
-      }, delayMs);
-    },
-    [clearTimer, onOpenChange],
-  );
-
-  useEffect(() => clearTimer, [clearTimer]);
-
-  useEffect(() => {
-    if (!enabled || !hoverPeekEnabled) {
-      onOpenChange(false);
-    }
-  }, [enabled, hoverPeekEnabled, onOpenChange]);
-
-  if (!enabled || !hoverPeekEnabled) return null;
-
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className="fixed top-12 bottom-0 left-0 z-30 hidden w-2.5 lg:block"
-        onMouseEnter={() => {
-          if (!open) schedulePeek(true, 120);
-          else clearTimer();
-        }}
-        onMouseLeave={clearTimer}
-      />
-      <aside
-        aria-hidden={!open}
-        className={cn(
-          "fixed top-12 bottom-2 left-2 z-40 hidden w-[272px] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-sidebar/96 shadow-[var(--shadow-overlay)] backdrop-blur-md transition-[transform,opacity] will-change-transform lg:flex",
-          open
-            ? "pointer-events-auto translate-x-0 opacity-100 duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]"
-            : "pointer-events-none -translate-x-4 opacity-0 duration-[var(--duration-quick)] ease-out",
-        )}
-        data-open={open ? "true" : "false"}
-        data-slot="sidebar-hover-peek"
-        inert={!open ? true : undefined}
-        onMouseEnter={clearTimer}
-        onMouseLeave={() => schedulePeek(false, 180)}
-      >
-        {children}
-      </aside>
-    </>
+    <CompositeSidebarHoverPeek
+      enabled={enabled && hoverPeekEnabled}
+      onOpenChange={onOpenChange}
+      open={open}
+    >
+      {children}
+    </CompositeSidebarHoverPeek>
   );
 }
 

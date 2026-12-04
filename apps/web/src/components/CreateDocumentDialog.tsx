@@ -202,7 +202,7 @@ export function CreateDocumentDialog({
                       <FormLabel>{t("dialogs.kindLabel")}</FormLabel>
                       <Select
                         onValueChange={(val) =>
-                          field.onChange((val as "article" | "clip") ?? "article")
+                          field.onChange((val) ?? "article")
                         }
                         value={field.value}
                       >

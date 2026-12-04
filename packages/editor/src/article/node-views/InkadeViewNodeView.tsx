@@ -62,7 +62,7 @@ export function InkadeViewNodeView({
               <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
               <Button
                 aria-label={t("common.delete")}
-                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-foreground"
+                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text"
                 onClick={deleteNode}
                 size="icon-xs"
                 title={t("common.delete")}

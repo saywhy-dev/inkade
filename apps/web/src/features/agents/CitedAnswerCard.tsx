@@ -352,7 +352,7 @@ export function CitedAnswerCard({
                 {segments.map((seg, idx) =>
                   seg.highlighted ? (
                     <mark
-                      className="rounded-xs bg-amber-500/18 px-0.5 text-foreground"
+                      className="rounded-xs bg-warning/18 px-0.5 text-foreground"
                       key={idx}
                     >
                       {seg.text}

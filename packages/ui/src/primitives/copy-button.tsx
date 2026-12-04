@@ -7,7 +7,7 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { cn } from "../lib/utils.ts";
-import { Button, type ButtonProps } from "./button.tsx";
+import { Button, type ButtonProps } from "../control-ui/adapters/inkade-button.tsx";
 
 const DEFAULT_RESET_MS = 1500;
 
@@ -54,7 +54,8 @@ export function CopyButton({
       onClick?.(event);
       if (event.defaultPrevented) return;
 
-      await copyToClipboard(value).catch(() => false);
+      const ok = await copyToClipboard(value).catch(() => false);
+      if (!ok) return;
       onCopy?.(value);
       setCopied(true);
       scheduleResetCopied();
@@ -67,7 +68,7 @@ export function CopyButton({
       aria-label={currentLabel}
       className={cn(
         "transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        copied && "text-emerald-600 dark:text-emerald-400",
+        copied && "text-success-text",
         className,
       )}
       data-copied={copied ? "true" : undefined}

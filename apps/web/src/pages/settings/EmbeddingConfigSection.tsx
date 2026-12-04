@@ -18,6 +18,8 @@ import {
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  SettingRow,
+  SettingsGroup,
 } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
@@ -26,7 +28,6 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
-import { SettingRow, SettingsGroup } from "./SettingRow.tsx";
 
 export interface EmbeddingConfigSectionProps {
   readonly form: UseFormReturn<AiFormValues>;
@@ -94,7 +95,7 @@ function EmbeddingApiKeyField({
               </Button>
             ) : null}
           </div>
-          {embClearKey ? <p className="text-[11px] text-warning-foreground">{t("settings.embKeyWillBeCleared")}</p> : null}
+          {embClearKey ? <p className="text-[11px] text-warning-text">{t("settings.embKeyWillBeCleared")}</p> : null}
           <FormMessage />
         </FormItem>
       )}
@@ -158,41 +159,47 @@ function EmbeddingEndpointFields(
 export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { form, canReindex, embProvider, testEmbPending, lastEmbTest, onEmbeddingProviderChange, onTestEmbedding } = props;
+  const embeddingProviderLabels: Readonly<Record<EmbeddingProviderPreset, string>> = {
+    local: t("settings.embProviderLocal"),
+    ollama: t("settings.embProviderOllama"),
+    openai: t("settings.embProviderOpenAI"),
+    "openai-compatible": t("settings.embProviderCustom"),
+  };
 
   return (
     <SettingsGroup description={t("settings.embConfigDesc")} title={t("settings.embConfigTitle")}>
-      <SettingRow description={t("settings.embProviderLabel")} title={t("settings.embProviderLabel")}>
-        <div className="w-52">
-          <FormField
-            control={form.control}
-            name="embeddingProvider"
-            render={({ field }) => (
-              <Select
-                disabled={!canReindex}
-                onValueChange={(value) => {
-                  if (value === "local" || value === "ollama" || value === "openai" || value === "openai-compatible") {
-                    onEmbeddingProviderChange(value);
-                  }
-                }}
-                value={field.value}
-              >
-                <SelectTrigger aria-label={t("settings.embProviderLabel")} size="sm"><SelectValue /></SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="local">{t("settings.embProviderLocal")}</SelectItem>
-                  <SelectItem value="ollama">{t("settings.embProviderOllama")}</SelectItem>
-                  <SelectItem value="openai">{t("settings.embProviderOpenAI")}</SelectItem>
-                  <SelectItem value="openai-compatible">{t("settings.embProviderCustom")}</SelectItem>
-                </SelectPopup>
-              </Select>
-            )}
-          />
-        </div>
+      <SettingRow description={t("settings.embProviderDesc")} title={t("settings.embProviderLabel")}>
+        <FormField
+          control={form.control}
+          name="embeddingProvider"
+          render={({ field }) => (
+            <Select
+              disabled={!canReindex}
+              onValueChange={(value) => {
+                if (value === "local" || value === "ollama" || value === "openai" || value === "openai-compatible") {
+                  onEmbeddingProviderChange(value);
+                }
+              }}
+              value={field.value}
+            >
+              <SelectTrigger aria-label={t("settings.embProviderLabel")} className="w-52" size="sm">
+                <SelectValue>{embeddingProviderLabels[field.value]}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="local">{embeddingProviderLabels.local}</SelectItem>
+                <SelectItem value="ollama">{embeddingProviderLabels.ollama}</SelectItem>
+                <SelectItem value="openai">{embeddingProviderLabels.openai}</SelectItem>
+                <SelectItem value="openai-compatible">{embeddingProviderLabels["openai-compatible"]}</SelectItem>
+              </SelectPopup>
+            </Select>
+          )}
+        />
       </SettingRow>
 
       <SettingRow
         description={embProvider === "ollama" ? t("settings.aiEndpointOllamaNote") : t("settings.aiEndpointDesc")}
         layout="vertical"
-        title={t("settings.embModelLabel")}
+        title={t("settings.aiEndpointTitle")}
       >
         <EmbeddingEndpointFields {...props} />
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -201,7 +208,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
             <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
           </Button>
           {lastEmbTest ? (
-            <span className="inline-flex items-center gap-1.5 text-xs text-success-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
               <CheckCircleIcon className="size-3.5" />
               {t("settings.embTestSuccess", { dimensions: lastEmbTest.dimensions, latencyMs: lastEmbTest.latencyMs, model: lastEmbTest.model })}
             </span>

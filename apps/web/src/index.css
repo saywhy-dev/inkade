@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui.css";
 @import "@fullcalendar/react/skeleton.css";
 @import "@fullcalendar/react/themes/classic/palette.css";
 @import "@fullcalendar/react/themes/classic/theme.css";

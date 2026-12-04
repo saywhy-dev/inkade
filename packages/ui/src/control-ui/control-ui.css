@@ -1,0 +1,387 @@
+/*
+ * Control UI — Web closed on-demand stylesheet.
+ *
+ * theme.css must stay the first @import: it declares the @theme layers and the
+ * --z-* stack every popup recipe consumes. Recipes are imported as a dependency
+ * closure (never the full 109-recipe bundle, ~816 KB).
+ */
+
+@import "@ctrl-ui/react/styles/theme.css";
+@import "@ctrl-ui/react/styles/effects.css";
+@import "@ctrl-ui/react/styles/code.css";
+
+/* Form + control closure */
+@import "@ctrl-ui/react/styles/recipes/button.css";
+@import "@ctrl-ui/react/styles/recipes/button-states.css";
+@import "@ctrl-ui/react/styles/recipes/button-group.css";
+@import "@ctrl-ui/react/styles/recipes/swap.css";
+@import "@ctrl-ui/react/styles/recipes/badge.css";
+@import "@ctrl-ui/react/styles/recipes/card.css";
+@import "@ctrl-ui/react/styles/recipes/table.css";
+@import "@ctrl-ui/react/styles/recipes/separator.css";
+@import "@ctrl-ui/react/styles/recipes/choice.css";
+@import "@ctrl-ui/react/styles/recipes/switch.css";
+@import "@ctrl-ui/react/styles/recipes/collapsible.css";
+@import "@ctrl-ui/react/styles/recipes/skeleton.css";
+@import "@ctrl-ui/react/styles/recipes/kbd.css";
+@import "@ctrl-ui/react/styles/recipes/spinner.css";
+@import "@ctrl-ui/react/styles/recipes/field.css";
+@import "@ctrl-ui/react/styles/recipes/field-parts.css";
+@import "@ctrl-ui/react/styles/recipes/field-select.css";
+@import "@ctrl-ui/react/styles/recipes/label.css";
+@import "@ctrl-ui/react/styles/recipes/toolbar.css";
+@import "@ctrl-ui/react/styles/recipes/empty.css";
+@import "@ctrl-ui/react/styles/recipes/item.css";
+
+/* Popup closure (dialog / alert-dialog / drawer / popover / menu / select / command / tooltip / toast) */
+@import "@ctrl-ui/react/styles/recipes/popup.css";
+@import "@ctrl-ui/react/styles/recipes/popup-controls.css";
+@import "@ctrl-ui/react/styles/recipes/popup-lists.css";
+@import "@ctrl-ui/react/styles/recipes/popup-motion.css";
+@import "@ctrl-ui/react/styles/recipes/popup-drawer.css";
+@import "@ctrl-ui/react/styles/recipes/popup-toast.css";
+@import "@ctrl-ui/react/styles/recipes/track-highlight.css";
+
+/* Navigation, scrolling and high-level closures */
+@import "@ctrl-ui/react/styles/recipes/scroll-area.css";
+@import "@ctrl-ui/react/styles/recipes/progressive-blur.css";
+@import "@ctrl-ui/react/styles/recipes/tabs.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
+@import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+@import "@ctrl-ui/react/styles/recipes/timeline.css";
+@import "@ctrl-ui/react/styles/recipes/resizable.css";
+@import "@ctrl-ui/react/styles/recipes/code.css";
+@import "@ctrl-ui/react/styles/recipes/code-diff.css";
+
+/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
+/* Multi-skin CSS: refined ships with the npm package; other 8 CU skins are vendored without external runtime deps. */
+@import "@ctrl-ui/react/styles/skins/refined/skin-theme.css";
+@import "@ctrl-ui/react/styles/skins/refined/skin.css";
+@import "../vendor/skins/modern-apple/theme.css";
+@import "../vendor/skins/modern-apple/skin.css";
+@import "../vendor/skins/linear/theme.css";
+@import "../vendor/skins/linear/skin.css";
+@import "../vendor/skins/sketch/theme.css";
+@import "../vendor/skins/sketch/skin.css";
+@import "../vendor/skins/cuicui/theme.css";
+@import "../vendor/skins/cuicui/skin.css";
+@import "../vendor/skins/mastra/theme.css";
+@import "../vendor/skins/mastra/skin.css";
+@import "../vendor/skins/rig/theme.css";
+@import "../vendor/skins/rig/skin.css";
+@import "../vendor/skins/xp/theme.css";
+@import "../vendor/skins/xp/skin.css";
+@import "../vendor/skins/windows-98/theme.css";
+@import "../vendor/skins/windows-98/skin.css";
+
+@source "../../node_modules/@ctrl-ui/react/dist";
+@source not "../../node_modules/@ctrl-ui/react/dist/docs";
+
+/* 1) Reclaim the Inkade font stack and fill CU's missing base variables. */
+:root {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-body: var(--font-sans);
+  --font-display: var(--font-sans);
+  --canvas: var(--background);
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-nav: 30;
+  --z-overlay: 70;
+  --z-modal: calc(var(--z-overlay) + 1);
+  --z-popup: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+  --scale-neutral-seed: var(--muted-foreground);
+  --scale-primary-seed: var(--primary);
+}
+
+/* Re-resolve font-family and neutral seed at the skin boundary so skins take effect. */
+:where([data-skin]) {
+  font-family: var(--font-sans);
+  --scale-neutral-seed: var(--muted-foreground);
+}
+
+/* 2) Inkade skin subtree: opaque fill surfaces + --radius seed algebra (never the 6px result). */
+[data-skin="inkade"] {
+  --radius: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-control: 6px;
+  --radius-field: 6px;
+  --radius-panel: 10px;
+  --radius-scene: 12px;
+  --radius-popup-item: 4px;
+  --radius-popup-item-fit: 4px;
+  --radius-composer: 12px;
+  --control-h: 2rem;
+  --control-h-xs: 1.5rem;
+  --control-h-sm: 1.75rem;
+  --control-h-md: 2rem;
+  --control-h-lg: 2.25rem;
+  --shadow-size: 1;
+  --background: var(--inkade-surface-background);
+  --foreground: var(--inkade-surface-foreground);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --border: var(--inkade-surface-border);
+  --input: var(--inkade-surface-input);
+  --control-rim: var(--inkade-surface-input);
+  --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --canvas: var(--background);
+  --corner-shape: superellipse(1.5);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-700);
+}
+
+.dark [data-skin="inkade"],
+[data-skin="inkade"].dark {
+  --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
+}
+
+/* Fixed-light skins keep light overlay shadow even when html carries .dark. */
+.dark :is([data-skin="windows-98"], [data-skin="xp"]) {
+  --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+.dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
+[data-skin="inkade"].dark [data-control-family="tabs"][data-slot="root"] {
+  --cui-tabs-indicator-background: var(--popover);
+}
+
+/* Inkade + refined keep their own tokens; re-anchor the brand accent (and CJK fonts)
+   at a specificity that beats Control UI's :where defaults and refined's own theme. */
+[data-skin="inkade"],
+:root [data-skin="refined"],
+.dark [data-skin="inkade"],
+.dark [data-skin="refined"],
+:root.dark [data-skin="refined"],
+[data-skin="refined"].dark {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --primary-text: var(--inkade-accent-primary);
+  --ring: var(--inkade-accent-ring);
+  --scale-primary-seed: var(--inkade-accent-primary);
+}
+
+@layer components {
+  /* Unified Inkade button icon scale (xs: 13px, sm: 14px, md: 16px, lg: 18px).
+     Zero-specificity :where() lets per-skin token overrides compose cleanly on top. */
+  :where([data-control-family="button"][data-control="true"][data-size="xs"]) {
+    --cui-button-icon: 0.8125rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="sm"]) {
+    --cui-button-icon: 0.875rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="md"]) {
+    --cui-button-icon: 1rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="lg"]) {
+    --cui-button-icon: 1.125rem;
+  }
+  /* Keep loading buttons crisp and high-contrast so the centered spinner stays legible. */
+  :where([data-control-family="button"][data-control="true"][data-loading]) {
+    --disabled-opacity: 0.85;
+  }
+}
+
+/* Vertically center single-line toasts (no description) and remove the close button's negative top offset. */
+[data-skin] [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"])) {
+  align-items: center;
+}
+
+[data-skin]
+  [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"]))
+  [data-control-family="button"][data-popup-kind="toast"][data-popup-part="close"] {
+  margin-block-start: 0;
+}
+
+/* Keep the command palette header divider on the outer row only and align subtle dividers. */
+[data-control-family="popup"][data-popup-kind="command"][data-slot="input-wrapper"] {
+  border-block-end-width: 0;
+}
+
+[data-control-family="popup"][data-popup-kind="command"] [data-control-family="scroll-area"][data-slot="root"] {
+  --scroll-fade-size: 1.75rem;
+}
+
+[data-skin] [data-control-family="resizable"][data-slot="handle"][data-variant="solid"] {
+  --cui-resizable-handle-background: color-mix(in oklab, var(--border) 60%, transparent);
+}
+
+/* Restore Dialog/Drawer vertical gap when a <form> wraps DialogPanel + DialogFooter. */
+[data-control-family="popup"]:is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"])[data-slot="content"] > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: calc(var(--spacing) * 4);
+}
+
+[data-control-family="popup"][data-popup-kind="drawer"][data-slot="content"] > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: calc(var(--spacing) * 3);
+}
+
+/* Keep ScrollArea edge fade crisp and subtle without blurry fog. */
+[data-skin] [data-control-family="scroll-area"][data-slot="root"] {
+  --scroll-fade-size: 1rem;
+}
+
+/* Lock vertical layout metrics in Settings Appearance while the skin dropdown is open
+   so live-previewing skins on hover never shifts the trigger or popup under the cursor. */
+[data-skin] [data-skin-menu-open="true"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --text-body: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.5rem;
+  --padding-y: 0.375rem;
+  --cui-control-border-width: 1px;
+}
+
+/* Keep skin selector dropdown row heights and geometry fixed while live-previewing skins on hover. */
+[data-skin] [data-testid="ui-skin-select-popup"] {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  padding: 0.375rem;
+  --text-body: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-caption: 0.6875rem;
+  --control-h: 2rem;
+  --control-h-sm: 1.75rem;
+  --padding-x: 0.5rem;
+  --padding-y: 0.25rem;
+  --popover-padding: 0.375rem;
+  --cui-popup-item-min-height: 2.25rem;
+  --cui-popup-item-padding-block: 0.25rem;
+  --cui-popup-item-padding-inline: 0.5rem;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
+  block-size: 2.25rem;
+  min-block-size: 2.25rem;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="group-label"] {
+  block-size: 1.75rem;
+  line-height: 1.75rem;
+  padding-block: 0;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="separator"] {
+  margin-block: 0.25rem;
+}
+
+/* Support transparent no-backdrop floating dialogs (e.g. DocumentHeaderBar typography panel). */
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ [data-inkade-no-backdrop="true"]),
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ * [data-inkade-no-backdrop="true"]) {
+  background-color: transparent;
+  backdrop-filter: none;
+}
+
+/* Ensure bordered Empty states render visible borders across all skins. */
+[data-skin] [data-control-family="empty"][data-slot="root"]:is(.border, .border-dashed) {
+  --cui-empty-border-color: var(--border);
+}
+
+/* Allow DrawerPopup(showBar=false) to suppress CU's built-in handle without stacking a second bar. */
+[data-control-family="popup"][data-popup-kind="drawer"][data-inkade-hide-handle="true"] > [data-slot="handle"] {
+  display: none;
+}
+
+[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
+  min-block-size: 2.25rem;
+  block-size: 2.25rem;
+  transform: none;
+  transition: none;
+}
+
+/* Inkade underline & compact strip Tabs variants (override all 4 skins uniformly). */
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] {
+  min-block-size: 0;
+  padding: 0;
+  gap: 0.75rem;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: stretch;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+  --cui-tabs-list-radius: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"] {
+  block-size: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:hover:not([data-disabled]),
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:is([aria-selected="true"], [data-active]) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="indicator"] {
+  top: auto;
+  bottom: 0;
+  block-size: 2px;
+  border-radius: 9999px;
+  transform: translateX(var(--active-tab-left));
+  background-color: var(--foreground);
+  background-image: none;
+  box-shadow: none;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] {
+  min-block-size: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  align-items: center;
+  --cui-tabs-list-background: transparent;
+  --cui-tabs-list-shadow: none;
+  --cui-tabs-list-padding: 0px;
+}
+
+[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="strip"] [data-control-family="tabs"][data-slot="indicator"] {
+  display: none;
+}

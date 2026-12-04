@@ -14,6 +14,7 @@ import {
   MenuSub,
   MenuSubPopup,
   MenuSubTrigger,
+  MenuTrigger,
 } from "@inkade/ui";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -378,37 +379,43 @@ export function EditorDragHandle({
           <AddIcon className="size-3.5" />
         </Button>
 
-        <button
-          aria-expanded={menuOpen}
-          aria-haspopup="menu"
-          aria-label={t("editor.blockHandleMenuAria")}
-          className="inline-flex size-5 cursor-grab items-center justify-center rounded-md text-muted-foreground/75 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] active:cursor-grabbing"
-          data-drag-handle-grip="true"
-          onClick={() => {
-            if (didDragRef.current) return;
-            handleMenuOpenChange(!menuOpen);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            handleMenuOpenChange(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        <div className="relative inline-flex">
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label={t("editor.blockHandleMenuAria")}
+            className="inline-flex size-5 cursor-grab items-center justify-center rounded-md text-muted-foreground/75 transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)] active:cursor-grabbing"
+            data-drag-handle-grip="true"
+            onClick={() => {
+              if (didDragRef.current) return;
+              handleMenuOpenChange(!menuOpen);
+            }}
+            onContextMenu={(e) => {
               e.preventDefault();
               handleMenuOpenChange(true);
-            }
-          }}
-          onMouseDown={() => {
-            didDragRef.current = false;
-          }}
-          ref={gripRef}
-          type="button"
-        >
-          <GripVerticalIcon className="size-3.5" />
-        </button>
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleMenuOpenChange(true);
+              }
+            }}
+            onMouseDown={() => {
+              didDragRef.current = false;
+            }}
+            ref={gripRef}
+            type="button"
+          >
+            <GripVerticalIcon className="size-3.5" />
+          </button>
 
-        <Menu onOpenChange={handleMenuOpenChange} open={menuOpen}>
-          <MenuPopup align="start" anchor={gripRef}>
+          <Menu onOpenChange={handleMenuOpenChange} open={menuOpen}>
+            <MenuTrigger
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-0"
+              tabIndex={-1}
+            />
+            <MenuPopup align="start">
             <MenuItem onClick={() => moveBlockDirection("up")}>
               <ArrowUpIcon />
               {t("editor.blockMoveUp")}
@@ -525,6 +532,7 @@ export function EditorDragHandle({
             </MenuItem>
           </MenuPopup>
         </Menu>
+        </div>
       </div>
     </DragHandle>
   );

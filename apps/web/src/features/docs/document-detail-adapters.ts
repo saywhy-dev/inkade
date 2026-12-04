@@ -85,7 +85,6 @@ export function selectDocumentHeaderBarProps(
         useWorkspaceShellStore.getState().setInspectorOpen(false);
       } else {
         state.setSplitMode("closed");
-        state.onExternalSplitClear?.();
       }
     },
     onOpenShare: () => state.setShareOpen(true),

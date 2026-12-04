@@ -193,7 +193,16 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
 
       openTab: (input, options) => {
         const state = get();
-        const existing = state.tabs.find((t) => t.path === input.path);
+        const basePath = input.path.split("?")[0] ?? input.path;
+        // Docs are unique per tab: reopen/navigation races must never duplicate one.
+        const existing = state.tabs.find(
+          (t) =>
+            t.path === input.path ||
+            (input.routeKind === "doc" && input.docId !== undefined && t.docId === input.docId) ||
+            (input.routeKind !== "doc" &&
+              input.routeKind !== "other" &&
+              (t.path.split("?")[0] ?? t.path) === basePath),
+        );
         if (existing && !options?.inNewTab) {
           const updated: WorkspaceTabItem = {
             ...existing,

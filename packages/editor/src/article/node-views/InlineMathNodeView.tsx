@@ -169,7 +169,7 @@ export function InlineMathNodeView({
               type="button"
               variant="ghost"
             >
-              <TrashBinMinimalisticIcon className="text-destructive-foreground" />
+              <TrashBinMinimalisticIcon className="text-destructive-text" />
             </Button>
           </form>
           {renderedHtml && (

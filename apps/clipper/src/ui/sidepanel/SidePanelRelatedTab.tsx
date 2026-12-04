@@ -12,7 +12,7 @@ import {
 import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { CornerDownLeftIcon } from "@inkade/ui";
+import { CornerDownLeftIcon } from "@inkade/ui/icons";
 import React from "react";
 import { useSidePanelStore, type RelatedHitItem } from "../stores/sidepanel-store.ts";
 

@@ -75,11 +75,11 @@ export interface MemoizedProseProps {
 const CALLOUT_META: Readonly<
   Record<GfmCalloutKind, { readonly icon: React.ComponentType<{ className?: string }>; readonly titleClass: string }>
 > = {
-  note: { icon: InfoCircleIcon, titleClass: "text-info-foreground" },
-  tip: { icon: LightbulbIcon, titleClass: "text-success-foreground" },
+  note: { icon: InfoCircleIcon, titleClass: "text-info-text" },
+  tip: { icon: LightbulbIcon, titleClass: "text-success-text" },
   important: { icon: DangerCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
-  warning: { icon: DangerTriangleIcon, titleClass: "text-warning-foreground" },
-  caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-foreground" },
+  warning: { icon: DangerTriangleIcon, titleClass: "text-warning-text" },
+  caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-text" },
 };
 
 const REMARK_PLUGINS = createInkadeRemarkPlugins();

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui-clipper.css";
 
 @source "../../../../packages/ui/src/primitives/*.tsx";
 @source "../../../../packages/ui/src/lib/*.ts";
@@ -60,19 +61,19 @@
   .ink-badge.ok {
     border-color: color-mix(in srgb, var(--success) 26%, transparent);
     background: color-mix(in srgb, var(--success) 10%, transparent);
-    color: var(--success-foreground);
+    color: var(--success-text);
   }
 
   .ink-badge.warn {
     border-color: color-mix(in srgb, var(--destructive) 28%, transparent);
     background: color-mix(in srgb, var(--destructive) 10%, transparent);
-    color: var(--destructive-foreground);
+    color: var(--destructive-text);
   }
 
   .ink-badge.amber {
     border-color: color-mix(in srgb, var(--warning) 28%, transparent);
     background: color-mix(in srgb, var(--warning) 12%, transparent);
-    color: var(--warning-foreground);
+    color: var(--warning-text);
   }
 
   .ink-quote-preview {
@@ -97,7 +98,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    border-radius: var(--radius);
+    border-radius: var(--radius-control);
     corner-shape: var(--corner-shape, superellipse(1.5));
     border: 1px solid var(--border-overlay);
     background: var(--card);
@@ -110,13 +111,13 @@
   .ink-status.success {
     border-color: color-mix(in srgb, var(--success) 32%, transparent);
     background: color-mix(in srgb, var(--success) 10%, var(--card));
-    color: var(--success-foreground);
+    color: var(--success-text);
   }
 
   .ink-status.error {
     border-color: color-mix(in srgb, var(--destructive) 34%, transparent);
     background: color-mix(in srgb, var(--destructive) 10%, var(--card));
-    color: var(--destructive-foreground);
+    color: var(--destructive-text);
   }
 
   .ink-search-snippet mark {

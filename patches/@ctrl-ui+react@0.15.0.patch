@@ -1,0 +1,647 @@
+diff --git a/dist/action-bar.js b/dist/action-bar.js
+index 46d9b9cc1472efb57b558cf1160aef741468b590..3c063fbbc45b757ff758fc0d9a148149be91da5f 100644
+--- a/dist/action-bar.js
++++ b/dist/action-bar.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Toolbar } from "@base-ui/react/toolbar";
+-import { CheckIcon, CopyIcon, PencilIcon } from "lucide-react";
++import { CheckIcon, CopyIcon, PencilIcon } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useState } from "react";
+ import { useCopyToClipboard } from "./hooks/use-copy-to-clipboard.js";
+ import { cn } from "./lib/cn.js";
+diff --git a/dist/activity.js b/dist/activity.js
+index fb1dc9f3da40ffb648b4a830f40a7e7cf2dcd7b2..ed2fe8a76c443c7a21fd6cc5c4b393a5f28e4383 100644
+--- a/dist/activity.js
++++ b/dist/activity.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Check, ChevronRight, CircleAlert, CircleDashed, CirclePause, LoaderCircle } from "lucide-react";
++import { Check, ChevronRight, CircleAlert, CircleDashed, CirclePause, LoaderCircle } from "./lib/lucide-fallback.js";
+ import { createContext, useContext } from "react";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+diff --git a/dist/audio-device-select.js b/dist/audio-device-select.js
+index 4a633e09d5a0fdd37d390a61862e0697859fb08a..14b164ed77ebe7e3e3d672a78700822975edfda7 100644
+--- a/dist/audio-device-select.js
++++ b/dist/audio-device-select.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { MicIcon, Volume2Icon } from "lucide-react";
++import { MicIcon, Volume2Icon } from "./lib/lucide-fallback.js";
+ import { createContext, use, useState } from "react";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+diff --git a/dist/audio-recorder.js b/dist/audio-recorder.js
+index 2a4e68e8155748b82e6307eccec069b6948c0f7a..25ccba79017b97ee00f1b161f7797f8c1fe942b1 100644
+--- a/dist/audio-recorder.js
++++ b/dist/audio-recorder.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CheckIcon, MicIcon, XIcon } from "lucide-react";
++import { CheckIcon, MicIcon, XIcon } from "./lib/lucide-fallback.js";
+ import { createContext, use, useRef, useState } from "react";
+ import { AudioVisualizer } from "./audio-visualizer.js";
+ import { useAudioRecorder } from "./hooks/use-audio-recorder.js";
+diff --git a/dist/blocks/agent-run-sidebar.js b/dist/blocks/agent-run-sidebar.js
+index f5c8eb1b33562aece91e78ec1d8cb0cb19b36c55..9365fd35532e4895ee3724ef941607a54bec49da 100644
+--- a/dist/blocks/agent-run-sidebar.js
++++ b/dist/blocks/agent-run-sidebar.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CheckIcon, CircleAlertIcon, CircleDashedIcon, CirclePauseIcon, CircleSlashIcon, PlusIcon } from "lucide-react";
++import { CheckIcon, CircleAlertIcon, CircleDashedIcon, CirclePauseIcon, CircleSlashIcon, PlusIcon } from "../lib/lucide-fallback.js";
+ import { SkinIcon, useSkinIcon } from "../skin-provider.js";
+ import { Avatar, AvatarFallback } from "../ui/avatar.js";
+ import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarRail } from "../ui/sidebar.js";
+diff --git a/dist/blocks/agent-run.js b/dist/blocks/agent-run.js
+index de3f41ca56ed848e3be7ffda48eac5bf4146ba91..1c9350e4ae5c6d8e8b32c0ced8950257b6f3f791 100644
+--- a/dist/blocks/agent-run.js
++++ b/dist/blocks/agent-run.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Check, Circle, CircleAlert, CircleDashed, CirclePause } from "lucide-react";
++import { Check, Circle, CircleAlert, CircleDashed, CirclePause } from "../lib/lucide-fallback.js";
+ import { createContext, useContext, useId } from "react";
+ import { Activity, ActivityContent, ActivityDetail, ActivityDetailContent, ActivityDetailLabel, ActivityIcon, ActivityRow, ActivityTitle, ActivityTrigger } from "../activity.js";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/blocks/coding-agent.js b/dist/blocks/coding-agent.js
+index 8b72493d1a592bbdae7c680287867ff688d7c25e..c8697260ca474f99db5038ed26197a127be2ce0f 100644
+--- a/dist/blocks/coding-agent.js
++++ b/dist/blocks/coding-agent.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { BotIcon, ChevronRightIcon, FolderIcon, PlusIcon, SearchIcon } from "lucide-react";
++import { BotIcon, ChevronRightIcon, FolderIcon, PlusIcon, SearchIcon } from "../lib/lucide-fallback.js";
+ import { ChatLayout, ChatThread, ChatThreadScrollButton } from "../chat-layout.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/blocks/design-canvas-inspector.js b/dist/blocks/design-canvas-inspector.js
+index 13deb616acbdccfed2f9a83e4fc117076f23384e..9df71038a4677104d5bbe0c09def41204f46c198 100644
+--- a/dist/blocks/design-canvas-inspector.js
++++ b/dist/blocks/design-canvas-inspector.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { BlendIcon, EyeIcon, EyeOffIcon, Link2Icon, MinusIcon, PlusIcon, RotateCwIcon, SquareRoundCornerIcon, Unlink2Icon } from "lucide-react";
++import { BlendIcon, EyeIcon, EyeOffIcon, Link2Icon, MinusIcon, PlusIcon, RotateCwIcon, SquareRoundCornerIcon, Unlink2Icon } from "../lib/lucide-fallback.js";
+ import { useState } from "react";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { Button } from "../ui/button.js";
+diff --git a/dist/blocks/design-canvas.js b/dist/blocks/design-canvas.js
+index 1741f14ece87a72e09357a8defd4c3cc1bcee5eb..a2f8edea39c969c622d12205939428fcfd5954f6 100644
+--- a/dist/blocks/design-canvas.js
++++ b/dist/blocks/design-canvas.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CircleIcon, FrameIcon, HandIcon, LayersIcon, MousePointer2Icon, SlidersHorizontalIcon, SquareIcon, TypeIcon } from "lucide-react";
++import { CircleIcon, FrameIcon, HandIcon, LayersIcon, MousePointer2Icon, SlidersHorizontalIcon, SquareIcon, TypeIcon } from "../lib/lucide-fallback.js";
+ import { useRef, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { SkinIcon, useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/blocks/discussion.js b/dist/blocks/discussion.js
+index c4cff1bab72acb556fe4ef2454039d2f74e7e7e9..9aedf7646ccbb3548f964387f723e322b43cd81f 100644
+--- a/dist/blocks/discussion.js
++++ b/dist/blocks/discussion.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CornerDownRightIcon } from "lucide-react";
++import { CornerDownRightIcon } from "../lib/lucide-fallback.js";
+ import { Suspense, lazy, useState } from "react";
+ import { ChatComposer, ChatComposerShell, ChatComposerSubmit, ChatComposerTextarea, ChatComposerToolbar } from "../chat-composer.js";
+ import { ChatMessage, ChatMessageActions, ChatMessageAuthor, ChatMessageAvatar, ChatMessageBody, ChatMessageContent, ChatMessageFooter, ChatMessageHeader, ChatMessageRow, ChatMessageTime } from "../chat-message.js";
+diff --git a/dist/blocks/file-explorer.js b/dist/blocks/file-explorer.js
+index 08e3020b2d057b8db9afb4f254947c0de312a54e..77694abeb8ea9ce3c4901cdd0a649515964acfa1 100644
+--- a/dist/blocks/file-explorer.js
++++ b/dist/blocks/file-explorer.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ChevronLeftIcon, ChevronRightIcon, FileIcon, FolderIcon, MoreHorizontalIcon, SearchIcon, XIcon } from "lucide-react";
++import { ChevronLeftIcon, ChevronRightIcon, FileIcon, FolderIcon, MoreHorizontalIcon, SearchIcon, XIcon } from "../lib/lucide-fallback.js";
+ import { Fragment, useEffect, useId, useRef, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/blocks/settings.js b/dist/blocks/settings.js
+index 565d78e90816de91e1838514670a8dec099dd0a9..87e5caf13405f23a7743429b711600c1c66f36ce 100644
+--- a/dist/blocks/settings.js
++++ b/dist/blocks/settings.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ArrowLeftIcon, SearchIcon, XIcon } from "lucide-react";
++import { ArrowLeftIcon, SearchIcon, XIcon } from "../lib/lucide-fallback.js";
+ import { useEffect, useId, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { prefersReducedMotion } from "../lib/motion.js";
+diff --git a/dist/blocks/theme-toggle.js b/dist/blocks/theme-toggle.js
+index bdbd56617279f02d9846559456a76dfbf95d295c..8a78807d0fc914d7a5628a0c70ab43ed858b1b56 100644
+--- a/dist/blocks/theme-toggle.js
++++ b/dist/blocks/theme-toggle.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ChevronDownIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
++import { ChevronDownIcon, MonitorIcon, MoonIcon, SunIcon } from "../lib/lucide-fallback.js";
+ import { useId } from "react";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/chat-composer-attachment.js b/dist/chat-composer-attachment.js
+index 6ef0c676a107edce1b8fda125d7ec16dcf675f05..db22ba7594be08effa8aba47f2d5c7e248521f13 100644
+--- a/dist/chat-composer-attachment.js
++++ b/dist/chat-composer-attachment.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { XIcon } from "lucide-react";
++import { XIcon } from "./lib/lucide-fallback.js";
+ import { Children, createContext, useContext, useLayoutEffect, useState } from "react";
+ import { useHoldChatComposerOpen } from "./chat-composer.js";
+ import { cn } from "./lib/cn.js";
+diff --git a/dist/chat-composer.js b/dist/chat-composer.js
+index 9cc9f8bd524db2ebee978b2335fec1541e9ff03b..bba63a373a9326454c40193842d6b45dc6cfc64e 100644
+--- a/dist/chat-composer.js
++++ b/dist/chat-composer.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Square } from "lucide-react";
++import { Square } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+ import { useChatComposer } from "./hooks/use-chat-composer.js";
+ import { cn } from "./lib/cn.js";
+diff --git a/dist/chat-layout.js b/dist/chat-layout.js
+index dfc45b53dbf1e33df6ba8d1893c61ff0ddc44342..fb4e515356baf108d218565008ac632a8750c941 100644
+--- a/dist/chat-layout.js
++++ b/dist/chat-layout.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { ArrowDown } from "lucide-react";
++import { ArrowDown } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useState } from "react";
+ import { createPortal } from "react-dom";
+ import { ChatThreadAnnounceContext, ChatThreadDockContext } from "./hooks/use-chat-message.js";
+diff --git a/dist/chat-workspace.js b/dist/chat-workspace.js
+index 8b3ae9d5e04bceae1f268cb6fbf558f5d079ae6d..f739d769b078308beafdee3aa402c62499e017b8 100644
+--- a/dist/chat-workspace.js
++++ b/dist/chat-workspace.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ChevronDown, PanelLeft, PanelRight, PictureInPicture2 } from "lucide-react";
++import { ChevronDown, PanelLeft, PanelRight, PictureInPicture2 } from "./lib/lucide-fallback.js";
+ import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+ import { flushSync } from "react-dom";
+ import { foldPanel } from "./chat-workspace-fold.js";
+diff --git a/dist/context.js b/dist/context.js
+index 45a5502d54120d26a1ab341551251ccdcb3e22eb..f6c8a58d5a4411d6d7bf700cb58047c21f5d55a5 100644
+--- a/dist/context.js
++++ b/dist/context.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { X } from "lucide-react";
++import { X } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useId, useMemo } from "react";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+diff --git a/dist/filter-bar/parts.js b/dist/filter-bar/parts.js
+index 0c167e71211ddd335f647fb20dbc1485445c063d..c41ffd9a6669210ede5fa9f15296212bfcd08785 100644
+--- a/dist/filter-bar/parts.js
++++ b/dist/filter-bar/parts.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { PlusIcon, XIcon } from "lucide-react";
++import { PlusIcon, XIcon } from "../lib/lucide-fallback.js";
+ import { useEffect, useId, useRef } from "react";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/inline-citation.js b/dist/inline-citation.js
+index ce2d136250af0c1b83134b5e5d9d89ded3462b89..fa0176bf6cfa1a701f2fda356572c016d038fbfb 100644
+--- a/dist/inline-citation.js
++++ b/dist/inline-citation.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
++import { ArrowLeft, ArrowRight, ExternalLink } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useRef, useState } from "react";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+diff --git a/node_modules/@ctrl-ui/react/dist/lib/lucide-fallback.js b/dist/lib/lucide-fallback.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b5c38886cd6e35d9deabc067250fba2ea618c85f
+--- /dev/null
++++ b/dist/lib/lucide-fallback.js
+@@ -0,0 +1,114 @@
++// Inkade patch: zero-dependency fallback icons. The SkinProvider maps 100% of
++// the icon keys, so these components are never rendered; they only satisfy imports.
++function fallbackIcon() {
++	return null;
++}
++export {
++	fallbackIcon as ArrowDown,
++	fallbackIcon as ArrowLeft,
++	fallbackIcon as ArrowLeftIcon,
++	fallbackIcon as ArrowRight,
++	fallbackIcon as BlendIcon,
++	fallbackIcon as BoldIcon,
++	fallbackIcon as BotIcon,
++	fallbackIcon as Check,
++	fallbackIcon as CheckIcon,
++	fallbackIcon as ChevronDown,
++	fallbackIcon as ChevronDownIcon,
++	fallbackIcon as ChevronLeft,
++	fallbackIcon as ChevronLeftIcon,
++	fallbackIcon as ChevronRight,
++	fallbackIcon as ChevronRightIcon,
++	fallbackIcon as ChevronsDownUp,
++	fallbackIcon as ChevronsUpDown,
++	fallbackIcon as Circle,
++	fallbackIcon as CircleAlert,
++	fallbackIcon as CircleAlertIcon,
++	fallbackIcon as CircleCheck,
++	fallbackIcon as CircleCheckIcon,
++	fallbackIcon as CircleDashed,
++	fallbackIcon as CircleDashedIcon,
++	fallbackIcon as CircleIcon,
++	fallbackIcon as CirclePause,
++	fallbackIcon as CirclePauseIcon,
++	fallbackIcon as CircleSlash,
++	fallbackIcon as CircleSlashIcon,
++	fallbackIcon as CircleXIcon,
++	fallbackIcon as Clock,
++	fallbackIcon as CloudUpload,
++	fallbackIcon as CodeIcon,
++	fallbackIcon as CopyIcon,
++	fallbackIcon as CornerDownRightIcon,
++	fallbackIcon as ExternalLink,
++	fallbackIcon as EyeIcon,
++	fallbackIcon as EyeOffIcon,
++	fallbackIcon as FileIcon,
++	fallbackIcon as FlagIcon,
++	fallbackIcon as FolderIcon,
++	fallbackIcon as FrameIcon,
++	fallbackIcon as Globe,
++	fallbackIcon as GripHorizontalIcon,
++	fallbackIcon as GripVerticalIcon,
++	fallbackIcon as HandIcon,
++	fallbackIcon as HashIcon,
++	fallbackIcon as Heading1Icon,
++	fallbackIcon as Heading2Icon,
++	fallbackIcon as Heading3Icon,
++	fallbackIcon as HeartIcon,
++	fallbackIcon as ImageIcon,
++	fallbackIcon as InfoIcon,
++	fallbackIcon as ItalicIcon,
++	fallbackIcon as LayersIcon,
++	fallbackIcon as LeafIcon,
++	fallbackIcon as LightbulbIcon,
++	fallbackIcon as Link2Icon,
++	fallbackIcon as LinkIcon,
++	fallbackIcon as ListChecksIcon,
++	fallbackIcon as ListIcon,
++	fallbackIcon as ListOrderedIcon,
++	fallbackIcon as Loader2,
++	fallbackIcon as LoaderCircle,
++	fallbackIcon as MaximizeIcon,
++	fallbackIcon as MenuIcon,
++	fallbackIcon as MicIcon,
++	fallbackIcon as MinusIcon,
++	fallbackIcon as MonitorIcon,
++	fallbackIcon as MoonIcon,
++	fallbackIcon as MoreHorizontal,
++	fallbackIcon as MoreHorizontalIcon,
++	fallbackIcon as MousePointer2Icon,
++	fallbackIcon as PanelLeft,
++	fallbackIcon as PanelLeftIcon,
++	fallbackIcon as PanelRight,
++	fallbackIcon as PencilIcon,
++	fallbackIcon as PencilLine,
++	fallbackIcon as PictureInPicture2,
++	fallbackIcon as PizzaIcon,
++	fallbackIcon as PlaneIcon,
++	fallbackIcon as PlusIcon,
++	fallbackIcon as QuoteIcon,
++	fallbackIcon as RedoIcon,
++	fallbackIcon as RotateCwIcon,
++	fallbackIcon as Search,
++	fallbackIcon as SearchIcon,
++	fallbackIcon as ShieldAlert,
++	fallbackIcon as SlidersHorizontalIcon,
++	fallbackIcon as SmileIcon,
++	fallbackIcon as Square,
++	fallbackIcon as SquareCodeIcon,
++	fallbackIcon as SquareIcon,
++	fallbackIcon as SquareRoundCornerIcon,
++	fallbackIcon as StrikethroughIcon,
++	fallbackIcon as SunIcon,
++	fallbackIcon as TableIcon,
++	fallbackIcon as TextIcon,
++	fallbackIcon as TriangleAlertIcon,
++	fallbackIcon as TypeIcon,
++	fallbackIcon as UndoIcon,
++	fallbackIcon as Unlink2Icon,
++	fallbackIcon as UserIcon,
++	fallbackIcon as VolleyballIcon,
++	fallbackIcon as Volume2Icon,
++	fallbackIcon as X,
++	fallbackIcon as XIcon
++};
+diff --git a/dist/markdown-editor/drag/drag-handle.js b/dist/markdown-editor/drag/drag-handle.js
+index 99538d6ae26d7bb50d2bc3b76a8315caef1742b7..bf1a4bbc7352788f3605bb3447c157f951fd898a 100644
+--- a/dist/markdown-editor/drag/drag-handle.js
++++ b/dist/markdown-editor/drag/drag-handle.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { GripVerticalIcon } from "lucide-react";
++import { GripVerticalIcon } from "../../lib/lucide-fallback.js";
+ import { useEffect, useRef, useState } from "react";
+ import { useSkinIcon } from "../../skin-provider.js";
+ import { Button } from "../../ui/button.js";
+diff --git a/dist/markdown-editor/suggestions.js b/dist/markdown-editor/suggestions.js
+index 8314e72584142685abba9b138bd04241208e8cbc..1f99cbfb4fbd8930f8632d303d6ad029eb171d0d 100644
+--- a/dist/markdown-editor/suggestions.js
++++ b/dist/markdown-editor/suggestions.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Heading1Icon, Heading2Icon, Heading3Icon, ListChecksIcon, ListIcon, ListOrderedIcon, MinusIcon, QuoteIcon, SquareCodeIcon, TableIcon, TextIcon, UserIcon } from "lucide-react";
++import { Heading1Icon, Heading2Icon, Heading3Icon, ListChecksIcon, ListIcon, ListOrderedIcon, MinusIcon, QuoteIcon, SquareCodeIcon, TableIcon, TextIcon, UserIcon } from "../lib/lucide-fallback.js";
+ import { useEffect, useEffectEvent, useMemo } from "react";
+ import { isComposingKey, useTriggerMenu } from "../hooks/use-trigger-menu.js";
+ import { detectTrigger } from "../lib/trigger-detect.js";
+diff --git a/dist/markdown-editor/table/table-controls.js b/dist/markdown-editor/table/table-controls.js
+index e2cc76d333e4722adeee22da1f7ee03c61dd0283..e940cf2ef54c4efab1103633957eb8a88c87fefc 100644
+--- a/dist/markdown-editor/table/table-controls.js
++++ b/dist/markdown-editor/table/table-controls.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { PlusIcon } from "lucide-react";
++import { PlusIcon } from "../../lib/lucide-fallback.js";
+ import { useRef, useState } from "react";
+ import { useSkinIcon } from "../../skin-provider.js";
+ import { Button } from "../../ui/button.js";
+diff --git a/dist/markdown-editor/table/table-grip.js b/dist/markdown-editor/table/table-grip.js
+index f2ed8e81d01cd2d54980ce1985becb6e36347d83..12a6dbeae06bd60f4523ffdc0ff0d01a0db7f647 100644
+--- a/dist/markdown-editor/table/table-grip.js
++++ b/dist/markdown-editor/table/table-grip.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { GripHorizontalIcon, GripVerticalIcon } from "lucide-react";
++import { GripHorizontalIcon, GripVerticalIcon } from "../../lib/lucide-fallback.js";
+ import { useRef, useState } from "react";
+ import { useSkinIcon } from "../../skin-provider.js";
+ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui/dropdown-menu.js";
+diff --git a/dist/markdown-editor/toolbar.js b/dist/markdown-editor/toolbar.js
+index 74801a245ba78f7718c4e9778b6ba6e72ba1e8a5..59e698f24dd1226b1ce407f44af0223bc0ac4458 100644
+--- a/dist/markdown-editor/toolbar.js
++++ b/dist/markdown-editor/toolbar.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { BoldIcon, ChevronDownIcon, CodeIcon, ImageIcon, ItalicIcon, LinkIcon, ListChecksIcon, ListIcon, ListOrderedIcon, QuoteIcon, RedoIcon, SquareCodeIcon, StrikethroughIcon, UndoIcon } from "lucide-react";
++import { BoldIcon, ChevronDownIcon, CodeIcon, ImageIcon, ItalicIcon, LinkIcon, ListChecksIcon, ListIcon, ListOrderedIcon, QuoteIcon, RedoIcon, SquareCodeIcon, StrikethroughIcon, UndoIcon } from "../lib/lucide-fallback.js";
+ import { useId, useRef, useState } from "react";
+ import { ChatComposerAttachment, ChatComposerAttachments } from "../chat-composer-attachment.js";
+ import { useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/source-badge.js b/dist/source-badge.js
+index eea8bbb1eec09c9fde81827a97efcb34de132d1e..e0686d4e7975919cf4e2a855a9ad7eadd212143d 100644
+--- a/dist/source-badge.js
++++ b/dist/source-badge.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Globe } from "lucide-react";
++import { Globe } from "./lib/lucide-fallback.js";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+ import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar.js";
+diff --git a/dist/task-list.js b/dist/task-list.js
+index 95242875a10fd929c990c2120c1b91a57118cad6..80ba176f987c661ebd0fef324b4b4d002c13688f 100644
+--- a/dist/task-list.js
++++ b/dist/task-list.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { ChevronRight, CircleCheck, CircleDashed, Loader2 } from "lucide-react";
++import { ChevronRight, CircleCheck, CircleDashed, Loader2 } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+ import { cn } from "./lib/cn.js";
+ import { useSkinIcon } from "./skin-provider.js";
+diff --git a/dist/tool-approval.js b/dist/tool-approval.js
+index fe07f48fba2d2785f92e1d8e0be4392fda2a6f8c..70f95ced0d5051fcd6725b47a726ac494bd6073a 100644
+--- a/dist/tool-approval.js
++++ b/dist/tool-approval.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { Check, Clock, ShieldAlert, X } from "lucide-react";
++import { Check, Clock, ShieldAlert, X } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useId, useRef } from "react";
+ import { cn } from "./lib/cn.js";
+ import { SkinIcon, useSkinIcon } from "./skin-provider.js";
+diff --git a/dist/ui/accordion.js b/dist/ui/accordion.js
+index 23d63b13806b45c66c3cf20e8fe732afe8202ae8..8984d8f01158f08ae6f6ba9d42f9716c10176798 100644
+--- a/dist/ui/accordion.js
++++ b/dist/ui/accordion.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Accordion as Accordion$1 } from "@base-ui/react/accordion";
+-import { ChevronDown } from "lucide-react";
++import { ChevronDown } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { jsx, jsxs } from "react/jsx-runtime";
+diff --git a/dist/ui/breadcrumb.js b/dist/ui/breadcrumb.js
+index 1c1394d19a792d4f6e79ee1f200b421ee646eee9..599824dcd4414290c9477344ae8bb7b1fd9ca429 100644
+--- a/dist/ui/breadcrumb.js
++++ b/dist/ui/breadcrumb.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { ChevronRight, MoreHorizontal } from "lucide-react";
++import { ChevronRight, MoreHorizontal } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { jsx, jsxs } from "react/jsx-runtime";
+diff --git a/dist/ui/code-diff.js b/dist/ui/code-diff.js
+index 0691c25c79f13afaad3097f62d87b6ad67b86161..c48bdf1d3c5dafdd2543f2f7668da6375ba46710 100644
+--- a/dist/ui/code-diff.js
++++ b/dist/ui/code-diff.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useVirtualizer } from "@tanstack/react-virtual";
+-import { ChevronsDownUp, ChevronsUpDown, CircleSlash, MoreHorizontal } from "lucide-react";
++import { ChevronsDownUp, ChevronsUpDown, CircleSlash, MoreHorizontal } from "../lib/lucide-fallback.js";
+ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { flushSync } from "react-dom";
+ import { useDiffLineSelection } from "../code-diff-selection.js";
+diff --git a/dist/ui/code.js b/dist/ui/code.js
+index 7f1d64f426955c504fc560f3f24a0ad84ecd6c6f..ac5608394262ea0844910b1ef72b204b22bc9e91 100644
+--- a/dist/ui/code.js
++++ b/dist/ui/code.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useVirtualizer } from "@tanstack/react-virtual";
+-import { CheckIcon, CopyIcon } from "lucide-react";
++import { CheckIcon, CopyIcon } from "../lib/lucide-fallback.js";
+ import { Children, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { useCopyToClipboard } from "../hooks/use-copy-to-clipboard.js";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/ui/dropzone.js b/dist/ui/dropzone.js
+index 2636cb443460d18b8ddc88ef3c0e2bf1c1f3a3fe..332f8dd41fe4923c14753b89ad9ce40fc56caced 100644
+--- a/dist/ui/dropzone.js
++++ b/dist/ui/dropzone.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CircleAlertIcon, CloudUpload, FileIcon, LoaderCircle, Search, XIcon } from "lucide-react";
++import { CircleAlertIcon, CloudUpload, FileIcon, LoaderCircle, Search, XIcon } from "../lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useState } from "react";
+ import { useDropzone } from "../hooks/use-dropzone.js";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/ui/emoji-picker.js b/dist/ui/emoji-picker.js
+index 178d6ca0ab28ad5796d7f8f19b01ed8ddf82b624..891e8c6ee9c0ac9fab1efa969f08b881d531a1d6 100644
+--- a/dist/ui/emoji-picker.js
++++ b/dist/ui/emoji-picker.js
+@@ -1,7 +1,7 @@
+ "use client";
+ import { Toolbar } from "@base-ui/react/toolbar";
+ import { EmojiPicker as EmojiPicker$1, defaultEmojiDataResolver } from "frimousse";
+-import { FlagIcon, HandIcon, HashIcon, HeartIcon, LeafIcon, LightbulbIcon, PizzaIcon, PlaneIcon, SearchIcon, SmileIcon, VolleyballIcon } from "lucide-react";
++import { FlagIcon, HandIcon, HashIcon, HeartIcon, LeafIcon, LightbulbIcon, PizzaIcon, PlaneIcon, SearchIcon, SmileIcon, VolleyballIcon } from "../lib/lucide-fallback.js";
+ import { createContext, useContext, useImperativeHandle, useRef, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { SkinIcon, useSkinIcon } from "../skin-provider.js";
+diff --git a/dist/ui/flow.js b/dist/ui/flow.js
+index a53bf950004139b4b81e0a49f811c3f8bceb30d9..810e04c5387f68ebd6ff6b1e4205acee666b2c65 100644
+--- a/dist/ui/flow.js
++++ b/dist/ui/flow.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Background, BackgroundVariant, BaseEdge, EdgeLabelRenderer, Handle, Panel, ReactFlow, useOptionsStore, useReactFlow, useViewportStore } from "@xyflow/react";
+-import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
++import { MaximizeIcon, MinusIcon, PlusIcon } from "../lib/lucide-fallback.js";
+ import "../lib/canvas-grid.js";
+ import { cn } from "../lib/cn.js";
+ import { prefersReducedMotion, readDurationMs } from "../lib/motion.js";
+diff --git a/dist/ui/infinite-canvas.js b/dist/ui/infinite-canvas.js
+index 12a205ce2a7251217558fc1cdab85eea1441dc3d..e601c63ac92972835cf51e1061a58209dc62077f 100644
+--- a/dist/ui/infinite-canvas.js
++++ b/dist/ui/infinite-canvas.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { GripVerticalIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
++import { GripVerticalIcon, MaximizeIcon, MinusIcon, PlusIcon } from "../lib/lucide-fallback.js";
+ import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+ import { cn } from "../lib/cn.js";
+ import { boundedTransform, clampScale } from "../lib/infinite-canvas-camera.js";
+diff --git a/dist/ui/pagination.js b/dist/ui/pagination.js
+index 9ab0f71191681d880a2079c39553e82b6d0f276b..435e0a7026933442036b71c3143be435ca3e326e 100644
+--- a/dist/ui/pagination.js
++++ b/dist/ui/pagination.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
++import { ChevronLeft, ChevronRight, MoreHorizontal } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { jsx, jsxs } from "react/jsx-runtime";
+diff --git a/dist/ui/rich-tooltip.js b/dist/ui/rich-tooltip.js
+index 33abfce79f325a4d5745d3705390d5bf5a2ea05c..e7e385e1fb9b4d258369442a1a089cce5f660747 100644
+--- a/dist/ui/rich-tooltip.js
++++ b/dist/ui/rich-tooltip.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Popover } from "@base-ui/react/popover";
+-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
++import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "../lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { prefersReducedMotion } from "../lib/motion.js";
+diff --git a/dist/ui/sidebar-mobile.js b/dist/ui/sidebar-mobile.js
+index cfed3e16064647a0a8eeb17fd62bf278932bcc8f..625ba24a939e64ae61a64e8603377f73bf0a1af0 100644
+--- a/dist/ui/sidebar-mobile.js
++++ b/dist/ui/sidebar-mobile.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { MenuIcon } from "lucide-react";
++import { MenuIcon } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { SidebarMenuButton } from "./sidebar-menu.js";
+diff --git a/dist/ui/sidebar.js b/dist/ui/sidebar.js
+index d36323acdb96068592a282014c0c6bdd7c63f836..6e37da7680f4de1121fb8af84a0309ab8f0d29d9 100644
+--- a/dist/ui/sidebar.js
++++ b/dist/ui/sidebar.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { PanelLeftIcon } from "lucide-react";
++import { PanelLeftIcon } from "../lib/lucide-fallback.js";
+ import { useState } from "react";
+ import { createPortal } from "react-dom";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/ui/spinner.js b/dist/ui/spinner.js
+index 47aff2988bb5964883e243d92ef758ebe5dcb809..0b36f7aadda760e88d9d9fe84dba11b2f5e35415 100644
+--- a/dist/ui/spinner.js
++++ b/dist/ui/spinner.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { Loader2 } from "lucide-react";
++import { Loader2 } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { useSkinIcon } from "../skin-provider.js";
+ import { jsx, jsxs } from "react/jsx-runtime";
+diff --git a/dist/ui/stepper.js b/dist/ui/stepper.js
+index 29ccee6ce33ba3ec2bbef33322354ff3e64c3c90..c73c652d454dc891f0f381c579897767a5e0a09d 100644
+--- a/dist/ui/stepper.js
++++ b/dist/ui/stepper.js
+@@ -1,5 +1,5 @@
+ "use client";
+-import { CheckIcon, CircleAlertIcon } from "lucide-react";
++import { CheckIcon, CircleAlertIcon } from "../lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useId, useState } from "react";
+ import { cn } from "../lib/cn.js";
+ import { SkinIcon } from "../skin-provider.js";
+diff --git a/dist/ui/tabs.js b/dist/ui/tabs.js
+index 3c933e90ce7accfad194d6985899afa47a375293..8993f510dbfcc2d866e7753ab0ed5a493fdd310a 100644
+--- a/dist/ui/tabs.js
++++ b/dist/ui/tabs.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Tabs as Tabs$1 } from "@base-ui/react/tabs";
+-import { XIcon } from "lucide-react";
++import { XIcon } from "../lib/lucide-fallback.js";
+ import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+ import { flushSync } from "react-dom";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/ui/toast.js b/dist/ui/toast.js
+index 1e4376a6e25fdb054822de39db4305c066d908a9..37642b6294f411ebe93b95be40269d66300566b1 100644
+--- a/dist/ui/toast.js
++++ b/dist/ui/toast.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { Toast } from "@base-ui/react/toast";
+-import { CircleCheckIcon, CircleXIcon, InfoIcon, TriangleAlertIcon } from "lucide-react";
++import { CircleCheckIcon, CircleXIcon, InfoIcon, TriangleAlertIcon } from "../lib/lucide-fallback.js";
+ import { cn } from "../lib/cn.js";
+ import { PopupCloseButton } from "../popup-parts.js";
+ import { skinScopeAttributes } from "../skin.js";
+diff --git a/dist/ui/tree.js b/dist/ui/tree.js
+index 97fe84a1d2a9522e1b3eb854ffb847ae3ccc13d9..d7040cb876aa2e0d9f9d124ce42bba994a4711a2 100644
+--- a/dist/ui/tree.js
++++ b/dist/ui/tree.js
+@@ -1,7 +1,7 @@
+ "use client";
+ import { Collapsible } from "@base-ui/react/collapsible";
+ import { useRender } from "@base-ui/react/use-render";
+-import { ChevronRightIcon } from "lucide-react";
++import { ChevronRightIcon } from "../lib/lucide-fallback.js";
+ import { Children, createContext, isValidElement, useContext, useEffect, useId, useRef, useState } from "react";
+ import { TrackHighlight } from "../extensions/track-highlight.js";
+ import { cn } from "../lib/cn.js";
+diff --git a/dist/user-ask.js b/dist/user-ask.js
+index 20b1e9a6d8a6c4ba31734b11cff289fe8d272708..bd7f15f5f96f523066c2252a707b3998edc0d33c 100644
+--- a/dist/user-ask.js
++++ b/dist/user-ask.js
+@@ -1,6 +1,6 @@
+ "use client";
+ import { useRender } from "@base-ui/react/use-render";
+-import { Check, ChevronLeft, ChevronRight, PencilLine } from "lucide-react";
++import { Check, ChevronLeft, ChevronRight, PencilLine } from "./lib/lucide-fallback.js";
+ import { createContext, useContext, useEffect, useId, useRef } from "react";
+ import { useUserAsk } from "./hooks/use-user-ask.js";
+ import { cn } from "./lib/cn.js";

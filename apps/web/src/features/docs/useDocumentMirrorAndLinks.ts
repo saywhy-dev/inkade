@@ -12,7 +12,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import type { WorkspaceOutlineSearchMatch } from "@inkade/editor";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -23,8 +23,6 @@ export interface UseDocumentMirrorAndLinksOptions {
   readonly documentId: DocumentId;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly isLgUp: boolean;
-  readonly embeddedInList: boolean;
-  readonly externalSplitDocId?: DocumentId | null | undefined;
   readonly setHighlightedNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
 }
 
@@ -32,8 +30,6 @@ export function useDocumentMirrorAndLinks({
   documentId,
   workspaceDocs,
   isLgUp,
-  embeddedInList,
-  externalSplitDocId,
   setHighlightedNodeId,
 }: UseDocumentMirrorAndLinksOptions) {
   const { t } = useInkadeTranslation();
@@ -41,60 +37,23 @@ export function useDocumentMirrorAndLinks({
   const navigation = useAppNavigation();
   const queryClient = useQueryClient();
 
-  const isHostSplitManaged = !embeddedInList;
   const globalSplitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
   const globalSplitMode = useWorkspaceTabsStore((s) => s.splitMode);
-  const globalSplitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
-  const [localSplitMode, setLocalSplitMode] = useState<SplitMode>("closed");
-  const [localSplitDocId, setLocalSplitDocId] = useState<DocumentId | null>(null);
-  const splitMode: SplitMode = isHostSplitManaged
-    ? globalSplitOpen
-      ? globalSplitMode
-      : "closed"
-    : localSplitMode;
-  const splitDocId = isHostSplitManaged ? globalSplitDocId : localSplitDocId;
-  const setSplitMode = useCallback(
-    (next: React.SetStateAction<SplitMode>) => {
-      if (isHostSplitManaged) {
-        const currentState = useWorkspaceTabsStore.getState();
-        const prev: SplitMode = currentState.splitOpen ? currentState.splitMode : "closed";
-        const resolved = typeof next === "function" ? next(prev) : next;
-        currentState.setSplitMode(resolved);
-        return;
-      }
-      setLocalSplitMode(next);
-    },
-    [isHostSplitManaged],
-  );
-  const setSplitDocId = useCallback(
-    (next: React.SetStateAction<DocumentId | null>) => {
-      if (isHostSplitManaged) {
-        const currentState = useWorkspaceTabsStore.getState();
-        const resolved = typeof next === "function" ? next(currentState.splitDocId) : next;
-        currentState.setSplitDocId(resolved);
-        return;
-      }
-      setLocalSplitDocId(next);
-    },
-    [isHostSplitManaged],
-  );
+  const splitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
+  const splitMode: SplitMode = globalSplitOpen ? globalSplitMode : "closed";
 
-  useEffect(() => {
-    if (externalSplitDocId && externalSplitDocId !== documentId) {
-      setSplitDocId(externalSplitDocId);
-      setSplitMode("doc");
-      useWorkspaceShellStore.getState().setInspectorOpen(false);
-    }
-  }, [externalSplitDocId, documentId, setSplitDocId, setSplitMode]);
+  const setSplitMode = useCallback((next: React.SetStateAction<SplitMode>) => {
+    const currentState = useWorkspaceTabsStore.getState();
+    const prev: SplitMode = currentState.splitOpen ? currentState.splitMode : "closed";
+    const resolved = typeof next === "function" ? next(prev) : next;
+    currentState.setSplitMode(resolved);
+  }, []);
 
-  useEffect(() => {
-    if (!isHostSplitManaged && splitDocId === documentId) {
-      setSplitDocId(null);
-      if (splitMode === "doc") {
-        setSplitMode("closed");
-      }
-    }
-  }, [documentId, isHostSplitManaged, setSplitDocId, setSplitMode, splitDocId, splitMode]);
+  const setSplitDocId = useCallback((next: React.SetStateAction<DocumentId | null>) => {
+    const currentState = useWorkspaceTabsStore.getState();
+    const resolved = typeof next === "function" ? next(currentState.splitDocId) : next;
+    currentState.setSplitDocId(resolved);
+  }, []);
 
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string, event?: React.MouseEvent): void => {
@@ -107,9 +66,7 @@ export function useDocumentMirrorAndLinks({
       );
       if (matched) {
         if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
-          setSplitDocId(matched.id);
-          setSplitMode("doc");
-          useWorkspaceShellStore.getState().setInspectorOpen(false);
+          useWorkspaceShellStore.getState().openSplitDocument(matched.id);
           return;
         }
         navigation.openDocument(matched.id);
@@ -117,7 +74,7 @@ export function useDocumentMirrorAndLinks({
         inkadeNotifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));
       }
     },
-    [isLgUp, navigation, setSplitDocId, setSplitMode, t, workspaceDocs],
+    [isLgUp, navigation, t, workspaceDocs],
   );
 
   const handleSearchWorkspaceNodes = useCallback(

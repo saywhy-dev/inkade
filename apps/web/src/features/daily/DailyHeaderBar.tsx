@@ -122,7 +122,7 @@ export function DailyHeaderBar({
               variant={reviewedAt ? "secondary" : "ghost"}
             >
               {reviewedAt ? (
-                <CheckCircleIcon className="size-3.5 text-success-foreground" />
+                <CheckCircleIcon className="size-3.5 text-success-text" />
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
@@ -266,7 +266,7 @@ export function DailyHeaderBar({
                   onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
                 >
                   {reviewedAt ? (
-                    <CheckCircleIcon className="text-success-foreground" />
+                    <CheckCircleIcon className="text-success-text" />
                   ) : (
                     <CircleDashedIcon />
                   )}

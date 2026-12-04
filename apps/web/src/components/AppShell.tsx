@@ -3,7 +3,6 @@ import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
 import {
   cn,
   Drawer,
-  DrawerContent,
   DrawerHeader,
   DrawerPopup,
   DrawerTitle,
@@ -61,7 +60,6 @@ function AppShellInner(): React.ReactElement {
   const {
     routeMeta,
     realtime,
-    embedBridgeConnected,
     blockerBlocked,
     leavingSavePending,
     unsavedConfirmMessage,
@@ -223,7 +221,6 @@ function AppShellInner(): React.ReactElement {
       <div
         className={cn(
           "inkade-shell-root flex h-svh w-full overflow-hidden text-foreground",
-          embedBridgeConnected && "inkade-host-bridge",
           isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background",
         )}
       >
@@ -279,7 +276,7 @@ function AppShellInner(): React.ReactElement {
               <DrawerHeader className="sr-only">
                 <DrawerTitle>{t("nav.navMenu")}</DrawerTitle>
               </DrawerHeader>
-              <DrawerContent className="h-full">{renderSidebar("drawer")}</DrawerContent>
+              <div className="min-h-0 flex-1 overflow-hidden">{renderSidebar("drawer")}</div>
             </DrawerPopup>
           </Drawer>
         ) : null}
@@ -292,7 +289,7 @@ function AppShellInner(): React.ReactElement {
         >
           {realtime.state === "reconnecting" ? (
             <div
-              className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-foreground"
+              className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"
             >
               <WiFiOffIcon className="size-3.5" />

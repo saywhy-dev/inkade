@@ -3,8 +3,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CopyButton } from "./copy-button.tsx";
 import { clampPaneWidth, ResizeHandle } from "./resize-handle.tsx";
-import { computeOpticalFadeOpacities, ScrollArea } from "./scroll-area.tsx";
-import { Spinner } from "./spinner.tsx";
+import { computeOpticalFadeOpacities, ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
+import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 
 describe("resize-handle", () => {
   it("clamps pane widths within [minWidth, maxWidth] and handles non-finite inputs", () => {
@@ -52,20 +52,19 @@ describe("resize-handle", () => {
     expect(horizontalHtml).toContain("data-slot=\"resize-handle-grip\"");
   });
 
-  it("exposes data-scroll-fade & opticalFade on ScrollArea, layered CopyButton, and essential-pulse Spinner", () => {
+  it("exposes the Control UI ScrollArea contract, layered CopyButton, and essential-pulse Spinner", () => {
     const scrollHtml = renderToStaticMarkup(
       React.createElement(ScrollArea, { scrollFade: true }, "Content"),
     );
-    expect(scrollHtml).toContain("data-scroll-fade=\"true\"");
+    expect(scrollHtml).toContain('data-control-ui="scroll-area"');
+    expect(scrollHtml).toContain('data-slot="viewport"');
+    expect(scrollHtml).toContain('data-mask="true"');
 
     const opticalHtml = renderToStaticMarkup(
-      React.createElement(ScrollArea, { opticalFade: true, opticalFadeTone: "sidebar" }, "Content"),
+      React.createElement(ScrollArea, { opticalFade: true }, "Content"),
     );
-    expect(opticalHtml).toContain("data-optical-fade=\"true\"");
-    expect(opticalHtml).toContain("data-slot=\"scroll-area-optical-fade-top\"");
-    expect(opticalHtml).toContain("data-slot=\"scroll-area-optical-fade-bottom\"");
-    expect(opticalHtml).toContain("backdrop-blur-[1px]");
-    expect(opticalHtml).toContain("backdrop-blur-[4px]");
+    expect(opticalHtml).not.toContain('data-blur="true"');
+    expect(opticalHtml).toContain('data-mask="true"');
 
     expect(
       computeOpticalFadeOpacities({ scrollTop: 0, scrollHeight: 500, clientHeight: 200 }),
@@ -91,7 +90,8 @@ describe("resize-handle", () => {
     expect(copyHtml).toContain("Copy token");
 
     const spinnerHtml = renderToStaticMarkup(React.createElement(Spinner));
-    expect(spinnerHtml).toContain("data-motion-essential=\"pulse\"");
-    expect(spinnerHtml).toContain("data-slot=\"spinner\"");
+    expect(spinnerHtml).toContain('data-control-ui="spinner"');
+    expect(spinnerHtml).toContain('role="status"');
+    expect(spinnerHtml).toContain("sr-only");
   });
 });

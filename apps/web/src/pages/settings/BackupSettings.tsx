@@ -4,7 +4,7 @@ import type React from "react";
 import { BackupExportTab } from "./BackupExportTab.tsx";
 import { BackupImportTab } from "./BackupImportTab.tsx";
 import { BackupIngestTab } from "./BackupIngestTab.tsx";
-import { SettingsSectionHeader } from "./SettingRow.tsx";
+import { SettingsSectionHeader } from "@inkade/ui";
 
 export function BackupSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();

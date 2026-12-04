@@ -5,6 +5,7 @@ import {
   useVirtualizer,
   type Virtualizer,
 } from "@tanstack/react-virtual";
+import { isScrollAreaViewport } from "@inkade/ui";
 import { useMemo, useState } from "react";
 import { useIsomorphicLayoutEffect } from "usehooks-ts";
 
@@ -146,7 +147,7 @@ export function findScrollableAncestor(element: HTMLElement | null): HTMLElement
   if (typeof window === "undefined") return null;
   let current = element?.parentElement ?? null;
   while (current) {
-    if (current.getAttribute("data-slot") === "scroll-area-viewport") {
+    if (isScrollAreaViewport(current)) {
       return current;
     }
     const overflowY = window.getComputedStyle(current).overflowY;

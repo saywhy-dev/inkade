@@ -4,7 +4,7 @@ import type { ClipLookupResult, ClipperTemplate, HighlightColor, Space, SpaceId 
 import { create } from "zustand";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { WebExtTab } from "../../shared/webext.ts";
-import type { TagSuggestionItem } from "../TagChipsInput.tsx";
+import type { TagSuggestionItem } from "@inkade/ui/composites";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 
 export interface PopupStoreState {

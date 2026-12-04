@@ -128,7 +128,7 @@ export function DailyReviewCard<TDoc extends DailyReviewDocCandidate>({
                   </button>
                   <div className="flex shrink-0 items-center gap-1">
                     {reason === "pinned" && (
-                      <PinIcon className="size-3 text-amber-500 dark:text-amber-400" />
+                      <PinIcon className="size-3 text-amber-500 dark:text-warning" />
                     )}
                     <Badge size="sm" variant="outline">
                       {ageDays >= 1

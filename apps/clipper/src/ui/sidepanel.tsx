@@ -1,4 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
+import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab } from "@inkade/ui/primitives";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { SettingsIcon } from "@solar-icons/react/linear/settings";
@@ -166,7 +167,9 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <InkadeI18nProvider>
-      <SidePanelView />
+      <InkadeSkinBoundary>
+        <SidePanelView />
+      </InkadeSkinBoundary>
     </InkadeI18nProvider>,
   );
 }

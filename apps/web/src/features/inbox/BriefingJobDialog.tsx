@@ -1,11 +1,9 @@
 import type {
   AdeThreadBinding,
-  ApiTokenId,
   ApiTokenRecord,
   BriefingJobId,
   Space,
   SpaceId,
-  ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -95,7 +93,7 @@ function BriefingBasicAndExecutionFields({
         {isAdmin ? (
           <div className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-foreground">{t("briefings.fieldTokenPolicy")}</span>
-            <Select onValueChange={(v) => setDraft((p) => ({ ...p, tokenRuleId: v && v !== "__none__" ? (v as ApiTokenId) : null }))} value={draft.tokenRuleId ?? "__none__"}>
+            <Select onValueChange={(v) => setDraft((p) => ({ ...p, tokenRuleId: v && v !== "__none__" ? v : null }))} value={draft.tokenRuleId ?? "__none__"}>
               <SelectTrigger size="sm"><SelectValue>{selectedTokenLabel}</SelectValue></SelectTrigger>
               <SelectPopup>
                 <SelectItem value="__none__">{t("briefings.fieldTokenPolicyNone")}</SelectItem>
@@ -109,7 +107,7 @@ function BriefingBasicAndExecutionFields({
       {draft.executionPath === "external_ade" ? (
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldBinding")}</span>
-          <Select onValueChange={(v) => setDraft((p) => ({ ...p, bindingId: v && v !== "__none__" ? (v as ThreadBindingId) : null }))} value={draft.bindingId ?? "__none__"}>
+          <Select onValueChange={(v) => setDraft((p) => ({ ...p, bindingId: v && v !== "__none__" ? v : null }))} value={draft.bindingId ?? "__none__"}>
             <SelectTrigger size="sm"><SelectValue>{selectedBindingLabel}</SelectValue></SelectTrigger>
             <SelectPopup>
               <SelectItem value="__none__">{t("briefings.fieldBindingNone")}</SelectItem>

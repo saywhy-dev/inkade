@@ -1,15 +1,19 @@
-import { type DocumentId, type DocumentKind, type DocumentRecord } from "@inkade/core";
+import {
+  safeDecodeUriComponent,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentRecord,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeDocuments } from "@inkade/sdk/react";
-import { Button, cn, ListTreeIcon } from "@inkade/ui";
+import { Button, cn, ListTreeIcon, Tabs, TabsList, TabsTab } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ChatSquareLineIcon } from "@solar-icons/react/linear/chat-square-line";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { CloseIcon } from "@solar-icons/react/linear/close";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { FolderTreeIcon } from "@solar-icons/react/linear/folder-tree";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
@@ -116,6 +120,17 @@ export function WorkspaceTabStrip({
       }
     }
 
+    // TanStack Router can expose a transient snapshot where location.pathname already
+    // points at the next document while matches still carry the previous docId.
+    // Syncing that would rewrite a tab with a mismatched (path, docId) pair, so skip
+    // until the route snapshot is consistent.
+    if (tabInput.routeKind === "doc" && tabInput.docId && pathname.startsWith("/docs/")) {
+      const pathDocId = safeDecodeUriComponent(
+        pathname.slice("/docs/".length).split("/")[0] ?? "",
+      );
+      if (pathDocId && pathDocId !== tabInput.docId) return;
+    }
+
     const store = useWorkspaceTabsStore.getState();
     const resolvedBasePath = resolvedTabInput.path.split("?")[0] ?? resolvedTabInput.path;
     const existingTab = store.tabs.find(
@@ -154,13 +169,23 @@ export function WorkspaceTabStrip({
   }
 
   return (
-    <div
-      aria-label={t("tabs.enableLabel")}
-      className="hidden h-8 shrink-0 items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
+    <Tabs
+      className="hidden h-8 shrink-0 flex-row! items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
       data-testid="workspace-tab-strip"
-      role="tablist"
+      onValueChange={(id) => {
+        const target = activateTab(id);
+        if (target) {
+          onNavigatePath(target.path);
+        }
+      }}
+      value={activeTabId ?? ""}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
+      <TabsList
+        aria-label={t("tabs.enableLabel")}
+        className="no-scrollbar min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        scrollable
+        variant="strip"
+      >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const displayTitle =
@@ -168,15 +193,21 @@ export function WorkspaceTabStrip({
               ? (docLookup.get(tab.docId)?.title ?? tab.title)
               : tab.title;
           return (
-            <div
-              aria-selected={isActive}
+            <TabsTab
               className={cn(
-                "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+                "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border pl-2 pr-7 text-xs transition-colors",
                 isActive
                   ? "border-border/80 bg-background font-medium text-foreground shadow-2xs"
                   : "border-transparent bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
               )}
+              closeLabel={t("tabs.closeTab")}
               key={tab.id}
+              onClose={() => {
+                const next = closeTab(tab.id);
+                if (isActive && next) {
+                  onNavigatePath(next.path);
+                }
+              }}
               onMouseDown={(event) => {
                 if (event.button === 1) {
                   event.preventDefault();
@@ -186,45 +217,15 @@ export function WorkspaceTabStrip({
                   }
                 }
               }}
-              role="tab"
+              title={displayTitle}
+              value={tab.id}
             >
-              <button
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left focus-visible:outline-none"
-                onClick={() => {
-                  const target = activateTab(tab.id);
-                  if (target) {
-                    onNavigatePath(target.path);
-                  }
-                }}
-                title={displayTitle}
-                type="button"
-              >
-                {renderTabIcon(tab)}
-                <span className="truncate">{displayTitle}</span>
-              </button>
-
-              <button
-                aria-label={t("tabs.closeTab")}
-                className={cn(
-                  "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground",
-                  isActive ? "opacity-75 hover:opacity-100" : "opacity-0 group-hover:opacity-100",
-                )}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  const next = closeTab(tab.id);
-                  if (isActive && next) {
-                    onNavigatePath(next.path);
-                  }
-                }}
-                title={t("tabs.closeTab")}
-                type="button"
-              >
-                <CloseIcon className="size-3" />
-              </button>
-            </div>
+              {renderTabIcon(tab)}
+              <span className="truncate">{displayTitle}</span>
+            </TabsTab>
           );
         })}
-      </div>
+      </TabsList>
 
       <div className="flex shrink-0 items-center gap-0.5 pl-1">
         {closedTabs.length > 0 ? (
@@ -254,7 +255,7 @@ export function WorkspaceTabStrip({
           <AddIcon className="size-3.5" />
         </Button>
       </div>
-    </div>
+    </Tabs>
   );
 }
 

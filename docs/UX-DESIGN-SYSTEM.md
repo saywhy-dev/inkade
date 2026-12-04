@@ -111,23 +111,31 @@
 
 ```text
 packages/ui/src/
-├── theme/
-│   ├── tokens.css        # 源自 @coss/style 的 Tailwind v4 @theme inline + 亮/暗 CSS 变量 + .inkade-prose 排版规则
-│   └── host-bridge.css   # 允许外部 ADE 宿主通过 CSS 变量注入自身背景/前景色
-├── primitives/           # 从 cosscom/ui (@base-ui/react) 引入并持有源码的基础组件（MIT）
-│   └── button, badge, card, dialog, drawer, preview-card, command, toolbar,
-│       segmented-control, tabs, sidebar, popover, menu, input, select, switch,
-│       toast, tooltip, skeleton, empty, scroll-area, separator...
-├── patterns/             # Inkade 业务复合积木（纯 React + props，不耦合具体路由）
-│   ├── AdeThreadChip.tsx # 胶囊 + PreviewCard 悬停摘要
-│   ├── OutlineTreeEditor.tsx
-│   ├── ArticleReader.tsx # react-markdown + shiki + mermaid + TOC + 划词 Toolbar
-│   ├── ArticleEditor.tsx # Tiptap MIT + Markdown 源码双模
-│   ├── DiffViewer.tsx    # 基于 @inkade/core diff 结果的审阅视图
-│   ├── BacklinksPanel.tsx
-│   └── ScopeTreePicker.tsx
-└── index.ts
+├── control-ui/                  # Control UI 接入门面（唯一组件实现源 = @ctrl-ui/react）
+│   ├── control-ui.css           # Web 按需 recipe 闭包（theme.css 首位，永不 styles/index.css）
+│   ├── control-ui-clipper.css   # Clipper 轻量按需集（~23 recipe）
+│   ├── skin.tsx                 # InkadeSkinBoundary / INKADE_SKIN_IDS / INKADE_SKIN_ICONS
+│   ├── labels.ts                # controlUi.* i18n 槽位
+│   └── adapters/                # Inkade → Control UI 无缝适配器（props/命名兼容）
+├── primitives/                  # 轻量单一 Barrel（@inkade/ui/primitives，Clipper 入口）
+├── composites/                  # 11 组零业务纯 UI 组合件（@inkade/ui/composites）
+│   ├── TagChipsInput.tsx        # renderTag 注入，默认纯 Badge chip
+│   ├── SettingRow.tsx           # SettingsGroup / SettingRow / DangerZone / SectionHeader
+│   ├── FloatingBulkActionBar.tsx
+│   ├── EmptyState.tsx           # EmptyState + SettingsEmptyCard
+│   ├── ConfirmActionDialog.tsx
+│   ├── CopyableField.tsx
+│   ├── MonoPreviewBlock.tsx
+│   ├── KeyValueGrid.tsx
+│   ├── InlineCallout.tsx
+│   ├── SidebarHoverPeek.tsx
+│   └── KbdChordGroup.tsx
+├── vendor/skins/                # 官方纯 CSS 皮肤（modern-apple / linear；refined 随 npm 包）
+├── theme/tokens.css             # Inkade 亮/暗/四表面/四强调色 + 字体/动效/radius 种子
+└── index.ts                     # 显式命名导出（0 行 export *）
 ```
+
+> **分层纪律**：`packages/editor`（`ArticleEditor`/`ArticleReader`/`OutlineTreeEditor`/`DiffViewer` 等编辑器高阶件）已独立成包；`apps/web/src/features/*` 承载业务组件。`packages/ui` 只保留无状态 UI 原语、Control UI 门面与纯组合件，禁止 `@inkade/core` / `@inkade/sdk`。
 
 ### 4.2 视觉色彩、圆角与表面克制令牌（V8 UX Craft）
 
@@ -154,3 +162,36 @@ packages/ui/src/
 3. **连接与离线反馈**：SSE 断开自动指数退避重连，并在顶部出现极细微的非侵入式重连提示条；重连成功后自动利用 `Last-Event-ID` 同步错过的增量状态。
 4. **结构化加载与空状态**：禁止全屏粗暴 spinner，使用匹配真实排版的 `Skeleton` 与指导明确操作路径的 `Empty` 状态卡片。
 5. **键盘与无障碍**：基于 Base UI 原生 ARIA 与焦点管理，所有模态框、浮层、下拉菜单、侧滑抽屉均支持键盘闭环操作。
+
+### 4.3 多皮肤架构（4 Surface × 4 Accent × 4 Skin）
+
+- **四种 Inkade Surface**（Paper Light / Night / Slate / Sepia）由 `html` 的 `data-surface` / `data-paper` 驱动；
+  **四种强调色**（indigo / sage / terracotta / mono）由 `data-accent` 驱动；**四套 Control UI Skin**
+  （`inkade` / `refined` / `modern-apple` / `linear`）由内容子树根 `<div data-skin>` 驱动，互不叠加作用域。
+- `<InkadeSkinBoundary skin={createInkadeSkin({ id: uiSkinId })}>` 只渲染 `<div data-skin={id}>`；
+  `skin.id` 必须与 DOM 属性逐字一致，`data-skin` 严禁挂到 `<html>`，skin 对象严禁携带
+  `colorScheme` / `motion`（否则会劫持 `.dark` 与 `data-motion="reduced-pulse"`）。
+- **圆角种子代数**：`[data-skin="inkade"]` 内 `--radius: 3px` 为种子，`--radius-control/field/panel/scene`
+  显式锁定为 6/6/10/12px；其余皮肤使用各自 `theme.css` 的 `--radius` 种子（refined 10px、
+  modern-apple 10px、linear 4px），由各皮肤 `[data-skin][data-skin]` 规则覆盖，绝不继承
+  Inkade `:root` 的结果值 `--radius: 6px` 造成 6 倍膨胀。
+- **字体栈**：每个非 inkade 皮肤显式重申 `"Inter", "PingFang SC", "Noto Sans SC"`，避免皮肤自带的
+  `--font-sans` 丢失中文回退。
+- **双层 Token 桥接**：`theme.css` 的 `:where(:root, [data-skin])` 为 0 特异性，Inkade `:root` 与
+  `[data-skin="inkade"]` 桥接（8 个 `--z-*`、`--font-*`、实体 `--muted/--accent/--secondary`）始终生效；
+  Inkade 侧浮层层级统一使用 `--inkade-shadow-overlay`（避免与 CU `@theme inline` 冲突）。
+- **设置入口**：`AppearanceSettings` 提供「界面皮肤」选择组，持久化于 `preferences-store.uiSkinId`。
+
+### 6.3 Control UI 上游升级常青 SOP（5 步标准流，锁定基线 `@ctrl-ui/react@0.15.0`）
+
+1. **一键升级**：`bun update @ctrl-ui/react`；若 `patches/@ctrl-ui+react@0.15.0.patch` 冲突，重新执行
+   `bun patch @ctrl-ui/react` → 剥离 `lucide-react` 静态 fallback（替换为 `dist/lib/lucide-fallback.js`）
+   → `bun patch --commit`，并确认 patch 文件名与 `package.json` `patchedDependencies` 一致。
+2. **三项增量对比**：对比 `dist/skin.d.ts` 的 `SkinIconName` 新增键 → 补 `INKADE_SKIN_ICONS`（当前覆盖
+   89/89）；对比 `dist/styles/theme.css` 与新增 recipe（新的 `--z-*`/单提供者变量/默认英文 prop）→ 更新
+   `control-ui.css` 与 `labels.ts`；若皮肤 registry 更新，核对 `vendor/skins/*` 的 knob 变量名。
+3. **门禁全跑**：`bun install --frozen-lockfile` + `check:licenses/i18n/motion/lint/typecheck/test/build`
+   + `apps/clipper` 的 `verify`（styles ≤ 500 KB、page scripts 预算、重依赖黑名单）。
+4. **实浏览器抽样**：跑全量 15 个 E2E，并按 Wave 6 六维探针抽样多皮肤 / 中文 / z-index / 圆角。
+5. **锁定基线**：在提交信息与本文件记录新的 `@ctrl-ui/react` 版本号，保持通道 3（npm 唯一组件源 +
+   薄门面 + 按需皮肤）不变。

@@ -30,7 +30,7 @@ export function OfflineDeadLetterCard({
 
   return (
     <Card className="gap-2 rounded-lg border-destructive/40 px-3 py-2.5">
-      <div className="flex items-center gap-1.5 text-destructive-foreground">
+      <div className="flex items-center gap-1.5 text-destructive-text">
         <DangerTriangleIcon className="size-3.5 shrink-0" />
         <strong className="text-xs font-semibold tabular-nums">
           {t("clipper.offlineDeadLetterTitle", { count: items.length })}
@@ -47,7 +47,7 @@ export function OfflineDeadLetterCard({
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-xs font-medium text-foreground">{item.label}</span>
                 {item.lastError ? (
-                  <span className="line-clamp-2 text-[11px] text-destructive-foreground">
+                  <span className="line-clamp-2 text-[11px] text-destructive-text">
                     {item.lastErrorDetail?.status !== undefined
                       ? `${item.lastErrorDetail.status} · ${item.lastError}`
                       : item.lastError}

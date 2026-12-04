@@ -133,7 +133,7 @@ function AddCalendarSubscriptionForm({
         </Button>
       </div>
       {inlineError && (
-        <p className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300" role="alert">
+        <p className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning-text" role="alert">
           {inlineError}
         </p>
       )}

@@ -265,7 +265,7 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await expect(page.getByRole("button", { name: "分栏对比" })).toBeVisible();
 
     await page.getByRole("button", { name: "分栏对比" }).click();
-    await expect(page.locator("table.table-fixed")).toBeVisible();
+    await expect(page.locator('[data-control-ui="code-diff"]').first()).toBeVisible();
     await page.getByRole("button", { name: "收起对比" }).click();
 
     // 6. Desktop Split Pane side-by-side view

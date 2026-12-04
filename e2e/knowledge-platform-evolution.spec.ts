@@ -426,32 +426,33 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(schemaDialog.getByTestId("space-schema-editor")).toBeVisible();
 
     // Add 4 typed schema fields: select, number, date, checkbox
-    const openSelectPopup = page.locator('[data-slot="select-popup"][data-open]');
+    const openSelectPopup = () =>
+      page.locator('[data-control-ui="select"][data-slot="content"][data-open]');
     const addFieldBtn = schemaDialog.getByRole("button", { name: "添加字段" });
     await addFieldBtn.click();
     await schemaDialog.getByLabel("显示名称").nth(0).fill("阶段");
     await schemaDialog.getByLabel("字段键名").nth(0).fill("stage");
     await schemaDialog.getByLabel("字段类型").nth(0).click();
-    await openSelectPopup.getByRole("option", { name: "单选" }).click();
+    await openSelectPopup().getByRole("option", { name: "单选" }).click();
     await schemaDialog.locator("textarea").last().fill("draft|草稿|slate\ndone|完成|emerald");
 
     await addFieldBtn.click();
     await schemaDialog.getByLabel("显示名称").nth(1).fill("预算");
     await schemaDialog.getByLabel("字段键名").nth(1).fill("budget");
     await schemaDialog.getByLabel("字段类型").nth(1).click();
-    await openSelectPopup.getByRole("option", { name: "数字" }).click();
+    await openSelectPopup().getByRole("option", { name: "数字" }).click();
 
     await addFieldBtn.click();
     await schemaDialog.getByLabel("显示名称").nth(2).fill("评审日");
     await schemaDialog.getByLabel("字段键名").nth(2).fill("review_date");
     await schemaDialog.getByLabel("字段类型").nth(2).click();
-    await openSelectPopup.getByRole("option", { name: "日期" }).click();
+    await openSelectPopup().getByRole("option", { name: "日期" }).click();
 
     await addFieldBtn.click();
     await schemaDialog.getByLabel("显示名称").nth(3).fill("通过");
     await schemaDialog.getByLabel("字段键名").nth(3).fill("approved");
     await schemaDialog.getByLabel("字段类型").nth(3).click();
-    await openSelectPopup.getByRole("option", { name: "复选框" }).click();
+    await openSelectPopup().getByRole("option", { name: "复选框" }).click();
 
     const saveSchemaResp = page.waitForResponse(
       (res) =>
@@ -906,7 +907,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(tabA).toBeVisible();
     await expect(tabB).toBeVisible();
 
-    await tabA.getByRole("button").first().click();
+    await tabA.click();
     await expect(page).toHaveURL(new RegExp(`/docs/${docA.body.document.id}`));
 
     // Open Split View side-by-side via Document Header More menu

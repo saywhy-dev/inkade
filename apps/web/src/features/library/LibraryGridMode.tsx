@@ -185,7 +185,7 @@ export function LibraryGridMode({
                                 "absolute inset-0 flex items-center justify-center transition-opacity",
                                 selectedDocIds.size > 0 || isBulkSelected
                                   ? "opacity-100"
-                                  : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100",
+                                  : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100",
                               )}
                             >
                               <Checkbox
@@ -233,8 +233,8 @@ export function LibraryGridMode({
                           >
                             {doc.pinned ? (
                               <>
-                                <PinIcon className="text-amber-500 dark:text-amber-400 group-hover/pin:hidden" />
-                                <PinOffIcon className="hidden text-amber-500 dark:text-amber-400 group-hover/pin:block" />
+                                <PinIcon className="text-amber-500 dark:text-warning group-hover/pin:hidden" />
+                                <PinOffIcon className="hidden text-amber-500 dark:text-warning group-hover/pin:block" />
                               </>
                             ) : (
                               <PinIcon className="text-muted-foreground" />

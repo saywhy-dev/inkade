@@ -58,7 +58,7 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
           );
         })}
       </div>
-      <div className="pointer-events-none invisible absolute top-0 right-full z-30 mr-2 max-h-[65vh] w-60 overflow-y-auto rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-2.5 opacity-0 shadow-[var(--shadow-overlay)] backdrop-blur-md transition-[opacity,visibility] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] [scrollbar-gutter:stable] group-hover/scrubber:pointer-events-auto group-hover/scrubber:visible group-hover/scrubber:opacity-100">
+      <div className="pointer-events-none invisible absolute top-0 right-full z-30 mr-2 max-h-[65vh] w-60 overflow-y-auto rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-2.5 opacity-0 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[opacity,visibility] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] [scrollbar-gutter:stable] group-hover/scrubber:pointer-events-auto group-hover/scrubber:visible group-hover/scrubber:opacity-100">
         <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {outlineTitle}
         </p>

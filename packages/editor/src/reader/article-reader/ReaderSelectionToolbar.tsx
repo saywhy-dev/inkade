@@ -70,7 +70,7 @@ export function ReaderSelectionToolbar({
         drawer={
           onCreateHighlight ? (
             <form
-              className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--shadow-overlay)]"
+              className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
               key={noteComposerOpen ? "reader-note-open" : "reader-note-closed"}
               onSubmit={(e) => {
                 e.preventDefault();

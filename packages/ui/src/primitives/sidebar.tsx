@@ -1,6 +1,7 @@
 "use client";
 
 /**
+ * @deprecated 0-consumer tombstone, distinct from apps/web workspace-sidebar.
  * Backup generic Sidebar layout primitive (0 current workspace consumers; distinct from
  * `apps/web/src/components/workspace-sidebar/`). Retained per §1.2 out-of-scope backup primitive policy.
  */
@@ -13,23 +14,23 @@ import * as React from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { INKADE_MEDIA_QUERIES } from "../lib/breakpoints.ts";
 import { cn } from "../lib/utils.ts";
-import { Button } from "./button.tsx";
-import { Input } from "./input.tsx";
-import { ScrollArea } from "./scroll-area.tsx";
-import { Separator } from "./separator.tsx";
+import { Button } from "../control-ui/adapters/inkade-button.tsx";
+import { Input } from "../control-ui/adapters/inkade-input.tsx";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
+import { Separator } from "@ctrl-ui/react/ui/separator";
 import {
   Drawer,
   DrawerDescription,
   DrawerHeader,
   DrawerPopup,
   DrawerTitle,
-} from "./drawer.tsx";
-import { Skeleton } from "./skeleton.tsx";
+} from "../control-ui/adapters/inkade-drawer.tsx";
+import { Skeleton } from "@ctrl-ui/react/ui/skeleton";
 import {
   Tooltip,
-  TooltipPopup,
+  TooltipContent,
   TooltipTrigger,
-} from "./tooltip.tsx";
+} from "../control-ui/adapters/inkade-tooltip.ts";
 
 const SIDEBAR_COOKIE_NAME: string = "sidebar_state";
 const SIDEBAR_COOKIE_MAX_AGE: number = 60 * 60 * 24 * 7;
@@ -214,7 +215,7 @@ export function Sidebar({
 
   if (isMobile) {
     return (
-      <Drawer onOpenChange={setOpenMobile} open={openMobile} side={side} surface="sidebar">
+      <Drawer onOpenChange={setOpenMobile} open={openMobile} side={side}>
         <DrawerPopup
           className="w-(--sidebar-width) p-0 [&>button]:hidden"
           data-mobile="true"
@@ -548,7 +549,7 @@ export function SidebarMenuButton({
   ...props
 }: useRender.ComponentProps<"button"> & {
   isActive?: boolean;
-  tooltip?: string | React.ComponentProps<typeof TooltipPopup>;
+  tooltip?: string | React.ComponentProps<typeof TooltipContent>;
 } & VariantProps<typeof sidebarMenuButtonVariants>): React.ReactElement {
   const { isMobile, state } = useSidebar();
 
@@ -583,7 +584,7 @@ export function SidebarMenuButton({
       <TooltipTrigger
         render={buttonElement as React.ReactElement<Record<string, unknown>>}
       />
-      <TooltipPopup
+      <TooltipContent
         align="center"
         hidden={state !== "collapsed" || isMobile}
         side="right"

@@ -206,3 +206,21 @@ apps/clipper/
         ├── TemplateManager.tsx       # 可视化模板管理器 & 云同步面板 (@inkade/ui/primitives)
         └── options.tsx               # 多分区完整设置页 (@inkade/ui/primitives)
 ```
+
+## Control UI 皮肤与预算边界（Wave 5）
+
+- **按需 CSS**：`apps/clipper/src/ui/styles.css` 在 `@inkade/ui/styles.css` 之后引入
+  `@inkade/ui/control-ui-clipper.css`（约 23 个基础 recipe + `theme.css`，当前产出约 435 KB）；
+  严禁引入全量 Control UI 样式表。
+- **皮肤作用域**：`popup.tsx` / `sidepanel.tsx` / `options.tsx` 以 `<InkadeSkinBoundary>` 包裹根组件，
+  仅将 `data-skin` 挂在内容子树；`page-ui-entry.tsx` 的 Shadow DOM 不含 Control UI recipe，
+  因此不包裹 SkinBoundary（保持 0 CU 组件）。
+- **组件入口**：扩展只从 `@inkade/ui/primitives`（轻量原语）与 `@inkade/ui/composites`
+  （`TagChipsInput` 等纯件）导入；`CodeDiff` / `Resizable*` / `Timeline*` 等重型适配器只存在于
+  `@inkade/ui` 主入口，绝不进入扩展打包图。
+- **预算门禁**（`apps/clipper/scripts/verify-bundles.ts`）：
+  - `content-loader.js <= 15 KB`；
+  - `styles.css <= 500 KB`（拦截全量 Control UI CSS 误引入）；
+  - `popup.js <= 48 KB`、`sidepanel.js <= 48 KB`、`options.js <= 96 KB`；
+  - 全部 JS 产物扫描并断言不含 `useVirtualizer` / `virtual-core` / `react-resizable-panels` /
+    `getPanelGroupElement` / `diffArrays` / 全量样式表引用标记。

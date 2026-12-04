@@ -8,10 +8,24 @@ import type {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { AdeThreadChip, DiffViewer } from "@inkade/editor/core";
-import { Badge, Button, cn, CopyButton, Skeleton, TabsPanel } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  CopyButton,
+  Skeleton,
+  TabsPanel,
+  Timeline,
+  TimelineContent,
+  TimelineIndicator,
+  TimelineItem,
+  TimelineSeparator,
+} from "@inkade/ui";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { CheckIcon } from "@solar-icons/react/linear/check";
+import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useMemo } from "react";
@@ -206,7 +220,7 @@ export function InspectorActivityThreadsTab({
           </div>
         ) : bindingsError ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-            <span className="text-destructive-foreground">{t("inspector.loadFailed")}</span>
+            <span className="text-destructive-text">{t("inspector.loadFailed")}</span>
             <Button onClick={onRetryBindings} size="xs" variant="outline">
               {t("common.retry")}
             </Button>
@@ -329,7 +343,7 @@ export function InspectorActivityThreadsTab({
           </div>
         ) : revisionsError && activityFilter === "revisions" ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-            <span className="text-destructive-foreground">{t("inspector.loadFailed")}</span>
+            <span className="text-destructive-text">{t("inspector.loadFailed")}</span>
             <Button onClick={onRetryTimeline} size="xs" variant="outline">
               {t("common.retry")}
             </Button>
@@ -341,14 +355,23 @@ export function InspectorActivityThreadsTab({
               : t("inspector.noRevisionsOrActivity")}
           </p>
         ) : (
-          <div className="flex flex-col gap-1.5" data-slot="inspector-activity">
+          <Timeline
+            className="[--cui-timeline-item-padding-block:0.5rem] [--cui-timeline-separator-background:var(--input)]"
+            data-inspector-section="activity-timeline"
+          >
             {timelineEntries.map((entry) => {
               if (entry.kind === "revision") {
                 const rev = entry.revision;
                 const isSelected = selectedRevision?.id === rev.id;
                 const isCurrent = rev.version === docVersion;
                 return (
-                  <div className="flex flex-col" key={entry.id}>
+                  <TimelineItem key={entry.id} state={isCurrent ? "success" : "neutral"}>
+                    <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                      <ClockCircleIcon className="size-2.5" />
+                    </TimelineIndicator>
+                    <TimelineSeparator />
+                    <TimelineContent className="min-w-0 flex-1">
+                  <div className="flex flex-col">
                     <button
                       className={cn(
                         "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
@@ -391,16 +414,30 @@ export function InspectorActivityThreadsTab({
                     </button>
                     {renderInlineDiff(rev)}
                   </div>
+                    </TimelineContent>
+                  </TimelineItem>
                 );
               }
 
               if (entry.kind === "thread") {
                 const b = entry.binding;
                 return (
-                  <div
-                    className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5"
+                  <TimelineItem
                     key={entry.id}
+                    state={
+                      b.status === "waiting_input"
+                        ? "waiting"
+                        : b.status === "running"
+                          ? "running"
+                          : "neutral"
+                    }
                   >
+                    <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                      <BotIcon className="size-2.5" />
+                    </TimelineIndicator>
+                    <TimelineSeparator />
+                    <TimelineContent className="min-w-0 flex-1">
+                  <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
                     <div className="flex items-center justify-between gap-1.5">
                       <Badge size="sm" variant="secondary">
                         {t("inspector.activityKindThread")}
@@ -416,15 +453,20 @@ export function InspectorActivityThreadsTab({
                       {[b.adeKind, statusLabels[b.status] ?? b.status].filter(Boolean).join(" · ")}
                     </p>
                   </div>
+                    </TimelineContent>
+                  </TimelineItem>
                 );
               }
 
               const audit = entry.audit;
               return (
-                <div
-                  className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5"
-                  key={entry.id}
-                >
+                <TimelineItem key={entry.id} state="neutral">
+                  <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
+                    <ShieldCheckIcon className="size-2.5" />
+                  </TimelineIndicator>
+                  <TimelineSeparator />
+                  <TimelineContent className="min-w-0 flex-1">
+                <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1">
                       <Badge size="sm" variant="secondary">
@@ -449,9 +491,11 @@ export function InspectorActivityThreadsTab({
                       .join(" · ")}
                   </p>
                 </div>
+                  </TimelineContent>
+                </TimelineItem>
               );
             })}
-          </div>
+          </Timeline>
         )}
       </section>
     </TabsPanel>
