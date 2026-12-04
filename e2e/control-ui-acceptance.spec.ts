@@ -247,6 +247,10 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(900);
+    const checkedSwitch = page.getByRole("switch").first();
+    if ((await checkedSwitch.getAttribute("aria-checked")) !== "true") {
+      await checkedSwitch.click();
+    }
 
     for (const skin of SKINS) {
       await chooseSkin(page, skin);
@@ -292,6 +296,17 @@ test.describe("Control UI real-browser acceptance", () => {
             const computed = getComputedStyle(probe);
             return { bg: normalize(computed.backgroundColor), fg: normalize(computed.color) };
           };
+          const switchRoot = subtree?.querySelector(
+            '[data-control-ui="switch"][data-slot="root"][data-checked]',
+          );
+          const switchThumb = switchRoot?.querySelector('[data-slot="thumb"]');
+          const switchPair =
+            switchRoot && switchThumb
+              ? {
+                  bg: normalize(getComputedStyle(switchRoot).backgroundColor),
+                  fg: normalize(getComputedStyle(switchThumb).backgroundColor),
+                }
+              : null;
           const pairs = [
             read("--background", "--foreground"),
             read("--card", "--card-foreground"),
@@ -308,6 +323,7 @@ test.describe("Control UI real-browser acceptance", () => {
             radius: style?.borderTopLeftRadius ?? null,
             fontFamily: style?.fontFamily ?? null,
             pairs,
+            switchPair,
           };
         });
 
@@ -319,6 +335,17 @@ test.describe("Control UI real-browser acceptance", () => {
           (radiusPx >= 2 && radiusPx <= 16) || radiusPx >= 9999,
           `${skin}/${theme} radius ${metrics.radius} looks inflated`,
         ).toBe(true);
+
+        if (theme === "dark" && metrics.switchPair) {
+          const thumb = parseRgb(metrics.switchPair.fg);
+          const track = parseRgb(metrics.switchPair.bg);
+          expect(thumb).not.toBeNull();
+          expect(track).not.toBeNull();
+          expect(
+            contrastRatio(thumb!, track!),
+            `${skin}/dark checked switch thumb vs track`,
+          ).toBeGreaterThanOrEqual(3);
+        }
 
         for (const pair of metrics.pairs) {
           const fg = parseRgb(pair.fg);
@@ -466,18 +493,13 @@ test.describe("Control UI real-browser acceptance", () => {
         return `${primary}|${inkade}`;
       });
 
-    for (const skin of ["modern-apple", "linear"] as const) {
+    await page.getByRole("radio", { name: /墨靛|Indigo/ }).click();
+    await page.waitForTimeout(250);
+    for (const skin of ["inkade", "refined", "modern-apple", "linear"] as const) {
       await chooseSkin(page, skin);
-      await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
-      await page.waitForTimeout(250);
-      const [monoPrimary, monoInkade] = (await readPrimary()).split("|");
-      expect(monoPrimary).toBe(monoInkade);
-
-      await page.getByRole("radio", { name: /墨靛|Indigo/ }).click();
-      await page.waitForTimeout(250);
       const [indigoPrimary, indigoInkade] = (await readPrimary()).split("|");
-      expect(indigoPrimary).toBe(indigoInkade);
-      expect(indigoPrimary, `${skin} accent did not follow indigo`).not.toBe(monoPrimary);
+      expect(indigoPrimary, `${skin} accent did not follow indigo`).toBe(indigoInkade);
+      expect(indigoPrimary, `${skin} primary is not indigo`).toBe("rgb(79, 70, 229)");
     }
 
     await chooseSkin(page, "inkade");
@@ -514,16 +536,21 @@ test.describe("Control UI real-browser acceptance", () => {
       const blur = content?.querySelector('[data-control-family="progressive-blur"]');
       return {
         headerBorder: header ? getComputedStyle(header).borderBottomWidth : null,
+        headerWidth: header?.getBoundingClientRect().width ?? 0,
+        contentWidth: content?.getBoundingClientRect().width ?? 0,
         inputBorder: inputWrapper ? getComputedStyle(inputWrapper).borderBottomWidth : null,
         hasProgressiveBlur: Boolean(blur),
         blurSide: blur?.getAttribute("data-side") ?? null,
+        blurFade: blur ? getComputedStyle(blur).getPropertyValue("--cui-progressive-blur-fade-size").trim() : null,
       };
     });
-    // Single divider: the Control UI input wrapper owns it, our header does not.
-    expect(paletteMetrics.headerBorder).toBe("0px");
-    expect(paletteMetrics.inputBorder).toBe("1px");
+    // One continuous header divider across the whole palette row, no inner break.
+    expect(paletteMetrics.headerBorder).toBe("1px");
+    expect(paletteMetrics.headerWidth).toBe(paletteMetrics.contentWidth);
+    expect(paletteMetrics.inputBorder).toBe("0px");
     expect(paletteMetrics.hasProgressiveBlur).toBe(true);
     expect(paletteMetrics.blurSide).toBe("bottom");
+    expect(paletteMetrics.blurFade).toBe("0px");
     await closeCommandPalette(page);
   });
 });

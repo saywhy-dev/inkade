@@ -202,3 +202,8 @@
     --cui-tabs-trigger-height: calc(var(--control-h-lg) - 2 * var(--cui-tabs-list-padding));
   }
 }
+
+/* Checked thumb must contrast with the accent-filled track (dark Mono especially). */
+[data-skin="modern-apple"] :where([data-control-family="switch"][data-slot="root"][data-checked]) {
+  --cui-switch-thumb-background: var(--primary-foreground);
+}

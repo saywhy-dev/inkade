@@ -431,7 +431,7 @@ export function CommandPalette({
       open={open}
       title={t("command.dialogTitle")}
     >
-          <div className="flex items-center gap-2 pr-3">
+          <div className="flex items-center gap-2 border-b border-border/70 pr-3">
             {scopeLockChip && (
               <span
                 className="ml-3 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/35 bg-primary/10 py-0.5 pr-1 pl-2 text-xs font-medium text-primary"
@@ -499,7 +499,7 @@ export function CommandPalette({
           )}
           <CommandPanel>
             <CommandList
-              className="pb-2"
+              className="pb-4"
               getResultsLabel={(count: number) => t("command.resultsCount", { count })}
             >
               {loading && (

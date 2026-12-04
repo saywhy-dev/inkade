@@ -25,7 +25,10 @@ export function CommandList(
   return (
     <div className="relative min-h-0">
       <CuCommandList {...props} />
-      <ProgressiveBlur side="bottom" />
+      <ProgressiveBlur
+        side="bottom"
+        style={{ "--cui-progressive-blur-fade-size": "0px" }}
+      />
     </div>
   );
 }

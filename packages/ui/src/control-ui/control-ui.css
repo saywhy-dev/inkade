@@ -106,8 +106,14 @@
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
 }
 
-/* Refined ships in the npm package: single-attribute override, light + dark. */
-[data-skin="refined"] {
+/* Inkade + refined keep their own tokens; re-anchor the brand accent (and CJK fonts)
+   at a specificity that beats Control UI's :where defaults and refined's own theme. */
+[data-skin="inkade"],
+:root [data-skin="refined"],
+.dark [data-skin="inkade"],
+.dark [data-skin="refined"],
+:root.dark [data-skin="refined"],
+[data-skin="refined"].dark {
   --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --primary: var(--inkade-accent-primary);
@@ -117,11 +123,7 @@
   --scale-primary-seed: var(--inkade-accent-primary);
 }
 
-.dark [data-skin="refined"],
-[data-skin="refined"].dark {
-  --primary: var(--inkade-accent-primary);
-  --primary-foreground: var(--inkade-accent-primary-foreground);
-  --primary-text: var(--inkade-accent-primary);
-  --ring: var(--inkade-accent-ring);
-  --scale-primary-seed: var(--inkade-accent-primary);
+/* Keep the command palette header divider on the outer row only. */
+[data-control-family="popup"][data-popup-kind="command"][data-slot="input-wrapper"] {
+  border-block-end-width: 0;
 }
