@@ -238,7 +238,7 @@ export function ApprovalCard({
           ) : resolvedDecision === "denied" ? (
             <CloseCircleIcon className="size-4 shrink-0 text-[#DC2626] dark:text-rose-400" />
           ) : (
-            <SliderHorizontalIcon className="size-4 shrink-0 text-warning dark:text-warning" />
+            <SliderHorizontalIcon className="size-4 shrink-0 text-warning-text" />
           )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-medium text-foreground">
@@ -309,7 +309,7 @@ export function ApprovalCard({
           <div className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden="true"
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning dark:bg-warning/15 dark:text-warning"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning-text dark:bg-warning/15 dark:text-warning"
             >
               <ShieldWarningIcon className="size-3.5" />
             </span>
@@ -474,7 +474,7 @@ export function ApprovalCard({
               </Button>
             </div>
             {adjustError ? (
-              <p className="text-destructive-foreground text-xs">{adjustError}</p>
+              <p className="text-destructive-text text-xs">{adjustError}</p>
             ) : null}
           </div>
         </form>

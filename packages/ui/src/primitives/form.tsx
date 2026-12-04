@@ -99,7 +99,7 @@ export function FormLabel({
   return (
     <label
       className={cn(
-        "inline-flex items-center gap-2 font-medium text-sm/5 text-foreground data-[error=true]:text-destructive-foreground",
+        "inline-flex items-center gap-2 font-medium text-sm/5 text-foreground data-[error=true]:text-destructive-text",
         className,
       )}
       data-error={Boolean(error)}
@@ -156,7 +156,7 @@ export function FormMessage({
   if (!body) return null;
   return (
     <p
-      className={cn("text-xs font-medium text-destructive-foreground", className)}
+      className={cn("text-xs font-medium text-destructive-text", className)}
       data-slot="form-message"
       id={formMessageId}
       role="alert"

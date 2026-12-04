@@ -639,7 +639,7 @@ export function PdfStudyViewer({
 
       {pendingSel && (
         <div
-          className="fixed z-50 flex items-center gap-2 rounded-full border border-[var(--border-overlay)] bg-popover px-3 py-1.5 text-xs shadow-[var(--inkade-shadow-overlay)]"
+          className="fixed z-[var(--z-popup)] flex items-center gap-2 rounded-full border border-[var(--border-overlay)] bg-popover px-3 py-1.5 text-xs shadow-[var(--inkade-shadow-overlay)]"
           style={{ top: `${pendingSel.top}px`, left: `${pendingSel.left}px` }}
         >
           <span className="text-[11px] text-muted-foreground">

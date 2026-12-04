@@ -693,7 +693,7 @@ export function QuickCaptureDrawer({
           {ingestedResult && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/15 pt-2.5 text-xs">
               <div className="flex min-w-0 flex-1 items-start gap-2">
-                <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-foreground">
                     {ingestedResult.document.title}
@@ -782,7 +782,7 @@ export function QuickCaptureDrawer({
         <DrawerPopup showBar showCloseButton>
           <DrawerHeader>
             <DrawerTitle className="flex items-center gap-2">
-              <BoltIcon className="size-4 text-info-foreground" />
+              <BoltIcon className="size-4 text-info-text" />
               {t("dialogs.quickCaptureTitle")}
             </DrawerTitle>
             <DrawerDescription>{t("dialogs.quickCaptureDesc")}</DrawerDescription>
@@ -809,7 +809,7 @@ export function QuickCaptureDrawer({
       <DialogPopup className="max-w-xl" data-testid="quick-capture-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <BoltIcon className="size-4 text-info-foreground" />
+            <BoltIcon className="size-4 text-info-text" />
             {t("dialogs.quickCaptureTitle")}
           </DialogTitle>
           <DialogDescription>{t("dialogs.quickCaptureDesc")}</DialogDescription>

@@ -174,9 +174,9 @@ export function DangerZone({
       )}
     >
       <div className="flex items-start gap-2.5 border-b border-destructive/20 bg-destructive/[0.04] px-4 py-3 sm:px-5">
-        <DangerTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-foreground" />
+        <DangerTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
         <div className="min-w-0 space-y-0.5">
-          <h2 className="text-sm font-semibold text-destructive-foreground">
+          <h2 className="text-sm font-semibold text-destructive-text">
             {title ?? t("settings.dangerZoneTitle")}
           </h2>
           <p className="text-xs text-muted-foreground">

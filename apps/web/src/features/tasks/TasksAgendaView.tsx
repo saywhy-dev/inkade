@@ -565,7 +565,7 @@ function CalendarSubscriptionsPopover({
               </div>
               {inlineError && (
                 <p
-                  className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning-foreground dark:text-warning"
+                  className="rounded-md border border-warning/35 bg-warning/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-warning-text dark:text-warning"
                   role="alert"
                 >
                   {inlineError}

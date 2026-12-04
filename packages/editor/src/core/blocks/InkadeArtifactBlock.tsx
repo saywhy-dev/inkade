@@ -654,7 +654,7 @@ export function InkadeArtifactBlock({
         ) : (
           <div className="flex flex-col gap-3 p-4">
             {loadError ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
                 <div className="flex items-center gap-2">
                   <DangerTriangleIcon className="size-4 shrink-0" />
                   <span>{loadError}</span>

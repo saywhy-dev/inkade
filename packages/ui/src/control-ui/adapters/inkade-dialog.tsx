@@ -50,7 +50,7 @@ export type DialogPopupProps = CuDialogContentProps & {
 export function DialogPopup({
   className,
   bottomStickOnMobile = true,
-  backdropClassName: _backdropClassName,
+  backdropClassName,
   viewportClassName: _viewportClassName,
   closeProps: _closeProps,
   portalProps: _portalProps,
@@ -58,6 +58,7 @@ export function DialogPopup({
   ...props
 }: DialogPopupProps): React.ReactElement {
   const labels = useControlUiLabels();
+  const hideBackdrop = Boolean(backdropClassName?.includes("bg-transparent"));
   return (
     <CuDialogContent
       {...(props)}
@@ -68,6 +69,7 @@ export function DialogPopup({
         className,
       )}
       closeLabel={closeLabel ?? labels.close}
+      data-inkade-no-backdrop={hideBackdrop ? "true" : undefined}
     />
   );
 }

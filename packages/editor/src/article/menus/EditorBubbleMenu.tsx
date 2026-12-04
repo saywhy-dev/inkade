@@ -392,7 +392,7 @@ export function EditorBubbleMenu({
           )}
         </div>
         {linkError && (
-          <p className="px-1 text-xs text-destructive-foreground">{linkError}</p>
+          <p className="px-1 text-xs text-destructive-text">{linkError}</p>
         )}
       </form>
     ) : activeDrawer === "note" && onCreateHighlight && noteRange ? (
@@ -461,7 +461,7 @@ export function EditorBubbleMenu({
   return (
     <BubbleMenu
       appendTo={getBubbleMenuPortalTarget}
-      className="top-0 left-0 z-50"
+      className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.selection}
@@ -469,7 +469,7 @@ export function EditorBubbleMenu({
       updateDelay={80}
     >
       <div
-        className={cn("not-typeset relative z-50", disabled && "hidden")}
+        className={cn("not-typeset relative z-[var(--z-popup)]", disabled && "hidden")}
         data-testid="editor-bubble-menu"
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).tagName !== "INPUT") {

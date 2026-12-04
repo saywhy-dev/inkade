@@ -132,7 +132,7 @@ export function ConflictRadarBanner({
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <span
           aria-hidden="true"
-          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-warning/12 text-warning dark:bg-warning/15 dark:text-warning"
+          className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-warning/12 text-warning-text dark:bg-warning/15 dark:text-warning"
         >
           <DangerTriangleIcon className="size-3.5" />
         </span>

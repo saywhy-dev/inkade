@@ -8,9 +8,9 @@ import { cn } from "../lib/utils.ts";
 export type InlineCalloutTone = "info" | "warning" | "danger" | "neutral";
 
 const TONE_CLASS: Readonly<Record<InlineCalloutTone, string>> = {
-  info: "border-info/30 bg-info/10 text-info-foreground",
-  warning: "border-warning/35 bg-warning/10 text-warning-foreground",
-  danger: "border-destructive/30 bg-destructive/10 text-destructive-foreground",
+  info: "border-info/30 bg-info/10 text-info-text",
+  warning: "border-warning/35 bg-warning/10 text-warning-text",
+  danger: "border-destructive/30 bg-destructive/10 text-destructive-text",
   neutral: "border-border/80 bg-muted/50 text-foreground",
 };
 

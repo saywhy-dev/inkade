@@ -13,8 +13,11 @@ import {
   type DrawerContentProps as CuDrawerContentProps,
   type DrawerSide as CuDrawerSide,
 } from "@ctrl-ui/react/ui/drawer";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
+import { useControlUiLabels } from "../labels.ts";
+import { Button } from "./inkade-button.tsx";
 
 export type DrawerSide = CuDrawerSide;
 export type DrawerPosition = DrawerSide;
@@ -58,20 +61,40 @@ export function DrawerPopup({
   position,
   surface = "popover",
   variant = "default",
-  showCloseButton: _showCloseButton,
-  showBar: _showBar,
+  showCloseButton = false,
+  showBar = false,
   closeProps: _closeProps,
   portalProps: _portalProps,
+  children,
   ...props
 }: DrawerPopupProps): React.ReactElement {
+  const labels = useControlUiLabels();
+  const resolvedSide = side ?? position;
   return (
     <CuDrawerContent
       {...(props as CuDrawerContentProps)}
       className={className}
-      side={side ?? position ?? "bottom"}
+      {...(resolvedSide ? { side: resolvedSide } : {})}
       surface={surface === "card" ? "card" : "background"}
       variant={variant === "inset" ? "floating" : "edge"}
-    />
+    >
+      {showBar ? <DrawerBar /> : null}
+      {showCloseButton ? (
+        <CuDrawerClose
+          render={
+            <Button
+              aria-label={labels.close}
+              className="absolute top-3 right-3 z-10"
+              size="icon-sm"
+              variant="ghost"
+            />
+          }
+        >
+          <CloseIcon />
+        </CuDrawerClose>
+      ) : null}
+      {children}
+    </CuDrawerContent>
   );
 }
 
@@ -85,7 +108,7 @@ export type DrawerPanelProps = React.ComponentProps<"div"> & {
 /** Inkade calls this `DrawerPanel`; Control UI calls it `DrawerBody`. */
 export function DrawerPanel({
   className,
-  scrollable: _scrollable,
+  scrollable = true,
   scrollFade: _scrollFade,
   allowSelection: _allowSelection,
   render: _render,
@@ -94,7 +117,11 @@ export function DrawerPanel({
   return (
     <CuDrawerBody
       {...(props as React.ComponentProps<typeof CuDrawerBody>)}
-      className={cn("min-h-0 flex-1", className)}
+      className={cn(
+        "min-h-0 flex-1",
+        scrollable ? "overflow-y-auto" : "overflow-hidden",
+        className,
+      )}
     />
   );
 }

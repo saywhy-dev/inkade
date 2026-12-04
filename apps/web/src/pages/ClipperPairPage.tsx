@@ -286,7 +286,7 @@ export function ClipperPairPage({
         {pairPhase === "paired" && pairedResult ? (
           <>
             <CardContent className="flex flex-col gap-4">
-              <div className="flex items-start gap-3 rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success-foreground dark:text-success">
+              <div className="flex items-start gap-3 rounded-lg border border-success/25 bg-success/10 p-4 text-sm text-success-text dark:text-success">
                 <CheckCircleIcon className="mt-0.5 size-4.5 shrink-0" />
                 <div className="flex flex-col gap-1">
                   <strong className="font-semibold">{t("clipper.webPairSuccessHeading")}</strong>

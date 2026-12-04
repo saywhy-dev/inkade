@@ -85,11 +85,11 @@ const GRAPH_PALETTE_TOKENS = {
   canvasBg: "--background",
   labelColor: "--foreground",
   backdropBg: "--card",
-  explicitEdge: "--border",
+  explicitEdge: "--muted-foreground",
   mirrorEdge: "--success",
   semanticEdge: "--warning",
-  dimEdge: "--border",
-  dimNode: "--muted",
+  dimEdge: "--muted-foreground",
+  dimNode: "--muted-foreground",
   highlightNode: "--primary",
   defaultNode: "--primary",
 } as const;
@@ -937,7 +937,7 @@ export function GraphPage(): React.ReactElement {
           <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/85 bg-background/95 px-3 py-1.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm">
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="inline-flex items-center -space-x-1">
-                <span className="inline-block size-2 rounded-full bg-sky-500 ring-1 ring-background" />
+                <span className="inline-block size-2 rounded-full bg-primary ring-1 ring-background" />
                 <span className="inline-block size-2 rounded-full bg-success ring-1 ring-background" />
               </span>
               <span>{t("graph.legendNodeSpace")}</span>

@@ -361,7 +361,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                   {groups.map((group) => (
                     <section className="mb-1.5 flex flex-col last:mb-0" key={group.documentId}>
                       <div className="mb-0.5 flex items-center justify-between gap-2 border-b border-border/50 bg-transparent px-2.5 py-1.5">
-                        <span className="truncate text-[11px] font-medium text-muted-foreground">
+                        <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
                           {group.title}
                         </span>
                         <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">

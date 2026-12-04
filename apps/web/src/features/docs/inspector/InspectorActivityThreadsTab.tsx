@@ -220,7 +220,7 @@ export function InspectorActivityThreadsTab({
           </div>
         ) : bindingsError ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-            <span className="text-destructive-foreground">{t("inspector.loadFailed")}</span>
+            <span className="text-destructive-text">{t("inspector.loadFailed")}</span>
             <Button onClick={onRetryBindings} size="xs" variant="outline">
               {t("common.retry")}
             </Button>
@@ -343,7 +343,7 @@ export function InspectorActivityThreadsTab({
           </div>
         ) : revisionsError && activityFilter === "revisions" ? (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs">
-            <span className="text-destructive-foreground">{t("inspector.loadFailed")}</span>
+            <span className="text-destructive-text">{t("inspector.loadFailed")}</span>
             <Button onClick={onRetryTimeline} size="xs" variant="outline">
               {t("common.retry")}
             </Button>

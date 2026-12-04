@@ -136,7 +136,7 @@ export function FloatingTriggerMenu({
   const content = (
     <div
       className={cn(
-        "not-typeset fixed z-50 flex w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
+        "not-typeset fixed z-[var(--z-popup)] flex w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
         className,
       )}
       data-inkade-ui-overlay="true"
@@ -160,7 +160,7 @@ export function FloatingTriggerMenu({
   );
 
   if (portal && typeof document !== "undefined") {
-    const activeSkin = document.querySelector("[data-skin]")?.getAttribute("data-skin") ?? undefined;
+    const activeSkin = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ?? undefined;
     return createPortal(
       <div className="contents" data-skin={activeSkin}>
         {content}

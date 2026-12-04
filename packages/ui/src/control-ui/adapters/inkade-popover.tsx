@@ -36,6 +36,7 @@ export function PopoverPopup({
   tooltipStyle = false,
   alignOffset: _alignOffset,
   portalProps: _portalProps,
+  children,
   ...props
 }: PopoverPopupProps): React.ReactElement {
   return (
@@ -43,10 +44,12 @@ export function PopoverPopup({
       {...props}
       className={cn(
         tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
-        viewportClassName,
+        viewportClassName && "p-0",
         className,
       )}
-    />
+    >
+      {viewportClassName ? <div className={cn("flex flex-col", viewportClassName)}>{children}</div> : children}
+    </CuPopoverContent>
   );
 }
 

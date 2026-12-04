@@ -275,7 +275,7 @@ function SchemaFieldRow({
             type="button"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
+            <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
           </Button>
         )}
       </div>
@@ -356,7 +356,7 @@ function SchemaFieldRow({
         </label>
       </div>
       {error && (
-        <p className="pl-6 text-xs text-destructive-foreground" role="alert">
+        <p className="pl-6 text-xs text-destructive-text" role="alert">
           {error}
         </p>
       )}

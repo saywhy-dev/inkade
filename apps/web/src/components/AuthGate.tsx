@@ -393,7 +393,7 @@ function FirstRunSetupView({
                 />
 
                 {setupMutation.error && (
-                  <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">
+                  <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
                     {setupMutation.error instanceof Error
                       ? setupMutation.error.message
                       : t("auth.setupFailed")}
@@ -680,7 +680,7 @@ function SignInView({
                   </TabsPanel>
 
                   {(authMutation.error || initialError) && (
-                    <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-foreground">
+                    <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
                       {authMutation.error instanceof Error
                         ? authMutation.error.message
                         : initialError ?? t("auth.authFailed")}

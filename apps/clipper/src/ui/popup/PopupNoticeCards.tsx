@@ -75,7 +75,7 @@ export function PopupNoticeCards({
       {isConfigured && connectionError && !connecting ? (
         <Card className="gap-2 rounded-lg px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs text-destructive-foreground">
+            <span className="truncate text-xs text-destructive-text">
               {t("clipper.connectionFailed", { error: connectionError })}
             </span>
             <Button onClick={onRetryConnect} size="xs" variant="outline">

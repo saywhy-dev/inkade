@@ -76,7 +76,7 @@ export function ArticleEditorTopChrome({
           className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-warning/10 px-4 py-2 text-xs"
           role="alert"
         >
-          <div className="flex items-center gap-2 text-warning-foreground">
+          <div className="flex items-center gap-2 text-warning-text">
             <DangerTriangleIcon className="size-4 shrink-0" />
             <span>{t("editor.conflictBanner", { version: docVersion })}</span>
           </div>

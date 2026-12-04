@@ -532,7 +532,7 @@ export function IntelligenceSettings(): React.ReactElement {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!canReindex ? (
-              <p className="text-xs text-warning-foreground">
+              <p className="text-xs text-warning-text">
                 {t("settings.ragAdminRequiredHint", {
                   permission: permissionLabels[permission],
                 })}
@@ -579,7 +579,7 @@ export function IntelligenceSettings(): React.ReactElement {
 
           {lastResult ? (
             <div
-              className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-foreground"
+              className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-text"
               role="status"
             >
               <CheckCircleIcon className="size-4 shrink-0" />
@@ -757,7 +757,7 @@ export function IntelligenceSettings(): React.ReactElement {
                         ) : null}
                       </div>
                       {embClearKey ? (
-                        <p className="text-[11px] text-warning-foreground">
+                        <p className="text-[11px] text-warning-text">
                           {t("settings.embKeyWillBeCleared")}
                         </p>
                       ) : null}
@@ -784,7 +784,7 @@ export function IntelligenceSettings(): React.ReactElement {
                   </span>
                 </Button>
                 {lastEmbTest ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-success-foreground tabular-nums">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-success-text tabular-nums">
                     <CheckCircleIcon className="size-3.5" />
                     {t("settings.embTestSuccess", {
                       dimensions: lastEmbTest.dimensions,
@@ -984,7 +984,7 @@ export function IntelligenceSettings(): React.ReactElement {
                         )}
                       </div>
                       {aiClearKey && (
-                        <p className="text-[11px] text-warning-foreground">
+                        <p className="text-[11px] text-warning-text">
                           {t("settings.aiKeyWillBeCleared")}
                         </p>
                       )}
@@ -1020,7 +1020,7 @@ export function IntelligenceSettings(): React.ReactElement {
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 {!canReindex ? (
-                  <p className="text-xs text-warning-foreground">
+                  <p className="text-xs text-warning-text">
                     {t("settings.aiAdminOnlyHint", {
                       permission: permissionLabels[permission],
                     })}

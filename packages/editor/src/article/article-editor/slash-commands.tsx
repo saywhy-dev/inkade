@@ -214,7 +214,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashCalloutNote"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout alert note info",
-      icon: <InfoCircleIcon className="size-4 text-info-foreground" />,
+      icon: <InfoCircleIcon className="size-4 text-info-text" />,
       run: () => insertCallout("note"),
     },
     {
@@ -223,7 +223,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashCalloutTip"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout alert tip",
-      icon: <LightbulbIcon className="size-4 text-success-foreground" />,
+      icon: <LightbulbIcon className="size-4 text-success-text" />,
       run: () => insertCallout("tip"),
     },
     {
@@ -241,7 +241,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashCalloutWarning"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout alert warning",
-      icon: <DangerTriangleIcon className="size-4 text-warning-foreground" />,
+      icon: <DangerTriangleIcon className="size-4 text-warning-text" />,
       run: () => insertCallout("warning"),
     },
     {
@@ -250,7 +250,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashCalloutCaution"),
       description: t("editor.slashCalloutDesc"),
       keywords: "callout alert caution danger",
-      icon: <ShieldWarningIcon className="size-4 text-destructive-foreground" />,
+      icon: <ShieldWarningIcon className="size-4 text-destructive-text" />,
       run: () => insertCallout("caution"),
     },
     {

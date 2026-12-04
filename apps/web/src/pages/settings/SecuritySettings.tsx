@@ -55,7 +55,7 @@ export function SecuritySettings(): React.ReactElement {
         </div>
       ) : runtimeQuery.isError || !status ? (
         <Card>
-          <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-foreground">
+          <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-text">
             <DangerTriangleIcon className="size-4 shrink-0" />
             <span>{t("settings.securityLoadFailed")}</span>
           </CardContent>
@@ -64,7 +64,7 @@ export function SecuritySettings(): React.ReactElement {
         <>
           {isSameSite ? (
             <div
-              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-foreground dark:text-amber-100"
+              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-text dark:text-amber-100"
               data-testid="same-site-security-warning"
               role="alert"
             >
@@ -85,7 +85,7 @@ export function SecuritySettings(): React.ReactElement {
                   {isSameSite ? (
                     <ShieldWarningIcon className="size-4 text-amber-500" />
                   ) : (
-                    <ShieldCheckIcon className="size-4 text-success" />
+                    <ShieldCheckIcon className="size-4 text-success-text" />
                   )}
                   {t("settings.securityStatusHeading")}
                 </CardTitle>
@@ -140,19 +140,19 @@ export function SecuritySettings(): React.ReactElement {
             <CardContent>
               <ul className="flex flex-col gap-2.5 text-sm text-foreground">
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCookieStrip")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckHostMatch")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCsp")}</span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
                   <span>{t("settings.securityCheckCapabilities")}</span>
                 </li>
               </ul>

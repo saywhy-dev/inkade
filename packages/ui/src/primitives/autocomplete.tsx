@@ -114,7 +114,7 @@ export function AutocompletePopup({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
-        className="z-50 select-none"
+        className="z-[var(--z-popup)] select-none"
         data-skin={skin.id || undefined}
         data-slot="autocomplete-positioner"
         side={side}

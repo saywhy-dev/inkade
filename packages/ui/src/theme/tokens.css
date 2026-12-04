@@ -26,12 +26,16 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text: var(--destructive-text);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-info-text: var(--info-text);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-success-text: var(--success-text);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-warning-text: var(--warning-text);
   --color-border: var(--border);
   --color-border-overlay: var(--border-overlay);
   --color-border-focus: var(--border-focus);
@@ -113,6 +117,7 @@
   --duration-quick: 150ms;
   --duration-glide: 220ms;
   --duration-fast: 220ms;
+  --duration-normal: 220ms;
   --duration-medium: 320ms;
   --duration-slow: 380ms;
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -158,7 +163,7 @@
   --muted-foreground: #6b6f76;
   --border: rgba(0, 0, 0, 0.068);
   --border-overlay: rgba(0, 0, 0, 0.09);
-  --border-focus: rgba(0, 0, 0, 0.34);
+  --border-focus: rgba(0, 0, 0, 0.48);
   --input: rgba(0, 0, 0, 0.11);
 
   /* Signature Brand Accent — Monochrome Charcoal (default; overridable via data-accent) */
@@ -166,17 +171,21 @@
   --primary-foreground: #ffffff;
   --brand-subtle: rgba(0, 0, 0, 0.055);
   --brand-subtle-foreground: #171717;
-  --ring: color-mix(in srgb, var(--primary) 45%, transparent);
+  --ring: color-mix(in srgb, var(--primary) 72%, transparent);
 
   /* Semantic Status & Charts */
   --destructive: var(--color-red-500);
-  --destructive-foreground: var(--color-red-700);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
   --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
   --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
   --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-700);
   --chart-1: var(--color-orange-600);
   --chart-2: var(--color-teal-600);
   --chart-3: var(--color-cyan-900);
@@ -250,7 +259,7 @@
   --muted-foreground: #8a8f98;
   --border: rgba(255, 255, 255, 0.075);
   --border-overlay: rgba(255, 255, 255, 0.11);
-  --border-focus: rgba(255, 255, 255, 0.32);
+  --border-focus: rgba(255, 255, 255, 0.48);
   --input: rgba(255, 255, 255, 0.11);
 
   /* Signature Brand Accent — Monochrome Soft White (dark default; overridable via data-accent) */
@@ -258,17 +267,21 @@
   --primary-foreground: #0f1011;
   --brand-subtle: rgba(255, 255, 255, 0.08);
   --brand-subtle-foreground: #f4f4f5;
-  --ring: color-mix(in srgb, var(--primary) 48%, transparent);
+  --ring: color-mix(in srgb, var(--primary) 72%, transparent);
 
   /* Semantic Status & Charts */
   --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
-  --destructive-foreground: var(--color-red-400);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
   --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
   --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
   --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
   --chart-1: var(--color-blue-700);
   --chart-2: var(--color-emerald-500);
   --chart-3: var(--color-amber-500);
@@ -1410,7 +1423,7 @@ html.inkade-theme-switching *::after {
 /* Inline Track Changes / Suggestions */
 .inkade-suggestion-ins {
   background: rgba(16, 185, 129, 0.16);
-  color: var(--success-foreground);
+  color: var(--success-text);
   border-bottom: 1.5px solid rgba(16, 185, 129, 0.55);
   border-radius: 0.2rem;
   padding: 0.05rem 0.15rem;
@@ -1420,7 +1433,7 @@ html.inkade-theme-switching *::after {
 
 .inkade-suggestion-del {
   background: rgba(239, 68, 68, 0.14);
-  color: var(--destructive-foreground);
+  color: var(--destructive-text);
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
   border-radius: 0.2rem;
@@ -1721,16 +1734,24 @@ html.inkade-theme-switching *::after {
 
   html,
   body {
+    --foreground: #111111 !important;
+    --muted-foreground: #52525b !important;
+    --code: #f8f8f9 !important;
+    --code-foreground: #111111 !important;
+    --border: rgba(0, 0, 0, 0.12) !important;
     background: #ffffff !important;
     color: #111111 !important;
     height: auto !important;
     overflow: visible !important;
   }
 
-  [data-slot="sidebar"],
-  [data-slot="sidebar-inset"] > header,
-  [data-testid="topbar-rail"],
-  [data-testid="inspector-rail"],
+  .inkade-shell-root,
+  .inkade-shell-root > div {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  header[data-slot="app-topbar"],
   [data-testid="document-find-bar"],
   [data-testid="editor-static-toolbar"],
   [data-testid="document-header-actions"],

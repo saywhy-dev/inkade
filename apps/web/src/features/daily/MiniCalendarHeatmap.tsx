@@ -193,7 +193,7 @@ export function MiniCalendarHeatmap({
                   aria-hidden="true"
                   className={cn(
                     "absolute right-1 bottom-0.5 size-1.5 rounded-full",
-                    isSelected ? "bg-warning" : "bg-warning",
+                    isSelected ? "bg-background" : "bg-warning",
                   )}
                 />
               )}

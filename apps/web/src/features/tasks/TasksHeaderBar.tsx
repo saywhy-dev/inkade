@@ -87,7 +87,7 @@ export function TasksHeaderBar({
                 active
                   ? "text-foreground"
                   : grp.tone === "warning" && grp.count > 0
-                    ? "text-warning-foreground"
+                    ? "text-warning-text"
                     : grp.tone === "primary" && grp.count > 0
                       ? "text-primary"
                       : "text-muted-foreground",

@@ -177,7 +177,7 @@ export function DocumentShareDialog({
                             type="button"
                             variant="ghost"
                           >
-                            <TrashBinMinimalisticIcon className="text-destructive-foreground" />
+                            <TrashBinMinimalisticIcon className="text-destructive-text" />
                           </Button>
                         )}
                       </div>

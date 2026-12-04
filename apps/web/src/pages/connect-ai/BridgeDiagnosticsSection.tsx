@@ -309,7 +309,7 @@ export function BridgeDiagnosticsSection({
                         </code>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                        <span className="truncate font-mono">
+                        <span className="min-w-0 truncate font-mono">
                           {session.workspacePath ?? t("connect.bridgeNoWorkspace")}
                         </span>
                         <span className="tabular-nums">

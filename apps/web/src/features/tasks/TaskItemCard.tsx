@@ -193,7 +193,7 @@ export function TaskItemCard({
           className={cn(
             "inline-flex items-center gap-1",
             isOverdue
-              ? "font-medium text-warning-foreground"
+              ? "font-medium text-warning-text"
               : isToday
                 ? "font-medium text-primary"
                 : "text-muted-foreground",
@@ -254,11 +254,11 @@ export function TaskItemCard({
           className={cn(
             "inline-flex items-center font-mono tabular-nums",
             timing.deadlineStatus === "overdue"
-              ? "font-medium text-destructive-foreground"
+              ? "font-medium text-destructive-text"
               : timing.deadlineStatus === "due_today"
-                ? "font-medium text-warning-foreground"
+                ? "font-medium text-warning-text"
                 : timing.deadlineStatus === "due_soon"
-                  ? "text-info-foreground"
+                  ? "text-info-text"
                   : "text-muted-foreground",
           )}
         >

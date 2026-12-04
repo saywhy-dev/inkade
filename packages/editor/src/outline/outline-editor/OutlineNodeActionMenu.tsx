@@ -65,7 +65,7 @@ export function OutlineNodeActionMenu({
 
   return (
     <div
-      className="fixed z-50 w-60 rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+      className="fixed z-[var(--z-popup)] w-60 rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
       data-inkade-node-menu="true"
       data-inkade-ui-overlay="true"
       ref={floatingRef}
@@ -238,7 +238,7 @@ export function OutlineNodeActionMenu({
       <div aria-hidden="true" className="my-1 h-px bg-border/70" />
 
       <button
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-destructive transition-colors hover:bg-destructive/12"
+        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-destructive-text transition-colors hover:bg-destructive/12"
         onClick={() => {
           const target = nodeMenu;
           onClose();

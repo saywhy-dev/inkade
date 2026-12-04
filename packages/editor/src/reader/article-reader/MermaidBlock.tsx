@@ -33,7 +33,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
       <div className="my-4 rounded-xl border bg-code p-3">
         <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
           <span className="font-mono">{t("reader.mermaidLabel")}</span>
-          {error && <span className="text-destructive-foreground">{error}</span>}
+          {error && <span className="text-destructive-text">{error}</span>}
         </div>
         <pre className="m-0 border-0 bg-transparent p-0 text-xs">{chart}</pre>
       </div>

@@ -37,7 +37,7 @@ export function PreviewCardPopup({
       <PreviewCardPrimitive.Positioner
         align={align}
         anchor={anchor}
-        className="z-50"
+        className="z-[var(--z-popup)]"
         data-skin={skin.id || undefined}
         data-slot="preview-card-positioner"
         sideOffset={sideOffset}

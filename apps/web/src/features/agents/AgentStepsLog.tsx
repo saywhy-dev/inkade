@@ -245,7 +245,7 @@ export function AgentStepsLog({
                       : step.status === "running"
                         ? "inkade-shimmer-text font-medium"
                         : step.status === "failed"
-                          ? "font-medium text-destructive-foreground"
+                          ? "font-medium text-destructive-text"
                           : "text-foreground/90",
                   )}
                 >

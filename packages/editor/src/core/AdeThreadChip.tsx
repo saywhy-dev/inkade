@@ -59,25 +59,25 @@ export const ADE_STATUS_META: Readonly<Record<AdeThreadStatus, StatusMeta>> = {
   },
   running: {
     label: "Running",
-    chipClassName: "border-info/25 bg-info/10 text-info-foreground hover:bg-info/15",
+    chipClassName: "border-info/25 bg-info/10 text-info-text hover:bg-info/15",
     dotClassName: "bg-ade-running inkade-ade-pulse",
     badgeVariant: "info",
   },
   waiting_input: {
     label: "Waiting Input",
-    chipClassName: "border-warning/35 bg-warning/12 text-warning-foreground hover:bg-warning/18",
+    chipClassName: "border-warning/35 bg-warning/12 text-warning-text hover:bg-warning/18",
     dotClassName: "bg-ade-waiting",
     badgeVariant: "warning",
   },
   completed: {
     label: "Done",
-    chipClassName: "border-success/25 bg-success/10 text-success-foreground hover:bg-success/15",
+    chipClassName: "border-success/25 bg-success/10 text-success-text hover:bg-success/15",
     dotClassName: "bg-ade-completed",
     badgeVariant: "success",
   },
   failed: {
     label: "Failed",
-    chipClassName: "border-destructive/30 bg-destructive/10 text-destructive-foreground hover:bg-destructive/15",
+    chipClassName: "border-destructive/30 bg-destructive/10 text-destructive-text hover:bg-destructive/15",
     dotClassName: "bg-ade-failed",
     badgeVariant: "error",
   },
@@ -250,7 +250,7 @@ export function AdeThreadChip({
                   size="icon-xs"
                   variant="ghost"
                 >
-                  <UnlinkIcon className="text-muted-foreground hover:text-destructive-foreground" />
+                  <UnlinkIcon className="text-muted-foreground hover:text-destructive-text" />
                 </Button>
               )}
             </div>

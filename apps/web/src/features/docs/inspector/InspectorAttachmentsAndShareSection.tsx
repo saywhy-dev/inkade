@@ -170,7 +170,7 @@ export function InspectorAttachmentsAndShareSection({
                               size="icon-xs"
                               variant="ghost"
                             >
-                              <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-foreground" />
+                              <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-text" />
                             </Button>
                           )}
                         </div>

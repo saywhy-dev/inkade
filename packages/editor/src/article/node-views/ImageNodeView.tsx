@@ -181,7 +181,7 @@ export function ImageNodeView({
                   type="button"
                   variant="ghost"
                 >
-                  <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
+                  <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
                 </Button>
               )}
           </div>

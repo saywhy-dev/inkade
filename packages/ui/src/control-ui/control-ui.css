@@ -96,9 +96,10 @@
   --scale-primary-seed: var(--primary);
 }
 
-/* Re-resolve font-family at the skin boundary so skins like Sketch (Excalifont) take effect. */
+/* Re-resolve font-family and neutral seed at the skin boundary so skins take effect. */
 :where([data-skin]) {
   font-family: var(--font-sans);
+  --scale-neutral-seed: var(--muted-foreground);
 }
 
 /* 2) Inkade skin subtree: opaque fill surfaces + --radius seed algebra (never the 6px result). */
@@ -138,6 +139,15 @@
   --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
   --canvas: var(--background);
+  --corner-shape: superellipse(1.5);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-700);
 }
 
 .dark [data-skin="inkade"],
@@ -145,6 +155,23 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
+}
+
+/* Fixed-light skins must keep high-contrast dark semantic text even when html carries .dark. */
+.dark [data-skin="windows-98"] {
+  --destructive-text: var(--color-red-700);
+  --info-text: var(--color-blue-700);
+  --success-text: var(--color-emerald-700);
+  --warning-text: var(--color-amber-700);
+  --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
 }
 
 .dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
@@ -206,6 +233,18 @@
   --cui-popup-item-min-height: 2.25rem;
   --cui-popup-item-padding-block: 0.25rem;
   --cui-popup-item-padding-inline: 0.5rem;
+}
+
+/* Support transparent no-backdrop floating dialogs (e.g. DocumentHeaderBar typography panel). */
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ [data-inkade-no-backdrop="true"]),
+[data-control-family="popup"][data-popup-kind="dialog"][data-slot="backdrop"]:has(~ * [data-inkade-no-backdrop="true"]) {
+  background-color: transparent;
+  backdrop-filter: none;
+}
+
+/* Ensure bordered Empty states render visible borders across all skins. */
+[data-skin] [data-control-family="empty"][data-slot="root"].border {
+  --cui-empty-border-color: var(--border);
 }
 
 [data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {

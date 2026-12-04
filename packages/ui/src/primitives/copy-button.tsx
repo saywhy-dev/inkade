@@ -54,7 +54,8 @@ export function CopyButton({
       onClick?.(event);
       if (event.defaultPrevented) return;
 
-      await copyToClipboard(value).catch(() => false);
+      const ok = await copyToClipboard(value).catch(() => false);
+      if (!ok) return;
       onCopy?.(value);
       setCopied(true);
       scheduleResetCopied();
@@ -67,7 +68,7 @@ export function CopyButton({
       aria-label={currentLabel}
       className={cn(
         "transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        copied && "text-emerald-600 dark:text-emerald-400",
+        copied && "text-success-text",
         className,
       )}
       data-copied={copied ? "true" : undefined}

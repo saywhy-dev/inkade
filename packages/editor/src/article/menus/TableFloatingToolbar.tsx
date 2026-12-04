@@ -139,7 +139,7 @@ export function TableFloatingToolbar({
   return (
     <BubbleMenu
       appendTo={getBubbleMenuPortalTarget}
-      className="top-0 left-0 z-50"
+      className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       getReferencedVirtualElement={getTableVirtualElement}
       options={bubbleOptions}
@@ -183,7 +183,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           <Rows3Icon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
         </Button>
 
         <Separator className="mx-0.5 h-4" orientation="vertical" />
@@ -217,7 +217,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           <TableCellsMergeIcon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
         </Button>
 
         <Separator className="mx-0.5 h-4" orientation="vertical" />
@@ -294,7 +294,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           {copiedMode === "markdown" ? (
-            <CheckIcon className="size-3.5 text-success-foreground" />
+            <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <CopyIcon className="size-3.5" />
           )}
@@ -308,7 +308,7 @@ export function TableFloatingToolbar({
           variant="ghost"
         >
           {copiedMode === "csv" ? (
-            <CheckIcon className="size-3.5 text-success-foreground" />
+            <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <FileSpreadsheetIcon className="size-3.5" />
           )}
@@ -333,7 +333,7 @@ export function TableFloatingToolbar({
           type="button"
           variant="ghost"
         >
-          <TrashBinMinimalisticIcon className="size-3.5 text-destructive-foreground" />
+          <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
         </Button>
 
         {numericStats && (

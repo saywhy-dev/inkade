@@ -14,7 +14,19 @@ export const BUBBLE_MENU_PLUGIN_KEYS = {
 export type BubbleMenuMetaAction = "hide" | "show" | "updatePosition";
 
 export function getBubbleMenuPortalTarget(): HTMLElement {
-  return document.body;
+  const skinEl = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])");
+  const activeSkin = skinEl?.getAttribute("data-skin") ?? "inkade";
+  let root = document.getElementById("inkade-bubble-portal-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "inkade-bubble-portal-root";
+    root.className = "contents";
+    document.body.appendChild(root);
+  }
+  if (root.getAttribute("data-skin") !== activeSkin) {
+    root.setAttribute("data-skin", activeSkin);
+  }
+  return root;
 }
 
 export function isEditorDragging(editor: Editor): boolean {

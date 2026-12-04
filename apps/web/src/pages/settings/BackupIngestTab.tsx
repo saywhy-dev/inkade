@@ -342,7 +342,7 @@ export function BackupIngestTab({ activeSpaces }: BackupIngestTabProps): React.R
 
           {justCreatedWebhook && (
             <div className="flex flex-col gap-2 rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs">
-              <p className="font-medium text-warning-foreground dark:text-warning">
+              <p className="font-medium text-warning-text dark:text-warning">
                 {t("ingestHub.webhookTokenWarning")}
               </p>
               <div className="flex items-center gap-2">

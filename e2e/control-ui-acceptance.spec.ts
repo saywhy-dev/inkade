@@ -351,6 +351,10 @@ test.describe("Control UI real-browser acceptance", () => {
             // text-primary (e.g. selected check) drawn directly on surfaces.
             read("--background", "--primary"),
             read("--card", "--primary"),
+            // Semantic destructive solid fill vs text-on-surface contrast.
+            read("--destructive", "--destructive-foreground"),
+            read("--background", "--destructive-text"),
+            read("--card", "--destructive-text"),
           ];
           probe.remove();
           return {

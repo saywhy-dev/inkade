@@ -649,7 +649,7 @@ export function MarginaliaOverlay({
                 size="icon-xs"
                 variant="ghost"
               >
-                <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive-foreground" />
+                <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
               </Button>
             )}
           </div>

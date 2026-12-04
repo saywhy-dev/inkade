@@ -165,7 +165,7 @@ export function MathBlockNodeView({
               size="xs"
               variant="ghost"
             >
-              <TrashBinMinimalisticIcon className="size-3 text-destructive-foreground" />
+              <TrashBinMinimalisticIcon className="size-3 text-destructive-text" />
               {t("common.delete")}
             </Button>
             <Button

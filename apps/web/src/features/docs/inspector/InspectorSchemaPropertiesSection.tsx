@@ -125,7 +125,7 @@ export function InspectorSchemaPropertiesSection({
                   {!isReadOnly && isEditingThis ? (
                     <input
                       autoFocus
-                      className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-right text-xs font-medium text-foreground outline-none"
+                      className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-right text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onBlur={() => {
                         const nextVal = editingPropVal.trim();
                         if (nextVal !== displayVal) {
@@ -171,7 +171,7 @@ export function InspectorSchemaPropertiesSection({
                   {!isReadOnly && (
                     <button
                       aria-label={t("document.removePropertyAria", { key: k })}
-                      className="cursor-pointer text-muted-foreground hover:text-destructive-foreground"
+                      className="cursor-pointer text-muted-foreground hover:text-destructive-text"
                       onClick={() => {
                         const next = { ...(doc.properties ?? {}) };
                         delete next[k];
@@ -258,7 +258,7 @@ export function InspectorSchemaPropertiesSection({
                 value={newPropKey}
               />
               {newPropKeyError ? (
-                <p className="text-destructive-foreground text-[11px]">{newPropKeyError}</p>
+                <p className="text-destructive-text text-[11px]">{newPropKeyError}</p>
               ) : null}
             </div>
             <div className="min-w-0 flex-1">

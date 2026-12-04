@@ -151,8 +151,10 @@
   --destructive-text: oklch(0.72 0.18 25.12);
   --success: oklch(0.7556 0.2082 146.98);
   --warning: oklch(0.7617 0.167 57.1);
+  --info: var(--primary);
   --success-text: oklch(0.78 0.18 146.98);
   --warning-text: oklch(0.8 0.15 57.1);
+  --info-text: var(--primary-text);
 
   --scale-red-seed: oklch(0.662 0.2246 25.12);
   --scale-orange-seed: oklch(0.7617 0.167 57.1);

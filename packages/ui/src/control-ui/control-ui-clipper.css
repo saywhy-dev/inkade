@@ -112,6 +112,15 @@
   --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
   --canvas: var(--background);
+  --corner-shape: superellipse(1.5);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-700);
 }
 
 .dark [data-skin="inkade"],
@@ -119,6 +128,14 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
 }
 
 .dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
