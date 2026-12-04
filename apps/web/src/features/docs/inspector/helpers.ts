@@ -1,4 +1,5 @@
 import type { DocumentRecord, PropertyFieldDefinition } from "@inkade/core";
+import { formatTimestamp } from "../../shell/dates.ts";
 
 export type ShareExpiryPreset = "never" | "24h" | "7d" | "30d";
 
@@ -61,12 +62,7 @@ export function buildAttachmentDownloadUrl(baseUrl: string, attachmentId: string
 
 /** Formats an ISO timestamp concisely (`MM-DD HH:mm` or `YYYY-MM-DD HH:mm`). */
 export function formatInspectorTimestamp(iso: string, includeYear = true): string {
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return iso.slice(0, 10);
-  const formatted = new Date(ts).toISOString();
-  return includeYear
-    ? formatted.slice(0, 16).replace("T", " ")
-    : formatted.slice(5, 16).replace("T", " ");
+  return formatTimestamp(iso, { variant: includeYear ? "iso-full" : "iso-short" });
 }
 
 /** Returns required Space schema fields that are currently unset on a document. */

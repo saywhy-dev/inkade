@@ -20,7 +20,8 @@ import {
   TableRow,
   TagPill,
 } from "@inkade/ui";
-import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
+import { BucketMeter } from "./BucketMeter.tsx";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
@@ -89,37 +90,7 @@ export function StorageSettings(): React.ReactElement {
     onError: (err) => showErrorToast(t("settings.cleanupOrphansFailed"), err),
   });
 
-  const bucketSegments: readonly BucketMeterSegment[] = useMemo(() => {
-    const data = bucketsQuery.data;
-    if (!data) return [];
-    const byKey = new Map(data.buckets.map((bucket) => [bucket.key, bucket]));
-    return [
-      {
-        id: "articles",
-        label: t("settings.bucketArticles"),
-        value: byKey.get("articles")?.bytes ?? 0,
-        tone: "primary",
-      },
-      {
-        id: "outlines",
-        label: t("settings.bucketOutlines"),
-        value: byKey.get("outlines")?.bytes ?? 0,
-        tone: "info",
-      },
-      {
-        id: "clips",
-        label: t("settings.bucketClips"),
-        value: byKey.get("clips")?.bytes ?? 0,
-        tone: "teal",
-      },
-      {
-        id: "attachments",
-        label: t("settings.bucketAttachments"),
-        value: byKey.get("attachments")?.bytes ?? 0,
-        tone: "warning",
-      },
-    ];
-  }, [bucketsQuery.data, t]);
+  const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
 
   const storageDiagnosticsText = useMemo(
     () =>

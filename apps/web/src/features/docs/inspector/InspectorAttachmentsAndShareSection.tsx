@@ -6,7 +6,6 @@ import {
   Collapsible,
   CollapsiblePanel,
   CollapsibleTrigger,
-  CopyButton,
   Select,
   SelectItem,
   SelectPopup,
@@ -18,9 +17,8 @@ import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { DownloadIcon } from "@solar-icons/react/linear/download";
 import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
 import { ShareIcon } from "@solar-icons/react/linear/share";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
+import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
 import {
   buildAttachmentDownloadUrl,
   formatAttachmentSize,
@@ -131,52 +129,15 @@ export function InspectorAttachmentsAndShareSection({
                 <p className="text-xs text-muted-foreground">{t("inspector.noShareLinksDoc")}</p>
               ) : (
                 <div className="flex flex-col gap-1.5">
-                  {activeShareLinks.map((link) => {
-                    const url = buildShareUrl(link.token);
-                    const isExpired = link.expiresAt
-                      ? new Date(link.expiresAt).getTime() <= Date.now()
-                      : false;
-                    return (
-                      <div
-                        className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
-                        key={link.id}
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                          <Badge size="sm" variant={isExpired ? "secondary" : "success"}>
-                            {isExpired
-                              ? t("inspector.shareExpiredBadge")
-                              : t("inspector.shareActiveBadge")}
-                          </Badge>
-                          <span className="truncate font-mono text-[11px] text-muted-foreground">
-                            {link.expiresAt
-                              ? link.expiresAt.slice(0, 10)
-                              : t("inspector.shareExpiryNever")}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-0.5">
-                          <CopyButton label={t("inspector.copyShareUrl")} value={url} />
-                          <Button
-                            aria-label={t("inspector.openSharePage")}
-                            render={<a href={url} rel="noreferrer noopener" target="_blank" />}
-                            size="icon-xs"
-                            variant="ghost"
-                          >
-                            <SquareTopDownIcon />
-                          </Button>
-                          {!isReadOnly && (
-                            <Button
-                              aria-label={t("inspector.revokeShareLink")}
-                              onClick={() => onRevokeShare(link.id)}
-                              size="icon-xs"
-                              variant="ghost"
-                            >
-                              <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-foreground" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {activeShareLinks.map((link) => (
+                    <ShareLinkRow
+                      key={link.id}
+                      link={link}
+                      onRevoke={isReadOnly ? undefined : onRevokeShare}
+                      revokeIconClassName="text-muted-foreground hover:text-destructive-foreground"
+                      url={buildShareUrl(link.token)}
+                    />
+                  ))}
                 </div>
               )}
             </div>

@@ -1,6 +1,7 @@
 import type { InboxTabPref } from "@inkade/core";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { formatTimestamp } from "../shell/dates.ts";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
 
 export interface ShareTargetParams {
@@ -42,13 +43,7 @@ export function buildLocalPresetIso(dateStr: string, hour: number): string {
 }
 
 export function formatSnoozeUntilShort(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return iso.slice(0, 10);
-  const mm = String(dt.getMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getDate()).padStart(2, "0");
-  const hh = String(dt.getHours()).padStart(2, "0");
-  const min = String(dt.getMinutes()).padStart(2, "0");
-  return `${mm}-${dd} ${hh}:${min}`;
+  return formatTimestamp(iso, { variant: "compact" });
 }
 
 export function getInboxItemSubtitle(

@@ -17,7 +17,7 @@ import {
 } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
+import { useReadOnlyMode } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
@@ -36,8 +36,7 @@ export function useThreadsWorkspace({
   const client = useInkadeClient();
   const navigation = useAppNavigation();
   const notifier = inkadeNotifier;
-  const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly ?? false;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
   const { preferences, updatePreferences } = useUserPreferences();
   const canvasWidth = preferences.layout.workspaceCanvasWidth;
   const queryClient = useQueryClient();

@@ -35,6 +35,7 @@ import {
   SelectTrigger,
   SelectValue,
   Switch,
+  saveBlob,
 } from "@inkade/ui";
 import { DownloadIcon } from "@solar-icons/react/linear/download";
 import { GlobeIcon } from "@solar-icons/react/linear/globe";
@@ -76,14 +77,7 @@ export function triggerUint8ArrayDownload(bytes: Uint8Array, filename: string, m
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  saveBlob(blob, filename);
 }
 
 export function DigitalGardenDialog({

@@ -1,0 +1,890 @@
+/* Editorial Reading Surface (.inkade-prose) — Streaming-Safe Single-Direction Rhythm */
+.inkade-prose {
+  max-width: 70ch;
+  color: var(--foreground);
+  font-size: var(--typeset-size, 0.96875rem);
+  line-height: var(--typeset-leading, 1.8);
+  word-wrap: break-word;
+}
+
+/* Embedded component typography isolation */
+.not-typeset {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  letter-spacing: normal;
+  color: var(--foreground);
+}
+
+/* Warm Paper / Sepia Reading Mode */
+.inkade-paper-sepia,
+.inkade-prose[data-paper="sepia"] {
+  --background: var(--paper-sepia);
+  --foreground: var(--paper-sepia-foreground);
+  --card: var(--paper-sepia);
+  --card-foreground: var(--paper-sepia-foreground);
+  --popover: var(--paper-sepia);
+  --popover-foreground: var(--paper-sepia-foreground);
+  --secondary: var(--paper-sepia-code);
+  --secondary-foreground: var(--paper-sepia-foreground);
+  --muted: var(--paper-sepia-code);
+  --muted-foreground: var(--paper-sepia-muted);
+  --accent: color-mix(in srgb, var(--paper-sepia-foreground) 7%, var(--paper-sepia));
+  --accent-foreground: var(--paper-sepia-foreground);
+  --border: var(--paper-sepia-border);
+  --input: var(--paper-sepia-border);
+  --code: var(--paper-sepia-code);
+  --code-foreground: var(--paper-sepia-foreground);
+  background-color: var(--paper-sepia);
+  color: var(--paper-sepia-foreground);
+}
+
+[data-slot="document-canvas"].inkade-paper-sepia {
+  background-color: var(--background);
+  color: var(--foreground);
+  transition: background-color var(--duration-normal) var(--ease-out-strong),
+    color var(--duration-normal) var(--ease-out-strong);
+}
+
+:root[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia {
+  --card: #fdfaf3;
+  --popover: #fefcf7;
+}
+
+.dark[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia {
+  --card: #1b1814;
+  --popover: #221e19;
+}
+
+.inkade-prose > * {
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+
+.inkade-prose > * + * {
+  margin-block-start: var(--typeset-flow, 0.95rem);
+}
+
+.inkade-prose > :first-child {
+  margin-block-start: 0;
+}
+
+.inkade-prose :is(h1, h2, h3, h4):not(.not-typeset, .not-typeset *) {
+  color: var(--foreground);
+  font-family: var(--font-heading);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  scroll-margin-top: 4.5rem;
+  margin-block-end: 0;
+  text-wrap: balance;
+}
+
+.inkade-prose h1:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  font-size: 1.875rem;
+  line-height: 1.25;
+}
+
+.inkade-prose > * + h1:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 2.1);
+}
+
+.inkade-prose h2:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 2.2);
+  margin-block-end: 0;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.375rem;
+  line-height: 1.35;
+}
+
+.inkade-prose h3:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.75);
+  margin-block-end: 0;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.inkade-prose h4:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.4);
+  margin-block-end: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.inkade-prose p:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  text-wrap: pretty;
+}
+
+.inkade-prose > * + p:not(.not-typeset, .not-typeset *),
+.inkade-prose :is(blockquote, .inkade-callout, .inkade-editor-column, .inkade-editor-toggle) > * + p:not(.not-typeset, .not-typeset *) {
+  margin-block-start: var(--typeset-flow, 0.95rem);
+}
+
+.inkade-prose a:not(.not-typeset, .not-typeset *) {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--foreground) 32%, transparent);
+  text-underline-offset: 3px;
+  text-underline-position: from-font;
+  text-decoration-skip-ink: auto;
+  transition: text-decoration-color var(--motion-base) var(--motion-ease);
+}
+
+.inkade-prose a:not(.not-typeset, .not-typeset *):hover {
+  text-decoration-color: var(--foreground);
+}
+
+.inkade-prose strong:not(.not-typeset, .not-typeset *) {
+  font-weight: 650;
+  color: var(--foreground);
+}
+
+.inkade-prose :is(ul, ol):not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  padding-left: 1.5rem;
+}
+
+.inkade-prose > * + :is(ul, ol):not(.not-typeset, .not-typeset *) {
+  margin-block-start: var(--typeset-flow, 0.95rem);
+}
+
+.inkade-prose ul:not(.not-typeset, .not-typeset *) {
+  list-style-type: disc;
+}
+
+.inkade-prose ol:not(.not-typeset, .not-typeset *) {
+  list-style-type: decimal;
+}
+
+.inkade-prose li:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+
+.inkade-prose li:not(.not-typeset, .not-typeset *) + li:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 0.35);
+}
+
+.inkade-prose li > :is(ul, ol):not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 0.25);
+  margin-block-end: 0;
+}
+
+.inkade-prose ul.contains-task-list:not(.not-typeset, .not-typeset *),
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.inkade-prose li.task-list-item:not(.not-typeset, .not-typeset *) {
+  position: relative;
+  padding-left: 1.625rem;
+  list-style: none;
+}
+
+.inkade-prose li.task-list-item:not(.not-typeset, .not-typeset *) > input[type="checkbox"],
+.inkade-prose li.task-list-item:not(.not-typeset, .not-typeset *) > p:first-child > input[type="checkbox"] {
+  position: absolute;
+  left: 0.125rem;
+  top: 0.34em;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *),
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label,
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: calc(1em * var(--typeset-leading, 1.8));
+  user-select: none;
+}
+
+.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label input[type="checkbox"],
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label input[type="checkbox"] {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--primary);
+}
+
+.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div,
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div > p,
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div > p {
+  margin: 0;
+}
+
+.inkade-prose li[data-type="taskItem"][data-checked="true"]:not(.not-typeset, .not-typeset *) > div,
+.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li[data-checked="true"] > div {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
+}
+
+.inkade-prose blockquote:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  padding: 0.25rem 0 0.25rem 1rem;
+  border-left: 2px solid color-mix(in srgb, var(--foreground) 22%, transparent);
+  color: var(--muted-foreground);
+}
+
+.inkade-prose > * + blockquote:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.25);
+}
+
+.inkade-prose :not(pre, .not-typeset, .not-typeset *) > code:not(.not-typeset, .not-typeset *) {
+  padding: 0.0625rem 0.1875rem;
+  border-radius: 0.25rem;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: var(--muted);
+  font-size: 0.85em;
+  color: var(--code-foreground);
+  overflow-wrap: break-word;
+}
+
+.inkade-prose pre:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  padding: 0.875rem 1rem;
+  overflow-x: auto;
+  white-space: pre;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--code);
+  color: var(--code-foreground);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.inkade-prose > * + pre:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.25);
+}
+
+.inkade-prose pre code:not(.not-typeset, .not-typeset *) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: pre;
+  font-size: inherit;
+}
+
+.inkade-prose hr:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.inkade-prose > * + hr:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 2);
+}
+
+.inkade-prose img:not(.not-typeset, .not-typeset *) {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.inkade-prose [data-slot="editor-image-frame"] > img {
+  border: 0;
+  border-radius: 0;
+}
+
+.inkade-prose .inkade-table-wrap:not(.not-typeset, .not-typeset *),
+.inkade-prose .tableWrapper:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.inkade-prose > * + .inkade-table-wrap:not(.not-typeset, .not-typeset *),
+.inkade-prose > * + .tableWrapper:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.25);
+}
+
+.inkade-prose table:not(.not-typeset, .not-typeset *) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.inkade-prose thead th:not(.not-typeset, .not-typeset *),
+.inkade-prose tbody th:not(.not-typeset, .not-typeset *) {
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 600;
+  text-align: left;
+  padding: 0.625rem 1rem;
+  min-width: 5.5rem;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: break-word;
+}
+
+.inkade-prose thead th:not(.not-typeset, .not-typeset *) {
+  white-space: nowrap;
+}
+
+.inkade-prose tbody td:not(.not-typeset, .not-typeset *) {
+  padding: 0.625rem 1rem;
+  min-width: 5.5rem;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+
+.inkade-prose table th + th:not(.not-typeset, .not-typeset *),
+.inkade-prose table td + td:not(.not-typeset, .not-typeset *),
+.inkade-prose table th + td:not(.not-typeset, .not-typeset *) {
+  border-left: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.inkade-prose tbody tr + tr td:not(.not-typeset, .not-typeset *),
+.inkade-prose tbody tr + tr th:not(.not-typeset, .not-typeset *) {
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 639px) {
+  .inkade-prose .inkade-table-wrap:not(.not-typeset, .not-typeset *),
+  .inkade-prose .tableWrapper:not(.not-typeset, .not-typeset *) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .inkade-prose table:not(.not-typeset, .not-typeset *) {
+    width: max-content;
+    min-width: 100%;
+  }
+  .inkade-prose thead th:not(.not-typeset, .not-typeset *),
+  .inkade-prose tbody td:not(.not-typeset, .not-typeset *) {
+    min-width: 9.5rem;
+    max-width: 16rem;
+    padding: 0.5rem 0.75rem;
+  }
+}
+
+.inkade-prose mark,
+.inkade-highlight {
+  padding: 0.0625rem 0.25rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--warning) 24%, transparent);
+  color: var(--foreground);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* ==========================================================================
+   Phase 9: KaTeX, GFM Callouts, Marginalia, Track Changes & Editor Handles
+   ========================================================================== */
+
+/* Reader typography & measure variants */
+.inkade-prose[data-font="serif"] {
+  font-family: Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif;
+}
+
+.inkade-prose[data-font="mono"] {
+  font-family: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+.inkade-prose[data-size="sm"] {
+  font-size: calc(var(--typeset-size, 0.96875rem) * 0.94);
+  line-height: var(--typeset-leading, 1.8);
+}
+
+.inkade-prose[data-size="base"] {
+  font-size: var(--typeset-size, 0.96875rem);
+  line-height: var(--typeset-leading, 1.8);
+}
+
+.inkade-prose[data-size="lg"] {
+  font-size: calc(var(--typeset-size, 0.96875rem) * 1.12);
+  line-height: calc(var(--typeset-leading, 1.8) + 0.08);
+}
+
+.inkade-prose[data-measure="65ch"] {
+  max-width: 65ch;
+}
+
+.inkade-prose[data-measure="72ch"] {
+  max-width: 72ch;
+}
+
+.inkade-prose[data-measure="88ch"] {
+  max-width: 88ch;
+}
+
+.inkade-prose[data-measure="full"] {
+  max-width: none;
+}
+
+/* KaTeX math layout inside .inkade-prose */
+.inkade-prose .katex {
+  font-size: 1.05em;
+  color: inherit;
+}
+
+.inkade-prose .katex-display {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.inkade-prose > * + .katex-display {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.25);
+}
+
+/* GFM Alerts / Callouts (Reader & Editor) */
+.inkade-prose .inkade-callout:not(.not-typeset, .not-typeset *) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  padding: 0.875rem 1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.inkade-prose > * + .inkade-callout:not(.not-typeset, .not-typeset *) {
+  margin-block-start: calc(var(--typeset-flow, 0.95rem) * 1.25);
+}
+
+.inkade-prose .inkade-callout[data-callout="note"] {
+  border-color: color-mix(in srgb, var(--info) 28%, var(--border));
+  background: color-mix(in srgb, var(--info) 8%, transparent);
+}
+
+.inkade-prose .inkade-callout[data-callout="tip"] {
+  border-color: color-mix(in srgb, var(--success) 28%, var(--border));
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+
+.inkade-prose .inkade-callout[data-callout="important"] {
+  border-color: color-mix(in srgb, #8b5cf6 28%, var(--border));
+  background: rgba(139, 92, 246, 0.08);
+}
+
+.inkade-prose .inkade-callout[data-callout="warning"] {
+  border-color: color-mix(in srgb, var(--warning) 28%, var(--border));
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+}
+
+.inkade-prose .inkade-callout[data-callout="caution"] {
+  border-color: color-mix(in srgb, var(--destructive) 28%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 9%, transparent);
+}
+
+/* Persistent Highlights & Marginalia */
+.inkade-prose mark[data-inkade-mark] {
+  padding: 0.0625rem 0.1875rem;
+  border-radius: 0.25rem;
+  color: inherit;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition: background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="amber"] {
+  background: rgba(245, 158, 11, 0.22);
+  border-bottom: 1.5px solid rgba(217, 119, 6, 0.55);
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="emerald"] {
+  background: rgba(16, 185, 129, 0.2);
+  border-bottom: 1.5px solid rgba(5, 150, 105, 0.55);
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="blue"] {
+  background: rgba(59, 130, 246, 0.2);
+  border-bottom: 1.5px solid rgba(37, 99, 235, 0.55);
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="rose"] {
+  background: rgba(244, 63, 94, 0.2);
+  border-bottom: 1.5px solid rgba(225, 29, 72, 0.55);
+}
+
+.inkade-prose mark[data-inkade-mark][data-active="true"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+/* Readwise-style paragraph keyboard cursor */
+.inkade-prose [data-reader-cursor="true"] {
+  position: relative;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+
+/* Inline Track Changes / Suggestions */
+.inkade-suggestion-ins {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--success-foreground);
+  border-bottom: 1.5px solid rgba(16, 185, 129, 0.55);
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.15rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.inkade-suggestion-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--destructive-foreground);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.15rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Plate-style ProseMirror Editor Extensions (Toggle, Multi-Column, Block Handle) */
+.inkade-prose .inkade-editor-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+
+.inkade-prose > * + .inkade-editor-columns {
+  margin-block-start: var(--typeset-flow, 0.95rem);
+}
+
+@media (max-width: 640px) {
+  .inkade-prose .inkade-editor-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inkade-prose .inkade-editor-column {
+  min-width: 0;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border);
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.inkade-prose .inkade-editor-toggle {
+  margin-block-start: 0;
+  margin-block-end: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding: 0.625rem 0.875rem;
+}
+
+.inkade-prose > * + .inkade-editor-toggle {
+  margin-block-start: var(--typeset-flow, 0.95rem);
+}
+
+.inkade-block-drop-indicator {
+  height: 2px;
+  background: var(--primary);
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+/* Seamless Inline Editable Document Title placeholder */
+.inkade-inline-title:empty::before {
+  content: attr(data-placeholder);
+  color: color-mix(in srgb, var(--muted-foreground) 64%, transparent);
+  pointer-events: none;
+}
+
+/* Tiptap empty paragraph placeholder inside .inkade-prose (works on both empty doc & focused empty line) */
+.inkade-prose p.is-editor-empty:first-child::before,
+.inkade-prose p.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  pointer-events: none;
+}
+
+.dark .inkade-prose p.is-editor-empty:first-child::before,
+.dark .inkade-prose p.is-empty::before {
+  color: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground));
+}
+
+/* Unified typography propagation when ArticleEditor wraps EditorContent with data-font/data-measure */
+.inkade-prose-host[data-font="serif"] .inkade-prose {
+  font-family: Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif;
+}
+
+.inkade-prose-host[data-font="mono"] .inkade-prose {
+  font-family: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+.inkade-prose-host[data-size="sm"] .inkade-prose {
+  font-size: calc(var(--typeset-size, 0.96875rem) * 0.94);
+  line-height: var(--typeset-leading, 1.8);
+}
+
+.inkade-prose-host[data-size="base"] .inkade-prose {
+  font-size: var(--typeset-size, 0.96875rem);
+  line-height: var(--typeset-leading, 1.8);
+}
+
+.inkade-prose-host[data-size="lg"] .inkade-prose {
+  font-size: calc(var(--typeset-size, 0.96875rem) * 1.12);
+  line-height: calc(var(--typeset-leading, 1.8) + 0.08);
+}
+
+.inkade-prose-host[data-measure="65ch"] .inkade-prose {
+  max-width: 65ch;
+}
+
+.inkade-prose-host[data-measure="72ch"] .inkade-prose {
+  max-width: 72ch;
+}
+
+.inkade-prose-host[data-measure="88ch"] .inkade-prose {
+  max-width: 88ch;
+}
+
+.inkade-prose-host[data-measure="full"] .inkade-prose {
+  max-width: none;
+}
+
+/* Extend editable ProseMirror hit-area across the desktop left drag-handle gutter so moving from tall blocks (e.g. table rows) to + / ⋮⋮ never triggers premature mouseleave */
+@media (min-width: 768px) {
+  .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
+    margin-left: -3.5rem;
+    padding-left: 3.5rem;
+  }
+
+  .inkade-prose-host[data-measure="65ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: calc(65ch + 3.5rem);
+  }
+
+  .inkade-prose-host[data-measure="72ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: calc(72ch + 3.5rem);
+  }
+
+  .inkade-prose-host[data-measure="88ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: calc(88ch + 3.5rem);
+  }
+
+  .inkade-prose-host[data-measure="full"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: none;
+  }
+}
+
+/* ProseMirror Table Interactive Selection & Column Resize Handles */
+.inkade-prose table td,
+.inkade-prose table th {
+  position: relative;
+}
+
+.inkade-prose table .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.inkade-prose table .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  width: 4px;
+  background-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  cursor: col-resize;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.inkade-prose table th:last-child .column-resize-handle,
+.inkade-prose table td:last-child .column-resize-handle {
+  right: 0;
+}
+
+.ProseMirror.resize-cursor {
+  cursor: col-resize;
+}
+
+/* Native prose text selection & NodeRange multi-block selection (V4.7 Optical Centering) */
+.inkade-prose ::selection {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+.inkade-prose.ProseMirror-hideselection ::selection {
+  background: transparent;
+}
+
+.ProseMirror-selectednode:not(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr, [data-type="inkade-image"], [data-type="inkade-inline-math"], [data-type="inkade-math-block"], [data-type="inkade-wikilink"]) {
+  outline: none;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary) 55%, transparent);
+  border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape, superellipse(1.5));
+}
+
+.inkade-prose :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr).ProseMirror-selectednode {
+  position: relative;
+  outline: none;
+  box-shadow: none;
+}
+
+.inkade-prose :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr).ProseMirror-selectednode::before {
+  content: "";
+  position: absolute;
+  inset: -3px -8px;
+  border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape, superellipse(1.5));
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  pointer-events: none;
+}
+
+.inkade-prose h2.ProseMirror-selectednode:not(.not-typeset, .not-typeset *) {
+  border-bottom-color: transparent;
+}
+
+.inkade-prose h2.ProseMirror-selectednode:not(.not-typeset, .not-typeset *)::before {
+  inset: -3px -8px 4px -8px;
+}
+
+.inkade-prose hr.ProseMirror-selectednode::before {
+  inset: -6px -8px;
+}
+
+.inkade-prose .ProseMirror-selectednoderange:not(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr, [data-type="inkade-inline-math"], [data-type="inkade-wikilink"]) {
+  outline: none;
+  border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape, superellipse(1.5));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--primary) 48%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.inkade-prose :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr).ProseMirror-selectednoderange {
+  position: relative;
+  outline: none;
+  box-shadow: none;
+}
+
+.inkade-prose :is(h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, hr).ProseMirror-selectednoderange::before {
+  content: "";
+  position: absolute;
+  inset: -2px -8px;
+  border-radius: var(--radius-card);
+  corner-shape: var(--corner-shape, superellipse(1.5));
+  border: 1px solid color-mix(in srgb, var(--primary) 34%, transparent);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  pointer-events: none;
+}
+
+.inkade-prose h2.ProseMirror-selectednoderange:not(.not-typeset, .not-typeset *) {
+  border-bottom-color: transparent;
+}
+
+.inkade-prose h2.ProseMirror-selectednoderange:not(.not-typeset, .not-typeset *)::before {
+  inset: -2px -8px 4px -8px;
+}
+
+.inkade-prose hr.ProseMirror-selectednoderange::before {
+  inset: -6px -8px;
+}
+
+/* Ensure custom editor block cards & floating surfaces inherit V4.3 superellipse curvature */
+.inkade-codeblock,
+.inkade-editor-toggle,
+.inkade-editor-columns,
+.inkade-editor-column,
+.inkade-callout,
+[data-type="inkade-math-block"],
+[data-type="inkade-image"] {
+  corner-shape: var(--corner-shape, superellipse(1.5));
+}
+
+/* In-document Find & Replace match highlights */
+.inkade-search-match {
+  background-color: color-mix(in srgb, #facc15 40%, transparent);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, #eab308 45%, transparent);
+}
+
+.inkade-search-match-active {
+  background-color: color-mix(in srgb, #f97316 44%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, #ea580c 85%, transparent);
+  color: inherit;
+}
+
+/* Clean Print / Save-to-PDF layout */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  [data-slot="sidebar"],
+  [data-slot="sidebar-inset"] > header,
+  [data-testid="topbar-rail"],
+  [data-testid="inspector-rail"],
+  [data-testid="document-find-bar"],
+  [data-testid="editor-static-toolbar"],
+  [data-testid="document-header-actions"],
+  [data-inkade-ui-overlay],
+  aside,
+  nav {
+    display: none !important;
+  }
+
+  [data-slot="scroll-area"],
+  [data-slot="scroll-area-viewport"],
+  [data-slot="document-canvas"] {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .inkade-prose,
+  .inkade-prose-host .inkade-prose {
+    max-width: 100% !important;
+  }
+
+  pre,
+  blockquote,
+  table,
+  .inkade-callout {
+    break-inside: avoid;
+  }
+}

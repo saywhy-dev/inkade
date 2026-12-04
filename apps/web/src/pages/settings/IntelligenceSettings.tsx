@@ -38,7 +38,8 @@ import {
   Skeleton,
   Switch,
 } from "@inkade/ui";
-import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
+import { BucketMeter } from "./BucketMeter.tsx";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -53,6 +54,7 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
+import { formatTimestamp } from "../../features/shell/dates.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { SettingRow, SettingsGroup, SettingsSectionHeader } from "./SettingRow.tsx";
 import { formatByteSize } from "./types.ts";
@@ -338,37 +340,7 @@ export function IntelligenceSettings(): React.ReactElement {
       ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100))
       : 0;
 
-  const bucketSegments: readonly BucketMeterSegment[] = useMemo(() => {
-    const data = bucketsQuery.data;
-    if (!data) return [];
-    const byKey = new Map(data.buckets.map((bucket) => [bucket.key, bucket]));
-    return [
-      {
-        id: "articles",
-        label: t("settings.bucketArticles"),
-        value: byKey.get("articles")?.bytes ?? 0,
-        tone: "primary",
-      },
-      {
-        id: "outlines",
-        label: t("settings.bucketOutlines"),
-        value: byKey.get("outlines")?.bytes ?? 0,
-        tone: "info",
-      },
-      {
-        id: "clips",
-        label: t("settings.bucketClips"),
-        value: byKey.get("clips")?.bytes ?? 0,
-        tone: "teal",
-      },
-      {
-        id: "attachments",
-        label: t("settings.bucketAttachments"),
-        value: byKey.get("attachments")?.bytes ?? 0,
-        tone: "warning",
-      },
-    ];
-  }, [bucketsQuery.data, t]);
+  const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
 
   const ragDiagnostics = useMemo(
     () =>
@@ -494,7 +466,7 @@ export function IntelligenceSettings(): React.ReactElement {
               <span className="text-[11px] text-muted-foreground tabular-nums">
                 {indexStatus?.lastIndexedAt
                   ? t("settings.ragLastIndexedAt", {
-                      time: new Date(indexStatus.lastIndexedAt).toLocaleString(),
+                      time: formatTimestamp(indexStatus.lastIndexedAt),
                     })
                   : t("settings.ragNotIndexedYet")}
               </span>

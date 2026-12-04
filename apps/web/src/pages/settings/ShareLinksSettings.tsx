@@ -37,6 +37,8 @@ import {
   DigitalGardenDialog,
   triggerUint8ArrayDownload,
 } from "../../components/DigitalGardenDialog.tsx";
+import { isShareLinkExpired } from "../../features/docs/share/ShareLinkRow.tsx";
+import { formatTimestamp } from "../../features/shell/dates.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import {
@@ -45,11 +47,6 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "./SettingRow.tsx";
-
-function isLinkExpired(link: ShareLink): boolean {
-  if (!link.expiresAt) return false;
-  return new Date(link.expiresAt).getTime() <= Date.now();
-}
 
 export function ShareLinksSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -89,7 +86,7 @@ export function ShareLinksSettings(): React.ReactElement {
 
   const links = useMemo(() => shareLinksQuery.data ?? [], [shareLinksQuery.data]);
   const activeLinks = useMemo(
-    () => links.filter((link) => link.revokedAt === null && !isLinkExpired(link)),
+    () => links.filter((link) => link.revokedAt === null && !isShareLinkExpired(link)),
     [links],
   );
 
@@ -125,7 +122,7 @@ export function ShareLinksSettings(): React.ReactElement {
         <SettingsGroup>
           {links.map((link) => {
             const revoked = link.revokedAt !== null;
-            const expired = !revoked && isLinkExpired(link);
+            const expired = !revoked && isShareLinkExpired(link);
             const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
             const shareUrl = buildPublicShareUrl(link.token);
 
@@ -165,11 +162,11 @@ export function ShareLinksSettings(): React.ReactElement {
                     {" · "}
                     {revoked && link.revokedAt
                       ? t("settings.shareLinkRevokedAt", {
-                          time: link.revokedAt.slice(0, 16).replace("T", " "),
+                          time: formatTimestamp(link.revokedAt, { variant: "iso-full" }),
                         })
                       : link.expiresAt
                         ? t("settings.shareLinkExpiresAt", {
-                            time: link.expiresAt.slice(0, 16).replace("T", " "),
+                            time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
                           })
                         : t("settings.shareLinkNeverExpires")}
                   </p>
@@ -203,7 +200,7 @@ export function ShareLinksSettings(): React.ReactElement {
                   <span className="font-mono">
                     {link.expiresAt
                       ? t("settings.shareLinkExpiresAt", {
-                          time: link.expiresAt.slice(0, 16).replace("T", " "),
+                          time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
                         })
                       : t("settings.shareLinkNeverExpires")}
                   </span>

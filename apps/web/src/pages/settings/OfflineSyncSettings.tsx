@@ -7,6 +7,7 @@ import {
   Skeleton,
 } from "@inkade/ui";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";
@@ -146,10 +147,9 @@ export function OfflineSyncSettings(): React.ReactElement {
       ? Math.min(100, Math.max(0, Math.round((snapshot.usage / snapshot.quota) * 1000) / 10))
       : 0;
 
-  const syncBucketSegments: readonly BucketMeterSegment[] = useMemo(() => {
-    const data = bucketsQuery.data;
-    if (!data) {
-      return snapshot.usage > 0
+  const fallbackSyncSegments = useMemo<readonly BucketMeterSegment[]>(
+    () =>
+      snapshot.usage > 0
         ? [
             {
               id: "browser-sync",
@@ -158,36 +158,10 @@ export function OfflineSyncSettings(): React.ReactElement {
               tone: "primary",
             },
           ]
-        : [];
-    }
-    const byKey = new Map(data.buckets.map((bucket) => [bucket.key, bucket]));
-    return [
-      {
-        id: "articles",
-        label: t("settings.bucketArticles"),
-        value: byKey.get("articles")?.bytes ?? 0,
-        tone: "primary",
-      },
-      {
-        id: "outlines",
-        label: t("settings.bucketOutlines"),
-        value: byKey.get("outlines")?.bytes ?? 0,
-        tone: "info",
-      },
-      {
-        id: "clips",
-        label: t("settings.bucketClips"),
-        value: byKey.get("clips")?.bytes ?? 0,
-        tone: "teal",
-      },
-      {
-        id: "attachments",
-        label: t("settings.bucketAttachments"),
-        value: byKey.get("attachments")?.bytes ?? 0,
-        tone: "warning",
-      },
-    ];
-  }, [bucketsQuery.data, snapshot.usage, t]);
+        : [],
+    [snapshot.usage, t],
+  );
+  const syncBucketSegments = useStorageBucketSegments(bucketsQuery.data, fallbackSyncSegments);
 
   const bucketMeterCapacity = bucketsQuery.data?.quotaLimitBytes ?? snapshot.quota;
 

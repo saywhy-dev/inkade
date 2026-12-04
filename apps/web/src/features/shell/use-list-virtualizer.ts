@@ -5,7 +5,8 @@ import {
   useVirtualizer,
   type Virtualizer,
 } from "@tanstack/react-virtual";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useIsomorphicLayoutEffect } from "usehooks-ts";
 
 export interface FallbackRect {
   readonly width: number;
@@ -13,9 +14,6 @@ export interface FallbackRect {
 }
 
 const DEFAULT_FALLBACK_RECT: FallbackRect = { width: 800, height: 600 };
-
-const useIsomorphicLayoutEffect =
-  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 /**
  * Observes scroll container bounds while keeping a positive fallback height when

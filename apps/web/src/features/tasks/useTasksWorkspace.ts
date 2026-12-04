@@ -18,7 +18,7 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { resolveItemScheduledDate } from "./TaskItemCard.tsx";
 import {
   dispatchOrOpenThreadDialog,
-  useShellEnvironment,
+  useReadOnlyMode,
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
@@ -52,8 +52,7 @@ export function useTasksWorkspace({
 }: UseTasksWorkspaceOptions) {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
-  const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly ?? false;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
   const { preferences, updatePreferences } = useUserPreferences();
   const canvasWidth = preferences.layout.workspaceCanvasWidth;
   const todayStr = getTodayDailyDate();

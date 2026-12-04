@@ -26,11 +26,16 @@ import {
   useInkadeThreadBindings,
   useInkadeUnlinkedMentions,
 } from "@inkade/sdk/react";
+import { saveBlob } from "@inkade/ui";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { DispatchAdeTarget } from "../../shell/DispatchAdeDialog.tsx";
 import { computeDocumentReadingStats } from "../../shell/daily-studio.ts";
-import { openBindingInHostOrTab, useShellEnvironment } from "../../shell/embed-host-bridge.ts";
+import {
+  openBindingInHostOrTab,
+  useReadOnlyMode,
+  useShellEnvironment,
+} from "../../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../../shell/navigation.ts";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import type { InspectorFocusSubTarget, InspectorPrimaryTab } from "../../shell/route-meta.ts";
@@ -69,7 +74,7 @@ export function useDocumentInspectorData({
   const client = useInkadeClient();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
 
   const [internalTab, setInternalTab] = useState<InspectorPrimaryTab>("properties");
   const activeTab = controlledTab ?? internalTab;
@@ -264,12 +269,7 @@ export function useDocumentInspectorData({
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
       const blob = new Blob([copy], { type: att.mimeType || "application/octet-stream" });
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = blobUrl;
-      anchor.download = att.filename;
-      anchor.click();
-      URL.revokeObjectURL(blobUrl);
+      saveBlob(blob, att.filename);
     } catch (err) {
       inkadeNotifier.error(t("inspector.downloadAttachmentFailed"), err);
     }

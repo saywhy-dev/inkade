@@ -14,6 +14,7 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
+import { formatTimestamp } from "../shell/dates.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useCreateBriefingJobMutation,
@@ -149,18 +150,6 @@ function draftFromJob(job: AgentBriefingJobRecord): BriefingDraftState {
     tagsText: job.target.tags.join(", "),
     enabled: job.enabled,
   };
-}
-
-function formatDateTime(iso: string | null): string | null {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function formatLocalizedRunSummary(
@@ -582,8 +571,12 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
         <div className="flex flex-col gap-3">
           {jobs.map((job) => {
             const jobRuns = runsByJobId.get(job.id) ?? [];
-            const nextRunFormatted = formatDateTime(job.nextRunAt);
-            const lastRunFormatted = formatDateTime(job.lastRunAt);
+            const nextRunFormatted = job.nextRunAt
+              ? formatTimestamp(job.nextRunAt, { variant: "short" })
+              : null;
+            const lastRunFormatted = job.lastRunAt
+              ? formatTimestamp(job.lastRunAt, { variant: "short" })
+              : null;
             const isRunningThis = runningJobId === job.id;
 
             return (
@@ -684,7 +677,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
                                   : t("briefings.triggerManual")}
                               </span>
                               <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                                {formatDateTime(run.startedAt)}
+                                {formatTimestamp(run.startedAt, { variant: "short" })}
                               </span>
                               <span className="min-w-0 truncate text-[11px] text-foreground">
                                 {localizedSummary}

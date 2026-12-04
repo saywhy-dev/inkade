@@ -9,6 +9,7 @@ import {
   DrawerTitle,
   ResizeHandle,
   ScrollArea,
+  saveBlob,
 } from "@inkade/ui";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
@@ -92,12 +93,7 @@ export function RightRailManager({
         const copy = new Uint8Array(bytes.byteLength);
         copy.set(bytes);
         const blob = new Blob([copy], { type: att.mimeType || "application/octet-stream" });
-        const blobUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = blobUrl;
-        anchor.download = att.filename;
-        anchor.click();
-        URL.revokeObjectURL(blobUrl);
+        saveBlob(blob, att.filename);
       } catch (err) {
         showErrorToast(t("inspector.downloadAttachmentFailed"), err);
       }

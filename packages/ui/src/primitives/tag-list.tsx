@@ -1,12 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { useIsomorphicLayoutEffect } from "usehooks-ts";
 import { cn } from "../lib/utils.ts";
 import { Badge } from "./badge.tsx";
 import { TagPill, type TagPillProps } from "./tag-pill.tsx";
-
-const useIsomorphicLayoutEffect =
-  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
 
 /**
  * Computes how many tags fit cleanly on a single line before collapsing remainder into `+N`.

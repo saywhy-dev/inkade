@@ -1,0 +1,8 @@
+/* Shiki Dual-Theme Syntax Highlighting Tokens (Light & Dark) */
+.inkade-shiki-token {
+  color: var(--shiki-light);
+}
+
+.dark .inkade-shiki-token {
+  color: var(--shiki-dark);
+}

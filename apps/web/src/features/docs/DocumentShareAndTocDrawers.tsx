@@ -1,9 +1,7 @@
 import type { ShareLink, ShareLinkId, TocEntry } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
-  CopyButton,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -18,9 +16,8 @@ import {
   DrawerTitle,
   Skeleton,
 } from "@inkade/ui";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
+import { ShareLinkRow } from "./share/ShareLinkRow.tsx";
 
 export function MobileTocDrawer({
   visible,
@@ -134,64 +131,17 @@ export function DocumentShareDialog({
             </p>
           ) : (
             <div className="flex flex-col gap-1.5">
-              {activeShareLinks.slice(0, 5).map((link) => {
-                const url = buildPublicShareUrl(link.token);
-                const isExpired =
-                  Boolean(link.expiresAt) && new Date(link.expiresAt!).getTime() <= Date.now();
-                return (
-                  <div
-                    className="flex flex-col gap-1.5 rounded-lg border bg-muted/35 px-2.5 py-2 text-xs"
-                    key={link.id}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <Badge size="sm" variant={isExpired ? "secondary" : "success"}>
-                          {isExpired
-                            ? t("inspector.shareExpiredBadge")
-                            : t("inspector.shareActiveBadge")}
-                        </Badge>
-                        <span className="truncate font-mono text-[11px] text-muted-foreground">
-                          {link.expiresAt
-                            ? link.expiresAt.slice(0, 10)
-                            : t("inspector.shareExpiryNever")}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <CopyButton label={t("inspector.copyShareUrl")} value={url} />
-                        <Button
-                          aria-label={t("inspector.openSharePage")}
-                          render={<a href={url} rel="noreferrer noopener" target="_blank" />}
-                          size="icon-xs"
-                          variant="ghost"
-                        >
-                          <SquareTopDownIcon />
-                        </Button>
-                        {onRevokeShareLink && (
-                          <Button
-                            aria-label={t("inspector.revokeShareLink")}
-                            data-testid="revoke-share-link-button"
-                            disabled={revokingShareLinkId === link.id}
-                            onClick={() => onRevokeShareLink(link.id)}
-                            size="icon-xs"
-                            title={t("inspector.revokeShareLink")}
-                            type="button"
-                            variant="ghost"
-                          >
-                            <TrashBinMinimalisticIcon className="text-destructive-foreground" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <code
-                      className="block truncate rounded border border-border/50 bg-background/80 px-1.5 py-1 font-mono text-[11px] text-foreground/90 select-all"
-                      data-testid="share-link-url"
-                      title={url}
-                    >
-                      {url}
-                    </code>
-                  </div>
-                );
-              })}
+              {activeShareLinks.slice(0, 5).map((link) => (
+                <ShareLinkRow
+                  key={link.id}
+                  link={link}
+                  onRevoke={onRevokeShareLink}
+                  revokeIconClassName="text-destructive-foreground"
+                  revoking={revokingShareLinkId === link.id}
+                  showUrlCode
+                  url={buildPublicShareUrl(link.token)}
+                />
+              ))}
             </div>
           )}
         </DialogPanel>

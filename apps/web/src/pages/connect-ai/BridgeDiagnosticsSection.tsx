@@ -8,7 +8,7 @@ import {
   useInkadeBridgeSessions,
   useInkadeConnectStatus,
 } from "@inkade/sdk/react";
-import { Badge, Button, CopyButton, cn } from "@inkade/ui";
+import { Badge, Button, CopyButton, cn, saveBlob } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DownloadIcon } from "@solar-icons/react/linear/download";
 import { Pulse2Icon } from "@solar-icons/react/linear/pulse-2";
@@ -18,6 +18,7 @@ import { StethoscopeIcon } from "@solar-icons/react/linear/stethoscope";
 import { WrenchIcon } from "@solar-icons/react/linear/wrench";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { formatTimestamp } from "../../features/shell/dates.ts";
 import { getStoredBearerToken } from "../../lib/api.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 
@@ -102,14 +103,7 @@ export function BridgeDiagnosticsSection({
         return;
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "inkade-ade-plugins.zip";
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, "inkade-ade-plugins.zip");
       showSuccessToast(t("connect.bundleDownloadedToast"));
     } catch (err) {
       showErrorToast(t("connect.bundleNotBuiltToast"), err);
@@ -314,7 +308,7 @@ export function BridgeDiagnosticsSection({
                         </span>
                         <span className="tabular-nums">
                           {t("connect.bridgeLastSeen", {
-                            time: new Date(session.lastSeenAt).toLocaleString(),
+                            time: formatTimestamp(session.lastSeenAt),
                           })}
                         </span>
                       </div>
@@ -421,7 +415,7 @@ export function BridgeDiagnosticsSection({
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
                     {call.tokenName ? <span>{call.tokenName}</span> : null}
-                    <span>{new Date(call.createdAt).toLocaleString()}</span>
+                    <span>{formatTimestamp(call.createdAt)}</span>
                   </div>
                 </div>
               ))}

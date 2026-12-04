@@ -29,6 +29,7 @@ export {
 
 // Utilities & Breakpoints
 export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
+export { saveBlob } from "./lib/download.ts";
 export { useResolvedTheme, type ResolvedUiTheme } from "./lib/use-resolved-theme.ts";
 export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";
 

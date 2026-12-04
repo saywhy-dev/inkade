@@ -19,6 +19,7 @@ import type { InlineDocumentTitleHandle } from "../shell/InlineDocumentTitle.tsx
 import {
   dispatchOrOpenThreadDialog,
   openBindingInHostOrTab,
+  useReadOnlyMode,
   useShellEnvironment,
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
@@ -62,7 +63,7 @@ export function useDocumentDetailState({
   const client = useInkadeClient();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
   const inspectorOpen = useWorkspaceShellStore((s) => s.activeRightRail === "inspector");
   const effectiveTheme = useResolvedColorScheme(environment.effectiveTheme);
   const queryClient = useQueryClient();

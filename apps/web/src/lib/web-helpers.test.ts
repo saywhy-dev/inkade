@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { buildDispatchPrompt } from "@inkade/ade-kit";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import { setInkadeLocale } from "@inkade/i18n";
-import { formatDailyHeading, getRelativeDailyBadge, shiftDailyDate } from "../features/shell/dates.ts";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  formatDailyHeading,
+  formatTimestamp,
+  getRelativeDailyBadge,
+  shiftDailyDate,
+} from "../features/shell/dates.ts";
+import { resolveReadOnlyMode, useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import { buildMcpConfigSnippet } from "../features/connect/mcp-snippet.ts";
 import { isImeEvent } from "../features/shell/shortcuts.ts";
 
@@ -74,5 +82,37 @@ describe("apps/web helpers", () => {
     expect(isImeEvent({ isComposing: true, keyCode: 13 })).toBe(true);
     expect(isImeEvent({ isComposing: false, keyCode: 229 })).toBe(true);
     expect(isImeEvent({ isComposing: false, keyCode: 13 })).toBe(false);
+  });
+
+  test("formatTimestamp handles iso, compact, short, locale, and invalid inputs", () => {
+    const sampleIso = "2026-11-24T09:05:30.000Z";
+    expect(formatTimestamp(sampleIso, { variant: "iso-full" })).toBe("2026-11-24 09:05");
+    expect(formatTimestamp(sampleIso, { variant: "iso-short" })).toBe("11-24 09:05");
+    expect(formatTimestamp(sampleIso, { variant: "compact" })).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatTimestamp(sampleIso, { variant: "short", locale: "en-US" }).length).toBeGreaterThan(0);
+    expect(formatTimestamp(sampleIso, { variant: "locale", locale: "zh-CN" })).toContain("2026");
+    expect(formatTimestamp("", { variant: "iso-full" })).toBe("");
+    expect(formatTimestamp("not-a-timestamp-at-all", { variant: "iso-short" })).toBe("not-a-time");
+    expect(formatTimestamp("not-a-timestamp", { variant: "locale" })).toBe("not-a-timestamp");
+  });
+
+  test("resolveReadOnlyMode and useReadOnlyMode always return deterministic booleans", () => {
+    expect(resolveReadOnlyMode(undefined, undefined)).toBe(false);
+    expect(resolveReadOnlyMode(undefined, true)).toBe(true);
+    expect(resolveReadOnlyMode(false, true)).toBe(false);
+    expect(resolveReadOnlyMode(true, false)).toBe(true);
+
+    function ReadOnlyProbe({ override }: { readonly override?: boolean | undefined }) {
+      const value = useReadOnlyMode(override);
+      return React.createElement("span", null, String(value));
+    }
+
+    expect(renderToStaticMarkup(React.createElement(ReadOnlyProbe, {}))).toBe("<span>false</span>");
+    expect(renderToStaticMarkup(React.createElement(ReadOnlyProbe, { override: true }))).toBe(
+      "<span>true</span>",
+    );
+    expect(renderToStaticMarkup(React.createElement(ReadOnlyProbe, { override: false }))).toBe(
+      "<span>false</span>",
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  saveBlob,
 } from "@inkade/ui";
 import { DownloadIcon } from "@solar-icons/react/linear/download";
 import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
@@ -130,12 +131,7 @@ export function useMermaidDiagramSvg({
 export function exportMermaidSvg(safeSvg: string | null): void {
   if (!safeSvg) return;
   const blob = new Blob([safeSvg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = "diagram.svg";
-  anchor.click();
-  URL.revokeObjectURL(url);
+  saveBlob(blob, "diagram.svg");
 }
 
 export function exportMermaidPng(safeSvg: string | null, theme: "light" | "dark"): void {
@@ -161,12 +157,7 @@ export function exportMermaidPng(safeSvg: string | null, theme: "light" | "dark"
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       canvas.toBlob((pngBlob) => {
         if (!pngBlob) return;
-        const pngUrl = URL.createObjectURL(pngBlob);
-        const anchor = document.createElement("a");
-        anchor.href = pngUrl;
-        anchor.download = "diagram.png";
-        anchor.click();
-        URL.revokeObjectURL(pngUrl);
+        saveBlob(pngBlob, "diagram.png");
       }, "image/png");
     }
     URL.revokeObjectURL(svgUrl);

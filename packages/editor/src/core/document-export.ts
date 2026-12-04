@@ -14,6 +14,7 @@ import {
   type ReaderPaperModePref,
 } from "@inkade/core";
 import { t as translate } from "@inkade/i18n";
+import { saveBlob } from "@inkade/ui";
 import type { Element, ElementContent, Root as HastRoot } from "hast";
 import { createInkadeMarkdownHtmlProcessor } from "./markdown-pipeline.ts";
 
@@ -572,14 +573,7 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
 export function triggerHtmlFileDownload(filename: string, html: string): void {
   const safeName = filename.endsWith(".html") ? filename : `${filename}.html`;
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = safeName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlob(blob, safeName);
 }
 
 export function triggerDocxFileDownload(filename: string, bytes: Uint8Array): void {
@@ -587,12 +581,5 @@ export function triggerDocxFileDownload(filename: string, bytes: Uint8Array): vo
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy], { type: DOCX_MIME_TYPE });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = safeName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  saveBlob(blob, safeName);
 }

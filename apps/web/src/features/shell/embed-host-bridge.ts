@@ -75,6 +75,15 @@ export function useShellEnvironment(): ShellEnvironmentSnapshot {
   };
 }
 
+export function resolveReadOnlyMode(override?: boolean, envReadOnly?: boolean): boolean {
+  return Boolean(override ?? envReadOnly);
+}
+
+export function useReadOnlyMode(override?: boolean): boolean {
+  const environment = useShellEnvironment();
+  return resolveReadOnlyMode(override, environment.readonly);
+}
+
 export function dispatchOrOpenThreadDialog(
   target: DispatchThreadTarget,
   openDialog: (target: DispatchThreadTarget) => void,

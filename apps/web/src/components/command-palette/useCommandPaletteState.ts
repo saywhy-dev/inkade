@@ -25,6 +25,7 @@ import {
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type { DispatchAdeTarget } from "../../features/shell/DispatchAdeDialog.tsx";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
+import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import {
   matchesDocumentSuperFilters,
@@ -281,23 +282,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     onError: (err) => showErrorToast(t("command.todoQuickAddFailed"), err),
   });
 
-  const handleExportZip = useCallback(async () => {
-    try {
-      const bytes = await client.workspace.exportZip();
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const blob = new Blob([copy], { type: "application/zip" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `inkade-workspace-${new Date().toISOString().slice(0, 10)}.zip`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      showSuccessToast(t("nav.exportZipSuccess"));
-    } catch (err) {
-      showErrorToast(t("nav.exportZipFailed"), err);
-    }
-  }, [client, t]);
+  const { exportZip: handleExportZip } = useExportWorkspaceZip();
 
   const docs = useMemo(() => recentDocsQuery.data ?? [], [recentDocsQuery.data]);
   const docById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);

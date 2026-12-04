@@ -1,0 +1,47 @@
+/* FullCalendar v7 Inkade 4-Theme Surface Adaptation (Paper, Night, Slate, Sepia) */
+.inkade-fc-container {
+  --fc-classic-background: var(--card);
+  --fc-classic-foreground: var(--foreground);
+  --fc-classic-muted: var(--muted-foreground);
+  --fc-classic-faint: color-mix(in srgb, var(--muted) 70%, transparent);
+  --fc-classic-border: var(--border);
+  --fc-classic-primary: var(--primary);
+  --fc-classic-now: var(--primary);
+  --fc-classic-today: color-mix(in srgb, var(--primary) 8%, transparent);
+  --fc-classic-event: color-mix(in srgb, var(--primary) 13%, var(--card));
+  --fc-classic-event-contrast: var(--foreground);
+  --fc-event-contrast-color: var(--foreground);
+  --fc-classic-background-event: color-mix(in srgb, var(--muted) 65%, transparent);
+}
+
+.inkade-fc-container .fc-event {
+  border-radius: 0.45rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.inkade-fc-container .inkade-fc-task-event {
+  background-color: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--border) 88%, var(--foreground) 14%);
+  color: var(--foreground);
+}
+
+.inkade-fc-container .inkade-fc-task-event * {
+  color: var(--foreground);
+}
+
+.inkade-fc-container .inkade-fc-external-event {
+  border-style: solid;
+  opacity: 0.85;
+  cursor: default;
+}
+
+.inkade-fc-container .fc-timegrid-slot {
+  height: 2.1rem;
+}
+
+.inkade-fc-container [data-today="true"],
+.inkade-fc-container .fc-day-today {
+  background-color: color-mix(in srgb, var(--primary) 6%, transparent);
+}

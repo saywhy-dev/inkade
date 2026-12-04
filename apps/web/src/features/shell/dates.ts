@@ -80,3 +80,48 @@ export function getRelativeDailyBadge(dateStr: string, todayStr: string = getTod
   if (dateStr === shiftDailyDate(todayStr, 1)) return t("common.tomorrow");
   return null;
 }
+
+export type TimestampFormatVariant = "locale" | "short" | "compact" | "iso-short" | "iso-full";
+
+export interface FormatTimestampOptions {
+  readonly variant?: TimestampFormatVariant | undefined;
+  readonly locale?: InkadeLocale | undefined;
+}
+
+/**
+ * Formats an ISO timestamp string safely across display variants without throwing on invalid input.
+ */
+export function formatTimestamp(
+  iso: string,
+  options: FormatTimestampOptions = {},
+): string {
+  const { variant = "locale", locale = getInkadeLocale() } = options;
+  if (!iso) return "";
+
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    if (variant === "compact" || variant === "iso-short" || variant === "iso-full") {
+      return iso.slice(0, 10);
+    }
+    return iso;
+  }
+
+  switch (variant) {
+    case "short":
+      return parsed.toLocaleString(locale, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    case "compact":
+      return format(parsed, "MM-dd HH:mm");
+    case "iso-short":
+      return parsed.toISOString().slice(5, 16).replace("T", " ");
+    case "iso-full":
+      return parsed.toISOString().slice(0, 16).replace("T", " ");
+    case "locale":
+    default:
+      return parsed.toLocaleString(locale);
+  }
+}

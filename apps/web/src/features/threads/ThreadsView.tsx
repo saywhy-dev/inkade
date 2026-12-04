@@ -28,6 +28,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { formatTimestamp } from "../shell/dates.ts";
 import { MasterListPane, MasterListRow } from "../shell/MasterListPane.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
@@ -54,12 +55,6 @@ const ASK_VIEWS: readonly ThreadsAskView[] = [
   "failed",
   "all",
 ];
-
-function formatThreadTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return iso.slice(0, 10);
-  return new Date(ts).toISOString().slice(5, 16).replace("T", " ");
-}
 
 function hasLiveAsk(binding: AdeThreadBinding): boolean {
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
@@ -406,7 +401,7 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                                 </span>
                                 <span aria-hidden="true">·</span>
                                 <span className="shrink-0 whitespace-nowrap tabular-nums">
-                                  {formatThreadTime(binding.lastSyncedAt)}
+                                  {formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })}
                                 </span>
                                 {binding.lastSummary ? (
                                   <>
@@ -472,8 +467,8 @@ function BindingProperties({ binding }: { readonly binding: AdeThreadBinding }):
     [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
     [t("threads.propExternalId"), binding.externalThreadId],
     [t("threads.propNode"), binding.nodeId ?? "—"],
-    [t("threads.propCreated"), formatThreadTime(binding.createdAt)],
-    [t("threads.propSynced"), formatThreadTime(binding.lastSyncedAt)],
+    [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "iso-short" })],
+    [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })],
   ];
   return (
     <section

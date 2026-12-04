@@ -30,7 +30,7 @@ import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
 import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { useShellEnvironment } from "./embed-host-bridge.ts";
+import { useReadOnlyMode } from "./embed-host-bridge.ts";
 import { useAppNavigation } from "./navigation.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
@@ -103,8 +103,7 @@ export function SpaceTreeView({
   const client = useInkadeClient();
   const navigation = useAppNavigation();
   const notifier = inkadeNotifier;
-  const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly ?? false;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
   const queryClient = useQueryClient();
 
   const [expandedSpaceIds, setExpandedSpaceIds] = useState<Set<string>>(() => new Set());

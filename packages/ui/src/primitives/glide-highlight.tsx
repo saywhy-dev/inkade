@@ -1,10 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useIsomorphicLayoutEffect } from "usehooks-ts";
 import { cn } from "../lib/utils.ts";
-
-const useIsomorphicLayoutEffect =
-  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
 
 export interface GlideRect {
   readonly top: number;

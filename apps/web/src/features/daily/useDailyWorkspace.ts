@@ -30,6 +30,7 @@ import type { PromoteNodeTarget } from "../shell/PromoteNodeDialog.tsx";
 import {
   dispatchOrOpenThreadDialog,
   openBindingInHostOrTab,
+  useReadOnlyMode,
   useShellEnvironment,
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
@@ -63,7 +64,7 @@ export function useDailyWorkspace({
   const { locale } = useInkadeLocale();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
-  const isReadOnly = readonlyProp ?? environment.readonly;
+  const isReadOnly = useReadOnlyMode(readonlyProp);
   const isCompact = compact || environment.density === "compact";
   const activeDate = date ?? getTodayDailyDate();
   const { preferences, updatePreferences } = useUserPreferences();

@@ -9,7 +9,6 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useDeleteSavedViewMutation,
   useInkadeBootstrap,
-  useInkadeClient,
   useInkadeDocuments,
   useInkadeSavedViews,
   useInkadeSpaces,
@@ -22,6 +21,7 @@ import {
   GlideHighlight,
   ScrollArea,
 } from "@inkade/ui";
+import { useExportWorkspaceZip } from "../features/shell/export-workspace.ts";
 import { useShellStyle } from "../features/shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
@@ -107,7 +107,6 @@ export function WorkspaceSidebar({
   onCloseDrawers,
 }: WorkspaceSidebarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { shellStyle } = useShellStyle();
@@ -131,23 +130,7 @@ export function WorkspaceSidebar({
     onError: (err) => showErrorToast(t("nav.savedViewDeleteFailed"), err),
   });
 
-  const handleExportZip = useCallback(async () => {
-    try {
-      const bytes = await client.workspace.exportZip();
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const blob = new Blob([copy], { type: "application/zip" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `inkade-workspace-${new Date().toISOString().slice(0, 10)}.zip`;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      showSuccessToast(t("nav.exportZipSuccess"));
-    } catch (err) {
-      showErrorToast(t("nav.exportZipFailed"), err);
-    }
-  }, [client, t]);
+  const { exportZip: handleExportZip } = useExportWorkspaceZip();
 
   const handleSignOut = useCallback(async () => {
     await signOutSession();
