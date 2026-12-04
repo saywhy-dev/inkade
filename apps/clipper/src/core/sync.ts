@@ -1,111 +1,24 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import {
-  DEFAULT_SERVER_URL,
-  todayLocalDateString,
-  type AdeKind,
-  type AdeThreadBinding,
-  type AttachmentId,
-  type ClipLookupResult,
-  type DocumentHighlight,
-  type DocumentId,
-  type DocumentRecord,
-  type HighlightColor,
-  type OutlineNode,
-  type ScopeEffectiveSummary,
-  type Space,
-  type SpaceId,
+import type {
+  AdeKind,
+  AdeThreadBinding,
+  DocumentHighlight,
+  DocumentId,
+  DocumentRecord,
+  HighlightColor,
+  OutlineNode,
+  SpaceId,
 } from "@inkade/core";
-import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
-import type { ClipExtractionMode } from "../shared/storage.ts";
-import { inferClipImageFilename, mirrorImagesAndPatchDocument } from "./image-mirror.ts";
+import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import { syncClipPage } from "./clip-sync.ts";
+import {
+  appendClipToDailySafely,
+  lookupClipState,
+  resolveTargetSpaceId,
+} from "./connection.ts";
+import { inferClipImageFilename } from "./image-mirror.ts";
 
 export { inferClipImageFilename };
-
-export interface ClipperConnectionInfo {
-  readonly tokenName: string;
-  readonly principalKind: "token" | "user";
-  readonly scopeSummary: ScopeEffectiveSummary;
-  readonly visibleSpaces: readonly Space[];
-  readonly defaultSpaceId: SpaceId | "";
-}
-
-export interface SyncClipPageInput {
-  readonly extracted: ExtractedArticle;
-  readonly spaceId?: SpaceId | undefined;
-  readonly title?: string | undefined;
-  readonly markdownOverride?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly properties?: Record<string, unknown> | null | undefined;
-  readonly existingDocumentId?: DocumentId | undefined;
-  readonly updateMetadataOnly?: boolean | undefined;
-  readonly mode?: ClipExtractionMode | undefined;
-  readonly mirrorImages?: boolean | undefined;
-  readonly asyncMirror?: boolean | undefined;
-  readonly compressWebp?: boolean | undefined;
-  readonly saveHtmlSnapshot?: boolean | undefined;
-  readonly appendToDaily?: boolean | undefined;
-  readonly dailyLineOverride?: string | undefined;
-  readonly fetchFn?: FetchLike | typeof fetch | undefined;
-  readonly onBackgroundTasks?: ((promise: Promise<void>) => void) | undefined;
-}
-
-export interface LocalInkadeProbeResult {
-  readonly serverUrl: string;
-  readonly service: string;
-  readonly dialect: string;
-}
-
-const DEFAULT_LOCAL_SERVER_CANDIDATES = [
-  DEFAULT_SERVER_URL,
-  "http://localhost:3456",
-  "http://127.0.0.1:4100",
-  "http://localhost:4100",
-] as const;
-
-export async function probeLocalInkadeServers(
-  fetchFn: FetchLike | typeof fetch = globalThis.fetch,
-  candidates: readonly string[] = DEFAULT_LOCAL_SERVER_CANDIDATES,
-): Promise<LocalInkadeProbeResult | null> {
-  for (const rawCandidate of candidates) {
-    const base = rawCandidate.replace(/\/+$/, "");
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 1500) : undefined;
-    try {
-      const res = await fetchFn(`${base}/api/v1/health`, {
-        method: "GET",
-        ...(controller ? { signal: controller.signal } : {}),
-      });
-      if (!res.ok) continue;
-      const body = (await res.json()) as {
-        readonly ok?: boolean;
-        readonly service?: string;
-        readonly dialect?: string;
-      };
-      if (body?.ok) {
-        return {
-          serverUrl: base,
-          service: body.service ?? "inkade",
-          dialect: body.dialect ?? "sqlite",
-        };
-      }
-    } catch {
-      // try next candidate
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  }
-  return null;
-}
-
-export interface SyncClipPageResult {
-  readonly document: DocumentRecord;
-  readonly mirroredImages: number;
-  readonly mirrorPending: boolean;
-  readonly conflictSkipped: boolean;
-  readonly snapshotAttachmentId?: AttachmentId | undefined;
-  readonly dailyNode?: OutlineNode | undefined;
-  readonly mode: ClipExtractionMode;
-}
 
 export interface SyncHighlightInput {
   readonly url: string;
@@ -141,11 +54,13 @@ export interface DispatchClipToAdeInput {
   readonly existingDocumentId?: DocumentId | undefined;
   readonly adeKind: AdeKind;
   readonly prompt: string;
-  readonly selectionAnchor?: {
-    readonly quote: string;
-    readonly prefixContext?: string | undefined;
-    readonly suffixContext?: string | undefined;
-  } | undefined;
+  readonly selectionAnchor?:
+    | {
+        readonly quote: string;
+        readonly prefixContext?: string | undefined;
+        readonly suffixContext?: string | undefined;
+      }
+    | undefined;
   readonly appendToDaily?: boolean | undefined;
 }
 
@@ -154,299 +69,6 @@ export interface DispatchClipToAdeResult {
   readonly binding: AdeThreadBinding;
   readonly highlight?: DocumentHighlight | undefined;
   readonly dailyNode?: OutlineNode | undefined;
-}
-
-export function createClipperSdkClient(config: {
-  readonly serverUrl: string;
-  readonly token: string;
-  readonly fetch?: FetchLike | typeof fetch | undefined;
-}): InkadeClient {
-  return createInkadeClient({
-    baseUrl: config.serverUrl,
-    token: config.token,
-    ...(config.fetch ? { fetch: config.fetch } : {}),
-  });
-}
-
-export async function resolveClipperConnection(
-  client: InkadeClient,
-): Promise<ClipperConnectionInfo> {
-  const whoami = await client.auth.whoami();
-  const visibleSpaces = whoami.visibleSpaces;
-  const activeSpaces = visibleSpaces.filter((space) => space.archivedAt === null);
-  const inbox =
-    activeSpaces.find((space) => space.slug === "inbox") ??
-    activeSpaces[0] ??
-    visibleSpaces[0];
-
-  return {
-    tokenName: whoami.tokenName,
-    principalKind: whoami.principalKind,
-    scopeSummary: whoami.effectiveSummary,
-    visibleSpaces,
-    defaultSpaceId: inbox?.id ?? "",
-  };
-}
-
-export async function resolveTargetSpaceId(
-  client: InkadeClient,
-  preferredSpaceId: SpaceId | undefined,
-): Promise<SpaceId> {
-  if (preferredSpaceId) {
-    return preferredSpaceId;
-  }
-  const connection = await resolveClipperConnection(client);
-  if (!connection.defaultSpaceId) {
-    throw new Error("No visible target Space available for this token");
-  }
-  return connection.defaultSpaceId;
-}
-
-export async function lookupClipState(
-  client: InkadeClient,
-  pageUrl: string,
-): Promise<ClipLookupResult> {
-  return client.clips.lookup(pageUrl);
-}
-
-/**
- * Appends a clipped document reference to Today's Daily outline without overwriting existing nodes.
- */
-export async function appendClipToDaily(
-  client: InkadeClient,
-  input: {
-    readonly title: string;
-    readonly url: string;
-    readonly documentId: string;
-    readonly customMarkdown?: string | undefined;
-    readonly date?: string | undefined;
-  },
-): Promise<OutlineNode> {
-  const dateStr = input.date ?? todayLocalDateString();
-  const daily = await client.documents.getDaily(dateStr);
-  const contentMarkdown =
-    input.customMarkdown?.trim() ||
-    `- [[${input.title}]] ([source](${input.url})) #clip`;
-
-  return client.outlineNodes.create({
-    documentId: daily.document.id,
-    contentMarkdown,
-  });
-}
-
-/**
- * Clips a web page to Inkade either via browser DOM extraction (supporting logged-in pages)
- * or via server `/api/v1/clips/ingest-url`, with optional asynchronous optimistic image mirroring
- * and Daily outline appending.
- */
-export async function syncClipPage(
-  client: InkadeClient,
-  input: SyncClipPageInput,
-): Promise<SyncClipPageResult> {
-  const mode: ClipExtractionMode = input.mode ?? "client-dom";
-  const mirrorImages = input.mirrorImages ?? true;
-  const saveHtmlSnapshot = input.saveHtmlSnapshot ?? true;
-  const tags = input.tags ?? [];
-  const finalTitle = input.title?.trim() || input.extracted.title;
-  const contentMarkdown = input.markdownOverride ?? input.extracted.markdown;
-
-  if (mode === "server-ingest") {
-    const ingested = await client.clips.ingestUrl({
-      url: input.extracted.url,
-      ...(input.spaceId ? { spaceId: input.spaceId } : {}),
-      tags: [...tags],
-      title: finalTitle,
-      mirrorImages,
-      saveHtmlSnapshot,
-    });
-    let dailyNode: OutlineNode | undefined;
-    if (input.appendToDaily) {
-      dailyNode = await appendClipToDaily(client, {
-        title: ingested.document.title,
-        url: input.extracted.url,
-        documentId: ingested.document.id,
-        customMarkdown: input.dailyLineOverride,
-      });
-    }
-    return {
-      document: ingested.document,
-      mirroredImages: ingested.mirroredImages,
-      mirrorPending: false,
-      conflictSkipped: false,
-      ...(dailyNode ? { dailyNode } : {}),
-      mode: "server-ingest",
-    };
-  }
-
-  const baseSourceMeta: Record<string, unknown> = {
-    ...input.extracted.meta,
-    extractor: `extension-${input.extracted.extractor}`,
-  };
-
-  let doc: DocumentRecord;
-  if (input.existingDocumentId && input.updateMetadataOnly) {
-    doc = await client.documents.update(input.existingDocumentId, {
-      ...(input.spaceId ? { spaceId: input.spaceId } : {}),
-      title: finalTitle,
-      tags: [...tags],
-      ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      changeSummary: "Updated web clip metadata from extension",
-    });
-    let dailyNode: OutlineNode | undefined;
-    if (input.appendToDaily) {
-      try {
-        dailyNode = await appendClipToDaily(client, {
-          title: doc.title,
-          url: input.extracted.url,
-          documentId: doc.id,
-          customMarkdown: input.dailyLineOverride,
-        });
-      } catch {
-        // Non-fatal if Daily space is outside token scope
-      }
-    }
-    return {
-      document: doc,
-      mirroredImages: 0,
-      mirrorPending: false,
-      conflictSkipped: false,
-      ...(dailyNode ? { dailyNode } : {}),
-      mode: "client-dom",
-    };
-  }
-
-  if (input.existingDocumentId) {
-    doc = await client.documents.update(input.existingDocumentId, {
-      ...(input.spaceId ? { spaceId: input.spaceId } : {}),
-      title: finalTitle,
-      contentMarkdown,
-      tags: [...tags],
-      sourceMeta: baseSourceMeta,
-      ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      changeSummary: "Updated web clip from extension",
-    });
-  } else {
-    const spaceId = await resolveTargetSpaceId(client, input.spaceId);
-    doc = await client.documents.create({
-      spaceId,
-      kind: "clip",
-      title: finalTitle,
-      contentMarkdown,
-      tags: [...tags],
-      sourceUrl: input.extracted.url,
-      sourceMeta: baseSourceMeta,
-      ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      pinned: false,
-    });
-  }
-
-  let dailyNode: OutlineNode | undefined;
-  if (input.appendToDaily) {
-    try {
-      dailyNode = await appendClipToDaily(client, {
-        title: doc.title,
-        url: input.extracted.url,
-        documentId: doc.id,
-        customMarkdown: input.dailyLineOverride,
-      });
-    } catch {
-      // Non-fatal if Daily space is outside token scope
-    }
-  }
-
-  const runPostCreateAssets = async (): Promise<{
-    mirroredImages: number;
-    snapshotAttachmentId?: AttachmentId | undefined;
-    conflictSkipped: boolean;
-  }> => {
-    let snapshotAttachmentId: AttachmentId | undefined;
-    if (saveHtmlSnapshot && input.extracted.htmlSnapshot.trim().length > 0) {
-      try {
-        const snap = await client.attachments.upload({
-          documentId: doc.id,
-          filename: "snapshot.html",
-          mimeType: "text/html; charset=utf-8",
-          data: new TextEncoder().encode(input.extracted.htmlSnapshot),
-        });
-        snapshotAttachmentId = snap.attachment.id;
-      } catch {
-        // Non-fatal
-      }
-    }
-
-    if (mirrorImages && input.extracted.imageUrls.length > 0) {
-      const mirrorResult = await mirrorImagesAndPatchDocument(client, {
-        documentId: doc.id,
-        expectedVersion: doc.version,
-        originalMarkdown: contentMarkdown,
-        imageUrls: input.extracted.imageUrls,
-        baseSourceMeta,
-        snapshotAttachmentId,
-        compressWebp: input.compressWebp,
-        fetchFn: input.fetchFn,
-      });
-      return {
-        mirroredImages: mirrorResult.mirroredImages,
-        snapshotAttachmentId,
-        conflictSkipped: mirrorResult.conflictSkipped,
-      };
-    }
-
-    if (snapshotAttachmentId) {
-      try {
-        await client.documents.update(doc.id, {
-          expectedVersion: doc.version,
-          sourceMeta: {
-            ...baseSourceMeta,
-            snapshotAttachmentId,
-            mirroredImages: 0,
-          },
-        });
-      } catch {
-        // Ignore version conflict when patching snapshot metadata
-      }
-    }
-
-    return {
-      mirroredImages: 0,
-      snapshotAttachmentId,
-      conflictSkipped: false,
-    };
-  };
-
-  if (input.asyncMirror && input.onBackgroundTasks) {
-    input.onBackgroundTasks(
-      runPostCreateAssets().then(() => undefined).catch(() => undefined),
-    );
-    return {
-      document: doc,
-      mirroredImages: 0,
-      mirrorPending: mirrorImages && input.extracted.imageUrls.length > 0,
-      conflictSkipped: false,
-      ...(dailyNode ? { dailyNode } : {}),
-      mode: "client-dom",
-    };
-  }
-
-  const post = await runPostCreateAssets();
-  let refreshedDoc = doc;
-  if (post.mirroredImages > 0 && !post.conflictSkipped) {
-    try {
-      refreshedDoc = await client.documents.get(doc.id);
-    } catch {
-      // Keep original doc snapshot if reload fails
-    }
-  }
-
-  return {
-    document: refreshedDoc,
-    mirroredImages: post.mirroredImages,
-    mirrorPending: false,
-    conflictSkipped: post.conflictSkipped,
-    ...(post.snapshotAttachmentId ? { snapshotAttachmentId: post.snapshotAttachmentId } : {}),
-    ...(dailyNode ? { dailyNode } : {}),
-    mode: "client-dom",
-  };
 }
 
 /**
@@ -561,8 +183,7 @@ export async function saveImageClipToInkade(
   try {
     const res = await fetchImpl(input.imageUrl, { method: "GET" });
     if (res.ok) {
-      const mimeType =
-        res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
+      const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
       if (mimeType.startsWith("image/")) {
         const bytes = new Uint8Array(await res.arrayBuffer());
         if (bytes.byteLength > 0) {
@@ -684,19 +305,14 @@ export async function dispatchClipToAde(
     });
   }
 
-  let dailyNode: OutlineNode | undefined;
-  if (input.appendToDaily) {
-    try {
-      dailyNode = await appendClipToDaily(client, {
+  const dailyNode = input.appendToDaily
+    ? await appendClipToDailySafely(client, {
         title: doc.title,
         url: input.url,
         documentId: doc.id,
         customMarkdown: `[[${doc.title}]] — ${input.prompt.trim()}`,
-      });
-    } catch {
-      // Ignore if daily space not writable
-    }
-  }
+      })
+    : undefined;
 
   const binding = await client.threadBindings.upsert({
     documentId: doc.id,

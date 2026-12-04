@@ -4,18 +4,24 @@ import type {
 } from "@inkade/clipper-core/extractor";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { initInkadeI18n, t } from "@inkade/i18n";
 import { flushOfflineQueue, updateOfflineBadge } from "../core/offline-queue.ts";
-import { createClipperSdkClient } from "../core/sync.ts";
-import {
-  loadClipperSettings,
-  loadOfflineQueueItems,
-  loadStoredClipperTemplates,
-} from "../shared/storage.ts";
+import { createClipperSdkClient } from "../core/connection.ts";
+import type { ClipperSettings } from "../shared/storage/types.ts";
+import { loadClipperSettings } from "../shared/storage/settings.ts";
+import { loadStoredClipperTemplates } from "../shared/storage/templates.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { getWebExt, sendMessageEnsuringScript } from "../shared/webext.ts";
 import { SEMANTIC_BADGE_SUCCESS } from "./types.ts";
 
 const pendingBackgroundTasks = new Set<Promise<void>>();
+
+/** Loads persisted clipper settings and applies their locale to `@inkade/i18n`. */
+export async function loadSettingsWithI18n(): Promise<ClipperSettings> {
+  const settings = await loadClipperSettings();
+  initInkadeI18n(settings.locale);
+  return settings;
+}
 
 export function broadcastClipperStateChanged(payload: {
   readonly tabId?: number | undefined;
@@ -71,10 +77,7 @@ export async function tryFlushOfflineQueue(): Promise<void> {
   await updateOfflineBadge(pending.length);
   if (!settings.serverUrl || !settings.token) return;
   try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+    const client = createClipperSdkClient(settings);
     await flushOfflineQueue(client);
   } catch {
     // keep offline items until next trigger

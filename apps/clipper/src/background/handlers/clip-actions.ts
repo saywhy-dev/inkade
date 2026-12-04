@@ -1,19 +1,11 @@
 import { asDocumentId, asSpaceId } from "@inkade/core";
-import { initInkadeI18n, t } from "@inkade/i18n";
-import {
-  enqueueOfflineAction,
-  isRetryableNetworkError,
-} from "../../core/offline-queue.ts";
-import {
-  createClipperSdkClient,
-  saveImageClipToInkade,
-} from "../../core/sync.ts";
+import { t } from "@inkade/i18n";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { saveImageClipToInkade } from "../../core/sync.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";
-import {
-  loadClipperSettings,
-  resolveWebAppDocUrl,
-  type ClipPageOfflinePayload,
-} from "../../shared/storage.ts";
+import type { ClipPageOfflinePayload } from "../../shared/storage/types.ts";
+import { resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import {
   getWebExt,
   isRestrictedTabUrl,
@@ -30,6 +22,7 @@ import {
   extractBundleFromTab,
   formatClipSuccessMessage,
   loadActiveTemplates,
+  loadSettingsWithI18n,
   notifyTabToast,
   setTransientBadge,
   trackBackgroundTask,
@@ -45,8 +38,7 @@ export async function handleClipPageAction(
     return;
   }
 
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
     return;
@@ -78,11 +70,8 @@ export async function handleClipPageAction(
     appendToDaily: settings.defaultAppendToDaily,
   };
 
-  try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+  const runClip = async (): Promise<void> => {
+    const client = createClipperSdkClient(settings);
     const res = await executeUnifiedClip(client, {
       ...unifiedInput,
       onBackgroundTasks: trackBackgroundTask,
@@ -91,57 +80,43 @@ export async function handleClipPageAction(
     const docTitle = res.document?.title ?? bundle.article.title;
     const openUrl = docId ? resolveWebAppDocUrl(settings, docId) : undefined;
     await setTransientBadge(
-      tab.id,
+      tab?.id,
       "✓",
       SEMANTIC_BADGE_SUCCESS,
       res.document ? { found: true, highlights: [] } : null,
     );
-    await notifyTabToast(tab.id, "success", formatClipSuccessMessage(res, docTitle), openUrl);
+    await notifyTabToast(tab?.id, "success", formatClipSuccessMessage(res, docTitle), openUrl);
     broadcastClipperStateChanged({
-      tabId: tab.id,
+      tabId: tab?.id,
       url: bundle.article.url,
       documentId: docId,
       reason: "clip",
     });
+  };
+
+  try {
+    await withOfflineFallback(
+      runClip,
+      {
+        kind: "clip-page",
+        label: bundle.article.title,
+        payload: {
+          extracted: bundle.article,
+          spaceId: unifiedInput.spaceId,
+          tags: unifiedInput.tags,
+          mode: unifiedInput.mode,
+          mirrorImages: unifiedInput.mirrorImages,
+          compressWebp: unifiedInput.compressWebp,
+          saveHtmlSnapshot: unifiedInput.saveHtmlSnapshot,
+          appendToDaily: unifiedInput.appendToDaily,
+        },
+      },
+      (message) => notifyTabToast(tab?.id, "info", message),
+    );
   } catch (err) {
-    if (isRetryableNetworkError(err)) {
-      try {
-        await enqueueOfflineAction({
-          kind: "clip-page",
-          label: bundle.article.title,
-          payload: {
-            extracted: bundle.article,
-            spaceId: unifiedInput.spaceId,
-            tags: unifiedInput.tags,
-            mode: unifiedInput.mode,
-            mirrorImages: unifiedInput.mirrorImages,
-            compressWebp: unifiedInput.compressWebp,
-            saveHtmlSnapshot: unifiedInput.saveHtmlSnapshot,
-            appendToDaily: unifiedInput.appendToDaily,
-          },
-          error: err,
-        });
-        await notifyTabToast(
-          tab.id,
-          "info",
-          t("clipper.clipQueuedOffline", { title: bundle.article.title }),
-        );
-        return;
-      } catch (queueErr) {
-        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
-        await notifyTabToast(
-          tab.id,
-          "error",
-          t("clipper.clipFailed", {
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          }),
-        );
-        return;
-      }
-    }
-    await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
-      tab.id,
+      tab?.id,
       "error",
       t("clipper.clipFailed", {
         error: err instanceof Error ? err.message : String(err),
@@ -154,8 +129,7 @@ export async function handleClipLinkAction(
   linkUrl: string,
   tab: WebExtTab | undefined,
 ): Promise<void> {
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
     return;
@@ -170,11 +144,8 @@ export async function handleClipLinkAction(
     saveHtmlSnapshot: settings.saveHtmlSnapshot,
   };
 
-  try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+  const ingestLink = async (): Promise<void> => {
+    const client = createClipperSdkClient(settings);
     const res = await client.clips.ingestUrl(ingestPayload);
     await setTransientBadge(tab?.id, "✓", SEMANTIC_BADGE_SUCCESS);
     await notifyTabToast(
@@ -189,33 +160,15 @@ export async function handleClipLinkAction(
       documentId: res.document.id,
       reason: "clip-link",
     });
+  };
+
+  try {
+    await withOfflineFallback(
+      ingestLink,
+      { kind: "ingest-url", label: linkUrl, payload: ingestPayload },
+      (message) => notifyTabToast(tab?.id, "info", message),
+    );
   } catch (err) {
-    if (isRetryableNetworkError(err)) {
-      try {
-        await enqueueOfflineAction({
-          kind: "ingest-url",
-          label: linkUrl,
-          payload: ingestPayload,
-          error: err,
-        });
-        await notifyTabToast(
-          tab?.id,
-          "info",
-          t("clipper.clipQueuedOffline", { title: linkUrl }),
-        );
-        return;
-      } catch (queueErr) {
-        await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
-        await notifyTabToast(
-          tab?.id,
-          "error",
-          t("clipper.clipFailed", {
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          }),
-        );
-        return;
-      }
-    }
     await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
       tab?.id,
@@ -231,18 +184,14 @@ export async function handleSaveImageAction(
   srcUrl: string,
   tab: WebExtTab | undefined,
 ): Promise<void> {
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
     return;
   }
 
   try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+    const client = createClipperSdkClient(settings);
     const res = await saveImageClipToInkade(client, {
       imageUrl: srcUrl,
       pageUrl: tab?.url ?? srcUrl,
@@ -285,8 +234,7 @@ export function handleBgClipPageMessage(
 
   const targetTabId = msg.tabId ?? senderTabId;
   void (async () => {
-    const settings = await loadClipperSettings();
-    initInkadeI18n(settings.locale);
+    const settings = await loadSettingsWithI18n();
     if (!settings.serverUrl || !settings.token) {
       sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
       return;
@@ -309,11 +257,8 @@ export function handleBgClipPageMessage(
       appendToDaily: msg.appendToDaily ?? settings.defaultAppendToDaily,
       dailyLineOverride: msg.dailyLineOverride,
     };
-    try {
-      const client = createClipperSdkClient({
-        serverUrl: settings.serverUrl,
-        token: settings.token,
-      });
+    const runClip = async (): Promise<void> => {
+      const client = createClipperSdkClient(settings);
       const res = await executeUnifiedClip(client, {
         ...offlinePayload,
         dedupeByUrl: msg.dedupeByUrl ?? false,
@@ -347,28 +292,19 @@ export function handleBgClipPageMessage(
         message: formatClipSuccessMessage(res, docTitle),
         openUrl: docId ? resolveWebAppDocUrl(settings, docId) : undefined,
       });
+    };
+
+    try {
+      await withOfflineFallback(
+        runClip,
+        {
+          kind: "clip-page",
+          label: msg.title || article.title,
+          payload: offlinePayload,
+        },
+        (message) => sendResponse({ ok: true, queued: true, message }),
+      );
     } catch (err) {
-      if (isRetryableNetworkError(err)) {
-        try {
-          await enqueueOfflineAction({
-            kind: "clip-page",
-            label: msg.title || article.title,
-            payload: offlinePayload,
-            error: err,
-          });
-          sendResponse({
-            ok: true,
-            queued: true,
-            message: t("clipper.clipQueuedOffline", { title: msg.title || article.title }),
-          });
-        } catch (queueErr) {
-          sendResponse({
-            ok: false,
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          });
-        }
-        return;
-      }
       sendResponse({
         ok: false,
         error: err instanceof Error ? err.message : String(err),
@@ -387,8 +323,7 @@ export function handleUiClipArticleMessage(
 
   const article = msg.article;
   void (async () => {
-    const settings = await loadClipperSettings();
-    initInkadeI18n(settings.locale);
+    const settings = await loadSettingsWithI18n();
     if (!settings.serverUrl || !settings.token) {
       sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
       return;
@@ -406,11 +341,8 @@ export function handleUiClipArticleMessage(
       saveHtmlSnapshot: settings.saveHtmlSnapshot,
       appendToDaily: settings.defaultAppendToDaily,
     };
-    try {
-      const client = createClipperSdkClient({
-        serverUrl: settings.serverUrl,
-        token: settings.token,
-      });
+    const runClip = async (): Promise<void> => {
+      const client = createClipperSdkClient(settings);
       const res = await executeUnifiedClip(client, {
         ...clipPayload,
         dedupeByUrl: true,
@@ -437,28 +369,15 @@ export function handleUiClipArticleMessage(
         message: formatClipSuccessMessage(res, docTitle),
         openUrl: docId ? resolveWebAppDocUrl(settings, docId) : undefined,
       });
+    };
+
+    try {
+      await withOfflineFallback(
+        runClip,
+        { kind: "clip-page", label: article.title, payload: clipPayload },
+        (message) => sendResponse({ ok: true, queued: true, message }),
+      );
     } catch (err) {
-      if (isRetryableNetworkError(err)) {
-        try {
-          await enqueueOfflineAction({
-            kind: "clip-page",
-            label: article.title,
-            payload: clipPayload,
-            error: err,
-          });
-          sendResponse({
-            ok: true,
-            queued: true,
-            message: t("clipper.clipQueuedOffline", { title: article.title }),
-          });
-        } catch (queueErr) {
-          sendResponse({
-            ok: false,
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          });
-        }
-        return;
-      }
       sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   })();

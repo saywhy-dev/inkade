@@ -8,7 +8,7 @@ import {
   parseTagsCsv,
   resolveWebAppDocUrl,
   saveClipperSettings,
-} from "../shared/storage.ts";
+} from "../shared/storage/settings.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import { mirrorImagesAndPatchDocument } from "./image-mirror.ts";
 import {
@@ -21,12 +21,12 @@ import {
 } from "@inkade/clipper-core/extractor";
 import { htmlToInkadeMarkdown } from "@inkade/clipper-core/markdown";
 import { cloneDocumentWithFlattenedShadowDom } from "@inkade/clipper-core/shadow-dom";
+import { syncClipPage } from "./clip-sync.ts";
+import { appendClipToDaily } from "./connection.ts";
 import {
-  appendClipToDaily,
   dispatchClipToAde,
   inferClipImageFilename,
   saveImageClipToInkade,
-  syncClipPage,
   syncHighlightToInkade,
   syncSelectionClipToInkade,
 } from "./sync.ts";

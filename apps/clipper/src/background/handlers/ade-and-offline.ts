@@ -1,18 +1,17 @@
 import { asDocumentId, formatHostDisplayName } from "@inkade/core";
-import { initInkadeI18n, t } from "@inkade/i18n";
-import {
-  enqueueOfflineAction,
-  flushOfflineQueue,
-  isRetryableNetworkError,
-} from "../../core/offline-queue.ts";
-import { createClipperSdkClient, dispatchClipToAde } from "../../core/sync.ts";
-import {
-  loadClipperSettings,
-  resolveWebAppDocUrl,
-  type DispatchAdeOfflinePayload,
-} from "../../shared/storage.ts";
+import { t } from "@inkade/i18n";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { flushOfflineQueue } from "../../core/offline-queue.ts";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { dispatchClipToAde } from "../../core/sync.ts";
+import type { DispatchAdeOfflinePayload } from "../../shared/storage/types.ts";
+import { resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import type { BackgroundRuntimeMessage, SendRuntimeResponse } from "../types.ts";
-import { broadcastClipperStateChanged, extractBundleFromTab } from "../utils.ts";
+import {
+  broadcastClipperStateChanged,
+  extractBundleFromTab,
+  loadSettingsWithI18n,
+} from "../utils.ts";
 
 export function handleAdeAndOfflineMessage(
   msg: BackgroundRuntimeMessage,
@@ -27,8 +26,7 @@ export function handleAdeAndOfflineMessage(
     const customPrompt = msg.prompt?.trim();
     const tabId = msg.tabId ?? senderTabId;
     void (async () => {
-      const settings = await loadClipperSettings();
-      initInkadeI18n(settings.locale);
+      const settings = await loadSettingsWithI18n();
       const bundle = !existingDocumentId && tabId ? await extractBundleFromTab(tabId) : null;
       const adePayload: DispatchAdeOfflinePayload = {
         url,
@@ -42,11 +40,8 @@ export function handleAdeAndOfflineMessage(
         selectionAnchor: anchor,
         appendToDaily: settings.defaultAppendToDaily,
       };
-      try {
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+      const dispatch = async (): Promise<void> => {
+        const client = createClipperSdkClient(settings);
         const res = await dispatchClipToAde(client, adePayload);
         broadcastClipperStateChanged({
           tabId,
@@ -61,28 +56,15 @@ export function handleAdeAndOfflineMessage(
           }),
           openUrl: resolveWebAppDocUrl(settings, res.document.id),
         });
+      };
+
+      try {
+        await withOfflineFallback(
+          dispatch,
+          { kind: "dispatch-ade", label: title, payload: adePayload },
+          (message) => sendResponse({ ok: true, queued: true, message }),
+        );
       } catch (err) {
-        if (isRetryableNetworkError(err)) {
-          try {
-            await enqueueOfflineAction({
-              kind: "dispatch-ade",
-              label: title,
-              payload: adePayload,
-              error: err,
-            });
-            sendResponse({
-              ok: true,
-              queued: true,
-              message: t("clipper.clipQueuedOffline", { title }),
-            });
-          } catch (queueErr) {
-            sendResponse({
-              ok: false,
-              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-            });
-          }
-          return;
-        }
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     })();
@@ -92,16 +74,12 @@ export function handleAdeAndOfflineMessage(
   if (msg.type === "INKADE_FLUSH_OFFLINE_QUEUE") {
     void (async () => {
       try {
-        const settings = await loadClipperSettings();
-        initInkadeI18n(settings.locale);
+        const settings = await loadSettingsWithI18n();
         if (!settings.serverUrl || !settings.token) {
           sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
           return;
         }
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+        const client = createClipperSdkClient(settings);
         const res = await flushOfflineQueue(client);
         broadcastClipperStateChanged({ reason: "offline-flushed" });
         sendResponse({ ok: true, ...res });

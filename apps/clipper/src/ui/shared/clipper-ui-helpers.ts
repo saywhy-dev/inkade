@@ -6,16 +6,15 @@ import {
   type HighlightColor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { probeLocalInkadeServers } from "../../core/sync.ts";
+import { probeLocalInkadeServers } from "../../core/local-probe.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
-  generateNonce,
   normalizeServerUrl,
   resolveWebAppBaseUrl,
   resolveWebAppDocUrl,
-  savePendingPairingSession,
-  type ClipperSettings,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/settings.ts";
+import { generateNonce, savePendingPairingSession } from "../../shared/storage/pairing.ts";
 import { getWebExt } from "../../shared/webext.ts";
 
 export type ClipperTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];

@@ -4,7 +4,7 @@ import { CopyIcon } from "@solar-icons/react/linear/copy";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import { countClipperQueueBuckets } from "../../core/offline-queue.ts";
-import type { ClipperOfflineQueueItem } from "../../shared/storage.ts";
+import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { ShortcutsPanel } from "../ShortcutsPanel.tsx";
 
 export interface OptionsSystemSectionProps {

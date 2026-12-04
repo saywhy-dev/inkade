@@ -1,13 +1,19 @@
-import { initInkadeI18n, t } from "@inkade/i18n";
-import { createClipperSdkClient, lookupClipState, resolveClipperConnection } from "../../core/sync.ts";
+import { t } from "@inkade/i18n";
 import {
-  clearPendingPairingSession,
+  createClipperSdkClient,
+  lookupClipState,
+  resolveClipperConnection,
+} from "../../core/connection.ts";
+import {
   loadClipperSettings,
-  loadPendingPairingSession,
   normalizeServerUrl,
   resolveWebAppDocUrl,
   saveClipperSettings,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/settings.ts";
+import {
+  clearPendingPairingSession,
+  loadPendingPairingSession,
+} from "../../shared/storage/pairing.ts";
 import {
   getWebExt,
   isRestrictedTabUrl,
@@ -17,6 +23,7 @@ import type { BackgroundRuntimeMessage, SendRuntimeResponse } from "../types.ts"
 import {
   broadcastClipperStateChanged,
   ensureScriptInjected,
+  loadSettingsWithI18n,
   tryFlushOfflineQueue,
   updateTabClipBadge,
 } from "../utils.ts";
@@ -45,10 +52,7 @@ export async function handlePageReady(tabId: number | undefined, pageUrl: string
 
   const ext = getWebExt();
   try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+    const client = createClipperSdkClient(settings);
     const lookup = await lookupClipState(client, pageUrl);
     await updateTabClipBadge(tabId, lookup);
 
@@ -153,8 +157,7 @@ export function handlePageAndPairingMessage(
     void (async () => {
       try {
         const session = await loadPendingPairingSession();
-        const settings = await loadClipperSettings();
-        initInkadeI18n(settings.locale);
+        const settings = await loadSettingsWithI18n();
 
         if (!session || !msg.nonce || session.nonce !== msg.nonce) {
           sendResponse({ ok: false, error: t("clipper.pairingSessionInvalid") });
@@ -182,10 +185,7 @@ export function handlePageAndPairingMessage(
           return;
         }
 
-        const client = createClipperSdkClient({
-          serverUrl: cleanServer,
-          token: cleanToken,
-        });
+        const client = createClipperSdkClient({ serverUrl: cleanServer, token: cleanToken });
         const conn = await resolveClipperConnection(client);
         await saveClipperSettings({
           serverUrl: cleanServer,

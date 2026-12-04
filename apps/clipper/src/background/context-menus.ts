@@ -1,5 +1,4 @@
-import { initInkadeI18n, t } from "@inkade/i18n";
-import { loadClipperSettings } from "../shared/storage.ts";
+import { t } from "@inkade/i18n";
 import { getWebExt } from "../shared/webext.ts";
 import {
   handleClipLinkAction,
@@ -19,12 +18,12 @@ import {
   MENU_SAVE_HIGHLIGHT,
   MENU_SAVE_IMAGE,
 } from "./types.ts";
+import { loadSettingsWithI18n } from "./utils.ts";
 
 export async function registerContextMenus(): Promise<void> {
   const ext = getWebExt();
   if (!ext?.contextMenus) return;
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  await loadSettingsWithI18n();
 
   try {
     await ext.contextMenus.removeAll?.();

@@ -1,6 +1,6 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
 import type { ClipperTemplateBehavior, HighlightColor } from "@inkade/core";
-import type { ClipExtractionMode } from "../shared/storage.ts";
+import type { ClipExtractionMode } from "../shared/storage/types.ts";
 
 export const MENU_CLIP_PAGE = "inkade-clip-page";
 export const MENU_CLIP_LINK = "inkade-clip-link";

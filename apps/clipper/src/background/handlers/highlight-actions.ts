@@ -1,19 +1,10 @@
 import { asDocumentId, asHighlightId, asSpaceId, type DocumentHighlight } from "@inkade/core";
-import { initInkadeI18n, t } from "@inkade/i18n";
-import {
-  enqueueOfflineAction,
-  isRetryableNetworkError,
-} from "../../core/offline-queue.ts";
-import {
-  createClipperSdkClient,
-  syncHighlightToInkade,
-  syncSelectionClipToInkade,
-} from "../../core/sync.ts";
-import {
-  loadClipperSettings,
-  resolveWebAppDocUrl,
-  type SaveHighlightOfflinePayload,
-} from "../../shared/storage.ts";
+import { t } from "@inkade/i18n";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
+import type { SaveHighlightOfflinePayload } from "../../shared/storage/types.ts";
+import { loadClipperSettings, resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
 import {
   getWebExt,
   isRestrictedTabUrl,
@@ -30,6 +21,7 @@ import {
   buildSelectionFallbackArticle,
   ensureScriptInjected,
   extractBundleFromTab,
+  loadSettingsWithI18n,
   notifyTabToast,
   setTransientBadge,
   updateTabClipBadge,
@@ -64,8 +56,7 @@ export async function handleSaveHighlightAction(
     return;
   }
 
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
     return;
@@ -106,16 +97,13 @@ export async function handleSaveHighlightAction(
     color: settings.highlightColor,
   };
 
-  try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+  const saveHighlight = async (): Promise<void> => {
+    const client = createClipperSdkClient(settings);
     const res = await syncHighlightToInkade(client, hlPayload);
     const allHighlights = await client.highlights.list(res.document.id).catch(() => [res.highlight]);
-    await pushHighlightsToTab(tab.id, res.document.id, allHighlights, true);
+    await pushHighlightsToTab(tab?.id, res.document.id, allHighlights, true);
     await notifyTabToast(
-      tab.id,
+      tab?.id,
       "success",
       res.createdClip
         ? t("clipper.highlightSuccessCreated", { title: res.document.title })
@@ -123,43 +111,27 @@ export async function handleSaveHighlightAction(
       resolveWebAppDocUrl(settings, res.document.id),
     );
     broadcastClipperStateChanged({
-      tabId: tab.id,
+      tabId: tab?.id,
       url: hlPayload.url,
       documentId: res.document.id,
       reason: "highlight-create",
     });
+  };
+
+  try {
+    await withOfflineFallback(
+      saveHighlight,
+      {
+        kind: "save-highlight",
+        label: hlPayload.title || selection.quote.slice(0, 48),
+        payload: hlPayload,
+      },
+      (message) => notifyTabToast(tab?.id, "info", message),
+    );
   } catch (err) {
-    if (isRetryableNetworkError(err)) {
-      try {
-        await enqueueOfflineAction({
-          kind: "save-highlight",
-          label: hlPayload.title || selection.quote.slice(0, 48),
-          payload: hlPayload,
-          error: err,
-        });
-        await notifyTabToast(
-          tab.id,
-          "info",
-          t("clipper.clipQueuedOffline", {
-            title: hlPayload.title || selection.quote.slice(0, 48),
-          }),
-        );
-        return;
-      } catch (queueErr) {
-        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
-        await notifyTabToast(
-          tab.id,
-          "error",
-          t("clipper.highlightFailed", {
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          }),
-        );
-        return;
-      }
-    }
-    await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
-      tab.id,
+      tab?.id,
       "error",
       t("clipper.highlightFailed", {
         error: err instanceof Error ? err.message : String(err),
@@ -173,8 +145,7 @@ export async function handleClipSelectionOnlyAction(
   fallbackSelectionText?: string,
 ): Promise<void> {
   if (!tab?.id || isRestrictedTabUrl(tab.url)) return;
-  const settings = await loadClipperSettings();
-  initInkadeI18n(settings.locale);
+  const settings = await loadSettingsWithI18n();
   if (!settings.serverUrl || !settings.token) {
     await getWebExt()?.runtime?.openOptionsPage?.();
     return;
@@ -187,11 +158,8 @@ export async function handleClipSelectionOnlyAction(
   const title = bundle?.article.title ?? tab.title ?? tab.url ?? "Selection Clip";
   const url = tab.url ?? "";
 
-  try {
-    const client = createClipperSdkClient({
-      serverUrl: settings.serverUrl,
-      token: settings.token,
-    });
+  const clipSelection = async (): Promise<void> => {
+    const client = createClipperSdkClient(settings);
     const doc = await syncSelectionClipToInkade(client, {
       url,
       title,
@@ -199,56 +167,42 @@ export async function handleClipSelectionOnlyAction(
       spaceId: settings.defaultSpaceId || undefined,
       tags: settings.defaultTags,
     });
-    await setTransientBadge(tab.id, "✓", SEMANTIC_BADGE_SUCCESS);
+    await setTransientBadge(tab?.id, "✓", SEMANTIC_BADGE_SUCCESS);
     await notifyTabToast(
-      tab.id,
+      tab?.id,
       "success",
       t("clipper.clipSuccess", { title: doc.title, images: 0 }),
       resolveWebAppDocUrl(settings, doc.id),
     );
     broadcastClipperStateChanged({
-      tabId: tab.id,
+      tabId: tab?.id,
       url,
       documentId: doc.id,
       reason: "clip-selection",
     });
+  };
+
+  try {
+    await withOfflineFallback(
+      clipSelection,
+      {
+        kind: "clip-page",
+        label: title,
+        payload: {
+          extracted: buildSelectionFallbackArticle(url, title, selectionMd),
+          spaceId: settings.defaultSpaceId || undefined,
+          tags: [...settings.defaultTags],
+          mode: "client-dom",
+          mirrorImages: false,
+          saveHtmlSnapshot: false,
+        },
+      },
+      (message) => notifyTabToast(tab?.id, "info", message),
+    );
   } catch (err) {
-    if (isRetryableNetworkError(err)) {
-      try {
-        await enqueueOfflineAction({
-          kind: "clip-page",
-          label: title,
-          payload: {
-            extracted: buildSelectionFallbackArticle(url, title, selectionMd),
-            spaceId: settings.defaultSpaceId || undefined,
-            tags: [...settings.defaultTags],
-            mode: "client-dom",
-            mirrorImages: false,
-            saveHtmlSnapshot: false,
-          },
-          error: err,
-        });
-        await notifyTabToast(
-          tab.id,
-          "info",
-          t("clipper.clipQueuedOffline", { title }),
-        );
-        return;
-      } catch (queueErr) {
-        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
-        await notifyTabToast(
-          tab.id,
-          "error",
-          t("clipper.clipFailed", {
-            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-          }),
-        );
-        return;
-      }
-    }
-    await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+    await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
-      tab.id,
+      tab?.id,
       "error",
       t("clipper.clipFailed", {
         error: err instanceof Error ? err.message : String(err),
@@ -273,8 +227,7 @@ export function handleHighlightMessage(
     const noteMarkdown = msg.noteMarkdown ?? "";
     const tabId = msg.tabId ?? senderTabId;
     void (async () => {
-      const settings = await loadClipperSettings();
-      initInkadeI18n(settings.locale);
+      const settings = await loadSettingsWithI18n();
       if (!settings.serverUrl || !settings.token) {
         sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
         return;
@@ -299,11 +252,8 @@ export function handleHighlightMessage(
         color: color ?? settings.highlightColor,
         noteMarkdown,
       };
-      try {
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+      const createHighlight = async (): Promise<void> => {
+        const client = createClipperSdkClient(settings);
         const res = await syncHighlightToInkade(client, hlPayload);
         const highlights = await client.highlights.list(res.document.id).catch(() => [res.highlight]);
         await pushHighlightsToTab(tabId, res.document.id, highlights, true);
@@ -323,30 +273,19 @@ export function handleHighlightMessage(
             : t("clipper.highlightSuccess", { title: res.document.title }),
           openUrl: resolveWebAppDocUrl(settings, res.document.id),
         });
+      };
+
+      try {
+        await withOfflineFallback(
+          createHighlight,
+          {
+            kind: "save-highlight",
+            label: hlPayload.title || anchor.quote.slice(0, 48),
+            payload: hlPayload,
+          },
+          (message) => sendResponse({ ok: true, queued: true, message }),
+        );
       } catch (err) {
-        if (isRetryableNetworkError(err)) {
-          try {
-            await enqueueOfflineAction({
-              kind: "save-highlight",
-              label: hlPayload.title || anchor.quote.slice(0, 48),
-              payload: hlPayload,
-              error: err,
-            });
-            sendResponse({
-              ok: true,
-              queued: true,
-              message: t("clipper.clipQueuedOffline", {
-                title: hlPayload.title || anchor.quote.slice(0, 48),
-              }),
-            });
-          } catch (queueErr) {
-            sendResponse({
-              ok: false,
-              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-            });
-          }
-          return;
-        }
         sendResponse({
           ok: false,
           error: err instanceof Error ? err.message : String(err),
@@ -365,10 +304,7 @@ export function handleHighlightMessage(
     void (async () => {
       try {
         const settings = await loadClipperSettings();
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+        const client = createClipperSdkClient(settings);
         const highlight = await client.highlights.create(docId, {
           quote: anchor.quote,
           prefixContext: anchor.prefixContext ?? "",
@@ -397,10 +333,7 @@ export function handleHighlightMessage(
     void (async () => {
       try {
         const settings = await loadClipperSettings();
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+        const client = createClipperSdkClient(settings);
         const highlight = await client.highlights.update(highlightId, patch);
         broadcastClipperStateChanged({
           tabId: senderTabId,
@@ -422,10 +355,7 @@ export function handleHighlightMessage(
     void (async () => {
       try {
         const settings = await loadClipperSettings();
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+        const client = createClipperSdkClient(settings);
         await client.highlights.delete(highlightId);
         if (tabId !== undefined && docId) {
           const highlights = await client.highlights.list(docId).catch(() => []);
@@ -456,17 +386,13 @@ export function handleHighlightMessage(
     const tags = msg.tags;
     const tabId = msg.tabId ?? senderTabId;
     void (async () => {
-      const settings = await loadClipperSettings();
-      initInkadeI18n(settings.locale);
+      const settings = await loadSettingsWithI18n();
       if (!settings.serverUrl || !settings.token) {
         sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
         return;
       }
-      try {
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+      const clipSelection = async (): Promise<void> => {
+        const client = createClipperSdkClient(settings);
         const doc = await syncSelectionClipToInkade(client, {
           url,
           title,
@@ -486,35 +412,26 @@ export function handleHighlightMessage(
           message: t("clipper.clipSuccess", { title: doc.title, images: 0 }),
           openUrl: resolveWebAppDocUrl(settings, doc.id),
         });
+      };
+
+      try {
+        await withOfflineFallback(
+          clipSelection,
+          {
+            kind: "clip-page",
+            label: title,
+            payload: {
+              extracted: buildSelectionFallbackArticle(url, title, selectionMarkdown),
+              spaceId: spaceId ?? (settings.defaultSpaceId || undefined),
+              tags: tags ? [...tags] : [...settings.defaultTags],
+              mode: "client-dom",
+              mirrorImages: false,
+              saveHtmlSnapshot: false,
+            },
+          },
+          (message) => sendResponse({ ok: true, queued: true, message }),
+        );
       } catch (err) {
-        if (isRetryableNetworkError(err)) {
-          try {
-            await enqueueOfflineAction({
-              kind: "clip-page",
-              label: title,
-              payload: {
-                extracted: buildSelectionFallbackArticle(url, title, selectionMarkdown),
-                spaceId: spaceId ?? (settings.defaultSpaceId || undefined),
-                tags: tags ? [...tags] : [...settings.defaultTags],
-                mode: "client-dom",
-                mirrorImages: false,
-                saveHtmlSnapshot: false,
-              },
-              error: err,
-            });
-            sendResponse({
-              ok: true,
-              queued: true,
-              message: t("clipper.clipQueuedOffline", { title }),
-            });
-          } catch (queueErr) {
-            sendResponse({
-              ok: false,
-              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-            });
-          }
-          return;
-        }
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     })();

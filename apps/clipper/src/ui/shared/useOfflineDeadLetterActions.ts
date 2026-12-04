@@ -6,10 +6,11 @@ import {
   retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "../../core/offline-queue.ts";
-import { createClipperSdkClient } from "../../core/sync.ts";
-import type { ClipperOfflineQueueItem } from "../../shared/storage.ts";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
+import { statusError, statusSuccess } from "./clipper-status.ts";
 
 export function useOfflineDeadLetterActions(options: {
   readonly serverUrl: string;
@@ -34,20 +35,17 @@ export function useOfflineDeadLetterActions(options: {
           });
           const res = await retryOfflineQueueItem(client, id);
           await refreshOfflineCount();
-          options.onStatus({
-            kind: res.synced ? "success" : "error",
-            text: res.synced
-              ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
-              : res.error || t("common.unknownError"),
-          });
+          const text = res.synced
+            ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
+            : res.error || t("common.unknownError");
+          options.onStatus(res.synced ? statusSuccess(text) : statusError(text));
         } else {
           await refreshOfflineCount();
         }
       } catch (err) {
-        options.onStatus({
-          kind: "error",
-          text: err instanceof Error ? err.message : t("common.unknownError"),
-        });
+        options.onStatus(
+          statusError(err instanceof Error ? err.message : t("common.unknownError")),
+        );
       } finally {
         setBusyId(null);
       }
@@ -65,10 +63,9 @@ export function useOfflineDeadLetterActions(options: {
           setCopiedId((prev) => (prev === item.id ? null : prev));
         }, 1600);
       } catch (err) {
-        options.onStatus({
-          kind: "error",
-          text: err instanceof Error ? err.message : t("common.unknownError"),
-        });
+        options.onStatus(
+          statusError(err instanceof Error ? err.message : t("common.unknownError")),
+        );
       }
     },
     [options, t],
@@ -81,10 +78,9 @@ export function useOfflineDeadLetterActions(options: {
         await discardClipperDeadLetterItem(id);
         await refreshOfflineCount();
       } catch (err) {
-        options.onStatus({
-          kind: "error",
-          text: err instanceof Error ? err.message : t("common.unknownError"),
-        });
+        options.onStatus(
+          statusError(err instanceof Error ? err.message : t("common.unknownError")),
+        );
       } finally {
         setBusyId(null);
       }

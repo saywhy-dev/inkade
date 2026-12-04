@@ -1,6 +1,7 @@
 import { setInkadeLocale, useInkadeLocale } from "@inkade/i18n";
 import { useEffect } from "react";
-import { loadClipperSettings, type ClipperSettings } from "../../shared/storage.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { loadClipperSettings } from "../../shared/storage/settings.ts";
 import { getWebExt } from "../../shared/webext.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { syncClipperSystemTheme } from "../theme.ts";

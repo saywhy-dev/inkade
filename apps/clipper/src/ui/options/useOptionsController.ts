@@ -26,28 +26,23 @@ import {
 } from "../../core/offline-queue.ts";
 import {
   createClipperSdkClient,
-  probeLocalInkadeServers,
   resolveClipperConnection,
   type ClipperConnectionInfo,
-} from "../../core/sync.ts";
+} from "../../core/connection.ts";
+import { probeLocalInkadeServers } from "../../core/local-probe.ts";
+import type { ClipExtractionMode, ClipperAccentPreset, ClipperAiProviderKind, ClipperOfflineQueueItem, ClipperReaderTheme, ClipperSettings, ClipperSurfaceTheme } from "../../shared/storage/types.ts";
 import {
   DEFAULT_AI_PROVIDER,
   DEFAULT_CLIPPER_SETTINGS,
-  loadCachedWorkspaceTags,
   loadClipperSettings,
-  loadOfflineQueueItems,
   normalizeServerUrl,
   saveClipperSettings,
-  type ClipExtractionMode,
-  type ClipperAccentPreset,
-  type ClipperAiProviderKind,
-  type ClipperOfflineQueueItem,
-  type ClipperReaderTheme,
-  type ClipperSettings,
-  type ClipperSurfaceTheme,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/settings.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { loadCachedWorkspaceTags } from "../../shared/storage/tag-cache.ts";
 import type { TagSuggestionItem } from "../TagChipsInput.tsx";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import { errorText, statusError, statusSuccess } from "../shared/clipper-status.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 
 export interface ConnectionFormValues {
@@ -232,10 +227,7 @@ export function useOptionsController() {
 
       if (loaded.serverUrl && loaded.token) {
         try {
-          const client = createClipperSdkClient({
-            serverUrl: loaded.serverUrl,
-            token: loaded.token,
-          });
+          const client = createClipperSdkClient(loaded);
           const conn = await resolveClipperConnection(client);
           setConnInfo(conn);
           setSpaces(conn.visibleSpaces.filter((s) => s.archivedAt === null));
@@ -286,22 +278,20 @@ export function useOptionsController() {
       if (!capture.defaultSpaceId && conn.defaultSpaceId) {
         setCapture((prev) => ({ ...prev, defaultSpaceId: prev.defaultSpaceId || conn.defaultSpaceId }));
       }
-      setStatus({
-        kind: "success",
-        text: t("clipper.connectionOk", {
-          tokenName: conn.tokenName,
-          permission: conn.scopeSummary.permission,
-          spacesCount: conn.visibleSpaces.length,
-        }),
-      });
+      setStatus(
+        statusSuccess(
+          t("clipper.connectionOk", {
+            tokenName: conn.tokenName,
+            permission: conn.scopeSummary.permission,
+            spacesCount: conn.visibleSpaces.length,
+          }),
+        ),
+      );
     } catch (error) {
       setConnInfo(null);
-      setStatus({
-        kind: "error",
-        text: t("clipper.connectionFailed", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      });
+      setStatus(
+        statusError(t("clipper.connectionFailed", { error: errorText(error) })),
+      );
     } finally {
       setTesting(false);
     }
@@ -317,9 +307,9 @@ export function useOptionsController() {
           shouldDirty: true,
           shouldValidate: true,
         });
-        setStatus({ kind: "success", text: t("clipper.probeLocalFound", { url: found.serverUrl }) });
+        setStatus(statusSuccess(t("clipper.probeLocalFound", { url: found.serverUrl })));
       } else {
-        setStatus({ kind: "error", text: t("clipper.probeLocalNotFound") });
+        setStatus(statusError(t("clipper.probeLocalNotFound")));
       }
     } finally {
       setProbing(false);
@@ -361,7 +351,7 @@ export function useOptionsController() {
     });
     setInkadeLocale(saved.locale);
     setLocale(saved.locale);
-    setStatus({ kind: "success", text: t("clipper.settingsSavedToast") });
+    setStatus(statusSuccess(t("clipper.settingsSavedToast")));
   }, [capture, getAiValues, getConnectionValues, setLocale, t]);
 
   const handleConnectionSubmit = useMemo(
@@ -383,7 +373,7 @@ export function useOptionsController() {
       const saved = await saveClipperSettings(settingsPatch);
       setInkadeLocale(saved.locale);
       setLocale(saved.locale);
-      setStatus({ kind: "success", text: t("clipper.settingsAutoSavedToast") });
+      setStatus(statusSuccess(t("clipper.settingsAutoSavedToast")));
     },
     [setLocale, t],
   );
@@ -416,14 +406,9 @@ export function useOptionsController() {
         model: aiModel.trim(),
         apiKey: aiApiKey.trim(),
       });
-      setStatus({ kind: "success", text: t("clipper.aiTestSuccess") });
+      setStatus(statusSuccess(t("clipper.aiTestSuccess")));
     } catch (error) {
-      setStatus({
-        kind: "error",
-        text: t("clipper.aiEnrichFailed", {
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      });
+      setStatus(statusError(t("clipper.aiEnrichFailed", { error: errorText(error) })));
     } finally {
       setTestingAi(false);
     }
@@ -442,13 +427,11 @@ export function useOptionsController() {
     try {
       const res = await flushOfflineQueue(buildClientFromForm());
       setOfflineQueue(await loadOfflineQueueItems());
-      setStatus({
-        kind: res.remaining > 0 && res.lastError ? "error" : "success",
-        text: t("clipper.offlineQueueFlushed", {
-          synced: res.synced,
-          remaining: res.remaining,
-        }),
+      const text = t("clipper.offlineQueueFlushed", {
+        synced: res.synced,
+        remaining: res.remaining,
       });
+      setStatus(res.remaining > 0 && res.lastError ? statusError(text) : statusSuccess(text));
     } finally {
       setFlushingQueue(false);
     }
@@ -461,12 +444,10 @@ export function useOptionsController() {
         await retryClipperDeadLetterItem(id);
         const res = await retryOfflineQueueItem(buildClientFromForm(), id);
         setOfflineQueue(await loadOfflineQueueItems());
-        setStatus({
-          kind: res.synced ? "success" : "error",
-          text: res.synced
-            ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
-            : res.error || t("common.unknownError"),
-        });
+        const text = res.synced
+          ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
+          : res.error || t("common.unknownError");
+        setStatus(res.synced ? statusSuccess(text) : statusError(text));
       } finally {
         setBusyQueueId(null);
       }
@@ -484,10 +465,7 @@ export function useOptionsController() {
           setCopiedQueueId((prev) => (prev === item.id ? null : prev));
         }, 1600);
       } catch (err) {
-        setStatus({
-          kind: "error",
-          text: err instanceof Error ? err.message : t("common.unknownError"),
-        });
+        setStatus(statusError(err instanceof Error ? err.message : t("common.unknownError")));
       }
     },
     [t],
@@ -498,10 +476,7 @@ export function useOptionsController() {
       await clearOfflineQueue();
       setOfflineQueue([]);
     } catch (err) {
-      setStatus({
-        kind: "error",
-        text: err instanceof Error ? err.message : t("common.unknownError"),
-      });
+      setStatus(statusError(err instanceof Error ? err.message : t("common.unknownError")));
     }
   }, [t]);
 
@@ -510,10 +485,7 @@ export function useOptionsController() {
       const next = await removeOfflineQueueItem(id);
       setOfflineQueue(next);
     } catch (err) {
-      setStatus({
-        kind: "error",
-        text: err instanceof Error ? err.message : t("common.unknownError"),
-      });
+      setStatus(statusError(err instanceof Error ? err.message : t("common.unknownError")));
     }
   }, [t]);
 

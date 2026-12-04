@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import {
-  loadOfflineQueueItems,
-  loadPendingPairingSession,
-  saveClipperSettings,
-  savePendingPairingSession,
-} from "../shared/storage.ts";
+import { saveClipperSettings } from "../shared/storage/settings.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { loadPendingPairingSession, savePendingPairingSession } from "../shared/storage/pairing.ts";
 import { handleAdeAndOfflineMessage } from "./handlers/ade-and-offline.ts";
 import {
   handleBgClipPageMessage,

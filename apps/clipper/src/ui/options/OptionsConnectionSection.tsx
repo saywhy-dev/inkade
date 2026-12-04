@@ -18,7 +18,7 @@ import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
 import { WiFiIcon } from "@solar-icons/react/linear/wi-fi";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
-import type { ClipperConnectionInfo } from "../../core/sync.ts";
+import type { ClipperConnectionInfo } from "../../core/connection.ts";
 import { launchClipperPairingFlow } from "../shared/clipper-ui-helpers.ts";
 import type { ConnectionFormValues } from "./useOptionsController.ts";
 

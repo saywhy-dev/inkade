@@ -16,7 +16,7 @@ import { pullTemplatesFromInkade, pushTemplatesToInkade } from "../../core/templ
 import {
   loadStoredClipperTemplates,
   saveStoredClipperTemplates,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/templates.ts";
 import {
   isRestrictedTabUrl,
   resolveTargetTab,

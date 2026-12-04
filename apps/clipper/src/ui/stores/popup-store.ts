@@ -2,7 +2,7 @@ import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate, HighlightColor, Space, SpaceId } from "@inkade/core";
 import { create } from "zustand";
-import type { ClipExtractionMode } from "../../shared/storage.ts";
+import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { WebExtTab } from "../../shared/webext.ts";
 import type { TagSuggestionItem } from "../TagChipsInput.tsx";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";

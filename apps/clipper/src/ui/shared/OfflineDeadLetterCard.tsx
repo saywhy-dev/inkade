@@ -4,7 +4,7 @@ import { CopyIcon } from "@solar-icons/react/linear/copy";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import type { ClipperOfflineQueueItem } from "../../shared/storage.ts";
+import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 
 export interface OfflineDeadLetterCardProps {
   readonly items: readonly ClipperOfflineQueueItem[];

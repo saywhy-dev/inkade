@@ -1,0 +1,74 @@
+import type { useInkadeTranslation } from "@inkade/i18n";
+import { getWebExt } from "../shared/webext.ts";
+
+/** Reply shape every background action these page helpers dispatch answers with. */
+export interface PageActionResponse {
+  readonly ok: boolean;
+  readonly message?: string | undefined;
+  readonly openUrl?: string | undefined;
+  readonly error?: string | undefined;
+}
+
+export type PageTranslate = ReturnType<typeof useInkadeTranslation>["t"];
+
+/** i18n key for the failure toast. */
+export type PageErrorKey = "clipper.clipFailed" | "clipper.highlightFailed";
+/** i18n key for a fixed success toast, used when the reply carries no message. */
+export type PageSuccessKey = "clipper.highlightUpdated";
+
+export interface ToastInput {
+  readonly kind: "info" | "success" | "error";
+  readonly text: string;
+  readonly openUrl?: string | undefined;
+  readonly actionLabel?: string | undefined;
+  readonly onAction?: (() => void) | undefined;
+  readonly durationMs?: number | undefined;
+}
+
+export async function sendBgMessage<T = unknown>(payload: Record<string, unknown>): Promise<T> {
+  const ext = getWebExt();
+  if (!ext?.runtime?.sendMessage) {
+    throw new Error("Extension runtime unavailable");
+  }
+  return ext.runtime.sendMessage<T>(payload);
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export interface RunPageActionOptions<T extends PageActionResponse> {
+  /** Background message payload. */
+  readonly message: Record<string, unknown>;
+  /** i18n key for the error toast when the action fails. */
+  readonly errorKey: PageErrorKey;
+  readonly t: PageTranslate;
+  readonly pushToast: (item: ToastInput) => void;
+  /** Fixed success toast key; without it the reply's own `message` is shown. */
+  readonly successKey?: PageSuccessKey | undefined;
+  /** Per-action side effect, run before the success toast; throwing fails the action. */
+  readonly onSuccess?: ((res: T) => void) | undefined;
+}
+
+/**
+ * One round trip to the background worker: send, fail loudly on `ok: false`,
+ * apply the per-action side effect, then toast success or failure.
+ */
+export async function runPageAction<T extends PageActionResponse>({
+  message,
+  errorKey,
+  t,
+  pushToast,
+  successKey,
+  onSuccess,
+}: RunPageActionOptions<T>): Promise<void> {
+  try {
+    const res = await sendBgMessage<T>(message);
+    if (!res?.ok) throw new Error(res?.error || "Failed");
+    onSuccess?.(res);
+    if (successKey) pushToast({ kind: "success", text: t(successKey) });
+    else if (res.message) pushToast({ kind: "success", text: res.message, openUrl: res.openUrl });
+  } catch (err) {
+    pushToast({ kind: "error", text: t(errorKey, { error: errorMessage(err) }) });
+  }
+}

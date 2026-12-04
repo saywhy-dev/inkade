@@ -18,27 +18,12 @@ import {
   type OfflineMutationPayload,
   type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
-import {
-  generateNonce,
-  loadOfflineQueueItems,
-  saveOfflineQueueItems,
-  type AppendDailyOfflinePayload,
-  type ClipperOfflineQueueItem,
-  type ClipperOfflineQueueItemError,
-  type ClipperOfflineQueueItemStatus,
-  type ClipPageOfflinePayload,
-  type DispatchAdeOfflinePayload,
-  type IngestUrlOfflinePayload,
-  type SaveHighlightOfflinePayload,
-  type SaveOfflineQueueError,
-  type SaveOfflineQueueResult,
-} from "../shared/storage.ts";
+import type { AppendDailyOfflinePayload, ClipperOfflineQueueItem, ClipperOfflineQueueItemError, ClipperOfflineQueueItemStatus, ClipPageOfflinePayload, DispatchAdeOfflinePayload, IngestUrlOfflinePayload, SaveHighlightOfflinePayload, SaveOfflineQueueError, SaveOfflineQueueResult } from "../shared/storage/types.ts";
+import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { generateNonce } from "../shared/storage/pairing.ts";
 import { getWebExt } from "../shared/webext.ts";
-import {
-  dispatchClipToAde,
-  syncClipPage,
-  syncHighlightToInkade,
-} from "./sync.ts";
+import { syncClipPage } from "./clip-sync.ts";
+import { dispatchClipToAde, syncHighlightToInkade } from "./sync.ts";
 
 const MAX_OFFLINE_QUEUE_ITEMS = 100;
 const MAX_DEAD_LETTER_ITEMS = DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;

@@ -3,16 +3,14 @@ import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   clearPendingPairingSession,
-  clearPopupDraft,
   loadPendingPairingSession,
-  loadPopupDraft,
   savePendingPairingSession,
-  savePopupDraft,
-} from "../shared/storage.ts";
+} from "../shared/storage/pairing.ts";
+import { clearPopupDraft, loadPopupDraft, savePopupDraft } from "../shared/storage/popup-draft.ts";
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import { AI_PROVIDER_PRESETS, testAiProviderConnection } from "./interpreter.ts";
 import { enqueueOfflineAction, retryOfflineQueueItem } from "./offline-queue.ts";
-import { probeLocalInkadeServers } from "./sync.ts";
+import { probeLocalInkadeServers } from "./local-probe.ts";
 import { executeUnifiedClip } from "./unified-clip.ts";
 
 function jsonResponse(payload: unknown, status = 200): Response {

@@ -23,7 +23,7 @@ import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
 import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
-import type { ClipperAiProviderKind } from "../../shared/storage.ts";
+import type { ClipperAiProviderKind } from "../../shared/storage/types.ts";
 import type { AiFormValues } from "./useOptionsController.ts";
 
 export interface OptionsAiSectionProps {

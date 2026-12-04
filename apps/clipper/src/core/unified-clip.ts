@@ -17,13 +17,10 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
-import type { ClipExtractionMode, ClipperAiProviderConfig } from "../shared/storage.ts";
+import type { ClipExtractionMode, ClipperAiProviderConfig } from "../shared/storage/types.ts";
 import { resolveTemplateAiPrompts } from "./interpreter.ts";
-import {
-  appendClipToDaily,
-  lookupClipState,
-  syncClipPage,
-} from "./sync.ts";
+import { syncClipPage } from "./clip-sync.ts";
+import { appendClipToDaily, lookupClipState } from "./connection.ts";
 
 export interface UnifiedClipTemplateResolution {
   readonly template: ClipperTemplate | null;

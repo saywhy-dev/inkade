@@ -1,31 +1,31 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
+import type { ClipperOfflineQueueItem } from "./storage/types.ts";
 import {
   CLIPPER_LOCAL_SECRETS_KEY,
   CLIPPER_OFFLINE_QUEUE_KEY,
   CLIPPER_PENDING_PAIRING_KEY,
   CLIPPER_POPUP_DRAFT_KEY,
   CLIPPER_STORAGE_KEY,
-  clearPendingPairingSession,
-  clearPopupDraft,
+} from "./storage/area.ts";
+import {
   DEFAULT_CLIPPER_SETTINGS,
   formatTagsCsv,
   loadClipperSettings,
-  loadOfflineQueueItems,
-  loadPendingPairingSession,
-  loadPopupDraft,
-  loadStoredClipperTemplates,
   normalizeServerUrl,
   parseTagsCsv,
   resolveWebAppBaseUrl,
   resolveWebAppDocUrl,
   saveClipperSettings,
-  saveOfflineQueueItems,
+} from "./storage/settings.ts";
+import { loadStoredClipperTemplates, saveStoredClipperTemplates } from "./storage/templates.ts";
+import { loadOfflineQueueItems, saveOfflineQueueItems } from "./storage/offline-queue.ts";
+import {
+  clearPendingPairingSession,
+  loadPendingPairingSession,
   savePendingPairingSession,
-  savePopupDraft,
-  saveStoredClipperTemplates,
-  type ClipperOfflineQueueItem,
-} from "./storage.ts";
+} from "./storage/pairing.ts";
+import { clearPopupDraft, loadPopupDraft, savePopupDraft } from "./storage/popup-draft.ts";
 
 function createMemoryStorageArea() {
   const store: Record<string, unknown> = {};

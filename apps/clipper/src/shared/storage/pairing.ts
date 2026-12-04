@@ -1,0 +1,51 @@
+import {
+  CLIPPER_PENDING_PAIRING_KEY,
+  getLocalOnlyArea,
+  readStored,
+  removeStored,
+  writeStored,
+} from "./area.ts";
+import type { PendingPairingSession } from "./types.ts";
+
+const PAIRING_SESSION_TTL_MS = 5 * 60 * 1000;
+
+let nonceFallbackSeq = 0;
+
+export function generateNonce(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  nonceFallbackSeq += 1;
+  return `pair_${Date.now().toString(36)}_${nonceFallbackSeq.toString(36)}`;
+}
+
+function parsePendingPairingSession(raw: unknown): PendingPairingSession | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Partial<PendingPairingSession>;
+  if (typeof obj.nonce !== "string" || !obj.nonce.trim()) return null;
+  if (typeof obj.expectedOrigin !== "string") return null;
+  if (typeof obj.createdAt !== "number") return null;
+  if (Date.now() - obj.createdAt > PAIRING_SESSION_TTL_MS) return null;
+  return obj as PendingPairingSession;
+}
+
+export async function savePendingPairingSession(session: PendingPairingSession): Promise<void> {
+  await writeStored(getLocalOnlyArea(), CLIPPER_PENDING_PAIRING_KEY, session);
+}
+
+export async function loadPendingPairingSession(): Promise<PendingPairingSession | null> {
+  return readStored(
+    getLocalOnlyArea(),
+    CLIPPER_PENDING_PAIRING_KEY,
+    parsePendingPairingSession,
+  );
+}
+
+export async function clearPendingPairingSession(): Promise<void> {
+  await removeStored(getLocalOnlyArea(), CLIPPER_PENDING_PAIRING_KEY);
+}

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
-import { CLIPPER_OFFLINE_QUEUE_KEY, loadOfflineQueueItems } from "../shared/storage.ts";
+import { CLIPPER_OFFLINE_QUEUE_KEY } from "../shared/storage/area.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import {
   generateAiSummaryAndTags,
   isAiInterpreterReady,

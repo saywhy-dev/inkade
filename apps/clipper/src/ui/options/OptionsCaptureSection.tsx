@@ -13,7 +13,7 @@ import {
   Separator,
   Switch,
 } from "@inkade/ui/primitives";
-import type { ClipperSettings } from "../../shared/storage.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { TagChipsInput, type TagSuggestionItem } from "../TagChipsInput.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";

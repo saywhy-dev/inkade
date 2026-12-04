@@ -1,4 +1,4 @@
-import type { ClipperAccentPreset, ClipperSurfaceTheme } from "../shared/storage.ts";
+import type { ClipperAccentPreset, ClipperSurfaceTheme } from "../shared/storage/types.ts";
 
 export interface ClipperThemePreferences {
   readonly surfaceTheme?: ClipperSurfaceTheme | undefined;

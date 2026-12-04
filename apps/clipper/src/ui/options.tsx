@@ -9,8 +9,8 @@ import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizonta
 import type React from "react";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createClipperSdkClient } from "../core/sync.ts";
-import { normalizeServerUrl } from "../shared/storage.ts";
+import { createClipperSdkClient } from "../core/connection.ts";
+import { normalizeServerUrl } from "../shared/storage/settings.ts";
 import { OptionsAiSection } from "./options/OptionsAiSection.tsx";
 import { OptionsCaptureSection } from "./options/OptionsCaptureSection.tsx";
 import { OptionsConnectionSection } from "./options/OptionsConnectionSection.tsx";

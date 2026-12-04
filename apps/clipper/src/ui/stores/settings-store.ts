@@ -1,13 +1,12 @@
 import { create } from "zustand";
 import { countClipperQueueBuckets } from "../../core/offline-queue.ts";
+import type { ClipperOfflineQueueItem, ClipperSettings } from "../../shared/storage/types.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
-  loadOfflineQueueItems,
   saveClipperSettings,
-  type ClipperOfflineQueueItem,
-  type ClipperSettings,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/settings.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 
 export interface ClipperSettingsStoreState {
   readonly settings: ClipperSettings;

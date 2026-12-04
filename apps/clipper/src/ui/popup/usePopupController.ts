@@ -9,32 +9,27 @@ import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/
 import { useCallback, useEffect, useRef } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
 import { generateAiSummaryAndTags, isAiInterpreterReady } from "../../core/interpreter.ts";
-import {
-  enqueueOfflineAction,
-  flushOfflineQueue,
-  isRetryableNetworkError,
-} from "../../core/offline-queue.ts";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import {
   createClipperSdkClient,
   lookupClipState,
   resolveClipperConnection,
-  syncHighlightToInkade,
-  syncSelectionClipToInkade,
-} from "../../core/sync.ts";
+} from "../../core/connection.ts";
+import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
 import { executeUnifiedClip, resolveTemplatePlanForArticle } from "../../core/unified-clip.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { formatTagsCsv, loadClipperSettings, parseTagsCsv } from "../../shared/storage/settings.ts";
+import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import {
+  loadCachedWorkspaceTags,
+  saveCachedWorkspaceTags,
+} from "../../shared/storage/tag-cache.ts";
 import {
   clearPopupDraft,
-  formatTagsCsv,
-  loadCachedWorkspaceTags,
-  loadClipperSettings,
-  loadOfflineQueueItems,
   loadPopupDraft,
-  loadStoredClipperTemplates,
-  parseTagsCsv,
-  saveCachedWorkspaceTags,
   savePopupDraft,
-  type ClipperSettings,
-} from "../../shared/storage.ts";
+} from "../../shared/storage/popup-draft.ts";
 import {
   getWebExt,
   hasHostOriginPermission,
@@ -45,6 +40,9 @@ import {
   type WebExtTab,
 } from "../../shared/webext.ts";
 import { formatSummaryAsCallout } from "../shared/clipper-ui-helpers.ts";
+import { errorText, statusError, statusSuccess } from "../shared/clipper-status.ts";
+import { submitClipViaBackground } from "../shared/submitClipViaBackground.ts";
+import { useFlushOfflineQueue } from "../shared/useFlushOfflineQueue.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
@@ -59,7 +57,6 @@ export function usePopupController() {
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
   const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
-  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
   const saveSettingsPatch = useClipperSettingsStore((s) => s.saveSettingsPatch);
 
   const store = usePopupStore();
@@ -111,10 +108,7 @@ export function usePopupController() {
       }
       patch({ connecting: true, connectionError: null });
       try {
-        const client = createClipperSdkClient({
-          serverUrl: cfg.serverUrl,
-          token: cfg.token,
-        });
+        const client = createClipperSdkClient(cfg);
         const conn = await resolveClipperConnection(client);
         const currentSpaceId = usePopupStore.getState().spaceId;
         patch({
@@ -257,10 +251,7 @@ export function usePopupController() {
 
       const lookupPromise =
         loaded.serverUrl && loaded.token && active.url
-          ? lookupClipState(
-              createClipperSdkClient({ serverUrl: loaded.serverUrl, token: loaded.token }),
-              active.url,
-            ).catch(() => null)
+          ? lookupClipState(createClipperSdkClient(loaded), active.url).catch(() => null)
           : Promise.resolve(null);
 
       const [, , lookupRes] = await Promise.allSettled([
@@ -331,12 +322,9 @@ export function usePopupController() {
     const granted = await requestHostOriginPermission(activeTab.url);
     patch({
       missingHostPermission: !granted,
-      status: {
-        kind: granted ? "success" : "error",
-        text: granted
-          ? t("clipper.hostPermGranted", { origin: new URL(activeTab.url).origin })
-          : t("clipper.hostPermDenied"),
-      },
+      status: granted
+        ? statusSuccess(t("clipper.hostPermGranted", { origin: new URL(activeTab.url).origin }))
+        : statusError(t("clipper.hostPermDenied")),
     });
     if (granted && activeTab.id) {
       void extractFromTab(activeTab, usePopupStore.getState().templates, settings.defaultTags);
@@ -376,7 +364,7 @@ export function usePopupController() {
         ? { serverUrl: settings.serverUrl.trim(), token: settings.token.trim() }
         : undefined;
     if (!isAiInterpreterReady(settings.aiProvider, serverConn)) {
-      patch({ status: { kind: "error", text: t("clipper.aiNotConfiguredHint") } });
+      patch({ status: statusError(t("clipper.aiNotConfiguredHint")) });
       return;
     }
     patch({ aiEnriching: true, status: null });
@@ -393,45 +381,18 @@ export function usePopupController() {
       patch({
         ...(additions.length > 0 ? { tagsList: [...state.tagsList, ...additions] } : {}),
         ...(res.summary ? { aiSummaryText: res.summary } : {}),
-        status: { kind: "success", text: t("clipper.aiEnrichSuccess") },
+        status: statusSuccess(t("clipper.aiEnrichSuccess")),
       });
     } catch (error) {
       patch({
-        status: {
-          kind: "error",
-          text: t("clipper.aiEnrichFailed", {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        },
+        status: statusError(t("clipper.aiEnrichFailed", { error: errorText(error) })),
       });
     } finally {
       patch({ aiEnriching: false });
     }
   }, [patch, settings.aiProvider, settings.serverUrl, settings.token, t]);
 
-  const handleFlushOffline = useCallback(async () => {
-    if (!settings.serverUrl || !settings.token) return;
-    patch({ flushingOffline: true });
-    try {
-      const client = createClipperSdkClient({
-        serverUrl: settings.serverUrl,
-        token: settings.token,
-      });
-      const res = await flushOfflineQueue(client);
-      await refreshOfflineCount();
-      patch({
-        status: {
-          kind: res.remaining > 0 && res.lastError ? "error" : "success",
-          text: t("clipper.offlineQueueFlushed", {
-            synced: res.synced,
-            remaining: res.remaining,
-          }),
-        },
-      });
-    } finally {
-      patch({ flushingOffline: false });
-    }
-  }, [patch, refreshOfflineCount, settings.serverUrl, settings.token, t]);
+  const handleFlushOffline = useFlushOfflineQueue(patch);
 
   const handleClipPage = useCallback(
     async (action: "create-new" | "update-body" | "update-meta") => {
@@ -488,28 +449,22 @@ export function usePopupController() {
         templateBehavior: updateExisting ? "append-existing" : resolved.template?.behavior,
       };
 
-      try {
-        const ext = getWebExt();
-        if (ext?.runtime?.sendMessage) {
-          const bgRes = await ext.runtime.sendMessage<{
-            readonly ok: boolean;
-            readonly document?: ClipLookupResult["document"];
-            readonly mirroredImages?: number;
-            readonly queued?: boolean;
-            readonly message?: string;
-            readonly error?: string;
-          }>({
-            type: "INKADE_BG_CLIP_PAGE",
-            ...clipPayload,
-          });
-          if (!bgRes?.ok) throw new Error(bgRes?.error || t("common.unknownError"));
+      const runClip = async (): Promise<void> => {
+        const bgRes = await submitClipViaBackground<{
+          readonly ok: boolean;
+          readonly document?: ClipLookupResult["document"];
+          readonly mirroredImages?: number;
+          readonly queued?: boolean;
+          readonly message?: string;
+          readonly error?: string;
+        }>({ type: "INKADE_BG_CLIP_PAGE", ...clipPayload }, t("common.unknownError"));
+        if (bgRes) {
           if (bgRes.queued) {
             setOfflineCount((c) => c + 1);
             patch({
-              status: {
-                kind: "success",
-                text: bgRes.message || t("clipper.clipQueuedOffline", { title: clipPayload.title }),
-              },
+              status: statusSuccess(
+                bgRes.message || t("clipper.clipQueuedOffline", { title: clipPayload.title }),
+              ),
             });
           } else {
             patch({
@@ -517,23 +472,21 @@ export function usePopupController() {
                 ? {
                     existingLookup: {
                       found: true,
-                      normalizedUrl: state.existingLookup?.normalizedUrl ?? state.extracted.url,
+                      normalizedUrl: state.existingLookup?.normalizedUrl ?? clipPayload.extracted.url,
                       document: bgRes.document,
                       highlights: state.existingLookup?.highlights ?? [],
                       threadBindings: state.existingLookup?.threadBindings ?? [],
                     },
                   }
                 : {}),
-              status: {
-                kind: "success",
-                text:
-                  bgRes.message ||
+              status: statusSuccess(
+                bgRes.message ||
                   t("clipper.clipSuccess", {
                     title: bgRes.document?.title ?? clipPayload.title,
                     images: bgRes.mirroredImages ?? 0,
                   }),
-                docId: bgRes.document?.id,
-              },
+                bgRes.document?.id,
+              ),
             });
             void clearPopupDraft();
             scheduleAutoCloseIfEnabled();
@@ -541,75 +494,50 @@ export function usePopupController() {
           return;
         }
 
-        const client = createClipperSdkClient({
-          serverUrl: settings.serverUrl,
-          token: settings.token,
-        });
+        const client = createClipperSdkClient(settings);
         const result = await executeUnifiedClip(client, clipPayload);
         patch({
           ...(result.document
             ? {
                 existingLookup: {
                   found: true,
-                  normalizedUrl: state.existingLookup?.normalizedUrl ?? state.extracted.url,
+                  normalizedUrl: state.existingLookup?.normalizedUrl ?? clipPayload.extracted.url,
                   document: result.document,
                   highlights: state.existingLookup?.highlights ?? [],
                   threadBindings: state.existingLookup?.threadBindings ?? [],
                 },
               }
             : {}),
-          status: {
-            kind: "success",
-            text: t("clipper.clipSuccess", {
+          status: statusSuccess(
+            t("clipper.clipSuccess", {
               title: result.document?.title ?? clipPayload.title,
               images: result.mirroredImages,
             }),
-            docId: result.document?.id,
-          },
+            result.document?.id,
+          ),
         });
         void clearPopupDraft();
         scheduleAutoCloseIfEnabled();
-      } catch (error) {
-        if (isRetryableNetworkError(error)) {
-          try {
-            await enqueueOfflineAction({
-              kind: "clip-page",
-              label: clipPayload.title,
-              payload: clipPayload,
-              error,
-            });
+      };
+
+      try {
+        await withOfflineFallback(
+          runClip,
+          { kind: "clip-page", label: clipPayload.title, payload: clipPayload },
+          (message) => {
             setOfflineCount((c) => c + 1);
-            patch({
-              status: {
-                kind: "success",
-                text: t("clipper.clipQueuedOffline", { title: clipPayload.title }),
-              },
-            });
-          } catch (queueErr) {
-            patch({
-              status: {
-                kind: "error",
-                text: t("clipper.clipFailed", {
-                  error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-                }),
-              },
-            });
-          }
-        } else {
-          patch({
-            status: {
-              kind: "error",
-              text: t("clipper.clipFailed", {
-                error: error instanceof Error ? error.message : String(error),
-              }),
-            },
-          });
-        }
+            patch({ status: statusSuccess(message) });
+          },
+        );
+      } catch (error) {
+        patch({
+          status: statusError(t("clipper.clipFailed", { error: errorText(error) })),
+        });
       } finally {
         patch({ submittingClip: false });
       }
     },
-    [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings.aiProvider, settings.serverUrl, settings.token, t],
+    [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t],
   );
 
   const handleSyncHighlight = useCallback(async () => {
@@ -638,35 +566,28 @@ export function usePopupController() {
     };
 
     try {
-      const ext = getWebExt();
-      if (ext?.runtime?.sendMessage) {
-        const res = await ext.runtime.sendMessage<{
-          readonly ok: boolean;
-          readonly documentId?: string;
-          readonly queued?: boolean;
-          readonly message?: string;
-          readonly error?: string;
-        }>({
-          type: "INKADE_BG_SYNC_HIGHLIGHT",
-          ...payload,
-        });
-        if (!res?.ok) throw new Error(res?.error || t("common.unknownError"));
+      const res = await submitClipViaBackground<{
+        readonly ok: boolean;
+        readonly documentId?: string;
+        readonly queued?: boolean;
+        readonly message?: string;
+        readonly error?: string;
+      }>({ type: "INKADE_BG_SYNC_HIGHLIGHT", ...payload }, t("common.unknownError"));
+      if (res) {
         if (res.queued) {
           setOfflineCount((c) => c + 1);
           patch({
-            status: {
-              kind: "success",
-              text: res.message || t("clipper.clipQueuedOffline", { title: payload.title }),
-            },
+            status: statusSuccess(
+              res.message || t("clipper.clipQueuedOffline", { title: payload.title }),
+            ),
           });
         } else {
           patch({
             highlightNote: "",
-            status: {
-              kind: "success",
-              text: res.message || t("clipper.highlightSuccess", { title: payload.title }),
-              docId: res.documentId,
-            },
+            status: statusSuccess(
+              res.message || t("clipper.highlightSuccess", { title: payload.title }),
+              res.documentId,
+            ),
           });
           void clearPopupDraft();
           scheduleAutoCloseIfEnabled();
@@ -674,10 +595,7 @@ export function usePopupController() {
         return;
       }
 
-      const client = createClipperSdkClient({
-        serverUrl: settings.serverUrl,
-        token: settings.token,
-      });
+      const client = createClipperSdkClient(settings);
       const result = await syncHighlightToInkade(client, {
         url: payload.anchor.url,
         title: payload.title,
@@ -694,27 +612,21 @@ export function usePopupController() {
       });
       patch({
         highlightNote: "",
-        status: {
-          kind: "success",
-          text: result.createdClip
+        status: statusSuccess(
+          result.createdClip
             ? t("clipper.highlightSuccessCreated", { title: result.document.title })
             : t("clipper.highlightSuccess", { title: result.document.title }),
-          docId: result.document.id,
-        },
+          result.document.id,
+        ),
       });
     } catch (error) {
       patch({
-        status: {
-          kind: "error",
-          text: t("clipper.highlightFailed", {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        },
+        status: statusError(t("clipper.highlightFailed", { error: errorText(error) })),
       });
     } finally {
       patch({ submittingHighlight: false });
     }
-  }, [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings.compressImagesToWebp, settings.serverUrl, settings.token, t]);
+  }, [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t]);
 
   const handleClipSelectionOnly = useCallback(async () => {
     const state = usePopupStore.getState();
@@ -725,15 +637,14 @@ export function usePopupController() {
     const md = state.selectionMarkdown || state.selection.quote;
 
     try {
-      const ext = getWebExt();
-      if (ext?.runtime?.sendMessage) {
-        const res = await ext.runtime.sendMessage<{
-          readonly ok: boolean;
-          readonly documentId?: string;
-          readonly queued?: boolean;
-          readonly message?: string;
-          readonly error?: string;
-        }>({
+      const res = await submitClipViaBackground<{
+        readonly ok: boolean;
+        readonly documentId?: string;
+        readonly queued?: boolean;
+        readonly message?: string;
+        readonly error?: string;
+      }>(
+        {
           type: "INKADE_BG_CLIP_SELECTION",
           tabId: state.activeTab?.id,
           url: targetUrl,
@@ -741,24 +652,22 @@ export function usePopupController() {
           selectionMarkdown: md,
           spaceId: state.spaceId || undefined,
           tags: state.tagsList,
-        });
-        if (!res?.ok) throw new Error(res?.error || t("common.unknownError"));
+        },
+        t("common.unknownError"),
+      );
+      if (res) {
         if (res.queued) setOfflineCount((c) => c + 1);
         patch({
-          status: {
-            kind: "success",
-            text: res.message || t("clipper.clipSuccess", { title: targetTitle, images: 0 }),
-            docId: res.documentId,
-          },
+          status: statusSuccess(
+            res.message || t("clipper.clipSuccess", { title: targetTitle, images: 0 }),
+            res.documentId,
+          ),
         });
         scheduleAutoCloseIfEnabled();
         return;
       }
 
-      const client = createClipperSdkClient({
-        serverUrl: settings.serverUrl,
-        token: settings.token,
-      });
+      const client = createClipperSdkClient(settings);
       const doc = await syncSelectionClipToInkade(client, {
         url: targetUrl,
         title: targetTitle,
@@ -767,25 +676,16 @@ export function usePopupController() {
         tags: state.tagsList,
       });
       patch({
-        status: {
-          kind: "success",
-          text: t("clipper.clipSuccess", { title: doc.title, images: 0 }),
-          docId: doc.id,
-        },
+        status: statusSuccess(t("clipper.clipSuccess", { title: doc.title, images: 0 }), doc.id),
       });
     } catch (error) {
       patch({
-        status: {
-          kind: "error",
-          text: t("clipper.clipFailed", {
-            error: error instanceof Error ? error.message : String(error),
-          }),
-        },
+        status: statusError(t("clipper.clipFailed", { error: errorText(error) })),
       });
     } finally {
       patch({ submittingHighlight: false });
     }
-  }, [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings.serverUrl, settings.token, t]);
+  }, [patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t]);
 
   const isConfigured = Boolean(settings.serverUrl && settings.token);
 

@@ -8,26 +8,19 @@ import {
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
-import {
-  enqueueOfflineAction,
-  flushOfflineQueue,
-  isRetryableNetworkError,
-} from "../../core/offline-queue.ts";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import {
   appendClipToDaily,
   createClipperSdkClient,
-  dispatchClipToAde,
   lookupClipState,
   resolveClipperConnection,
-} from "../../core/sync.ts";
+} from "../../core/connection.ts";
+import { dispatchClipToAde } from "../../core/sync.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";
-import {
-  loadClipperSettings,
-  loadOfflineQueueItems,
-  loadStoredClipperTemplates,
-  resolveWebAppDocUrl,
-  type ClipperSettings,
-} from "../../shared/storage.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { loadClipperSettings, resolveWebAppDocUrl } from "../../shared/storage/settings.ts";
+import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
 import {
   getWebExt,
   isRestrictedTabUrl,
@@ -35,6 +28,9 @@ import {
   sendMessageEnsuringScript,
 } from "../../shared/webext.ts";
 import { getAdeHostLabel } from "../shared/clipper-ui-helpers.ts";
+import { errorText, statusError, statusSuccess } from "../shared/clipper-status.ts";
+import { submitClipViaBackground } from "../shared/submitClipViaBackground.ts";
+import { useFlushOfflineQueue } from "../shared/useFlushOfflineQueue.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import {
@@ -52,7 +48,6 @@ export function useSidePanelController() {
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
   const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
-  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
 
   const store = useSidePanelStore();
   const { patch } = store;
@@ -79,7 +74,7 @@ export function useSidePanelController() {
     const cfg = useClipperSettingsStore.getState().settings;
     if (!cfg.serverUrl || !cfg.token) return;
     try {
-      const client = createClipperSdkClient({ serverUrl: cfg.serverUrl, token: cfg.token });
+      const client = createClipperSdkClient(cfg);
       await client.highlights.delete(hl.id);
     } catch {
       // ignore background cleanup delete failure
@@ -108,7 +103,7 @@ export function useSidePanelController() {
       }
       patch({ relatedLoading: true });
       try {
-        const client = createClipperSdkClient({ serverUrl: cfg.serverUrl, token: cfg.token });
+        const client = createClipperSdkClient(cfg);
         if (scope !== "clips") {
           try {
             const sem = await client.search.semantic({ q, limit: 10, mode: "hybrid" });
@@ -208,7 +203,7 @@ export function useSidePanelController() {
 
         if (cfg.serverUrl && cfg.token && tab.url) {
           try {
-            const client = createClipperSdkClient({ serverUrl: cfg.serverUrl, token: cfg.token });
+            const client = createClipperSdkClient(cfg);
             const spacesEmpty = useSidePanelStore.getState().spaces.length === 0;
             const [res, conn] = await Promise.all([
               lookupClipState(client, tab.url),
@@ -381,23 +376,7 @@ export function useSidePanelController() {
     store.sectionTab,
   ]);
 
-  const handleFlushOffline = useCallback(async () => {
-    if (!isConfigured) return;
-    patch({ flushingOffline: true });
-    try {
-      const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
-      const res = await flushOfflineQueue(client);
-      await refreshOfflineCount();
-      patch({
-        status: {
-          kind: res.remaining > 0 && res.lastError ? "error" : "success",
-          text: t("clipper.offlineQueueFlushed", { synced: res.synced, remaining: res.remaining }),
-        },
-      });
-    } finally {
-      patch({ flushingOffline: false });
-    }
-  }, [isConfigured, patch, refreshOfflineCount, settings.serverUrl, settings.token, t]);
+  const handleFlushOffline = useFlushOfflineQueue(patch);
 
   const handleQuickClip = useCallback(async () => {
     const state = useSidePanelStore.getState();
@@ -414,31 +393,27 @@ export function useSidePanelController() {
       appendToDaily: state.appendToDaily,
     };
 
-    try {
-      const ext = getWebExt();
-      if (ext?.runtime?.sendMessage) {
-        const res = await ext.runtime.sendMessage<{
-          readonly ok: boolean;
-          readonly document?: { readonly id: string; readonly title?: string };
-          readonly queued?: boolean;
-          readonly message?: string;
-          readonly error?: string;
-        }>({ type: "INKADE_BG_CLIP_PAGE", ...clipPayload });
-        if (!res?.ok) throw new Error(res?.error || t("common.unknownError"));
+    const runClip = async (): Promise<void> => {
+      const res = await submitClipViaBackground<{
+        readonly ok: boolean;
+        readonly document?: { readonly id: string; readonly title?: string };
+        readonly queued?: boolean;
+        readonly message?: string;
+        readonly error?: string;
+      }>({ type: "INKADE_BG_CLIP_PAGE", ...clipPayload }, t("common.unknownError"));
+      if (res) {
         if (res.queued) setOfflineCount((c) => c + 1);
         patch({
-          status: {
-            kind: "success",
-            text:
-              res.message || t("clipper.clipSuccess", { title: state.extracted.title, images: 0 }),
-            docId: res.document?.id,
-          },
+          status: statusSuccess(
+            res.message || t("clipper.clipSuccess", { title: clipPayload.extracted.title, images: 0 }),
+            res.document?.id,
+          ),
         });
         await refreshContext(settings, { lookupOnly: true });
         return;
       }
 
-      const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
+      const client = createClipperSdkClient(settings);
       const storedTemplates = await loadStoredClipperTemplates();
       const templates =
         storedTemplates && storedTemplates.length > 0 ? storedTemplates : BUILTIN_CLIPPER_TEMPLATES;
@@ -449,52 +424,30 @@ export function useSidePanelController() {
         aiProvider: settings.aiProvider,
       });
       patch({
-        status: {
-          kind: "success",
-          text: t("clipper.clipSuccess", {
-            title: result.document?.title ?? state.extracted.title,
+        status: statusSuccess(
+          t("clipper.clipSuccess", {
+            title: result.document?.title ?? clipPayload.extracted.title,
             images: result.mirroredImages,
           }),
-          docId: result.document?.id,
-        },
+          result.document?.id,
+        ),
       });
       await refreshContext(settings, { lookupOnly: true });
-    } catch (error) {
-      if (isRetryableNetworkError(error)) {
-        try {
-          await enqueueOfflineAction({
-            kind: "clip-page",
-            label: state.extracted.title,
-            payload: clipPayload,
-            error,
-          });
+    };
+
+    try {
+      await withOfflineFallback(
+        runClip,
+        { kind: "clip-page", label: clipPayload.extracted.title, payload: clipPayload },
+        (message) => {
           setOfflineCount((c) => c + 1);
-          patch({
-            status: {
-              kind: "success",
-              text: t("clipper.clipQueuedOffline", { title: state.extracted.title }),
-            },
-          });
-        } catch (queueErr) {
-          patch({
-            status: {
-              kind: "error",
-              text: t("clipper.clipFailed", {
-                error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-              }),
-            },
-          });
-        }
-      } else {
-        patch({
-          status: {
-            kind: "error",
-            text: t("clipper.clipFailed", {
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          },
-        });
-      }
+          patch({ status: statusSuccess(message) });
+        },
+      );
+    } catch (error) {
+      patch({
+        status: statusError(t("clipper.clipFailed", { error: errorText(error) })),
+      });
     } finally {
       patch({ clipping: false });
     }
@@ -505,15 +458,14 @@ export function useSidePanelController() {
     if (!state.selection || !isConfigured || state.creatingHighlight) return;
     patch({ creatingHighlight: true, status: null });
     try {
-      const ext = getWebExt();
-      if (ext?.runtime?.sendMessage) {
-        const res = await ext.runtime.sendMessage<{
-          readonly ok: boolean;
-          readonly documentId?: string;
-          readonly queued?: boolean;
-          readonly message?: string;
-          readonly error?: string;
-        }>({
+      const res = await submitClipViaBackground<{
+        readonly ok: boolean;
+        readonly documentId?: string;
+        readonly queued?: boolean;
+        readonly message?: string;
+        readonly error?: string;
+      }>(
+        {
           type: "INKADE_BG_SYNC_HIGHLIGHT",
           tabId: state.activeTab?.id,
           article: state.extracted ?? undefined,
@@ -524,27 +476,22 @@ export function useSidePanelController() {
           anchor: state.selection,
           color: settings.highlightColor,
           noteMarkdown: "",
-        });
-        if (!res?.ok) throw new Error(res?.error || t("common.unknownError"));
+        },
+        t("common.unknownError"),
+      );
+      if (res) {
         if (res.queued) setOfflineCount((c) => c + 1);
         patch({
-          status: {
-            kind: "success",
-            text:
-              res.message || t("clipper.highlightSuccess", { title: state.extracted?.title ?? "" }),
-            docId: res.documentId ? asDocumentId(res.documentId) : undefined,
-          },
+          status: statusSuccess(
+            res.message || t("clipper.highlightSuccess", { title: state.extracted?.title ?? "" }),
+            res.documentId ? asDocumentId(res.documentId) : undefined,
+          ),
         });
         await refreshContext(settings, { lookupOnly: true });
       }
     } catch (err) {
       patch({
-        status: {
-          kind: "error",
-          text: t("clipper.highlightFailed", {
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        },
+        status: statusError(t("clipper.highlightFailed", { error: errorText(err) })),
       });
     } finally {
       patch({ creatingHighlight: false });
@@ -611,7 +558,7 @@ export function useSidePanelController() {
       patch({ busyHlId: highlightId });
       if (patchInput.noteMarkdown !== undefined) setSaveState("saving");
       try {
-        const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
+        const client = createClipperSdkClient(settings);
         const updated = await client.highlights.update(highlightId, patchInput);
         const currentLookup = useSidePanelStore.getState().lookup;
         if (currentLookup) {
@@ -626,23 +573,18 @@ export function useSidePanelController() {
           setSaveState("saved");
         }
         if (!options?.silentToast) {
-          patch({ status: { kind: "success", text: t("clipper.highlightUpdated") } });
+          patch({ status: statusSuccess(t("clipper.highlightUpdated")) });
         }
       } catch (err) {
         if (patchInput.noteMarkdown !== undefined) setSaveState("dirty");
         patch({
-          status: {
-            kind: "error",
-            text: t("clipper.highlightFailed", {
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
+          status: statusError(t("clipper.highlightFailed", { error: errorText(err) })),
         });
       } finally {
         patch({ busyHlId: null });
       }
     },
-    [broadcastHighlightsToTab, isConfigured, patch, settings.serverUrl, settings.token, t],
+    [broadcastHighlightsToTab, isConfigured, patch, settings, t],
   );
 
   const handleNoteInputChange = useCallback(
@@ -722,7 +664,7 @@ export function useSidePanelController() {
     async (hit: { readonly documentId: string; readonly title: string }) => {
       if (!isConfigured) return;
       try {
-        const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
+        const client = createClipperSdkClient(settings);
         await appendClipToDaily(client, {
           title: hit.title,
           url: resolveWebAppDocUrl(settings, hit.documentId),
@@ -730,16 +672,11 @@ export function useSidePanelController() {
           customMarkdown: `- [[${hit.title}]]`,
         });
         patch({
-          status: { kind: "success", text: t("clipper.sidePanelAppendedDaily", { title: hit.title }) },
+          status: statusSuccess(t("clipper.sidePanelAppendedDaily", { title: hit.title })),
         });
       } catch (err) {
         patch({
-          status: {
-            kind: "error",
-            text: t("clipper.clipFailed", {
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
+          status: statusError(t("clipper.clipFailed", { error: errorText(err) })),
         });
       }
     },
@@ -768,51 +705,32 @@ export function useSidePanelController() {
       appendToDaily: state.adeAppendDaily,
     };
 
-    try {
-      const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
+    const dispatch = async (): Promise<void> => {
+      const client = createClipperSdkClient(settings);
       const res = await dispatchClipToAde(client, adePayload);
       patch({
         adePrompt: "",
-        status: {
-          kind: "success",
-          text: t("clipper.sidePanelAdeDispatched", { ade: getAdeHostLabel(t, state.adeKind) }),
-          docId: res.document.id,
-        },
+        status: statusSuccess(
+          t("clipper.sidePanelAdeDispatched", { ade: getAdeHostLabel(t, state.adeKind) }),
+          res.document.id,
+        ),
       });
       await refreshContext(settings, { lookupOnly: true });
-    } catch (err) {
-      if (isRetryableNetworkError(err)) {
-        try {
-          await enqueueOfflineAction({
-            kind: "dispatch-ade",
-            label: targetTitle,
-            payload: adePayload,
-            error: err,
-          });
+    };
+
+    try {
+      await withOfflineFallback(
+        dispatch,
+        { kind: "dispatch-ade", label: targetTitle, payload: adePayload },
+        (message) => {
           setOfflineCount((c) => c + 1);
-          patch({
-            status: { kind: "success", text: t("clipper.clipQueuedOffline", { title: targetTitle }) },
-          });
-        } catch (queueErr) {
-          patch({
-            status: {
-              kind: "error",
-              text: t("clipper.clipFailed", {
-                error: queueErr instanceof Error ? queueErr.message : String(queueErr),
-              }),
-            },
-          });
-        }
-      } else {
-        patch({
-          status: {
-            kind: "error",
-            text: t("clipper.clipFailed", {
-              error: err instanceof Error ? err.message : String(err),
-            }),
-          },
-        });
-      }
+          patch({ status: statusSuccess(message) });
+        },
+      );
+    } catch (err) {
+      patch({
+        status: statusError(t("clipper.clipFailed", { error: errorText(err) })),
+      });
     } finally {
       patch({ adeSubmitting: false });
     }

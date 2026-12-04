@@ -5,7 +5,7 @@ import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { MinusIcon } from "@solar-icons/react/linear/minus";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ClipperReaderTheme } from "../shared/storage.ts";
+import type { ClipperReaderTheme } from "../shared/storage/types.ts";
 import { sanitizeReaderHtml } from "./reader-sanitizer.ts";
 
 export interface ReaderOverlayProps {

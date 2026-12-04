@@ -1,7 +1,7 @@
 import type { ClipperFetchLike, ExtractedArticle } from "@inkade/clipper-core/extractor";
 import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
 import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
-import type { ClipperAiProviderConfig } from "../shared/storage.ts";
+import type { ClipperAiProviderConfig } from "../shared/storage/types.ts";
 
 const MAX_CONTEXT_CHARS = 14_000;
 
