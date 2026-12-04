@@ -23,6 +23,8 @@ import {
   type DispatchAdeOfflinePayload,
   type IngestUrlOfflinePayload,
   type SaveHighlightOfflinePayload,
+  type SaveOfflineQueueError,
+  type SaveOfflineQueueResult,
 } from "../shared/storage.ts";
 import { getWebExt } from "../shared/webext.ts";
 import {
@@ -50,6 +52,26 @@ export type EnqueueOfflineActionInput = (
   readonly label: string;
   readonly error?: unknown;
 };
+
+export class OfflineQueueStorageError extends Error {
+  readonly code: SaveOfflineQueueError;
+
+  constructor(code: SaveOfflineQueueError) {
+    super(
+      code === "quota_exceeded"
+        ? "Offline queue storage quota exceeded"
+        : "Failed to persist offline queue",
+    );
+    this.name = "OfflineQueueStorageError";
+    this.code = code;
+  }
+}
+
+function assertSavedOfflineQueue(result: SaveOfflineQueueResult): void {
+  if (!result.ok) {
+    throw new OfflineQueueStorageError(result.error);
+  }
+}
 
 function buildDailyAppendMarkdown(payload: AppendDailyOfflinePayload): string {
   return payload.customMarkdown?.trim() || `- [[${payload.title}]] ([source](${payload.url})) #clip`;
@@ -161,21 +183,23 @@ export class ChromeStorageOfflineBackend implements OfflineCacheBackend {
       idx >= 0
         ? existing.map((entry, i) => (i === idx ? nextItem : entry))
         : [...existing, nextItem];
-    await saveOfflineQueueItems(updated.slice(-MAX_OFFLINE_QUEUE_ITEMS));
+    assertSavedOfflineQueue(
+      await saveOfflineQueueItems(updated.slice(-MAX_OFFLINE_QUEUE_ITEMS)),
+    );
   }
 
   async deleteMutation(mutationId: string): Promise<void> {
     const existing = await loadOfflineQueueItems();
     const next = existing.filter((entry) => entry.id !== mutationId);
     if (next.length !== existing.length) {
-      await saveOfflineQueueItems(next);
+      assertSavedOfflineQueue(await saveOfflineQueueItems(next));
     }
   }
 
   async clearMutations(): Promise<void> {
     const existing = await loadOfflineQueueItems();
     const remaining = existing.filter((entry) => entry.kind !== "append-daily");
-    await saveOfflineQueueItems(remaining);
+    assertSavedOfflineQueue(await saveOfflineQueueItems(remaining));
   }
 }
 
@@ -337,7 +361,7 @@ export async function enqueueOfflineAction(
   }
 
   const next = [...existing, entry].slice(-MAX_OFFLINE_QUEUE_ITEMS);
-  await saveOfflineQueueItems(next);
+  assertSavedOfflineQueue(await saveOfflineQueueItems(next));
   await updateOfflineBadge(next.length);
   return entry;
 }
@@ -345,13 +369,13 @@ export async function enqueueOfflineAction(
 export async function removeOfflineQueueItem(id: string): Promise<ClipperOfflineQueueItem[]> {
   const existing = await loadOfflineQueueItems();
   const next = existing.filter((item) => item.id !== id);
-  await saveOfflineQueueItems(next);
+  assertSavedOfflineQueue(await saveOfflineQueueItems(next));
   await updateOfflineBadge(next.length);
   return next;
 }
 
 export async function clearOfflineQueue(): Promise<void> {
-  await saveOfflineQueueItems([]);
+  assertSavedOfflineQueue(await saveOfflineQueueItems([]));
   await updateOfflineBadge(0);
 }
 
@@ -368,7 +392,14 @@ export async function retryOfflineQueueItem(
   try {
     await executeOfflineQueueItem(client, target);
     const next = items.filter((item) => item.id !== id);
-    await saveOfflineQueueItems(next);
+    const saveRes = await saveOfflineQueueItems(next);
+    if (!saveRes.ok) {
+      return {
+        synced: false,
+        remaining: items.length,
+        error: new OfflineQueueStorageError(saveRes.error).message,
+      };
+    }
     await updateOfflineBadge(next.length);
     return { synced: true, remaining: next.length };
   } catch (err) {
@@ -376,7 +407,14 @@ export async function retryOfflineQueueItem(
     const next = items.map((item) =>
       item.id === id ? { ...item, attempts: item.attempts + 1, lastError: msg } : item,
     );
-    await saveOfflineQueueItems(next);
+    const saveRes = await saveOfflineQueueItems(next);
+    if (!saveRes.ok) {
+      return {
+        synced: false,
+        remaining: items.length,
+        error: `${msg}; ${new OfflineQueueStorageError(saveRes.error).message}`,
+      };
+    }
     await updateOfflineBadge(next.length);
     return { synced: false, remaining: next.length, error: msg };
   }
@@ -464,7 +502,15 @@ export async function flushOfflineQueue(client: InkadeClient): Promise<OfflineFl
     }
   }
 
-  await saveOfflineQueueItems(remaining);
+  const saveRes = await saveOfflineQueueItems(remaining);
+  if (!saveRes.ok) {
+    const storageMsg = new OfflineQueueStorageError(saveRes.error).message;
+    return {
+      synced,
+      remaining: items.length,
+      lastError: lastError ? `${lastError}; ${storageMsg}` : storageMsg,
+    };
+  }
   await updateOfflineBadge(remaining.length);
   return {
     synced,

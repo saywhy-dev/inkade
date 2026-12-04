@@ -56,7 +56,13 @@ function startSubpathReverseProxy(
         const bodyChunks: Buffer[] = [];
         if (hasBody) {
           for await (const chunk of req) {
-            bodyChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            if (Buffer.isBuffer(chunk)) {
+              bodyChunks.push(chunk);
+            } else if (typeof chunk === "string") {
+              bodyChunks.push(Buffer.from(chunk));
+            } else if (chunk instanceof Uint8Array) {
+              bodyChunks.push(Buffer.from(chunk));
+            }
           }
         }
 
@@ -295,7 +301,13 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
       await expect(page.locator('[data-slot="app-sidebar"]')).toHaveCount(0);
       await expect.poll(() => page.evaluate(() => window.location.search)).not.toContain("embedTicket");
       await expect.poll(() => page.evaluate(() => window.location.search)).toContain("embed=1");
-      await expect.poll(() => page.evaluate(() => window.__INKADE_BASE_PATH__)).toBe("/proxy/inkade");
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => (window as Window & { readonly __INKADE_BASE_PATH__?: string }).__INKADE_BASE_PATH__,
+          ),
+        )
+        .toBe("/proxy/inkade");
 
       // Service worker must never register under subpath / embed mode
       const swCount = await page.evaluate(async () => {

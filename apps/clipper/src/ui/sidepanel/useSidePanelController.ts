@@ -459,19 +459,30 @@ export function useSidePanelController() {
       await refreshContext(settings, { lookupOnly: true });
     } catch (error) {
       if (isRetryableNetworkError(error)) {
-        await enqueueOfflineAction({
-          kind: "clip-page",
-          label: state.extracted.title,
-          payload: clipPayload,
-          error,
-        });
-        setOfflineCount((c) => c + 1);
-        patch({
-          status: {
-            kind: "success",
-            text: t("clipper.clipQueuedOffline", { title: state.extracted.title }),
-          },
-        });
+        try {
+          await enqueueOfflineAction({
+            kind: "clip-page",
+            label: state.extracted.title,
+            payload: clipPayload,
+            error,
+          });
+          setOfflineCount((c) => c + 1);
+          patch({
+            status: {
+              kind: "success",
+              text: t("clipper.clipQueuedOffline", { title: state.extracted.title }),
+            },
+          });
+        } catch (queueErr) {
+          patch({
+            status: {
+              kind: "error",
+              text: t("clipper.clipFailed", {
+                error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+              }),
+            },
+          });
+        }
       } else {
         patch({
           status: {
@@ -769,16 +780,27 @@ export function useSidePanelController() {
       await refreshContext(settings, { lookupOnly: true });
     } catch (err) {
       if (isRetryableNetworkError(err)) {
-        await enqueueOfflineAction({
-          kind: "dispatch-ade",
-          label: targetTitle,
-          payload: adePayload,
-          error: err,
-        });
-        setOfflineCount((c) => c + 1);
-        patch({
-          status: { kind: "success", text: t("clipper.clipQueuedOffline", { title: targetTitle }) },
-        });
+        try {
+          await enqueueOfflineAction({
+            kind: "dispatch-ade",
+            label: targetTitle,
+            payload: adePayload,
+            error: err,
+          });
+          setOfflineCount((c) => c + 1);
+          patch({
+            status: { kind: "success", text: t("clipper.clipQueuedOffline", { title: targetTitle }) },
+          });
+        } catch (queueErr) {
+          patch({
+            status: {
+              kind: "error",
+              text: t("clipper.clipFailed", {
+                error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+              }),
+            },
+          });
+        }
       } else {
         patch({
           status: {

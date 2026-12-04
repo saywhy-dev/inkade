@@ -58,6 +58,9 @@ export function getInboxItemSubtitle(
   if (item.kind === "conflict") {
     return t("inbox.conflictBindingsCount", { count: item.conflict.bindings.length });
   }
+  if (item.kind === "briefing_failed" && !item.subtitle) {
+    return t("inbox.briefingFailedTitle");
+  }
   return formatLocalizedBriefingSummary(item.subtitle, item.subtitle, t);
 }
 

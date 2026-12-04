@@ -63,17 +63,24 @@ export function handleAdeAndOfflineMessage(
         });
       } catch (err) {
         if (isRetryableNetworkError(err)) {
-          await enqueueOfflineAction({
-            kind: "dispatch-ade",
-            label: title,
-            payload: adePayload,
-            error: err,
-          });
-          sendResponse({
-            ok: true,
-            queued: true,
-            message: t("clipper.clipQueuedOffline", { title }),
-          });
+          try {
+            await enqueueOfflineAction({
+              kind: "dispatch-ade",
+              label: title,
+              payload: adePayload,
+              error: err,
+            });
+            sendResponse({
+              ok: true,
+              queued: true,
+              message: t("clipper.clipQueuedOffline", { title }),
+            });
+          } catch (queueErr) {
+            sendResponse({
+              ok: false,
+              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+            });
+          }
           return;
         }
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });

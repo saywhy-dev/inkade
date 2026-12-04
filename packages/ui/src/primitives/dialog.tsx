@@ -4,6 +4,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { CloseIcon } from "@solar-icons/react/linear/close";
+import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./button.tsx";
@@ -79,6 +80,7 @@ export function DialogPopup({
   closeProps?: DialogPrimitive.Close.Props;
   portalProps?: DialogPrimitive.Portal.Props;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   return (
     <DialogPortal {...portalProps}>
       <DialogBackdrop className={backdropClassName} />
@@ -102,7 +104,7 @@ export function DialogPopup({
           {children}
           {showCloseButton && (
             <DialogPrimitive.Close
-              aria-label="Close"
+              aria-label={t("common.close")}
               className="absolute end-3 top-3 z-10 text-muted-foreground hover:text-foreground"
               render={<Button size="icon-sm" variant="ghost" />}
               {...closeProps}

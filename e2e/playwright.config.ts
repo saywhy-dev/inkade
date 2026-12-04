@@ -78,9 +78,9 @@ export default defineConfig({
     viewport: { width: 1360, height: 860 },
     trace: "on-first-retry",
     screenshot: "only-on-failure",
-    launchOptions: cachedExecutablePath
-      ? { executablePath: cachedExecutablePath }
-      : undefined,
+    ...(cachedExecutablePath
+      ? { launchOptions: { executablePath: cachedExecutablePath } }
+      : {}),
   },
   webServer: {
     command: `INKADE_E2E_PORT=${E2E_PORT} bun run e2e/server.ts`,

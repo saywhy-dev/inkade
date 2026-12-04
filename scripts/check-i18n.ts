@@ -166,11 +166,7 @@ export function checkCatalogs(
 
 function main(): void {
   const index = buildReferenceIndex(REPO_ROOT);
-  const { errors, unused, keyCount } = checkCatalogs(
-    zhCN as unknown as Record<string, unknown>,
-    enUS as unknown as Record<string, unknown>,
-    index,
-  );
+  const { errors, unused, keyCount } = checkCatalogs(zhCN, enUS, index);
 
   const problems = [
     ...errors,

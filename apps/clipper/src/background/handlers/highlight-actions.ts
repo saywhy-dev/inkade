@@ -130,20 +130,32 @@ export async function handleSaveHighlightAction(
     });
   } catch (err) {
     if (isRetryableNetworkError(err)) {
-      await enqueueOfflineAction({
-        kind: "save-highlight",
-        label: hlPayload.title || selection.quote.slice(0, 48),
-        payload: hlPayload,
-        error: err,
-      });
-      await notifyTabToast(
-        tab.id,
-        "info",
-        t("clipper.clipQueuedOffline", {
-          title: hlPayload.title || selection.quote.slice(0, 48),
-        }),
-      );
-      return;
+      try {
+        await enqueueOfflineAction({
+          kind: "save-highlight",
+          label: hlPayload.title || selection.quote.slice(0, 48),
+          payload: hlPayload,
+          error: err,
+        });
+        await notifyTabToast(
+          tab.id,
+          "info",
+          t("clipper.clipQueuedOffline", {
+            title: hlPayload.title || selection.quote.slice(0, 48),
+          }),
+        );
+        return;
+      } catch (queueErr) {
+        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+        await notifyTabToast(
+          tab.id,
+          "error",
+          t("clipper.highlightFailed", {
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          }),
+        );
+        return;
+      }
     }
     await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
@@ -202,25 +214,37 @@ export async function handleClipSelectionOnlyAction(
     });
   } catch (err) {
     if (isRetryableNetworkError(err)) {
-      await enqueueOfflineAction({
-        kind: "clip-page",
-        label: title,
-        payload: {
-          extracted: buildSelectionFallbackArticle(url, title, selectionMd),
-          spaceId: settings.defaultSpaceId || undefined,
-          tags: [...settings.defaultTags],
-          mode: "client-dom",
-          mirrorImages: false,
-          saveHtmlSnapshot: false,
-        },
-        error: err,
-      });
-      await notifyTabToast(
-        tab.id,
-        "info",
-        t("clipper.clipQueuedOffline", { title }),
-      );
-      return;
+      try {
+        await enqueueOfflineAction({
+          kind: "clip-page",
+          label: title,
+          payload: {
+            extracted: buildSelectionFallbackArticle(url, title, selectionMd),
+            spaceId: settings.defaultSpaceId || undefined,
+            tags: [...settings.defaultTags],
+            mode: "client-dom",
+            mirrorImages: false,
+            saveHtmlSnapshot: false,
+          },
+          error: err,
+        });
+        await notifyTabToast(
+          tab.id,
+          "info",
+          t("clipper.clipQueuedOffline", { title }),
+        );
+        return;
+      } catch (queueErr) {
+        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+        await notifyTabToast(
+          tab.id,
+          "error",
+          t("clipper.clipFailed", {
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          }),
+        );
+        return;
+      }
     }
     await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
@@ -301,19 +325,26 @@ export function handleHighlightMessage(
         });
       } catch (err) {
         if (isRetryableNetworkError(err)) {
-          await enqueueOfflineAction({
-            kind: "save-highlight",
-            label: hlPayload.title || anchor.quote.slice(0, 48),
-            payload: hlPayload,
-            error: err,
-          });
-          sendResponse({
-            ok: true,
-            queued: true,
-            message: t("clipper.clipQueuedOffline", {
-              title: hlPayload.title || anchor.quote.slice(0, 48),
-            }),
-          });
+          try {
+            await enqueueOfflineAction({
+              kind: "save-highlight",
+              label: hlPayload.title || anchor.quote.slice(0, 48),
+              payload: hlPayload,
+              error: err,
+            });
+            sendResponse({
+              ok: true,
+              queued: true,
+              message: t("clipper.clipQueuedOffline", {
+                title: hlPayload.title || anchor.quote.slice(0, 48),
+              }),
+            });
+          } catch (queueErr) {
+            sendResponse({
+              ok: false,
+              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+            });
+          }
           return;
         }
         sendResponse({
@@ -457,24 +488,31 @@ export function handleHighlightMessage(
         });
       } catch (err) {
         if (isRetryableNetworkError(err)) {
-          await enqueueOfflineAction({
-            kind: "clip-page",
-            label: title,
-            payload: {
-              extracted: buildSelectionFallbackArticle(url, title, selectionMarkdown),
-              spaceId: spaceId ?? (settings.defaultSpaceId || undefined),
-              tags: tags ? [...tags] : [...settings.defaultTags],
-              mode: "client-dom",
-              mirrorImages: false,
-              saveHtmlSnapshot: false,
-            },
-            error: err,
-          });
-          sendResponse({
-            ok: true,
-            queued: true,
-            message: t("clipper.clipQueuedOffline", { title }),
-          });
+          try {
+            await enqueueOfflineAction({
+              kind: "clip-page",
+              label: title,
+              payload: {
+                extracted: buildSelectionFallbackArticle(url, title, selectionMarkdown),
+                spaceId: spaceId ?? (settings.defaultSpaceId || undefined),
+                tags: tags ? [...tags] : [...settings.defaultTags],
+                mode: "client-dom",
+                mirrorImages: false,
+                saveHtmlSnapshot: false,
+              },
+              error: err,
+            });
+            sendResponse({
+              ok: true,
+              queued: true,
+              message: t("clipper.clipQueuedOffline", { title }),
+            });
+          } catch (queueErr) {
+            sendResponse({
+              ok: false,
+              error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+            });
+          }
           return;
         }
         sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });

@@ -79,7 +79,7 @@ export function shiftDateString(dateStr: string, deltaDays: number): string {
 
 export async function apiJson<T>(
   request: APIRequestContext,
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   options?: {
     readonly data?: unknown;

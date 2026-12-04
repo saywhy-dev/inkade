@@ -92,6 +92,9 @@ export const zhCN = {
     capacityCritical: "高水位预警 ({{percent}}%)",
     capacityUsed: "已使用 {{used}} / {{total}}",
     moreActions: "更多操作",
+    sidebarTitle: "侧边栏",
+    sidebarMobileDesc: "显示移动端侧边栏。",
+    toggleSidebar: "切换侧边栏",
   },
   nav: {
     primaryWorkspaces: "主工作区",

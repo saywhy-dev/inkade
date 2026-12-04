@@ -8,6 +8,7 @@ import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { useRender } from "@base-ui/react/use-render";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { CloseIcon } from "@solar-icons/react/linear/close";
+import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { createContext, useContext } from "react";
 import { cn } from "../lib/utils.ts";
@@ -190,6 +191,7 @@ export function DrawerPopup({
   closeProps?: DrawerPrimitive.Close.Props;
   portalProps?: DrawerPrimitive.Portal.Props;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const { side: contextSide, surface: contextSurface } = useContext(DrawerContext);
   const resolvedSide = sideProp ?? positionProp ?? contextSide;
   const resolvedSurface = surfaceProp ?? contextSurface;
@@ -245,7 +247,7 @@ export function DrawerPopup({
           {children}
           {showCloseButton && (
             <DrawerPrimitive.Close
-              aria-label="Close"
+              aria-label={t("common.close")}
               className="absolute end-3.5 top-3.5 z-1"
               render={<Button size="icon-sm" variant="ghost" />}
               {...closeProps}

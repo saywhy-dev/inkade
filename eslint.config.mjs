@@ -12,6 +12,7 @@ const WORKSPACE_TS_FILES = [
 ];
 
 const UI_I18N_FILES = [
+  "packages/ui/src/**/*.{ts,tsx}",
   "packages/editor/src/**/*.{ts,tsx}",
   "apps/web/src/**/*.{ts,tsx}",
   "apps/clipper/src/**/*.{ts,tsx}",
@@ -37,11 +38,15 @@ export default [
       "**/.expo-export/**",
       "**/src-tauri/**",
       "**/drizzle/**",
-      "adapters/**",
-      "e2e/**",
-      "scripts/**",
       "packages/i18n/src/locales/**",
     ],
+  },
+  {
+    files: ["**/*.{ts,tsx,mts,cts,js,mjs,cjs}"],
+    rules: {
+      "no-eval": "error",
+      "no-implied-eval": "error",
+    },
   },
   ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
     ...cfg,
@@ -146,7 +151,6 @@ export default [
                     "sdk",
                     "ade-kit",
                     "cli",
-                    "ui",
                     "server-routes",
                     "server-mcp",
                     "server-services",
@@ -484,6 +488,156 @@ export default [
                 "Do not import runtime values from the @inkade/editor barrel in apps/web/src; use @inkade/editor/core, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
             },
           ],
+        },
+      ],
+    },
+  },
+  // Security primitive bans (Batch 1)
+  {
+    files: [
+      "apps/server/src/services/**/*.ts",
+      "apps/server/src/routes/**/*.ts",
+      "apps/server/src/mcp/**/*.ts",
+      "apps/server/src/realtime/**/*.ts",
+      "apps/server/src/lib/**/*.ts",
+    ],
+    ignores: ["apps/server/src/lib/safe-unzip.ts", "**/*.test.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportDeclaration[source.value='fflate'] > ImportSpecifier[imported.name='unzipSync']",
+          message:
+            "Do not import raw unzipSync from fflate; use safeUnzipEntries from apps/server/src/lib/safe-unzip.ts instead.",
+        },
+        {
+          selector:
+            "CallExpression[callee.name='unzipSync'], CallExpression[callee.property.name='unzipSync']",
+          message:
+            "Do not call raw unzipSync; use safeUnzipEntries from apps/server/src/lib/safe-unzip.ts instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/sdk/src/**/*.{ts,tsx}",
+      "packages/editor/src/**/*.{ts,tsx}",
+      "packages/ui/src/**/*.{ts,tsx}",
+      "apps/web/src/**/*.{ts,tsx}",
+      "apps/clipper/src/**/*.{ts,tsx}",
+      "apps/desktop/src/**/*.{ts,tsx}",
+      "apps/mobile/src/**/*.{ts,tsx}",
+    ],
+    ignores: ["**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='postMessage'][arguments.1.type='Literal'][arguments.1.value='*']",
+          message:
+            'Do not pass wildcard "*" as targetOrigin to postMessage; resolve an explicit targetOrigin instead.',
+        },
+      ],
+    },
+  },
+  // Scripts lint config (allow node:/bun: and CLI console output; enforce strict TS hygiene)
+  ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
+    ...cfg,
+    files: ["scripts/**/*.{ts,tsx,mts,cts}"],
+    languageOptions: {
+      ...(cfg.languageOptions ?? {}),
+      parserOptions: {
+        ...(cfg.languageOptions?.parserOptions ?? {}),
+        project: "./tsconfig.scripts.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  })),
+  {
+    files: ["scripts/**/*.{ts,tsx,mts,cts}"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.scripts.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-ignore": true,
+          "ts-nocheck": true,
+          "ts-expect-error": "allow-with-description",
+          minimumDescriptionLength: 8,
+        },
+      ],
+    },
+  },
+  {
+    files: ["scripts/**/*.{js,mjs,cjs}"],
+    rules: {
+      "no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
+  // E2E Playwright lint config
+  ...tseslint.configs.recommendedTypeChecked.map((cfg) => ({
+    ...cfg,
+    files: ["e2e/**/*.{ts,tsx,mts,cts}"],
+    languageOptions: {
+      ...(cfg.languageOptions ?? {}),
+      parserOptions: {
+        ...(cfg.languageOptions?.parserOptions ?? {}),
+        project: "./tsconfig.e2e.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  })),
+  {
+    files: ["e2e/**/*.{ts,tsx,mts,cts}"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.e2e.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-ignore": true,
+          "ts-nocheck": true,
+          "ts-expect-error": "allow-with-description",
+          minimumDescriptionLength: 8,
         },
       ],
     },

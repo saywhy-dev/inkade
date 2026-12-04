@@ -569,19 +569,30 @@ export function usePopupController() {
         scheduleAutoCloseIfEnabled();
       } catch (error) {
         if (isRetryableNetworkError(error)) {
-          await enqueueOfflineAction({
-            kind: "clip-page",
-            label: clipPayload.title,
-            payload: clipPayload,
-            error,
-          });
-          setOfflineCount((c) => c + 1);
-          patch({
-            status: {
-              kind: "success",
-              text: t("clipper.clipQueuedOffline", { title: clipPayload.title }),
-            },
-          });
+          try {
+            await enqueueOfflineAction({
+              kind: "clip-page",
+              label: clipPayload.title,
+              payload: clipPayload,
+              error,
+            });
+            setOfflineCount((c) => c + 1);
+            patch({
+              status: {
+                kind: "success",
+                text: t("clipper.clipQueuedOffline", { title: clipPayload.title }),
+              },
+            });
+          } catch (queueErr) {
+            patch({
+              status: {
+                kind: "error",
+                text: t("clipper.clipFailed", {
+                  error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+                }),
+              },
+            });
+          }
         } else {
           patch({
             status: {

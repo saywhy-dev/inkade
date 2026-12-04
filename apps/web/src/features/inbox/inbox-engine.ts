@@ -398,7 +398,7 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
         priority: 2,
         sortAt: run.finishedAt || run.startedAt,
         title: run.jobName,
-        subtitle: run.errorMessage || "Briefing run failed",
+        subtitle: run.errorMessage || "",
         unread: resolveUnreadOverride(id, run.id, bindingUnreadMap, true),
         snoozedUntil: resolveNonDocSnooze(id, run.id, bindingSnoozeMap, nowMs),
         briefingRun: run,

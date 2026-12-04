@@ -606,24 +606,55 @@ export async function loadOfflineQueueItems(): Promise<ClipperOfflineQueueItem[]
   return [];
 }
 
+export type SaveOfflineQueueError = "quota_exceeded" | "storage_error";
+
+export type SaveOfflineQueueResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: SaveOfflineQueueError };
+
+function classifyStorageError(err: unknown): SaveOfflineQueueError {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED")
+  ) {
+    return "quota_exceeded";
+  }
+  if (err instanceof Error && /quota/i.test(err.message)) {
+    return "quota_exceeded";
+  }
+  return "storage_error";
+}
+
 export async function saveOfflineQueueItems(
   items: readonly ClipperOfflineQueueItem[],
-): Promise<void> {
+): Promise<SaveOfflineQueueResult> {
+  let error: SaveOfflineQueueError | null = null;
+  const recordError = (err: unknown): void => {
+    const classified = classifyStorageError(err);
+    if (error === null || classified === "quota_exceeded") {
+      error = classified;
+    }
+  };
+
   const localArea = getLocalOnlyArea();
   if (localArea) {
     try {
       await localArea.set({ [CLIPPER_OFFLINE_QUEUE_KEY]: [...items] });
-    } catch {
-      // ignore
+    } catch (err) {
+      recordError(err);
     }
   }
   if (typeof globalThis.localStorage !== "undefined") {
     try {
       globalThis.localStorage.setItem(CLIPPER_OFFLINE_QUEUE_KEY, JSON.stringify(items));
-    } catch {
-      // ignore
+    } catch (err) {
+      recordError(err);
     }
   }
+
+  return error === null ? { ok: true } : { ok: false, error };
 }
 
 function getSessionOrLocalArea(): WebExtStorageArea | null {

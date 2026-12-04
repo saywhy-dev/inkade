@@ -11,10 +11,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import * as tsModule from "typescript";
-
-const ts = ((tsModule as unknown as { default?: typeof tsModule }).default ??
-  tsModule) as typeof tsModule;
+import * as ts from "typescript";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SCAN_DIRS = ["packages", "apps", "scripts"] as const;

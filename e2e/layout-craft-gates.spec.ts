@@ -227,7 +227,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await page.setViewportSize(vp);
         for (const route of ["/library", "/spaces/spc_research"]) {
           await apiJson(request, "PATCH", "/api/v1/preferences", {
-            library: { viewMode: "list" },
+            data: { library: { viewMode: "list" } },
           });
           await page.goto(route);
           const switcher = page.locator('[aria-label="视图模式"]').first();
@@ -274,7 +274,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
 
       // 2. Full-Height Swimlane Gate + On-Demand Add on /tasks Board (1440x900)
       await apiJson(request, "PATCH", "/api/v1/preferences", {
-        tasks: { viewMode: "list", boardGroupBy: "schedule" },
+        data: { tasks: { viewMode: "list", boardGroupBy: "schedule" } },
       });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/tasks");
@@ -360,9 +360,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         // Ignore if page already closed
       }
       await apiJson(request, "PATCH", "/api/v1/preferences", {
-        layout: { enableWorkspaceTabs: origEnableTabs },
-        library: { viewMode: "list" },
-        tasks: { viewMode: "list", boardGroupBy: "schedule" },
+        data: {
+          layout: { enableWorkspaceTabs: origEnableTabs },
+          library: { viewMode: "list" },
+          tasks: { viewMode: "list", boardGroupBy: "schedule" },
+        },
       });
       await apiJson(request, "DELETE", `/api/v1/documents/${docAId}?hard=true`);
       await apiJson(request, "DELETE", `/api/v1/documents/${docBId}?hard=true`);

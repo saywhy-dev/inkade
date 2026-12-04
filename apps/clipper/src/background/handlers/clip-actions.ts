@@ -105,27 +105,39 @@ export async function handleClipPageAction(
     });
   } catch (err) {
     if (isRetryableNetworkError(err)) {
-      await enqueueOfflineAction({
-        kind: "clip-page",
-        label: bundle.article.title,
-        payload: {
-          extracted: bundle.article,
-          spaceId: unifiedInput.spaceId,
-          tags: unifiedInput.tags,
-          mode: unifiedInput.mode,
-          mirrorImages: unifiedInput.mirrorImages,
-          compressWebp: unifiedInput.compressWebp,
-          saveHtmlSnapshot: unifiedInput.saveHtmlSnapshot,
-          appendToDaily: unifiedInput.appendToDaily,
-        },
-        error: err,
-      });
-      await notifyTabToast(
-        tab.id,
-        "info",
-        t("clipper.clipQueuedOffline", { title: bundle.article.title }),
-      );
-      return;
+      try {
+        await enqueueOfflineAction({
+          kind: "clip-page",
+          label: bundle.article.title,
+          payload: {
+            extracted: bundle.article,
+            spaceId: unifiedInput.spaceId,
+            tags: unifiedInput.tags,
+            mode: unifiedInput.mode,
+            mirrorImages: unifiedInput.mirrorImages,
+            compressWebp: unifiedInput.compressWebp,
+            saveHtmlSnapshot: unifiedInput.saveHtmlSnapshot,
+            appendToDaily: unifiedInput.appendToDaily,
+          },
+          error: err,
+        });
+        await notifyTabToast(
+          tab.id,
+          "info",
+          t("clipper.clipQueuedOffline", { title: bundle.article.title }),
+        );
+        return;
+      } catch (queueErr) {
+        await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
+        await notifyTabToast(
+          tab.id,
+          "error",
+          t("clipper.clipFailed", {
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          }),
+        );
+        return;
+      }
     }
     await setTransientBadge(tab.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
@@ -179,18 +191,30 @@ export async function handleClipLinkAction(
     });
   } catch (err) {
     if (isRetryableNetworkError(err)) {
-      await enqueueOfflineAction({
-        kind: "ingest-url",
-        label: linkUrl,
-        payload: ingestPayload,
-        error: err,
-      });
-      await notifyTabToast(
-        tab?.id,
-        "info",
-        t("clipper.clipQueuedOffline", { title: linkUrl }),
-      );
-      return;
+      try {
+        await enqueueOfflineAction({
+          kind: "ingest-url",
+          label: linkUrl,
+          payload: ingestPayload,
+          error: err,
+        });
+        await notifyTabToast(
+          tab?.id,
+          "info",
+          t("clipper.clipQueuedOffline", { title: linkUrl }),
+        );
+        return;
+      } catch (queueErr) {
+        await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
+        await notifyTabToast(
+          tab?.id,
+          "error",
+          t("clipper.clipFailed", {
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          }),
+        );
+        return;
+      }
     }
     await setTransientBadge(tab?.id, "!", SEMANTIC_BADGE_ERROR);
     await notifyTabToast(
@@ -325,17 +349,24 @@ export function handleBgClipPageMessage(
       });
     } catch (err) {
       if (isRetryableNetworkError(err)) {
-        await enqueueOfflineAction({
-          kind: "clip-page",
-          label: msg.title || article.title,
-          payload: offlinePayload,
-          error: err,
-        });
-        sendResponse({
-          ok: true,
-          queued: true,
-          message: t("clipper.clipQueuedOffline", { title: msg.title || article.title }),
-        });
+        try {
+          await enqueueOfflineAction({
+            kind: "clip-page",
+            label: msg.title || article.title,
+            payload: offlinePayload,
+            error: err,
+          });
+          sendResponse({
+            ok: true,
+            queued: true,
+            message: t("clipper.clipQueuedOffline", { title: msg.title || article.title }),
+          });
+        } catch (queueErr) {
+          sendResponse({
+            ok: false,
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          });
+        }
         return;
       }
       sendResponse({
@@ -408,17 +439,24 @@ export function handleUiClipArticleMessage(
       });
     } catch (err) {
       if (isRetryableNetworkError(err)) {
-        await enqueueOfflineAction({
-          kind: "clip-page",
-          label: article.title,
-          payload: clipPayload,
-          error: err,
-        });
-        sendResponse({
-          ok: true,
-          queued: true,
-          message: t("clipper.clipQueuedOffline", { title: article.title }),
-        });
+        try {
+          await enqueueOfflineAction({
+            kind: "clip-page",
+            label: article.title,
+            payload: clipPayload,
+            error: err,
+          });
+          sendResponse({
+            ok: true,
+            queued: true,
+            message: t("clipper.clipQueuedOffline", { title: article.title }),
+          });
+        } catch (queueErr) {
+          sendResponse({
+            ok: false,
+            error: queueErr instanceof Error ? queueErr.message : String(queueErr),
+          });
+        }
         return;
       }
       sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });

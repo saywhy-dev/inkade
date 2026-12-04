@@ -154,7 +154,7 @@ const existingDocs = [...docsResp.documents];
 
 async function ensureDoc(input: {
   readonly spaceId: string;
-  readonly kind: "article" | "clip";
+  readonly kind: "article" | "clip" | "outline";
   readonly title: string;
   readonly contentMarkdown: string;
   readonly tags: readonly string[];

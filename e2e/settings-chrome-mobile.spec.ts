@@ -116,9 +116,6 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     page,
   }) => {
     await page.goto("/library");
-    const sidebarHandle = page.getByRole("separator").first().or(
-      page.locator('[aria-label="拖拽调整左侧栏宽度，双击重置"]'),
-    );
     // ResizeHandle uses div with aria-label
     const leftHandle = page.locator('[aria-label="拖拽调整左侧栏宽度，双击重置"]');
     await expect(leftHandle).toBeVisible();

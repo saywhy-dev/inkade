@@ -8,6 +8,7 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { PanelLeftIcon } from "@solar-icons/react/linear/panel-left";
+import { useInkadeTranslation } from "@inkade/i18n";
 import * as React from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { INKADE_MEDIA_QUERIES } from "../lib/breakpoints.ts";
@@ -193,6 +194,7 @@ export function Sidebar({
   variant?: "sidebar" | "floating" | "inset";
   collapsible?: "offcanvas" | "icon" | "none";
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
 
   if (collapsible === "none") {
@@ -228,8 +230,8 @@ export function Sidebar({
           {...props}
         >
           <DrawerHeader className="sr-only">
-            <DrawerTitle>Sidebar</DrawerTitle>
-            <DrawerDescription>Displays the mobile sidebar.</DrawerDescription>
+            <DrawerTitle>{t("common.sidebarTitle")}</DrawerTitle>
+            <DrawerDescription>{t("common.sidebarMobileDesc")}</DrawerDescription>
           </DrawerHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </DrawerPopup>
@@ -290,6 +292,7 @@ export function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const { toggleSidebar } = useSidebar();
 
   return (
@@ -306,7 +309,7 @@ export function SidebarTrigger({
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{t("common.toggleSidebar")}</span>
     </Button>
   );
 }
@@ -315,11 +318,12 @@ export function SidebarRail({
   className,
   ...props
 }: React.ComponentProps<"button">): React.ReactElement {
+  const { t } = useInkadeTranslation();
   const { toggleSidebar } = useSidebar();
 
   return (
     <button
-      aria-label="Toggle Sidebar"
+      aria-label={t("common.toggleSidebar")}
       className={cn(
         "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-[left,right,transform,background-color] duration-[var(--duration-quick)] ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] hover:after:bg-sidebar-border group-data-[side=left]:-right-4 group-data-[side=right]:left-0 sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
@@ -333,7 +337,7 @@ export function SidebarRail({
       data-slot="sidebar-rail"
       onClick={toggleSidebar}
       tabIndex={-1}
-      title="Toggle Sidebar"
+      title={t("common.toggleSidebar")}
       type="button"
       {...props}
     />

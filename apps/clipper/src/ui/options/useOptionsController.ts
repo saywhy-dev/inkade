@@ -471,14 +471,28 @@ export function useOptionsController() {
   );
 
   const handleClearQueue = useCallback(async () => {
-    await clearOfflineQueue();
-    setOfflineQueue([]);
-  }, []);
+    try {
+      await clearOfflineQueue();
+      setOfflineQueue([]);
+    } catch (err) {
+      setStatus({
+        kind: "error",
+        text: err instanceof Error ? err.message : t("common.unknownError"),
+      });
+    }
+  }, [t]);
 
   const handleRemoveQueueItem = useCallback(async (id: string) => {
-    const next = await removeOfflineQueueItem(id);
-    setOfflineQueue(next);
-  }, []);
+    try {
+      const next = await removeOfflineQueueItem(id);
+      setOfflineQueue(next);
+    } catch (err) {
+      setStatus({
+        kind: "error",
+        text: err instanceof Error ? err.message : t("common.unknownError"),
+      });
+    }
+  }, [t]);
 
   const hasValidCredentials = Boolean(watchedServerUrl.trim() && watchedToken.trim());
 

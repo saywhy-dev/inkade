@@ -93,6 +93,9 @@ export const enUS: InkadeTranslationSchema = {
     capacityCritical: "High capacity ({{percent}}%)",
     capacityUsed: "{{used}} of {{total}} used",
     moreActions: "More actions",
+    sidebarTitle: "Sidebar",
+    sidebarMobileDesc: "Displays the mobile sidebar.",
+    toggleSidebar: "Toggle Sidebar",
   },
   nav: {
     primaryWorkspaces: "Primary workspaces",

@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   const tempDir = mkdtempSync(join(tmpdir(), "inkade-pw-e2e-"));
   const port = Number(process.env.INKADE_E2E_PORT ?? 3457);
 
-  const resolveFixtureDns = async (hostname: string): Promise<string[]> => {
+  const resolveFixtureDns = async (hostname: string): Promise<readonly string[]> => {
     if (hostname === E2E_FIXTURE_HOST) {
       return ["93.184.216.34"];
     }
@@ -183,12 +183,12 @@ async function main(): Promise<void> {
     if (cleaned) return;
     cleaned = true;
     try {
-      server.stop(true);
+      void server.stop(true);
     } catch {
       // ignore
     }
     try {
-      mockFixtureServer.stop(true);
+      void mockFixtureServer.stop(true);
     } catch {
       // ignore
     }

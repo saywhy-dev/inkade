@@ -571,8 +571,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       data: { url: E2E_FIXTURE_URL, tags: ["rich-clip"] },
     });
     expect(clipIngestRes.status).toBe(201);
-    expect(String(clipIngestRes.body.document.sourceMeta?.faviconUrl ?? "")).toContain("favicon.png");
-    expect(String(clipIngestRes.body.document.sourceMeta?.coverImageUrl ?? "")).toContain("hero.png");
+    const faviconUrl = clipIngestRes.body.document.sourceMeta?.faviconUrl;
+    const coverImageUrl = clipIngestRes.body.document.sourceMeta?.coverImageUrl;
+    expect(typeof faviconUrl === "string" ? faviconUrl : "").toContain("favicon.png");
+    expect(typeof coverImageUrl === "string" ? coverImageUrl : "").toContain("hero.png");
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/library");

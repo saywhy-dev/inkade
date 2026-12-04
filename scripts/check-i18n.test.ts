@@ -115,11 +115,7 @@ describe("check-i18n repository gate", () => {
   it("has zero unused keys across the whole repository", () => {
     const root = join(import.meta.dir, "..");
     const index = buildReferenceIndex(root);
-    const { errors, unused } = checkCatalogs(
-      zhCN as unknown as Record<string, unknown>,
-      enUS as unknown as Record<string, unknown>,
-      index,
-    );
+    const { errors, unused } = checkCatalogs(zhCN, enUS, index);
     expect(errors).toEqual([]);
     expect(unused).toEqual([]);
   });
