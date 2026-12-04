@@ -907,7 +907,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(tabA).toBeVisible();
     await expect(tabB).toBeVisible();
 
-    await tabA.getByRole("button").first().click();
+    await tabA.click();
     await expect(page).toHaveURL(new RegExp(`/docs/${docA.body.document.id}`));
 
     // Open Split View side-by-side via Document Header More menu

@@ -162,6 +162,8 @@ host.destroy();
 
 `useEmbedBridge` inside `apps/web` locks `parentOrigin` from the first valid `host.hello` message so subsequent incoming commands reject mismatched origins.
 
+Embedded hosts can also select a Control UI skin (`inkade` / `refined` / `modern-apple` / `linear`); Inkade applies it only as `data-skin` on the app content subtree, never on `<html>`, and never locks `colorScheme` or `motion`. Hosts must not set those attributes themselves.
+
 > **Deprecated — host CSS bridge**: `@inkade/ui/host-bridge.css` and the old `.inkade-host-bridge` / `[data-inkade-host]` style layer have been removed. Hosts that need to pass surface/text/accent tokens must use Mode B (`?embed=1` + `inkade.embed.v1`); the embedded app applies them through `applyHostCssVars()` in `apps/web/src/lib/embed-bridge.ts` (`host.setTheme(...)` / `cssVars` payload).
 
 ---

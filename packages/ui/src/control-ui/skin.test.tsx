@@ -6,8 +6,10 @@ import type { ControlUiSkin } from "@ctrl-ui/react/skin";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  createInkadeSkin,
   DEFAULT_INKADE_SKIN_ID,
   INKADE_SKIN_ICONS,
+  INKADE_SKIN_IDS,
   InkadeSkinBoundary,
   inkadeSkin,
 } from "./skin.tsx";
@@ -39,6 +41,15 @@ describe("Control UI skin contract", () => {
     expect(skin.colorScheme).toBeUndefined();
     expect(skin.motion).toBeUndefined();
     expect(inkadeSkin.id).toBe(DEFAULT_INKADE_SKIN_ID);
+  });
+
+  it("supports every InkadeSkinId without colorScheme or motion", () => {
+    for (const id of INKADE_SKIN_IDS) {
+      const skin = createInkadeSkin({ id }) as ControlUiSkin;
+      expect(skin.id).toBe(id);
+      expect(skin.colorScheme).toBeUndefined();
+      expect(skin.motion).toBeUndefined();
+    }
   });
 
   it("maps every icon Control UI reads from dist/ui", () => {

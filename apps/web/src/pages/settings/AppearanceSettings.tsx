@@ -16,6 +16,7 @@ import { SUPPORTED_LOCALES, useInkadeLocale, useInkadeTranslation } from "@inkad
 import { useInkadeWorkspaceSummary, useReindexSearchMutation } from "@inkade/sdk/react";
 import {
   useAccentPreset,
+  useUiSkinId,
   useMotionProfile,
   usePaperMode,
   useReaderFont,
@@ -30,6 +31,8 @@ import {
   Badge,
   Button,
   cn,
+  INKADE_SKIN_IDS,
+  type InkadeSkinId,
   SegmentedControl,
   SegmentedControlItem,
   Switch,
@@ -210,6 +213,7 @@ export function AppearanceSettings({
   const { shellStyle, setShellStyle } = useShellStyle();
   const { surfaceTheme, setSurfaceTheme } = useSurfaceTheme();
   const { accent, setAccent } = useAccentPreset();
+  const { uiSkinId, setUiSkinId } = useUiSkinId();
   const { paper, setPaper } = usePaperMode();
   const { readerFont, setReaderFont } = useReaderFont();
   const { readerMeasure, setReaderMeasure } = useReaderMeasure();
@@ -243,6 +247,13 @@ export function AppearanceSettings({
     sans: t("settings.readerFontSans"),
     serif: t("settings.readerFontSerif"),
     mono: t("settings.readerFontMono"),
+  };
+
+  const skinLabels: Readonly<Record<InkadeSkinId, string>> = {
+    inkade: t("settings.uiSkinInkade"),
+    refined: t("settings.uiSkinRefined"),
+    "modern-apple": t("settings.uiSkinModernApple"),
+    linear: t("settings.uiSkinLinear"),
   };
 
   const measureLabels: Readonly<Record<ReaderMeasurePref, string>> = {
@@ -393,6 +404,49 @@ export function AppearanceSettings({
                   {selected ? (
                     <CheckIcon className="size-3.5 shrink-0 text-primary" />
                   ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </SettingRow>
+      </SettingsGroup>
+
+      {/* Control UI Skin */}
+      <SettingsGroup>
+        <SettingRow
+          description={t("settings.uiSkinDesc")}
+          layout="vertical"
+          title={t("settings.uiSkinTitle")}
+        >
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
+            {INKADE_SKIN_IDS.map((skinId) => {
+              const selected = uiSkinId === skinId;
+              return (
+                <button
+                  aria-checked={selected}
+                  className={cn(
+                    "flex cursor-pointer flex-col gap-2 rounded-lg border p-2.5 text-left transition-[border-color,background-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]",
+                    selected
+                      ? "border-foreground/35 bg-accent/45"
+                      : "border-border bg-background/50 hover:border-foreground/20 hover:bg-accent/40",
+                  )}
+                  data-skin={skinId}
+                  key={skinId}
+                  onClick={() => setUiSkinId(skinId)}
+                  role="radio"
+                  type="button"
+                >
+                  <span className="flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-border bg-card px-2">
+                    <span aria-hidden="true" className="size-2.5 rounded-full bg-primary" />
+                    <span className="h-1.5 w-8 rounded-full bg-foreground/25" />
+                    <span className="ml-auto h-4 w-9 rounded-[var(--radius-control)] bg-muted" />
+                  </span>
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-foreground">
+                      {skinLabels[skinId]}
+                    </span>
+                    {selected ? <CheckIcon className="size-3.5 shrink-0 text-primary" /> : null}
+                  </span>
                 </button>
               );
             })}

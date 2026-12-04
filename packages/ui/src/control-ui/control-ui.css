@@ -54,6 +54,14 @@
 @import "@ctrl-ui/react/styles/recipes/code-diff.css";
 
 /* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
+/* Multi-skin CSS: refined ships with the npm package; modern-apple/linear are vendored. */
+@import "@ctrl-ui/react/styles/skins/refined/skin-theme.css";
+@import "@ctrl-ui/react/styles/skins/refined/skin.css";
+@import "../vendor/skins/modern-apple/theme.css";
+@import "../vendor/skins/modern-apple/skin.css";
+@import "../vendor/skins/linear/theme.css";
+@import "../vendor/skins/linear/skin.css";
+
 @source "../../node_modules/@ctrl-ui/react/dist";
 @source not "../../node_modules/@ctrl-ui/react/dist/docs";
 
@@ -96,4 +104,14 @@
   --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
   --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+}
+
+/* Re-assert Inkade's CJK-capable font stacks inside every non-inkade skin. */
+[data-skin="refined"][data-skin],
+[data-skin="modern-apple"][data-skin],
+[data-skin="linear"][data-skin] {
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-body: var(--font-sans);
+  --font-display: var(--font-sans);
 }

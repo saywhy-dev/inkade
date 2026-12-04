@@ -160,3 +160,13 @@
   3. **客户端按需分包与离线降级**：重型依赖 `pdfjs-dist` 与 `sigma`/`graphology` 隔离在 `apps/web` 路由懒加载分片（`vendor-pdf` / `vendor-graph`）中，避免拖累首屏与移动端包体积；服务端 `@orama/orama` + `ai` SDK 支持外部未配置 LLM Key 时的本地确定性摘要与引用降级，保证全离线与 E2E 测试环境下 `/ask`、Context Pack 与 Scheduled Briefings 100% 可测可用。
   4. **单点边界与审计可逆**：所有写入路径（含静默批写、`x-inkade-batch-id`、Import Hub 提交、定时简报产出）共用 `AuditBatchId` 审计账本与 `TokenScope` 服务端强制下推（SQL Scope Pushdown + SSRF DNS 校验 + Public Site Allowlist 字段白名单），从底层消除跨空间越权与不可逆自动化风险。
 
+
+### ADR-011：Control UI 通道 3 混合组件架构（`@ctrl-ui/react@0.15.0`）
+- **背景**：Inkade 需要 ChatGPT Desktop 级精细交互与多皮肤切换，同时要求低成本跟进上游高频迭代（实测 73 天 56 个版本）。纯 npm 只有 1 套皮肤；全量 Registry Vendor 需手工合并数百文件并重写 230 处别名。
+- **决策**：
+  1. **唯一组件实现源**：`@ctrl-ui/react@0.15.0`（MIT，peer `@base-ui/react@1.9.0`、`react@19.3.1`、`shiki@4.6.0`、`diff@9.0.0`、`@tanstack/react-virtual@3.14.28`、`react-resizable-panels@4.24.2`、`@tiptap/*@3.35.0` 等均已与 `bun.lock` 对齐）。
+  2. **按需 CSS**：`packages/ui/src/control-ui/control-ui.css`（Web，34+ recipe + `theme.css`，约 312 KB 原始）与 `control-ui-clipper.css`（Clipper ~23 recipe），严禁 `@import "@ctrl-ui/react/styles/index.css"`（816 KB 全量）。
+  3. **皮肤分发**：`refined` 随 npm 包；`modern-apple` 与 `linear` 以纯 CSS vendored 至 `packages/ui/src/vendor/skins/`；`modern-apple-glass-filter.tsx` 暂不引入（`blur` 优雅降级）。
+  4. **`bun patch` 瘦身**：`patches/@ctrl-ui+react@0.15.0.patch` 将 46 个模块的顶部静态 `lucide-react` fallback 替换为零依赖 `dist/lib/lucide-fallback.js`；`lucide-react@^1.87.0`（ISC）仅作为未映射键的兜底依赖保留。`INKADE_SKIN_ICONS` 对 dist 实际消费的 89 个图标键 100% 覆盖。
+  5. **i18n 与标签**：Control UI 的 254 条英文默认串通过 `packages/ui/src/control-ui/labels.ts` + `@inkade/i18n` `controlUi.*` 注入；`control-ui/**` 与 `composites/**` 纳入 `UI_I18N_FILES`。
+  6. **Clipper 隔离**：扩展只消费 `@inkade/ui/primitives` / `@inkade/ui/composites`；`apps/clipper/scripts/verify-bundles.ts` 强制 `styles.css ≤ 500 KB`、page script 预算与 `useVirtualizer` / `react-resizable-panels` / `diffArrays` 黑名单。

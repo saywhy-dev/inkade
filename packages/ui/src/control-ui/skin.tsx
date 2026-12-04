@@ -29,8 +29,49 @@ import { SidebarIcon } from "@solar-icons/react/linear/sidebar";
 import { SidebarMinimalisticIcon } from "@solar-icons/react/linear/sidebar-minimalistic";
 import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
 import { UploadMinimalisticIcon } from "@solar-icons/react/linear/upload-minimalistic";
+import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
+import { BlendIcon } from "@solar-icons/react/linear/blend";
+import { ChecklistIcon } from "@solar-icons/react/linear/checklist";
+import { CloseCircleIcon } from "@solar-icons/react/linear/close-circle";
+import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
+import { EyeClosedIcon } from "@solar-icons/react/linear/eye-closed";
+import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { FolderIcon } from "@solar-icons/react/linear/folder";
+import { GalleryIcon } from "@solar-icons/react/linear/gallery";
+import { HandIcon } from "@solar-icons/react/linear/hand";
+import { LayersIcon } from "@solar-icons/react/linear/layers";
+import { LinkIcon } from "@solar-icons/react/linear/link";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { ListCheckIcon } from "@solar-icons/react/linear/list-check";
+import { ListUnorderedIcon } from "@solar-icons/react/linear/list-unordered";
+import { MaximizeSquare2Icon } from "@solar-icons/react/linear/maximize-square-2";
+import { MaximizeSquareIcon } from "@solar-icons/react/linear/maximize-square";
+import { MicrophoneIcon } from "@solar-icons/react/linear/microphone";
+import { MonitorIcon } from "@solar-icons/react/linear/monitor";
+import { MoonIcon } from "@solar-icons/react/linear/moon";
+import { MoveIcon } from "@solar-icons/react/linear/move";
+import { ParagraphIcon } from "@solar-icons/react/linear/paragraph";
+import { PenIcon } from "@solar-icons/react/linear/pen";
+import { PipIcon } from "@solar-icons/react/linear/pip";
+import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { ReplyIcon } from "@solar-icons/react/linear/reply";
+import { RoundGraphIcon } from "@solar-icons/react/linear/round-graph";
+import { StopIcon } from "@solar-icons/react/linear/stop";
+import { SunIcon } from "@solar-icons/react/linear/sun";
+import { TableIcon } from "@solar-icons/react/linear/table";
+import { TextSquareIcon } from "@solar-icons/react/linear/text-square";
+import { UserIcon } from "@solar-icons/react/linear/user";
+import { UsersGroupRoundedIcon } from "@solar-icons/react/linear/users-group-rounded";
+import { VolumeLoudIcon } from "@solar-icons/react/linear/volume-loud";
+import { WidgetIcon } from "@solar-icons/react/linear/widget";
+
 import type React from "react";
-import { CornerDownLeftIcon } from "../icons/SolarCustomIcons.tsx";
+import {
+  CornerDownLeftIcon,
+  Heading1Icon,
+  Heading2Icon,
+  Heading3Icon,
+} from "../icons/SolarCustomIcons.tsx";
 
 export const INKADE_SKIN_IDS = [
   "inkade",
@@ -125,6 +166,53 @@ export const INKADE_SKIN_ICONS: SkinIcons = {
   pending: asSkinIcon(ClockCircleIcon),
   permission: asSkinIcon(ShieldKeyholeIcon),
   waiting: asSkinIcon(ClockCircleIcon),
+  agent: asSkinIcon(UsersGroupRoundedIcon),
+  arrowDown: asSkinIcon(AltArrowDownIcon),
+  arrowLeft: asSkinIcon(AltArrowLeftIcon),
+  arrowRight: asSkinIcon(AltArrowRightIcon),
+  arrowUp: asSkinIcon(AltArrowUpIcon),
+  blend: asSkinIcon(BlendIcon),
+  bulletList: asSkinIcon(ListUnorderedIcon),
+  cancelled: asSkinIcon(CloseCircleIcon),
+  codeBlock: asSkinIcon(CodeSquareIcon),
+  cornerRadius: asSkinIcon(MaximizeSquare2Icon),
+  divider: asSkinIcon(MinusCircleIcon),
+  edit: asSkinIcon(PenIcon),
+  externalLink: asSkinIcon(ArrowRightUpIcon),
+  folder: asSkinIcon(FolderIcon),
+  gripHorizontal: asSkinIcon(MenuDotsIcon),
+  heading1: asSkinIcon(Heading1Icon),
+  heading2: asSkinIcon(Heading2Icon),
+  heading3: asSkinIcon(Heading3Icon),
+  hidden: asSkinIcon(EyeClosedIcon),
+  image: asSkinIcon(GalleryIcon),
+  layers: asSkinIcon(LayersIcon),
+  link: asSkinIcon(LinkIcon),
+  microphone: asSkinIcon(MicrophoneIcon),
+  neutral: asSkinIcon(MinusCircleIcon),
+  orderedList: asSkinIcon(ListCheckIcon),
+  paragraph: asSkinIcon(ParagraphIcon),
+  pictureInPicture: asSkinIcon(PipIcon),
+  properties: asSkinIcon(WidgetIcon),
+  quote: asSkinIcon(QuoteIcon),
+  reply: asSkinIcon(ReplyIcon),
+  rotate: asSkinIcon(RefreshIcon),
+  speaker: asSkinIcon(VolumeLoudIcon),
+  stop: asSkinIcon(StopIcon),
+  table: asSkinIcon(TableIcon),
+  taskList: asSkinIcon(ChecklistIcon),
+  themeDark: asSkinIcon(MoonIcon),
+  themeLight: asSkinIcon(SunIcon),
+  themeSystem: asSkinIcon(MonitorIcon),
+  toolEllipse: asSkinIcon(RoundGraphIcon),
+  toolFrame: asSkinIcon(MaximizeIcon),
+  toolHand: asSkinIcon(HandIcon),
+  toolMove: asSkinIcon(MoveIcon),
+  toolRectangle: asSkinIcon(MaximizeSquareIcon),
+  toolText: asSkinIcon(TextSquareIcon),
+  unlink: asSkinIcon(LinkMinimalistic2Icon),
+  user: asSkinIcon(UserIcon),
+  visible: asSkinIcon(EyeIcon),
 };
 
 export function createInkadeSkin(overrides: Partial<InkadeSkin> = {}): InkadeSkin {

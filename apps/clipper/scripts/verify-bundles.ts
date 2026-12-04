@@ -7,6 +7,19 @@ const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
+const MAX_STYLES_BYTES = 500 * 1024; // fits the on-demand Control UI set; blocks the 816 KB full bundle
+const PAGE_SCRIPT_BUDGET_BYTES: Readonly<Record<string, number>> = {
+  "popup.js": 48 * 1024,
+  "sidepanel.js": 48 * 1024,
+  "options.js": 96 * 1024,
+};
+const FORBIDDEN_BUNDLE_MARKERS = [
+  "useVirtualizer",
+  "virtual-core",
+  "react-resizable-panels",
+  "getPanelGroupElement",
+  "diffArrays",
+] as const;
 const CLASSIC_CONTENT_SCRIPTS = [
   "content-loader.js",
   "content-extractor.js",
@@ -207,6 +220,37 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
     const abs = join(targetDir, pageScript);
     assertCondition(existsSync(abs), `${targetName}: missing ${pageScript}`);
     sizes[pageScript] = statSync(abs).size;
+    const budget = PAGE_SCRIPT_BUDGET_BYTES[pageScript];
+    if (budget !== undefined) {
+      assertCondition(
+        sizes[pageScript] <= budget,
+        `${targetName}: ${pageScript} (${sizes[pageScript]} B) exceeds ${budget} B budget`,
+      );
+    }
+  }
+
+  const stylesPath = join(targetDir, "styles.css");
+  assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
+  const stylesBytes = statSync(stylesPath).size;
+  assertCondition(
+    stylesBytes <= MAX_STYLES_BYTES,
+    `${targetName}: styles.css (${stylesBytes} B) exceeds ${MAX_STYLES_BYTES} B budget (did the full Control UI bundle leak in?)`,
+  );
+  sizes["styles.css"] = stylesBytes;
+
+  for (const entry of readdirSync(targetDir)) {
+    if (!entry.endsWith(".js")) continue;
+    const code = readFileSync(join(targetDir, entry), "utf8");
+    for (const marker of FORBIDDEN_BUNDLE_MARKERS) {
+      assertCondition(
+        !code.includes(marker),
+        `${targetName}/${entry} contains forbidden heavy dependency marker "${marker}"`,
+      );
+    }
+    assertCondition(
+      !code.includes(["styles", "index.css"].join("/")),
+      `${targetName}/${entry} references the full Control UI stylesheet`,
+    );
   }
 
   for (const entry of readdirSync(targetDir)) {

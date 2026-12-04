@@ -36,6 +36,27 @@ packages/clipper-core (extractor + markdown + liquidjs templates; shared by clip
 
 Never import `apps/*` from `packages/*`.
 
+## Control UI Component Layer (Channel 3)
+
+`@inkade/ui` is the single UI source of truth and mixes three layers:
+
+- `src/control-ui/` — Control UI integration facade: `control-ui.css` / `control-ui-clipper.css`
+  (on-demand recipe closure, never `styles/index.css`), `skin.tsx` (`InkadeSkinBoundary`,
+  `INKADE_SKIN_IDS`), `labels.ts`, and `adapters/` (Inkade→Control UI prop mapping).
+  High-level adapters (`CodeDiff`, `Resizable*`, `Timeline*`) are exported only from the main
+  `@inkade/ui` entry, never from `primitives`/`composites`, so clipper stays lean.
+- `src/primitives/` — the lightweight single barrel (`@inkade/ui/primitives`) for extensions and
+  thin hosts. It must stay free of editor/heavy dependencies.
+- `src/composites/` — 11 zero-business pure UI composites (`@inkade/ui/composites`). Forbidden
+  imports: `@inkade/core`, `@inkade/sdk`, `@tanstack/react-router`; all user-facing copy must go
+  through `@inkade/i18n`.
+- `src/vendor/skins/` — vendored pure-CSS skins (`modern-apple`, `linear`); `refined` ships with
+  the npm package. `data-skin` is applied only to the app content subtree by
+  `<InkadeSkinBoundary>`, never to `<html>`, and the skin object never carries `colorScheme` or
+  `motion`.
+- `patches/@ctrl-ui+react@0.15.0.patch` (with root `package.json` `patchedDependencies`) strips
+  `lucide-react` fallbacks from Control UI; `INKADE_SKIN_ICONS` covers 100% of the consumed keys.
+
 ## Commands
 
 ```bash
