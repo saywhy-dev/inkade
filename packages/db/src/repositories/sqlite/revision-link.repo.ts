@@ -119,7 +119,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
   }
 
   createRevision(input: CreateRevisionRecordInput): Promise<DocumentRevision> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const row: typeof documentRevisions.$inferSelect = {
         id: input.id ?? createId(ID_PREFIXES.revision),
         documentId: input.documentId,
@@ -143,7 +143,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     revisionIds: readonly (RevisionId | string)[],
     reversedByAuditId: AuditLogId | string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       if (revisionIds.length === 0) return;
       this.ctx.db
         .update(documentRevisions)
@@ -157,13 +157,13 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     doc: { readonly id: string; readonly version: number; readonly createdAt: string },
     ts?: string,
   ): Promise<void> {
-    return syncToPromise(() => ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts ?? nowIso()));
+    return this.ctx.tx.runAtomic(() => ensureOutlineBaselineRevisionSync(this.ctx.db, doc, ts ?? nowIso()));
   }
 
   recordOutlinePostMutationRevision(
     input: RecordOutlinePostMutationRevisionInput,
   ): Promise<DocumentRevision> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const saved = recordOutlinePostMutationRevisionSync(this.ctx.db, {
         documentId: input.documentId,
         currentVersion: input.currentVersion,
@@ -236,7 +236,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     sourceNodeId: string | null,
     markdown: string,
   ): Promise<void> {
-    return syncToPromise(() =>
+    return this.ctx.tx.runAtomic(() =>
       syncOutgoingLinksSync(
         this.ctx.sqlite,
         this.ctx.db,
@@ -323,7 +323,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     input: CreateDocumentHighlightInput,
     options?: { readonly id?: string | undefined },
   ): Promise<DocumentHighlight> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const doc = this.ctx.db
         .select({ id: documents.id, trashedAt: documents.trashedAt })
         .from(documents)
@@ -377,7 +377,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     highlightId: HighlightId | string,
     input: UpdateDocumentHighlightInput,
   ): Promise<DocumentHighlight> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(documentHighlights)
@@ -420,7 +420,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
   }
 
   deleteDocumentHighlight(workspaceId: string, highlightId: HighlightId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select({ id: documentHighlights.id })
         .from(documentHighlights)
@@ -482,7 +482,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     workspaceId: string,
     input: CreateHighlightCommentRecordInput,
   ): Promise<HighlightComment> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = input.id ?? createId(ID_PREFIXES.highlightComment);
       const createdAt = input.createdAt ?? nowIso();
       const row: typeof highlightComments.$inferSelect = {
@@ -509,7 +509,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     wakeEventId: WakeEventId | string,
     sentAt: string,
   ): Promise<readonly HighlightComment[]> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       if (commentIds.length === 0) return [];
       this.ctx.db
         .update(highlightComments)
@@ -549,7 +549,7 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
       readonly resolvedByType: ActorType | null;
     },
   ): Promise<DocumentHighlight> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(documentHighlights)

@@ -58,107 +58,69 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
     docId: DocumentId | string,
     chunks: readonly DocumentChunkDraft[],
   ): Promise<readonly DocumentChunkRecord[]> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const existing = this.ctx.db
-          .select()
-          .from(documentChunks)
-          .where(and(eq(documentChunks.workspaceId, workspaceId), eq(documentChunks.docId, docId)))
-          .orderBy(asc(documentChunks.chunkIndex))
-          .all();
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db
+        .select()
+        .from(documentChunks)
+        .where(and(eq(documentChunks.workspaceId, workspaceId), eq(documentChunks.docId, docId)))
+        .orderBy(asc(documentChunks.chunkIndex))
+        .all();
 
-        const existingByIdx = new Map(existing.map((r) => [r.chunkIndex, r]));
-        const isUnchanged =
-          existing.length === chunks.length &&
-          chunks.every((draft, i) => {
-            const cur = existing[i];
-            return (
-              cur &&
-              cur.chunkIndex === draft.chunkIndex &&
-              cur.contentHash === draft.contentHash &&
-              cur.headingPath === (draft.headingPath ?? null) &&
-              cur.nodeId === (draft.nodeId ?? null)
-            );
-          });
+      const existingByIdx = new Map(existing.map((r) => [r.chunkIndex, r]));
+      const isUnchanged =
+        existing.length === chunks.length &&
+        chunks.every((draft, i) => {
+          const cur = existing[i];
+          return (
+            cur &&
+            cur.chunkIndex === draft.chunkIndex &&
+            cur.contentHash === draft.contentHash &&
+            cur.headingPath === (draft.headingPath ?? null) &&
+            cur.nodeId === (draft.nodeId ?? null)
+          );
+        });
 
-        if (isUnchanged) {
-          return existing.map(mapDocumentChunkRow);
+      if (isUnchanged) {
+        return existing.map(mapDocumentChunkRow);
+      }
+
+      const ts = nowIso();
+      const keptIds = new Set<string>();
+      const results: DocumentChunkRecord[] = [];
+
+      if (existing.length > chunks.length) {
+        const dropIds = existing
+          .filter((row) => row.chunkIndex >= chunks.length)
+          .map((row) => row.id);
+        if (dropIds.length > 0) {
+          this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, dropIds)).run();
         }
+      }
 
-        const ts = nowIso();
-        const keptIds = new Set<string>();
-        const results: DocumentChunkRecord[] = [];
-
-        if (existing.length > chunks.length) {
-          const dropIds = existing
-            .filter((row) => row.chunkIndex >= chunks.length)
-            .map((row) => row.id);
-          if (dropIds.length > 0) {
-            this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, dropIds)).run();
+      for (const draft of chunks) {
+        const prev = existingByIdx.get(draft.chunkIndex);
+        if (prev && prev.contentHash === draft.contentHash) {
+          if (
+            prev.headingPath !== (draft.headingPath ?? null) ||
+            prev.nodeId !== (draft.nodeId ?? null) ||
+            prev.snippet !== draft.snippet ||
+            prev.tokenCount !== draft.tokenCount
+          ) {
+            this.ctx.db
+              .update(documentChunks)
+              .set({
+                headingPath: draft.headingPath ?? null,
+                nodeId: draft.nodeId ?? null,
+                tokenCount: draft.tokenCount,
+                snippet: draft.snippet,
+                updatedAt: ts,
+              })
+              .where(eq(documentChunks.id, prev.id))
+              .run();
           }
-        }
-
-        for (const draft of chunks) {
-          const prev = existingByIdx.get(draft.chunkIndex);
-          if (prev && prev.contentHash === draft.contentHash) {
-            if (
-              prev.headingPath !== (draft.headingPath ?? null) ||
-              prev.nodeId !== (draft.nodeId ?? null) ||
-              prev.snippet !== draft.snippet ||
-              prev.tokenCount !== draft.tokenCount
-            ) {
-              this.ctx.db
-                .update(documentChunks)
-                .set({
-                  headingPath: draft.headingPath ?? null,
-                  nodeId: draft.nodeId ?? null,
-                  tokenCount: draft.tokenCount,
-                  snippet: draft.snippet,
-                  updatedAt: ts,
-                })
-                .where(eq(documentChunks.id, prev.id))
-                .run();
-            }
-            keptIds.add(prev.id);
-            results.push({
-              id: asDocumentChunkId(prev.id),
-              workspaceId: asWorkspaceId(workspaceId),
-              docId: asDocumentId(docId),
-              chunkIndex: draft.chunkIndex,
-              headingPath: draft.headingPath ?? null,
-              nodeId: draft.nodeId ?? null,
-              tokenCount: draft.tokenCount,
-              snippet: draft.snippet,
-              contentText: draft.contentText,
-              contentHash: draft.contentHash,
-              updatedAt: prev.updatedAt,
-            });
-            continue;
-          }
-
-          if (prev) {
-            this.ctx.db.delete(documentChunks).where(eq(documentChunks.id, prev.id)).run();
-          }
-          const newId = createId(ID_PREFIXES.documentChunk);
-          this.ctx.db
-            .insert(documentChunks)
-            .values({
-              id: newId,
-              workspaceId,
-              docId,
-              chunkIndex: draft.chunkIndex,
-              headingPath: draft.headingPath ?? null,
-              nodeId: draft.nodeId ?? null,
-              tokenCount: draft.tokenCount,
-              snippet: draft.snippet,
-              contentText: draft.contentText,
-              contentHash: draft.contentHash,
-              updatedAt: ts,
-            })
-            .run();
-          keptIds.add(newId);
+          keptIds.add(prev.id);
           results.push({
-            id: newId,
+            id: asDocumentChunkId(prev.id),
             workspaceId: asWorkspaceId(workspaceId),
             docId: asDocumentId(docId),
             chunkIndex: draft.chunkIndex,
@@ -168,18 +130,54 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
             snippet: draft.snippet,
             contentText: draft.contentText,
             contentHash: draft.contentHash,
-            updatedAt: ts,
+            updatedAt: prev.updatedAt,
           });
+          continue;
         }
 
-        const staleIds = existing.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
-        if (staleIds.length > 0) {
-          this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, staleIds)).run();
+        if (prev) {
+          this.ctx.db.delete(documentChunks).where(eq(documentChunks.id, prev.id)).run();
         }
+        const newId = createId(ID_PREFIXES.documentChunk);
+        this.ctx.db
+          .insert(documentChunks)
+          .values({
+            id: newId,
+            workspaceId,
+            docId,
+            chunkIndex: draft.chunkIndex,
+            headingPath: draft.headingPath ?? null,
+            nodeId: draft.nodeId ?? null,
+            tokenCount: draft.tokenCount,
+            snippet: draft.snippet,
+            contentText: draft.contentText,
+            contentHash: draft.contentHash,
+            updatedAt: ts,
+          })
+          .run();
+        keptIds.add(newId);
+        results.push({
+          id: newId,
+          workspaceId: asWorkspaceId(workspaceId),
+          docId: asDocumentId(docId),
+          chunkIndex: draft.chunkIndex,
+          headingPath: draft.headingPath ?? null,
+          nodeId: draft.nodeId ?? null,
+          tokenCount: draft.tokenCount,
+          snippet: draft.snippet,
+          contentText: draft.contentText,
+          contentHash: draft.contentHash,
+          updatedAt: ts,
+        });
+      }
 
-        return results;
-      }),
-    );
+      const staleIds = existing.filter((r) => !keptIds.has(r.id)).map((r) => r.id);
+      if (staleIds.length > 0) {
+        this.ctx.db.delete(documentChunks).where(inArray(documentChunks.id, staleIds)).run();
+      }
+
+      return results;
+    });
   }
 
   listDocumentChunks(
@@ -211,7 +209,7 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
   }
 
   deleteDocumentChunks(workspaceId: string, docId: DocumentId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       this.ctx.db
         .delete(documentChunks)
         .where(and(eq(documentChunks.workspaceId, workspaceId), eq(documentChunks.docId, docId)))
@@ -312,34 +310,32 @@ export class SqliteRagIndexRepo implements RagIndexRepo {
       readonly vector: readonly number[];
     }[],
   ): Promise<void> {
-    return syncToPromise(() => {
-      if (items.length === 0) return;
+    if (items.length === 0) return Promise.resolve();
+    return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
-      this.ctx.tx.runSyncAtomic(() => {
-        for (const item of items) {
-          const vectorBlob = encodeFloat32Vector(item.vector);
-          this.ctx.db
-            .insert(chunkEmbeddings)
-            .values({
-              chunkId: item.chunkId,
+      for (const item of items) {
+        const vectorBlob = encodeFloat32Vector(item.vector);
+        this.ctx.db
+          .insert(chunkEmbeddings)
+          .values({
+            chunkId: item.chunkId,
+            workspaceId,
+            modelKey: item.modelKey,
+            dimensions: item.dimensions,
+            vectorBlob,
+            updatedAt: ts,
+          })
+          .onConflictDoUpdate({
+            target: [chunkEmbeddings.chunkId, chunkEmbeddings.modelKey],
+            set: {
               workspaceId,
-              modelKey: item.modelKey,
               dimensions: item.dimensions,
               vectorBlob,
               updatedAt: ts,
-            })
-            .onConflictDoUpdate({
-              target: [chunkEmbeddings.chunkId, chunkEmbeddings.modelKey],
-              set: {
-                workspaceId,
-                dimensions: item.dimensions,
-                vectorBlob,
-                updatedAt: ts,
-              },
-            })
-            .run();
-        }
-      });
+            },
+          })
+          .run();
+      }
     });
   }
 

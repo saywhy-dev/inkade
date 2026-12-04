@@ -56,7 +56,7 @@ export class SqliteShareRepo implements ShareRepo {
     input: CreateShareLinkRecordInput,
     options?: { readonly id?: string | undefined },
   ): Promise<ShareLink> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const doc = this.ctx.db
         .select({ id: documents.id })
         .from(documents)
@@ -83,7 +83,7 @@ export class SqliteShareRepo implements ShareRepo {
   }
 
   revokeShareLink(workspaceId: string, shareLinkId: ShareLinkId | string): Promise<ShareLink> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(shareLinks)

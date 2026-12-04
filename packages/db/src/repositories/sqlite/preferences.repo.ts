@@ -42,39 +42,37 @@ export class SqlitePreferencesRepo implements PreferencesRepo {
     principalKey: string,
     patch: UserPreferencesPatch,
   ): Promise<UserPreferencesRecord> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const existing = this.ctx.db
-          .select()
-          .from(userPreferences)
-          .where(
-            and(
-              eq(userPreferences.workspaceId, workspaceId),
-              eq(userPreferences.principalKey, principalKey),
-            ),
-          )
-          .get();
-        let base = cloneDefaultUserPreferences();
-        if (existing) {
-          try {
-            base = parseUserPreferences(JSON.parse(existing.prefsJson) as unknown);
-          } catch {
-            base = cloneDefaultUserPreferences();
-          }
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db
+        .select()
+        .from(userPreferences)
+        .where(
+          and(
+            eq(userPreferences.workspaceId, workspaceId),
+            eq(userPreferences.principalKey, principalKey),
+          ),
+        )
+        .get();
+      let base = cloneDefaultUserPreferences();
+      if (existing) {
+        try {
+          base = parseUserPreferences(JSON.parse(existing.prefsJson) as unknown);
+        } catch {
+          base = cloneDefaultUserPreferences();
         }
-        const next = mergeUserPreferences(base, patch);
-        const ts = nowIso();
-        const prefsJson = JSON.stringify(next);
-        this.ctx.db
-          .insert(userPreferences)
-          .values({ workspaceId, principalKey, prefsJson, updatedAt: ts })
-          .onConflictDoUpdate({
-            target: [userPreferences.workspaceId, userPreferences.principalKey],
-            set: { prefsJson, updatedAt: ts },
-          })
-          .run();
-        return { preferences: next, updatedAt: ts };
-      }),
-    );
+      }
+      const next = mergeUserPreferences(base, patch);
+      const ts = nowIso();
+      const prefsJson = JSON.stringify(next);
+      this.ctx.db
+        .insert(userPreferences)
+        .values({ workspaceId, principalKey, prefsJson, updatedAt: ts })
+        .onConflictDoUpdate({
+          target: [userPreferences.workspaceId, userPreferences.principalKey],
+          set: { prefsJson, updatedAt: ts },
+        })
+        .run();
+      return { preferences: next, updatedAt: ts };
+    });
   }
 }

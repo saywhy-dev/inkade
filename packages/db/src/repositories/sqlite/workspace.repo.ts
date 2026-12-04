@@ -39,7 +39,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   ensureWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(workspaces)
@@ -77,28 +77,26 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     workspaceId: string,
     ownerUserId: UserId | string,
   ): Promise<Workspace> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const current = this.ctx.db
-          .select()
-          .from(workspaces)
+    return this.ctx.tx.runAtomic(() => {
+      const current = this.ctx.db
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .get();
+      if (!current) {
+        throw new InkadeError("NOT_FOUND", `Workspace "${workspaceId}" not found`);
+      }
+      if (current.ownerUserId === DEFAULT_LOCAL_OWNER_ID || current.ownerUserId === "") {
+        const ts = nowIso();
+        this.ctx.db
+          .update(workspaces)
+          .set({ ownerUserId, updatedAt: ts })
           .where(eq(workspaces.id, workspaceId))
-          .get();
-        if (!current) {
-          throw new InkadeError("NOT_FOUND", `Workspace "${workspaceId}" not found`);
-        }
-        if (current.ownerUserId === DEFAULT_LOCAL_OWNER_ID || current.ownerUserId === "") {
-          const ts = nowIso();
-          this.ctx.db
-            .update(workspaces)
-            .set({ ownerUserId, updatedAt: ts })
-            .where(eq(workspaces.id, workspaceId))
-            .run();
-          return mapWorkspaceRow({ ...current, ownerUserId, updatedAt: ts });
-        }
-        return mapWorkspaceRow(current);
-      }),
-    );
+          .run();
+        return mapWorkspaceRow({ ...current, ownerUserId, updatedAt: ts });
+      }
+      return mapWorkspaceRow(current);
+    });
   }
 
   listDocumentTemplates(
@@ -161,32 +159,30 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     input: CreateDocumentTemplateInput,
     options?: { readonly id?: string | undefined },
   ): Promise<DocumentTemplate> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const ts = nowIso();
-        if (input.isDefaultDaily && input.kind === "outline") {
-          this.ctx.db
-            .update(documentTemplates)
-            .set({ isDefaultDaily: false, updatedAt: ts })
-            .where(eq(documentTemplates.workspaceId, workspaceId))
-            .run();
-        }
-        const id = options?.id ?? createId(ID_PREFIXES.template);
-        const row: typeof documentTemplates.$inferSelect = {
-          id,
-          workspaceId,
-          name: input.name,
-          kind: input.kind,
-          description: input.description ?? "",
-          contentMarkdown: input.contentMarkdown ?? "",
-          isDefaultDaily: Boolean(input.isDefaultDaily),
-          createdAt: ts,
-          updatedAt: ts,
-        };
-        this.ctx.db.insert(documentTemplates).values(row).run();
-        return mapTemplateRow(row);
-      }),
-    );
+    return this.ctx.tx.runAtomic(() => {
+      const ts = nowIso();
+      if (input.isDefaultDaily && input.kind === "outline") {
+        this.ctx.db
+          .update(documentTemplates)
+          .set({ isDefaultDaily: false, updatedAt: ts })
+          .where(eq(documentTemplates.workspaceId, workspaceId))
+          .run();
+      }
+      const id = options?.id ?? createId(ID_PREFIXES.template);
+      const row: typeof documentTemplates.$inferSelect = {
+        id,
+        workspaceId,
+        name: input.name,
+        kind: input.kind,
+        description: input.description ?? "",
+        contentMarkdown: input.contentMarkdown ?? "",
+        isDefaultDaily: Boolean(input.isDefaultDaily),
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      this.ctx.db.insert(documentTemplates).values(row).run();
+      return mapTemplateRow(row);
+    });
   }
 
   updateDocumentTemplate(
@@ -194,61 +190,59 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     templateId: TemplateId | string,
     input: UpdateDocumentTemplateInput,
   ): Promise<DocumentTemplate> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const current = this.ctx.db
-          .select()
-          .from(documentTemplates)
-          .where(
-            and(
-              eq(documentTemplates.workspaceId, workspaceId),
-              eq(documentTemplates.id, templateId),
-            ),
-          )
-          .get();
-        if (!current) {
-          throw new InkadeError("NOT_FOUND", `Document template "${templateId}" not found`);
-        }
+    return this.ctx.tx.runAtomic(() => {
+      const current = this.ctx.db
+        .select()
+        .from(documentTemplates)
+        .where(
+          and(
+            eq(documentTemplates.workspaceId, workspaceId),
+            eq(documentTemplates.id, templateId),
+          ),
+        )
+        .get();
+      if (!current) {
+        throw new InkadeError("NOT_FOUND", `Document template "${templateId}" not found`);
+      }
 
-        const ts = nowIso();
-        const nextKind = input.kind ?? current.kind;
-        const nextDefault = input.isDefaultDaily ?? current.isDefaultDaily;
-        if (nextDefault && nextKind === "outline") {
-          this.ctx.db
-            .update(documentTemplates)
-            .set({ isDefaultDaily: false, updatedAt: ts })
-            .where(eq(documentTemplates.workspaceId, workspaceId))
-            .run();
-        }
-
+      const ts = nowIso();
+      const nextKind = input.kind ?? current.kind;
+      const nextDefault = input.isDefaultDaily ?? current.isDefaultDaily;
+      if (nextDefault && nextKind === "outline") {
         this.ctx.db
           .update(documentTemplates)
-          .set({
-            name: input.name ?? current.name,
-            kind: nextKind,
-            description: input.description ?? current.description,
-            contentMarkdown: input.contentMarkdown ?? current.contentMarkdown,
-            isDefaultDaily: nextDefault,
-            updatedAt: ts,
-          })
-          .where(eq(documentTemplates.id, templateId))
+          .set({ isDefaultDaily: false, updatedAt: ts })
+          .where(eq(documentTemplates.workspaceId, workspaceId))
           .run();
+      }
 
-        const updated = this.ctx.db
-          .select()
-          .from(documentTemplates)
-          .where(eq(documentTemplates.id, templateId))
-          .get();
-        if (!updated) {
-          throw new InkadeError("INTERNAL_ERROR", "Failed to read updated template");
-        }
-        return mapTemplateRow(updated);
-      }),
-    );
+      this.ctx.db
+        .update(documentTemplates)
+        .set({
+          name: input.name ?? current.name,
+          kind: nextKind,
+          description: input.description ?? current.description,
+          contentMarkdown: input.contentMarkdown ?? current.contentMarkdown,
+          isDefaultDaily: nextDefault,
+          updatedAt: ts,
+        })
+        .where(eq(documentTemplates.id, templateId))
+        .run();
+
+      const updated = this.ctx.db
+        .select()
+        .from(documentTemplates)
+        .where(eq(documentTemplates.id, templateId))
+        .get();
+      if (!updated) {
+        throw new InkadeError("INTERNAL_ERROR", "Failed to read updated template");
+      }
+      return mapTemplateRow(updated);
+    });
   }
 
   deleteDocumentTemplate(workspaceId: string, templateId: TemplateId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: documentTemplates.id })
         .from(documentTemplates)
@@ -297,7 +291,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     input: CreateSavedViewInput,
     options?: { readonly id?: string | undefined },
   ): Promise<SavedView> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = options?.id ?? createId(ID_PREFIXES.savedView);
       const ts = nowIso();
       const derivedDisplayMode =
@@ -340,7 +334,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     viewId: SavedViewId | string,
     input: UpdateSavedViewInput,
   ): Promise<SavedView> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(savedViews)
@@ -397,7 +391,7 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
   }
 
   deleteSavedView(workspaceId: string, viewId: SavedViewId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: savedViews.id })
         .from(savedViews)

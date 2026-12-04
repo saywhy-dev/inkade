@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
@@ -31,15 +31,29 @@ export function ensureOutlineBaselineRevisionSync(
   doc: { readonly id: string; readonly version: number; readonly createdAt: string },
   ts: string,
 ): void {
+  const authoritativeDoc =
+    db
+      .select({
+        id: documents.id,
+        version: documents.version,
+        createdAt: documents.createdAt,
+      })
+      .from(documents)
+      .where(eq(documents.id, doc.id))
+      .get() ?? doc;
+
   const existing = db
     .select()
     .from(documentRevisions)
     .where(
-      and(eq(documentRevisions.documentId, doc.id), eq(documentRevisions.version, doc.version)),
+      and(
+        eq(documentRevisions.documentId, authoritativeDoc.id),
+        eq(documentRevisions.version, authoritativeDoc.version),
+      ),
     )
     .get();
 
-  const activeNodes = loadActiveOutlineNodesSync(db, doc.id);
+  const activeNodes = loadActiveOutlineNodesSync(db, authoritativeDoc.id);
   const md = renderOutlineNodesToMarkdown(activeNodes);
   const snapshotJson = JSON.stringify(activeNodes);
 
@@ -47,8 +61,8 @@ export function ensureOutlineBaselineRevisionSync(
     db.insert(documentRevisions)
       .values({
         id: createId(ID_PREFIXES.revision),
-        documentId: doc.id,
-        version: doc.version,
+        documentId: authoritativeDoc.id,
+        version: authoritativeDoc.version,
         contentMarkdown: md,
         outlineSnapshotJson: snapshotJson,
         changeSummary: "Baseline outline snapshot",
@@ -57,7 +71,7 @@ export function ensureOutlineBaselineRevisionSync(
         batchId: null,
         executionMode: "autonomous",
         reversedByAuditId: null,
-        createdAt: doc.createdAt || ts,
+        createdAt: authoritativeDoc.createdAt || ts,
       })
       .run();
     return;
@@ -88,16 +102,22 @@ export function recordOutlinePostMutationRevisionSync(
   const activeNodes = loadActiveOutlineNodesSync(db, params.documentId);
   const md = renderOutlineNodesToMarkdown(activeNodes);
   const snapshotJson = JSON.stringify(activeNodes);
-  const nextVersion = params.currentVersion + 1;
 
-  db.update(documents)
+  const updatedDocRows = db
+    .update(documents)
     .set({
-      version: nextVersion,
+      version: sql`${documents.version} + 1`,
       updatedAt: params.ts,
       ...(params.updateLastEditedBy !== false ? { lastEditedByType: params.actorType } : {}),
     })
     .where(eq(documents.id, params.documentId))
-    .run();
+    .returning({ version: documents.version })
+    .all();
+
+  const nextVersion = updatedDocRows[0]?.version;
+  if (nextVersion === undefined) {
+    throw new InkadeError("NOT_FOUND", `Document "${params.documentId}" not found`);
+  }
 
   const revId = createId(ID_PREFIXES.revision);
   const row: typeof documentRevisions.$inferInsert = {

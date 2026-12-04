@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  evaluateScopeAccess,
   extractInlineTags,
   InkadeError,
   markdownToPlainText,
@@ -13,6 +14,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
   type RevisionId,
+  type TokenScope,
   type UserId,
   type WorkspaceId,
 } from "@inkade/core";
@@ -22,8 +24,11 @@ import type {
   OutlineRevisionRestoreResult,
   RevisionLinkRepo,
   SearchFtsRepo,
+  SpaceRepo,
   TransactionRunner,
+  WorkspaceOutlineNodeMatch,
 } from "@inkade/db";
+import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export interface OutlineTxRepos {
   readonly tx: TransactionRunner;
@@ -38,6 +43,110 @@ export interface OutlineTxActorOptions {
   readonly actorId?: UserId | ApiTokenId | string | null | undefined;
   readonly batchId?: AuditBatchId | null | undefined;
   readonly executionMode?: ExecutionMode | undefined;
+}
+
+export interface SyncMirrorClusterOptions {
+  readonly actorType: ActorType;
+  readonly actorId: string | null;
+  readonly spaceRepo?: SpaceRepo | undefined;
+  readonly scope?: TokenScope | undefined;
+  readonly enforceWriteScope?: boolean | undefined;
+  readonly onSynced?: ((siblingDoc: DocumentRecord, syncedNode: OutlineNode) => void) | undefined;
+}
+
+export async function syncMirrorClusterForNode(
+  repos: Pick<OutlineTxRepos, "outlineRepo" | "documentRepo">,
+  workspaceId: WorkspaceId,
+  changedNode: OutlineNode,
+  options: SyncMirrorClusterOptions,
+): Promise<void> {
+  let canonicalId = changedNode.id;
+  let canonicalMatch: WorkspaceOutlineNodeMatch | null = null;
+  if (changedNode.mirrorOfNodeId) {
+    const visited = new Set<string>([changedNode.id]);
+    let nextId: string | null = changedNode.mirrorOfNodeId ?? null;
+    while (nextId) {
+      if (visited.has(nextId)) break;
+      visited.add(nextId);
+      const found = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(workspaceId, nextId);
+      if (!found || found.node.deletedAt !== null) break;
+      canonicalMatch = found;
+      canonicalId = found.node.id;
+      nextId = found.node.mirrorOfNodeId ?? null;
+    }
+  }
+
+  const mirrors = await repos.outlineRepo.listMirrorNodesOf(workspaceId, canonicalId);
+  const targets: WorkspaceOutlineNodeMatch[] = [];
+  if (canonicalMatch && canonicalMatch.node.id !== changedNode.id) {
+    targets.push(canonicalMatch);
+  }
+  for (const m of mirrors) {
+    if (m.node.id !== changedNode.id && m.node.deletedAt === null) {
+      targets.push(m);
+    }
+  }
+  if (targets.length === 0) return;
+
+  const allSpaces =
+    options.enforceWriteScope && options.scope && options.spaceRepo
+      ? await getAllWorkspaceSpaces(options.spaceRepo, workspaceId)
+      : null;
+
+  for (const target of targets) {
+    const sibling = target.node;
+    if (
+      sibling.contentMarkdown === changedNode.contentMarkdown &&
+      sibling.noteMarkdown === changedNode.noteMarkdown &&
+      sibling.checked === changedNode.checked &&
+      sibling.priority === changedNode.priority &&
+      sibling.scheduledDate === changedNode.scheduledDate &&
+      sibling.scheduledSlot === changedNode.scheduledSlot &&
+      sibling.scheduledStartMin === changedNode.scheduledStartMin &&
+      sibling.dueDate === changedNode.dueDate &&
+      sibling.durationMin === changedNode.durationMin &&
+      sibling.recurrenceRule === changedNode.recurrenceRule
+    ) {
+      continue;
+    }
+
+    const siblingDoc = await repos.documentRepo.getDocumentById(workspaceId, target.documentId);
+    if (!siblingDoc || siblingDoc.trashedAt !== null) continue;
+
+    if (options.enforceWriteScope && options.scope && allSpaces) {
+      const perm = evaluateScopeAccess(
+        options.scope,
+        "write",
+        { spaceId: siblingDoc.spaceId, kind: siblingDoc.kind, tags: siblingDoc.tags },
+        allSpaces,
+      );
+      if (!perm.allowed) continue;
+    }
+
+    const synced = await repos.outlineRepo.updateOutlineNode(
+      workspaceId,
+      siblingDoc.id,
+      sibling.id,
+      {
+        contentMarkdown: changedNode.contentMarkdown,
+        noteMarkdown: changedNode.noteMarkdown,
+        checked: changedNode.checked,
+        priority: changedNode.priority ?? null,
+        scheduledDate: changedNode.scheduledDate ?? null,
+        scheduledSlot: changedNode.scheduledSlot ?? null,
+        scheduledStartMin: changedNode.scheduledStartMin ?? null,
+        dueDate: changedNode.dueDate ?? null,
+        durationMin: changedNode.durationMin ?? null,
+        recurrenceRule: changedNode.recurrenceRule ?? null,
+      },
+      {
+        actorType: options.actorType,
+        actorId: options.actorId,
+      },
+    );
+
+    options.onSynced?.(siblingDoc, synced);
+  }
 }
 
 async function syncNodeSideEffects(
@@ -112,8 +221,9 @@ export async function batchMutateOutlineInTx(
     const existingNodes = await repos.outlineRepo.listOutlineNodes(doc.id);
     const nodeMap = new Map<string, OutlineNode>(existingNodes.map((n) => [n.id, n]));
 
+    const currentDoc = (await repos.documentRepo.getDocumentById(workspaceId, doc.id)) ?? doc;
     if (operations.length > 0) {
-      await repos.revisionLinkRepo.ensureOutlineBaselineRevision(doc, now);
+      await repos.revisionLinkRepo.ensureOutlineBaselineRevision(currentDoc, now);
     }
 
     const tempIdMap: Record<string, OutlineNodeId> = {};
@@ -266,8 +376,8 @@ export async function batchMutateOutlineInTx(
 
     if (operations.length > 0) {
       await repos.revisionLinkRepo.recordOutlinePostMutationRevision({
-        documentId: doc.id,
-        currentVersion: doc.version,
+        documentId: currentDoc.id,
+        currentVersion: currentDoc.version,
         actorType,
         actorId,
         changeSummary: `Batch mutated outline (${operations.length} ops)`,
@@ -331,7 +441,8 @@ export async function rolloverUncheckedNodesInTx(
     }
     const candidates = [...includedMap.values()];
 
-    await repos.revisionLinkRepo.ensureOutlineBaselineRevision(toDoc, now);
+    const currentToDoc = (await repos.documentRepo.getDocumentById(workspaceId, toDoc.id)) ?? toDoc;
+    await repos.revisionLinkRepo.ensureOutlineBaselineRevision(currentToDoc, now);
 
     const candidateById = new Set(candidates.map((c) => c.id));
     const orderedSources = orderSnapshotTopologically(
@@ -379,8 +490,8 @@ export async function rolloverUncheckedNodesInTx(
     );
 
     await repos.revisionLinkRepo.recordOutlinePostMutationRevision({
-      documentId: toDoc.id,
-      currentVersion: toDoc.version,
+      documentId: currentToDoc.id,
+      currentVersion: currentToDoc.version,
       actorType,
       actorId,
       changeSummary: `Rolled over ${insertedNodes.length} unchecked nodes from "${fromDoc.title}"`,
@@ -398,18 +509,25 @@ export async function restoreOutlineRevisionInTx(
   workspaceId: WorkspaceId,
   doc: DocumentRecord,
   targetRevisionId: RevisionId,
-  options: OutlineTxActorOptions & { readonly changeSummary?: string | undefined } = {},
+  options: OutlineTxActorOptions & {
+    readonly changeSummary?: string | undefined;
+    readonly spaceRepo?: SpaceRepo | undefined;
+    readonly scope?: TokenScope | undefined;
+    readonly enforceWriteScope?: boolean | undefined;
+    readonly onMirrorSynced?: ((siblingDoc: DocumentRecord, syncedNode: OutlineNode) => void) | undefined;
+  } = {},
 ): Promise<OutlineRevisionRestoreResult> {
   return repos.tx.runInTx(async () => {
     const now = new Date().toISOString();
     const actorType: ActorType = options.actorType ?? "human";
     const actorId = options.actorId ?? null;
+    const currentDoc = (await repos.documentRepo.getDocumentById(workspaceId, doc.id)) ?? doc;
 
     const targetRevision = await repos.revisionLinkRepo.getRevisionById(targetRevisionId);
-    if (!targetRevision || targetRevision.documentId !== doc.id) {
+    if (!targetRevision || targetRevision.documentId !== currentDoc.id) {
       throw new InkadeError(
         "NOT_FOUND",
-        `Revision "${targetRevisionId}" not found for document "${doc.id}"`,
+        `Revision "${targetRevisionId}" not found for document "${currentDoc.id}"`,
       );
     }
     if (targetRevision.outlineSnapshot === null) {
@@ -419,15 +537,15 @@ export async function restoreOutlineRevisionInTx(
       );
     }
 
-    const beforeRevision = await repos.revisionLinkRepo.getLatestRevision(doc.id);
-    await repos.revisionLinkRepo.ensureOutlineBaselineRevision(doc, now);
+    const beforeRevision = await repos.revisionLinkRepo.getLatestRevision(currentDoc.id);
+    await repos.revisionLinkRepo.ensureOutlineBaselineRevision(currentDoc, now);
 
-    const existingNodes = await repos.outlineRepo.listOutlineNodes(doc.id);
+    const existingNodes = await repos.outlineRepo.listOutlineNodes(currentDoc.id);
     if (existingNodes.length > 0) {
       const existingIdSet = new Set(existingNodes.map((n) => n.id));
       for (const node of existingNodes) {
         if (!node.parentNodeId || !existingIdSet.has(node.parentNodeId)) {
-          await repos.outlineRepo.softDeleteOutlineNode(workspaceId, doc.id, node.id, {
+          await repos.outlineRepo.softDeleteOutlineNode(workspaceId, currentDoc.id, node.id, {
             recordRevision: false,
             timestamp: now,
           });
@@ -442,7 +560,7 @@ export async function restoreOutlineRevisionInTx(
       const noteMarkdown = snap.noteMarkdown ?? "";
       const contentText = markdownToPlainText(snap.contentMarkdown);
       const noteText = markdownToPlainText(noteMarkdown);
-      await repos.outlineRepo.upsertOutlineNodeFromSnapshot(doc.id, snap, {
+      await repos.outlineRepo.upsertOutlineNodeFromSnapshot(currentDoc.id, snap, {
         contentText,
         noteMarkdown,
         noteText,
@@ -457,16 +575,16 @@ export async function restoreOutlineRevisionInTx(
         updatedAt: now,
         deletedAt: null,
       };
-      await syncNodeSideEffects(repos, workspaceId, doc, hydratedNode, inlineTags);
+      await syncNodeSideEffects(repos, workspaceId, currentDoc, hydratedNode, inlineTags);
     }
 
     if (inlineTags.size > 0) {
-      await repos.documentRepo.addDocumentTags(doc.id, [...inlineTags]);
+      await repos.documentRepo.addDocumentTags(currentDoc.id, [...inlineTags]);
     }
 
     const afterRevision = await repos.revisionLinkRepo.recordOutlinePostMutationRevision({
-      documentId: doc.id,
-      currentVersion: doc.version,
+      documentId: currentDoc.id,
+      currentVersion: currentDoc.version,
       actorType,
       actorId,
       changeSummary:
@@ -477,11 +595,22 @@ export async function restoreOutlineRevisionInTx(
     });
 
     const [updatedDoc, nodes] = await Promise.all([
-      repos.documentRepo.getDocumentById(workspaceId, doc.id),
-      repos.outlineRepo.listOutlineNodes(doc.id),
+      repos.documentRepo.getDocumentById(workspaceId, currentDoc.id),
+      repos.outlineRepo.listOutlineNodes(currentDoc.id),
     ]);
     if (!updatedDoc) {
-      throw new InkadeError("NOT_FOUND", `Document "${doc.id}" not found`);
+      throw new InkadeError("NOT_FOUND", `Document "${currentDoc.id}" not found`);
+    }
+
+    for (const restoredNode of nodes) {
+      await syncMirrorClusterForNode(repos, workspaceId, restoredNode, {
+        actorType,
+        actorId,
+        spaceRepo: options.spaceRepo,
+        scope: options.scope,
+        enforceWriteScope: options.enforceWriteScope,
+        onSynced: options.onMirrorSynced,
+      });
     }
 
     return {

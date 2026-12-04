@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { InkadeEvent } from "@inkade/core";
+import type { InkadeEvent, OutlineNodeId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
 import {
@@ -205,5 +205,125 @@ describe("DocumentService dual-engine guards", () => {
     } finally {
       sub.unsubscribe();
     }
+  });
+
+  test("P1-10: 10 concurrent outline mutations produce strictly monotonic versions with zero SQLITE_CONSTRAINT 500", async () => {
+    const harness = await startTestServer({ localAutoAuth: true });
+    const { baseUrl, instance } = harness;
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const outlineDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Concurrent Outline Versioning",
+      tags: [],
+    });
+    const seedNode = await adminSdk.outlineNodes.create({
+      documentId: outlineDoc.id,
+      contentMarkdown: "Initial seed node",
+    });
+
+    const workspace = await instance.repos.workspace.getWorkspaceById(outlineDoc.workspaceId);
+    expect(workspace).not.toBeNull();
+    const principal = {
+      kind: "user" as const,
+      userId: workspace!.ownerUserId,
+      workspaceId: outlineDoc.workspaceId,
+      scope: {
+        permission: "admin" as const,
+        spaceIds: "*" as const,
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+      actorType: "human" as const,
+      actorId: workspace!.ownerUserId,
+    };
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        instance.services.outline.batchMutate(principal, {
+          documentId: outlineDoc.id,
+          operations: [
+            {
+              op: "create",
+              contentMarkdown: `Concurrent node ${idx}`,
+              afterNodeId: seedNode.id,
+            },
+          ],
+        }),
+      ),
+    );
+
+    expect(results).toHaveLength(10);
+
+    const updatedDoc = await adminSdk.documents.get(outlineDoc.id);
+    // Initial v1 + 1 seed node (v2) + 10 concurrent batch mutations (v3..v12) = 12
+    expect(updatedDoc.version).toBe(12);
+
+    const revsRes = await fetch(`${baseUrl}/api/v1/documents/${outlineDoc.id}/revisions`);
+    expect(revsRes.status).toBe(200);
+    const { revisions } = (await revsRes.json()) as {
+      revisions: Array<{ version: number }>;
+    };
+    const versions = revisions.map((r) => r.version).sort((a, b) => a - b);
+    expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  test("P1-10: restoring outline revision syncs mirror cluster and prevents stale mirror writeback", async () => {
+    const { baseUrl } = await startTestServer({ localAutoAuth: true });
+    const adminSdk = createInkadeClient({ baseUrl });
+
+    const docA = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Mirror Source Doc A",
+      tags: [],
+    });
+    const docB = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Mirror Host Doc B",
+      tags: [],
+    });
+
+    const nodeN = await adminSdk.outlineNodes.create({
+      documentId: docA.id,
+      contentMarkdown: "Original task text",
+      checked: false,
+    });
+    const docAStateV2 = await adminSdk.documents.get(docA.id);
+
+    const mirrorRes = await fetch(`${baseUrl}/api/v1/outline-nodes/${nodeN.id}/mirror`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetDocumentId: docB.id }),
+    });
+    expect(mirrorRes.status).toBe(201);
+    const { node: mirrorM } = (await mirrorRes.json()) as { node: { id: OutlineNodeId } };
+
+    // Modify N in Doc A (syncs "Modified task text" to M in Doc B)
+    await adminSdk.outlineNodes.update(nodeN.id, { contentMarkdown: "Modified task text" });
+    const bAfterEdit = await adminSdk.outlineNodes.list(docB.id);
+    expect(bAfterEdit.find((n) => n.id === mirrorM.id)?.contentMarkdown).toBe("Modified task text");
+
+    // Restore Doc A back to revision v2 ("Original task text")
+    const restoreRes = await fetch(
+      `${baseUrl}/api/v1/documents/${docA.id}/revisions/${docAStateV2.version}/restore`,
+      { method: "POST" },
+    );
+    expect(restoreRes.status).toBe(200);
+
+    // Mirror M in Doc B must already be synced back to "Original task text"
+    const bAfterRestore = await adminSdk.outlineNodes.list(docB.id);
+    expect(bAfterRestore.find((n) => n.id === mirrorM.id)?.contentMarkdown).toBe(
+      "Original task text",
+    );
+
+    // Checking M in Doc B must NOT overwrite A with stale "Modified task text"
+    await adminSdk.outlineNodes.update(mirrorM.id, { checked: true });
+    const aAfterMirrorCheck = await adminSdk.outlineNodes.list(docA.id);
+    const finalN = aAfterMirrorCheck.find((n) => n.id === nodeN.id);
+    expect(finalN?.checked).toBe(true);
+    expect(finalN?.contentMarkdown).toBe("Original task text");
   });
 });

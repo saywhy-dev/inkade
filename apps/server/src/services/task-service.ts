@@ -658,71 +658,74 @@ export class TaskService {
     input: BatchUpdateTasksInput,
     ctx?: ExecutionContext,
   ): Promise<{ readonly updated: readonly OutlineNode[]; readonly spawned: readonly OutlineNode[] }> {
-    const uniqueIds = [...new Set(input.nodeIds)];
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    const runBatch = async (): Promise<{
+      readonly updated: readonly OutlineNode[];
+      readonly spawned: readonly OutlineNode[];
+    }> => {
+      const uniqueIds = [...new Set(input.nodeIds)];
+      const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
 
-    const outlineByDoc = new Map<DocumentId, OutlineNodeId[]>();
-    const markdownByDoc = new Map<DocumentId, DocumentTaskRecord[]>();
-    const verifiedDocs = new Set<DocumentId>();
+      const outlineByDoc = new Map<DocumentId, OutlineNodeId[]>();
+      const markdownByDoc = new Map<DocumentId, DocumentTaskRecord[]>();
+      const verifiedDocs = new Set<DocumentId>();
 
-    for (const id of uniqueIds) {
-      const indexed = await this.repos.outlineRepo.getDocumentTaskById(principal.workspaceId, id);
-      if (indexed && indexed.task.sourceEngine === "markdown") {
-        if (!verifiedDocs.has(indexed.task.docId)) {
-          const doc = await this.documentService.getDocument(principal, indexed.task.docId);
-          assertScope(
-            principal.scope,
-            "write",
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-            allSpaces,
+      for (const id of uniqueIds) {
+        const indexed = await this.repos.outlineRepo.getDocumentTaskById(principal.workspaceId, id);
+        if (indexed && indexed.task.sourceEngine === "markdown") {
+          if (!verifiedDocs.has(indexed.task.docId)) {
+            const doc = await this.documentService.getDocument(principal, indexed.task.docId);
+            assertScope(
+              principal.scope,
+              "write",
+              { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+              allSpaces,
+            );
+            verifiedDocs.add(doc.id);
+          }
+          const bucket = markdownByDoc.get(indexed.task.docId) ?? [];
+          bucket.push(indexed.task);
+          markdownByDoc.set(indexed.task.docId, bucket);
+        } else if (isPrefixedId("nod", id)) {
+          const docId = await resolveOutlineNodeDocumentId(
+            this.repos.outlineRepo,
+            principal.workspaceId,
+            id,
           );
-          verifiedDocs.add(doc.id);
+          if (!verifiedDocs.has(docId)) {
+            const doc = await this.documentService.getDocument(principal, docId);
+            assertScope(
+              principal.scope,
+              "write",
+              { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+              allSpaces,
+            );
+            verifiedDocs.add(docId);
+          }
+          const bucket = outlineByDoc.get(docId) ?? [];
+          bucket.push(id);
+          outlineByDoc.set(docId, bucket);
+        } else {
+          throw new InkadeError("NOT_FOUND", `Task "${id}" not found`);
         }
-        const bucket = markdownByDoc.get(indexed.task.docId) ?? [];
-        bucket.push(indexed.task);
-        markdownByDoc.set(indexed.task.docId, bucket);
-      } else if (isPrefixedId("nod", id)) {
-        const docId = await resolveOutlineNodeDocumentId(
-          this.repos.outlineRepo,
-          principal.workspaceId,
-          id,
-        );
-        if (!verifiedDocs.has(docId)) {
-          const doc = await this.documentService.getDocument(principal, docId);
-          assertScope(
-            principal.scope,
-            "write",
-            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-            allSpaces,
-          );
-          verifiedDocs.add(docId);
-        }
-        const bucket = outlineByDoc.get(docId) ?? [];
-        bucket.push(id);
-        outlineByDoc.set(docId, bucket);
-      } else {
-        throw new InkadeError("NOT_FOUND", `Task "${id}" not found`);
       }
-    }
 
-    const outlinePatch: UpdateOutlineNodeInput = {
-      ...(input.checked !== undefined ? { checked: input.checked } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-      ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
-      ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-      ...(input.scheduledStartMin !== undefined
-        ? { scheduledStartMin: input.scheduledStartMin }
-        : {}),
-      ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
-      ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-      ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
-    };
+      const outlinePatch: UpdateOutlineNodeInput = {
+        ...(input.checked !== undefined ? { checked: input.checked } : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+        ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
+        ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
+        ...(input.scheduledStartMin !== undefined
+          ? { scheduledStartMin: input.scheduledStartMin }
+          : {}),
+        ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+        ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
+        ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
+      };
 
-    const updated: OutlineNode[] = [];
-    const spawned: OutlineNode[] = [];
+      const updated: OutlineNode[] = [];
+      const spawned: OutlineNode[] = [];
 
-    for (const [docId, nodeIds] of outlineByDoc.entries()) {
-      const runDocBatch = async () => {
+      for (const [docId, nodeIds] of outlineByDoc.entries()) {
         for (const nodeId of nodeIds) {
           const res = await this.outlineService.updateNodeWithResult(
             principal,
@@ -736,111 +739,108 @@ export class TaskService {
             spawned.push(res.spawnedNextNode);
           }
         }
-      };
-      if (this.repos.tx) {
-        await this.repos.tx.runInTx(runDocBatch);
-      } else {
-        await runDocBatch();
-      }
-    }
-
-    const { nextCompleted, patch: markdownPatch } = this.buildMarkdownTaskPatchFields({
-      ...(input.checked !== undefined ? { checked: input.checked } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-      ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
-      ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
-      ...(input.scheduledStartMin !== undefined
-        ? { scheduledStartMin: input.scheduledStartMin }
-        : {}),
-      ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
-      ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
-      ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
-    });
-
-    for (const [docId, docTasks] of markdownByDoc.entries()) {
-      const doc = await this.documentService.getDocument(principal, docId);
-      let workingMarkdown = doc.contentMarkdown;
-      const pendingNodes: Array<{
-        readonly prevTask: DocumentTaskRecord;
-        readonly patchedTask: NonNullable<ReturnType<typeof updateMarkdownTaskLine>>["updatedTask"];
-      }> = [];
-
-      for (const task of docTasks) {
-        const patched = updateMarkdownTaskLine(
-          workingMarkdown,
-          {
-            blockKey: task.blockKey,
-            lineIndex: task.lineIndex,
-            title: task.title,
-          },
-          markdownPatch,
-        );
-        if (!patched) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Markdown task line "${task.title}" was modified or removed in source document`,
-          );
-        }
-        workingMarkdown = patched.markdown;
-        if (nextCompleted === true && !task.completed && patched.updatedTask.recurrenceRule) {
-          const nextDate = computeNextRecurrenceDate(
-            patched.updatedTask.scheduledDate ?? todayLocalDateString(),
-            patched.updatedTask.recurrenceRule,
-          );
-          workingMarkdown = appendMarkdownTaskLine(workingMarkdown, {
-            title: patched.updatedTask.bodyMarkdown,
-            completed: false,
-            priority: patched.updatedTask.priority,
-            scheduledDate: nextDate,
-            scheduledStartMin: patched.updatedTask.scheduledStartMin,
-            durationMin: patched.updatedTask.durationMin,
-            dueDate: null,
-            recurrenceRule: patched.updatedTask.recurrenceRule,
-          }).markdown;
-        }
-        pendingNodes.push({ prevTask: task, patchedTask: patched.updatedTask });
       }
 
-      const updatedDoc = await this.documentService.updateDocument(
-        principal,
-        docId,
-        {
-          contentMarkdown: workingMarkdown,
-          expectedVersion: doc.version,
-          changeSummary: "Batch updated tasks via task board",
-        },
-        ctx,
-      );
-
-      const refreshedRows = await this.repos.outlineRepo.listDocumentTasks(principal.workspaceId, {
-        sourceEngine: "markdown",
+      const { nextCompleted, patch: markdownPatch } = this.buildMarkdownTaskPatchFields({
+        ...(input.checked !== undefined ? { checked: input.checked } : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+        ...(input.scheduledDate !== undefined ? { scheduledDate: input.scheduledDate } : {}),
+        ...(input.scheduledSlot !== undefined ? { scheduledSlot: input.scheduledSlot } : {}),
+        ...(input.scheduledStartMin !== undefined
+          ? { scheduledStartMin: input.scheduledStartMin }
+          : {}),
+        ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+        ...(input.durationMin !== undefined ? { durationMin: input.durationMin } : {}),
+        ...(input.recurrenceRule !== undefined ? { recurrenceRule: input.recurrenceRule } : {}),
       });
-      for (const { prevTask, patchedTask } of pendingNodes) {
-        const refreshed =
-          refreshedRows.find(
-            (r) =>
-              r.task.docId === docId &&
-              (r.task.id === prevTask.id || r.task.blockKey === patchedTask.blockKey),
-          ) ?? null;
-        const finalTask: DocumentTaskRecord = refreshed?.task ?? {
-          ...prevTask,
-          title: patchedTask.title,
-          completed: patchedTask.completed,
-          priority: patchedTask.priority,
-          scheduledDate: patchedTask.scheduledDate,
-          scheduledStartMin: patchedTask.scheduledStartMin,
-          durationMin: patchedTask.durationMin,
-          dueDate: patchedTask.dueDate,
-          recurrenceRule: patchedTask.recurrenceRule,
-          lineIndex: patchedTask.lineIndex,
-          blockKey: patchedTask.blockKey,
-          updatedAt: updatedDoc.updatedAt,
-        };
-        updated.push(toMarkdownOutlineNode(finalTask));
-      }
-    }
 
-    return { updated, spawned };
+      for (const [docId, docTasks] of markdownByDoc.entries()) {
+        const doc = await this.documentService.getDocument(principal, docId);
+        let workingMarkdown = doc.contentMarkdown;
+        const pendingNodes: Array<{
+          readonly prevTask: DocumentTaskRecord;
+          readonly patchedTask: NonNullable<ReturnType<typeof updateMarkdownTaskLine>>["updatedTask"];
+        }> = [];
+
+        for (const task of docTasks) {
+          const patched = updateMarkdownTaskLine(
+            workingMarkdown,
+            {
+              blockKey: task.blockKey,
+              lineIndex: task.lineIndex,
+              title: task.title,
+            },
+            markdownPatch,
+          );
+          if (!patched) {
+            throw new InkadeError(
+              "CONFLICT",
+              `Markdown task line "${task.title}" was modified or removed in source document`,
+            );
+          }
+          workingMarkdown = patched.markdown;
+          if (nextCompleted === true && !task.completed && patched.updatedTask.recurrenceRule) {
+            const nextDate = computeNextRecurrenceDate(
+              patched.updatedTask.scheduledDate ?? todayLocalDateString(),
+              patched.updatedTask.recurrenceRule,
+            );
+            workingMarkdown = appendMarkdownTaskLine(workingMarkdown, {
+              title: patched.updatedTask.bodyMarkdown,
+              completed: false,
+              priority: patched.updatedTask.priority,
+              scheduledDate: nextDate,
+              scheduledStartMin: patched.updatedTask.scheduledStartMin,
+              durationMin: patched.updatedTask.durationMin,
+              dueDate: null,
+              recurrenceRule: patched.updatedTask.recurrenceRule,
+            }).markdown;
+          }
+          pendingNodes.push({ prevTask: task, patchedTask: patched.updatedTask });
+        }
+
+        const updatedDoc = await this.documentService.updateDocument(
+          principal,
+          docId,
+          {
+            contentMarkdown: workingMarkdown,
+            expectedVersion: doc.version,
+            changeSummary: "Batch updated tasks via task board",
+          },
+          ctx,
+        );
+
+        const refreshedRows = await this.repos.outlineRepo.listDocumentTasks(principal.workspaceId, {
+          sourceEngine: "markdown",
+        });
+        for (const { prevTask, patchedTask } of pendingNodes) {
+          const refreshed =
+            refreshedRows.find(
+              (r) =>
+                r.task.docId === docId &&
+                (r.task.id === prevTask.id || r.task.blockKey === patchedTask.blockKey),
+            ) ?? null;
+          const finalTask: DocumentTaskRecord = refreshed?.task ?? {
+            ...prevTask,
+            title: patchedTask.title,
+            completed: patchedTask.completed,
+            priority: patchedTask.priority,
+            scheduledDate: patchedTask.scheduledDate,
+            scheduledStartMin: patchedTask.scheduledStartMin,
+            durationMin: patchedTask.durationMin,
+            dueDate: patchedTask.dueDate,
+            recurrenceRule: patchedTask.recurrenceRule,
+            lineIndex: patchedTask.lineIndex,
+            blockKey: patchedTask.blockKey,
+            updatedAt: updatedDoc.updatedAt,
+          };
+          updated.push(toMarkdownOutlineNode(finalTask));
+        }
+      }
+
+      return { updated, spawned };
+    };
+
+    return this.repos.tx ? this.repos.tx.runInTx(runBatch) : runBatch();
   }
 
   async upsertTask(

@@ -1,26 +1,120 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Database } from "bun:sqlite";
-import type { TransactionRunner } from "../ports/transaction.ts";
+import type { TransactionRunner, TxObservabilityMetrics } from "../ports/transaction.ts";
+
+export interface SqliteTransactionRunnerOptions {
+  readonly slowThresholdMs?: number | undefined;
+  readonly onMetrics?: ((metrics: TxObservabilityMetrics) => void) | undefined;
+  readonly onSlowTx?: ((metrics: TxObservabilityMetrics) => void) | undefined;
+}
+
+const DEFAULT_SLOW_TX_THRESHOLD_MS = 250;
+
+function isTestRuntime(): boolean {
+  if (process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test") {
+    return true;
+  }
+  return typeof Bun !== "undefined" && Array.isArray(Bun.argv)
+    ? Bun.argv.some((arg) => arg === "test" || arg.endsWith(".test.ts"))
+    : false;
+}
 
 /**
  * Reentrant async transaction runner for `bun:sqlite`.
- * Top-level `runInTx` acquires an async write mutex and wraps execution in `BEGIN IMMEDIATE` /
- * `COMMIT` / `ROLLBACK`. Nested calls on the same async execution context use `SAVEPOINT`.
+ * `txDepthStorage` is the sole source of truth for whether the current async execution context
+ * owns a transaction. Top-level `runInTx` / `runAtomic` acquire an async write mutex and wrap
+ * execution in `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`. Nested calls on the same async
+ * execution context use `SAVEPOINT`.
  */
 export class SqliteTransactionRunner implements TransactionRunner {
   private mutexTail: Promise<void> = Promise.resolve();
   private readonly txDepthStorage = new AsyncLocalStorage<number>();
+  private savepointSeq = 0;
 
-  constructor(private readonly sqlite: Database) {}
+  constructor(
+    private readonly sqlite: Database,
+    private readonly options: SqliteTransactionRunnerOptions = {},
+  ) {}
 
-  async runInTx<T>(fn: () => Promise<T>): Promise<T> {
+  private emitMetrics(metrics: TxObservabilityMetrics): void {
+    this.options.onMetrics?.(metrics);
+    const threshold = this.options.slowThresholdMs ?? DEFAULT_SLOW_TX_THRESHOLD_MS;
+    if (metrics.txDurationMs > threshold || metrics.queuedMs > threshold) {
+      if (this.options.onSlowTx) {
+        this.options.onSlowTx(metrics);
+      } else if (!isTestRuntime()) {
+        console.warn(
+          JSON.stringify({
+            level: "warn",
+            event: "sqlite.tx.slow",
+            ...metrics,
+          }),
+        );
+      }
+    }
+  }
+
+  private nextSavepointName(prefix: string, depth: number): string {
+    this.savepointSeq = (this.savepointSeq + 1) % 1_000_000_000;
+    return `${prefix}_${depth}_${this.savepointSeq}`;
+  }
+
+  private runSavepointSync<T>(
+    depth: number,
+    fn: () => T,
+    kind: "runInTx" | "runAtomic",
+  ): T {
+    const savepoint = this.nextSavepointName("sp_sync", depth);
+    const txStart = performance.now();
+    this.sqlite.exec(`SAVEPOINT ${savepoint};`);
+    try {
+      const result = this.txDepthStorage.run(depth + 1, fn);
+      this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
+      this.emitMetrics({
+        kind,
+        depth,
+        queuedMs: 0,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "savepoint_released",
+      });
+      return result;
+    } catch (err) {
+      try {
+        this.sqlite.exec(`ROLLBACK TO SAVEPOINT ${savepoint};`);
+        this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
+      } catch {
+        // ignore cleanup failure after inner error
+      }
+      this.emitMetrics({
+        kind,
+        depth,
+        queuedMs: 0,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "savepoint_rolled_back",
+      });
+      throw err;
+    }
+  }
+
+  private async runInTxInternal<T>(
+    fn: () => Promise<T>,
+    kind: "runInTx" | "runAtomic",
+  ): Promise<T> {
     const currentDepth = this.txDepthStorage.getStore() ?? 0;
     if (currentDepth > 0) {
-      const savepoint = `sp_${currentDepth}`;
+      const savepoint = this.nextSavepointName("sp", currentDepth);
+      const txStart = performance.now();
       this.sqlite.exec(`SAVEPOINT ${savepoint};`);
       try {
         const result = await this.txDepthStorage.run(currentDepth + 1, fn);
         this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
+        this.emitMetrics({
+          kind,
+          depth: currentDepth,
+          queuedMs: 0,
+          txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+          outcome: "savepoint_released",
+        });
         return result;
       } catch (err) {
         try {
@@ -29,10 +123,18 @@ export class SqliteTransactionRunner implements TransactionRunner {
         } catch {
           // ignore cleanup failure after inner error
         }
+        this.emitMetrics({
+          kind,
+          depth: currentDepth,
+          queuedMs: 0,
+          txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+          outcome: "savepoint_rolled_back",
+        });
         throw err;
       }
     }
 
+    const enqueueAt = performance.now();
     let releaseLock!: () => void;
     const gate = new Promise<void>((resolve) => {
       releaseLock = resolve;
@@ -44,10 +146,19 @@ export class SqliteTransactionRunner implements TransactionRunner {
     );
     await prevTail;
 
+    const txStart = performance.now();
+    const queuedMs = Number((txStart - enqueueAt).toFixed(3));
     try {
       this.sqlite.exec("BEGIN IMMEDIATE;");
       const result = await this.txDepthStorage.run(1, fn);
       this.sqlite.exec("COMMIT;");
+      this.emitMetrics({
+        kind,
+        depth: 0,
+        queuedMs,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "committed",
+      });
       return result;
     } catch (err) {
       try {
@@ -55,35 +166,55 @@ export class SqliteTransactionRunner implements TransactionRunner {
       } catch {
         // ignore if already rolled back
       }
+      this.emitMetrics({
+        kind,
+        depth: 0,
+        queuedMs,
+        txDurationMs: Number((performance.now() - txStart).toFixed(3)),
+        outcome: "rolled_back",
+      });
       throw err;
     } finally {
       releaseLock();
     }
   }
 
+  runInTx<T>(fn: () => Promise<T>): Promise<T> {
+    return this.runInTxInternal(fn, "runInTx");
+  }
+
+  /**
+   * Executes synchronous SQLite work inside the active async transaction (via `SAVEPOINT`)
+   * or queues behind the write mutex and executes in a top-level `BEGIN IMMEDIATE` transaction.
+   */
+  runAtomic<T>(fn: () => T): Promise<T> {
+    const currentDepth = this.txDepthStorage.getStore() ?? 0;
+    if (currentDepth > 0) {
+      try {
+        return Promise.resolve(this.runSavepointSync(currentDepth, fn, "runAtomic"));
+      } catch (err) {
+        return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+    return this.runInTxInternal(() => Promise.resolve(fn()), "runAtomic");
+  }
+
   /**
    * Executes synchronous multi-statement SQLite work atomically.
-   * Uses a savepoint when already inside an active transaction, or `sqlite.transaction` otherwise.
+   * Uses a savepoint only when `txDepthStorage` proves the current async context owns the active
+   * transaction. Throws an invariant violation if called outside an active tx context while another
+   * transaction is in flight.
    */
   runSyncAtomic<T>(fn: () => T): T {
     const depth = this.txDepthStorage.getStore() ?? 0;
-    if (depth > 0 || this.sqlite.inTransaction) {
-      const savepoint = `sp_sync_${depth}_${Math.random().toString(36).slice(2, 8)}`;
-      this.sqlite.exec(`SAVEPOINT ${savepoint};`);
-      try {
-        const result = fn();
-        this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
-        return result;
-      } catch (err) {
-        try {
-          this.sqlite.exec(`ROLLBACK TO SAVEPOINT ${savepoint};`);
-          this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
-        } catch {
-          // ignore cleanup failure after inner error
-        }
-        throw err;
-      }
+    if (depth > 0) {
+      return this.runSavepointSync(depth, fn, "runAtomic");
     }
-    return this.sqlite.transaction(fn)();
+    if (this.sqlite.inTransaction) {
+      throw new Error(
+        "Invariant violation: runSyncAtomic called outside active tx context while another transaction is in flight; use tx.runInTx/runAtomic",
+      );
+    }
+    return this.txDepthStorage.run(1, () => this.sqlite.transaction(fn)());
   }
 }

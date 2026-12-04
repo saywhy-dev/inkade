@@ -83,116 +83,112 @@ export class SqliteSpaceRepo implements SpaceRepo {
     input: CreateSpaceInput,
     options?: { readonly id?: string | undefined },
   ): Promise<Space> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const parentId = input.parentId ?? null;
-        if (parentId !== null) {
-          const parent = this.ctx.db
-            .select({ id: spaces.id })
-            .from(spaces)
-            .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, parentId)))
-            .get();
-          if (!parent) {
-            throw new InkadeError("NOT_FOUND", `Parent space "${parentId}" not found`);
-          }
+    return this.ctx.tx.runAtomic(() => {
+      const parentId = input.parentId ?? null;
+      if (parentId !== null) {
+        const parent = this.ctx.db
+          .select({ id: spaces.id })
+          .from(spaces)
+          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, parentId)))
+          .get();
+        if (!parent) {
+          throw new InkadeError("NOT_FOUND", `Parent space "${parentId}" not found`);
         }
+      }
 
-        const ts = nowIso();
-        const baseSlug = slugifyTitle(input.slug ?? input.name);
-        let slug = baseSlug;
-        let counter = 2;
-        while (
-          this.ctx.db
-            .select({ id: spaces.id })
-            .from(spaces)
-            .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.slug, slug)))
-            .get()
-        ) {
-          slug = `${baseSlug}-${counter}`;
-          counter++;
-        }
+      const ts = nowIso();
+      const baseSlug = slugifyTitle(input.slug ?? input.name);
+      let slug = baseSlug;
+      let counter = 2;
+      while (
+        this.ctx.db
+          .select({ id: spaces.id })
+          .from(spaces)
+          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.slug, slug)))
+          .get()
+      ) {
+        slug = `${baseSlug}-${counter}`;
+        counter++;
+      }
 
-        const row: typeof spaces.$inferSelect = {
-          id: options?.id ?? createId(ID_PREFIXES.space),
-          workspaceId,
-          parentId,
-          slug,
-          name: input.name,
-          icon: input.icon ?? null,
-          color: input.color ?? null,
-          defaultKind: input.defaultKind ?? null,
-          sortOrder: input.sortOrder ?? 0,
-          archivedAt: null,
-          createdAt: ts,
-          updatedAt: ts,
-        };
-        this.ctx.db.insert(spaces).values(row).run();
-        return mapSpaceRow(row);
-      }),
-    );
+      const row: typeof spaces.$inferSelect = {
+        id: options?.id ?? createId(ID_PREFIXES.space),
+        workspaceId,
+        parentId,
+        slug,
+        name: input.name,
+        icon: input.icon ?? null,
+        color: input.color ?? null,
+        defaultKind: input.defaultKind ?? null,
+        sortOrder: input.sortOrder ?? 0,
+        archivedAt: null,
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      this.ctx.db.insert(spaces).values(row).run();
+      return mapSpaceRow(row);
+    });
   }
 
   updateSpace(workspaceId: string, spaceId: string, input: UpdateSpaceInput): Promise<Space> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const current = this.ctx.db
-          .select()
+    return this.ctx.tx.runAtomic(() => {
+      const current = this.ctx.db
+        .select()
+        .from(spaces)
+        .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
+        .get();
+      if (!current) {
+        throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
+      }
+
+      if (input.parentId !== undefined) {
+        this.assertNoSpaceCycleSync(workspaceId, spaceId, input.parentId);
+      }
+
+      if (input.slug !== undefined && input.slug !== current.slug) {
+        const conflict = this.ctx.db
+          .select({ id: spaces.id })
           .from(spaces)
-          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
+          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.slug, input.slug)))
           .get();
-        if (!current) {
-          throw new InkadeError("NOT_FOUND", `Space "${spaceId}" not found`);
+        if (conflict && conflict.id !== spaceId) {
+          throw new InkadeError("CONFLICT", `Space slug "${input.slug}" already exists`);
         }
+      }
 
-        if (input.parentId !== undefined) {
-          this.assertNoSpaceCycleSync(workspaceId, spaceId, input.parentId);
-        }
+      const updated: typeof spaces.$inferSelect = {
+        ...current,
+        parentId: input.parentId !== undefined ? input.parentId : current.parentId,
+        name: input.name ?? current.name,
+        slug: input.slug ?? current.slug,
+        icon: input.icon !== undefined ? input.icon : current.icon,
+        color: input.color !== undefined ? input.color : current.color,
+        defaultKind: input.defaultKind !== undefined ? input.defaultKind : current.defaultKind,
+        sortOrder: input.sortOrder ?? current.sortOrder,
+        updatedAt: nowIso(),
+      };
 
-        if (input.slug !== undefined && input.slug !== current.slug) {
-          const conflict = this.ctx.db
-            .select({ id: spaces.id })
-            .from(spaces)
-            .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.slug, input.slug)))
-            .get();
-          if (conflict && conflict.id !== spaceId) {
-            throw new InkadeError("CONFLICT", `Space slug "${input.slug}" already exists`);
-          }
-        }
+      this.ctx.db
+        .update(spaces)
+        .set({
+          parentId: updated.parentId,
+          name: updated.name,
+          slug: updated.slug,
+          icon: updated.icon,
+          color: updated.color,
+          defaultKind: updated.defaultKind,
+          sortOrder: updated.sortOrder,
+          updatedAt: updated.updatedAt,
+        })
+        .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
+        .run();
 
-        const updated: typeof spaces.$inferSelect = {
-          ...current,
-          parentId: input.parentId !== undefined ? input.parentId : current.parentId,
-          name: input.name ?? current.name,
-          slug: input.slug ?? current.slug,
-          icon: input.icon !== undefined ? input.icon : current.icon,
-          color: input.color !== undefined ? input.color : current.color,
-          defaultKind: input.defaultKind !== undefined ? input.defaultKind : current.defaultKind,
-          sortOrder: input.sortOrder ?? current.sortOrder,
-          updatedAt: nowIso(),
-        };
-
-        this.ctx.db
-          .update(spaces)
-          .set({
-            parentId: updated.parentId,
-            name: updated.name,
-            slug: updated.slug,
-            icon: updated.icon,
-            color: updated.color,
-            defaultKind: updated.defaultKind,
-            sortOrder: updated.sortOrder,
-            updatedAt: updated.updatedAt,
-          })
-          .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
-          .run();
-
-        return mapSpaceRow(updated);
-      }),
-    );
+      return mapSpaceRow(updated);
+    });
   }
 
   archiveSpace(workspaceId: string, spaceId: string): Promise<Space> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(spaces)
@@ -212,7 +208,7 @@ export class SqliteSpaceRepo implements SpaceRepo {
   }
 
   deleteSpaceIfEmpty(workspaceId: string, spaceId: string): Promise<boolean> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: spaces.id })
         .from(spaces)

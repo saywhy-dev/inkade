@@ -61,7 +61,7 @@ export class SqliteAuditRepo implements AuditRepo {
   }
 
   createAuditLog(workspaceId: string, input: CreateAuditLogInput): Promise<AuditLogRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = createId(ID_PREFIXES.auditLog);
       const ts = nowIso();
       if (
@@ -205,7 +205,7 @@ export class SqliteAuditRepo implements AuditRepo {
     auditLogIds: readonly (AuditLogId | string)[],
     reversedByAuditId: AuditLogId | string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       if (auditLogIds.length === 0) return;
       this.ctx.db
         .update(auditLogs)
@@ -224,7 +224,7 @@ export class SqliteAuditRepo implements AuditRepo {
     workspaceId: string,
     input: EnsureMutationBatchInput,
   ): Promise<MutationBatchRecord> {
-    return syncToPromise(() => this.ensureMutationBatchSync(workspaceId, input));
+    return this.ctx.tx.runAtomic(() => this.ensureMutationBatchSync(workspaceId, input));
   }
 
   getMutationBatchById(
@@ -266,7 +266,7 @@ export class SqliteAuditRepo implements AuditRepo {
     reversedByAuditId: AuditLogId | string,
     status: MutationBatchStatus = "rolled_back",
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       this.ctx.db
         .update(mutationBatches)
         .set({

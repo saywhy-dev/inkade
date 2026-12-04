@@ -27,7 +27,7 @@ export class SqliteYjsStateRepo implements YjsStateRepo {
     documentId: string,
     stateBase64: string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
       this.ctx.db
         .insert(documentYjsStates)

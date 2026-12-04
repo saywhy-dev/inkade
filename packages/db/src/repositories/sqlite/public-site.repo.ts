@@ -59,7 +59,7 @@ export class SqlitePublicSiteRepo implements PublicSiteRepo {
     input: CreatePublicSiteRecordInput,
     options?: { readonly id?: string | undefined },
   ): Promise<PublicSite> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existingBySlug = this.ctx.db
         .select({ id: publicSites.id })
         .from(publicSites)
@@ -93,7 +93,7 @@ export class SqlitePublicSiteRepo implements PublicSiteRepo {
     siteId: PublicSiteId | string,
     input: UpdatePublicSiteInput,
   ): Promise<PublicSite> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(publicSites)
@@ -153,7 +153,7 @@ export class SqlitePublicSiteRepo implements PublicSiteRepo {
   }
 
   deletePublicSite(workspaceId: string, siteId: PublicSiteId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select({ id: publicSites.id })
         .from(publicSites)

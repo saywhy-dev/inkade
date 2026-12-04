@@ -46,6 +46,7 @@ import {
   batchMutateOutlineInTx,
   restoreOutlineRevisionInTx,
   rolloverUncheckedNodesInTx,
+  syncMirrorClusterForNode,
 } from "./outline-tx-workflows.ts";
 import {
   assertScope,
@@ -280,117 +281,31 @@ export class OutlineService {
   }
 
   private async syncMirrorCluster(principal: Principal, changedNode: OutlineNode): Promise<void> {
-    let canonicalId = changedNode.id;
-    let canonicalMatch: WorkspaceOutlineNodeMatch | null = null;
-    if (changedNode.mirrorOfNodeId) {
-      const visited = new Set<string>([changedNode.id]);
-      let nextId: string | null = changedNode.mirrorOfNodeId ?? null;
-      while (nextId) {
-        if (visited.has(nextId)) break;
-        visited.add(nextId);
-        const found = await this.repos.outlineRepo.findOutlineNodeByIdInWorkspace(
-          principal.workspaceId,
-          nextId,
-        );
-        if (!found || found.node.deletedAt !== null) break;
-        canonicalMatch = found;
-        canonicalId = found.node.id;
-        nextId = found.node.mirrorOfNodeId ?? null;
-      }
-    }
-
-    const mirrors = await this.repos.outlineRepo.listMirrorNodesOf(
-      principal.workspaceId,
-      canonicalId,
-    );
-    const targets: WorkspaceOutlineNodeMatch[] = [];
-    if (canonicalMatch && canonicalMatch.node.id !== changedNode.id) {
-      targets.push(canonicalMatch);
-    }
-    for (const m of mirrors) {
-      if (m.node.id !== changedNode.id && m.node.deletedAt === null) {
-        targets.push(m);
-      }
-    }
-    if (targets.length === 0) return;
-
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spaceRepo,
-      principal.workspaceId,
-    );
-
-    for (const target of targets) {
-      const sibling = target.node;
-      if (
-        sibling.contentMarkdown === changedNode.contentMarkdown &&
-        sibling.noteMarkdown === changedNode.noteMarkdown &&
-        sibling.checked === changedNode.checked &&
-        sibling.priority === changedNode.priority &&
-        sibling.scheduledDate === changedNode.scheduledDate &&
-        sibling.scheduledSlot === changedNode.scheduledSlot &&
-        sibling.scheduledStartMin === changedNode.scheduledStartMin &&
-        sibling.dueDate === changedNode.dueDate &&
-        sibling.durationMin === changedNode.durationMin &&
-        sibling.recurrenceRule === changedNode.recurrenceRule
-      ) {
-        continue;
-      }
-
-      const siblingDoc = await this.repos.documentRepo.getDocumentById(
-        principal.workspaceId,
-        target.documentId,
-      );
-      if (!siblingDoc || siblingDoc.trashedAt !== null) continue;
-
-      if (principal.kind === "token") {
-        const perm = evaluateScopeAccess(
-          principal.scope,
-          "write",
-          { spaceId: siblingDoc.spaceId, kind: siblingDoc.kind, tags: siblingDoc.tags },
-          allSpaces,
-        );
-        if (!perm.allowed) continue;
-      }
-
-      const synced = await this.repos.outlineRepo.updateOutlineNode(
-        principal.workspaceId,
-        siblingDoc.id,
-        sibling.id,
-        {
-          contentMarkdown: changedNode.contentMarkdown,
-          noteMarkdown: changedNode.noteMarkdown,
-          checked: changedNode.checked,
-          priority: changedNode.priority ?? null,
-          scheduledDate: changedNode.scheduledDate ?? null,
-          scheduledSlot: changedNode.scheduledSlot ?? null,
-          scheduledStartMin: changedNode.scheduledStartMin ?? null,
-          dueDate: changedNode.dueDate ?? null,
-          durationMin: changedNode.durationMin ?? null,
-          recurrenceRule: changedNode.recurrenceRule ?? null,
-        },
-        {
+    await syncMirrorClusterForNode(this.repos, principal.workspaceId, changedNode, {
+      actorType: principal.actorType,
+      actorId: principal.actorId,
+      spaceRepo: this.repos.spaceRepo,
+      scope: principal.scope,
+      enforceWriteScope: principal.kind === "token",
+      onSynced: (siblingDoc, synced) => {
+        this.sseHub.publish({
+          type: "entity.changed",
+          workspaceId: principal.workspaceId,
+          spaceId: siblingDoc.spaceId,
+          documentId: siblingDoc.id,
+          documentKind: siblingDoc.kind,
+          tags: siblingDoc.tags,
           actorType: principal.actorType,
-          actorId: principal.actorId,
-        },
-      );
-
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: siblingDoc.spaceId,
-        documentId: siblingDoc.id,
-        documentKind: siblingDoc.kind,
-        tags: siblingDoc.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "outline",
-          action: "updated",
-          entityId: synced.id,
-          relatedDocumentId: siblingDoc.id,
-        },
-      });
-      this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
-    }
+          payload: {
+            entity: "outline",
+            action: "updated",
+            entityId: synced.id,
+            relatedDocumentId: siblingDoc.id,
+          },
+        });
+        this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
+      },
+    });
   }
 
   async createNode(
@@ -1170,6 +1085,8 @@ export class OutlineService {
       allSpaces,
     );
 
+    const syncedMirrors: Array<{ readonly siblingDoc: DocumentRecord; readonly syncedNode: OutlineNode }> =
+      [];
     const restored = await restoreOutlineRevisionInTx(
       this.repos,
       principal.workspaceId,
@@ -1179,6 +1096,12 @@ export class OutlineService {
         actorType: principal.actorType,
         actorId: principal.actorId,
         changeSummary,
+        spaceRepo: this.repos.spaceRepo,
+        scope: principal.scope,
+        enforceWriteScope: principal.kind === "token",
+        onMirrorSynced: (siblingDoc, syncedNode) => {
+          syncedMirrors.push({ siblingDoc, syncedNode });
+        },
       },
     );
 
@@ -1209,6 +1132,24 @@ export class OutlineService {
         },
       });
       this.onDocumentChanged?.(principal.workspaceId, restored.document.id);
+      for (const { siblingDoc, syncedNode } of syncedMirrors) {
+        this.sseHub.publish({
+          type: "entity.changed",
+          workspaceId: principal.workspaceId,
+          spaceId: siblingDoc.spaceId,
+          documentId: siblingDoc.id,
+          documentKind: siblingDoc.kind,
+          tags: siblingDoc.tags,
+          actorType: principal.actorType,
+          payload: {
+            entity: "outline",
+            action: "updated",
+            entityId: syncedNode.id,
+            relatedDocumentId: siblingDoc.id,
+          },
+        });
+        this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
+      }
     }
 
     return restored;

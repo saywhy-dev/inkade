@@ -90,141 +90,139 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
     input: CreateThreadBindingInput,
     options?: { readonly id?: string | undefined },
   ): Promise<AdeThreadBinding> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const doc = this.ctx.db
-          .select({ id: documents.id })
-          .from(documents)
-          .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, input.documentId)))
-          .get();
-        if (!doc) {
-          throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-        }
+    return this.ctx.tx.runAtomic(() => {
+      const doc = this.ctx.db
+        .select({ id: documents.id })
+        .from(documents)
+        .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, input.documentId)))
+        .get();
+      if (!doc) {
+        throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
+      }
 
-        const nodeId = input.nodeId ?? null;
-        const adeKind = input.adeKind ?? DEFAULT_HOST_KIND;
+      const nodeId = input.nodeId ?? null;
+      const adeKind = input.adeKind ?? DEFAULT_HOST_KIND;
 
-        if (nodeId !== null) {
-          const node = this.ctx.db
-            .select({ id: outlineNodes.id })
-            .from(outlineNodes)
-            .where(
-              and(eq(outlineNodes.documentId, input.documentId), eq(outlineNodes.id, nodeId)),
-            )
-            .get();
-          if (!node) {
-            throw new InkadeError("NOT_FOUND", `Outline node "${nodeId}" not found`);
-          }
-        }
-
-        const existing = this.ctx.db
-          .select()
-          .from(adeThreadBindings)
+      if (nodeId !== null) {
+        const node = this.ctx.db
+          .select({ id: outlineNodes.id })
+          .from(outlineNodes)
           .where(
-            and(
-              eq(adeThreadBindings.workspaceId, workspaceId),
-              eq(adeThreadBindings.adeKind, adeKind),
-              eq(adeThreadBindings.externalThreadId, input.externalThreadId),
-            ),
+            and(eq(outlineNodes.documentId, input.documentId), eq(outlineNodes.id, nodeId)),
           )
           .get();
-
-        const ts = nowIso();
-        if (existing) {
-          const nextStatus = input.status ?? existing.status;
-          const nextRunningSince =
-            nextStatus === "running"
-              ? input.runningSince !== undefined
-                ? (input.runningSince ?? ts)
-                : existing.status === "running"
-                  ? (existing.runningSince ?? ts)
-                  : ts
-              : null;
-
-          this.ctx.db
-            .update(adeThreadBindings)
-            .set({
-              documentId: input.documentId,
-              nodeId,
-              selectionAnchorJson:
-                input.selectionAnchor !== undefined
-                  ? input.selectionAnchor
-                    ? JSON.stringify(input.selectionAnchor)
-                    : null
-                  : existing.selectionAnchorJson,
-              externalWorkspaceId:
-                input.externalWorkspaceId !== undefined
-                  ? input.externalWorkspaceId
-                  : existing.externalWorkspaceId,
-              deepLink: input.deepLink !== undefined ? input.deepLink : existing.deepLink,
-              title: input.title,
-              status: nextStatus,
-              runningSince: nextRunningSince,
-              lastSummary:
-                input.lastSummary !== undefined ? input.lastSummary : existing.lastSummary,
-              unreadResult: input.unreadResult ?? existing.unreadResult,
-              lastSyncedAt: ts,
-              parentBindingId:
-                input.parentBindingId !== undefined
-                  ? input.parentBindingId
-                  : existing.parentBindingId,
-              progressStepsJson:
-                input.progressSteps !== undefined
-                  ? JSON.stringify(input.progressSteps)
-                  : existing.progressStepsJson,
-              pendingApprovalJson:
-                input.pendingApproval !== undefined
-                  ? input.pendingApproval
-                    ? JSON.stringify(input.pendingApproval)
-                    : null
-                  : existing.pendingApprovalJson,
-              steeringQueueJson:
-                input.steeringQueue !== undefined
-                  ? JSON.stringify(input.steeringQueue)
-                  : existing.steeringQueueJson,
-            })
-            .where(eq(adeThreadBindings.id, existing.id))
-            .run();
-
-          const refreshed = this.ctx.db
-            .select()
-            .from(adeThreadBindings)
-            .where(eq(adeThreadBindings.id, existing.id))
-            .get();
-          if (!refreshed) {
-            throw new InkadeError("INTERNAL_ERROR", "Failed to read updated thread binding");
-          }
-          return mapThreadBindingRow(refreshed);
+        if (!node) {
+          throw new InkadeError("NOT_FOUND", `Outline node "${nodeId}" not found`);
         }
+      }
 
-        const bindingId = options?.id ?? createId(ID_PREFIXES.threadBinding);
-        const initialStatus = input.status ?? "queued";
-        const row: typeof adeThreadBindings.$inferSelect = {
-          id: bindingId,
-          workspaceId,
-          documentId: input.documentId,
-          nodeId,
-          selectionAnchorJson: input.selectionAnchor ? JSON.stringify(input.selectionAnchor) : null,
-          adeKind,
-          externalWorkspaceId: input.externalWorkspaceId ?? null,
-          externalThreadId: input.externalThreadId,
-          deepLink: input.deepLink ?? null,
-          title: input.title,
-          status: initialStatus,
-          lastSummary: input.lastSummary ?? null,
-          unreadResult: input.unreadResult ?? false,
-          lastSyncedAt: ts,
-          createdAt: ts,
-          runningSince: initialStatus === "running" ? (input.runningSince ?? ts) : null,
-          parentBindingId: input.parentBindingId ?? null,
-          progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
-          pendingApprovalJson: input.pendingApproval ? JSON.stringify(input.pendingApproval) : null,
-          steeringQueueJson: input.steeringQueue ? JSON.stringify(input.steeringQueue) : null,
-        };
-        this.ctx.db.insert(adeThreadBindings).values(row).run();
-        return mapThreadBindingRow(row);
-      }),
-    );
+      const existing = this.ctx.db
+        .select()
+        .from(adeThreadBindings)
+        .where(
+          and(
+            eq(adeThreadBindings.workspaceId, workspaceId),
+            eq(adeThreadBindings.adeKind, adeKind),
+            eq(adeThreadBindings.externalThreadId, input.externalThreadId),
+          ),
+        )
+        .get();
+
+      const ts = nowIso();
+      if (existing) {
+        const nextStatus = input.status ?? existing.status;
+        const nextRunningSince =
+          nextStatus === "running"
+            ? input.runningSince !== undefined
+              ? (input.runningSince ?? ts)
+              : existing.status === "running"
+                ? (existing.runningSince ?? ts)
+                : ts
+            : null;
+
+        this.ctx.db
+          .update(adeThreadBindings)
+          .set({
+            documentId: input.documentId,
+            nodeId,
+            selectionAnchorJson:
+              input.selectionAnchor !== undefined
+                ? input.selectionAnchor
+                  ? JSON.stringify(input.selectionAnchor)
+                  : null
+                : existing.selectionAnchorJson,
+            externalWorkspaceId:
+              input.externalWorkspaceId !== undefined
+                ? input.externalWorkspaceId
+                : existing.externalWorkspaceId,
+            deepLink: input.deepLink !== undefined ? input.deepLink : existing.deepLink,
+            title: input.title,
+            status: nextStatus,
+            runningSince: nextRunningSince,
+            lastSummary:
+              input.lastSummary !== undefined ? input.lastSummary : existing.lastSummary,
+            unreadResult: input.unreadResult ?? existing.unreadResult,
+            lastSyncedAt: ts,
+            parentBindingId:
+              input.parentBindingId !== undefined
+                ? input.parentBindingId
+                : existing.parentBindingId,
+            progressStepsJson:
+              input.progressSteps !== undefined
+                ? JSON.stringify(input.progressSteps)
+                : existing.progressStepsJson,
+            pendingApprovalJson:
+              input.pendingApproval !== undefined
+                ? input.pendingApproval
+                  ? JSON.stringify(input.pendingApproval)
+                  : null
+                : existing.pendingApprovalJson,
+            steeringQueueJson:
+              input.steeringQueue !== undefined
+                ? JSON.stringify(input.steeringQueue)
+                : existing.steeringQueueJson,
+          })
+          .where(eq(adeThreadBindings.id, existing.id))
+          .run();
+
+        const refreshed = this.ctx.db
+          .select()
+          .from(adeThreadBindings)
+          .where(eq(adeThreadBindings.id, existing.id))
+          .get();
+        if (!refreshed) {
+          throw new InkadeError("INTERNAL_ERROR", "Failed to read updated thread binding");
+        }
+        return mapThreadBindingRow(refreshed);
+      }
+
+      const bindingId = options?.id ?? createId(ID_PREFIXES.threadBinding);
+      const initialStatus = input.status ?? "queued";
+      const row: typeof adeThreadBindings.$inferSelect = {
+        id: bindingId,
+        workspaceId,
+        documentId: input.documentId,
+        nodeId,
+        selectionAnchorJson: input.selectionAnchor ? JSON.stringify(input.selectionAnchor) : null,
+        adeKind,
+        externalWorkspaceId: input.externalWorkspaceId ?? null,
+        externalThreadId: input.externalThreadId,
+        deepLink: input.deepLink ?? null,
+        title: input.title,
+        status: initialStatus,
+        lastSummary: input.lastSummary ?? null,
+        unreadResult: input.unreadResult ?? false,
+        lastSyncedAt: ts,
+        createdAt: ts,
+        runningSince: initialStatus === "running" ? (input.runningSince ?? ts) : null,
+        parentBindingId: input.parentBindingId ?? null,
+        progressStepsJson: input.progressSteps ? JSON.stringify(input.progressSteps) : null,
+        pendingApprovalJson: input.pendingApproval ? JSON.stringify(input.pendingApproval) : null,
+        steeringQueueJson: input.steeringQueue ? JSON.stringify(input.steeringQueue) : null,
+      };
+      this.ctx.db.insert(adeThreadBindings).values(row).run();
+      return mapThreadBindingRow(row);
+    });
   }
 
   updateThreadBinding(
@@ -232,7 +230,7 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
     bindingId: string,
     input: UpdateThreadBindingInput,
   ): Promise<AdeThreadBinding> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(adeThreadBindings)
@@ -305,102 +303,100 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
     bindingId: string,
     input: ClaimThreadBindingInput,
   ): Promise<AdeThreadBinding> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const current = this.ctx.db
-          .select()
-          .from(adeThreadBindings)
-          .where(
-            and(
-              eq(adeThreadBindings.workspaceId, workspaceId),
-              eq(adeThreadBindings.id, bindingId),
-            ),
-          )
-          .get();
-        if (!current) {
-          throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
-        }
+    return this.ctx.tx.runAtomic(() => {
+      const current = this.ctx.db
+        .select()
+        .from(adeThreadBindings)
+        .where(
+          and(
+            eq(adeThreadBindings.workspaceId, workspaceId),
+            eq(adeThreadBindings.id, bindingId),
+          ),
+        )
+        .get();
+      if (!current) {
+        throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
+      }
 
-        if (!current.externalThreadId.startsWith("thr_pending_")) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Thread binding "${bindingId}" has already been claimed (${current.externalThreadId})`,
-          );
-        }
+      if (!current.externalThreadId.startsWith("thr_pending_")) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Thread binding "${bindingId}" has already been claimed (${current.externalThreadId})`,
+        );
+      }
 
-        const targetAdeKind = input.adeKind ?? current.adeKind;
-        const duplicate = this.ctx.db
-          .select({ id: adeThreadBindings.id })
-          .from(adeThreadBindings)
-          .where(
-            and(
-              eq(adeThreadBindings.workspaceId, workspaceId),
-              eq(adeThreadBindings.adeKind, targetAdeKind),
-              eq(adeThreadBindings.externalThreadId, input.externalThreadId),
-            ),
-          )
-          .get();
-        if (duplicate && duplicate.id !== bindingId) {
-          throw new InkadeError(
-            "CONFLICT",
-            `External thread "${input.externalThreadId}" is already bound`,
-          );
-        }
+      const targetAdeKind = input.adeKind ?? current.adeKind;
+      const duplicate = this.ctx.db
+        .select({ id: adeThreadBindings.id })
+        .from(adeThreadBindings)
+        .where(
+          and(
+            eq(adeThreadBindings.workspaceId, workspaceId),
+            eq(adeThreadBindings.adeKind, targetAdeKind),
+            eq(adeThreadBindings.externalThreadId, input.externalThreadId),
+          ),
+        )
+        .get();
+      if (duplicate && duplicate.id !== bindingId) {
+        throw new InkadeError(
+          "CONFLICT",
+          `External thread "${input.externalThreadId}" is already bound`,
+        );
+      }
 
-        const ts = nowIso();
-        const targetStatus = input.status ?? "running";
-        const result = this.ctx.sqlite
-          .query(
-            `UPDATE ade_thread_bindings
-             SET ade_kind = ?,
-                 external_thread_id = ?,
-                 external_workspace_id = COALESCE(?, external_workspace_id),
-                 deep_link = COALESCE(?, deep_link),
-                 status = COALESCE(?, status),
-                 last_summary = COALESCE(?, last_summary),
-                 last_synced_at = ?,
-                 running_since = CASE
-                   WHEN COALESCE(?, status) = 'running' THEN COALESCE(running_since, ?)
-                   ELSE NULL
-                 END
-             WHERE id = ? AND workspace_id = ? AND external_thread_id LIKE 'thr_pending_%'`,
-          )
-          .run(
-            targetAdeKind,
-            input.externalThreadId,
-            input.externalWorkspaceId ?? null,
-            input.deepLink ?? null,
-            targetStatus,
-            input.lastSummary ?? null,
-            ts,
-            targetStatus,
-            ts,
-            bindingId,
-            workspaceId,
-          );
+      const ts = nowIso();
+      const targetStatus = input.status ?? "running";
+      const result = this.ctx.sqlite
+        .query(
+          `UPDATE ade_thread_bindings
+           SET ade_kind = ?,
+               external_thread_id = ?,
+               external_workspace_id = COALESCE(?, external_workspace_id),
+               deep_link = COALESCE(?, deep_link),
+               status = COALESCE(?, status),
+               last_summary = COALESCE(?, last_summary),
+               last_synced_at = ?,
+               running_since = CASE
+                 WHEN COALESCE(?, status) = 'running' THEN COALESCE(running_since, ?)
+                 ELSE NULL
+               END
+           WHERE id = ? AND workspace_id = ? AND external_thread_id LIKE 'thr_pending_%'`,
+        )
+        .run(
+          targetAdeKind,
+          input.externalThreadId,
+          input.externalWorkspaceId ?? null,
+          input.deepLink ?? null,
+          targetStatus,
+          input.lastSummary ?? null,
+          ts,
+          targetStatus,
+          ts,
+          bindingId,
+          workspaceId,
+        );
 
-        if (result.changes !== 1) {
-          throw new InkadeError(
-            "CONFLICT",
-            `Thread binding "${bindingId}" was claimed concurrently`,
-          );
-        }
+      if (result.changes !== 1) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Thread binding "${bindingId}" was claimed concurrently`,
+        );
+      }
 
-        const updated = this.ctx.db
-          .select()
-          .from(adeThreadBindings)
-          .where(eq(adeThreadBindings.id, bindingId))
-          .get();
-        if (!updated) {
-          throw new InkadeError("INTERNAL_ERROR", "Failed to read claimed thread binding");
-        }
-        return mapThreadBindingRow(updated);
-      }),
-    );
+      const updated = this.ctx.db
+        .select()
+        .from(adeThreadBindings)
+        .where(eq(adeThreadBindings.id, bindingId))
+        .get();
+      if (!updated) {
+        throw new InkadeError("INTERNAL_ERROR", "Failed to read claimed thread binding");
+      }
+      return mapThreadBindingRow(updated);
+    });
   }
 
   deleteThreadBinding(workspaceId: string, bindingId: string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: adeThreadBindings.id })
         .from(adeThreadBindings)

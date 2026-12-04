@@ -75,7 +75,7 @@ export class SqlitePropertySchemaRepo implements PropertySchemaRepo {
     input: UpsertSpacePropertySchemaRecordInput,
     options?: { readonly id?: string | undefined },
   ): Promise<SpacePropertySchema> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const hasSpace = Boolean(input.spaceId);
       const hasTemplate = Boolean(input.templateId);
       if (hasSpace === hasTemplate) {

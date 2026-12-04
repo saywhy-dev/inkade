@@ -53,7 +53,7 @@ export class SqliteCalendarRepo implements CalendarRepo {
     input: CreateCalendarSubscriptionInput,
     options?: { readonly id?: string | undefined },
   ): Promise<CalendarSubscription> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const ts = nowIso();
       const row: typeof calendarSubscriptions.$inferSelect = {
         id: options?.id ?? createId(ID_PREFIXES.calendarSub),
@@ -84,7 +84,7 @@ export class SqliteCalendarRepo implements CalendarRepo {
       readonly lastError?: string | null | undefined;
     },
   ): Promise<CalendarSubscription> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(calendarSubscriptions)
@@ -130,7 +130,7 @@ export class SqliteCalendarRepo implements CalendarRepo {
     workspaceId: string,
     subscriptionId: CalendarSubId | string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: calendarSubscriptions.id })
         .from(calendarSubscriptions)
@@ -159,49 +159,47 @@ export class SqliteCalendarRepo implements CalendarRepo {
       "id" | "subscriptionId" | "workspaceId" | "updatedAt"
     >[],
   ): Promise<readonly CalendarEventCacheRecord[]> {
-    return syncToPromise(() =>
-      this.ctx.tx.runSyncAtomic(() => {
-        const sub = this.ctx.db
-          .select({ id: calendarSubscriptions.id })
-          .from(calendarSubscriptions)
-          .where(
-            and(
-              eq(calendarSubscriptions.workspaceId, workspaceId),
-              eq(calendarSubscriptions.id, subscriptionId),
-            ),
-          )
-          .get();
-        if (!sub) {
-          throw new InkadeError("NOT_FOUND", `Calendar subscription "${subscriptionId}" not found`);
-        }
-        this.ctx.db
-          .delete(calendarEventsCache)
-          .where(eq(calendarEventsCache.subscriptionId, subscriptionId))
-          .run();
-        const ts = nowIso();
-        const inserted: (typeof calendarEventsCache.$inferSelect)[] = events.map((ev) => ({
-          id: createId(ID_PREFIXES.calendarEvent),
-          subscriptionId,
-          workspaceId,
-          uid: ev.uid,
-          title: ev.title,
-          description: ev.description ?? null,
-          location: ev.location ?? null,
-          startAt: ev.startAt,
-          endAt: ev.endAt,
-          allDay: ev.allDay,
-          timezone: ev.timezone ?? null,
-          rrule: ev.rrule ?? null,
-          exdatesJson: JSON.stringify(ev.exdates ?? []),
-          rawSummaryJson: "{}",
-          updatedAt: ts,
-        }));
-        if (inserted.length > 0) {
-          this.ctx.db.insert(calendarEventsCache).values(inserted).run();
-        }
-        return inserted.map(mapCalendarEventCacheRow);
-      }),
-    );
+    return this.ctx.tx.runAtomic(() => {
+      const sub = this.ctx.db
+        .select({ id: calendarSubscriptions.id })
+        .from(calendarSubscriptions)
+        .where(
+          and(
+            eq(calendarSubscriptions.workspaceId, workspaceId),
+            eq(calendarSubscriptions.id, subscriptionId),
+          ),
+        )
+        .get();
+      if (!sub) {
+        throw new InkadeError("NOT_FOUND", `Calendar subscription "${subscriptionId}" not found`);
+      }
+      this.ctx.db
+        .delete(calendarEventsCache)
+        .where(eq(calendarEventsCache.subscriptionId, subscriptionId))
+        .run();
+      const ts = nowIso();
+      const inserted: (typeof calendarEventsCache.$inferSelect)[] = events.map((ev) => ({
+        id: createId(ID_PREFIXES.calendarEvent),
+        subscriptionId,
+        workspaceId,
+        uid: ev.uid,
+        title: ev.title,
+        description: ev.description ?? null,
+        location: ev.location ?? null,
+        startAt: ev.startAt,
+        endAt: ev.endAt,
+        allDay: ev.allDay,
+        timezone: ev.timezone ?? null,
+        rrule: ev.rrule ?? null,
+        exdatesJson: JSON.stringify(ev.exdates ?? []),
+        rawSummaryJson: "{}",
+        updatedAt: ts,
+      }));
+      if (inserted.length > 0) {
+        this.ctx.db.insert(calendarEventsCache).values(inserted).run();
+      }
+      return inserted.map(mapCalendarEventCacheRow);
+    });
   }
 
   listCalendarEventsCache(

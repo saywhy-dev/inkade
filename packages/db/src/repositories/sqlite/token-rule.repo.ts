@@ -21,7 +21,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
   createApiToken(workspaceId: string, input: CreateApiTokenRecordInput): Promise<ApiTokenRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const tokenId = input.id ?? createId(ID_PREFIXES.apiToken);
       const ts = nowIso();
       const row: typeof apiTokens.$inferSelect = {
@@ -85,7 +85,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     tokenId: string,
     input: UpdateApiTokenInput,
   ): Promise<ApiTokenRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(apiTokens)
@@ -115,7 +115,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   revokeApiToken(workspaceId: string, tokenId: string): Promise<ApiTokenRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(apiTokens)
@@ -140,7 +140,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   touchApiTokenLastUsed(tokenId: string, atIso?: string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       this.ctx.db
         .update(apiTokens)
         .set({ lastUsedAt: atIso ?? nowIso() })
@@ -166,7 +166,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     input: ProjectScopeRuleInput,
     options?: { readonly id?: string | undefined },
   ): Promise<ProjectScopeRule> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const ruleId = options?.id ?? createId(ID_PREFIXES.projectRule);
       const ts = nowIso();
       const row: typeof projectScopeRules.$inferSelect = {
@@ -193,7 +193,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
     ruleId: string,
     input: Partial<ProjectScopeRuleInput>,
   ): Promise<ProjectScopeRule> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const current = this.ctx.db
         .select()
         .from(projectScopeRules)
@@ -253,7 +253,7 @@ export class SqliteTokenRuleRepo implements TokenRuleRepo {
   }
 
   deleteProjectScopeRule(workspaceId: string, ruleId: string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: projectScopeRules.id })
         .from(projectScopeRules)

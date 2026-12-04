@@ -134,10 +134,10 @@ export class SqliteSearchFtsRepo implements SearchFtsRepo {
   }
 
   upsertFtsEntry(entry: UpsertFtsEntryInput): Promise<void> {
-    return syncToPromise(() => upsertFtsEntrySync(this.ctx.sqlite, entry));
+    return this.ctx.tx.runAtomic(() => upsertFtsEntrySync(this.ctx.sqlite, entry));
   }
 
   deleteFtsByEntityKeyPrefix(prefix: string): Promise<void> {
-    return syncToPromise(() => deleteFtsByEntityKeyPrefixSync(this.ctx.sqlite, prefix));
+    return this.ctx.tx.runAtomic(() => deleteFtsByEntityKeyPrefixSync(this.ctx.sqlite, prefix));
   }
 }

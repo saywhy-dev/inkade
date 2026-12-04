@@ -423,4 +423,68 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       ).status,
     ).toBe(200);
   });
+
+  test("P1-10: batchUpdateTasks rolls back outline node changes when markdown document hits 409 version conflict", async () => {
+    const { app, repos, ready } = createInkadeApp({ dbPath: ":memory:", localAutoAuth: true });
+    await ready;
+
+    const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "outline",
+      title: "Batch Atomic Outline",
+      contentMarkdown: "",
+      tags: [],
+      pinned: false,
+    });
+    const outlineNode = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+      documentId: outlineDoc.id,
+      contentMarkdown: "Outline task in batch",
+      checked: false,
+    });
+
+    const mdDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Batch Atomic Markdown",
+      contentMarkdown: "- [ ] Markdown task in batch\n",
+      tags: [],
+      pinned: false,
+    });
+
+    const mdTasks = await repos.outline.listDocumentTasks(DEFAULT_WORKSPACE_ID, {
+      sourceEngine: "markdown",
+    });
+    const mdTask = mdTasks.find((t) => t.task.docId === mdDoc.id);
+    expect(mdTask).toBeDefined();
+
+    // Simulate an in-flight concurrent version bump on mdDoc when TaskService reads mdDoc for patching
+    // so updateDocument throws a real VERSION_CONFLICT (409).
+    const originalGetDoc = repos.document.getDocumentById.bind(repos.document);
+    let getCallsForMdDoc = 0;
+    repos.document.getDocumentById = async (workspaceId, documentId) => {
+      const doc = await originalGetDoc(workspaceId, documentId);
+      if (doc && documentId === mdDoc.id) {
+        getCallsForMdDoc++;
+        // Call 1: scope verification at start of batchUpdateTasks; Call 2: read before patching markdown
+        if (getCallsForMdDoc === 2) {
+          return { ...doc, version: doc.version - 1 };
+        }
+      }
+      return doc;
+    };
+
+    const batchRes = await app.request("/api/v1/tasks/batch-update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nodeIds: [outlineNode.id, mdTask!.task.id],
+        checked: true,
+      }),
+    });
+    expect(batchRes.status).toBe(409);
+
+    // Outline node change MUST have been completely rolled back!
+    const nodeAfter = await repos.outline.getOutlineNodeById(outlineDoc.id, outlineNode.id);
+    expect(nodeAfter?.checked).toBe(false);
+  });
 });

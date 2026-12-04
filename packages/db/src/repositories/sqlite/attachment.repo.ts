@@ -128,7 +128,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     input: CreateAttachmentInput,
   ): Promise<AttachmentRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const attId = input.id ?? createId(ID_PREFIXES.attachment);
       const ts = nowIso();
       const row: typeof attachments.$inferSelect = {
@@ -191,7 +191,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
   }
 
   deleteAttachment(workspaceId: string, attachmentId: string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: attachments.id })
         .from(attachments)
@@ -240,7 +240,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     input: CreateDocumentAssetInput,
   ): Promise<DocumentAsset> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const att = this.ctx.db
         .select()
         .from(attachments)
@@ -356,7 +356,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     assetId: DocumentAssetId | string,
     patch: UpdateDocumentAssetPatch,
   ): Promise<DocumentAsset> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(documentAssets)
@@ -404,7 +404,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     assetId: DocumentAssetId | string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: documentAssets.id })
         .from(documentAssets)
@@ -423,7 +423,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     input: CreateDocumentArtifactRepoInput,
   ): Promise<DocumentArtifact> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = input.id ?? createId(ID_PREFIXES.documentArtifact);
       const ts = nowIso();
       const row: typeof documentArtifacts.$inferSelect = {
@@ -510,7 +510,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     artifactId: DocumentArtifactId | string,
     patch: UpdateDocumentArtifactRepoPatch,
   ): Promise<DocumentArtifact> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(documentArtifacts)
@@ -568,7 +568,7 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     artifactId: DocumentArtifactId | string,
   ): Promise<DocumentArtifact> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(documentArtifacts)

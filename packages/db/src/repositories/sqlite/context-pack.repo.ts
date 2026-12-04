@@ -84,7 +84,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
     input: CreateContextPackInput & { readonly slug: string },
     options?: { readonly id?: string | undefined },
   ): Promise<ContextPack> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const cleanSlug = (input.slug || slugifyContextPackName(input.name)).trim().toLowerCase();
       const existing = this.ctx.db
         .select({ id: contextPacks.id })
@@ -119,7 +119,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
     packId: ContextPackId | string,
     input: UpdateContextPackInput,
   ): Promise<ContextPack> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(contextPacks)
@@ -174,7 +174,7 @@ export class SqliteContextPackRepo implements ContextPackRepo {
   }
 
   deleteContextPack(workspaceId: string, packId: ContextPackId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: contextPacks.id })
         .from(contextPacks)

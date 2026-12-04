@@ -47,7 +47,7 @@ export class SqliteWakeRepo implements WakeRepo {
     workspaceId: string,
     input: EnqueueWakeEventRepoInput,
   ): Promise<{ readonly wake: WakeEnvelope; readonly coalesced: boolean }> {
-    return syncToPromise(() => enqueueOrCoalesceWakeEventSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() => enqueueOrCoalesceWakeEventSync(this.ctx, workspaceId, input));
   }
 
   listPendingWakeEvents(
@@ -58,7 +58,7 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   markWakeEventsSkipped(workspaceId: string, wakeIds: readonly string[]): Promise<number> {
-    return syncToPromise(() => markWakeEventsSkippedSync(this.ctx, workspaceId, wakeIds));
+    return this.ctx.tx.runAtomic(() => markWakeEventsSkippedSync(this.ctx, workspaceId, wakeIds));
   }
 
   skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number> {
@@ -68,7 +68,7 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number> {
-    return syncToPromise(() =>
+    return this.ctx.tx.runAtomic(() =>
       expireStalePendingWakeEventsSync(this.ctx, workspaceId, olderThanIso),
     );
   }
@@ -78,7 +78,7 @@ export class SqliteWakeRepo implements WakeRepo {
     wakeIds: readonly string[],
     options?: { readonly markDelivered?: boolean | undefined },
   ): Promise<readonly WakeEnvelope[]> {
-    return syncToPromise(() => claimPendingWakeEventsSync(this.ctx, workspaceId, wakeIds, options));
+    return this.ctx.tx.runAtomic(() => claimPendingWakeEventsSync(this.ctx, workspaceId, wakeIds, options));
   }
 
   getWakeEventById(workspaceId: string, wakeId: string): Promise<WakeEnvelope | null> {
@@ -90,7 +90,7 @@ export class SqliteWakeRepo implements WakeRepo {
     wakeId: string,
     input: AckWakeEventInput,
   ): Promise<WakeEnvelope> {
-    return syncToPromise(() => ackWakeEventSync(this.ctx, workspaceId, wakeId, input));
+    return this.ctx.tx.runAtomic(() => ackWakeEventSync(this.ctx, workspaceId, wakeId, input));
   }
 
   hasPendingUnownedWakeEvents(workspaceId: string, documentId: string): Promise<boolean> {
@@ -101,14 +101,14 @@ export class SqliteWakeRepo implements WakeRepo {
     workspaceId: string,
     input: ClaimUnownedWakeEventsInput,
   ): Promise<readonly WakeEnvelope[]> {
-    return syncToPromise(() => claimUnownedWakeEventsSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() => claimUnownedWakeEventsSync(this.ctx, workspaceId, input));
   }
 
   upsertBridgeSession(
     workspaceId: string,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
-    return syncToPromise(() => upsertBridgeSessionSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() => upsertBridgeSessionSync(this.ctx, workspaceId, input));
   }
 
   getBridgeSessionById(

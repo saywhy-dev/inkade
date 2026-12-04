@@ -52,7 +52,7 @@ export class SqliteBriefingRepo implements BriefingRepo {
     input: ParsedCreateBriefingJobInput,
     options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
   ): Promise<AgentBriefingJobRecord> {
-    return syncToPromise(() => createBriefingJobSync(this.ctx, workspaceId, input, options));
+    return this.ctx.tx.runAtomic(() => createBriefingJobSync(this.ctx, workspaceId, input, options));
   }
 
   updateBriefingJob(
@@ -64,11 +64,11 @@ export class SqliteBriefingRepo implements BriefingRepo {
         readonly lastStatus?: BriefingRunStatus | null | undefined;
       },
   ): Promise<AgentBriefingJobRecord> {
-    return syncToPromise(() => updateBriefingJobSync(this.ctx, workspaceId, jobId, input));
+    return this.ctx.tx.runAtomic(() => updateBriefingJobSync(this.ctx, workspaceId, jobId, input));
   }
 
   deleteBriefingJob(workspaceId: string, jobId: BriefingJobId | string): Promise<void> {
-    return syncToPromise(() => deleteBriefingJobSync(this.ctx, workspaceId, jobId));
+    return this.ctx.tx.runAtomic(() => deleteBriefingJobSync(this.ctx, workspaceId, jobId));
   }
 
   listBriefingRuns(
@@ -89,7 +89,7 @@ export class SqliteBriefingRepo implements BriefingRepo {
     workspaceId: string,
     input: CreateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => createBriefingRunSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() => createBriefingRunSync(this.ctx, workspaceId, input));
   }
 
   updateBriefingRun(
@@ -97,13 +97,13 @@ export class SqliteBriefingRepo implements BriefingRepo {
     runId: BriefingRunId | string,
     patch: UpdateBriefingRunInput,
   ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => updateBriefingRunSync(this.ctx, workspaceId, runId, patch));
+    return this.ctx.tx.runAtomic(() => updateBriefingRunSync(this.ctx, workspaceId, runId, patch));
   }
 
   dismissBriefingRun(
     workspaceId: string,
     runId: BriefingRunId | string,
   ): Promise<AgentBriefingRunRecord> {
-    return syncToPromise(() => dismissBriefingRunSync(this.ctx, workspaceId, runId));
+    return this.ctx.tx.runAtomic(() => dismissBriefingRunSync(this.ctx, workspaceId, runId));
   }
 }

@@ -90,7 +90,7 @@ export class SqliteIngestRepo implements IngestRepo {
     },
     options?: { readonly id?: string | undefined },
   ): Promise<RssFeedRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = options?.id ? asRssFeedId(options.id) : createId(ID_PREFIXES.rssFeed);
       const ts = nowIso();
       const row: typeof rssFeeds.$inferSelect = {
@@ -122,7 +122,7 @@ export class SqliteIngestRepo implements IngestRepo {
       readonly lastError?: string | null | undefined;
     },
   ): Promise<RssFeedRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(rssFeeds)
@@ -162,7 +162,7 @@ export class SqliteIngestRepo implements IngestRepo {
   }
 
   deleteRssFeed(workspaceId: string, feedId: RssFeedId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: rssFeeds.id })
         .from(rssFeeds)
@@ -207,7 +207,7 @@ export class SqliteIngestRepo implements IngestRepo {
     },
     options?: { readonly id?: string | undefined },
   ): Promise<IngestWebhookRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const id = options?.id
         ? asIngestWebhookId(options.id)
         : createId(ID_PREFIXES.ingestWebhook);
@@ -235,7 +235,7 @@ export class SqliteIngestRepo implements IngestRepo {
     webhookId: IngestWebhookId | string,
     patch: UpdateIngestWebhookInput,
   ): Promise<IngestWebhookRecord> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select()
         .from(ingestWebhooks)
@@ -270,7 +270,7 @@ export class SqliteIngestRepo implements IngestRepo {
   }
 
   deleteIngestWebhook(workspaceId: string, webhookId: IngestWebhookId | string): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
         .select({ id: ingestWebhooks.id })
         .from(ingestWebhooks)
@@ -289,7 +289,7 @@ export class SqliteIngestRepo implements IngestRepo {
     webhookId: IngestWebhookId | string,
     timestamp: string,
   ): Promise<void> {
-    return syncToPromise(() => {
+    return this.ctx.tx.runAtomic(() => {
       this.ctx.db
         .update(ingestWebhooks)
         .set({ lastUsedAt: timestamp })

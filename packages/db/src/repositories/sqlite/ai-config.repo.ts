@@ -124,79 +124,81 @@ export class SqliteAiConfigRepo implements AiConfigRepo {
     });
   }
 
-  async upsertAiSettings(
+  upsertAiSettings(
     workspaceId: string,
     input: UpdateAiSettingsInput,
   ): Promise<AiSettingsRecord> {
-    const cur = await this.getAiSettingsSecret(workspaceId);
-    const nextProvider = input.provider ?? cur.provider;
-    const changed = input.provider !== undefined && input.provider !== cur.provider;
-    const def = AI_PROVIDER_DEFAULTS[nextProvider];
-    const nextBaseUrl =
-      input.baseUrl !== undefined
-        ? input.baseUrl.trim()
-        : changed && def.baseUrl
-          ? def.baseUrl
-          : cur.baseUrl;
-    const nextModel =
-      input.model !== undefined
-        ? input.model.trim() || def.model
-        : changed
-          ? def.model
-          : cur.model;
-    const nextKey = input.clearApiKey
-      ? ""
-      : input.apiKey !== undefined && input.apiKey.trim().length > 0
-        ? input.apiKey.trim()
-        : cur.apiKey;
+    return this.ctx.tx.runInTx(async () => {
+      const cur = await this.getAiSettingsSecret(workspaceId);
+      const nextProvider = input.provider ?? cur.provider;
+      const changed = input.provider !== undefined && input.provider !== cur.provider;
+      const def = AI_PROVIDER_DEFAULTS[nextProvider];
+      const nextBaseUrl =
+        input.baseUrl !== undefined
+          ? input.baseUrl.trim()
+          : changed && def.baseUrl
+            ? def.baseUrl
+            : cur.baseUrl;
+      const nextModel =
+        input.model !== undefined
+          ? input.model.trim() || def.model
+          : changed
+            ? def.model
+            : cur.model;
+      const nextKey = input.clearApiKey
+        ? ""
+        : input.apiKey !== undefined && input.apiKey.trim().length > 0
+          ? input.apiKey.trim()
+          : cur.apiKey;
 
-    const nextEmbProvider = input.embeddingProvider ?? cur.embeddingProvider;
-    const embChanged =
-      input.embeddingProvider !== undefined && input.embeddingProvider !== cur.embeddingProvider;
-    const embDef = EMBEDDING_PROVIDER_DEFAULTS[nextEmbProvider];
-    const nextEmbBaseUrl =
-      input.embeddingBaseUrl !== undefined
-        ? input.embeddingBaseUrl.trim()
-        : embChanged
-          ? embDef.baseUrl
-          : cur.embeddingBaseUrl;
-    const nextEmbModel =
-      input.embeddingModel !== undefined
-        ? input.embeddingModel.trim() || embDef.model
-        : embChanged
-          ? embDef.model
-          : cur.embeddingModel;
-    const nextEmbKey = input.clearEmbeddingApiKey
-      ? ""
-      : input.embeddingApiKey !== undefined && input.embeddingApiKey.trim().length > 0
-        ? input.embeddingApiKey.trim()
-        : cur.embeddingApiKey;
+      const nextEmbProvider = input.embeddingProvider ?? cur.embeddingProvider;
+      const embChanged =
+        input.embeddingProvider !== undefined && input.embeddingProvider !== cur.embeddingProvider;
+      const embDef = EMBEDDING_PROVIDER_DEFAULTS[nextEmbProvider];
+      const nextEmbBaseUrl =
+        input.embeddingBaseUrl !== undefined
+          ? input.embeddingBaseUrl.trim()
+          : embChanged
+            ? embDef.baseUrl
+            : cur.embeddingBaseUrl;
+      const nextEmbModel =
+        input.embeddingModel !== undefined
+          ? input.embeddingModel.trim() || embDef.model
+          : embChanged
+            ? embDef.model
+            : cur.embeddingModel;
+      const nextEmbKey = input.clearEmbeddingApiKey
+        ? ""
+        : input.embeddingApiKey !== undefined && input.embeddingApiKey.trim().length > 0
+          ? input.embeddingApiKey.trim()
+          : cur.embeddingApiKey;
 
-    const ts = nowIso();
-    const vals = {
-      workspaceId,
-      enabled: input.enabled ?? cur.enabled,
-      provider: nextProvider,
-      baseUrl: nextBaseUrl,
-      model: nextModel,
-      apiKey: nextKey,
-      temperature: input.temperature ?? cur.temperature,
-      embeddingProvider: nextEmbProvider,
-      embeddingBaseUrl: nextEmbBaseUrl,
-      embeddingModel: nextEmbModel,
-      embeddingApiKey: nextEmbKey,
-      updatedAt: ts,
-    };
-    this.ctx.db
-      .insert(aiSettings)
-      .values(vals)
-      .onConflictDoUpdate({ target: aiSettings.workspaceId, set: vals })
-      .run();
-    const saved = this.ctx.db
-      .select()
-      .from(aiSettings)
-      .where(eq(aiSettings.workspaceId, workspaceId))
-      .get();
-    return saved ? this.mapAiSettingsRow(saved) : this.getAiSettings(workspaceId);
+      const ts = nowIso();
+      const vals = {
+        workspaceId,
+        enabled: input.enabled ?? cur.enabled,
+        provider: nextProvider,
+        baseUrl: nextBaseUrl,
+        model: nextModel,
+        apiKey: nextKey,
+        temperature: input.temperature ?? cur.temperature,
+        embeddingProvider: nextEmbProvider,
+        embeddingBaseUrl: nextEmbBaseUrl,
+        embeddingModel: nextEmbModel,
+        embeddingApiKey: nextEmbKey,
+        updatedAt: ts,
+      };
+      this.ctx.db
+        .insert(aiSettings)
+        .values(vals)
+        .onConflictDoUpdate({ target: aiSettings.workspaceId, set: vals })
+        .run();
+      const saved = this.ctx.db
+        .select()
+        .from(aiSettings)
+        .where(eq(aiSettings.workspaceId, workspaceId))
+        .get();
+      return saved ? this.mapAiSettingsRow(saved) : this.getAiSettings(workspaceId);
+    });
   }
 }
