@@ -111,6 +111,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
       page.getByTestId("view-display-canvas-width").locator('[data-value="centered"]'),
     ).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
+    await expect(page.getByTestId("view-display-canvas-width")).toBeHidden();
     const centeredListBox = await page.getByTestId("tasks-body-container").boundingBox();
     expect(centeredListBox).not.toBeNull();
     expect(centeredListBox!.width).toBeLessThan(fluidListBox!.width - 100);
@@ -118,7 +119,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     // Switch to Board + Priority grouping: board-or-agenda stays fluid and hides fake canvas-width toggle
     await page.getByTestId("tasks-header").getByRole("button", { name: "看板", exact: true }).click();
     await expect(page.getByTestId("tasks-board-view")).toBeVisible();
-    await page.getByRole("button", { name: "按优先级" }).click();
+    await page.getByTestId("tasks-board-view").getByRole("button", { name: "按优先级" }).click();
     await expect(
       page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
     ).toBeVisible();
@@ -147,7 +148,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
       .toBeGreaterThanOrEqual(fluidListBox!.width - 4);
 
     // Verify centered preference still takes effect when switching back to List, then restore Board
-    await page.getByTestId("tasks-header").getByRole("button", { name: "列表", exact: true }).click();
+    await page.getByTestId("tasks-header").getByRole("button", { name: "清单", exact: true }).click();
     await expect
       .poll(async () => (await page.getByTestId("tasks-body-container").boundingBox())?.width ?? 0)
       .toBeLessThan(fluidListBox!.width - 100);

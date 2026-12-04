@@ -269,7 +269,7 @@ export function ResizeHandle({
       aria-valuemin={valueMin}
       aria-valuenow={valueNow}
       className={cn(
-        "group relative z-10 shrink-0 select-none touch-none overflow-visible bg-border/60 outline-none hover:z-20 focus-visible:z-20 data-[resizing=true]:z-30",
+        "group relative z-10 shrink-0 select-none touch-none overflow-visible bg-[var(--inkade-divider)] outline-none hover:z-20 focus-visible:z-20 data-[resizing=true]:z-30",
         isVertical
           ? "h-full w-px cursor-col-resize after:absolute after:inset-y-0 after:-left-[4px] after:-right-[4px] after:content-['']"
           : "h-px w-full cursor-row-resize after:absolute after:inset-x-0 after:-top-[4px] after:-bottom-[4px] after:content-['']",

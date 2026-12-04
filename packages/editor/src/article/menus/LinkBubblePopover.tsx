@@ -171,6 +171,7 @@ export function LinkBubblePopover({
             </a>
             <Button
               aria-label={t("editor.linkOpenAria")}
+              nativeButton={false}
               render={<a href={href} rel="noreferrer noopener" target="_blank" />}
               size="icon-xs"
               variant="ghost"

@@ -122,7 +122,7 @@
   --inkade-measure-default: 72ch;
   --inkade-measure-wide: 88ch;
   --inkade-board-lane-min: 18rem;
-  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
+  --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
   --inkade-divider-strong: var(--border);
   --z-raised: 10;
   --z-sticky: 20;

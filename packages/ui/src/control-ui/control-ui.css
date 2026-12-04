@@ -264,7 +264,7 @@
 }
 
 [data-skin] [data-control-family="resizable"][data-slot="handle"][data-variant="solid"] {
-  --cui-resizable-handle-background: color-mix(in oklab, var(--border) 60%, transparent);
+  --cui-resizable-handle-background: var(--inkade-divider);
 }
 
 /* Restore Dialog/Drawer vertical gap when a <form> wraps DialogPanel + DialogFooter. */

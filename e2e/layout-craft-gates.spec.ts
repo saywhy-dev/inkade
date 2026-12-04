@@ -778,7 +778,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await expect(splitAside).toBeVisible();
       await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
       // Close split pane cleanly before next check
-      await splitAside.getByRole("button", { name: /关闭分屏/ }).click();
+      await splitAside.getByRole("button", { name: "关闭分栏" }).click();
       await expect(splitAside).toHaveCount(0);
 
       // 4. Typography popover opens below topbar without overlapping header

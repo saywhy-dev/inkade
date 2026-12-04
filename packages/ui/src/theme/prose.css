@@ -673,13 +673,8 @@
   max-width: none;
 }
 
-.inkade-prose-host {
-  container-type: inline-size;
-  container-name: inkade-prose;
-}
-
-/* Extend editable ProseMirror hit-area across the desktop left drag-handle gutter so moving from tall blocks (e.g. table rows) to + / ⋮⋮ never triggers premature mouseleave */
-@container inkade-prose (min-width: 44rem) {
+/* Extend editable ProseMirror hit-area across the desktop left drag-handle gutter (paired with EditorDragHandle's md:flex >= 768px) so moving from tall blocks (e.g. table rows) to + / ⋮⋮ never triggers premature mouseleave */
+@media (min-width: 768px) {
   .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
     margin-left: -3.5rem;
     padding-left: 3.5rem;
