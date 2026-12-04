@@ -3,10 +3,10 @@ import {
   buildScaffoldMarkdown,
   computeRevisionDiff,
   evaluateScopeAccess,
-  extractInlineTags,
   extractPendingBlocks,
   InkadeError,
   isSystemInternalDocument,
+  parseDocumentOnceCached,
   patchMarkdownSection,
   replacePendingBlock,
   resolveAllowedSpaceIds,
@@ -242,9 +242,8 @@ export class DocumentService {
       this.repos.spaceRepo,
       principal.workspaceId,
     );
-    const effectiveTags = [
-      ...new Set([...(input.tags ?? []), ...extractInlineTags(input.contentMarkdown ?? "")]),
-    ];
+    const inlineTags = parseDocumentOnceCached(input.contentMarkdown ?? "").inlineTags;
+    const effectiveTags = [...new Set([...(input.tags ?? []), ...inlineTags])];
     assertScope(
       principal.scope,
       auditMeta?.requiredAction ?? "write",

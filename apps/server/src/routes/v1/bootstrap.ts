@@ -18,27 +18,61 @@ export interface BootstrapRouteDeps {
   readonly embedTickets: EmbedTicketManager;
 }
 
+function matchesIfNoneMatch(ifNoneMatch: string | null | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  const trimmed = ifNoneMatch.trim();
+  if (!trimmed) return false;
+  if (trimmed === "*") return true;
+  const normalizeTag = (tag: string): string => tag.trim().replace(/^W\//i, "");
+  const target = normalizeTag(etag);
+  return trimmed.split(",").some((candidate) => normalizeTag(candidate) === target);
+}
+
+function buildPublicCachedResponse(
+  body: string,
+  contentType: string,
+  etag: string,
+  ifNoneMatch: string | null | undefined,
+): Response {
+  if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": "public, max-age=60",
+      },
+    });
+  }
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": contentType,
+      etag,
+      "cache-control": "public, max-age=60",
+    },
+  });
+}
+
 export async function servePublicSiteFeedResponse(
   services: Pick<InkadeServices, "publicSite">,
   slug: string,
   requestUrl: string,
+  ifNoneMatch?: string | null,
 ): Promise<Response> {
   const reqUrl = new URL(requestUrl);
   const format = reqUrl.searchParams.get("format") === "atom" ? "atom" : "rss";
-  const xml = await services.publicSite.generatePublicFeedXml(slug, {
+  const { xml, etag } = await services.publicSite.generatePublicFeedXmlCached(slug, {
     origin: reqUrl.origin,
     format,
   });
-  return new Response(xml, {
-    status: 200,
-    headers: {
-      "content-type":
-        format === "atom"
-          ? "application/atom+xml; charset=utf-8"
-          : "application/rss+xml; charset=utf-8",
-      "cache-control": "public, max-age=60",
-    },
-  });
+  return buildPublicCachedResponse(
+    xml,
+    format === "atom"
+      ? "application/atom+xml; charset=utf-8"
+      : "application/rss+xml; charset=utf-8",
+    etag,
+    ifNoneMatch,
+  );
 }
 
 export function registerPublicBootstrapRoutes(
@@ -82,16 +116,26 @@ export function registerPublicBootstrapRoutes(
   });
 
   router.get("/public/sites/:slug", async (c) => {
-    const payload = await deps.services.publicSite.getPublicSite(c.req.param("slug"));
-    return c.json(payload);
+    const cached = await deps.services.publicSite.getPublicSiteCached(c.req.param("slug"));
+    return buildPublicCachedResponse(
+      cached.jsonBody,
+      "application/json; charset=utf-8",
+      cached.etag,
+      c.req.header("if-none-match"),
+    );
   });
 
   router.get("/public/sites/:slug/docs/:docSlug", async (c) => {
-    const payload = await deps.services.publicSite.getPublicSiteDocument(
+    const cached = await deps.services.publicSite.getPublicSiteDocumentCached(
       c.req.param("slug"),
       c.req.param("docSlug"),
     );
-    return c.json(payload);
+    return buildPublicCachedResponse(
+      cached.jsonBody,
+      "application/json; charset=utf-8",
+      cached.etag,
+      c.req.header("if-none-match"),
+    );
   });
 
   router.post(

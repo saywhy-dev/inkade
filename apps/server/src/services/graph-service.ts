@@ -1,6 +1,7 @@
 import {
   DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
   evaluateScopeAccess,
+  fnv1a32,
   InkadeError,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
@@ -25,7 +26,7 @@ import type {
   RevisionLinkRepo,
   SpaceRepo,
 } from "@inkade/db";
-import { averageVectors, computeLocalTextEmbedding, cosineSimilarity } from "../lib/rag.ts";
+import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
 import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
@@ -74,7 +75,66 @@ export interface GraphServiceRepos {
   readonly ragIndexRepo?: RagIndexRepo | undefined;
 }
 
+const WORKSPACE_GRAPH_CACHE_MAX_ENTRIES = 64;
+const SEMANTIC_GRAPH_MAX_CANDIDATES = 400;
+
+function normalizeUnitVector(vec: readonly number[]): Float64Array | null {
+  if (vec.length === 0) return null;
+  let normSq = 0;
+  for (let i = 0; i < vec.length; i++) {
+    const v = vec[i] ?? 0;
+    normSq += v * v;
+  }
+  if (normSq === 0) return null;
+  const invNorm = 1 / Math.sqrt(normSq);
+  const out = new Float64Array(vec.length);
+  for (let i = 0; i < vec.length; i++) {
+    out[i] = (vec[i] ?? 0) * invNorm;
+  }
+  return out;
+}
+
+function dotNormalized(a: Float64Array, b: Float64Array): number {
+  if (a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i]! * b[i]!;
+  }
+  if (dot > 1) return 1;
+  if (dot < -1) return -1;
+  return dot;
+}
+
+class WorkspaceGraphCache {
+  private readonly entries = new Map<string, readonly WorkspaceGraphEdge[]>();
+
+  constructor(private readonly maxEntries = WORKSPACE_GRAPH_CACHE_MAX_ENTRIES) {}
+
+  get(key: string): readonly WorkspaceGraphEdge[] | undefined {
+    const found = this.entries.get(key);
+    if (found === undefined) return undefined;
+    // Refresh LRU order
+    this.entries.delete(key);
+    this.entries.set(key, found);
+    return found;
+  }
+
+  set(key: string, edges: readonly WorkspaceGraphEdge[]): void {
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(key, edges);
+  }
+}
+
 export class GraphService {
+  private readonly semanticGraphCache = new WorkspaceGraphCache();
+
   constructor(
     private readonly repos: GraphServiceRepos,
     private readonly documentService: DocumentService,
@@ -347,14 +407,9 @@ export class GraphService {
     const visibleIds = new Set(visibleDocs.map((d) => d.id));
     const includeSemantic = query.includeSemantic !== false;
 
-    const [rawLinks, rawMirrors, rawChunkVectors] = await Promise.all([
+    const [rawLinks, rawMirrors] = await Promise.all([
       this.repos.revisionLinkRepo.listWorkspaceDocumentLinks(principal.workspaceId),
       this.repos.outlineRepo.listWorkspaceMirrorNodePairs(principal.workspaceId),
-      includeSemantic && this.repos.ragIndexRepo
-        ? this.repos.ragIndexRepo.listDocumentChunkVectors(principal.workspaceId, {
-            docIds: [...visibleIds],
-          })
-        : Promise.resolve([]),
     ]);
 
     const edges: WorkspaceGraphEdge[] = [];
@@ -404,101 +459,165 @@ export class GraphService {
 
     if (includeSemantic && visibleDocs.length >= 2) {
       const semanticThreshold = query.semanticThreshold ?? 0.45;
-      const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
-      for (const row of rawChunkVectors) {
-        if (!visibleIds.has(row.docId) || row.vector.length === 0) continue;
-        let modelMap = byModelChunks.get(row.modelKey);
-        if (!modelMap) {
-          modelMap = new Map();
-          byModelChunks.set(row.modelKey, modelMap);
+      let maxUpdatedAt = "";
+      let docsDigest = 0x811c9dc5;
+      for (const doc of visibleDocs) {
+        if (doc.updatedAt > maxUpdatedAt) {
+          maxUpdatedAt = doc.updatedAt;
         }
-        const vecs = modelMap.get(row.docId);
-        if (vecs) vecs.push(row.vector);
-        else modelMap.set(row.docId, [row.vector]);
+        docsDigest = (docsDigest ^ fnv1a32(doc.id)) >>> 0;
+      }
+      let explicitDigest = 0x811c9dc5;
+      for (const pairKey of explicitPairs) {
+        explicitDigest = (explicitDigest ^ fnv1a32(pairKey)) >>> 0;
       }
 
-      const byModel = new Map<string, Map<DocumentId, readonly number[]>>();
-      for (const [modelKey, docVecsMap] of byModelChunks.entries()) {
-        const centroids = new Map<DocumentId, readonly number[]>();
-        for (const [docId, vecs] of docVecsMap.entries()) {
-          const centroid = averageVectors(vecs);
-          if (centroid.length > 0) centroids.set(docId, centroid);
+      const cacheKey = [
+        principal.workspaceId,
+        visibleDocs.length,
+        maxUpdatedAt,
+        semanticThreshold,
+        includeSemantic ? "1" : "0",
+        docsDigest.toString(36),
+        explicitPairs.size,
+        explicitDigest.toString(36),
+      ].join("|");
+
+      const cachedSemanticEdges = this.semanticGraphCache.get(cacheKey);
+      if (cachedSemanticEdges) {
+        for (const edge of cachedSemanticEdges) {
+          edges.push(edge);
         }
-        if (centroids.size > 0) byModel.set(modelKey, centroids);
-      }
+      } else {
+        const semanticPool =
+          visibleDocs.length > SEMANTIC_GRAPH_MAX_CANDIDATES
+            ? [...visibleDocs]
+                .sort(
+                  (a, b) =>
+                    b.updatedAt.localeCompare(a.updatedAt) ||
+                    (a.pinned === b.pinned ? 0 : b.pinned ? 1 : -1) ||
+                    a.id.localeCompare(b.id),
+                )
+                .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES)
+            : visibleDocs;
 
-      let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;
-      for (const modelMap of byModel.values()) {
-        if (!primaryStoredMap || modelMap.size > primaryStoredMap.size) {
-          primaryStoredMap = modelMap;
-        }
-      }
+        const semanticPoolIds = new Set(semanticPool.map((d) => d.id));
+        const rawChunkVectors = this.repos.ragIndexRepo
+          ? await this.repos.ragIndexRepo.listDocumentChunkVectors(principal.workspaceId, {
+              docIds: [...semanticPoolIds],
+            })
+          : [];
 
-      const localVectors = new Map<DocumentId, readonly number[]>();
-      const getFallbackVector = (doc: DocumentSummary): readonly number[] => {
-        const cached = localVectors.get(doc.id);
-        if (cached) return cached;
-        const vec = computeLocalTextEmbedding(
-          `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
-          DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
-        );
-        localVectors.set(doc.id, vec);
-        return vec;
-      };
-
-      const semanticCandidates = new Map<string, WorkspaceGraphEdge>();
-      const topNeighborsByDoc = new Map<
-        DocumentId,
-        Array<{ readonly targetId: DocumentId; readonly score: number }>
-      >();
-
-      for (let i = 0; i < visibleDocs.length; i++) {
-        const a = visibleDocs[i];
-        if (!a) continue;
-        for (let j = i + 1; j < visibleDocs.length; j++) {
-          const b = visibleDocs[j];
-          if (!b) continue;
-          const pairKey = makeUndirectedKey(a.id, b.id);
-          if (explicitPairs.has(pairKey)) continue;
-
-          const vecA = primaryStoredMap?.get(a.id);
-          const vecB = primaryStoredMap?.get(b.id);
-          let similarity = 0;
-          if (vecA && vecB && vecA.length === vecB.length) {
-            similarity = cosineSimilarity(vecA, vecB);
-          } else {
-            similarity = cosineSimilarity(getFallbackVector(a), getFallbackVector(b));
+        const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
+        for (const row of rawChunkVectors) {
+          if (!semanticPoolIds.has(row.docId) || row.vector.length === 0) continue;
+          let modelMap = byModelChunks.get(row.modelKey);
+          if (!modelMap) {
+            modelMap = new Map();
+            byModelChunks.set(row.modelKey, modelMap);
           }
-
-          if (similarity < semanticThreshold) continue;
-          const listA = topNeighborsByDoc.get(a.id) ?? [];
-          listA.push({ targetId: b.id, score: similarity });
-          topNeighborsByDoc.set(a.id, listA);
-
-          const listB = topNeighborsByDoc.get(b.id) ?? [];
-          listB.push({ targetId: a.id, score: similarity });
-          topNeighborsByDoc.set(b.id, listB);
+          const vecs = modelMap.get(row.docId);
+          if (vecs) vecs.push(row.vector);
+          else modelMap.set(row.docId, [row.vector]);
         }
-      }
 
-      for (const [docId, neighbors] of topNeighborsByDoc.entries()) {
-        neighbors.sort((x, y) => y.score - x.score);
-        for (const n of neighbors.slice(0, 3)) {
-          const pairKey = makeUndirectedKey(docId, n.targetId);
-          if (semanticCandidates.has(pairKey)) continue;
-          const [source, target] = docId < n.targetId ? [docId, n.targetId] : [n.targetId, docId];
-          semanticCandidates.set(pairKey, {
-            id: `semantic:${pairKey}`,
-            source,
-            target,
-            kind: "semantic",
-            weight: Number(n.score.toFixed(4)),
-          });
+        const byModel = new Map<string, Map<DocumentId, readonly number[]>>();
+        for (const [modelKey, docVecsMap] of byModelChunks.entries()) {
+          const centroids = new Map<DocumentId, readonly number[]>();
+          for (const [docId, vecs] of docVecsMap.entries()) {
+            const centroid = averageVectors(vecs);
+            if (centroid.length > 0) centroids.set(docId, centroid);
+          }
+          if (centroids.size > 0) byModel.set(modelKey, centroids);
         }
-      }
 
-      for (const edge of semanticCandidates.values()) {
-        edges.push(edge);
+        let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;
+        for (const modelMap of byModel.values()) {
+          if (!primaryStoredMap || modelMap.size > primaryStoredMap.size) {
+            primaryStoredMap = modelMap;
+          }
+        }
+
+        const poolStoredVecs = new Array<Float64Array | null>(semanticPool.length);
+        const poolFallbackVecs = new Array<Float64Array | null>(semanticPool.length);
+        for (let i = 0; i < semanticPool.length; i++) {
+          const doc = semanticPool[i]!;
+          const stored = primaryStoredMap?.get(doc.id);
+          poolStoredVecs[i] = stored ? normalizeUnitVector(stored) : null;
+          poolFallbackVecs[i] = null;
+        }
+        const getPoolFallback = (idx: number): Float64Array | null => {
+          const existing = poolFallbackVecs[idx] ?? null;
+          if (existing !== null) return existing;
+          const doc = semanticPool[idx]!;
+          const computed = normalizeUnitVector(
+            computeLocalTextEmbedding(
+              `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
+              DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+            ),
+          );
+          poolFallbackVecs[idx] = computed;
+          return computed;
+        };
+
+        const semanticCandidates = new Map<string, WorkspaceGraphEdge>();
+        const topNeighborsByDoc = new Map<
+          DocumentId,
+          Array<{ readonly targetId: DocumentId; readonly score: number }>
+        >();
+
+        for (let i = 0; i < semanticPool.length; i++) {
+          const a = semanticPool[i]!;
+          const storedA = poolStoredVecs[i] ?? null;
+          for (let j = i + 1; j < semanticPool.length; j++) {
+            const b = semanticPool[j]!;
+            const pairKey = makeUndirectedKey(a.id, b.id);
+            if (explicitPairs.has(pairKey)) continue;
+
+            const storedB = poolStoredVecs[j] ?? null;
+            let similarity = 0;
+            if (storedA && storedB && storedA.length === storedB.length) {
+              similarity = dotNormalized(storedA, storedB);
+            } else {
+              const fbA = getPoolFallback(i);
+              const fbB = getPoolFallback(j);
+              if (fbA && fbB) {
+                similarity = dotNormalized(fbA, fbB);
+              }
+            }
+
+            if (similarity < semanticThreshold) continue;
+            const listA = topNeighborsByDoc.get(a.id);
+            if (listA) listA.push({ targetId: b.id, score: similarity });
+            else topNeighborsByDoc.set(a.id, [{ targetId: b.id, score: similarity }]);
+
+            const listB = topNeighborsByDoc.get(b.id);
+            if (listB) listB.push({ targetId: a.id, score: similarity });
+            else topNeighborsByDoc.set(b.id, [{ targetId: a.id, score: similarity }]);
+          }
+        }
+
+        for (const [docId, neighbors] of topNeighborsByDoc.entries()) {
+          neighbors.sort((x, y) => y.score - x.score);
+          for (const n of neighbors.slice(0, 3)) {
+            const pairKey = makeUndirectedKey(docId, n.targetId);
+            if (semanticCandidates.has(pairKey)) continue;
+            const [source, target] = docId < n.targetId ? [docId, n.targetId] : [n.targetId, docId];
+            semanticCandidates.set(pairKey, {
+              id: `semantic:${pairKey}`,
+              source,
+              target,
+              kind: "semantic",
+              weight: Number(n.score.toFixed(4)),
+            });
+          }
+        }
+
+        const computedSemanticEdges = [...semanticCandidates.values()];
+        this.semanticGraphCache.set(cacheKey, computedSemanticEdges);
+        for (const edge of computedSemanticEdges) {
+          edges.push(edge);
+        }
       }
     }
 

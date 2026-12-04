@@ -208,6 +208,16 @@ export function createEmbeddingProviderFromEnv(
   return new LocalEmbeddingProvider();
 }
 
+interface CachedDocCentroid {
+  readonly updatedAt: string;
+  readonly vector: readonly number[] | null;
+}
+
+const MAX_CENTROID_BUCKETS = 32;
+const MAX_CENTROID_DOCS_PER_BUCKET = 5000;
+const MAX_RELATED_CANDIDATES = 1500;
+const DOC_VECTOR_QUERY_BATCH_SIZE = 500;
+
 export class SemanticSearchService {
   private readonly injectedProvider: EmbeddingProvider | undefined;
   private readonly envFallbackProvider: EmbeddingProvider;
@@ -219,6 +229,7 @@ export class SemanticSearchService {
   private readonly logger: ServerLogger | undefined;
   readonly oramaIndex: OramaIndexService;
   private readonly pendingJobs = new Map<string, Promise<void>>();
+  private readonly docCentroidBuckets = new Map<string, Map<DocumentId, CachedDocCentroid>>();
   private readonly reindexProgress = new Map<
     WorkspaceId,
     {
@@ -483,6 +494,56 @@ export class SemanticSearchService {
     };
   }
 
+  private getOrCreateCentroidBucket(
+    workspaceId: WorkspaceId,
+    modelKey: string,
+  ): Map<DocumentId, CachedDocCentroid> {
+    const bucketKey = `${workspaceId}:${modelKey}`;
+    const existing = this.docCentroidBuckets.get(bucketKey);
+    if (existing) {
+      // Refresh LRU order
+      this.docCentroidBuckets.delete(bucketKey);
+      this.docCentroidBuckets.set(bucketKey, existing);
+      return existing;
+    }
+    if (this.docCentroidBuckets.size >= MAX_CENTROID_BUCKETS) {
+      const oldestKey = this.docCentroidBuckets.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.docCentroidBuckets.delete(oldestKey);
+      }
+    }
+    const created = new Map<DocumentId, CachedDocCentroid>();
+    this.docCentroidBuckets.set(bucketKey, created);
+    return created;
+  }
+
+  private updateCentroidEntry(
+    workspaceId: WorkspaceId,
+    modelKey: string,
+    docId: DocumentId,
+    entry: CachedDocCentroid,
+  ): void {
+    const bucket = this.getOrCreateCentroidBucket(workspaceId, modelKey);
+    if (bucket.has(docId)) {
+      bucket.delete(docId);
+    } else if (bucket.size >= MAX_CENTROID_DOCS_PER_BUCKET) {
+      const oldestDocId = bucket.keys().next().value;
+      if (oldestDocId !== undefined) {
+        bucket.delete(oldestDocId);
+      }
+    }
+    bucket.set(docId, entry);
+  }
+
+  private evictDocumentCentroids(workspaceId: WorkspaceId, docId: DocumentId): void {
+    const prefix = `${workspaceId}:`;
+    for (const [bucketKey, bucket] of this.docCentroidBuckets.entries()) {
+      if (bucketKey.startsWith(prefix)) {
+        bucket.delete(docId);
+      }
+    }
+  }
+
   async indexDocument(
     doc: DocumentRecord,
     outlineNodes?: readonly OutlineNode[],
@@ -493,6 +554,7 @@ export class SemanticSearchService {
     if (doc.trashedAt !== null || isSystemInternalDocument(doc)) {
       await this.repos.ragIndexRepo.deleteDocumentChunks(doc.workspaceId, doc.id);
       await this.oramaIndex.removeDocument(doc.workspaceId, doc.id);
+      this.evictDocumentCentroids(doc.workspaceId, doc.id);
       return { skipped: true, chunksCount: 0 };
     }
 
@@ -633,8 +695,14 @@ export class SemanticSearchService {
         doc.id,
         oramaEntries,
       );
+      const centroid = averageVectors(oramaEntries.map((entry) => entry.vector));
+      this.updateCentroidEntry(doc.workspaceId, effectiveModelKey, doc.id, {
+        updatedAt: doc.updatedAt,
+        vector: centroid.length > 0 ? centroid : null,
+      });
     } else {
       await this.oramaIndex.removeDocument(doc.workspaceId, doc.id);
+      this.evictDocumentCentroids(doc.workspaceId, doc.id);
     }
 
     return {
@@ -653,6 +721,7 @@ export class SemanticSearchService {
         if (!doc) {
           await this.repos.ragIndexRepo.deleteDocumentChunks(workspaceId, documentId);
           await this.oramaIndex.removeDocument(workspaceId, documentId);
+          this.evictDocumentCentroids(workspaceId, documentId);
           return;
         }
         await this.indexDocument(doc);
@@ -1226,69 +1295,73 @@ export class SemanticSearchService {
     if (authorizedDocs.length === 0) {
       return [];
     }
+
     const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
     const modelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
-    const authorizedDocIds = authorizedDocs.map((d) => d.id);
+    const bucket = this.getOrCreateCentroidBucket(principal.workspaceId, modelKey);
 
-    let chunkVectors = await this.repos.ragIndexRepo.listDocumentChunkVectors(
-      principal.workspaceId,
-      {
-        modelKey,
-        docIds: authorizedDocIds,
-      },
-    );
-    const indexedDocIds = new Set(chunkVectors.map((row) => row.docId));
+    const candidateDocs = authorizedDocs.slice(0, MAX_RELATED_CANDIDATES);
+    const docsToHydrate: Array<{ readonly id: DocumentId; readonly updatedAt: string }> = [];
+    let sourceInWindow = false;
+    for (const doc of candidateDocs) {
+      if (doc.id === sourceDoc.id) sourceInWindow = true;
+      const cached = bucket.get(doc.id);
+      if (!cached || cached.updatedAt !== doc.updatedAt) {
+        docsToHydrate.push({ id: doc.id, updatedAt: doc.updatedAt });
+      }
+    }
+    if (!sourceInWindow) {
+      const cachedSource = bucket.get(sourceDoc.id);
+      if (!cachedSource || cachedSource.updatedAt !== sourceDoc.updatedAt) {
+        docsToHydrate.push({ id: sourceDoc.id, updatedAt: sourceDoc.updatedAt });
+      }
+    }
 
-    let indexedMissing = false;
-    for (const docSummary of authorizedDocs) {
-      if (!indexedDocIds.has(docSummary.id)) {
-        const fullDoc = await this.repos.documentRepo.getDocumentById(
+    if (docsToHydrate.length > 0) {
+      const vectorsByDocId = new Map<DocumentId, Array<readonly number[]>>();
+      for (let i = 0; i < docsToHydrate.length; i += DOC_VECTOR_QUERY_BATCH_SIZE) {
+        const batchIds = docsToHydrate
+          .slice(i, i + DOC_VECTOR_QUERY_BATCH_SIZE)
+          .map((d) => d.id);
+        const chunkVectors = await this.repos.ragIndexRepo.listDocumentChunkVectors(
           principal.workspaceId,
-          docSummary.id,
+          {
+            modelKey,
+            docIds: batchIds,
+          },
         );
-        if (fullDoc) {
-          await this.indexDocument(fullDoc);
-          indexedMissing = true;
+        for (const row of chunkVectors) {
+          if (row.vector.length === 0) continue;
+          const list = vectorsByDocId.get(row.docId);
+          if (list) list.push(row.vector);
+          else vectorsByDocId.set(row.docId, [row.vector]);
         }
       }
-    }
-    if (indexedMissing) {
-      chunkVectors = await this.repos.ragIndexRepo.listDocumentChunkVectors(
-        principal.workspaceId,
-        {
-          modelKey,
-          docIds: authorizedDocIds,
-        },
-      );
-    }
 
-    const vectorsByDocId = new Map<DocumentId, Array<readonly number[]>>();
-    for (const row of chunkVectors) {
-      if (row.vector.length === 0) continue;
-      const list = vectorsByDocId.get(row.docId);
-      if (list) list.push(row.vector);
-      else vectorsByDocId.set(row.docId, [row.vector]);
-    }
-
-    const docCentroidById = new Map<DocumentId, readonly number[]>();
-    for (const [docId, vecs] of vectorsByDocId.entries()) {
-      const centroid = averageVectors(vecs);
-      if (centroid.length > 0) {
-        docCentroidById.set(docId, centroid);
+      for (const item of docsToHydrate) {
+        const vecs = vectorsByDocId.get(item.id);
+        const centroid = vecs && vecs.length > 0 ? averageVectors(vecs) : [];
+        this.updateCentroidEntry(principal.workspaceId, modelKey, item.id, {
+          updatedAt: item.updatedAt,
+          vector: centroid.length > 0 ? centroid : null,
+        });
       }
     }
 
-    const sourceEmbedding = docCentroidById.get(sourceDoc.id);
-    if (!sourceEmbedding || sourceEmbedding.length === 0) {
+    const sourceCentroid = bucket.get(sourceDoc.id)?.vector ?? null;
+    if (!sourceCentroid || sourceCentroid.length === 0) {
+      this.scheduleIndexDocument(principal.workspaceId, sourceDoc.id);
       return [];
     }
 
     const candidates: RelatedDocumentHit[] = [];
-    for (const doc of authorizedDocs) {
+    for (const doc of candidateDocs) {
       if (doc.id === sourceDoc.id) continue;
-      const emb = docCentroidById.get(doc.id);
-      if (!emb || emb.length !== sourceEmbedding.length) continue;
-      const similarity = cosineSimilarity(sourceEmbedding, emb);
+      const emb = bucket.get(doc.id)?.vector ?? null;
+      if (!emb || emb.length !== sourceCentroid.length) {
+        continue;
+      }
+      const similarity = cosineSimilarity(sourceCentroid, emb);
       if (similarity <= 0) continue;
       candidates.push({
         documentId: doc.id,

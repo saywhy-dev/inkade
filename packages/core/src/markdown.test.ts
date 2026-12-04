@@ -9,6 +9,7 @@ import {
   InkadeError,
   isValidDailyDate,
   markdownToPlainText,
+  parseDocumentOnce,
   parseInkadePendingPayload,
   patchMarkdownSection,
   replacePendingBlock,
@@ -371,5 +372,85 @@ describe("markdown AST utilities", () => {
       label: "Phase 1: Deep Dive: Core AST",
       status: "queued",
     });
+  });
+
+  test("parseDocumentOnce matches legacy independent helpers byte-for-byte across diverse Markdown", () => {
+    const complexDoc = [
+      "---",
+      "title: Complex Knowledge Document",
+      "tags: [alpha, beta]",
+      "---",
+      "",
+      "# Top Level Title",
+      "",
+      "Intro with [[Alpha Note|alpha]] and [[Beta Note#Deep Section|beta]] and #topic/ai #研究.",
+      "Inline URL https://example.com/path#fragment must not become a tag, nor `#code-tag`.",
+      "",
+      "> [!NOTE]",
+      "> Callout block with inline math $E = mc^2$ and [[Callout Link]].",
+      "",
+      "$$",
+      "\\sum_{i=1}^n x_i = 0",
+      "$$",
+      "",
+      "```ts",
+      "# Fake Heading in Code",
+      "const fake = '[[NotALink]] #not-a-tag';",
+      "```",
+      "",
+      "```inkade-view",
+      "mode: table",
+      "```",
+      "",
+      "```inkade-artifact",
+      "id: art_123",
+      "title: Architecture Diagram",
+      "```",
+      "",
+      "## Section A",
+      "",
+      "### Sub A1",
+      "",
+      "#### Leaf A1a",
+      "",
+      "| Metric | Value |",
+      "| --- | --- |",
+      "| Latency | `1.2ms` |",
+      "",
+      "## Section B",
+      "",
+      "Final paragraph referencing [[Gamma#Anchor]] and `inkade://doc/doc_1`.",
+    ].join("\n");
+
+    const parsed = parseDocumentOnce(complexDoc);
+    expect(parsed.plainText).toBe(markdownToPlainText(complexDoc));
+    expect(parsed.excerpt).toBe(extractExcerpt(complexDoc));
+    expect(parsed.inlineTags).toEqual(extractInlineTags(complexDoc));
+    expect(parsed.wikilinks).toEqual(extractWikilinks(complexDoc));
+    expect(parsed.sections).toEqual(extractToc(complexDoc));
+
+    // Also verify empty / whitespace-only and nested heading stack edge cases
+    expect(parseDocumentOnce("   \n\t  ")).toEqual({
+      plainText: "",
+      excerpt: "",
+      inlineTags: [],
+      wikilinks: [],
+      sections: [],
+    });
+
+    const nestedHeadings = [
+      "### Skipped Level Start",
+      "Body 1",
+      "# Root H1",
+      "Body 2",
+      "#### Deep Jump",
+      "Body 3",
+      "## Sibling H2",
+      "Body 4",
+    ].join("\n");
+    const parsedNested = parseDocumentOnce(nestedHeadings);
+    expect(parsedNested.sections).toEqual(extractToc(nestedHeadings));
+    expect(parsedNested.plainText).toBe(markdownToPlainText(nestedHeadings));
+    expect(parsedNested.excerpt).toBe(extractExcerpt(nestedHeadings));
   });
 });

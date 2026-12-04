@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Feed } from "feed";
 import {
   asSpaceId,
@@ -5,6 +6,7 @@ import {
   evaluateViewQueryOnDocuments,
   extractArtifactBlocks,
   extractInkadeViewBlocks,
+  fnv1a32,
   InkadeError,
   INTERNAL_HIDDEN_PROPERTY_KEYS,
   isSystemInternalDocument,
@@ -172,7 +174,83 @@ interface ResolvedGardenContext {
   readonly sanitizedSummaryDocs: readonly DocumentSummary[];
 }
 
+export interface CachedPublicJsonResponse<T> {
+  readonly payload: T;
+  readonly jsonBody: string;
+  readonly etag: string;
+  readonly cacheHit: boolean;
+}
+
+export interface CachedPublicFeedResponse {
+  readonly xml: string;
+  readonly etag: string;
+  readonly cacheHit: boolean;
+}
+
+const PUBLIC_SITE_CACHE_MAX_ENTRIES = 128;
+
+function buildStrongEtag(content: string): string {
+  const hash = createHash("sha256").update(content).digest("base64url").slice(0, 27);
+  return `"${hash}"`;
+}
+
+class PublicSiteLruCache<V> {
+  private readonly entries = new Map<string, { readonly siteId: string; readonly value: V }>();
+
+  constructor(private readonly maxEntries = PUBLIC_SITE_CACHE_MAX_ENTRIES) {}
+
+  get(key: string): V | undefined {
+    const found = this.entries.get(key);
+    if (!found) return undefined;
+    this.entries.delete(key);
+    this.entries.set(key, found);
+    return found.value;
+  }
+
+  set(key: string, siteId: string, value: V): void {
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.entries.delete(oldestKey);
+      }
+    }
+    this.entries.set(key, { siteId, value });
+  }
+
+  invalidateSite(siteId: string): void {
+    for (const [key, entry] of this.entries.entries()) {
+      if (entry.siteId === siteId) {
+        this.entries.delete(key);
+      }
+    }
+  }
+}
+
+interface GardenDocsSelection {
+  readonly activeSpaces: readonly Space[];
+  readonly schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null;
+  readonly matchingDocs: readonly DocumentSummary[];
+  readonly docsWatermark: string;
+}
+
 export class PublicSiteService {
+  private readonly siteIndexCache = new PublicSiteLruCache<{
+    readonly payload: PublicSitePayload;
+    readonly jsonBody: string;
+    readonly etag: string;
+  }>();
+  private readonly siteDocCache = new PublicSiteLruCache<{
+    readonly payload: PublicSiteDocumentPayload;
+    readonly jsonBody: string;
+    readonly etag: string;
+  }>();
+  private readonly feedCache = new PublicSiteLruCache<{
+    readonly xml: string;
+    readonly etag: string;
+  }>();
+
   constructor(
     private readonly repos: PublicSiteServiceRepos,
     private readonly _sseHub: SseHub,
@@ -268,11 +346,15 @@ export class PublicSiteService {
     const nextExposedFields =
       input.exposedFields !== undefined ? sanitizeExposedFieldKeys(input.exposedFields) : undefined;
 
-    return this.repos.publicSiteRepo.updatePublicSite(principal.workspaceId, siteId, {
+    const updated = await this.repos.publicSiteRepo.updatePublicSite(principal.workspaceId, siteId, {
       ...input,
       ...(nextSlug !== undefined ? { slug: nextSlug } : {}),
       ...(nextExposedFields !== undefined ? { exposedFields: nextExposedFields } : {}),
     });
+    this.siteIndexCache.invalidateSite(siteId);
+    this.siteDocCache.invalidateSite(siteId);
+    this.feedCache.invalidateSite(siteId);
+    return updated;
   }
 
   async deletePublicSite(principal: Principal, siteId: PublicSiteId): Promise<void> {
@@ -283,42 +365,31 @@ export class PublicSiteService {
     );
     assertAdminPrincipal(principal, allSpaces);
     await this.repos.publicSiteRepo.deletePublicSite(principal.workspaceId, siteId);
+    this.siteIndexCache.invalidateSite(siteId);
+    this.siteDocCache.invalidateSite(siteId);
+    this.feedCache.invalidateSite(siteId);
   }
 
-  private async resolveGardenContext(
-    site: PublicSite,
-  ): Promise<ResolvedGardenContext> {
-    const meta = toPublicMeta(site);
-    const allowedFieldSet = new Set(meta.exposedFields);
-
-    const [allSpaces, schemas, workspaceDocs] = await Promise.all([
-      this.repos.spaceRepo.listSpaces(site.workspaceId, { includeArchived: false }),
-      this.repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId),
-      this.repos.documentRepo.listDocumentSummaries(site.workspaceId, {
-        includeTrashed: false,
-        includeSystem: false,
-        limit: null,
-      }),
-    ]);
-
+  private async selectGardenDocs(site: PublicSite): Promise<GardenDocsSelection> {
+    const allSpaces = await this.repos.spaceRepo.listSpaces(site.workspaceId, {
+      includeArchived: false,
+    });
     const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
-    const schemaBySpaceId = new Map<SpaceId, readonly PropertyFieldDefinition[]>();
-    const allSchemaFieldMap = new Map<string, PropertyFieldDefinition>();
-    for (const schema of schemas) {
-      if (schema.spaceId) {
-        schemaBySpaceId.set(schema.spaceId, schema.fields);
-        for (const field of schema.fields) {
-          allSchemaFieldMap.set(field.key, field);
-        }
-      }
-    }
 
+    let schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null = null;
     let matchingDocs: DocumentSummary[] = [];
+
     if (site.sourceType === "space") {
       const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
       if (targetSpaceExists) {
         const spaceIds = collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces);
-        matchingDocs = workspaceDocs.filter(
+        const spaceDocs = await this.repos.documentRepo.listDocumentSummaries(site.workspaceId, {
+          spaceIds: [...spaceIds],
+          includeTrashed: false,
+          includeSystem: false,
+          limit: null,
+        });
+        matchingDocs = spaceDocs.filter(
           (doc) =>
             doc.trashedAt === null &&
             !isSystemInternalDocument(doc) &&
@@ -326,12 +397,18 @@ export class PublicSiteService {
         );
       }
     } else {
-      const savedView = await this.repos.workspaceRepo.getSavedViewById(
-        site.workspaceId,
-        site.sourceId,
-      );
+      const [loadedSchemas, workspaceDocs, savedView] = await Promise.all([
+        this.repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId),
+        this.repos.documentRepo.listDocumentSummaries(site.workspaceId, {
+          includeTrashed: false,
+          includeSystem: false,
+          limit: null,
+        }),
+        this.repos.workspaceRepo.getSavedViewById(site.workspaceId, site.sourceId),
+      ]);
+      schemas = loadedSchemas;
       if (savedView) {
-        const allSchemaFields = schemas.flatMap((s) => s.fields);
+        const allSchemaFields = loadedSchemas.flatMap((s) => s.fields);
         matchingDocs = workspaceDocs.filter(
           (doc) =>
             doc.trashedAt === null &&
@@ -344,6 +421,50 @@ export class PublicSiteService {
     matchingDocs.sort(
       (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.title.localeCompare(b.title),
     );
+
+    let maxUpdatedAt = "";
+    let versionSum = 0;
+    let docsDigest = 0x811c9dc5;
+    for (const doc of matchingDocs) {
+      if (doc.updatedAt > maxUpdatedAt) {
+        maxUpdatedAt = doc.updatedAt;
+      }
+      versionSum += doc.version;
+      docsDigest = (docsDigest ^ fnv1a32(`${doc.id}:${doc.version}:${doc.updatedAt}`)) >>> 0;
+    }
+    let spaceDigest = 0x811c9dc5;
+    for (const space of activeSpaces) {
+      spaceDigest = (spaceDigest ^ fnv1a32(`${space.id}:${space.name}:${space.slug}:${space.updatedAt}`)) >>> 0;
+    }
+    const docsWatermark = `${matchingDocs.length}:${maxUpdatedAt}:${versionSum}:${docsDigest.toString(36)}:${spaceDigest.toString(36)}`;
+
+    return {
+      activeSpaces,
+      schemas,
+      matchingDocs,
+      docsWatermark,
+    };
+  }
+
+  private async resolveGardenContext(
+    site: PublicSite,
+    preselected?: GardenDocsSelection,
+  ): Promise<ResolvedGardenContext> {
+    const meta = toPublicMeta(site);
+    const allowedFieldSet = new Set(meta.exposedFields);
+    const selection = preselected ?? (await this.selectGardenDocs(site));
+    const activeSpaces = selection.activeSpaces;
+    const schemas =
+      selection.schemas ??
+      (await this.repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId));
+    const matchingDocs = selection.matchingDocs;
+
+    const schemaBySpaceId = new Map<SpaceId, readonly PropertyFieldDefinition[]>();
+    for (const schema of schemas) {
+      if (schema.spaceId) {
+        schemaBySpaceId.set(schema.spaceId, schema.fields);
+      }
+    }
 
     const visibleSpaceIds = new Set(matchingDocs.map((d) => d.spaceId));
     if (site.sourceType === "space") {
@@ -520,25 +641,55 @@ export class PublicSiteService {
     return site;
   }
 
-  async getPublicSite(slug: string): Promise<PublicSitePayload> {
+  async getPublicSiteCached(slug: string): Promise<CachedPublicJsonResponse<PublicSitePayload>> {
     const site = await this.requireEnabledSiteBySlug(slug);
-    const ctx = await this.resolveGardenContext(site);
-    const firstDoc = ctx.visibleDocs[0];
-    const resolvedFirst = firstDoc ? await this.resolveDocDetail(ctx, firstDoc) : undefined;
+    const selection = await this.selectGardenDocs(site);
+    const firstDoc = selection.matchingDocs[0];
+    const docVersionKey = `${selection.docsWatermark}:first=${firstDoc?.id ?? "none"}:${firstDoc?.version ?? 0}`;
+    const cacheKey = `site:${site.id}:${site.slug}:${site.updatedAt}:${docVersionKey}`;
 
-    return {
+    const cached = this.siteIndexCache.get(cacheKey);
+    if (cached) {
+      return {
+        payload: cached.payload,
+        jsonBody: cached.jsonBody,
+        etag: cached.etag,
+        cacheHit: true,
+      };
+    }
+
+    const ctx = await this.resolveGardenContext(site, selection);
+    const resolvedFirst = firstDoc ? await this.resolveDocDetail(ctx, firstDoc) : undefined;
+    const payload: PublicSitePayload = {
       site: ctx.meta,
       spaces: ctx.spaces,
       schemaFields: ctx.schemaFields,
       documents: ctx.visibleSummaries,
       ...(resolvedFirst ? { activeDocument: resolvedFirst.detail } : {}),
     };
+    const jsonBody = JSON.stringify(payload);
+    const etag = buildStrongEtag(jsonBody);
+    this.siteIndexCache.set(cacheKey, site.id, { payload, jsonBody, etag });
+
+    return {
+      payload,
+      jsonBody,
+      etag,
+      cacheHit: false,
+    };
   }
 
-  async getPublicSiteDocument(slug: string, docSlug: string): Promise<PublicSiteDocumentPayload> {
+  async getPublicSite(slug: string): Promise<PublicSitePayload> {
+    return (await this.getPublicSiteCached(slug)).payload;
+  }
+
+  async getPublicSiteDocumentCached(
+    slug: string,
+    docSlug: string,
+  ): Promise<CachedPublicJsonResponse<PublicSiteDocumentPayload>> {
     const site = await this.requireEnabledSiteBySlug(slug);
-    const ctx = await this.resolveGardenContext(site);
-    const doc = ctx.visibleDocs.find(
+    const selection = await this.selectGardenDocs(site);
+    const doc = selection.matchingDocs.find(
       (candidate) => candidate.slug === docSlug || candidate.id === docSlug,
     );
     if (!doc) {
@@ -548,14 +699,41 @@ export class PublicSiteService {
       );
     }
 
+    const docVersionKey = `${selection.docsWatermark}:doc=${doc.id}:${doc.version}`;
+    const cacheKey = `doc:${site.id}:${site.slug}:${site.updatedAt}:${docSlug}:${docVersionKey}`;
+    const cached = this.siteDocCache.get(cacheKey);
+    if (cached) {
+      return {
+        payload: cached.payload,
+        jsonBody: cached.jsonBody,
+        etag: cached.etag,
+        cacheHit: true,
+      };
+    }
+
+    const ctx = await this.resolveGardenContext(site, selection);
     const { detail } = await this.resolveDocDetail(ctx, doc);
-    return {
+    const payload: PublicSiteDocumentPayload = {
       site: ctx.meta,
       spaces: ctx.spaces,
       schemaFields: ctx.schemaFields,
       documents: ctx.visibleSummaries,
       document: detail,
     };
+    const jsonBody = JSON.stringify(payload);
+    const etag = buildStrongEtag(jsonBody);
+    this.siteDocCache.set(cacheKey, site.id, { payload, jsonBody, etag });
+
+    return {
+      payload,
+      jsonBody,
+      etag,
+      cacheHit: false,
+    };
+  }
+
+  async getPublicSiteDocument(slug: string, docSlug: string): Promise<PublicSiteDocumentPayload> {
+    return (await this.getPublicSiteDocumentCached(slug, docSlug)).payload;
   }
 
   private async buildFeedXmlFromContext(
@@ -614,20 +792,43 @@ export class PublicSiteService {
     return format === "atom" ? feed.atom1() : feed.rss2();
   }
 
-  async generatePublicFeedXml(
+  async generatePublicFeedXmlCached(
     slug: string,
     options?: { readonly origin?: string | undefined; readonly format?: "rss" | "atom" | undefined },
-  ): Promise<string> {
+  ): Promise<CachedPublicFeedResponse> {
     const site = await this.requireEnabledSiteBySlug(slug);
     if (!site.enableRss) {
       throw new InkadeError("NOT_FOUND", `RSS feed is disabled for "${slug}"`);
     }
-    const ctx = await this.resolveGardenContext(site);
-    return this.buildFeedXmlFromContext(
-      ctx,
-      options?.origin ?? "https://garden.invalid",
-      options?.format ?? "rss",
-    );
+    const origin = options?.origin ?? "https://garden.invalid";
+    const format = options?.format ?? "rss";
+    const selection = await this.selectGardenDocs(site);
+    const cacheKey = `feed:${site.id}:${site.slug}:${site.updatedAt}:${origin}:${format}:${selection.docsWatermark}`;
+    const cached = this.feedCache.get(cacheKey);
+    if (cached) {
+      return {
+        xml: cached.xml,
+        etag: cached.etag,
+        cacheHit: true,
+      };
+    }
+
+    const ctx = await this.resolveGardenContext(site, selection);
+    const xml = await this.buildFeedXmlFromContext(ctx, origin, format);
+    const etag = buildStrongEtag(xml);
+    this.feedCache.set(cacheKey, site.id, { xml, etag });
+    return {
+      xml,
+      etag,
+      cacheHit: false,
+    };
+  }
+
+  async generatePublicFeedXml(
+    slug: string,
+    options?: { readonly origin?: string | undefined; readonly format?: "rss" | "atom" | undefined },
+  ): Promise<string> {
+    return (await this.generatePublicFeedXmlCached(slug, options)).xml;
   }
 
   async exportPublicSiteZip(

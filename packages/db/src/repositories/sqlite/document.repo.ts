@@ -1,13 +1,11 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   createId,
-  extractExcerpt,
-  extractInlineTags,
   ID_PREFIXES,
   InkadeError,
   isValidDailyDate,
-  markdownToPlainText,
   normalizeClipUrl,
+  parseDocumentOnceCached,
   type ActorType,
   type CreateDocumentInput,
   type DocumentId,
@@ -32,6 +30,7 @@ import {
   requireDocumentSync,
   requireSpaceSync,
   restoreActiveOutlineNodesFtsSync,
+  syncDocumentOutgoingLinksSync,
 } from "./document-helpers.ts";
 import {
   addDocumentTagsSync,
@@ -42,7 +41,6 @@ import {
   nowIso,
   replaceDocumentTagsSync,
   resolvePendingIncomingLinksSync,
-  syncOutgoingLinksSync,
   syncToPromise,
   upsertFtsEntrySync,
   type SqliteRepoContext,
@@ -315,10 +313,11 @@ export class SqliteDocumentRepo implements DocumentRepo {
           ? "system_hidden"
           : "user");
       const trustTier = options?.trustTier ?? "owner_authored";
+      const parsed = parseDocumentOnceCached(contentMarkdown);
       const row: typeof documents.$inferSelect = {
         id: docId, workspaceId, spaceId: input.spaceId, kind: input.kind, title: input.title, slug,
         dailyDate: input.dailyDate ?? null, visibility, trustTier, contentMarkdown,
-        contentText: markdownToPlainText(contentMarkdown), excerpt: extractExcerpt(contentMarkdown),
+        contentText: parsed.plainText, excerpt: parsed.excerpt,
         sourceUrl: input.sourceUrl ?? null,
         sourceMetaJson: input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
         propertiesJson: input.properties ? JSON.stringify(input.properties) : null,
@@ -329,7 +328,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
       this.ctx.db.insert(documents).values(row).run();
       const savedTags = replaceDocumentTagsSync(this.ctx.db, docId, [
         ...(input.tags ?? []),
-        ...extractInlineTags(contentMarkdown),
+        ...parsed.inlineTags,
       ]);
       return finalizeCreatedDocumentSync(this.ctx, {
         workspaceId, row, tags: savedTags,
@@ -338,6 +337,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         outlineSnapshotJson: input.kind === "outline" ? "[]" : null,
         batchId: options?.batchId ?? null,
         executionMode: options?.executionMode ?? "autonomous",
+        extractedWikilinks: parsed.wikilinks,
       });
     });
   }
@@ -367,7 +367,10 @@ export class SqliteDocumentRepo implements DocumentRepo {
           : current.slug;
       const nextMarkdown = input.contentMarkdown ?? current.contentMarkdown;
       const mdChanged = input.contentMarkdown !== undefined && nextMarkdown !== current.contentMarkdown;
-      const nextText = mdChanged ? markdownToPlainText(nextMarkdown) : current.contentText;
+      const parsedNext =
+        mdChanged || input.tags !== undefined ? parseDocumentOnceCached(nextMarkdown) : null;
+      const nextText = mdChanged && parsedNext ? parsedNext.plainText : current.contentText;
+      const nextExcerpt = mdChanged && parsedNext ? parsedNext.excerpt : current.excerpt;
       const actorType: ActorType = options?.actorType ?? "human";
       const shouldRecordRevision = mdChanged && !options?.skipRevision;
       const nextVersion = shouldRecordRevision ? current.version + 1 : current.version;
@@ -383,7 +386,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .update(documents)
         .set({
           spaceId: nextSpaceId, title: nextTitle, slug: nextSlug, contentMarkdown: nextMarkdown,
-          contentText: nextText, excerpt: mdChanged ? extractExcerpt(nextMarkdown) : current.excerpt,
+          contentText: nextText, excerpt: nextExcerpt,
           sourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl,
           sourceMetaJson: encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
           propertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
@@ -429,7 +432,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
           .run();
       }
 
-      const inlineTags = extractInlineTags(nextMarkdown);
+      const inlineTags = parsedNext?.inlineTags ?? [];
       const savedTags =
         input.tags !== undefined
           ? replaceDocumentTagsSync(this.ctx.db, documentId, [...input.tags, ...inlineTags])
@@ -451,8 +454,14 @@ export class SqliteDocumentRepo implements DocumentRepo {
           })
           .run();
       }
-      if (mdChanged) {
-        syncOutgoingLinksSync(this.ctx.sqlite, this.ctx.db, workspaceId, documentId, null, nextMarkdown);
+      if (mdChanged && parsedNext) {
+        syncDocumentOutgoingLinksSync(
+          this.ctx,
+          workspaceId,
+          documentId,
+          null,
+          parsedNext.wikilinks,
+        );
       }
       if (nextTitle !== current.title || nextSlug !== current.slug) {
         resolvePendingIncomingLinksSync(this.ctx.sqlite, workspaceId, { id: documentId, slug: nextSlug, title: nextTitle });

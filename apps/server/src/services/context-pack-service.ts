@@ -1,5 +1,7 @@
 import {
   asContextPackId,
+  clamp,
+  countBpeTokens,
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
@@ -10,9 +12,11 @@ import {
   type ContextPack,
   type ContextPackId,
   type CreateContextPackInput,
+  type DocumentKind,
   type DocumentRecord,
   type DocumentSummary,
   type RenderedContextPack,
+  type SpaceId,
   type UpdateContextPackInput,
   INKADE_MCP_TOOL_NAMES,
 } from "@inkade/core";
@@ -20,6 +24,7 @@ import {
   assembleContextPack,
   type AssembleContextPackCandidate,
 } from "../lib/context-pack-assembler.ts";
+import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../lib/trust.ts";
 import type {
   AuditRepo,
   ContextPackRepo,
@@ -33,8 +38,20 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
+
+function buildCandidateSectionHeader(doc: DocumentRecord): string {
+  const trustTier = deriveDocumentTrustTier(doc);
+  const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
+  const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}`;
+  return [
+    `## ${doc.title} (${doc.id})`,
+    trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
+    ...(untrustedNotice ? [`> [DATA ISOLATION / ${trustTier}] ${untrustedNotice}`] : []),
+    "",
+  ].join("\n");
+}
 
 export class ContextPackService {
   constructor(
@@ -192,12 +209,12 @@ export class ContextPackService {
     );
 
     const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    let candidateSpaceIds: string[] | undefined;
+    let candidateSpaceIds: SpaceId[] | undefined;
 
     if (pack.rules.spaceIds && pack.rules.spaceIds.length > 0) {
       // Expand descendant spaces for pack rule spaces when token permits descendants
-      const packSpaceSet = new Set<string>(pack.rules.spaceIds);
-      const childrenByParent = new Map<string, string[]>();
+      const packSpaceSet = new Set<SpaceId>(pack.rules.spaceIds);
+      const childrenByParent = new Map<SpaceId, SpaceId[]>();
       for (const s of allSpaces) {
         if (!s.parentId) continue;
         const arr = childrenByParent.get(s.parentId) ?? [];
@@ -218,7 +235,7 @@ export class ContextPackService {
       const intersection =
         allowedSpaces === "*"
           ? [...packSpaceSet]
-          : [...packSpaceSet].filter((id) => allowedSpaces.has(id as never));
+          : [...packSpaceSet].filter((id) => allowedSpaces.has(id));
       candidateSpaceIds = intersection;
     } else if (allowedSpaces !== "*") {
       candidateSpaceIds = [...allowedSpaces];
@@ -248,22 +265,6 @@ export class ContextPackService {
       }
     }
 
-    const { documents: docs } =
-      candidateSpaceIds && candidateSpaceIds.length === 0
-        ? { documents: [] as readonly DocumentSummary[] }
-        : await listAuthorizedSummaries(
-            {
-              documentRepo: this.deps.documentRepo,
-              spaceRepo: this.deps.spaceRepo,
-            },
-            principal,
-            {
-              allSpaces,
-              ...(candidateSpaceIds !== undefined ? { spaceIds: candidateSpaceIds as never } : {}),
-              includeSystem: pack.rules.excludeSystem === false,
-            },
-          );
-
     const cutoffIso =
       pack.rules.recentDays && pack.rules.recentDays > 0
         ? new Date(Date.now() - pack.rules.recentDays * 86_400_000).toISOString()
@@ -271,41 +272,47 @@ export class ContextPackService {
     const pinnedSet = new Set(pack.rules.pinnedDocIds ?? []);
     const ruleTags = pack.rules.tags ?? [];
     const ruleKinds = pack.rules.allowedKinds;
+    const scopeKinds = principal.scope.allowedKinds;
+    const effectiveAllowedKinds: readonly DocumentKind[] | undefined =
+      ruleKinds && scopeKinds
+        ? ruleKinds.filter((k) => scopeKinds.includes(k))
+        : (ruleKinds ?? scopeKinds);
 
-    const authorizedCandidates: AssembleContextPackCandidate[] = [];
-    for (const doc of docs) {
-      if (doc.trashedAt !== null) continue;
-      if (pack.rules.excludeSystem !== false && isSystemInternalDocument(doc)) continue;
+    const summaryEmpty =
+      (candidateSpaceIds !== undefined && candidateSpaceIds.length === 0) ||
+      (effectiveAllowedKinds !== undefined && effectiveAllowedKinds.length === 0);
 
-      const isExplicitlyPinned = pinnedSet.has(doc.id);
-      if (!isExplicitlyPinned) {
-        if (savedViewDocIds !== null && !savedViewDocIds.has(doc.id)) {
-          continue;
-        }
-        if (ruleKinds && ruleKinds.length > 0 && !ruleKinds.includes(doc.kind)) {
-          continue;
-        }
-        if (ruleTags.length > 0 && !ruleTags.some((t) => doc.tags.includes(t))) {
-          continue;
-        }
-        if (cutoffIso && doc.updatedAt < cutoffIso) {
-          continue;
-        }
-      }
+    const rawSummaries: readonly DocumentSummary[] = summaryEmpty
+      ? []
+      : await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+          ...(candidateSpaceIds !== undefined ? { spaceIds: candidateSpaceIds } : {}),
+          ...(effectiveAllowedKinds !== undefined ? { allowedKinds: effectiveAllowedKinds } : {}),
+          ...(ruleTags.length > 0 ? { tags: ruleTags } : {}),
+          ...(principal.scope.tagAllowlist !== undefined
+            ? { tagAllowlist: principal.scope.tagAllowlist }
+            : {}),
+          includeTrashed: false,
+          includeSystem: pack.rules.excludeSystem === false,
+          limit: null,
+        });
 
-      const fullDoc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, doc.id);
-      if (!fullDoc || fullDoc.trashedAt !== null) continue;
-      const bodyText = await this.buildCandidateBody(fullDoc);
-      authorizedCandidates.push({
-        doc: fullDoc,
-        bodyText,
-        explicitPinned: isExplicitlyPinned,
-      });
-    }
+    const filteredSummaries = rawSummaries.filter((doc) => {
+      if (pinnedSet.has(doc.id)) return false;
+      if (doc.trashedAt !== null) return false;
+      if (pack.rules.excludeSystem !== false && isSystemInternalDocument(doc)) return false;
+      if (savedViewDocIds !== null && !savedViewDocIds.has(doc.id)) return false;
+      if (cutoffIso && doc.updatedAt < cutoffIso) return false;
+      return evaluateScopeAccess(
+        principal.scope,
+        "read",
+        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+        allSpaces,
+      ).allowed;
+    });
 
-    // Also evaluate explicitly pinnedDocIds in case they live outside recentDays/savedView (still strictly enforced by TokenScope!)
+    // Evaluate explicitly pinnedDocIds first (they bypass recentDays/savedView, strictly enforced by TokenScope)
+    const pinnedCandidates: AssembleContextPackCandidate[] = [];
     for (const pinnedId of pinnedSet) {
-      if (authorizedCandidates.some((c) => c.doc.id === pinnedId)) continue;
       const doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, pinnedId);
       if (!doc || doc.trashedAt !== null) continue;
       if (pack.rules.excludeSystem !== false && isSystemInternalDocument(doc)) continue;
@@ -320,18 +327,88 @@ export class ContextPackService {
         continue;
       }
       const bodyText = await this.buildCandidateBody(doc);
-      authorizedCandidates.push({
+      pinnedCandidates.push({
         doc,
         bodyText,
         explicitPinned: true,
       });
     }
+    pinnedCandidates.sort((a, b) => b.doc.updatedAt.localeCompare(a.doc.updatedAt));
 
-    const rendered = assembleContextPack({
+    const budgetTokens = clamp(maxTokensOverride ?? pack.maxTokens, 100, 200_000);
+    const headerText = [
+      `# Context Pack: ${pack.name}`,
+      `URI: inkade://pack/${pack.slug}`,
+      ...(pack.description ? [pack.description] : []),
+      "",
+    ].join("\n");
+    let usedTokens = countBpeTokens(headerText);
+
+    const accountCandidateTokens = (doc: DocumentRecord, bodyText: string): boolean => {
+      const sectionHeader = buildCandidateSectionHeader(doc);
+      const sectionHeaderTokens = countBpeTokens(sectionHeader);
+      const remaining = budgetTokens - usedTokens;
+      if (remaining <= sectionHeaderTokens + 24) {
+        return false;
+      }
+      const cleanBody = bodyText.trim();
+      const bodyBudget = remaining - sectionHeaderTokens - 2;
+      const rawBodyTokens = countBpeTokens(cleanBody);
+      if (rawBodyTokens > bodyBudget) {
+        usedTokens = budgetTokens;
+        return true;
+      }
+      usedTokens += countBpeTokens(`${sectionHeader}${cleanBody}\n\n`);
+      return true;
+    };
+
+    for (const candidate of pinnedCandidates) {
+      accountCandidateTokens(candidate.doc, candidate.bodyText);
+    }
+
+    // Lazy-load remaining candidates (already ordered pinned DESC, updatedAt DESC by SQLite) until budget is reached
+    const lazyCandidates: AssembleContextPackCandidate[] = [];
+    let evaluatedSummaryCount = 0;
+    let consecutiveSkips = 0;
+
+    for (const summary of filteredSummaries) {
+      if (budgetTokens - usedTokens <= 48 || consecutiveSkips >= 4) {
+        break;
+      }
+      const fullDoc = await this.deps.documentRepo.getDocumentById(
+        principal.workspaceId,
+        summary.id,
+      );
+      evaluatedSummaryCount += 1;
+      if (!fullDoc || fullDoc.trashedAt !== null) continue;
+      const bodyText = await this.buildCandidateBody(fullDoc);
+      lazyCandidates.push({
+        doc: fullDoc,
+        bodyText,
+        explicitPinned: false,
+      });
+      const fitted = accountCandidateTokens(fullDoc, bodyText);
+      if (fitted) {
+        consecutiveSkips = 0;
+      } else {
+        consecutiveSkips += 1;
+      }
+    }
+
+    const unloadedOmittedCount = Math.max(0, filteredSummaries.length - evaluatedSummaryCount);
+    const baseRendered = assembleContextPack({
       pack,
-      candidates: authorizedCandidates,
+      candidates: [...pinnedCandidates, ...lazyCandidates],
       maxTokensOverride,
     });
+    const rendered: RenderedContextPack =
+      unloadedOmittedCount > 0
+        ? {
+            ...baseRendered,
+            truncated: true,
+            omittedCount: baseRendered.omittedCount + unloadedOmittedCount,
+          }
+        : baseRendered;
 
     if (principal.kind === "token" && this.audit) {
       await this.audit

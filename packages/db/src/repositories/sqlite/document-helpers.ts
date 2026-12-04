@@ -6,11 +6,14 @@ import {
   type ActorType,
   type DocumentRecord,
   type ExecutionMode,
+  type ExtractedWikilink,
 } from "@inkade/core";
-import { documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
+import { documentLinks, documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "../ports/document.port.ts";
 import {
+  nowIso,
   resolvePendingIncomingLinksSync,
+  resolveTargetDocIdSync,
   syncOutgoingLinksSync,
   upsertFtsEntrySync,
   type SqliteRepoContext,
@@ -179,6 +182,46 @@ export function restoreActiveOutlineNodesFtsSync(
   }
 }
 
+export function syncDocumentOutgoingLinksSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  sourceDocumentId: string,
+  sourceNodeId: string | null,
+  extracted: readonly ExtractedWikilink[],
+): void {
+  if (sourceNodeId === null) {
+    ctx.db
+      .delete(documentLinks)
+      .where(
+        and(eq(documentLinks.sourceDocumentId, sourceDocumentId), isNull(documentLinks.sourceNodeId)),
+      )
+      .run();
+  } else {
+    ctx.db
+      .delete(documentLinks)
+      .where(
+        and(eq(documentLinks.sourceDocumentId, sourceDocumentId), eq(documentLinks.sourceNodeId, sourceNodeId)),
+      )
+      .run();
+  }
+
+  if (extracted.length === 0) return;
+
+  const ts = nowIso();
+  const values = extracted.map((link) => ({
+    id: createId(ID_PREFIXES.link),
+    workspaceId,
+    sourceDocumentId,
+    sourceNodeId,
+    targetDocumentId: resolveTargetDocIdSync(ctx.sqlite, workspaceId, link.targetSlugOrTitle),
+    targetSlugOrTitle: link.targetSlugOrTitle,
+    anchorText: link.anchorText,
+    contextSnippet: link.contextSnippet,
+    createdAt: ts,
+  }));
+  ctx.db.insert(documentLinks).values(values).run();
+}
+
 export function finalizeCreatedDocumentSync(
   ctx: SqliteRepoContext,
   params: {
@@ -191,6 +234,7 @@ export function finalizeCreatedDocumentSync(
     readonly outlineSnapshotJson: string | null;
     readonly batchId?: string | null | undefined;
     readonly executionMode?: ExecutionMode | undefined;
+    readonly extractedWikilinks?: readonly ExtractedWikilink[] | undefined;
   },
 ): DocumentRecord {
   const { workspaceId, row } = params;
@@ -211,7 +255,11 @@ export function finalizeCreatedDocumentSync(
       createdAt: row.createdAt,
     })
     .run();
-  syncOutgoingLinksSync(ctx.sqlite, ctx.db, workspaceId, row.id, null, row.contentMarkdown);
+  if (params.extractedWikilinks !== undefined) {
+    syncDocumentOutgoingLinksSync(ctx, workspaceId, row.id, null, params.extractedWikilinks);
+  } else {
+    syncOutgoingLinksSync(ctx.sqlite, ctx.db, workspaceId, row.id, null, row.contentMarkdown);
+  }
   resolvePendingIncomingLinksSync(ctx.sqlite, workspaceId, {
     id: row.id,
     slug: row.slug,

@@ -26,68 +26,64 @@ function parseAst(markdown: string): Root {
   return markdownParser.parse(markdown);
 }
 
-function buildSectionIndex(markdown: string): InternalSectionEntry[] {
-  const tree = parseAst(markdown);
+function buildSectionIndexFromTree(
+  tree: Root,
+  markdownLength: number,
+): InternalSectionEntry[] {
   const slugger = new GithubSlugger();
-  const headings: Array<{
+  const entries: Array<{
     depth: number;
     text: string;
     slug: string;
+    path: string[];
+    slugPath: string[];
     startOffset: number;
     headingEndOffset: number;
+    endOffset: number;
   }> = [];
+  const stack: Array<{ depth: number; entryIdx: number }> = [];
 
   for (const child of tree.children) {
     if (child.type !== "heading") continue;
-    const heading = child;
-    const text = mdastToString(heading).trim();
+    const text = mdastToString(child).trim();
     const slug = slugger.slug(text || "section");
-    const startOffset = heading.position?.start.offset ?? 0;
-    const headingEndOffset = heading.position?.end.offset ?? startOffset;
-    headings.push({
-      depth: heading.depth,
-      text,
-      slug,
-      startOffset,
-      headingEndOffset,
-    });
-  }
+    const startOffset = child.position?.start.offset ?? 0;
+    const headingEndOffset = child.position?.end.offset ?? startOffset;
 
-  const stack: Array<{ depth: number; text: string; slug: string }> = [];
-  const rawPaths: Array<{ path: string[]; slugPath: string[] }> = [];
-
-  for (const h of headings) {
-    while (stack.length > 0 && (stack[stack.length - 1]?.depth ?? 0) >= h.depth) {
-      stack.pop();
-    }
-    stack.push({ depth: h.depth, text: h.text, slug: h.slug });
-    rawPaths.push({
-      path: stack.map((item) => item.text),
-      slugPath: stack.map((item) => item.slug),
-    });
-  }
-
-  return headings.map((h, idx) => {
-    let endOffset = markdown.length;
-    for (let j = idx + 1; j < headings.length; j++) {
-      const next = headings[j];
-      if (next && next.depth <= h.depth) {
-        endOffset = next.startOffset;
-        break;
+    while (stack.length > 0 && (entries[stack[stack.length - 1]!.entryIdx]?.depth ?? 0) >= child.depth) {
+      const closed = stack.pop();
+      if (closed) {
+        const closedEntry = entries[closed.entryIdx];
+        if (closedEntry) {
+          closedEntry.endOffset = startOffset;
+        }
       }
     }
-    const paths = rawPaths[idx] ?? { path: [h.text], slugPath: [h.slug] };
-    return {
-      depth: h.depth,
-      text: h.text,
-      slug: h.slug,
-      path: paths.path,
-      slugPath: paths.slugPath,
-      startOffset: h.startOffset,
-      headingEndOffset: h.headingEndOffset,
-      endOffset,
-    };
-  });
+
+    const parent = stack.length > 0 ? entries[stack[stack.length - 1]!.entryIdx] : undefined;
+    const path = parent ? [...parent.path, text] : [text];
+    const slugPath = parent ? [...parent.slugPath, slug] : [slug];
+
+    const entryIdx = entries.length;
+    entries.push({
+      depth: child.depth,
+      text,
+      slug,
+      path,
+      slugPath,
+      startOffset,
+      headingEndOffset,
+      endOffset: markdownLength,
+    });
+    stack.push({ depth: child.depth, entryIdx });
+  }
+
+  return entries;
+}
+
+function buildSectionIndex(markdown: string): InternalSectionEntry[] {
+  const tree = parseAst(markdown);
+  return buildSectionIndexFromTree(tree, markdown.length);
 }
 
 /**
@@ -181,6 +177,21 @@ export function trimReadableExcerpt(text: string, maxLength = 200): string {
   return `${sliced}…`;
 }
 
+function finalizePlainTextSegments(segments: readonly string[]): string {
+  return segments
+    .join(" ")
+    .replace(/\[\[([^[\]]+?)\]\]/g, (_, inner: string) => {
+      const pipeIdx = inner.indexOf("|");
+      if (pipeIdx >= 0) {
+        return inner.slice(pipeIdx + 1).trim();
+      }
+      const hashIdx = inner.indexOf("#");
+      return (hashIdx >= 0 ? inner.slice(0, hashIdx) : inner).trim();
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Converts Markdown into clean plain text suitable for FTS5 indexing.
  */
@@ -194,18 +205,7 @@ export function markdownToPlainText(
   const segments: string[] = [];
   collectPlainSegments(tree, segments, options);
 
-  return segments
-    .join(" ")
-    .replace(/\[\[([^[\]]+?)\]\]/g, (_, inner: string) => {
-      const pipeIdx = inner.indexOf("|");
-      if (pipeIdx >= 0) {
-        return inner.slice(pipeIdx + 1).trim();
-      }
-      const hashIdx = inner.indexOf("#");
-      return (hashIdx >= 0 ? inner.slice(0, hashIdx) : inner).trim();
-    })
-    .replace(/\s+/g, " ")
-    .trim();
+  return finalizePlainTextSegments(segments);
 }
 
 /**
@@ -358,6 +358,219 @@ function walkNonCodeTextNodes(node: Nodes, visitText: (value: string) => void): 
 const WIKILINK_REGEX = /\[\[([^[\]]+?)\]\]/g;
 const INLINE_TAG_REGEX = /(?:^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
 
+export interface ParsedMarkdownDocument {
+  readonly plainText: string;
+  readonly excerpt: string;
+  readonly inlineTags: readonly string[];
+  readonly wikilinks: readonly ExtractedWikilink[];
+  readonly sections: readonly TocEntry[];
+}
+
+function collectWikilinksFromText(value: string, results: ExtractedWikilink[]): void {
+  if (!value.includes("[[")) return;
+  WIKILINK_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = WIKILINK_REGEX.exec(value)) !== null) {
+    const inner = (match[1] ?? "").trim();
+    if (!inner) continue;
+
+    const pipeIndex = inner.indexOf("|");
+    const targetPart = (pipeIndex >= 0 ? inner.slice(0, pipeIndex) : inner).trim();
+    const aliasRaw = pipeIndex >= 0 ? inner.slice(pipeIndex + 1).trim() : "";
+    const alias = aliasRaw.length > 0 ? aliasRaw : null;
+
+    const hashIndex = targetPart.indexOf("#");
+    const targetSlugOrTitle = (
+      hashIndex >= 0 ? targetPart.slice(0, hashIndex) : targetPart
+    ).trim();
+    const anchorRaw = hashIndex >= 0 ? targetPart.slice(hashIndex + 1).trim() : "";
+    const anchorText = anchorRaw.length > 0 ? anchorRaw : null;
+
+    if (!targetSlugOrTitle) continue;
+
+    const snippetStart = Math.max(0, match.index - 40);
+    const snippetEnd = Math.min(value.length, match.index + match[0].length + 40);
+    const contextSnippet = value.slice(snippetStart, snippetEnd).replace(/\s+/g, " ").trim();
+
+    results.push({
+      raw: match[0],
+      targetSlugOrTitle,
+      anchorText,
+      alias,
+      contextSnippet,
+    });
+  }
+}
+
+function collectInlineTagsFromText(value: string, seen: Set<string>): void {
+  if (!value.includes("#")) return;
+  INLINE_TAG_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = INLINE_TAG_REGEX.exec(value)) !== null) {
+    const tag = match[1];
+    if (tag) {
+      seen.add(tag);
+    }
+  }
+}
+
+/**
+ * Parses Markdown into a single remark AST and synchronously derives plainText,
+ * excerpt, inlineTags, wikilinks, and section TOC entries in one pass.
+ */
+export function parseDocumentOnce(
+  markdown: string,
+  options?: { readonly excerptMaxLength?: number | undefined },
+): ParsedMarkdownDocument {
+  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const maxLength = options?.excerptMaxLength ?? 200;
+  if (!safeMarkdown.trim()) {
+    return {
+      plainText: "",
+      excerpt: "",
+      inlineTags: [],
+      wikilinks: [],
+      sections: [],
+    };
+  }
+
+  const tree = parseAst(safeMarkdown);
+  const sections: TocEntry[] = buildSectionIndexFromTree(tree, safeMarkdown.length).map(
+    ({ depth, text, slug, path, startOffset, endOffset }) => ({
+      depth,
+      text,
+      slug,
+      path,
+      startOffset,
+      endOffset,
+    }),
+  );
+
+  const plainSegments: string[] = [];
+  const excerptSegments: string[] = [];
+  const wikilinks: ExtractedWikilink[] = [];
+  const seenTags = new Set<string>();
+
+  function walkOnce(node: Nodes, inPlainBlock: boolean, inLinkOrDef: boolean): void {
+    if (node.type === "code") {
+      if (!inPlainBlock) {
+        const lang = (node.lang ?? "").trim().toLowerCase();
+        if (
+          lang !== "inkade-view" &&
+          lang !== "inkade_view" &&
+          lang !== INKADE_PENDING_FENCE_LANG
+        ) {
+          if (lang === INKADE_ARTIFACT_FENCE_LANG || lang === "inkade_artifact") {
+            const payload = parseInkadeArtifactPayload(node.value ?? "");
+            if (payload.title) {
+              plainSegments.push(payload.title);
+            }
+          } else {
+            const text = mdastToString(node).trim();
+            if (text) plainSegments.push(text);
+          }
+        }
+      }
+      return;
+    }
+
+    if (node.type === "inlineCode") {
+      if (!inPlainBlock) {
+        const text = node.value.trim();
+        if (text) {
+          plainSegments.push(text);
+          excerptSegments.push(text);
+        }
+      }
+      return;
+    }
+
+    if (node.type === "html") {
+      return;
+    }
+
+    if (node.type === "text") {
+      if (!inPlainBlock) {
+        const text = node.value.trim();
+        if (text) {
+          plainSegments.push(text);
+          excerptSegments.push(text);
+        }
+      }
+      collectWikilinksFromText(node.value, wikilinks);
+      if (!inLinkOrDef) {
+        collectInlineTagsFromText(node.value, seenTags);
+      }
+      return;
+    }
+
+    if (
+      node.type === "heading" ||
+      node.type === "paragraph" ||
+      node.type === "tableCell"
+    ) {
+      if (!inPlainBlock) {
+        const text = mdastToString(node).trim();
+        if (text) {
+          plainSegments.push(text);
+          excerptSegments.push(text);
+        }
+      }
+      if ("children" in node && Array.isArray(node.children)) {
+        for (const child of node.children) {
+          walkOnce(child, true, inLinkOrDef);
+        }
+      }
+      return;
+    }
+
+    const nextInLinkOrDef =
+      inLinkOrDef || node.type === "link" || node.type === "definition";
+    if ("children" in node && Array.isArray(node.children)) {
+      for (const child of node.children) {
+        walkOnce(child, inPlainBlock, nextInLinkOrDef);
+      }
+    }
+  }
+
+  walkOnce(tree, false, false);
+
+  return {
+    plainText: finalizePlainTextSegments(plainSegments),
+    excerpt: trimReadableExcerpt(finalizePlainTextSegments(excerptSegments), maxLength),
+    inlineTags: [...seenTags],
+    wikilinks,
+    sections,
+  };
+}
+
+const RECENT_PARSE_CACHE_MAX = 4;
+const recentParseCache = new Map<string, ParsedMarkdownDocument>();
+
+/**
+ * Bounded micro-cache over `parseDocumentOnce` for write paths where service-layer
+ * scope validation and repo persistence inspect the exact same Markdown payload.
+ */
+export function parseDocumentOnceCached(markdown: string): ParsedMarkdownDocument {
+  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  if (!safeMarkdown.trim()) {
+    return parseDocumentOnce(safeMarkdown);
+  }
+  const cached = recentParseCache.get(safeMarkdown);
+  if (cached) {
+    return cached;
+  }
+  const parsed = parseDocumentOnce(safeMarkdown);
+  if (recentParseCache.size >= RECENT_PARSE_CACHE_MAX) {
+    const oldestKey = recentParseCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      recentParseCache.delete(oldestKey);
+    }
+  }
+  recentParseCache.set(safeMarkdown, parsed);
+  return parsed;
+}
+
 /**
  * Extracts `[[target]]`, `[[target#anchor]]`, `[[target|alias]]`, and `[[target#anchor|alias]]`
  * from Markdown text nodes (ignoring fenced and inline code).
@@ -368,38 +581,7 @@ export function extractWikilinks(markdown: string): ExtractedWikilink[] {
   const results: ExtractedWikilink[] = [];
 
   walkNonCodeTextNodes(tree, (value) => {
-    WIKILINK_REGEX.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = WIKILINK_REGEX.exec(value)) !== null) {
-      const inner = (match[1] ?? "").trim();
-      if (!inner) continue;
-
-      const pipeIndex = inner.indexOf("|");
-      const targetPart = (pipeIndex >= 0 ? inner.slice(0, pipeIndex) : inner).trim();
-      const aliasRaw = pipeIndex >= 0 ? inner.slice(pipeIndex + 1).trim() : "";
-      const alias = aliasRaw.length > 0 ? aliasRaw : null;
-
-      const hashIndex = targetPart.indexOf("#");
-      const targetSlugOrTitle = (
-        hashIndex >= 0 ? targetPart.slice(0, hashIndex) : targetPart
-      ).trim();
-      const anchorRaw = hashIndex >= 0 ? targetPart.slice(hashIndex + 1).trim() : "";
-      const anchorText = anchorRaw.length > 0 ? anchorRaw : null;
-
-      if (!targetSlugOrTitle) continue;
-
-      const snippetStart = Math.max(0, match.index - 40);
-      const snippetEnd = Math.min(value.length, match.index + match[0].length + 40);
-      const contextSnippet = value.slice(snippetStart, snippetEnd).replace(/\s+/g, " ").trim();
-
-      results.push({
-        raw: match[0],
-        targetSlugOrTitle,
-        anchorText,
-        alias,
-        contextSnippet,
-      });
-    }
+    collectWikilinksFromText(value, results);
   });
 
   return results;
@@ -424,14 +606,7 @@ export function extractInlineTags(markdown: string): string[] {
       return;
     }
     if (node.type === "text") {
-      INLINE_TAG_REGEX.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = INLINE_TAG_REGEX.exec(node.value)) !== null) {
-        const tag = match[1];
-        if (tag) {
-          seen.add(tag);
-        }
-      }
+      collectInlineTagsFromText(node.value, seen);
       return;
     }
     if ("children" in node && Array.isArray(node.children)) {
