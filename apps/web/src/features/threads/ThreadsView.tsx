@@ -283,56 +283,64 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
             defaultWidth={340}
             desktopBreakpoint="lg"
             header={
-              <div className="flex flex-col gap-2 border-b border-border/60 px-2.5 py-2">
+              <div className="border-b border-border/50 px-2.5 py-2">
                 <Input
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder={t("threads.searchPlaceholder")}
-                  size="sm"
+                  size="xs"
                   startAddon={<MagnifierIcon />}
                   value={searchText}
                 />
-                <div className="flex flex-wrap items-center gap-1">
-                  {ASK_VIEWS.map((view) => (
-                    <Button
-                      aria-pressed={askView === view}
-                      key={view}
-                      onClick={() => setAskView(view)}
-                      size="xs"
-                      type="button"
-                      variant={askView === view ? "secondary" : "ghost"}
-                    >
-                      {askViewLabel[view]}
-                      <span className="font-mono text-[10px] tabular-nums opacity-60">
-                        {askCounts[view]}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-                {availableHostKinds.length > 1 ? (
-                  <SegmentedControl size="sm">
-                    <SegmentedControlItem
-                      data-pressed={kindFilter === "all" ? "" : undefined}
-                      onClick={() => setKindFilter("all")}
-                    >
-                      {t("common.all")}
-                    </SegmentedControlItem>
-                    {availableHostKinds.map((kind) => (
-                      <SegmentedControlItem
-                        data-pressed={kindFilter === kind ? "" : undefined}
-                        key={kind}
-                        onClick={() => setKindFilter(kind)}
-                      >
-                        {formatAdeKindLabel(kind, t)}
-                      </SegmentedControlItem>
-                    ))}
-                  </SegmentedControl>
-                ) : null}
               </div>
             }
             maxWidth={480}
             minWidth={272}
             mobileStacked
             pane="threadsList"
+            secondaryFilters={
+              <div className="flex flex-col gap-1.5 border-b border-border/50 px-2.5 py-1.5">
+                <SegmentedControl className="w-full" size="sm">
+                  {ASK_VIEWS.map((view) => (
+                    <SegmentedControlItem
+                      aria-pressed={askView === view}
+                      className="min-w-0 flex-1 justify-center gap-1 px-1"
+                      data-pressed={askView === view ? "" : undefined}
+                      key={view}
+                      onClick={() => setAskView(view)}
+                      title={askViewLabel[view]}
+                    >
+                      <span className="truncate">{askViewLabel[view]}</span>
+                      {askCounts[view] > 0 ? (
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                          {askCounts[view]}
+                        </span>
+                      ) : null}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+                {availableHostKinds.length > 1 ? (
+                  <SegmentedControl className="w-full" size="sm">
+                    <SegmentedControlItem
+                      className="min-w-0 flex-1 justify-center px-1.5"
+                      data-pressed={kindFilter === "all" ? "" : undefined}
+                      onClick={() => setKindFilter("all")}
+                    >
+                      <span className="truncate">{t("common.all")}</span>
+                    </SegmentedControlItem>
+                    {availableHostKinds.map((kind) => (
+                      <SegmentedControlItem
+                        className="min-w-0 flex-1 justify-center px-1.5"
+                        data-pressed={kindFilter === kind ? "" : undefined}
+                        key={kind}
+                        onClick={() => setKindFilter(kind)}
+                      >
+                        <span className="truncate">{formatAdeKindLabel(kind, t)}</span>
+                      </SegmentedControlItem>
+                    ))}
+                  </SegmentedControl>
+                ) : null}
+              </div>
+            }
             resizeAriaLabel={t("threads.resizeListAria")}
             testId="threads-list-pane"
           >

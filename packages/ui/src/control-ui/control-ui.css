@@ -207,6 +207,10 @@
   :where([data-control-family="button"][data-control="true"][data-size="lg"]) {
     --cui-button-icon: 1.125rem;
   }
+  /* Keep loading buttons crisp and high-contrast so the centered spinner stays legible. */
+  :where([data-control-family="button"][data-control="true"][data-loading]) {
+    --disabled-opacity: 0.85;
+  }
 }
 
 /* Keep the command palette header divider on the outer row only and align subtle dividers. */

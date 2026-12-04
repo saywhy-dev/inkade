@@ -209,6 +209,9 @@
   :where([data-control-family="button"][data-control="true"][data-size="lg"]) {
     --cui-button-icon: 1.125rem;
   }
+  :where([data-control-family="button"][data-control="true"][data-loading]) {
+    --disabled-opacity: 0.85;
+  }
 }
 
 /* Restore Dialog/Drawer vertical gap when a <form> wraps Panel + Footer. */

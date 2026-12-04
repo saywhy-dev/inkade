@@ -122,7 +122,7 @@ export function Button({
     <CuButton
       {...props}
       className={cn(
-        "relative cursor-pointer data-loading:select-none data-loading:text-transparent",
+        "relative cursor-pointer data-loading:select-none",
         SVG_CLASSES,
         appearance.className,
         className,
@@ -137,14 +137,24 @@ export function Button({
       type={render ? undefined : (type ?? "button")}
       variant={appearance.variant}
     >
-      {children}
       {loading ? (
-        <Spinner
-          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
-          data-slot="button-loading-indicator"
-          size="xs"
-        />
-      ) : null}
+        <>
+          <span
+            aria-hidden="true"
+            className="invisible inline-flex min-w-0 items-center justify-center gap-[inherit]"
+          >
+            {children}
+          </span>
+          <span
+            className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+            data-slot="button-loading-indicator"
+          >
+            <Spinner size="xs" />
+          </span>
+        </>
+      ) : (
+        children
+      )}
     </CuButton>
   );
 }

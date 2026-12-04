@@ -41,8 +41,8 @@
   }
 
   [data-skin="mastra"] :where([data-control-family="button"][data-control="true"][data-variant="solid"]) {
-    --cui-button-press-background: color-mix(in srgb, var(--foreground) 60%, var(--background));
-    --cui-button-hover-background: color-mix(in srgb, var(--foreground) 75%, var(--background));
+    --cui-button-press-background: color-mix(in oklch, var(--primary) 76%, var(--background));
+    --cui-button-hover-background: color-mix(in oklch, var(--primary) 86%, var(--background));
     --cui-button-shadow: none;
   }
 
@@ -60,18 +60,18 @@
     --cui-button-press-background: oklch(0.4 0.15 24);
   }
 
-  [data-skin="mastra"] :where([data-control-family="button"][data-control="true"]:is(:disabled, [data-disabled], [aria-disabled="true"])) {
+  [data-skin="mastra"] :where([data-control-family="button"][data-control="true"]:is(:disabled, [data-disabled], [aria-disabled="true"]):not([data-loading])) {
     --cui-button-foreground: var(--muted-foreground);
   }
 
   [data-skin="mastra"]
-    :where([data-control-family="button"][data-variant="surface"]:is(:disabled, [data-disabled], [aria-disabled="true"])) {
+    :where([data-control-family="button"][data-variant="surface"]:is(:disabled, [data-disabled], [aria-disabled="true"]):not([data-loading])) {
     --cui-button-background: var(--hover-fill);
   }
 
-  [data-skin="mastra"] :where([data-control-family="button"][data-variant="solid"]:is(:disabled, [data-disabled], [aria-disabled="true"])) {
-    --cui-button-background: color-mix(in srgb, var(--foreground) 45%, var(--background));
-    --cui-button-foreground: oklch(from var(--background) l c h / 0.75);
+  [data-skin="mastra"] :where([data-control-family="button"][data-variant="solid"]:is(:disabled, [data-disabled], [aria-disabled="true"]):not([data-loading])) {
+    --cui-button-background: color-mix(in oklch, var(--primary) 45%, var(--background));
+    --cui-button-foreground: oklch(from var(--primary-foreground) l c h / 0.85);
   }
 
   [data-skin="mastra"]

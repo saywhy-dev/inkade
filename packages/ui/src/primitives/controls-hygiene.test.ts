@@ -65,6 +65,9 @@ describe("controls-hygiene", () => {
     expect(loadingHtml).toContain("disabled");
     expect(loadingHtml).toContain('data-control-ui="spinner"');
     expect(loadingHtml).toContain('data-slot="button-loading-indicator"');
+    expect(loadingHtml).toContain('data-slot="root"');
+    expect(loadingHtml).toContain("invisible");
+    expect(loadingHtml).not.toContain("data-loading:text-transparent");
     expect(loadingHtml).toContain("sr-only");
   });
 
