@@ -85,6 +85,8 @@ export interface WakeRepo {
   ): Promise<readonly WakeEnvelope[]>;
   /** Moves pending events to `skipped` without delivering them; returns how many left the queue. */
   markWakeEventsSkipped(workspaceId: string, wakeIds: readonly WakeEventId[]): Promise<number>;
+  /** Skips up to `limit` pending events whose document is trashed; returns how many left the queue. */
+  skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number>;
   /** Expires pending events created before `olderThanIso`; returns how many left the queue. */
   expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number>;
   claimPendingWakeEvents(

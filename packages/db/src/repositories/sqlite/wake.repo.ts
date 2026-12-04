@@ -25,6 +25,7 @@ import {
   listBridgeSessionsSync,
   listPendingWakeEventsSync,
   markWakeEventsSkippedSync,
+  skipPendingWakeEventsOnTrashedDocumentsSync,
   upsertBridgeSessionSync,
 } from "./wake-helpers.ts";
 
@@ -58,6 +59,12 @@ export class SqliteWakeRepo implements WakeRepo {
 
   markWakeEventsSkipped(workspaceId: string, wakeIds: readonly string[]): Promise<number> {
     return syncToPromise(() => markWakeEventsSkippedSync(this.ctx, workspaceId, wakeIds));
+  }
+
+  skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number> {
+    return syncToPromise(() =>
+      skipPendingWakeEventsOnTrashedDocumentsSync(this.ctx, workspaceId, limit),
+    );
   }
 
   expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number> {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { asUserId, type InkadeEvent } from "@inkade/core";
+import { asUserId, type DocumentId, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
 import type { Principal } from "./types.ts";
@@ -33,6 +33,204 @@ function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
   const content = result.content as Array<{ type: string; text?: string }>;
   return content.find((c) => c.type === "text")?.text ?? "";
 }
+
+describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
+  const seedPendingWake = async (
+    instance: Awaited<ReturnType<typeof startTestServer>>["instance"],
+    doc: { readonly id: DocumentId; readonly title: string },
+    index: number,
+  ): Promise<string> => {
+    const createdAt = new Date(Date.now() - (1000 - index) * 1000).toISOString();
+    const { wake } = await instance.repos.wake.enqueueOrCoalesceWakeEvent(DEFAULT_WORKSPACE_ID, {
+      bindingId: null,
+      documentId: doc.id,
+      targetAdeKind: null,
+      targetExternalThreadId: null,
+      targetWorkspacePath: null,
+      senderKind: "system",
+      senderName: "Seeder",
+      reason: "approval_decision",
+      summary: `Seed ${index}`,
+      formattedPromptText: `Seed ${index}`,
+      sourcePayload: {
+        kind: "inkade.wake.v1",
+        wakeId: `wke_seed_${index}` as never,
+        reason: "approval_decision",
+        senderKind: "system",
+        senderName: "Seeder",
+        documentId: doc.id,
+        documentTitle: doc.title,
+        summary: `Seed ${index}`,
+        createdAt,
+      },
+      dedupeKey: null,
+      createdAt,
+    });
+    return wake.id;
+  };
+
+  test("a token cannot read or claim wakes owned by another token's session, even when forging its session id", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+
+    const doc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "article",
+      title: "B Session Target",
+      contentMarkdown: "# B only",
+    });
+
+    const scope = {
+      permission: "write" as const,
+      spaceIds: [DEFAULT_SPACE_IDS.inbox],
+      includeDescendants: true,
+      denyHardDelete: true,
+    };
+    const tokenA = await ownerSdk.tokens.create({ name: "token-a", scope });
+    const tokenB = await ownerSdk.tokens.create({ name: "token-b", scope });
+
+    const principalFor = (token: typeof tokenA["token"]): Principal => ({
+      kind: "token",
+      tokenId: token.id,
+      tokenName: token.name,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      scope: token.scope,
+      actorType: "agent",
+      actorId: token.id,
+    });
+    const principalA = principalFor(tokenA.token);
+    const principalB = principalFor(tokenB.token);
+
+    // B registers its bridge session with its own token, which records ownership.
+    await instance.services.wake.heartbeatBridgeSession(principalB, {
+      harnessName: "codex",
+      adeKind: "codex",
+      externalThreadId: "thr_owned_by_b",
+      workspacePath: "/repo/b",
+    });
+
+    const wake = await instance.services.wake.enqueueWake(makeOwnerPrincipal(), {
+      documentId: doc.id,
+      reason: "blocking_reply",
+      summary: "Secret for B",
+      messageText: "Only B may read this reply",
+      targetAdeKind: "codex",
+      targetExternalThreadId: "thr_owned_by_b",
+    });
+    expect(wake.targetTokenId).toBe(tokenB.token.id);
+
+    // A forges B's externalThreadId in the body.
+    const forgedBody = await instance.services.wake.pollWakeEvents(principalA, {
+      adeKind: "codex",
+      externalThreadId: "thr_owned_by_b",
+    });
+    expect(forgedBody).toHaveLength(0);
+
+    // A forges B's session in the x-inkade-session-id header.
+    const forgedHeader = await instance.services.wake.pollWakeEvents(principalA, {}, {
+      host: "codex",
+      sessionId: "thr_owned_by_b",
+    });
+    expect(forgedHeader).toHaveLength(0);
+
+    // A cannot reach it even with no filters at all.
+    expect(await instance.services.wake.pollWakeEvents(principalA, {})).toHaveLength(0);
+
+    // B's own poll still receives the complete wake.
+    const ownPoll = await instance.services.wake.pollWakeEvents(principalB, {}, {
+      host: "codex",
+      sessionId: "thr_owned_by_b",
+    });
+    expect(ownPoll).toHaveLength(1);
+    expect(ownPoll[0]?.id).toBe(wake.id);
+    expect(ownPoll[0]?.formattedPromptText).toContain("Only B may read this reply");
+  });
+
+  test("skips trashed-document pending wakes so 60 dead rows cannot head-of-line block a live wake", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const liveDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Live Wake Target",
+      contentMarkdown: "# Live",
+    });
+    const deadDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Trashed Wake Target",
+      contentMarkdown: "# Dead",
+    });
+
+    let firstDeadWakeId = "";
+    for (let i = 0; i < 60; i += 1) {
+      const wakeId = await seedPendingWake(instance, deadDoc, i);
+      if (i === 0) firstDeadWakeId = wakeId;
+    }
+    await ownerSdk.documents.trash(deadDoc.id);
+
+    const liveWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
+      documentId: liveDoc.id,
+      reason: "blocking_reply",
+      summary: "Live reply",
+      messageText: "Live wake body",
+    });
+
+    const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
+    expect(polled.map((w) => w.id)).toEqual([liveWake.id]);
+
+    // Dead rows left the queue instead of accumulating as pending.
+    const stillPending = await instance.repos.wake.listPendingWakeEvents(DEFAULT_WORKSPACE_ID, {
+      limit: 100,
+    });
+    expect(stillPending).toHaveLength(0);
+    const firstDead = await instance.repos.wake.getWakeEventById(
+      DEFAULT_WORKSPACE_ID,
+      firstDeadWakeId,
+    );
+    expect(firstDead?.deliveryStatus).toBe("skipped");
+  });
+
+  test("stays under 15ms when 1,000 pending wakes belong to trashed documents", async () => {
+    const { baseUrl, instance } = await startPhase48Server();
+    const ownerSdk = createInkadeClient({ baseUrl });
+    const ownerPrincipal = makeOwnerPrincipal();
+
+    const liveDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Perf Live Doc",
+      contentMarkdown: "# Perf",
+    });
+    const deadDoc = await ownerSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Perf Dead Doc",
+      contentMarkdown: "# Perf dead",
+    });
+
+    for (let i = 0; i < 1000; i += 1) {
+      await seedPendingWake(instance, deadDoc, i);
+    }
+    await ownerSdk.documents.trash(deadDoc.id);
+    const liveWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
+      documentId: liveDoc.id,
+      reason: "blocking_reply",
+      summary: "Perf live reply",
+      messageText: "Perf live body",
+    });
+
+    const startedMs = performance.now();
+    const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
+    const elapsedMs = performance.now() - startedMs;
+
+    expect(polled.map((w) => w.id)).toEqual([liveWake.id]);
+    expect(elapsedMs).toBeLessThan(15);
+    console.log(`[SZ-09] pollWakeEvents with 1,000 dead wakes: ${elapsedMs.toFixed(2)} ms`);
+  });
+});
 
 describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", () => {
   test("coalesces steering/comment wakes within 1.5s and downgrades trust to collaborator", async () => {

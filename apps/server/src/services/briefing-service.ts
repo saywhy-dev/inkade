@@ -1,5 +1,4 @@
 import {
-  ADMIN_USER_SCOPE,
   asApiTokenId,
   asDocumentId,
   BRIEFING_PRESET_TEMPLATES,
@@ -20,6 +19,7 @@ import {
   type BriefingCitation,
   type BriefingJobId,
   type BriefingRunId,
+  type BriefingSourcesConfig,
   type BriefingTriggerKind,
   type CreateBriefingJobInput,
   type DocumentId,
@@ -37,6 +37,7 @@ import {
 import {
   DEFAULT_SPACE_IDS,
   type AiConfigRepo,
+  type BriefingJobCreationAudit,
   type BriefingRepo,
   type ContextPackRepo,
   type DocumentRepo,
@@ -552,6 +553,37 @@ export class BriefingService {
     return enrichJobNextRun(job);
   }
 
+  /**
+   * A job may only read sources the caller can read right now. `sources.spaceIds` is a
+   * declaration of intent, so it is authorised before it is persisted — otherwise a
+   * one-space token could schedule a job that reads the whole workspace.
+   */
+  private assertSourcesWithinScope(
+    scope: TokenScope,
+    sources: BriefingSourcesConfig,
+    allSpaces: readonly Space[],
+  ): void {
+    if (sources.spaceIds === "*") {
+      if (scope.spaceIds === "*") return;
+      // "*" is only honest when it covers every live space the caller could reach.
+      for (const space of allSpaces) {
+        assertScope(scope, "read", { spaceId: space.id, resourceType: "space" }, allSpaces);
+      }
+      return;
+    }
+    for (const spaceId of sources.spaceIds) {
+      assertScope(scope, "read", { spaceId, resourceType: "space" }, allSpaces);
+    }
+  }
+
+  /** Audit columns recorded on the job so a schedule run never has to guess a scope. */
+  private creationAudit(principal: Principal): BriefingJobCreationAudit {
+    return {
+      createdByTokenId: principal.kind === "token" ? principal.tokenId : null,
+      creatorScope: principal.scope,
+    };
+  }
+
   async createJob(
     principal: Principal,
     rawInput: CreateBriefingJobInput,
@@ -571,6 +603,7 @@ export class BriefingService {
       { spaceId: targetSpaceId, resourceType: "space" },
       allSpaces,
     );
+    this.assertSourcesWithinScope(principal.scope, input.sources, allSpaces);
 
     if (input.executionPath === "external_ade" && input.bindingId) {
       const binding = await this.deps.threadBindingRepo.getThreadBindingById(
@@ -585,6 +618,7 @@ export class BriefingService {
     const created = await this.deps.briefingRepo.createBriefingJob(
       principal.workspaceId,
       input,
+      this.creationAudit(principal),
     );
     const enriched = enrichJobNextRun(created);
     this.scheduleSingleJob(enriched);
@@ -637,10 +671,14 @@ export class BriefingService {
 
     validateScheduleConfig(input.cronExpr ?? existing.cronExpr, input.timezone ?? existing.timezone);
 
+    // Validate the merged result so a partial update cannot widen the read surface.
+    const nextSources = input.sources ?? existing.sources;
+    this.assertSourcesWithinScope(principal.scope, nextSources, allSpaces);
+
     const updated = await this.deps.briefingRepo.updateBriefingJob(
       principal.workspaceId,
       jobId,
-      input,
+      { ...input, ...this.creationAudit(principal) },
     );
     const enriched = enrichJobNextRun(updated);
     this.scheduleSingleJob(enriched);
@@ -798,7 +836,8 @@ export class BriefingService {
     });
   }
 
-  private async executeScheduledJob(
+  /** Cron entry point: runs the job strictly as its creator, never as an admin. */
+  async executeScheduledJob(
     workspaceId: WorkspaceId,
     jobId: BriefingJobId,
   ): Promise<void> {
@@ -811,19 +850,14 @@ export class BriefingService {
         return;
       }
 
-      const targetSpaceId = this.resolveTargetSpaceId(job, allSpaces);
-      const tokenId = job.tokenRuleId ?? asApiTokenId("tok_briefing_scheduler");
-      const scheduledPrincipal: Principal = {
-        kind: "token",
-        tokenId,
-        tokenName: `briefing:${job.name}`,
-        workspaceId,
-        scope: ADMIN_USER_SCOPE,
-        actorType: "agent",
-        actorId: tokenId,
-      };
+      const scheduled = await this.resolveScheduledPrincipal(workspaceId, job, allSpaces);
+      if (typeof scheduled === "string") {
+        await this.recordScheduledFailure(workspaceId, job, scheduled);
+        return;
+      }
 
-      await this.executeJob(scheduledPrincipal, job, allSpaces, targetSpaceId, {
+      const targetSpaceId = this.resolveTargetSpaceId(job, allSpaces);
+      await this.executeJob(scheduled, job, allSpaces, targetSpaceId, {
         triggerKind: "schedule",
       });
     } catch (err) {
@@ -833,6 +867,73 @@ export class BriefingService {
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  /**
+   * Scheduled runs carry the scope the job was saved under. A legacy row without one,
+   * or a creator token that has since been revoked, fails closed instead of widening.
+   */
+  private async resolveScheduledPrincipal(
+    workspaceId: WorkspaceId,
+    job: AgentBriefingJobRecord,
+    allSpaces: readonly Space[],
+  ): Promise<Principal | string> {
+    const creatorScope = job.creatorScope ?? null;
+    if (creatorScope === null) {
+      return "Legacy briefing job missing creator scope; re-save job to authorize";
+    }
+
+    const creatorTokenId = job.createdByTokenId ?? null;
+    let scope: TokenScope = creatorScope;
+    if (creatorTokenId !== null) {
+      const tokenRecord = await this.deps.tokenRuleRepo.getApiTokenById(
+        workspaceId,
+        creatorTokenId,
+      );
+      if (
+        !tokenRecord ||
+        tokenRecord.revokedAt !== null ||
+        (tokenRecord.expiresAt !== null && Date.parse(tokenRecord.expiresAt) <= Date.now())
+      ) {
+        return "Briefing creator token is missing, revoked, or expired; re-save job to authorize";
+      }
+      scope = intersectTokenScopes(creatorScope, tokenRecord.scope, allSpaces, {
+        forceDenyHardDelete: true,
+      });
+    }
+
+    const actorId = creatorTokenId ?? job.tokenRuleId ?? asApiTokenId("tok_briefing_scheduler");
+    return {
+      kind: "token",
+      tokenId: actorId,
+      tokenName: `briefing:${job.name}`,
+      workspaceId,
+      scope,
+      actorType: "agent",
+      actorId,
+    };
+  }
+
+  /** Records the refusal as an inspected failed run without touching any workspace data. */
+  private async recordScheduledFailure(
+    workspaceId: WorkspaceId,
+    job: AgentBriefingJobRecord,
+    message: string,
+  ): Promise<void> {
+    const nowIso = new Date().toISOString();
+    await this.deps.briefingRepo.createBriefingRun(workspaceId, {
+      jobId: job.id,
+      triggerKind: "schedule",
+      status: "failed",
+      errorMessage: message,
+      startedAt: nowIso,
+      finishedAt: nowIso,
+      durationMs: 0,
+    });
+    await this.deps.briefingRepo.updateBriefingJob(workspaceId, job.id, {
+      lastRunAt: nowIso,
+      lastStatus: "failed",
+    });
   }
 
   private async resolveExecutionScope(

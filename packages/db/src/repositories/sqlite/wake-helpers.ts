@@ -7,6 +7,7 @@ import {
   gte,
   inArray,
   isNull,
+  isNotNull,
   lt,
   or,
   sql,
@@ -318,6 +319,47 @@ export function markWakeEventsSkippedSync(
         eq(threadWakeEvents.workspaceId, workspaceId),
         inArray(threadWakeEvents.id, [...wakeIds]),
         eq(threadWakeEvents.deliveryStatus, "pending"),
+      ),
+    )
+    .returning({ id: threadWakeEvents.id })
+    .all();
+  return skipped.length;
+}
+
+/**
+ * Drops pending events whose document is in the trash. The queue head is never purged
+ * otherwise, so deleted documents would grow the table forever. Bounded per call so an
+ * interactive poll never pays for a large backlog in one go.
+ */
+export function skipPendingWakeEventsOnTrashedDocumentsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  limit: number,
+): number {
+  const deadIds = ctx.db
+    .select({ id: threadWakeEvents.id })
+    .from(threadWakeEvents)
+    .innerJoin(documents, eq(documents.id, threadWakeEvents.documentId))
+    .where(
+      and(
+        eq(threadWakeEvents.workspaceId, workspaceId),
+        eq(threadWakeEvents.deliveryStatus, "pending"),
+        isNotNull(documents.trashedAt),
+      ),
+    )
+    .limit(limit)
+    .all()
+    .map((row) => row.id);
+  if (deadIds.length === 0) return 0;
+
+  const skipped = ctx.db
+    .update(threadWakeEvents)
+    .set({ deliveryStatus: "skipped" })
+    .where(
+      and(
+        eq(threadWakeEvents.workspaceId, workspaceId),
+        eq(threadWakeEvents.deliveryStatus, "pending"),
+        inArray(threadWakeEvents.id, deadIds),
       ),
     )
     .returning({ id: threadWakeEvents.id })

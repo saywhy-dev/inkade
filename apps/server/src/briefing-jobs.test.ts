@@ -3,8 +3,10 @@ import {
   asAgentStepId,
   todayLocalDateString,
   type InkadeEvent,
+  type BriefingSourcesConfig,
+  type SpaceId,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
@@ -86,6 +88,203 @@ async function collectSseEvents(
   void loop;
   return { events, stop };
 }
+
+describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
+  const JOB_SOURCES: BriefingSourcesConfig = {
+    spaceIds: [DEFAULT_SPACE_IDS.inbox],
+    includeClipsLastDays: 30,
+    includeRssFeeds: true,
+    includeTasks: true,
+    contextPackIds: [],
+    maxItemsPerSource: 10,
+  };
+
+  const createJobInput = (overrides: Record<string, unknown> = {}) => ({
+    name: "Scoped Scheduler",
+    cronExpr: "0 8 * * *",
+    timezone: "UTC",
+    executionPath: "builtin_rag" as const,
+    promptTemplate: "Summarize recent inbox captures.",
+    sources: { ...JOB_SOURCES },
+    target: { mode: "daily_section" as const, sectionHeading: "## Scoped Digest" },
+    enabled: true,
+    ...overrides,
+  });
+
+  test("rejects sources.spaceIds outside the caller's token scope on create and update", async () => {
+    const { baseUrl } = await startBriefingTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const foreignSpace = await sdk.spaces.create({ name: "Foreign Vault", defaultKind: "article" });
+
+    const restricted = await sdk.tokens.create({
+      name: "inbox-daily-only",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const restrictedSdk = createInkadeClient({ baseUrl, token: restricted.rawToken });
+
+    for (const spaceIds of ["*", [foreignSpace.id]] as ("*" | SpaceId[])[]) {
+      let createErr: unknown = null;
+      try {
+        await restrictedSdk.briefings.createJob(
+          createJobInput({ sources: { ...JOB_SOURCES, spaceIds } }),
+        );
+      } catch (err) {
+        createErr = err;
+      }
+      expect(createErr).toBeInstanceOf(InkadeApiError);
+      expect((createErr as InkadeApiError).status).toBe(403);
+      expect((createErr as InkadeApiError).code).toBe("FORBIDDEN");
+    }
+
+    // The same token may create a job declaring only the spaces it can read today.
+    const allowed = await restrictedSdk.briefings.createJob(createJobInput());
+    expect(allowed.sources.spaceIds).toEqual([DEFAULT_SPACE_IDS.inbox]);
+
+    for (const spaceIds of ["*", [foreignSpace.id]] as ("*" | SpaceId[])[]) {
+      let updateErr: unknown = null;
+      try {
+        await restrictedSdk.briefings.updateJob(allowed.id, {
+          sources: { ...JOB_SOURCES, spaceIds },
+        });
+      } catch (err) {
+        updateErr = err;
+      }
+      expect(updateErr).toBeInstanceOf(InkadeApiError);
+      expect((updateErr as InkadeApiError).status).toBe(403);
+      expect((updateErr as InkadeApiError).code).toBe("FORBIDDEN");
+    }
+
+    // A rejected update leaves the persisted sources untouched.
+    const unchanged = await restrictedSdk.briefings.getJob(allowed.id);
+    expect(unchanged.sources.spaceIds).toEqual([DEFAULT_SPACE_IDS.inbox]);
+  });
+
+  test("runs scheduled jobs under the creator's persisted scope, never admin scope, even if stored sources were widened", async () => {
+    const { baseUrl, instance } = await startBriefingTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const foreignSpace = await sdk.spaces.create({ name: "Executive Vault", defaultKind: "article" });
+    const foreignDoc = await sdk.documents.create({
+      spaceId: foreignSpace.id,
+      kind: "article",
+      title: "Vault Salary Tables",
+      contentMarkdown: "Confidential compensation formula unique-vault-marker.",
+      tags: ["vault"],
+    });
+    const inboxDoc = await sdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "clip",
+      title: "Inbox Rendering Clip",
+      contentMarkdown: "Frame pipelining notes for the scheduled digest run.",
+      sourceUrl: "https://example.com/inbox-rendering",
+    });
+    await sdk.search.reindex();
+
+    const creator = await sdk.tokens.create({
+      name: "scheduler-creator",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const creatorSdk = createInkadeClient({ baseUrl, token: creator.rawToken });
+    const job = await creatorSdk.briefings.createJob(createJobInput());
+
+    const stored = await instance.repos.briefing.getBriefingJobById(DEFAULT_WORKSPACE_ID, job.id);
+    expect(stored?.createdByTokenId).toBe(creator.token.id);
+    expect(stored?.creatorScope?.spaceIds).toEqual([
+      DEFAULT_SPACE_IDS.inbox,
+      DEFAULT_SPACE_IDS.daily,
+    ]);
+
+    // Tamper with the stored declaration: the schedule path must still obey creatorScope.
+    await instance.repos.briefing.updateBriefingJob(DEFAULT_WORKSPACE_ID, job.id, {
+      sources: { ...JOB_SOURCES, spaceIds: "*" },
+    });
+
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, job.id);
+
+    const runs = await sdk.briefings.listRuns({ jobId: job.id });
+    const latest = runs[0];
+    expect(latest?.status).toBe("succeeded");
+    expect(latest?.citations.some((c) => c.docId === foreignDoc.id)).toBe(false);
+    expect(latest?.citations.every((c) => c.spaceId !== foreignSpace.id)).toBe(true);
+    expect(latest?.citations.some((c) => c.docId === inboxDoc.id)).toBe(true);
+  });
+
+  test("fails closed with a recorded run for legacy jobs without creator scope and for revoked creator tokens", async () => {
+    const { baseUrl, instance } = await startBriefingTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const creator = await sdk.tokens.create({
+      name: "revoked-creator",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox, DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const creatorSdk = createInkadeClient({ baseUrl, token: creator.rawToken });
+
+    // Legacy row written before creator_scope_json existed: no audit columns at all.
+    const legacy = await instance.repos.briefing.createBriefingJob(
+      DEFAULT_WORKSPACE_ID,
+      {
+        name: "Legacy Scheduler",
+        description: "",
+        cronExpr: "0 7 * * *",
+        timezone: "UTC",
+        executionPath: "builtin_rag",
+        promptTemplate: "Legacy job without a recorded creator.",
+        sources: { ...JOB_SOURCES },
+        target: {
+          mode: "daily_section",
+          sectionHeading: "## Legacy Digest",
+          targetSpaceId: null,
+          titleTemplate: "Legacy · {{date}}",
+          tags: ["briefing"],
+        },
+        enabled: true,
+      },
+    );
+    expect(legacy.creatorScope ?? null).toBeNull();
+
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, legacy.id);
+
+    const legacyRuns = await sdk.briefings.listRuns({ jobId: legacy.id });
+    expect(legacyRuns).toHaveLength(1);
+    expect(legacyRuns[0]?.status).toBe("failed");
+    expect(legacyRuns[0]?.errorMessage).toContain(
+      "Legacy briefing job missing creator scope; re-save job to authorize",
+    );
+    const legacyJob = await sdk.briefings.getJob(legacy.id);
+    expect(legacyJob.lastStatus).toBe("failed");
+    const today = todayLocalDateString();
+    const daily = await sdk.documents.getDaily(today);
+    expect(daily.nodes.some((n) => n.contentMarkdown.includes("Legacy Digest"))).toBe(false);
+
+    // Revoked creator token: recorded failure, no data written.
+    const revokedJob = await creatorSdk.briefings.createJob(createJobInput());
+    await sdk.tokens.revoke(creator.token.id);
+
+    await instance.services.briefing.executeScheduledJob(DEFAULT_WORKSPACE_ID, revokedJob.id);
+
+    const revokedRuns = await sdk.briefings.listRuns({ jobId: revokedJob.id });
+    expect(revokedRuns[0]?.status).toBe("failed");
+    expect(revokedRuns[0]?.errorMessage).toContain("revoked, or expired");
+    const dailyAfter = await sdk.documents.getDaily(today);
+    expect(dailyAfter.nodes.some((n) => n.contentMarkdown.includes("Scoped Digest"))).toBe(false);
+  });
+});
 
 describe("Phase 46: Scheduled Agent Briefings", () => {
   test("validates Cron expressions and IANA timezones and computes nextRunAt across presets", async () => {

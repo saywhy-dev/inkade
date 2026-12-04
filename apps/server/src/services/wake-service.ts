@@ -8,9 +8,11 @@ import {
   InkadeError,
   normalizeHostKind,
   pickLeastTrustedWakeSender,
+  resolveAllowedSpaceIds,
   type AckWakeEventInput,
   type AdeKind,
   type AdeThreadBinding,
+  type ApiTokenId,
   type BridgeSessionRecord,
   type DocumentId,
   type DocumentRecord,
@@ -43,6 +45,11 @@ export const WAKE_RATE_LIMIT_MAX_PER_MIN = 20;
 export const WAKE_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_WAIT_TIMEOUT_MS = 25_000;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
+const WAKE_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Per-poll sweep budget for dead queue entries, so cleanup never spikes one poll. */
+const WAKE_TRASHED_SWEEP_LIMIT = 200;
+/** Bridge sessions keep their owning token in `capabilities` so wakes can be addressed to it. */
+const BRIDGE_TOKEN_CAPABILITY_KEY = "inkadeTokenId";
 
 export interface WakeServiceRepos {
   readonly threadBindingRepo: ThreadBindingRepo;
@@ -125,6 +132,42 @@ export class WakeService {
     return bindingId
       ? `${workspaceId}:bnd:${bindingId}`
       : `${workspaceId}:doc:${documentId}`;
+  }
+
+  /** The token that registered a bridge session owns every wake addressed to that thread. */
+  private ownerTokenIdOfSession(
+    session: BridgeSessionRecord | null | undefined,
+  ): ApiTokenId | null {
+    const raw = session?.capabilities[BRIDGE_TOKEN_CAPABILITY_KEY];
+    return typeof raw === "string" && raw.startsWith(`${ID_PREFIXES.apiToken}_`)
+      ? (raw as ApiTokenId)
+      : null;
+  }
+
+  private async findRegisteredSession(
+    workspaceId: WorkspaceId,
+    externalThreadId: string | null | undefined,
+  ): Promise<BridgeSessionRecord | null> {
+    if (!externalThreadId) return null;
+    const sessions = await this.repos.wakeRepo.listBridgeSessions(workspaceId, {
+      includeOffline: true,
+    });
+    return sessions.find((s) => s.externalThreadId === externalThreadId) ?? null;
+  }
+
+  /**
+   * True when the session was registered by a different token, so a forged
+   * `x-inkade-session-id` header can never open somebody else's queue.
+   */
+  private async isForeignSession(
+    principal: Principal,
+    externalThreadId: string | null | undefined,
+  ): Promise<boolean> {
+    if (principal.kind !== "token") return false;
+    const ownerTokenId = this.ownerTokenIdOfSession(
+      await this.findRegisteredSession(principal.workspaceId, externalThreadId),
+    );
+    return ownerTokenId !== null && ownerTokenId !== principal.tokenId;
   }
 
   private pruneAndCountMemoryDispatches(key: string, nowMs: number): number {
@@ -291,6 +334,14 @@ export class WakeService {
       resolvedBinding?.externalWorkspaceId ??
       null;
 
+    // Wakes are addressed to the token that registered the target thread, so no other
+    // token can read or claim them later.
+    const targetTokenId =
+      this.ownerTokenIdOfSession(resolvedBridgeSession) ??
+      this.ownerTokenIdOfSession(
+        await this.findRegisteredSession(principal.workspaceId, targetExternalThreadId),
+      );
+
     // Never allow an API token principal to forge "owner" sender trust.
     let senderKind: WakeSenderKind =
       input.senderKind ?? (principal.kind === "user" ? "owner" : "system");
@@ -354,6 +405,7 @@ export class WakeService {
         targetAdeKind,
         targetExternalThreadId,
         targetWorkspacePath,
+        targetTokenId,
         senderKind,
         senderName,
         reason: input.reason,
@@ -411,10 +463,31 @@ export class WakeService {
     principal: Principal,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
-    const result = await this.repos.wakeRepo.upsertBridgeSession(
-      principal.workspaceId,
-      input,
+    const existingOwnerTokenId = this.ownerTokenIdOfSession(
+      await this.findRegisteredSession(principal.workspaceId, input.externalThreadId),
     );
+    if (
+      existingOwnerTokenId !== null &&
+      principal.kind === "token" &&
+      existingOwnerTokenId !== principal.tokenId
+    ) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        `Bridge session "${input.externalThreadId}" is bound to another API token`,
+      );
+    }
+
+    // The registering token owns the thread; a human heartbeat keeps an existing binding.
+    const ownerTokenId = principal.kind === "token" ? principal.tokenId : existingOwnerTokenId;
+    const capabilities =
+      ownerTokenId === null
+        ? input.capabilities
+        : { ...input.capabilities, [BRIDGE_TOKEN_CAPABILITY_KEY]: ownerTokenId };
+
+    const result = await this.repos.wakeRepo.upsertBridgeSession(principal.workspaceId, {
+      ...input,
+      ...(capabilities !== undefined ? { capabilities } : {}),
+    });
     this.sseHub.publish({
       type: "bridge.session.updated",
       workspaceId: principal.workspaceId,
@@ -433,6 +506,17 @@ export class WakeService {
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]> {
     return this.repos.wakeRepo.listBridgeSessions(principal.workspaceId, options);
+  }
+
+  private async evictDeadPendingWakeEvents(workspaceId: WorkspaceId): Promise<void> {
+    await this.repos.wakeRepo.skipPendingWakeEventsOnTrashedDocuments(
+      workspaceId,
+      WAKE_TRASHED_SWEEP_LIMIT,
+    );
+    await this.repos.wakeRepo.expireStalePendingWakeEvents(
+      workspaceId,
+      new Date(Date.now() - WAKE_PENDING_MAX_AGE_MS).toISOString(),
+    );
   }
 
   async pollWakeEvents(
@@ -485,17 +569,50 @@ export class WakeService {
     }
 
     const ctx = bridgeContext;
-    const candidates = await this.repos.wakeRepo.listPendingWakeEvents(
-      principal.workspaceId,
-      {
-        adeKind: input.adeKind ?? ctx?.host,
-        externalThreadId: input.externalThreadId ?? ctx?.sessionId,
-        workspacePath: input.workspacePath ?? ctx?.workspacePath,
-        bindingId: input.bindingId,
-        documentId: input.documentId,
-        limit: input.limit ?? 50,
-      },
+    const resolvedExternalThreadId = input.externalThreadId ?? ctx?.sessionId;
+
+    // A session registered by another token is off limits, whatever header claims it.
+    if (await this.isForeignSession(principal, resolvedExternalThreadId)) {
+      return [];
+    }
+
+    await this.evictDeadPendingWakeEvents(principal.workspaceId);
+
+    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+    const pageOptions = {
+      adeKind: input.adeKind ?? ctx?.host,
+      externalThreadId: resolvedExternalThreadId,
+      workspacePath: input.workspacePath ?? ctx?.workspacePath,
+      bindingId: input.bindingId,
+      documentId: input.documentId,
+      excludeTrashedDocuments: true,
+      ...(allowedSpaces === "*"
+        ? {}
+        : { allowedSpaceIds: [...allowedSpaces] }),
+      limit: input.limit ?? 50,
+    };
+
+    // An event carrying a `targetTokenId` belongs to exactly that token; only events
+    // nobody owns yet stay claimable by any authenticated token.
+    const pages = await Promise.all(
+      principal.kind === "token"
+        ? [
+            this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+              ...pageOptions,
+              targetTokenId: principal.tokenId,
+            }),
+            this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+              ...pageOptions,
+              targetTokenId: null,
+            }),
+          ]
+        : [this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, pageOptions)],
     );
+
+    const candidates = pages
+      .flat()
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, pageOptions.limit);
 
     if (candidates.length === 0) {
       return [];
