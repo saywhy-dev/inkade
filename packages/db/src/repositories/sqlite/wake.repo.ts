@@ -62,7 +62,7 @@ export class SqliteWakeRepo implements WakeRepo {
   }
 
   skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number> {
-    return syncToPromise(() =>
+    return this.ctx.tx.runAtomic(() =>
       skipPendingWakeEventsOnTrashedDocumentsSync(this.ctx, workspaceId, limit),
     );
   }
