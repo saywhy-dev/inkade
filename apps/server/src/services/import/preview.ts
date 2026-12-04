@@ -1,0 +1,138 @@
+import type {
+  ImportConflictPolicy,
+  ImportPreviewInput,
+  ImportPreviewItem,
+  ImportPreviewResult,
+  Space,
+} from "@inkade/core";
+import type { Principal } from "../../types.ts";
+import { getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { parseImportBundle } from "./bundle.ts";
+import { createFingerprintMatcher, findExistingMatch } from "./matching.ts";
+import { resolveTargetSpace } from "./target-space.ts";
+import type { ImportServiceDeps, ParsedImportDocCandidate } from "./types.ts";
+
+/**
+ * Dry run of an import: parses the payload, resolves the target Space, then reports per document
+ * whether it would be created / overwritten / renamed / skipped, plus what would be created around
+ * it (folder Spaces, schema fields, attachments, wikilinks to rebind). Writes nothing.
+ */
+export async function planImportPreview(
+  deps: ImportServiceDeps,
+  principal: Principal,
+  input: ImportPreviewInput,
+): Promise<ImportPreviewResult> {
+  const bundle = parseImportBundle(input);
+  const { space: rootSpace } = await resolveTargetSpace(
+    deps,
+    principal,
+    input.targetSpaceId,
+    input.format,
+  );
+  const policy: ImportConflictPolicy = input.conflictPolicy ?? "rename";
+  const existingDocs = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
+    includeTrashed: false,
+    includeSystem: false,
+    limit: null,
+  });
+  const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  const matchFingerprint = createFingerprintMatcher(
+    deps.documentRepo,
+    principal.workspaceId,
+    existingDocs,
+  );
+
+  const tally = {
+    documentsToCreate: 0,
+    documentsToUpdate: 0,
+    documentsSkipped: 0,
+    wikilinksToRebind: 0,
+  };
+  const plannedSpaces = new Set<string>();
+  const items: ImportPreviewItem[] = [];
+
+  for (const doc of bundle.docs) {
+    const folderPath = doc.folderSegments.join("/");
+    const matchedSpace = findFolderSpace(allSpaces, doc, rootSpace);
+    if (folderPath && !matchedSpace) {
+      plannedSpaces.add(folderPath);
+    }
+
+    const existing = await findExistingMatch(
+      doc,
+      existingDocs,
+      matchedSpace?.id ?? rootSpace.id,
+      matchFingerprint,
+    );
+    const action = resolvePreviewAction(policy, Boolean(existing), tally);
+    tally.wikilinksToRebind += doc.rawWikilinksCount;
+    items.push({
+      sourcePath: doc.sourcePath,
+      title: doc.title,
+      kind: doc.kind,
+      targetSpaceName: doc.folderSegments.at(-1) ?? rootSpace.name,
+      action,
+      wikilinksCount: doc.rawWikilinksCount,
+      attachmentCount: doc.localAttachmentRefs.length,
+      tags: doc.tags,
+      schemaFieldsCount: Object.keys(doc.properties).length,
+      dedupeMatchedDocId: existing?.id ?? null,
+    });
+  }
+
+  return {
+    format: input.format,
+    targetSpaceId: rootSpace.id,
+    conflictPolicy: policy,
+    totalFiles: bundle.docs.length + bundle.attachments.length,
+    documentsToCreate: tally.documentsToCreate,
+    documentsToUpdate: tally.documentsToUpdate,
+    documentsSkipped: tally.documentsSkipped,
+    spacesToCreate: plannedSpaces.size,
+    schemaFieldsToAdd: bundle.schemas.reduce((acc, s) => acc + s.fields.length, 0),
+    attachmentsToImport: bundle.attachments.length,
+    wikilinksToRebind: tally.wikilinksToRebind,
+    warnings: bundle.warnings,
+    items,
+  };
+}
+
+/** The existing child Space named after the candidate's first folder segment, if any. */
+function findFolderSpace(
+  allSpaces: readonly Space[],
+  doc: ParsedImportDocCandidate,
+  rootSpace: Space,
+): Space | undefined {
+  if (doc.folderSegments.length === 0) return rootSpace;
+  return allSpaces.find(
+    (s) =>
+      s.archivedAt === null &&
+      s.parentId === rootSpace.id &&
+      s.name.toLowerCase() === doc.folderSegments[0]?.toLowerCase(),
+  );
+}
+
+function resolvePreviewAction(
+  policy: ImportConflictPolicy,
+  hasExisting: boolean,
+  tally: {
+    documentsToCreate: number;
+    documentsToUpdate: number;
+    documentsSkipped: number;
+  },
+): ImportPreviewItem["action"] {
+  if (!hasExisting) {
+    tally.documentsToCreate += 1;
+    return "create";
+  }
+  if (policy === "skip") {
+    tally.documentsSkipped += 1;
+    return "skip";
+  }
+  if (policy === "overwrite") {
+    tally.documentsToUpdate += 1;
+    return "overwrite";
+  }
+  tally.documentsToCreate += 1;
+  return "rename";
+}

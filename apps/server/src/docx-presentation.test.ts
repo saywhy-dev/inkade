@@ -8,7 +8,7 @@ import {
 import { deriveDocumentTrustTier } from "./lib/trust.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { parseDocxPackageFiles } from "./lib/docx.ts";
+import { parseDocxPackageFiles } from "./lib/docx/import.ts";
 import { buildDocxBytesFromMarkdown } from "./services/docx-codec.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 

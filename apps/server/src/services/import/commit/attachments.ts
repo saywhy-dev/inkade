@@ -1,0 +1,47 @@
+import type { AttachmentId } from "@inkade/core";
+import type { ImportCommitContext } from "./context.ts";
+import type { AttachmentDownload, ParsedImportDocCandidate } from "../types.ts";
+
+/**
+ * Uploads every attachment of the bundle before documents are written, so Obsidian `![[img]]`
+ * embeds and DOCX media can bind to a real download URL in the first pass. Returned ids feed the
+ * batch rollback ledger.
+ */
+export async function uploadImportedAttachments(ctx: ImportCommitContext): Promise<{
+  readonly attachmentIds: readonly AttachmentId[];
+}> {
+  const attachmentIds: AttachmentId[] = [];
+  for (const att of ctx.bundle.attachments) {
+    const uploaded = await ctx.deps.attachmentService.uploadAttachment(ctx.principal, {
+      filename: att.filename,
+      mimeType: att.mimeType,
+      bytes: att.bytes,
+    });
+    attachmentIds.push(uploaded.attachment.id);
+    const entry: AttachmentDownload = {
+      url: uploaded.downloadUrl,
+      filename: uploaded.attachment.filename,
+    };
+    ctx.attachmentDownloadByKey.set(att.sourcePath.toLowerCase(), entry);
+    ctx.attachmentDownloadByKey.set(att.filename.toLowerCase(), entry);
+  }
+  return { attachmentIds };
+}
+
+/** Replaces DOCX `docx-media://` placeholders with the uploaded attachment download URLs. */
+export function rewriteDocxMediaReferences(
+  markdown: string,
+  candidate: ParsedImportDocCandidate,
+  attachmentDownloadByKey: ReadonlyMap<string, AttachmentDownload>,
+): string {
+  if (!candidate.docxMediaRewrites || candidate.docxMediaRewrites.length === 0) {
+    return markdown;
+  }
+  let next = markdown;
+  for (const rewrite of candidate.docxMediaRewrites) {
+    const uploaded = attachmentDownloadByKey.get(rewrite.attachmentKey.toLowerCase());
+    if (!uploaded) continue;
+    next = next.replaceAll(rewrite.placeholderUrl, uploaded.url);
+  }
+  return next;
+}

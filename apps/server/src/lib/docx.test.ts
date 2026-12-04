@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { InkadeError } from "@inkade/core";
-import { markdownToDocxFiles, parseDocxPackageFiles } from "./docx.ts";
+import { markdownToDocxFiles } from "./docx/export.ts";
+import { parseDocxPackageFiles } from "./docx/import.ts";
 
 const TINY_PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,

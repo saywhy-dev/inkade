@@ -4,7 +4,8 @@ import {
   type MarkdownToDocxOptions,
   type ParsedDocxDocument,
 } from "@inkade/core";
-import { markdownToDocxBytes, parseDocxPackageFiles } from "../lib/docx.ts";
+import { markdownToDocxBytes } from "../lib/docx/export.ts";
+import { parseDocxPackageFiles } from "../lib/docx/import.ts";
 import { safeUnzipEntries } from "../lib/safe-unzip.ts";
 
 const DEFAULT_MAX_DOCX_ENTRIES = 2000;

@@ -1,0 +1,97 @@
+import type {
+  DocumentId,
+  DocumentKind,
+  DocumentRecord,
+  PropertyFieldDefinition,
+} from "@inkade/core";
+import type {
+  DocumentRepo,
+  PropertySchemaRepo,
+  RevisionLinkRepo,
+  SpaceRepo,
+} from "@inkade/db";
+import type { SseHub } from "../../realtime/sse-hub.ts";
+import type { Principal } from "../../types.ts";
+import type { AttachmentService } from "../attachment-service.ts";
+import type { AuditService } from "../audit-service.ts";
+import type { DocumentService } from "../document-service.ts";
+
+/** Exactly the collaborators `ImportService` needs; the constructor takes this shape. */
+export interface ImportServiceDeps {
+  readonly documentRepo: DocumentRepo;
+  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly spaceRepo: SpaceRepo;
+  readonly propertySchemaRepo: PropertySchemaRepo;
+  readonly documentService: DocumentService;
+  readonly attachmentService: AttachmentService;
+  readonly auditService: AuditService;
+  readonly sseHub: SseHub;
+  readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
+}
+
+/** Where an imported attachment ended up, so Markdown/embeds can be pointed at it. */
+export interface AttachmentDownload {
+  readonly url: string;
+  readonly filename: string;
+}
+
+/** One file of an import payload, already unzipped (or synthesized from a single text payload). */
+export interface ZipEntryFile {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+/** A parsed document candidate, format-agnostic: everything the commit stage needs to write it. */
+export interface ParsedImportDocCandidate {
+  readonly sourcePath: string;
+  readonly folderSegments: readonly string[];
+  readonly title: string;
+  readonly kind: DocumentKind;
+  readonly markdownBody: string;
+  readonly tags: readonly string[];
+  readonly aliases: readonly string[];
+  readonly properties: Record<string, unknown>;
+  readonly sourceUrl?: string | undefined;
+  readonly sourceMeta?: Record<string, unknown> | undefined;
+  readonly contentFingerprint: string;
+  readonly rawWikilinksCount: number;
+  readonly localAttachmentRefs: readonly string[];
+  readonly notionLinkTargets?:
+    | readonly {
+        readonly rawHref: string;
+        readonly strippedTitle: string;
+      }[]
+    | undefined;
+  readonly docxMediaRewrites?:
+    | readonly {
+        readonly placeholderUrl: string;
+        readonly attachmentKey: string;
+      }[]
+    | undefined;
+}
+
+export interface ParsedImportAttachmentCandidate {
+  readonly sourcePath: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface ParsedSchemaFieldPlan {
+  readonly folderPath: string;
+  readonly fields: readonly PropertyFieldDefinition[];
+}
+
+/** Output of the per-format parsers; the only input the commit stage reads. */
+export interface ParsedImportBundle {
+  readonly docs: readonly ParsedImportDocCandidate[];
+  readonly attachments: readonly ParsedImportAttachmentCandidate[];
+  readonly schemas: readonly ParsedSchemaFieldPlan[];
+  readonly warnings: readonly string[];
+}
+
+/** A created/updated document plus the candidate it came from, reused by the rebind pass. */
+export interface ImportedDocument {
+  readonly doc: DocumentRecord;
+  readonly candidate: ParsedImportDocCandidate;
+}
