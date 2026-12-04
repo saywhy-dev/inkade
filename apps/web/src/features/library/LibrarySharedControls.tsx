@@ -46,21 +46,30 @@ export function SortColumnHeader({
   activeField,
   direction,
   onToggle,
+  onClick,
 }: {
-  readonly label: string;
-  readonly field: DocumentSortField;
-  readonly activeField: DocumentSortField;
-  readonly direction: SortDirection;
-  readonly onToggle: (field: DocumentSortField) => void;
+  readonly label: React.ReactNode;
+  readonly field?: DocumentSortField | undefined;
+  readonly activeField?: DocumentSortField | undefined;
+  readonly direction: SortDirection | false;
+  readonly onToggle?: ((field: DocumentSortField) => void) | undefined;
+  readonly onClick?: ((event: React.MouseEvent<HTMLButtonElement>) => void) | undefined;
 }): React.ReactElement {
-  const isActive = activeField === field;
+  const isActive =
+    field !== undefined && activeField !== undefined ? activeField === field : direction !== false;
   return (
     <button
       className={cn(
         "inline-flex cursor-pointer items-center gap-1 font-medium transition-colors hover:text-foreground",
         isActive ? "text-foreground" : "text-muted-foreground",
       )}
-      onClick={() => onToggle(field)}
+      onClick={(event) => {
+        if (onClick) {
+          onClick(event);
+        } else if (field !== undefined && onToggle) {
+          onToggle(field);
+        }
+      }}
       type="button"
     >
       <span>{label}</span>
@@ -71,7 +80,7 @@ export function SortColumnHeader({
           <ArrowDownIcon className="size-3" />
         )
       ) : (
-        <SortVerticalIcon className="size-3 opacity-45" />
+        <SortVerticalIcon className="size-3 opacity-60" />
       )}
     </button>
   );

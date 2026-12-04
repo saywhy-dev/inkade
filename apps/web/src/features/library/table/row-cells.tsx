@@ -1,0 +1,250 @@
+import {
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
+  TASK_PRIORITIES,
+  type TaskPriority,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Badge,
+  Button,
+  cn,
+  DocumentKindIcon,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
+  SpaceColorBadge,
+  SpaceIcon,
+} from "@inkade/ui";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
+import type React from "react";
+import { TASK_PRIORITY_STYLES } from "../../kanban/task-styles.ts";
+import { ClipFavicon } from "../../shared/clip-media.tsx";
+import { extractDisplayProperties } from "../../shell/typed-properties.ts";
+import { DOC_PRIORITY_BADGE_LABELS, extractDocPriority } from "../types.ts";
+
+export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <DocumentKindIcon kind={doc.kind} size="xs" />
+      <span className="truncate font-medium text-foreground">{doc.title}</span>
+      {doc.unreadAgentUpdate && (
+        <span
+          aria-label={t("library.unreadAgentUpdate")}
+          className="size-1.5 shrink-0 rounded-full bg-primary"
+          title={t("library.unreadAgentUpdate")}
+        />
+      )}
+      {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-amber-400" />}
+    </div>
+  );
+}
+
+export function SpaceMenuCell({
+  doc,
+  space,
+  activeSpaces,
+  onMoveSpace,
+}: {
+  readonly doc: DocumentSummary;
+  readonly space: Space | undefined;
+  readonly activeSpaces: readonly Space[];
+  readonly onMoveSpace: (docId: DocumentSummary["id"], spaceId: SpaceId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <Menu>
+        <MenuTrigger
+          render={
+            <button
+              aria-label={t("library.quickMoveSpaceAria")}
+              className="inline-flex max-w-32 cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-xs text-foreground/85 transition-colors hover:bg-muted"
+              type="button"
+            />
+          }
+        >
+          <SpaceColorBadge color={space?.color} size="sm" />
+          <span className="truncate">{space?.name ?? "—"}</span>
+        </MenuTrigger>
+        <MenuPopup align="start">
+          {activeSpaces.map((s) => (
+            <MenuItem key={s.id} onClick={() => onMoveSpace(doc.id, s.id)}>
+              <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
+              <span>{s.name}</span>
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
+
+export function PriorityCellEditor({
+  doc,
+  open,
+  isReadOnly,
+  isPending,
+  onOpenChange,
+  onSelectPriority,
+}: {
+  readonly doc: DocumentSummary;
+  readonly open: boolean;
+  readonly isReadOnly: boolean;
+  readonly isPending: boolean;
+  readonly onOpenChange: (nextOpen: boolean) => void;
+  readonly onSelectPriority: (priority: TaskPriority) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const docPriority = extractDocPriority(doc);
+  const priorityStyle = TASK_PRIORITY_STYLES[docPriority];
+
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <Popover onOpenChange={onOpenChange} open={open}>
+        <PopoverTrigger
+          render={
+            <button
+              aria-label={t("library.quickEditPriorityAria")}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-60",
+                docPriority !== "none"
+                  ? priorityStyle.pillClass
+                  : "border-transparent text-muted-foreground hover:border-border hover:bg-muted",
+              )}
+              data-testid={`library-inline-priority-${doc.id}`}
+              disabled={isReadOnly || isPending}
+              type="button"
+            />
+          }
+        >
+          {docPriority !== "none" && (
+            <span className={cn("size-1.5 rounded-full", priorityStyle.dotClass)} />
+          )}
+          <span>{DOC_PRIORITY_BADGE_LABELS[docPriority]}</span>
+        </PopoverTrigger>
+        <PopoverPopup align="start" className="w-40" viewportClassName="p-1.5">
+          <div className="flex flex-col gap-0.5">
+            {TASK_PRIORITIES.map((p) => {
+              const active = docPriority === p;
+              const pStyle = TASK_PRIORITY_STYLES[p];
+              return (
+                <button
+                  className={cn(
+                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-accent",
+                    active && "bg-accent font-medium",
+                  )}
+                  key={p}
+                  onClick={() => onSelectPriority(p)}
+                  type="button"
+                >
+                  <span className="flex items-center gap-1.5">
+                    {p !== "none" && (
+                      <span className={cn("size-2 rounded-full", pStyle.dotClass)} />
+                    )}
+                    <span>
+                      {p === "none" ? t("library.priorityNone") : DOC_PRIORITY_BADGE_LABELS[p]}
+                    </span>
+                  </span>
+                  {active && <CheckIcon className="size-3.5 text-primary" />}
+                </button>
+              );
+            })}
+          </div>
+        </PopoverPopup>
+      </Popover>
+    </div>
+  );
+}
+
+export function PropertiesBadgeCell({ doc }: { readonly doc: DocumentSummary }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const propsInfo = extractDisplayProperties(doc);
+  const visibleProps = propsInfo.allEntries.slice(0, 2);
+  if (visibleProps.length === 0 && !propsInfo.sourceDomain) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {propsInfo.sourceDomain && (
+        <span
+          className="inline-flex min-w-0 max-w-36 items-center gap-1.5 text-[11px] text-muted-foreground"
+          title={propsInfo.sourceDomain}
+        >
+          <ClipFavicon
+            className="size-3.5"
+            domain={propsInfo.sourceDomain}
+            faviconUrl={propsInfo.faviconUrl}
+          />
+          <span className="truncate">{propsInfo.sourceDomain}</span>
+        </span>
+      )}
+      {visibleProps
+        .filter((p) => !(p.key === "sourceUrl" && propsInfo.sourceDomain))
+        .map((prop) => (
+          <Badge key={prop.key} size="sm" variant="outline">
+            <span className="text-muted-foreground">
+              {prop.labelKey ? t(prop.labelKey) : prop.key}
+            </span>
+            <span className="max-w-24 truncate">{prop.displayValue}</span>
+          </Badge>
+        ))}
+    </div>
+  );
+}
+
+export function RowActionsCell({
+  doc,
+  isLgUp,
+  onTogglePin,
+  onSplit,
+  onOpen,
+}: {
+  readonly doc: DocumentSummary;
+  readonly isLgUp: boolean;
+  readonly onTogglePin: (doc: DocumentSummary) => void;
+  readonly onSplit: (doc: DocumentSummary) => void;
+  readonly onOpen: (doc: DocumentSummary) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+      <Button
+        aria-label={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
+        onClick={() => onTogglePin(doc)}
+        size="icon-xs"
+        title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
+        variant="ghost"
+      >
+        {doc.pinned ? (
+          <PinOffIcon className="text-muted-foreground" />
+        ) : (
+          <PinIcon className="text-muted-foreground/70" />
+        )}
+      </Button>
+      {isLgUp && (
+        <Button
+          aria-label={t("library.openInSplitPane")}
+          onClick={() => onSplit(doc)}
+          size="icon-xs"
+          title={t("library.openInSplitPane")}
+          variant="ghost"
+        >
+          <Columns2Icon />
+        </Button>
+      )}
+      <Button onClick={() => onOpen(doc)} size="xs" variant="ghost">
+        {t("library.openAction")}
+      </Button>
+    </div>
+  );
+}

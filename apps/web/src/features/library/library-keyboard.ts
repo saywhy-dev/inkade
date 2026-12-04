@@ -1,0 +1,99 @@
+import type { DocumentId, DocumentSummary, LibraryViewMode } from "@inkade/core";
+import type React from "react";
+import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+
+/** Processes Library list/grid/table/board keyboard shortcuts (j/k, x, Enter, Shift+V, Escape). */
+export function processLibraryKeyDown({
+  event,
+  studioDocId,
+  bulkTagPopoverOpen,
+  displayPopoverOpen,
+  selectedDocIds,
+  filteredDocs,
+  viewMode,
+  selectedDocId,
+  activeCursorDocId,
+  scrollToDocIdRef,
+  itemRefs,
+  setBulkTagPopoverOpen,
+  setDisplayPopoverOpen,
+  setSelectedDocIds,
+  setSelectedDocId,
+  setActiveCursorDocId,
+  toggleDocSelection,
+  handleOpenStudioDoc,
+}: {
+  readonly event: KeyboardEvent;
+  readonly studioDocId: DocumentId | null;
+  readonly bulkTagPopoverOpen: boolean;
+  readonly displayPopoverOpen: boolean;
+  readonly selectedDocIds: ReadonlySet<DocumentId>;
+  readonly filteredDocs: readonly DocumentSummary[];
+  readonly viewMode: LibraryViewMode;
+  readonly selectedDocId: DocumentId | null;
+  readonly activeCursorDocId: DocumentId | null;
+  readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
+  readonly itemRefs: React.MutableRefObject<Map<DocumentId, HTMLElement>>;
+  readonly setBulkTagPopoverOpen: (next: boolean) => void;
+  readonly setDisplayPopoverOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setSelectedDocIds: (next: ReadonlySet<DocumentId>) => void;
+  readonly setSelectedDocId: (next: DocumentId | null) => void;
+  readonly setActiveCursorDocId: (next: DocumentId | null) => void;
+  readonly toggleDocSelection: (docId: DocumentId) => void;
+  readonly handleOpenStudioDoc: (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>) => void;
+}): void {
+  if (
+    isImeEvent(event) ||
+    isEditableEventTarget(event.target) ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    studioDocId !== null
+  ) {
+    return;
+  }
+  const targetEl = event.target as HTMLElement | null;
+  if (targetEl?.closest('[role="dialog"], [role="menu"]')) return;
+
+  if (event.key === "Escape") {
+    if (bulkTagPopoverOpen) setBulkTagPopoverOpen(false);
+    else if (displayPopoverOpen) setDisplayPopoverOpen(false);
+    else if (selectedDocIds.size > 0) setSelectedDocIds(new Set());
+    return;
+  }
+  const lower = event.key.toLowerCase();
+  if (event.shiftKey && lower === "v") {
+    event.preventDefault();
+    setDisplayPopoverOpen((prev) => !prev);
+    return;
+  }
+  if (event.shiftKey || displayPopoverOpen || bulkTagPopoverOpen || filteredDocs.length === 0) return;
+
+  const currentCursorId = viewMode === "list" ? selectedDocId : activeCursorDocId;
+  const currentIdx = currentCursorId ? filteredDocs.findIndex((d) => d.id === currentCursorId) : -1;
+
+  if (lower === "j" || event.key === "ArrowDown" || lower === "k" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const isDown = lower === "j" || event.key === "ArrowDown";
+    const nextIdx = isDown
+      ? Math.min(filteredDocs.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)
+      : Math.max(0, currentIdx < 0 ? 0 : currentIdx - 1);
+    const nextDoc = filteredDocs[nextIdx];
+    if (!nextDoc) return;
+    if (viewMode === "list") setSelectedDocId(nextDoc.id);
+    else setActiveCursorDocId(nextDoc.id);
+    if (scrollToDocIdRef.current) scrollToDocIdRef.current(nextDoc.id);
+    else itemRefs.current.get(nextDoc.id)?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+
+  const activeDoc = filteredDocs[Math.max(0, currentIdx)];
+  if (!activeDoc) return;
+  if (lower === "x") {
+    event.preventDefault();
+    toggleDocSelection(activeDoc.id);
+  } else if (event.key === "Enter" && viewMode !== "list") {
+    event.preventDefault();
+    handleOpenStudioDoc(activeDoc);
+  }
+}
