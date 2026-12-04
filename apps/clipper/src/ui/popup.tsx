@@ -1,5 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
-import { InkadeSkinBoundary } from "@inkade/ui";
+import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
 import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
 import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";

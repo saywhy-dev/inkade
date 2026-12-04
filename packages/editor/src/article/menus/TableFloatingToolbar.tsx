@@ -22,7 +22,7 @@ import { TableCellsMergeIcon } from "@solar-icons/react/linear/table-cells-merge
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Separator } from "@inkade/ui";
+import { Button, Separator, Toolbar } from "@inkade/ui";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
@@ -147,13 +147,12 @@ export function TableFloatingToolbar({
       shouldShow={shouldShowBubble}
       updateDelay={80}
     >
-      <div
+      <Toolbar
         aria-label={t("editor.tableToolbarAria")}
         className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/98 p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
         data-slot="editor-table-toolbar"
         data-testid="editor-table-toolbar"
         onMouseDown={(e) => e.preventDefault()}
-        role="toolbar"
       >
         <Button
           aria-label={t("editor.tableAddRowBefore")}
@@ -349,7 +348,7 @@ export function TableFloatingToolbar({
             })}
           </span>
         )}
-      </div>
+      </Toolbar>
     </BubbleMenu>
   );
 }

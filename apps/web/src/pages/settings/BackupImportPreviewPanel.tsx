@@ -1,6 +1,15 @@
 import type { ImportCommitResult, ImportPreviewResult } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, ScrollArea } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
@@ -84,40 +93,42 @@ export function BackupImportPreviewPanel({
         <span className="text-xs font-medium text-foreground">
           {t("importHub.previewTableTitle")}
         </span>
-        <ScrollArea className="max-h-56 rounded-lg border border-border">
-          <table className="w-full table-fixed text-left text-xs">
-            <thead className="border-b bg-muted/50 text-muted-foreground">
-              <tr>
-                <th className="w-[38%] px-3 py-1.5 font-medium">{t("importHub.colTitle")}</th>
-                <th className="w-[14%] px-3 py-1.5 font-medium">{t("importHub.colAction")}</th>
-                <th className="w-[24%] px-3 py-1.5 font-medium">{t("importHub.colTargetSpace")}</th>
-                <th className="w-[14%] px-3 py-1.5 font-medium">{t("importHub.colKind")}</th>
-                <th className="w-[10%] px-3 py-1.5 text-right font-medium">{t("importHub.colLinks")}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {previewResult.items.slice(0, 80).map((item, idx) => (
-                <tr key={idx}>
-                  <td className="truncate px-3 py-1.5 font-medium text-foreground">{item.title}</td>
-                  <td className="px-3 py-1.5">
-                    <Badge size="sm" variant="outline">
-                      {actionLabels[item.action] ?? item.action}
-                    </Badge>
-                  </td>
-                  <td className="truncate px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
-                    {item.targetSpaceName || "/"}
-                  </td>
-                  <td className="px-3 py-1.5 text-muted-foreground">
-                    {kindLabels[item.kind] ?? item.kind}
-                  </td>
-                  <td className="px-3 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
-                    {item.wikilinksCount}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollArea>
+        <Table
+          className="table-fixed text-left text-xs"
+          containerClassName="relative w-full overflow-x-auto rounded-lg border border-border"
+          maxHeight="14rem"
+        >
+          <TableHeader className="border-b bg-muted/50 text-muted-foreground">
+            <TableRow>
+              <TableHead className="w-[38%] px-3 py-1.5 font-medium">{t("importHub.colTitle")}</TableHead>
+              <TableHead className="w-[14%] px-3 py-1.5 font-medium">{t("importHub.colAction")}</TableHead>
+              <TableHead className="w-[24%] px-3 py-1.5 font-medium">{t("importHub.colTargetSpace")}</TableHead>
+              <TableHead className="w-[14%] px-3 py-1.5 font-medium">{t("importHub.colKind")}</TableHead>
+              <TableHead className="w-[10%] px-3 py-1.5 text-right font-medium">{t("importHub.colLinks")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className="divide-y divide-border/60">
+            {previewResult.items.slice(0, 80).map((item, idx) => (
+              <TableRow key={idx}>
+                <TableCell className="truncate px-3 py-1.5 font-medium text-foreground">{item.title}</TableCell>
+                <TableCell className="px-3 py-1.5">
+                  <Badge size="sm" variant="outline">
+                    {actionLabels[item.action] ?? item.action}
+                  </Badge>
+                </TableCell>
+                <TableCell className="truncate px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+                  {item.targetSpaceName || "/"}
+                </TableCell>
+                <TableCell className="px-3 py-1.5 text-muted-foreground">
+                  {kindLabels[item.kind] ?? item.kind}
+                </TableCell>
+                <TableCell className="px-3 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
+                  {item.wikilinksCount}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
 
       <div className="flex items-center justify-between gap-2">

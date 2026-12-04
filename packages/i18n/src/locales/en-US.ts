@@ -3887,6 +3887,21 @@ export const enUS: InkadeTranslationSchema = {
     notificationError: "Error",
     notificationWarning: "Warning",
     notificationInfo: "Info",
+    codeDiff: {
+      emptyLabel: "No changes",
+      expandLabel: "Expand",
+      hiddenLinesLabel: "{{count}} hidden lines",
+      showAllLabel: "Show all",
+      showFewerLabel: "Show fewer",
+      noNewlineLabel: "No newline at end of file",
+      copyLabel: "Copy",
+      copiedLabel: "Copied",
+      copyFailedLabel: "Copy failed",
+      statsLabel: "+{{additions}} −{{deletions}}",
+      lineLabel: "Line {{line}}",
+      fileCountLabel: "{{count}} files",
+    },
+
   },
   mobile: mobileEnUS,
 };

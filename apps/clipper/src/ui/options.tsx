@@ -1,5 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
-import { InkadeSkinBoundary } from "@inkade/ui";
+import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui/primitives";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { CodeFileIcon } from "@solar-icons/react/linear/code-file";

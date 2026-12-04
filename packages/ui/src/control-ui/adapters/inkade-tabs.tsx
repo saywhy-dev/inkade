@@ -12,7 +12,7 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 
-export type TabsVariant = "default" | "underline";
+export type TabsVariant = "default" | "underline" | "browser";
 export type TabsSize = "default" | "sm";
 
 export function Tabs({ className, ...props }: CuTabsProps): React.ReactElement {
@@ -43,7 +43,7 @@ export function TabsList({
         className,
       )}
       size={size === "sm" ? "sm" : "md"}
-      variant={variant === "underline" ? "default" : "default"}
+      variant={variant === "browser" ? "browser" : "default"}
     />
   );
 }

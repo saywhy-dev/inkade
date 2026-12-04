@@ -459,3 +459,88 @@ export {
   type TagChipsInputProps,
   type TagSuggestionItem,
 } from "./composites/index.ts";
+// High-level Control UI surfaces (web/editor only; never in clipper primitives).
+export {
+  CodeDiff,
+  type CodeDiffAnnotation,
+  type CodeDiffProps,
+  type DiffLineRange,
+  type DiffSide,
+} from "./control-ui/adapters/inkade-code-diff.tsx";
+export {
+  ResizableFloatingPanel,
+  type ResizableFloatingPanelProps,
+  ResizableHandle,
+  type ResizableHandleProps,
+  type ResizableLayout,
+  ResizablePanel,
+  ResizablePanelGroup,
+  type ResizablePanelGroupProps,
+  type ResizablePanelProps,
+  type ResizablePanelSize,
+} from "./control-ui/adapters/inkade-resizable.ts";
+export {
+  Timeline,
+  TimelineContent,
+  type TimelineContentProps,
+  TimelineDescription,
+  TimelineIndicator,
+  TimelineItem,
+  type TimelineItemProps,
+  TimelineMeta,
+  TimelineSeparator,
+  type TimelineState,
+  TimelineTitle,
+  type TimelineProps,
+} from "./control-ui/adapters/inkade-timeline.ts";
+export {
+  TriggerMenu,
+  TriggerMenuEmpty,
+  TriggerMenuGroup,
+  TriggerMenuGroupLabel,
+  TriggerMenuIcon,
+  type TriggerMenuItemProps,
+  TriggerMenuItem,
+  TriggerMenuList,
+  type TriggerMenuProps,
+} from "./control-ui/adapters/inkade-trigger-menu.ts";
+export {
+  ToolApproval,
+  ToolApprovalApprove,
+  ToolApprovalBody,
+  ToolApprovalDeny,
+  ToolApprovalDescription,
+  ToolApprovalField,
+  ToolApprovalFooter,
+  ToolApprovalHeader,
+  ToolApprovalIcon,
+  type ToolApprovalProps,
+  ToolApprovalPreview,
+  ToolApprovalRisk,
+  type ToolApprovalRiskLevel,
+  ToolApprovalStatus,
+  type ToolApprovalState,
+  ToolApprovalTitle,
+} from "./control-ui/adapters/inkade-tool-approval.ts";
+export {
+  Activity,
+  ActivityContent,
+  ActivityIcon,
+  ActivityRow,
+  type ActivityState,
+  ActivityStatus,
+  ActivityTitle,
+  ActivityTrigger,
+} from "./control-ui/adapters/inkade-activity.ts";
+export {
+  Code,
+  CodeActions,
+  CodeContent,
+  type CodeContentProps,
+  CodeCopy,
+  CodeEditable,
+  CodeFloatingCopy,
+  CodeHeader,
+  type CodeProps,
+  CodeTitle,
+} from "./control-ui/adapters/inkade-code.ts";

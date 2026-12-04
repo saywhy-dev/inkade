@@ -332,3 +332,11 @@ export {
   type ToastPosition,
   type ToastProviderProps,
 } from "../control-ui/adapters/inkade-toast.tsx";
+export {
+  createInkadeSkin,
+  DEFAULT_INKADE_SKIN_ID,
+  INKADE_SKIN_ICONS,
+  InkadeSkinBoundary,
+  inkadeSkin,
+  type InkadeSkin,
+} from "../control-ui/skin.tsx";

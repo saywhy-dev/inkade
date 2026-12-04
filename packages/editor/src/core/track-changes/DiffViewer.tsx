@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Button,
+  CodeDiff,
   cn,
   Empty,
   EmptyDescription,
@@ -269,7 +270,7 @@ export function DiffViewer({
         </Empty>
       ) : (
         <div className="overflow-x-auto font-mono text-xs leading-relaxed">
-          {renderedHunks.map(({ hunk, unified, split }, hunkIdx) => {
+          {renderedHunks.map(({ hunk }, hunkIdx) => {
             const decision = hunkDecisions?.[hunkIdx] ?? "pending";
             const isCommenting = commentingIdx === hunkIdx;
             return (
@@ -346,107 +347,18 @@ export function DiffViewer({
                   </GridDisclosure>
                 )}
 
-                {mode === "unified" ? (
-                  <table className="w-full border-collapse">
-                    <tbody>
-                      {unified.map((row, idx) => (
-                        <tr
-                          className={cn(
-                            row.kind === "add" && "bg-success/8 dark:bg-success/12",
-                            row.kind === "del" && "bg-destructive/8 dark:bg-destructive/12",
-                          )}
-                          key={idx}
-                        >
-                          <td className="relative w-10 select-none border-r px-2 py-0.5 text-right text-[11px] text-muted-foreground/70">
-                            {row.kind !== "context" && (
-                              <span
-                                aria-hidden
-                                className={cn(
-                                  "pointer-events-none absolute inset-y-0 left-0 w-[3px]",
-                                  row.kind === "add" ? "bg-success" : "inkade-diff-hatch-del",
-                                )}
-                              />
-                            )}
-                            {row.oldLine ?? ""}
-                          </td>
-                          <td className="w-10 select-none border-r px-2 py-0.5 text-right text-[11px] text-muted-foreground/70">
-                            {row.newLine ?? ""}
-                          </td>
-                          <td
-                            className={cn(
-                              "w-5 select-none text-center font-semibold",
-                              row.kind === "add" && "text-success-foreground",
-                              row.kind === "del" && "text-destructive-foreground",
-                              row.kind === "context" && "text-muted-foreground/50",
-                            )}
-                          >
-                            {row.kind === "add" ? "+" : row.kind === "del" ? "-" : " "}
-                          </td>
-                          <td className="whitespace-pre-wrap [overflow-wrap:anywhere] px-2 py-0.5 text-foreground">
-                            {row.text || " "}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                ) : (
-                  <table className="w-full min-w-[540px] table-fixed border-collapse">
-                    <tbody>
-                      {split.map((row, idx) => (
-                        <tr key={idx}>
-                          <td
-                            className={cn(
-                              "relative w-10 select-none border-r px-2 py-0.5 text-right text-[11px] text-muted-foreground/70",
-                              row.left.kind === "del" && "bg-destructive/10",
-                              row.left.kind === "empty" && "bg-muted/20",
-                            )}
-                          >
-                            {row.left.kind === "del" && (
-                              <span
-                                aria-hidden
-                                className="inkade-diff-hatch-del pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-                              />
-                            )}
-                            {row.left.lineNumber ?? ""}
-                          </td>
-                          <td
-                            className={cn(
-                              "w-1/2 whitespace-pre-wrap [overflow-wrap:anywhere] border-r px-2 py-0.5",
-                              row.left.kind === "del" && "bg-destructive/8 text-foreground dark:bg-destructive/12",
-                              row.left.kind === "empty" && "bg-muted/20 text-muted-foreground/40",
-                            )}
-                          >
-                            {row.left.kind === "del" ? `- ${row.left.text}` : row.left.text || " "}
-                          </td>
-                          <td
-                            className={cn(
-                              "relative w-10 select-none border-r px-2 py-0.5 text-right text-[11px] text-muted-foreground/70",
-                              row.right.kind === "add" && "bg-success/10",
-                              row.right.kind === "empty" && "bg-muted/20",
-                            )}
-                          >
-                            {row.right.kind === "add" && (
-                              <span
-                                aria-hidden
-                                className="pointer-events-none absolute inset-y-0 left-0 w-[3px] bg-success"
-                              />
-                            )}
-                            {row.right.lineNumber ?? ""}
-                          </td>
-                          <td
-                            className={cn(
-                              "w-1/2 whitespace-pre-wrap [overflow-wrap:anywhere] px-2 py-0.5",
-                              row.right.kind === "add" && "bg-success/8 text-foreground dark:bg-success/12",
-                              row.right.kind === "empty" && "bg-muted/20 text-muted-foreground/40",
-                            )}
-                          >
-                            {row.right.kind === "add" ? `+ ${row.right.text}` : row.right.text || " "}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+                <CodeDiff
+                  diffStyle={mode}
+                  header={false}
+                  newText={hunk.lines
+                    .filter((line) => line.startsWith(" ") || line.startsWith("+"))
+                    .map((line) => line.slice(1))
+                    .join("\n")}
+                  oldText={hunk.lines
+                    .filter((line) => line.startsWith(" ") || line.startsWith("-"))
+                    .map((line) => line.slice(1))
+                    .join("\n")}
+                />
               </div>
             );
           })}

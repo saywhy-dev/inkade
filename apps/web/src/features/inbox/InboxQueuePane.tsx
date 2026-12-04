@@ -16,6 +16,9 @@ import {
   Input,
   ScrollArea,
   Skeleton,
+  Tabs,
+  TabsList,
+  TabsTab,
   TagList,
 } from "@inkade/ui";
 import { ClipFavicon } from "../shared/clip-media.tsx";
@@ -182,28 +185,23 @@ export function InboxQueuePane({
         ) : undefined
       }
       header={
-        <div
-          aria-label={t("inbox.filterTabsAria")}
-          className="flex h-11 shrink-0 items-end justify-between gap-1 border-b border-border/60 px-2.5"
-          role="tablist"
+        <Tabs
+          onValueChange={(value) =>
+            onChangeTab(value as Parameters<typeof onChangeTab>[0])
+          }
+          value={activeTab}
         >
-          {filterTabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
+          <TabsList
+            aria-label={t("inbox.filterTabsAria")}
+            className="flex h-11 w-full shrink-0 items-end justify-between gap-1 rounded-none border-b border-border/60 bg-transparent px-2.5"
+          >
+            {filterTabs.map((tab) => (
+              <TabsTab
                 aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-                aria-selected={active}
-                className={cn(
-                  "inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 py-2 text-xs transition-colors duration-[var(--duration-micro)]",
-                  active
-                    ? "border-foreground font-medium text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
-                )}
+                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 border-transparent px-1 py-2 text-xs text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:text-foreground data-active:border-foreground data-active:font-medium data-active:text-foreground"
                 key={tab.id}
-                onClick={() => onChangeTab(tab.id)}
-                role="tab"
                 title={tab.fullLabel}
-                type="button"
+                value={tab.id}
               >
                 <span className="truncate">{tab.label}</span>
                 {tab.count > 0 && (
@@ -211,10 +209,10 @@ export function InboxQueuePane({
                     {tab.count}
                   </span>
                 )}
-              </button>
-            );
-          })}
-        </div>
+              </TabsTab>
+            ))}
+          </TabsList>
+        </Tabs>
       }
       hideOnMobileWhenSelected={Boolean(selectedItemId)}
       maxWidth={480}

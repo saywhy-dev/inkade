@@ -15,6 +15,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
   Separator,
+  Toolbar,
 } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
@@ -88,7 +89,7 @@ export function ArticleFormattingToolbar({
   });
 
   return (
-    <div
+    <Toolbar
       className={cn(
         "not-typeset mb-2 flex flex-wrap items-center gap-1 border-b py-1.5",
         borderless ? "border-border/50 bg-transparent px-0" : "bg-background px-3",
@@ -273,6 +274,6 @@ export function ArticleFormattingToolbar({
         <MagicWand2Icon />
         <span>{t("editor.bubbleAiRewrite")}</span>
       </Button>
-    </div>
+    </Toolbar>
   );
 }

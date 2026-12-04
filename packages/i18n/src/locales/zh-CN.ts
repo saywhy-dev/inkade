@@ -3859,6 +3859,21 @@ export const zhCN = {
     notificationError: "错误",
     notificationWarning: "警告",
     notificationInfo: "提示",
+    codeDiff: {
+      emptyLabel: "无变更",
+      expandLabel: "展开",
+      hiddenLinesLabel: "{{count}} 行已折叠",
+      showAllLabel: "显示全部",
+      showFewerLabel: "收起",
+      noNewlineLabel: "文件末尾无换行",
+      copyLabel: "复制",
+      copiedLabel: "已复制",
+      copyFailedLabel: "复制失败",
+      statsLabel: "+{{additions}} −{{deletions}}",
+      lineLabel: "第 {{line}} 行",
+      fileCountLabel: "{{count}} 个文件",
+    },
+
   },
   mobile: mobileZhCN,
 } as const;
