@@ -152,10 +152,11 @@ export function AgendaAnytimeRail({
   };
 
   return (
-    <aside
-      className="order-2 flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border/75 bg-muted/25 lg:order-1 lg:h-[696px] lg:w-72 lg:shrink-0"
-      data-testid="agenda-anytime-rail"
-    >
+    <div className="order-2 flex min-w-0 flex-col lg:relative lg:order-1 lg:w-72 lg:shrink-0">
+      <aside
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border/75 bg-muted/25 lg:absolute lg:inset-0"
+        data-testid="agenda-anytime-rail"
+      >
       <header className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <InboxIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -214,6 +215,7 @@ export function AgendaAnytimeRail({
           </form>
         )}
       </div>
-    </aside>
+      </aside>
+    </div>
   );
 }

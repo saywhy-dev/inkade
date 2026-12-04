@@ -176,7 +176,7 @@ packages/ui/src/
 - **四种 Inkade Surface**（Paper Light / Night / Slate / Sepia）由 `html` 的 `data-surface` / `data-paper` 驱动；
   **四种强调色**（indigo / sage / terracotta / mono）由 `data-accent` 驱动；**十套 Control UI 纯 CSS Skin**
   （4 Standard：`inkade` / `refined` / `modern-apple` / `linear`；6 Expressive：`sketch` / `cuicui` / `mastra` / `rig` / `xp` / `windows-98`）由内容子树根 `<div data-skin>` 驱动，互不叠加作用域。
-- **L1/L2 Token 命名空间隔离**：壳层几何与层级（`--inkade-header-h` / `--inkade-subheader-h` / `--inkade-divider` / `--inkade-measure-*` / `--inkade-board-lane-min` / `--z-graph-legend` 等 15 个 L1 令牌）在 `tokens.css` 锁死，皮肤目录禁止声明任何 `--inkade-*` 变量（`check:css-tokens` 强守卫）；固定浅色怀旧皮肤（`xp` / `windows-98`）声明 `color-scheme: light` 防止暗色模式下的原生控件反色。
+- **L1/L2 Token 命名空间隔离**：壳层几何与层级（14 个 `--inkade-*` 布局令牌 + 11 个 `--z-*` 层级令牌，共 25 项）由 `tokens.css` 独占声明，皮肤目录与 `control-ui.css` 均禁止覆写 L1 布局/层级变量（`check:css-tokens` 强守卫）；固定浅色经典皮肤（`windows-98`）即使在 `.dark` 下也锁定 `color-scheme: light` 防止原生控件反色，`xp` 则自带完整亮/暗两套调色板与 `color-scheme`。
 - `<InkadeSkinBoundary skin={createInkadeSkin({ id: uiSkinId })}>` 只渲染 `<div data-skin={id}>`；
   `skin.id` 必须与 DOM 属性逐字一致，`data-skin` 严禁挂到 `<html>`，skin 对象严禁携带
   `colorScheme` / `motion`（否则会劫持 `.dark` 与 `data-motion="reduced-pulse"`）。

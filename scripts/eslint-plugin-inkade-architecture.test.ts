@@ -56,4 +56,50 @@ describe("eslint-plugin-inkade-architecture", () => {
     );
     expect(validIndex).toEqual([]);
   });
+
+  it("enforces no-canvas-width-on-split across direct, sibling cn(), and MasterListPane ancestors without false positives on viewport clamps", async () => {
+    const directViolation = await lintSnippet(
+      "inkade-arch/no-canvas-width-on-split",
+      `export function View({ canvasWidth }: { canvasWidth: string }) { return <div className={canvasWidth === "centered" ? "mx-auto max-w-[1280px]" : "max-w-none"} />; }\n`,
+      "apps/web/src/features/threads/BadView.tsx",
+    );
+    expect(directViolation.length).toBeGreaterThan(0);
+
+    const siblingCnViolation = await lintSnippet(
+      "inkade-arch/no-canvas-width-on-split",
+      `export function View({ canvasWidth }: { canvasWidth: string }) { return <div className={cn("mx-auto max-w-[960px]", canvasWidth === "centered" ? "block" : "hidden")} />; }\n`,
+      "apps/web/src/features/threads/BadCnView.tsx",
+    );
+    expect(siblingCnViolation.length).toBeGreaterThan(0);
+
+    const masterListBadAncestor = await lintSnippet(
+      "inkade-arch/no-canvas-width-on-split",
+      `export function View() { return <div className="mx-auto max-w-[1280px]"><MasterListPane /></div>; }\n`,
+      "apps/web/src/features/threads/BadSplit.tsx",
+    );
+    expect(masterListBadAncestor.length).toBe(1);
+
+    const masterListViewportClampOk = await lintSnippet(
+      "inkade-arch/no-canvas-width-on-split",
+      `export function View() { return <div className="max-w-[calc(100vw-24px)]"><MasterListPane /></div>; }\n`,
+      "apps/web/src/features/threads/ValidSplit.tsx",
+    );
+    expect(masterListViewportClampOk).toEqual([]);
+  });
+
+  it("enforces no-segmented-data-checked on SegmentedControlItem", async () => {
+    const bad = await lintSnippet(
+      "inkade-arch/no-segmented-data-checked",
+      `export function Tabs() { return <SegmentedControlItem data-checked="" />; }\n`,
+      "apps/web/src/pages/settings/BadSeg.tsx",
+    );
+    expect(bad.length).toBe(1);
+
+    const good = await lintSnippet(
+      "inkade-arch/no-segmented-data-checked",
+      `export function Tabs() { return <SegmentedControlItem pressed={true} />; }\n`,
+      "apps/web/src/pages/settings/GoodSeg.tsx",
+    );
+    expect(good).toEqual([]);
+  });
 });

@@ -93,7 +93,7 @@ function AuthLoadingSkeleton(): React.ReactElement {
           )}
           style={{ width: `${sidebarWidth}px` }}
         >
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 pl-2.5 pr-3.5">
+          <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-2.5">
             <div className="flex items-center gap-2">
               <Skeleton className="size-5.5 rounded-md" />
               <Skeleton className="h-4 w-28" />
@@ -123,7 +123,7 @@ function AuthLoadingSkeleton(): React.ReactElement {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-sidebar-border/60 py-2 pl-2.5 pr-3.5">
+          <div className="flex items-center justify-between gap-2 border-t border-sidebar-border/60 px-2.5 py-2">
             <Skeleton className="h-3.5 w-20" />
             <div className="flex items-center gap-1">
               <Skeleton className="size-6 rounded-md" />

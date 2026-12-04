@@ -673,7 +673,13 @@
   max-width: none;
 }
 
-/* Extend editable ProseMirror hit-area across the desktop left drag-handle gutter (paired with EditorDragHandle's md:flex >= 768px) so moving from tall blocks (e.g. table rows) to + / ⋮⋮ never triggers premature mouseleave */
+/* Name the outer full-pane document canvas container (outside readerMeasure) so narrow split panes disable negative gutter expansion & drag handle cleanly without breaking 65ch/72ch desktop measures */
+[data-slot="document-canvas"] {
+  container-type: inline-size;
+  container-name: doc-canvas;
+}
+
+/* Extend editable ProseMirror hit-area across the desktop left drag-handle gutter so moving from tall blocks (e.g. table rows) to + / ⋮⋮ never triggers premature mouseleave */
 @media (min-width: 768px) {
   .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
     margin-left: -3.5rem;
@@ -694,6 +700,30 @@
 
   .inkade-prose-host[data-measure="full"] .ProseMirror[contenteditable="true"].inkade-prose {
     max-width: none;
+  }
+}
+
+/* Narrow split panes (< 40rem / 640px) cancel both negative-margin hit expansion and the floating left drag handle so overflow-x-hidden never clips controls */
+@container doc-canvas (max-width: 39.999rem) {
+  .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
+    margin-left: 0;
+    padding-left: 0;
+  }
+
+  .inkade-prose-host[data-measure="65ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: 65ch;
+  }
+
+  .inkade-prose-host[data-measure="72ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: 72ch;
+  }
+
+  .inkade-prose-host[data-measure="88ch"] .ProseMirror[contenteditable="true"].inkade-prose {
+    max-width: 88ch;
+  }
+
+  .inkade-drag-handle {
+    display: none !important;
   }
 }
 

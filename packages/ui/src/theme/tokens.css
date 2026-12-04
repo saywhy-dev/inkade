@@ -122,8 +122,6 @@
   --inkade-measure-default: 72ch;
   --inkade-measure-wide: 88ch;
   --inkade-board-lane-min: 18rem;
-  --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
-  --inkade-divider-strong: var(--border);
   --z-raised: 10;
   --z-sticky: 20;
   --z-rail: 25;
@@ -247,6 +245,13 @@
 
   /* Kubai duotone secondary tone harmonizes on light and dark paper */
   --kd-b: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+/* L1 hairline dividers — sole source of truth in tokens.css; re-resolved at [data-skin] so each skin's --border applies cleanly */
+:root,
+:where([data-skin]) {
+  --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
+  --inkade-divider-strong: var(--border);
 }
 
 .dark {

@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import type { DebouncedState } from "usehooks-ts";
-import { cn, GridDisclosure, Textarea, useResolvedTheme } from "@inkade/ui";
+import { cn, Textarea, useResolvedTheme } from "@inkade/ui";
 import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
 import { prosemirrorToYXmlFragment } from "../core/yjs-prosemirror.ts";
 import { ArticleEditorDialogs, ArticleEditorTopChrome } from "./article-editor/ArticleEditorChrome.tsx";
@@ -720,28 +720,24 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           uploading={uploading}
         />
 
-        {mode === "rich" && editor && !readOnly && (
-          <GridDisclosure open={showToolbar}>
-            {showToolbar ? (
-              <ArticleFormattingToolbar
-                bindingsCount={bindings.length}
-                borderless={borderless}
-                editor={editor}
-                filteredDocs={filteredDocs}
-                kindLabels={kindLabels}
-                onInsertWikilink={handleInsertWikilink}
-                onOpenAiMenu={() => openAiMenuAtSelection(editor)}
-                onOpenChipPicker={() => setChipPopoverOpen(true)}
-                onOpenImageDialog={() => setImageDialogOpen(true)}
-                onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
-                onWikilinkFilterChange={setWikilinkFilter}
-                onWikilinkOpenChange={setWikilinkOpen}
-                templatesCount={templates.length}
-                wikilinkFilter={wikilinkFilter}
-                wikilinkOpen={wikilinkOpen}
-              />
-            ) : null}
-          </GridDisclosure>
+        {mode === "rich" && editor && showToolbar && !readOnly && (
+          <ArticleFormattingToolbar
+            bindingsCount={bindings.length}
+            borderless={borderless}
+            editor={editor}
+            filteredDocs={filteredDocs}
+            kindLabels={kindLabels}
+            onInsertWikilink={handleInsertWikilink}
+            onOpenAiMenu={() => openAiMenuAtSelection(editor)}
+            onOpenChipPicker={() => setChipPopoverOpen(true)}
+            onOpenImageDialog={() => setImageDialogOpen(true)}
+            onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
+            onWikilinkFilterChange={setWikilinkFilter}
+            onWikilinkOpenChange={setWikilinkOpen}
+            templatesCount={templates.length}
+            wikilinkFilter={wikilinkFilter}
+            wikilinkOpen={wikilinkOpen}
+          />
         )}
 
         <div className={cn("min-w-0 max-w-full", borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>

@@ -414,10 +414,21 @@ export const inkadeArchitecturePlugin = {
           return false;
         };
 
-        const containsMaxWidthClass = (node) => {
+        const containsHandRolledMaxWidth = (node) => {
           if (!node || !sourceCode) return false;
           const text = sourceCode.getText(node);
-          return /\bmax-w-(?!full\b|none\b)/.test(text);
+          if (/\bresolveWidthContainerClass\b/.test(text)) return false;
+          return /\bmax-w-(?!full\b|none\b|\[(?:calc|min|var)\()/.test(text);
+        };
+
+        const reportedNodes = new Set();
+        const reportOnce = (node) => {
+          if (reportedNodes.has(node)) return;
+          reportedNodes.add(node);
+          context.report({
+            node,
+            messageId: "noHandRolledCanvasWidth",
+          });
         };
 
         return {
@@ -428,18 +439,47 @@ export const inkadeArchitecturePlugin = {
             if (!leftIsCanvas && !rightIsCanvas) return;
 
             const literal = leftIsCanvas ? node.right : node.left;
-            if (literal?.type !== "Literal" || literal.value !== "centered") return;
-
-            const parent = node.parent;
             if (
-              parent &&
-              (parent.type === "LogicalExpression" || parent.type === "ConditionalExpression") &&
-              containsMaxWidthClass(parent)
+              literal?.type !== "Literal" ||
+              (literal.value !== "centered" && literal.value !== "fluid")
             ) {
-              context.report({
-                node: parent,
-                messageId: "noHandRolledCanvasWidth",
-              });
+              return;
+            }
+
+            // Walk up to the enclosing JSX className attribute or utility call (cn/clsx) so sibling args like cn("mx-auto max-w-[960px]", canvasWidth === "centered" ? ...) are also caught
+            let scopeNode = node.parent;
+            let bestReportNode = null;
+            while (scopeNode) {
+              if (
+                scopeNode.type === "LogicalExpression" ||
+                scopeNode.type === "ConditionalExpression" ||
+                scopeNode.type === "CallExpression" ||
+                scopeNode.type === "TemplateLiteral"
+              ) {
+                if (containsHandRolledMaxWidth(scopeNode)) {
+                  bestReportNode = scopeNode;
+                }
+              } else if (scopeNode.type === "JSXAttribute") {
+                if (
+                  scopeNode.name?.type === "JSXIdentifier" &&
+                  scopeNode.name.name === "className" &&
+                  containsHandRolledMaxWidth(scopeNode.value)
+                ) {
+                  bestReportNode = scopeNode;
+                }
+                break;
+              } else if (
+                scopeNode.type === "VariableDeclarator" ||
+                scopeNode.type === "ReturnStatement" ||
+                scopeNode.type === "BlockStatement"
+              ) {
+                break;
+              }
+              scopeNode = scopeNode.parent;
+            }
+
+            if (bestReportNode) {
+              reportOnce(bestReportNode);
             }
           },
           JSXOpeningElement(node) {
@@ -453,14 +493,16 @@ export const inkadeArchitecturePlugin = {
                   if (
                     attr.type === "JSXAttribute" &&
                     attr.name?.type === "JSXIdentifier" &&
-                    attr.name.name === "className" &&
-                    containsMaxWidthClass(attr.value)
+                    attr.name.name === "className"
                   ) {
-                    context.report({
-                      node: attr,
-                      messageId: "noHandRolledCanvasWidth",
-                    });
-                    return;
+                    const attrText = sourceCode.getText(attr.value);
+                    if (/\bresolveWidthContainerClass\b/.test(attrText)) {
+                      return;
+                    }
+                    if (containsHandRolledMaxWidth(attr.value)) {
+                      reportOnce(attr);
+                      return;
+                    }
                   }
                 }
               }

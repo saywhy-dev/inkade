@@ -84,27 +84,14 @@
   --font-body: var(--font-sans);
   --font-display: var(--font-sans);
   --canvas: var(--background);
-  --z-raised: 10;
-  --z-sticky: 20;
-  --z-rail: 25;
-  --z-nav: 30;
-  --z-float-bar: 35;
-  --z-graph-legend: 38;
-  --z-overlay: 70;
-  --z-modal: calc(var(--z-overlay) + 1);
-  --z-popup: 80;
-  --z-toast: 90;
-  --z-tooltip: 95;
   --scale-neutral-seed: var(--muted-foreground);
   --scale-primary-seed: var(--primary);
 }
 
-/* Re-resolve font-family, neutral seed, dividers, and shadow-size-scaled elevations at every skin boundary. */
+/* Re-resolve font-family, neutral seed, and shadow-size-scaled elevations at every skin boundary. */
 :where([data-skin]) {
   font-family: var(--font-sans);
   --scale-neutral-seed: var(--muted-foreground);
-  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
-  --inkade-divider-strong: var(--border);
   --elevation-control: 0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.045);
   --elevation-card:
     0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.03),

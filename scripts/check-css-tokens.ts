@@ -19,15 +19,34 @@ const REQUIRED_L1_LAYOUT_TOKENS = [
   "--inkade-mobile-nav-h",
   "--inkade-pad-pane",
   "--inkade-pad-row-x",
+  "--inkade-pad-row-y",
+  "--inkade-pad-block",
   "--inkade-measure-narrow",
   "--inkade-measure-default",
   "--inkade-measure-wide",
   "--inkade-board-lane-min",
   "--inkade-divider",
   "--inkade-divider-strong",
+  "--z-raised",
+  "--z-sticky",
   "--z-rail",
+  "--z-nav",
   "--z-float-bar",
   "--z-graph-legend",
+  "--z-overlay",
+  "--z-modal",
+  "--z-popup",
+  "--z-toast",
+  "--z-tooltip",
+] as const;
+
+/**
+ * Control UI integration bridge vars allowed in control-ui.css (never L1 layout geometry or z-index).
+ */
+const ALLOWED_CONTROL_UI_BRIDGE_PREFIXES = [
+  "--inkade-shadow-overlay",
+  "--inkade-accent-",
+  "--inkade-surface-",
 ] as const;
 
 const TSX_SCAN_ROOTS = [
@@ -108,19 +127,38 @@ for (const token of REQUIRED_L1_LAYOUT_TOKENS) {
   }
 }
 
-// 5. Forbid skin stylesheets from declaring/overriding --inkade-* layout namespace tokens
-const SKIN_INKADE_DECL_RE = /--inkade-[a-z0-9-]+\s*:/i;
+// 5. Forbid skin stylesheets from declaring/overriding --inkade-* or --z-* L1 tokens
+const SKIN_L1_DECL_RE = /(--inkade-[a-z0-9-]+|--z-[a-z0-9-]+)\s*:/i;
 for (const skinFile of walkFiles("packages/ui/src/vendor/skins")) {
   if (!skinFile.endsWith(".css")) continue;
   const lines = fs.readFileSync(path.join(ROOT, skinFile), "utf8").split("\n");
   lines.forEach((line, idx) => {
-    if (SKIN_INKADE_DECL_RE.test(line)) {
+    const match = line.match(SKIN_L1_DECL_RE);
+    if (match) {
       errors.push(
-        `${skinFile}:${idx + 1} declares an --inkade-* layout token; skins must not override L1 --inkade-* geometry tokens (declare them exclusively in packages/ui/src/theme/tokens.css)`,
+        `${skinFile}:${idx + 1} declares L1 token "${match[1]}"; skins must not override L1 --inkade-* / --z-* tokens (declare exclusively in packages/ui/src/theme/tokens.css)`,
       );
     }
   });
 }
+
+// 6. Forbid control-ui.css from shadowing L1 --inkade-* layout or --z-* tokens declared in tokens.css
+const controlUiLines = fs
+  .readFileSync(path.join(ROOT, "packages/ui/src/control-ui/control-ui.css"), "utf8")
+  .split("\n");
+controlUiLines.forEach((line, idx) => {
+  const match = line.match(SKIN_L1_DECL_RE);
+  if (!match) return;
+  const tokenName = match[1]!;
+  const isAllowedBridge = ALLOWED_CONTROL_UI_BRIDGE_PREFIXES.some((prefix) =>
+    tokenName.startsWith(prefix),
+  );
+  if (!isAllowedBridge) {
+    errors.push(
+      `packages/ui/src/control-ui/control-ui.css:${idx + 1} shadows L1 token "${tokenName}"; keep L1 --inkade-* geometry and --z-* exclusively in packages/ui/src/theme/tokens.css`,
+    );
+  }
+});
 
 if (errors.length > 0) {
   console.error("CSS token & semantic hygiene check failed:\n" + errors.map((e) => `  - ${e}`).join("\n"));

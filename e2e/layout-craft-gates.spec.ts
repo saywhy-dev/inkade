@@ -718,6 +718,39 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     expect(docRes.status).toBe(201);
     const docId = docRes.body.document.id;
 
+    const clipRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: `V9-Geom-Clip-${suffix}`,
+          contentMarkdown: "Inbox clip verifying MasterListPane rounded-card rows.",
+        },
+      },
+    );
+    expect(clipRes.status).toBe(201);
+    const clipId = clipRes.body.document.id;
+
+    const bindingRes = await apiJson<{ binding: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/thread-bindings",
+      {
+        data: {
+          documentId: docId,
+          hostType: "codex",
+          externalThreadId: `v9-geom-${suffix}`,
+          title: `V9-Geom-Thread-${suffix}`,
+          status: "running",
+        },
+      },
+    );
+    expect(bindingRes.status).toBe(201);
+    const bindingId = bindingRes.body.binding.id;
+
     try {
       // Force workspaceCanvasWidth="centered" so split-pane flush-left & WidthScope are actively proven
       const prefRes = await apiJson(request, "PATCH", "/api/v1/preferences", {
@@ -742,7 +775,7 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         expect(Math.abs(paneBox!.x - mainBox!.x)).toBeLessThanOrEqual(1);
       }
 
-      // 2. Single breakpoint (768, 799, 1440): zero double header (inline fallback hidden when topbar active)
+      // 2. Single breakpoint (768, 799, 1440): zero double header (inline fallback hidden AND desktop embedded view-header-bar visible inside topbar)
       for (const vp of [
         { width: 768, height: 1024 },
         { width: 799, height: 1024 },
@@ -752,10 +785,11 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
         await page.goto("/library?view=list");
         const topbar = page.locator('[data-slot="app-topbar"]').first();
         await expect(topbar).toBeVisible();
+        await expect(topbar.locator('[data-slot="view-header-bar"]')).toBeVisible();
         const topbarBox = await topbar.boundingBox();
         expect(topbarBox).not.toBeNull();
         expect(topbarBox!.height).toBeLessThanOrEqual(48);
-        await expect(page.locator('[data-slot="view-header-inline"]')).toHaveCount(0);
+        await expect(page.locator('[data-slot="view-header-bar-inline"]')).toHaveCount(0);
       }
 
       // 3. <1440px (1280x800) split pane & desktop right rail never coexist
@@ -795,21 +829,28 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       expect(typoBox!.y).toBeGreaterThanOrEqual(topbarBox!.y + topbarBox!.height - 1);
       await page.keyboard.press("Escape");
 
-      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (/threads & /inbox)
-      for (const [route, paneTestId] of [
-        ["/threads", "threads-list-pane"],
-        ["/inbox", "inbox-list-pane"],
-      ] as const) {
-        await page.goto(route);
-        const pane = page.getByTestId(paneTestId);
-        await expect(pane).toBeVisible();
-        const groupDividerCount = await pane
-          .locator('[data-slot="master-list-group-header"]')
-          .evaluateAll((els) =>
-            els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
-          );
-        expect(groupDividerCount).toBe(0);
-      }
+      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (non-vacuous: assert real rows & headers exist)
+      await page.goto("/threads");
+      const threadsPane = page.getByTestId("threads-list-pane");
+      await expect(threadsPane).toBeVisible();
+      const threadsGroupHeaders = threadsPane.locator('[data-slot="master-list-group-header"]');
+      await expect(threadsGroupHeaders.first()).toBeVisible();
+      expect(await threadsGroupHeaders.count()).toBeGreaterThan(0);
+      const threadsGroupDividerCount = await threadsGroupHeaders.evaluateAll((els) =>
+        els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
+      );
+      expect(threadsGroupDividerCount).toBe(0);
+
+      await page.goto("/inbox?tab=clips");
+      const inboxPane = page.getByTestId("inbox-list-pane");
+      await expect(inboxPane).toBeVisible();
+      await expect(inboxPane.locator('[data-slot="master-list-row"]').first()).toBeVisible();
+      const inboxGroupDividerCount = await inboxPane
+        .locator('[data-slot="master-list-group-header"]')
+        .evaluateAll((els) =>
+          els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
+        );
+      expect(inboxGroupDividerCount).toBe(0);
 
       // 6. Width option honesty: zero fake options on split-pane/board; active on grid/trash/daily
       await page.goto("/library?view=list");
@@ -845,6 +886,12 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       await apiJson(request, "PATCH", "/api/v1/preferences", {
         data: { layout: { workspaceCanvasWidth: "fluid" } },
       }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/thread-bindings/${bindingId}`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${clipId}?hard=true`).catch(
+        () => undefined,
+      );
       await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
         () => undefined,
       );

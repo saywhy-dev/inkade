@@ -97,7 +97,7 @@ describe("Control UI closed stylesheets", () => {
       expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
       expect(skinBlock).toContain("--sidebar: var(--inkade-surface-sidebar)");
       expect(skinBlock).toContain("--border: var(--inkade-surface-border)");
-      for (const z of [
+      const zTokens = [
         "--z-raised: 10",
         "--z-sticky: 20",
         "--z-nav: 30",
@@ -106,8 +106,21 @@ describe("Control UI closed stylesheets", () => {
         "--z-popup: 80",
         "--z-toast: 90",
         "--z-tooltip: 95",
-      ]) {
-        expect(css).toContain(z);
+      ];
+      if (file === "control-ui-clipper.css") {
+        // Clipper intentionally omits tokens.css, so its standalone stylesheet owns its --z-* stack.
+        for (const z of zTokens) {
+          expect(css).toContain(z);
+        }
+      } else {
+        // Web delegates all L1 --z-* tokens exclusively to theme/tokens.css so control-ui.css never shadows them.
+        const tokensCss = readFileSync(join(controlUiDir, "..", "theme", "tokens.css"), "utf8");
+        for (const z of [...zTokens, "--z-rail: 25", "--z-float-bar: 35", "--z-graph-legend: 38"]) {
+          expect(tokensCss).toContain(z);
+        }
+        for (const z of zTokens) {
+          expect(css).not.toContain(z);
+        }
       }
     });
   }
