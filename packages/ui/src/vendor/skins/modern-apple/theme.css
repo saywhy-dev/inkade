@@ -1,5 +1,5 @@
 [data-skin="modern-apple"][data-skin] {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --text-micro: 0.625rem;
@@ -31,9 +31,9 @@
   --card-foreground: var(--foreground);
   --popover: oklch(0.966 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.57 0.2177 257.42);
-  --primary-foreground: oklch(1 0 0);
-  --primary-text: oklch(0.537 0.1926 257.25);
+  --primary: var(--inkade-accent-primary, oklch(0.57 0.2177 257.42));
+  --primary-foreground: var(--inkade-accent-primary-foreground, oklch(1 0 0));
+  --primary-text: var(--inkade-accent-primary, oklch(0.537 0.1926 257.25));
   --muted: oklch(0.9731 0 0);
   --muted-foreground: oklch(0.545 0 0);
   --secondary: oklch(0.9346 0.0027 286.35);
@@ -140,8 +140,9 @@
   --foreground: oklch(0.8945 0 0);
   --card: oklch(0.2645 0 0);
   --popover: oklch(0.408 0 0);
-  --primary: oklch(0.57 0.2177 257.42);
-  --primary-text: oklch(0.6857 0.1695 253.16);
+  --primary: var(--inkade-accent-primary, oklch(0.57 0.2177 257.42));
+  --primary-foreground: var(--inkade-accent-primary-foreground, oklch(1 0 0));
+  --primary-text: var(--inkade-accent-primary, oklch(0.6857 0.1695 253.16));
   --muted: oklch(0.2768 0 0);
   --muted-foreground: oklch(0.725 0 0);
   --secondary: oklch(0.3531 0.0034 286.22);

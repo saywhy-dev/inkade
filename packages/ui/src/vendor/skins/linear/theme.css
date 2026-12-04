@@ -3,7 +3,7 @@
   --control-fill: var(--card);
   --composer-padding: 0.75rem;
   --font-sans:
-    "Inter Variable", var(--font-inter, "Inter"), "SF Pro Display", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    "Inter Variable", var(--font-inter, "Inter"), "SF Pro Display", ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Noto Sans SC", "Segoe UI", Roboto, sans-serif;
   --font-mono: "Berkeley Mono", "SFMono Regular", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
 
   --text-micro: 0.6875rem;
@@ -35,9 +35,9 @@
   --card-foreground: oklch(0.2224 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.3105 0.0026 282.4);
-  --primary: oklch(0.572 0.1404 276.29);
-  --primary-foreground: oklch(0.995 0.012 287.66);
-  --primary-text: oklch(0.5562 0.1351 275.53);
+  --primary: var(--inkade-accent-primary, oklch(0.572 0.1404 276.29));
+  --primary-foreground: var(--inkade-accent-primary-foreground, oklch(0.995 0.012 287.66));
+  --primary-text: var(--inkade-accent-primary, oklch(0.5562 0.1351 275.53));
   --muted: oklch(0.9522 0.0013 282.73);
   --muted-foreground: oklch(0.4759 0.0033 282.47);
   --secondary: oklch(0.9349 0.0013 282.73);
@@ -102,9 +102,9 @@
   --card-foreground: oklch(1 0 0);
   --popover: oklch(0.2477 0.0022 271.15);
   --popover-foreground: oklch(0.9241 0.0038 271.4);
-  --primary: oklch(0.5674 0.1585 275.21);
-  --primary-foreground: oklch(0.995 0.012 289.34);
-  --primary-text: oklch(0.6815 0.1259 277.1);
+  --primary: var(--inkade-accent-primary, oklch(0.5674 0.1585 275.21));
+  --primary-foreground: var(--inkade-accent-primary-foreground, oklch(0.995 0.012 289.34));
+  --primary-text: var(--inkade-accent-primary, oklch(0.6815 0.1259 277.1));
   --muted: oklch(0.2176 0.0022 271.09);
   --muted-foreground: oklch(0.686 0.0032 271.36);
   --secondary: oklch(0.2587 0.0016 271.3);

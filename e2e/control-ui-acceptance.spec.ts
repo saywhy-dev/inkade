@@ -59,6 +59,11 @@ async function visibleOverlays(page: import("@playwright/test").Page): Promise<O
 }
 
 function parseRgb(value: string): { r: number; g: number; b: number } | null {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value.trim());
+  if (hex) {
+    const int = Number.parseInt(hex[1]!, 16);
+    return { r: (int >> 16) & 0xff, g: (int >> 8) & 0xff, b: int & 0xff };
+  }
   const match = /rgba?\(([^)]+)\)/.exec(value);
   if (!match) return null;
   const parts = match[1]!.split(/[,/]/).map((part) => Number.parseFloat(part.trim()));
@@ -268,11 +273,24 @@ test.describe("Control UI real-browser acceptance", () => {
           probe.style.position = "fixed";
           probe.style.opacity = "0";
           subtree?.appendChild(probe);
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d", { willReadFrequently: true });
+          // Rasterise any CSS color (oklch/color-mix inclusive) to true sRGB pixels.
+          const normalize = (value: string): string => {
+            if (!ctx) return value;
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = value;
+            ctx.fillRect(0, 0, 1, 1);
+            const pixel = ctx.getImageData(0, 0, 1, 1).data;
+            return `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${(pixel[3] ?? 255) / 255})`;
+          };
           const read = (bg: string, fg: string): { bg: string; fg: string } => {
             probe.style.backgroundColor = `var(${bg})`;
             probe.style.color = `var(${fg})`;
             const computed = getComputedStyle(probe);
-            return { bg: computed.backgroundColor, fg: computed.color };
+            return { bg: normalize(computed.backgroundColor), fg: normalize(computed.color) };
           };
           const pairs = [
             read("--background", "--foreground"),
@@ -281,6 +299,9 @@ test.describe("Control UI real-browser acceptance", () => {
             read("--muted", "--muted-foreground"),
             read("--background", "--muted-foreground"),
             read("--primary", "--primary-foreground"),
+            // text-primary (e.g. selected check) drawn directly on surfaces.
+            read("--background", "--primary"),
+            read("--card", "--primary"),
           ];
           probe.remove();
           return {
@@ -419,5 +440,90 @@ test.describe("Control UI real-browser acceptance", () => {
     await reopen.click();
     await page.waitForTimeout(500);
     await expect(tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) })).toHaveCount(1);
+  });
+
+  test("brand accent stays orthogonal to skins and command palette headers span full width", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(900);
+
+    const readPrimary = async (): Promise<string> =>
+      page.evaluate(() => {
+        const subtree = document.querySelector("[data-skin]");
+        const probe = document.createElement("div");
+        probe.style.position = "fixed";
+        probe.style.opacity = "0";
+        subtree?.appendChild(probe);
+        const read = (token: string): string => {
+          probe.style.color = `var(${token})`;
+          return getComputedStyle(probe).color;
+        };
+        const primary = read("--primary");
+        const inkade = read("--inkade-accent-primary");
+        probe.remove();
+        return `${primary}|${inkade}`;
+      });
+
+    for (const skin of ["modern-apple", "linear"] as const) {
+      await chooseSkin(page, skin);
+      await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
+      await page.waitForTimeout(250);
+      const [monoPrimary, monoInkade] = (await readPrimary()).split("|");
+      expect(monoPrimary).toBe(monoInkade);
+
+      await page.getByRole("radio", { name: /墨靛|Indigo/ }).click();
+      await page.waitForTimeout(250);
+      const [indigoPrimary, indigoInkade] = (await readPrimary()).split("|");
+      expect(indigoPrimary).toBe(indigoInkade);
+      expect(indigoPrimary, `${skin} accent did not follow indigo`).not.toBe(monoPrimary);
+    }
+
+    await chooseSkin(page, "inkade");
+    await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
+
+    // SettingsGroup is a single rounded card; rows carry no extra item chrome.
+    const groupMetrics = await page.evaluate(() => {
+      const group = document.querySelector("section > div.divide-y");
+      const item = group?.querySelector('[data-control-ui="item"][data-slot="root"]');
+      const gs = group ? getComputedStyle(group) : null;
+      const is = item ? getComputedStyle(item) : null;
+      return {
+        groupBorder: gs?.borderTopWidth ?? null,
+        groupRadius: gs?.borderTopLeftRadius ?? null,
+        itemBorder: is?.borderTopWidth ?? null,
+        itemRadius: is?.borderTopLeftRadius ?? null,
+      };
+    });
+    expect(groupMetrics.groupBorder).toBe("1px");
+    expect(Number.parseFloat(groupMetrics.groupRadius ?? "0")).toBeGreaterThan(0);
+    expect(groupMetrics.itemBorder).toBe("0px");
+    expect(groupMetrics.itemRadius).toBe("0px");
+
+    // Command palette: one header divider across the full content width, no inner
+    // input underline, and a bottom fade on the scroll viewport.
+    await page.goto("/daily", { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(600);
+    await openCommandPalette(page);
+    await page.waitForTimeout(400);
+    const paletteMetrics = await page.evaluate(() => {
+      const content = document.querySelector('[data-control-ui="dialog"][data-slot="content"]');
+      const inputWrapper = content?.querySelector('[data-slot="input-wrapper"]');
+      const header = inputWrapper?.parentElement?.parentElement ?? null;
+      const blur = content?.querySelector('[data-control-family="progressive-blur"]');
+      return {
+        headerBorder: header ? getComputedStyle(header).borderBottomWidth : null,
+        inputBorder: inputWrapper ? getComputedStyle(inputWrapper).borderBottomWidth : null,
+        hasProgressiveBlur: Boolean(blur),
+        blurSide: blur?.getAttribute("data-side") ?? null,
+      };
+    });
+    // Single divider: the Control UI input wrapper owns it, our header does not.
+    expect(paletteMetrics.headerBorder).toBe("0px");
+    expect(paletteMetrics.inputBorder).toBe("1px");
+    expect(paletteMetrics.hasProgressiveBlur).toBe(true);
+    expect(paletteMetrics.blurSide).toBe("bottom");
+    await closeCommandPalette(page);
   });
 });

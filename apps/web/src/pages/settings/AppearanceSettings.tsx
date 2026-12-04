@@ -343,7 +343,7 @@ export function AppearanceSettings({
                   <SurfacePreviewThumb surface={surface} />
                   <div className="flex items-center justify-between gap-1.5 px-0.5">
                     <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                      <Icon className="size-3 shrink-0 text-muted-foreground" />
+                      <Icon className="size-3 shrink-0 text-foreground/70" />
                       <span className="truncate">{t(palette.labelKey)}</span>
                     </span>
                     {selected ? (

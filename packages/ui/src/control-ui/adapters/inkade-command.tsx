@@ -1,5 +1,6 @@
 "use client";
 
+import { ProgressiveBlur } from "@ctrl-ui/react/ui/progressive-blur";
 import {
   Command as CuCommand,
   CommandDialog as CuCommandDialog,
@@ -17,7 +18,17 @@ import { cn } from "../../lib/utils.ts";
 export const Command = CuCommand;
 export const CommandDialog = CuCommandDialog;
 export const CommandInput = CuCommandInput;
-export const CommandList = CuCommandList;
+/** Control UI command list plus its built-in progressive bottom blur. */
+export function CommandList(
+  props: React.ComponentProps<typeof CuCommandList>,
+): React.ReactElement {
+  return (
+    <div className="relative min-h-0">
+      <CuCommandList {...props} />
+      <ProgressiveBlur side="bottom" />
+    </div>
+  );
+}
 export const CommandEmpty = CuCommandEmpty;
 export const CommandGroup = CuCommandGroup;
 export const CommandItem = CuCommandItem;

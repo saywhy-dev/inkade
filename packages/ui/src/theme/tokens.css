@@ -1792,3 +1792,69 @@ html.inkade-theme-switching *::after {
   --foreground: #eeeeef;
   --border: rgba(255, 255, 255, 0.12);
 }
+
+/* Inkade accent passthrough: skins must not overwrite the user's brand accent. */
+:root {
+  --inkade-accent-primary: #171717;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 45%, transparent);
+}
+
+.dark {
+  --inkade-accent-primary: #ededee;
+  --inkade-accent-primary-foreground: #0f1011;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 48%, transparent);
+}
+
+:root[data-accent="indigo"],
+[data-accent="indigo"] {
+  --inkade-accent-primary: #4f46e5;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="indigo"],
+.dark [data-accent="indigo"] {
+  --inkade-accent-primary: #818cf8;
+  --inkade-accent-primary-foreground: #0e1015;
+}
+
+:root[data-accent="sage"],
+[data-accent="sage"] {
+  --inkade-accent-primary: #15803d;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="sage"],
+.dark [data-accent="sage"] {
+  --inkade-accent-primary: #4ade80;
+  --inkade-accent-primary-foreground: #0e1015;
+}
+
+:root[data-accent="terracotta"],
+[data-accent="terracotta"] {
+  --inkade-accent-primary: #c2410c;
+  --inkade-accent-primary-foreground: #ffffff;
+  --inkade-accent-ring: color-mix(in srgb, var(--inkade-accent-primary) 55%, transparent);
+}
+
+.dark[data-accent="terracotta"],
+.dark [data-accent="terracotta"] {
+  --inkade-accent-primary: #fb923c;
+  --inkade-accent-primary-foreground: #0e1015;
+}
+
+:root[data-accent="mono"],
+[data-accent="mono"] {
+  --inkade-accent-primary: var(--color-neutral-800);
+  --inkade-accent-primary-foreground: var(--color-neutral-50);
+  --inkade-accent-ring: var(--color-neutral-400);
+}
+
+.dark[data-accent="mono"],
+.dark [data-accent="mono"] {
+  --inkade-accent-primary: var(--color-neutral-100);
+  --inkade-accent-primary-foreground: var(--color-neutral-900);
+  --inkade-accent-ring: var(--color-neutral-500);
+}

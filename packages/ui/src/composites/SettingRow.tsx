@@ -67,7 +67,7 @@ export function SettingsGroup({
       ) : null}
       <div
         className={cn(
-          "divide-y divide-border/70 border-y border-border/70 bg-transparent text-card-foreground",
+          "divide-y divide-border/70 overflow-hidden rounded-[var(--radius-panel)] border border-border/70 bg-card/30 text-card-foreground",
           className,
         )}
       >
@@ -97,7 +97,10 @@ export function SettingRow({
   if (layout === "vertical") {
     return (
       <Item
-        className={cn("flex-col gap-3.5 px-4 py-4 sm:px-5", className)}
+        className={cn(
+          "flex-col gap-3.5 rounded-none border-0 bg-transparent px-4 py-4 shadow-none hover:bg-transparent sm:px-5",
+          className,
+        )}
         variant="default"
       >
         <ItemContent className="w-full gap-0">
@@ -125,7 +128,7 @@ export function SettingRow({
   return (
     <Item
       className={cn(
-        "flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
+        "flex-col gap-3 rounded-none border-0 bg-transparent px-4 py-3.5 shadow-none hover:bg-transparent sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
         className,
       )}
       variant="default"

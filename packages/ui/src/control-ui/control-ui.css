@@ -106,12 +106,22 @@
   --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
 }
 
-/* Re-assert Inkade's CJK-capable font stacks inside every non-inkade skin. */
-[data-skin="refined"][data-skin],
-[data-skin="modern-apple"][data-skin],
-[data-skin="linear"][data-skin] {
+/* Refined ships in the npm package: single-attribute override, light + dark. */
+[data-skin="refined"] {
   --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-body: var(--font-sans);
-  --font-display: var(--font-sans);
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --primary-text: var(--inkade-accent-primary);
+  --ring: var(--inkade-accent-ring);
+  --scale-primary-seed: var(--inkade-accent-primary);
+}
+
+.dark [data-skin="refined"],
+[data-skin="refined"].dark {
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --primary-text: var(--inkade-accent-primary);
+  --ring: var(--inkade-accent-ring);
+  --scale-primary-seed: var(--inkade-accent-primary);
 }
