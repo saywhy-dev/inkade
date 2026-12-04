@@ -16,6 +16,7 @@ import {
   type WorkspaceId,
 } from "../ids.ts";
 import { documentKindSchema, type DocumentKind } from "./common.ts";
+import type { TokenScope } from "./scope.ts";
 
 export const BRIEFING_EXECUTION_PATHS = ["builtin_rag", "external_ade"] as const;
 export type BriefingExecutionPath = (typeof BRIEFING_EXECUTION_PATHS)[number];
@@ -114,6 +115,9 @@ export interface AgentBriefingJobRecord {
   readonly lastRunAt: string | null;
   readonly lastStatus: BriefingRunStatus | null;
   readonly nextRunAt: string | null;
+  /** Audit hardening: the API token that created the job, and the scope it was created under. */
+  readonly createdByTokenId?: ApiTokenId | null | undefined;
+  readonly creatorScope?: TokenScope | null | undefined;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

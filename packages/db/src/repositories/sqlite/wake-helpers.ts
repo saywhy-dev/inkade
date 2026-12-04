@@ -1,5 +1,18 @@
-import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
+import {
+  asApiTokenId,
   asBridgeSessionId,
   asDocumentId,
   asThreadBindingId,
@@ -26,6 +39,7 @@ import {
 import {
   adeThreadBindings,
   bridgeSessions,
+  documents,
   threadWakeEvents,
 } from "../../schema/sqlite.ts";
 import type {
@@ -59,6 +73,7 @@ export function mapWakeEventRow(row: typeof threadWakeEvents.$inferSelect): Wake
     targetAdeKind: row.targetAdeKind ? normalizeHostKind(row.targetAdeKind) : null,
     targetExternalThreadId: row.targetExternalThreadId,
     targetWorkspacePath: row.targetWorkspacePath,
+    targetTokenId: row.targetTokenId ? asApiTokenId(row.targetTokenId) : null,
     senderKind: row.senderKind as WakeSenderKind,
     senderName: row.senderName,
     reason: row.reason as WakeReason,
@@ -204,6 +219,7 @@ export function enqueueOrCoalesceWakeEventSync(
       targetAdeKind: input.targetAdeKind,
       targetExternalThreadId: input.targetExternalThreadId,
       targetWorkspacePath: input.targetWorkspacePath,
+      targetTokenId: input.targetTokenId ?? null,
       senderKind: input.senderKind,
       senderName: input.senderName,
       reason: input.reason,
@@ -238,6 +254,20 @@ export function listPendingWakeEventsSync(
   if (options?.documentId) {
     conditions.push(eq(threadWakeEvents.documentId, options.documentId));
   }
+  if (options?.targetTokenId !== undefined) {
+    conditions.push(
+      options.targetTokenId === null
+        ? isNull(threadWakeEvents.targetTokenId)
+        : eq(threadWakeEvents.targetTokenId, options.targetTokenId),
+    );
+  }
+  // Joined rather than fetched-then-filtered so trashed documents cannot fill the page
+  // and block every live wake behind them.
+  if (options?.allowedSpaceIds !== undefined && options.allowedSpaceIds.length === 0) return [];
+  if (options?.excludeTrashedDocuments) conditions.push(isNull(documents.trashedAt));
+  if (options?.allowedSpaceIds) {
+    conditions.push(inArray(documents.spaceId, [...options.allowedSpaceIds]));
+  }
   if (options?.externalThreadId) {
     conditions.push(eq(threadWakeEvents.targetExternalThreadId, options.externalThreadId));
   }
@@ -263,14 +293,56 @@ export function listPendingWakeEventsSync(
 
   const limit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
   const rows = ctx.db
-    .select()
+    .select({ ...getTableColumns(threadWakeEvents) })
     .from(threadWakeEvents)
+    .innerJoin(documents, eq(documents.id, threadWakeEvents.documentId))
     .where(and(...conditions))
     .orderBy(asc(threadWakeEvents.createdAt))
     .limit(limit)
     .all();
 
   return rows.map(mapWakeEventRow);
+}
+
+export function markWakeEventsSkippedSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  wakeIds: readonly string[],
+): number {
+  if (wakeIds.length === 0) return 0;
+  const skipped = ctx.db
+    .update(threadWakeEvents)
+    .set({ deliveryStatus: "skipped" })
+    .where(
+      and(
+        eq(threadWakeEvents.workspaceId, workspaceId),
+        inArray(threadWakeEvents.id, [...wakeIds]),
+        eq(threadWakeEvents.deliveryStatus, "pending"),
+      ),
+    )
+    .returning({ id: threadWakeEvents.id })
+    .all();
+  return skipped.length;
+}
+
+export function expireStalePendingWakeEventsSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  olderThanIso: string,
+): number {
+  const expired = ctx.db
+    .update(threadWakeEvents)
+    .set({ deliveryStatus: "expired" })
+    .where(
+      and(
+        eq(threadWakeEvents.workspaceId, workspaceId),
+        eq(threadWakeEvents.deliveryStatus, "pending"),
+        lt(threadWakeEvents.createdAt, olderThanIso),
+      ),
+    )
+    .returning({ id: threadWakeEvents.id })
+    .all();
+  return expired.length;
 }
 
 export function claimPendingWakeEventsSync(

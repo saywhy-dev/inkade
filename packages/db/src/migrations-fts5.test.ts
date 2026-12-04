@@ -21,7 +21,7 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      expect(migrations1).toHaveLength(2);
+      expect(migrations1).toHaveLength(3);
 
       const tables = bundle1.sqlite
         .query<{ name: string }, []>(

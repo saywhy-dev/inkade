@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
   type AuditBatchId,
   type AuditLogId,
   type AuditLogRecord,
+  type DocumentId,
   type MutationBatchRecord,
   type MutationBatchStatus,
 } from "@inkade/core";
@@ -164,6 +165,36 @@ export class SqliteAuditRepo implements AuditRepo {
         .from(auditLogs)
         .where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.batchId, batchId)))
         .orderBy(asc(auditLogs.createdAt), asc(sql`rowid`))
+        .all();
+      return rows.map(mapAuditLogRow);
+    });
+  }
+
+  listLaterExternalAuditLogs(
+    workspaceId: string,
+    documentId: DocumentId | string,
+    afterCreatedAt: string,
+    excludeBatchId: AuditBatchId | string | null,
+    limit?: number,
+  ): Promise<readonly AuditLogRecord[]> {
+    return syncToPromise(() => {
+      const conditions = [
+        eq(auditLogs.workspaceId, workspaceId),
+        eq(auditLogs.documentId, documentId),
+        gt(auditLogs.createdAt, afterCreatedAt),
+        isNull(auditLogs.reversedByAuditId),
+      ];
+      if (excludeBatchId !== null) {
+        conditions.push(
+          sql`(${auditLogs.batchId} IS NULL OR ${auditLogs.batchId} != ${excludeBatchId})`,
+        );
+      }
+      const rows = this.ctx.db
+        .select()
+        .from(auditLogs)
+        .where(and(...conditions))
+        .orderBy(asc(auditLogs.createdAt), asc(sql`rowid`))
+        .limit(Math.min(Math.max(limit ?? 1000, 1), 1000))
         .all();
       return rows.map(mapAuditLogRow);
     });

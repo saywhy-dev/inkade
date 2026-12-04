@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  apiTokenIdSchema,
   bridgeSessionIdSchema,
   documentIdSchema,
   highlightIdSchema,
@@ -7,6 +8,7 @@ import {
   threadBindingIdSchema,
   wakeEventIdSchema,
   workspaceIdSchema,
+  type ApiTokenId,
   type BridgeSessionId,
   type DocumentId,
   type HighlightId,
@@ -36,6 +38,7 @@ export const WAKE_DELIVERY_STATUSES = [
   "delivered",
   "acked",
   "expired",
+  "skipped",
   "failed",
 ] as const;
 export type WakeDeliveryStatus = (typeof WAKE_DELIVERY_STATUSES)[number];
@@ -91,6 +94,7 @@ export const wakeEnvelopeSchema = z.object({
   targetAdeKind: adeKindSchema.nullable(),
   targetExternalThreadId: z.string().min(1).nullable(),
   targetWorkspacePath: z.string().min(1).nullable(),
+  targetTokenId: apiTokenIdSchema.nullable().optional(),
   senderKind: wakeSenderKindSchema,
   senderName: z.string().min(1).max(200),
   reason: wakeReasonSchema,
@@ -113,6 +117,7 @@ export interface WakeEnvelope {
   readonly targetAdeKind: AdeKind | null;
   readonly targetExternalThreadId: string | null;
   readonly targetWorkspacePath: string | null;
+  readonly targetTokenId?: ApiTokenId | null | undefined;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
   readonly reason: WakeReason;

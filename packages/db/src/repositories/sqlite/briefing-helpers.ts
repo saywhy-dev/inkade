@@ -16,6 +16,7 @@ import {
   ID_PREFIXES,
   InkadeError,
   parseJsonWithSchema,
+  tokenScopeSchema,
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type BriefingExecutionPath,
@@ -34,6 +35,7 @@ import {
   spaces,
 } from "../../schema/sqlite.ts";
 import type {
+  BriefingJobCreationAudit,
   CreateBriefingRunInput,
   ListBriefingRunsOptions,
   UpdateBriefingRunInput,
@@ -68,6 +70,8 @@ export function mapBriefingJobRow(
     lastRunAt: row.lastRunAt,
     lastStatus: (row.lastStatus as BriefingRunStatus | null) ?? null,
     nextRunAt: null,
+    createdByTokenId: row.createdByTokenId ? asApiTokenId(row.createdByTokenId) : null,
+    creatorScope: parseJsonWithSchema(row.creatorScopeJson, tokenScopeSchema.nullable(), null),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -184,7 +188,7 @@ export function createBriefingJobSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   input: ParsedCreateBriefingJobInput,
-  options?: { readonly id?: string | undefined },
+  options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
 ): AgentBriefingJobRecord {
   assertJobReferencesExistSync(ctx, workspaceId, {
     bindingId: input.bindingId,
@@ -207,6 +211,8 @@ export function createBriefingJobSync(
     promptTemplate: input.promptTemplate,
     sourcesJson: JSON.stringify(input.sources ?? DEFAULT_BRIEFING_SOURCES_CONFIG),
     targetJson: JSON.stringify(input.target ?? DEFAULT_BRIEFING_TARGET_CONFIG),
+    createdByTokenId: options?.createdByTokenId ?? null,
+    creatorScopeJson: options?.creatorScope ? JSON.stringify(options.creatorScope) : null,
     enabled: input.enabled ?? true,
     lastRunAt: null,
     lastStatus: null,
@@ -221,10 +227,11 @@ export function updateBriefingJobSync(
   ctx: SqliteRepoContext,
   workspaceId: string,
   jobId: string,
-  input: UpdateBriefingJobInput & {
-    readonly lastRunAt?: string | null | undefined;
-    readonly lastStatus?: BriefingRunStatus | null | undefined;
-  },
+  input: UpdateBriefingJobInput &
+    BriefingJobCreationAudit & {
+      readonly lastRunAt?: string | null | undefined;
+      readonly lastStatus?: BriefingRunStatus | null | undefined;
+    },
 ): AgentBriefingJobRecord {
   const current = ctx.db
     .select()
@@ -272,6 +279,16 @@ export function updateBriefingJobSync(
       enabled: input.enabled ?? current.enabled,
       lastRunAt: input.lastRunAt !== undefined ? input.lastRunAt : current.lastRunAt,
       lastStatus: input.lastStatus !== undefined ? input.lastStatus : current.lastStatus,
+      createdByTokenId:
+        input.createdByTokenId !== undefined
+          ? input.createdByTokenId
+          : current.createdByTokenId,
+      creatorScopeJson:
+        input.creatorScope !== undefined
+          ? input.creatorScope
+            ? JSON.stringify(input.creatorScope)
+            : null
+          : current.creatorScopeJson,
       updatedAt: ts,
     })
     .where(eq(agentBriefingJobs.id, jobId))

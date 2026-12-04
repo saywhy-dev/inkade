@@ -25,6 +25,7 @@ import type {
 } from "../ports/document.port.ts";
 import {
   buildDocumentListConditions,
+  buildDocumentListOrder,
   DOCUMENT_SUMMARY_COLUMNS,
   encodeOptionalJson,
   finalizeCreatedDocumentSync,
@@ -67,7 +68,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .select(DOCUMENT_SUMMARY_COLUMNS)
         .from(documents)
         .where(and(...conditions))
-        .orderBy(desc(documents.pinned), desc(documents.updatedAt), asc(documents.id))
+        .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
@@ -82,6 +83,19 @@ export class SqliteDocumentRepo implements DocumentRepo {
     });
   }
 
+  countDocumentSummaries(workspaceId: string, options?: ListDocumentsOptions): Promise<number> {
+    return syncToPromise(() => {
+      const conditions = buildDocumentListConditions(workspaceId, options);
+      if (!conditions) return 0;
+      const row = this.ctx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(documents)
+        .where(and(...conditions))
+        .get();
+      return Number(row?.count ?? 0);
+    });
+  }
+
   listDocuments(
     workspaceId: string,
     options?: ListDocumentsOptions,
@@ -93,7 +107,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .select()
         .from(documents)
         .where(and(...conditions))
-        .orderBy(desc(documents.pinned), desc(documents.updatedAt), asc(documents.id))
+        .orderBy(...buildDocumentListOrder(options))
         .$dynamic();
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);

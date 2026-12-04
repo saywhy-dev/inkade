@@ -74,6 +74,17 @@ export interface AuditRepo {
     workspaceId: string,
     batchId: AuditBatchId | string,
   ): Promise<readonly AuditLogRecord[]>;
+  /**
+   * External edits to one document strictly after `afterCreatedAt`, excluding the given batch.
+   * Queried in SQL so it is not limited by the `listAuditLogs` page window (cap: 1000 rows).
+   */
+  listLaterExternalAuditLogs(
+    workspaceId: string,
+    documentId: DocumentId | string,
+    afterCreatedAt: string,
+    excludeBatchId: AuditBatchId | string | null,
+    limit?: number,
+  ): Promise<readonly AuditLogRecord[]>;
   markAuditLogsReversed(
     workspaceId: string,
     auditLogIds: readonly (AuditLogId | string)[],

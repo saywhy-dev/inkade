@@ -22,10 +22,18 @@ export interface ListDocumentsOptions {
   readonly allowedKinds?: readonly DocumentKind[] | undefined;
   readonly visibility?: DocumentVisibility | undefined;
   readonly tag?: string | undefined;
+  /** Matches documents carrying any of these tags. */
+  readonly tags?: readonly string[] | undefined;
   readonly tagAllowlist?: readonly string[] | undefined;
   readonly pinnedOnly?: boolean | undefined;
+  /** Only trashed documents, newest trash first. Overrides `includeTrashed`. */
+  readonly trashedOnly?: boolean | undefined;
   readonly includeTrashed?: boolean | undefined;
   readonly includeSystem?: boolean | undefined;
+  /** Case-insensitive substring match on title / slug / excerpt, filtered in SQL. */
+  readonly query?: string | undefined;
+  /** Only documents whose triage row is marked unread, joined in SQL. */
+  readonly unreadOnly?: boolean | undefined;
   readonly limit?: number | null | undefined;
   readonly offset?: number | undefined;
 }
@@ -66,6 +74,8 @@ export interface DocumentRepo {
     workspaceId: string,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]>;
+  /** Total rows matching the same filters, ignoring `limit` / `offset`. */
+  countDocumentSummaries(workspaceId: string, options?: ListDocumentsOptions): Promise<number>;
   listDocuments(
     workspaceId: string,
     options?: ListDocumentsOptions,

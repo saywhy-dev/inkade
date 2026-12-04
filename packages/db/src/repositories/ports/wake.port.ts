@@ -1,9 +1,11 @@
 import type {
   AckWakeEventInput,
   AdeKind,
+  ApiTokenId,
   BridgeSessionRecord,
   HeartbeatBridgeSessionInput,
   ListBridgeSessionsInput,
+  SpaceId,
   WakeEnvelope,
   WakeEventId,
   WakeReason,
@@ -26,6 +28,7 @@ export interface EnqueueWakeEventRepoInput {
   readonly targetAdeKind: AdeKind | null;
   readonly targetExternalThreadId: string | null;
   readonly targetWorkspacePath: string | null;
+  readonly targetTokenId?: ApiTokenId | null | undefined;
   readonly senderKind: WakeSenderKind;
   readonly senderName: string;
   readonly reason: WakeReason;
@@ -44,6 +47,12 @@ export interface ListPendingWakeEventsOptions {
   readonly workspacePath?: string | undefined;
   readonly bindingId?: string | undefined;
   readonly documentId?: string | undefined;
+  /** `null` matches unowned events, a token id matches that token's queue. */
+  readonly targetTokenId?: ApiTokenId | null | undefined;
+  /** Drops events whose document is in the trash, joined in SQL, so they cannot head-of-line block. */
+  readonly excludeTrashedDocuments?: boolean | undefined;
+  /** Restricts events to documents in these spaces, joined in SQL. An empty list matches nothing. */
+  readonly allowedSpaceIds?: readonly SpaceId[] | undefined;
   readonly limit?: number | undefined;
 }
 
@@ -74,6 +83,10 @@ export interface WakeRepo {
     workspaceId: string,
     options?: ListPendingWakeEventsOptions,
   ): Promise<readonly WakeEnvelope[]>;
+  /** Moves pending events to `skipped` without delivering them; returns how many left the queue. */
+  markWakeEventsSkipped(workspaceId: string, wakeIds: readonly WakeEventId[]): Promise<number>;
+  /** Expires pending events created before `olderThanIso`; returns how many left the queue. */
+  expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number>;
   claimPendingWakeEvents(
     workspaceId: string,
     wakeIds: readonly string[],

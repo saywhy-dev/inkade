@@ -8,6 +8,7 @@ import type {
   UpdateBriefingJobInput,
 } from "@inkade/core";
 import type {
+  BriefingJobCreationAudit,
   BriefingRepo,
   CreateBriefingRunInput,
   ListBriefingRunsOptions,
@@ -49,7 +50,7 @@ export class SqliteBriefingRepo implements BriefingRepo {
   createBriefingJob(
     workspaceId: string,
     input: ParsedCreateBriefingJobInput,
-    options?: { readonly id?: string | undefined },
+    options?: { readonly id?: string | undefined } & BriefingJobCreationAudit,
   ): Promise<AgentBriefingJobRecord> {
     return syncToPromise(() => createBriefingJobSync(this.ctx, workspaceId, input, options));
   }
@@ -57,10 +58,11 @@ export class SqliteBriefingRepo implements BriefingRepo {
   updateBriefingJob(
     workspaceId: string,
     jobId: BriefingJobId | string,
-    input: UpdateBriefingJobInput & {
-      readonly lastRunAt?: string | null | undefined;
-      readonly lastStatus?: BriefingRunStatus | null | undefined;
-    },
+    input: UpdateBriefingJobInput &
+      BriefingJobCreationAudit & {
+        readonly lastRunAt?: string | null | undefined;
+        readonly lastStatus?: BriefingRunStatus | null | undefined;
+      },
   ): Promise<AgentBriefingJobRecord> {
     return syncToPromise(() => updateBriefingJobSync(this.ctx, workspaceId, jobId, input));
   }

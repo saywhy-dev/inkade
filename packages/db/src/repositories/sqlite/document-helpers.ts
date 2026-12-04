@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
@@ -78,9 +78,11 @@ export function buildDocumentListConditions(
 ): SQL[] | null {
   if (options?.spaceIds !== undefined && options.spaceIds.length === 0) return null;
   if (options?.allowedKinds !== undefined && options.allowedKinds.length === 0) return null;
+  if (options?.tags !== undefined && options.tags.length === 0) return null;
 
   const conditions: SQL[] = [eq(documents.workspaceId, workspaceId)];
-  if (!options?.includeTrashed) conditions.push(isNull(documents.trashedAt));
+  if (options?.trashedOnly) conditions.push(isNotNull(documents.trashedAt));
+  else if (!options?.includeTrashed) conditions.push(isNull(documents.trashedAt));
   if (options?.visibility) {
     conditions.push(eq(documents.visibility, options.visibility));
   } else if (!options?.includeSystem) {
@@ -95,9 +97,30 @@ export function buildDocumentListConditions(
     conditions.push(inArray(documents.kind, [...options.allowedKinds]));
   }
   if (options?.pinnedOnly) conditions.push(eq(documents.pinned, true));
+  if (options?.unreadOnly) {
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM document_triage tri WHERE tri.document_id = ${documents.id} AND tri.marked_unread = 1)`,
+    );
+  }
+  if (options?.query) {
+    // ESCAPE keeps a literal `%` or `_` in the user's text from acting as a wildcard.
+    const pattern = `%${options.query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    conditions.push(
+      sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\')`,
+    );
+  }
   if (options?.tag) {
     conditions.push(
       sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag = ${options.tag})`,
+    );
+  }
+  if (options?.tags && options.tags.length > 0) {
+    const tagList = sql.join(
+      options.tags.map((t) => sql`${t}`),
+      sql`, `,
+    );
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag IN (${tagList}))`,
     );
   }
   if (options?.tagAllowlist && options.tagAllowlist.length > 0) {
@@ -110,6 +133,17 @@ export function buildDocumentListConditions(
     );
   }
   return conditions;
+}
+
+/**
+ * Shared ordering for both document listings so `countDocumentSummaries` filters match.
+ * Must line up with `idx_documents_ws_trashed_pinned_updated` to avoid a sort step.
+ */
+export function buildDocumentListOrder(options?: ListDocumentsOptions): SQL[] {
+  if (options?.trashedOnly) {
+    return [desc(documents.trashedAt), asc(documents.id)];
+  }
+  return [desc(documents.pinned), desc(documents.updatedAt), asc(documents.id)];
 }
 
 export function encodeOptionalJson(

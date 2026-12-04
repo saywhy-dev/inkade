@@ -86,6 +86,15 @@ export const documents = sqliteTable(
     index("idx_documents_workspace_kind").on(table.workspaceId, table.kind, table.updatedAt),
     index("idx_documents_workspace_slug").on(table.workspaceId, table.slug),
     index("idx_documents_workspace_source_url").on(table.workspaceId, table.sourceUrl),
+    // Backs the default list `ORDER BY pinned DESC, updated_at DESC, id ASC` with no sort step:
+    // the DESC terms must live in the index, SQLite cannot mix directions on one scan.
+    index("idx_documents_ws_trashed_pinned_updated").on(
+      table.workspaceId,
+      table.trashedAt,
+      sql`${table.pinned} DESC`,
+      sql`${table.updatedAt} DESC`,
+      table.id,
+    ),
     uniqueIndex("idx_documents_workspace_daily_date")
       .on(table.workspaceId, table.dailyDate)
       .where(sql`daily_date IS NOT NULL AND trashed_at IS NULL`),
@@ -838,6 +847,11 @@ export const agentBriefingJobs = sqliteTable(
     promptTemplate: text("prompt_template").notNull(),
     sourcesJson: text("sources_json").notNull().default("{}"),
     targetJson: text("target_json").notNull().default("{}"),
+    // Audit hardening: who created the job and the scope it was created under (read-only metadata).
+    createdByTokenId: text("created_by_token_id").references(() => apiTokens.id, {
+      onDelete: "set null",
+    }),
+    creatorScopeJson: text("creator_scope_json"),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     lastRunAt: text("last_run_at"),
     lastStatus: text("last_status"),
@@ -898,6 +912,9 @@ export const threadWakeEvents = sqliteTable(
     targetAdeKind: text("target_ade_kind"),
     targetExternalThreadId: text("target_external_thread_id"),
     targetWorkspacePath: text("target_workspace_path"),
+    targetTokenId: text("target_token_id").references(() => apiTokens.id, {
+      onDelete: "set null",
+    }),
     senderKind: text("sender_kind").notNull(),
     senderName: text("sender_name").notNull(),
     reason: text("reason").notNull(),
@@ -922,6 +939,12 @@ export const threadWakeEvents = sqliteTable(
       table.workspaceId,
       table.bindingId,
       table.deliveryStatus,
+    ),
+    index("idx_thread_wake_events_ws_token_status").on(
+      table.workspaceId,
+      table.targetTokenId,
+      table.deliveryStatus,
+      table.createdAt,
     ),
     index("idx_thread_wake_events_target").on(
       table.workspaceId,

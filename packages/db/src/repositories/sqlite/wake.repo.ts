@@ -18,11 +18,13 @@ import {
   claimUnownedWakeEventsSync,
   countRecentWakeEventsSync,
   enqueueOrCoalesceWakeEventSync,
+  expireStalePendingWakeEventsSync,
   getBridgeSessionByIdSync,
   getWakeEventByIdSync,
   hasPendingUnownedWakeEventsSync,
   listBridgeSessionsSync,
   listPendingWakeEventsSync,
+  markWakeEventsSkippedSync,
   upsertBridgeSessionSync,
 } from "./wake-helpers.ts";
 
@@ -52,6 +54,16 @@ export class SqliteWakeRepo implements WakeRepo {
     options?: ListPendingWakeEventsOptions,
   ): Promise<readonly WakeEnvelope[]> {
     return syncToPromise(() => listPendingWakeEventsSync(this.ctx, workspaceId, options));
+  }
+
+  markWakeEventsSkipped(workspaceId: string, wakeIds: readonly string[]): Promise<number> {
+    return syncToPromise(() => markWakeEventsSkippedSync(this.ctx, workspaceId, wakeIds));
+  }
+
+  expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number> {
+    return syncToPromise(() =>
+      expireStalePendingWakeEventsSync(this.ctx, workspaceId, olderThanIso),
+    );
   }
 
   claimPendingWakeEvents(
