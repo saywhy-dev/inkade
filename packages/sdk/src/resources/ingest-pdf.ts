@@ -57,7 +57,6 @@ export interface AudioTranscribeMultipartInput {
   readonly documentId?: DocumentId | undefined;
   readonly dailyDate?: string | undefined;
   readonly tags?: readonly string[] | undefined;
-  readonly transcriptionEndpoint?: string | undefined;
   readonly transcriptionModel?: string | undefined;
 }
 
@@ -300,9 +299,6 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
         if (input.documentId) fd.set("documentId", input.documentId);
         if (input.dailyDate) fd.set("dailyDate", input.dailyDate);
         if (input.tags && input.tags.length > 0) fd.set("tags", JSON.stringify(input.tags));
-        if (input.transcriptionEndpoint) {
-          fd.set("transcriptionEndpoint", input.transcriptionEndpoint);
-        }
         if (input.transcriptionModel) fd.set("transcriptionModel", input.transcriptionModel);
         return transport.requestJson<AudioTranscribeResult>("/api/v1/ingest/audio", {
           method: "POST",

@@ -30,7 +30,7 @@ import {
   type ParagraphChild,
 } from "docx";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
-import { unzipSync } from "fflate";
+import { safeUnzipEntries } from "./safe-unzip.ts";
 import type { BlockContent, Code, List, ListItem, Nodes, PhrasingContent, Root, Table as MdTable } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
 import remarkFrontmatter from "remark-frontmatter";
@@ -870,7 +870,13 @@ export async function markdownToDocxBytes(options: MarkdownToDocxOptions): Promi
 export async function markdownToDocxFiles(options: MarkdownToDocxOptions): Promise<DocxPackageOutput> {
   const { bytes, mediaCount, hyperlinkCount } = await markdownToDocxBytes(options);
   return {
-    files: unzipSync(bytes),
+    files: Object.fromEntries(
+      safeUnzipEntries(bytes, {
+        maxEntries: 2000,
+        maxTotalBytes: 50 * 1024 * 1024,
+        archiveLabel: "DOCX",
+      }).map((entry) => [entry.path, entry.bytes]),
+    ),
     mediaCount,
     hyperlinkCount,
   };

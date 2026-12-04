@@ -505,10 +505,6 @@ export function registerIngestAndPdfRoutes(
           ...(multipartTagsFieldSchema.parse(fd.get("tags"))
             ? { tags: multipartTagsFieldSchema.parse(fd.get("tags")) }
             : {}),
-          ...(typeof fd.get("transcriptionEndpoint") === "string" &&
-          (fd.get("transcriptionEndpoint") as string).trim()
-            ? { transcriptionEndpoint: (fd.get("transcriptionEndpoint") as string).trim() }
-            : {}),
           ...(typeof fd.get("transcriptionModel") === "string" &&
           (fd.get("transcriptionModel") as string).trim()
             ? { transcriptionModel: (fd.get("transcriptionModel") as string).trim() }

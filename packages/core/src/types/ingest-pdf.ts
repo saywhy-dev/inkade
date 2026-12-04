@@ -396,7 +396,6 @@ export const audioTranscribeJsonInputSchema = z.object({
   documentId: documentIdSchema.optional(),
   dailyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  transcriptionEndpoint: z.url().max(500).optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
 });
 export type AudioTranscribeJsonInput = z.input<typeof audioTranscribeJsonInputSchema>;

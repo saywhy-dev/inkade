@@ -61,6 +61,8 @@ const FETCH_TIMEOUT_MS = 15_000;
 const WEBHOOK_RATE_WINDOW_MS = 60_000;
 const WEBHOOK_RATE_LIMIT = 60;
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
+const MAX_AUDIO_RESPONSE_BYTES = 1024 * 1024;
+const AUDIO_TRANSCRIPTION_TIMEOUT_MS = 30_000;
 
 export interface IngestServiceTransport {
   readonly fetchFn?: FetchFn | undefined;
@@ -805,7 +807,6 @@ export class IngestService {
       readonly documentId?: DocumentId | undefined;
       readonly dailyDate?: string | undefined;
       readonly tags?: readonly string[] | undefined;
-      readonly transcriptionEndpoint?: string | undefined;
       readonly transcriptionModel?: string | undefined;
     },
     ctx?: ExecutionContext,
@@ -818,20 +819,19 @@ export class IngestService {
     }
 
     const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
-    const rawEndpoint =
-      input.transcriptionEndpoint?.trim() ||
-      (settings.baseUrl.trim()
-        ? `${settings.baseUrl.replace(/\/+$/, "").replace(/\/chat\/completions$/, "")}/audio/transcriptions`
-        : "");
-    if (!rawEndpoint) {
+    // The gateway address is server-owned config only: a client-supplied endpoint would let
+    // any writer reach internal hosts and carry the workspace API key along with it.
+    const baseUrl = settings.baseUrl.trim();
+    if (!baseUrl) {
       throw new InkadeError(
         "VALIDATION_ERROR",
-        "No Whisper transcription endpoint configured. Set AI baseUrl in Settings or pass transcriptionEndpoint.",
+        "No Whisper transcription endpoint configured. Set AI baseUrl in Settings.",
       );
     }
+    const rawEndpoint = `${baseUrl.replace(/\/+$/, "").replace(/\/chat\/completions$/, "")}/audio/transcriptions`;
 
     const safeEndpoint = await validateAiEndpointUrl(rawEndpoint, {
-      allowPrivateLoopback: true,
+      allowPrivateLoopback: settings.provider === "ollama",
       resolveDns: this.resolveDns,
       allowLocalForTest: this.allowLocalForTest,
     });
@@ -873,20 +873,32 @@ export class IngestService {
       method: "POST",
       headers,
       body: formData,
+      signal: AbortSignal.timeout(AUDIO_TRANSCRIPTION_TIMEOUT_MS),
+      redirect: "error",
     });
     if (!response.ok) {
-      const errText = await response.text().catch(() => "");
+      // Never surface upstream (possibly internal) response bodies to the client.
+      await response.body?.cancel().catch(() => {});
+      console.warn(
+        JSON.stringify({
+          event: "ingest.audio.transcription_gateway_error",
+          workspaceId: principal.workspaceId,
+          status: response.status,
+        }),
+      );
       throw new InkadeError(
         "INTERNAL_ERROR",
-        `Transcription gateway returned HTTP ${response.status}: ${errText.slice(0, 200)}`,
+        `Transcription gateway returned HTTP ${response.status}`,
       );
     }
 
-    const json = (await response.json().catch(() => ({}))) as {
-      text?: unknown;
-      language?: unknown;
-      duration?: unknown;
-    };
+    let json: { text?: unknown; language?: unknown; duration?: unknown } = {};
+    try {
+      const bodyBytes = await readBytesWithLimit(response, MAX_AUDIO_RESPONSE_BYTES);
+      json = JSON.parse(new TextDecoder().decode(bodyBytes)) as typeof json;
+    } catch {
+      json = {};
+    }
     const transcript = typeof json.text === "string" ? json.text.trim() : "";
     if (!transcript) {
       throw new InkadeError("VALIDATION_ERROR", "Transcription response did not include text");

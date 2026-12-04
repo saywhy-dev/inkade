@@ -7,6 +7,7 @@ import {
   type EmbeddingProviderPreset,
 } from "@inkade/core";
 import type { EmbeddingModel, LanguageModel } from "ai";
+import ipaddr from "ipaddr.js";
 import {
   assertSafeExternalUrl,
   type DnsResolver,
@@ -17,6 +18,68 @@ export interface AiSdkTransportConfig {
   readonly fetchFn: FetchFn;
   readonly resolveDns: DnsResolver;
   readonly allowLocalForTest: boolean;
+}
+
+/**
+ * Strips IPv6 brackets and zone identifiers so `ipaddr.js` can parse the literal.
+ */
+function cleanIpLiteral(rawHost: string): string {
+  const unbracketed = rawHost.trim().replace(/^\[|\]$/g, "");
+  const zoneIdx = unbracketed.indexOf("%");
+  return (zoneIdx >= 0 ? unbracketed.slice(0, zoneIdx) : unbracketed).trim();
+}
+
+const METADATA_HOSTNAMES = new Set([
+  "metadata",
+  "metadata.google.internal",
+  "metadata.azure.internal",
+  "instance-data",
+  "0.0.0.0",
+]);
+
+// Cloud metadata, link-local, multicast/broadcast, reserved and tunnelled ranges.
+const BLOCKED_AI_HOST_RANGES = new Set([
+  "linkLocal",
+  "unspecified",
+  "multicast",
+  "broadcast",
+  "reserved",
+  "rfc6052",
+  "6to4",
+  "teredo",
+]);
+
+/**
+ * Rejects hosts that can only be a cloud metadata service: metadata hostnames, link-local
+ * IPv4/IPv6 literals, the unspecified address, and IPv4-mapped/NAT64/6to4/teredo forms of
+ * those addresses. Uses the same `ipaddr.js` range model as `ssrf-fetch.ts` so a hand-written
+ * prefix check cannot miss encodings such as `::ffff:169.254.169.254`.
+ */
+function assertNoCloudMetadataAddress(rawHost: string): void {
+  const host = cleanIpLiteral(rawHost);
+  if (!host) {
+    throw new InkadeError("FORBIDDEN", "AI base URL hostname is empty");
+  }
+  const isMetadataHostname =
+    METADATA_HOSTNAMES.has(host) || host.endsWith(".internal");
+  if (!ipaddr.isValid(host)) {
+    if (isMetadataHostname) {
+      throw new InkadeError("FORBIDDEN", `Blocked AI host "${host}"`);
+    }
+    return;
+  }
+
+  const parsedIp = ipaddr.parse(host);
+  // IPv4-mapped (::ffff:169.254.169.254) and tunnelled (NAT64/6to4/teredo) forms hide their
+  // real destination, so classify both the literal and the address it carries.
+  const target =
+    parsedIp instanceof ipaddr.IPv6 && parsedIp.isIPv4MappedAddress()
+      ? parsedIp.toIPv4Address()
+      : parsedIp;
+  const blocked = BLOCKED_AI_HOST_RANGES.has(target.range());
+  if (blocked) {
+    throw new InkadeError("FORBIDDEN", `Blocked AI host "${host}"`);
+  }
 }
 
 /**
@@ -56,22 +119,14 @@ export async function validateAiEndpointUrl(
   }
 
   if (options.allowPrivateLoopback) {
-    const host = parsed.hostname.toLowerCase();
-    if (host === "metadata" || host === "metadata.google.internal" || host === "0.0.0.0") {
-      throw new InkadeError("FORBIDDEN", `Blocked AI host "${host}"`);
-    }
-    const checkIp = (ip: string) => {
-      const clean = ip.trim().replace(/^\[|\]$/g, "");
-      if (clean.startsWith("169.254.") || /^fe80:/i.test(clean)) {
-        throw new InkadeError("FORBIDDEN", "Link-local metadata addresses are blocked");
-      }
-    };
-    if (host !== "localhost" && host !== "127.0.0.1" && host !== "::1") {
-      checkIp(host);
+    // Private/loopback LAN gateways (a self-hosted Ollama or whisper.cpp) are allowed, but
+    // link-local cloud metadata is never a gateway, whatever the configuration says.
+    const host = cleanIpLiteral(parsed.hostname.toLowerCase());
+    assertNoCloudMetadataAddress(host);
+    if (!ipaddr.isValid(host)) {
       try {
-        const resolved = await options.resolveDns(host);
-        for (const addr of resolved) {
-          checkIp(addr);
+        for (const address of await options.resolveDns(host)) {
+          assertNoCloudMetadataAddress(address);
         }
       } catch (err) {
         if (err instanceof InkadeError) throw err;

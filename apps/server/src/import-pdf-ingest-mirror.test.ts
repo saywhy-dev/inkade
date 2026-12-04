@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
-import { asSpaceId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { asSpaceId, InkadeError } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
+import { validateAiEndpointUrl } from "./services/ai-provider-factory.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
 afterAll(cleanupAllTestServers);
@@ -286,6 +287,8 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
 
     // Mock public external RSS feed with conditional 304 check
     let rssCalls = 0;
+    let whisperStatus = 200;
+    const outboundUrls: string[] = [];
     instance.services.ingest.setTestTransport({
       allowLocalForTest: true,
       resolveDns: () => Promise.resolve(["93.184.216.34"]),
@@ -296,7 +299,16 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
             : input instanceof URL
               ? input.toString()
               : input.url;
+        outboundUrls.push(url);
         if (url.includes("whisper.local")) {
+          if (whisperStatus !== 200) {
+            return Promise.resolve(
+              new Response("INTERNAL-METADATA-LEAK http://169.254.169.254/latest/meta-data", {
+                status: whisperStatus,
+                headers: { "content-type": "text/plain" },
+              }),
+            );
+          }
           return Promise.resolve(
             new Response(
               JSON.stringify({
@@ -344,6 +356,13 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     expect(sync2.notModified).toBe(true);
     expect(sync2.createdCount).toBe(0);
 
+    // The transcription gateway is server-owned configuration only.
+    const whisperApiKey = "sk-whisper-secret-should-never-leak";
+    await instance.repos.aiConfig.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      baseUrl: "https://whisper.local/v1",
+      apiKey: whisperApiKey,
+    });
+
     // Audio Whisper upload + transcript to clip document
     const fakeWav = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00])], {
       type: "audio/wav",
@@ -353,10 +372,82 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
       filename: "standup.wav",
       target: "clip",
       title: "Standup Voice Memo",
-      transcriptionEndpoint: "https://whisper.local/v1/audio/transcriptions",
     });
     expect(audioRes.text).toBe("Decided to adopt Phase 44 architecture.");
     expect(audioRes.document?.title).toBe("Standup Voice Memo");
+
+    // A client-supplied `transcriptionEndpoint` must never be honoured: the server-owned
+    // gateway is used, no request reaches the client address and the API key stays server-side.
+    const hostileForm = new FormData();
+    hostileForm.set("file", fakeWav, "hostile.wav");
+    hostileForm.set("target", "clip");
+    hostileForm.set("transcriptionEndpoint", "http://127.0.0.1:8080/x");
+    const hostileRes = await fetch(`${baseUrl}/api/v1/ingest/audio`, {
+      method: "POST",
+      body: hostileForm,
+    });
+    expect(hostileRes.status).toBe(201);
+    const hostileBody = await hostileRes.text();
+    expect(hostileBody).not.toContain(whisperApiKey);
+    expect(hostileBody).not.toContain("127.0.0.1:8080");
+    expect(outboundUrls.some((url) => url.includes("127.0.0.1:8080"))).toBe(false);
+    expect(outboundUrls.filter((url) => url.includes("whisper.local")).length).toBeGreaterThan(0);
+
+    const ipv4MappedForm = new FormData();
+    ipv4MappedForm.set("file", fakeWav, "mapped.wav");
+    ipv4MappedForm.set("target", "clip");
+    ipv4MappedForm.set("transcriptionEndpoint", "http://[::ffff:169.254.169.254]/latest");
+    const ipv4MappedRes = await fetch(`${baseUrl}/api/v1/ingest/audio`, {
+      method: "POST",
+      body: ipv4MappedForm,
+    });
+    expect(ipv4MappedRes.status).toBe(201);
+    expect(outboundUrls.some((url) => url.includes("169.254.169.254"))).toBe(false);
+
+    // Upstream error bodies are never echoed back to the client.
+    whisperStatus = 500;
+    let gatewayError: unknown = null;
+    try {
+      await sdk.ingestAudio.transcribe({ file: fakeWav, filename: "failing.wav", target: "clip" });
+    } catch (err) {
+      gatewayError = err;
+    }
+    expect(gatewayError).not.toBeNull();
+    const gatewayMessage = gatewayError instanceof Error ? gatewayError.message : String(gatewayError);
+    expect(gatewayMessage).toContain("Transcription gateway returned HTTP 500");
+    expect(gatewayMessage).not.toContain("169.254.169.254");
+    expect(gatewayMessage).not.toContain("INTERNAL-METADATA-LEAK");
+  });
+
+  test("AI endpoint policy rejects cloud metadata literals even for private loopback gateways", async () => {
+    const blocked = [
+      "http://[::ffff:169.254.169.254]/v1",
+      "http://169.254.169.254/v1",
+      "http://[fe80::1]/v1",
+      "http://0.0.0.0:11434/v1",
+      "http://metadata.google.internal/v1",
+    ];
+    for (const url of blocked) {
+      let code: string | null = null;
+      try {
+        await validateAiEndpointUrl(url, {
+          allowPrivateLoopback: true,
+          resolveDns: () => Promise.resolve(["169.254.169.254"]),
+          allowLocalForTest: false,
+        });
+      } catch (err) {
+        code = err instanceof InkadeError ? err.code : "UNKNOWN";
+      }
+      expect(code).toBe("FORBIDDEN");
+    }
+
+    // A private LAN gateway still works for the self-hosted Ollama / whisper.cpp case.
+    const allowed = await validateAiEndpointUrl("http://192.168.1.20:11434/v1", {
+      allowPrivateLoopback: true,
+      resolveDns: () => Promise.resolve(["192.168.1.20"]),
+      allowLocalForTest: false,
+    });
+    expect(allowed).toBe("http://192.168.1.20:11434/v1");
   });
 
   test("Outliner Mirror bidirectional sync, cycle rejection & AdeThreadBinding preservation", async () => {

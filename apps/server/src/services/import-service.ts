@@ -1,8 +1,8 @@
 import { basename, extname, posix } from "node:path";
-import { unzipSync } from "fflate";
 import Papa from "papaparse";
 import { rewriteObsidianWikiLinks } from "../lib/wikilink-ast.ts";
 import { parseDocxPackageFiles } from "../lib/docx.ts";
+import { safeUnzipEntries } from "../lib/safe-unzip.ts";
 import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import {
   createId,
@@ -142,56 +142,20 @@ function isZipBytes(bytes: Uint8Array, filename?: string): boolean {
   return Boolean(filename && filename.toLowerCase().endsWith(".zip"));
 }
 
-function isSafeArchiveEntryPath(rawPath: string): boolean {
-  const norm = rawPath.replace(/\\/g, "/").trim();
-  if (!norm || norm.startsWith("/") || norm.includes("\0")) return false;
-  const parts = norm.split("/");
-  if (parts.some((p) => p === "..")) return false;
-  if (norm.startsWith("__MACOSX/") || norm.includes("/.obsidian/") || norm.startsWith(".obsidian/")) {
-    return false;
-  }
-  if (norm.startsWith(".trash/") || norm.includes("/.trash/")) {
-    return false;
-  }
-  if (norm.endsWith("/")) return false;
-  return true;
-}
-
 function extractZipEntries(bytes: Uint8Array): ZipEntryFile[] {
-  let rawMap: Record<string, Uint8Array>;
-  try {
-    rawMap = unzipSync(bytes);
-  } catch (err) {
-    throw new InkadeError(
-      "VALIDATION_ERROR",
-      `Invalid ZIP archive: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-
-  const keys = Object.keys(rawMap);
-  if (keys.length > MAX_ZIP_ENTRIES) {
-    throw new InkadeError(
-      "VALIDATION_ERROR",
-      `ZIP archive exceeds maximum ${MAX_ZIP_ENTRIES} entries`,
-    );
-  }
-
-  let totalBytes = 0;
-  const entries: ZipEntryFile[] = [];
-  for (const key of keys.sort()) {
-    if (!isSafeArchiveEntryPath(key)) continue;
-    const data = rawMap[key];
-    if (!data) continue;
-    totalBytes += data.byteLength;
-    if (totalBytes > MAX_ZIP_TOTAL_BYTES) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        `ZIP uncompressed size exceeds ${MAX_ZIP_TOTAL_BYTES} bytes`,
-      );
-    }
-    entries.push({ path: posix.normalize(key.replace(/\\/g, "/")), bytes: data });
-  }
-  return entries;
+  const entries = safeUnzipEntries(bytes, {
+    maxEntries: MAX_ZIP_ENTRIES,
+    maxTotalBytes: MAX_ZIP_TOTAL_BYTES,
+    archiveLabel: "ZIP",
+  });
+  return entries.filter(
+    (entry) =>
+      !entry.path.startsWith("__MACOSX/") &&
+      !entry.path.startsWith(".obsidian/") &&
+      !entry.path.includes("/.obsidian/") &&
+      !entry.path.startsWith(".trash/") &&
+      !entry.path.includes("/.trash/"),
+  );
 }
 
 function decodePayload(input: ImportPreviewInput): {
