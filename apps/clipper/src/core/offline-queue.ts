@@ -5,10 +5,15 @@ import {
   type DocumentRecord,
   type WorkspaceId,
 } from "@inkade/core";
-import { isInkadeApiError, type InkadeClient } from "@inkade/sdk";
+import { InkadeApiError, isInkadeApiError, type InkadeClient } from "@inkade/sdk";
 import {
+  classifyOfflineMutationError,
+  computeOfflineNextRetryAt,
+  DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS,
+  DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS,
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
+  isRetryableOfflineStatus,
   type OfflineCacheBackend,
   type OfflineMutationPayload,
   type OfflineQueuedMutation,
@@ -18,8 +23,10 @@ import {
   loadOfflineQueueItems,
   saveOfflineQueueItems,
   type AppendDailyOfflinePayload,
-  type ClipPageOfflinePayload,
   type ClipperOfflineQueueItem,
+  type ClipperOfflineQueueItemError,
+  type ClipperOfflineQueueItemStatus,
+  type ClipPageOfflinePayload,
   type DispatchAdeOfflinePayload,
   type IngestUrlOfflinePayload,
   type SaveHighlightOfflinePayload,
@@ -34,12 +41,53 @@ import {
 } from "./sync.ts";
 
 const MAX_OFFLINE_QUEUE_ITEMS = 100;
+const MAX_DEAD_LETTER_ITEMS = DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
 const CLIPPER_OFFLINE_WORKSPACE_ID: WorkspaceId = asWorkspaceId("wsp_clipper_offline");
 
 export interface OfflineFlushResult {
   readonly synced: number;
   readonly remaining: number;
+  readonly deadLetterCount?: number | undefined;
   readonly lastError?: string | undefined;
+}
+
+export function countClipperQueueBuckets(items: readonly ClipperOfflineQueueItem[]): {
+  readonly activeCount: number;
+  readonly deadLetterCount: number;
+  readonly deadLetterItems: readonly ClipperOfflineQueueItem[];
+} {
+  const deadLetterItems = items.filter((item) => item.status === "dead_letter");
+  return {
+    activeCount: items.length - deadLetterItems.length,
+    deadLetterCount: deadLetterItems.length,
+    deadLetterItems,
+  };
+}
+
+function capClipperQueueItems(
+  items: readonly ClipperOfflineQueueItem[],
+): ClipperOfflineQueueItem[] {
+  const active = items.filter((item) => item.status !== "dead_letter");
+  const dead = items.filter((item) => item.status === "dead_letter");
+  const dropIds = new Set<string>();
+
+  if (active.length > MAX_OFFLINE_QUEUE_ITEMS) {
+    for (let i = 0; i < active.length - MAX_OFFLINE_QUEUE_ITEMS; i++) {
+      const oldest = active[i];
+      if (oldest) dropIds.add(oldest.id);
+    }
+  }
+  if (dead.length > MAX_DEAD_LETTER_ITEMS) {
+    const sortedDead = [...dead].sort((a, b) =>
+      (a.lastErrorDetail?.at ?? a.createdAt).localeCompare(b.lastErrorDetail?.at ?? b.createdAt),
+    );
+    for (let i = 0; i < sortedDead.length - MAX_DEAD_LETTER_ITEMS; i++) {
+      const oldest = sortedDead[i];
+      if (oldest) dropIds.add(oldest.id);
+    }
+  }
+  if (dropIds.size === 0) return [...items];
+  return items.filter((item) => !dropIds.has(item.id));
 }
 
 export type EnqueueOfflineActionInput = (
@@ -91,6 +139,18 @@ function toSdkDailyAppendMutation(
     },
     queuedAt: item.createdAt,
     attempts: item.attempts,
+    ...(item.status !== undefined ? { status: item.status } : {}),
+    ...(item.nextRetryAt !== undefined ? { nextRetryAt: item.nextRetryAt } : {}),
+    ...(item.lastErrorDetail !== undefined
+      ? { lastError: item.lastErrorDetail }
+      : item.lastError
+        ? {
+            lastError: {
+              message: item.lastError,
+              at: item.createdAt,
+            },
+          }
+        : {}),
   };
 }
 
@@ -175,7 +235,10 @@ export class ChromeStorageOfflineBackend implements OfflineCacheBackend {
       payload,
       createdAt: mutation.queuedAt,
       attempts: mutation.attempts,
-      lastError: meta?.lastError ?? existingItem?.lastError,
+      status: mutation.status ?? existingItem?.status ?? "pending",
+      nextRetryAt: mutation.nextRetryAt ?? existingItem?.nextRetryAt ?? null,
+      lastError: mutation.lastError?.message ?? meta?.lastError ?? existingItem?.lastError,
+      lastErrorDetail: mutation.lastError ?? existingItem?.lastErrorDetail ?? null,
     };
 
     const idx = existing.findIndex((entry) => entry.id === mutation.id);
@@ -184,7 +247,7 @@ export class ChromeStorageOfflineBackend implements OfflineCacheBackend {
         ? existing.map((entry, i) => (i === idx ? nextItem : entry))
         : [...existing, nextItem];
     assertSavedOfflineQueue(
-      await saveOfflineQueueItems(updated.slice(-MAX_OFFLINE_QUEUE_ITEMS)),
+      await saveOfflineQueueItems(capClipperQueueItems(updated)),
     );
   }
 
@@ -254,7 +317,7 @@ class SingleDailyMutationBackend implements OfflineCacheBackend {
 
 export function isRetryableNetworkError(error: unknown): boolean {
   if (isInkadeApiError(error)) {
-    return error.status >= 500 || error.status === 429 || error.status === 408 || error.status === 0;
+    return isRetryableOfflineStatus(error.status);
   }
   if (error instanceof TypeError) {
     return true;
@@ -342,6 +405,8 @@ export async function enqueueOfflineAction(
     label,
     createdAt: new Date().toISOString(),
     attempts: 0,
+    status: "pending" as const,
+    nextRetryAt: null,
     lastError,
   };
   let entry: ClipperOfflineQueueItem;
@@ -360,10 +425,152 @@ export async function enqueueOfflineAction(
       break;
   }
 
-  const next = [...existing, entry].slice(-MAX_OFFLINE_QUEUE_ITEMS);
+  const next = capClipperQueueItems([...existing, entry]);
   assertSavedOfflineQueue(await saveOfflineQueueItems(next));
   await updateOfflineBadge(next.length);
   return entry;
+}
+
+export async function listClipperDeadLetterItems(): Promise<ClipperOfflineQueueItem[]> {
+  const items = await loadOfflineQueueItems();
+  return items.filter((item) => item.status === "dead_letter");
+}
+
+export async function retryClipperDeadLetterItem(
+  id: string,
+): Promise<ClipperOfflineQueueItem | null> {
+  const items = await loadOfflineQueueItems();
+  const target = items.find((item) => item.id === id);
+  if (!target) return null;
+
+  const reset: ClipperOfflineQueueItem = {
+    ...target,
+    status: "pending",
+    attempts: 0,
+    nextRetryAt: null,
+    lastError: undefined,
+    lastErrorDetail: null,
+  };
+  const next = items.map((item) => (item.id === id ? reset : item));
+  assertSavedOfflineQueue(await saveOfflineQueueItems(next));
+  await updateOfflineBadge(next.length);
+  return reset;
+}
+
+export async function discardClipperDeadLetterItem(
+  id: string,
+): Promise<ClipperOfflineQueueItem[]> {
+  return removeOfflineQueueItem(id);
+}
+
+export function formatClipperQueueItemAsMarkdown(item: ClipperOfflineQueueItem): string {
+  const lines: string[] = [];
+  const statusCode = item.lastErrorDetail?.status;
+  const errCode = item.lastErrorDetail?.code;
+  const errMsg = item.lastErrorDetail?.message ?? item.lastError;
+  const errParts: string[] = [];
+  if (statusCode !== undefined) errParts.push(`HTTP ${statusCode}`);
+  if (errCode) errParts.push(errCode);
+  if (errMsg) errParts.push(errMsg);
+
+  switch (item.kind) {
+    case "clip-page": {
+      const title = item.payload.title?.trim() || item.payload.extracted.title || item.label;
+      lines.push(`# ${title}`);
+      lines.push("");
+      lines.push(`- URL: ${item.payload.extracted.url}`);
+      if (item.payload.tags && item.payload.tags.length > 0) {
+        lines.push(`- Tags: ${item.payload.tags.map((tag) => `#${tag}`).join(" ")}`);
+      }
+      if (errParts.length > 0) lines.push(`- Error: ${errParts.join(" · ")}`);
+      lines.push("");
+      const body =
+        item.payload.markdownOverride ??
+        item.payload.extracted.markdown ??
+        item.payload.extracted.excerpt;
+      if (body) lines.push(body);
+      break;
+    }
+    case "save-highlight": {
+      lines.push(`# ${item.payload.title?.trim() || item.label}`);
+      lines.push("");
+      lines.push(`- URL: ${item.payload.url}`);
+      if (item.payload.tags && item.payload.tags.length > 0) {
+        lines.push(`- Tags: ${item.payload.tags.map((tag) => `#${tag}`).join(" ")}`);
+      }
+      if (errParts.length > 0) lines.push(`- Error: ${errParts.join(" · ")}`);
+      lines.push("");
+      lines.push(`> ${item.payload.anchor.quote}`);
+      if (item.payload.noteMarkdown) {
+        lines.push("");
+        lines.push(item.payload.noteMarkdown);
+      }
+      break;
+    }
+    case "append-daily": {
+      lines.push(`# Daily ${item.payload.date ?? ""}`.trim());
+      lines.push("");
+      if (item.payload.url) lines.push(`- URL: ${item.payload.url}`);
+      if (errParts.length > 0) lines.push(`- Error: ${errParts.join(" · ")}`);
+      lines.push("");
+      lines.push(buildDailyAppendMarkdown(item.payload));
+      break;
+    }
+    case "dispatch-ade": {
+      lines.push(`# ${item.payload.title?.trim() || item.label}`);
+      lines.push("");
+      lines.push(`- URL: ${item.payload.url}`);
+      lines.push(`- Host: ${item.payload.adeKind}`);
+      if (errParts.length > 0) lines.push(`- Error: ${errParts.join(" · ")}`);
+      lines.push("");
+      lines.push(item.payload.prompt);
+      if (item.payload.selectionAnchor?.quote) {
+        lines.push("");
+        lines.push(`> ${item.payload.selectionAnchor.quote}`);
+      }
+      break;
+    }
+    case "ingest-url": {
+      lines.push(`# ${item.payload.title?.trim() || item.label || item.payload.url}`);
+      lines.push("");
+      lines.push(`- URL: ${item.payload.url}`);
+      if (item.payload.tags && item.payload.tags.length > 0) {
+        lines.push(`- Tags: ${item.payload.tags.map((tag) => `#${tag}`).join(" ")}`);
+      }
+      if (errParts.length > 0) lines.push(`- Error: ${errParts.join(" · ")}`);
+      break;
+    }
+  }
+
+  return lines.join("\n").trimEnd();
+}
+
+function buildFailedQueueItemPatch(
+  item: ClipperOfflineQueueItem,
+  err: unknown,
+  nowMs: number,
+): ClipperOfflineQueueItem {
+  const classified = classifyOfflineMutationError(err);
+  const nextAttempts = item.attempts + 1;
+  const at = new Date(nowMs).toISOString();
+  const lastErrorDetail: ClipperOfflineQueueItemError = {
+    ...(classified.status !== undefined ? { status: classified.status } : {}),
+    ...(classified.code !== undefined ? { code: classified.code } : {}),
+    message: classified.message,
+    at,
+  };
+  const isDead =
+    classified.classification === "dead_letter" || nextAttempts >= DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS;
+  const status: ClipperOfflineQueueItemStatus = isDead ? "dead_letter" : "retry_wait";
+
+  return {
+    ...item,
+    attempts: nextAttempts,
+    status,
+    nextRetryAt: isDead ? null : computeOfflineNextRetryAt(nextAttempts, nowMs),
+    lastError: classified.message,
+    lastErrorDetail,
+  };
 }
 
 export async function removeOfflineQueueItem(id: string): Promise<ClipperOfflineQueueItem[]> {
@@ -382,11 +589,22 @@ export async function clearOfflineQueue(): Promise<void> {
 export async function retryOfflineQueueItem(
   client: InkadeClient,
   id: string,
-): Promise<{ readonly synced: boolean; readonly remaining: number; readonly error?: string | undefined }> {
+): Promise<{
+  readonly synced: boolean;
+  readonly remaining: number;
+  readonly deadLetterCount: number;
+  readonly status?: ClipperOfflineQueueItemStatus | undefined;
+  readonly error?: string | undefined;
+}> {
   const items = await loadOfflineQueueItems();
   const target = items.find((item) => item.id === id);
   if (!target) {
-    return { synced: false, remaining: items.length };
+    const counts = countClipperQueueBuckets(items);
+    return {
+      synced: false,
+      remaining: counts.activeCount,
+      deadLetterCount: counts.deadLetterCount,
+    };
   }
 
   try {
@@ -394,29 +612,45 @@ export async function retryOfflineQueueItem(
     const next = items.filter((item) => item.id !== id);
     const saveRes = await saveOfflineQueueItems(next);
     if (!saveRes.ok) {
+      const counts = countClipperQueueBuckets(items);
       return {
         synced: false,
-        remaining: items.length,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
         error: new OfflineQueueStorageError(saveRes.error).message,
       };
     }
     await updateOfflineBadge(next.length);
-    return { synced: true, remaining: next.length };
+    const counts = countClipperQueueBuckets(next);
+    return {
+      synced: true,
+      remaining: counts.activeCount,
+      deadLetterCount: counts.deadLetterCount,
+    };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const next = items.map((item) =>
-      item.id === id ? { ...item, attempts: item.attempts + 1, lastError: msg } : item,
-    );
+    const updatedItem = buildFailedQueueItemPatch(target, err, Date.now());
+    const next = capClipperQueueItems(items.map((item) => (item.id === id ? updatedItem : item)));
     const saveRes = await saveOfflineQueueItems(next);
+    const msg = updatedItem.lastError ?? (err instanceof Error ? err.message : String(err));
     if (!saveRes.ok) {
+      const counts = countClipperQueueBuckets(items);
       return {
         synced: false,
-        remaining: items.length,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        status: updatedItem.status,
         error: `${msg}; ${new OfflineQueueStorageError(saveRes.error).message}`,
       };
     }
     await updateOfflineBadge(next.length);
-    return { synced: false, remaining: next.length, error: msg };
+    const counts = countClipperQueueBuckets(next);
+    return {
+      synced: false,
+      remaining: counts.activeCount,
+      deadLetterCount: counts.deadLetterCount,
+      status: updatedItem.status,
+      error: msg,
+    };
   }
 }
 
@@ -431,13 +665,11 @@ async function executeDailyAppendViaSdk(
   }
   const failure = res.failed[0];
   if (failure) {
-    throw failure.error instanceof Error
-      ? failure.error
-      : new Error(stringifyQueueError(failure.error) ?? "Failed to replay daily append");
+    throw failure.error;
   }
   const conflict = res.conflicts[0];
   if (conflict) {
-    throw new Error(conflict.message);
+    throw new InkadeApiError(409, conflict.code, conflict.message, conflict.details);
   }
 }
 
@@ -469,31 +701,46 @@ async function executeOfflineQueueItem(
   }
 }
 
-export async function flushOfflineQueue(client: InkadeClient): Promise<OfflineFlushResult> {
+export async function flushOfflineQueue(
+  client: InkadeClient,
+  options?: { readonly respectBackoff?: boolean | undefined; readonly now?: number | undefined },
+): Promise<OfflineFlushResult> {
   const items = await loadOfflineQueueItems();
   if (items.length === 0) {
     await updateOfflineBadge(0);
     return { synced: 0, remaining: 0 };
   }
 
+  const nowMs = options?.now ?? Date.now();
+  const respectBackoff = options?.respectBackoff ?? false;
   let synced = 0;
   let lastError: string | undefined;
   const remaining: ClipperOfflineQueueItem[] = [];
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!;
+    if (item.status === "dead_letter") {
+      remaining.push(item);
+      continue;
+    }
+    if (respectBackoff && item.status === "retry_wait" && item.nextRetryAt) {
+      const retryAtMs = Date.parse(item.nextRetryAt);
+      if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) {
+        for (let j = i; j < items.length; j++) {
+          remaining.push(items[j]!);
+        }
+        break;
+      }
+    }
+
     try {
       await executeOfflineQueueItem(client, item);
       synced += 1;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      lastError = msg;
-      remaining.push({
-        ...item,
-        attempts: item.attempts + 1,
-        lastError: msg,
-      });
-      if (isRetryableNetworkError(err)) {
+      const updated = buildFailedQueueItemPatch(item, err, nowMs);
+      lastError = updated.lastError;
+      remaining.push(updated);
+      if (updated.status !== "dead_letter") {
         for (let j = i + 1; j < items.length; j++) {
           remaining.push(items[j]!);
         }
@@ -502,19 +749,24 @@ export async function flushOfflineQueue(client: InkadeClient): Promise<OfflineFl
     }
   }
 
-  const saveRes = await saveOfflineQueueItems(remaining);
+  const capped = capClipperQueueItems(remaining);
+  const saveRes = await saveOfflineQueueItems(capped);
   if (!saveRes.ok) {
     const storageMsg = new OfflineQueueStorageError(saveRes.error).message;
+    const prevCounts = countClipperQueueBuckets(items);
     return {
       synced,
-      remaining: items.length,
+      remaining: prevCounts.activeCount,
+      deadLetterCount: prevCounts.deadLetterCount,
       lastError: lastError ? `${lastError}; ${storageMsg}` : storageMsg,
     };
   }
-  await updateOfflineBadge(remaining.length);
+  await updateOfflineBadge(capped.length);
+  const counts = countClipperQueueBuckets(capped);
   return {
     synced,
-    remaining: remaining.length,
+    remaining: counts.activeCount,
+    ...(counts.deadLetterCount > 0 ? { deadLetterCount: counts.deadLetterCount } : {}),
     ...(lastError ? { lastError } : {}),
   };
 }

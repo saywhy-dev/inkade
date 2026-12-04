@@ -62,6 +62,7 @@ export interface MobileAppState {
   readonly isOnline: boolean;
   readonly isSyncingQueue: boolean;
   readonly pendingMutationCount: number;
+  readonly deadLetterMutationCount: number;
   readonly hapticsEnabled: boolean;
   readonly webSurfaceBg: string | null;
   readonly webSurfaceIsDark: boolean | null;
@@ -82,8 +83,9 @@ export interface MobileAppState {
   clearConnection: () => void;
   setWhoami: (whoami: WhoAmIScopeResponse | null) => void;
   setIsOnline: (online: boolean) => void;
-  setSyncState: (syncing: boolean, pendingCount?: number) => void;
+  setSyncState: (syncing: boolean, pendingCount?: number, deadLetterCount?: number) => void;
   setPendingMutationCount: (count: number) => void;
+  setDeadLetterMutationCount: (count: number) => void;
   setHapticsEnabled: (enabled: boolean) => void;
   setWebSurfaceTheme: (isDark: boolean, backgroundColor: string) => void;
   requestWebNavigation: (path: string) => void;
@@ -103,6 +105,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   isOnline: true,
   isSyncingQueue: false,
   pendingMutationCount: 0,
+  deadLetterMutationCount: 0,
   hapticsEnabled: readKvBoolean(HAPTICS_KV_KEY, true),
   webSurfaceBg: null,
   webSurfaceIsDark: null,
@@ -173,13 +176,16 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
 
   setIsOnline: (online) => set({ isOnline: online }),
 
-  setSyncState: (syncing, pendingCount) =>
+  setSyncState: (syncing, pendingCount, deadLetterCount) =>
     set((prev) => ({
       isSyncingQueue: syncing,
       pendingMutationCount: pendingCount ?? prev.pendingMutationCount,
+      deadLetterMutationCount: deadLetterCount ?? prev.deadLetterMutationCount,
     })),
 
   setPendingMutationCount: (count) => set({ pendingMutationCount: count }),
+
+  setDeadLetterMutationCount: (count) => set({ deadLetterMutationCount: count }),
 
   setHapticsEnabled: (enabled) => {
     writeKvBoolean(HAPTICS_KV_KEY, enabled);

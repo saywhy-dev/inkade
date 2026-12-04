@@ -6,9 +6,15 @@ import {
   type FetchLike,
 } from "@inkade/sdk";
 import {
+  discardDeadLetterMutation,
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
+  formatDeadLetterAsMarkdown,
+  listDeadLetterMutations,
+  retryDeadLetterMutation,
   type OfflineMutationPayload,
+  type OfflineMutationQueueBackend,
+  type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Network from "expo-network";
@@ -72,19 +78,69 @@ export function useInkadeClient(): InkadeClient | null {
 let mutationCounter = 0;
 let activeFlushPromise: Promise<void> | null = null;
 
+export function countOfflineMutationBuckets(
+  mutations: readonly OfflineQueuedMutation[],
+): { readonly pendingCount: number; readonly deadLetterCount: number } {
+  const deadLetterCount = mutations.filter((m) => m.status === "dead_letter").length;
+  return {
+    pendingCount: mutations.length - deadLetterCount,
+    deadLetterCount,
+  };
+}
+
+export async function refreshPendingMutationCount(
+  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+): Promise<number> {
+  const all = await backend.listMutations();
+  const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(all);
+  useAppStore.getState().setPendingMutationCount(pendingCount);
+  useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
+  return pendingCount;
+}
+
 export async function queueOfflineMutation(
   payload: OfflineMutationPayload,
 ): Promise<void> {
   const id = `mob_mut_${Date.now()}_${++mutationCounter}`;
   await enqueueOfflineMutationWithCache(mobileOfflineBackend, payload, id);
-  const queued = await mobileOfflineBackend.listMutations();
-  useAppStore.getState().setPendingMutationCount(queued.length);
+  await refreshPendingMutationCount(mobileOfflineBackend);
 }
 
-export async function refreshPendingMutationCount(): Promise<number> {
-  const queued = await mobileOfflineBackend.listMutations();
-  useAppStore.getState().setPendingMutationCount(queued.length);
-  return queued.length;
+export function listMobileDeadLetterMutations(
+  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+): Promise<readonly OfflineQueuedMutation[]> {
+  return listDeadLetterMutations(backend);
+}
+
+export function formatMobileDeadLetterMarkdown(mutation: OfflineQueuedMutation): string {
+  return formatDeadLetterAsMarkdown(mutation);
+}
+
+export async function retryMobileDeadLetterMutation(
+  mutationId: string,
+  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+): Promise<boolean> {
+  const reset = await retryDeadLetterMutation(backend, mutationId);
+  if (!reset) return false;
+  await refreshPendingMutationCount(backend);
+  if (backend === mobileOfflineBackend) {
+    const { baseUrl, connectionStatus, isOnline } = useAppStore.getState();
+    if (baseUrl && connectionStatus === "connected" && isOnline) {
+      void flushOfflineQueueNow(false);
+    }
+  }
+  return true;
+}
+
+export async function discardMobileDeadLetterMutation(
+  mutationId: string,
+  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+): Promise<boolean> {
+  const removed = await discardDeadLetterMutation(backend, mutationId);
+  if (removed) {
+    await refreshPendingMutationCount(backend);
+  }
+  return removed;
 }
 
 /**
@@ -99,15 +155,16 @@ export async function flushOfflineQueueNow(silent = false): Promise<void> {
   }
 
   const run = async () => {
-    const pending = await mobileOfflineBackend.listMutations();
-    useAppStore.getState().setPendingMutationCount(pending.length);
-    if (pending.length === 0) return;
+    const all = await mobileOfflineBackend.listMutations();
+    const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(all);
+    useAppStore.getState().setSyncState(false, pendingCount, deadLetterCount);
+    if (pendingCount === 0) return;
 
     const client = createConfiguredInkadeClient(baseUrl, authMode, token);
-    useAppStore.getState().setSyncState(true, pending.length);
+    useAppStore.getState().setSyncState(true, pendingCount, deadLetterCount);
     try {
       const res = await flushOfflineMutationQueue(mobileOfflineBackend, client);
-      useAppStore.getState().setSyncState(false, res.remaining);
+      useAppStore.getState().setSyncState(false, res.remaining, res.deadLetterCount);
 
       if (res.applied.length > 0) {
         await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
@@ -127,13 +184,10 @@ export async function flushOfflineQueueNow(silent = false): Promise<void> {
           tone: "warning",
         });
       }
-      const hardFailure = res.failed.find((f) => !f.retryable);
-      if (hardFailure) {
+      const nonConflictDeadCount = res.deadLetters.length - res.conflicts.length;
+      if (nonConflictDeadCount > 0) {
         useAppStore.getState().showToast({
-          message:
-            hardFailure.error instanceof Error
-              ? hardFailure.error.message
-              : inkadeT("common.unknownError"),
+          message: inkadeT("mobile.offline.deadLetterToast", { count: nonConflictDeadCount }),
           tone: "error",
         });
       }
@@ -145,7 +199,8 @@ export async function flushOfflineQueueNow(silent = false): Promise<void> {
       }
     } finally {
       const after = await mobileOfflineBackend.listMutations().catch(() => []);
-      useAppStore.getState().setSyncState(false, after.length);
+      const counts = countOfflineMutationBuckets(after);
+      useAppStore.getState().setSyncState(false, counts.pendingCount, counts.deadLetterCount);
     }
   };
 

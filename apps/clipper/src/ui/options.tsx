@@ -170,10 +170,12 @@ function OptionsView() {
           {activeSection === "system" ? (
             <OptionsSystemSection
               busyQueueId={controller.busyQueueId}
+              copiedQueueId={controller.copiedQueueId}
               flushingQueue={controller.flushingQueue}
               hasValidCredentials={controller.hasValidCredentials}
               offlineQueue={controller.offlineQueue}
               onClearQueue={() => void controller.handleClearQueue()}
+              onCopyItemMarkdown={(item) => void controller.handleCopyQueueMarkdown(item)}
               onFlushQueue={() => void controller.handleFlushQueue()}
               onRemoveItem={(id) => void controller.handleRemoveQueueItem(id)}
               onRetryItem={(id) => void controller.handleRetryQueueItem(id)}

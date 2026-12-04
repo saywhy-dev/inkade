@@ -260,7 +260,10 @@ export default function WebWorkspaceScreen(): React.ReactElement {
       ]}
     >
       <StatusBar style={effectiveIsDark ? "light" : "dark"} />
-      <OfflineStatusBar onSyncNow={() => void flushOfflineQueueNow(false)} />
+      <OfflineStatusBar
+        onManageDeadLetter={() => router.push("/shell")}
+        onSyncNow={() => void flushOfflineQueueNow(false)}
+      />
 
       <View style={styles.webWrap}>
         <WebView<object>

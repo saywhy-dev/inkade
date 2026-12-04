@@ -5,9 +5,11 @@ import type React from "react";
 
 export interface ClipperShellHeaderProps {
   readonly offlineCount: number;
+  readonly deadLetterCount?: number | undefined;
   readonly flushingOffline: boolean;
   readonly isConfigured: boolean;
   readonly onFlushOffline: () => void;
+  readonly onOpenDeadLetter?: (() => void) | undefined;
   readonly connectionBadge?:
     | {
         readonly connected: boolean;
@@ -19,9 +21,11 @@ export interface ClipperShellHeaderProps {
 
 export function ClipperShellHeader({
   offlineCount,
+  deadLetterCount = 0,
   flushingOffline,
   isConfigured,
   onFlushOffline,
+  onOpenDeadLetter,
   connectionBadge,
   actions,
 }: ClipperShellHeaderProps) {
@@ -36,6 +40,17 @@ export function ClipperShellHeader({
         <span className="truncate">{t("clipper.extensionTitle")}</span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
+        {deadLetterCount > 0 ? (
+          <Badge
+            className="ink-badge warn cursor-pointer tabular-nums"
+            onClick={onOpenDeadLetter}
+            size="sm"
+            title={t("clipper.offlineDeadLetterTitle", { count: deadLetterCount })}
+            variant="outline"
+          >
+            {t("clipper.offlineDeadLetterBadge", { count: deadLetterCount })}
+          </Badge>
+        ) : null}
         {offlineCount > 0 ? (
           <Button
             className="ink-badge amber h-6 rounded-full px-2 text-[11px] tabular-nums"

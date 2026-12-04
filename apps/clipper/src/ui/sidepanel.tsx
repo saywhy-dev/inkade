@@ -6,7 +6,9 @@ import { createRoot } from "react-dom/client";
 import { getWebExt } from "../shared/webext.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
+import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import { openDocInInkadeTab } from "./shared/clipper-ui-helpers.ts";
+import { useOfflineDeadLetterActions } from "./shared/useOfflineDeadLetterActions.ts";
 import { SidePanelAdeTab } from "./sidepanel/SidePanelAdeTab.tsx";
 import { SidePanelCaptureTab } from "./sidepanel/SidePanelCaptureTab.tsx";
 import { SidePanelRelatedTab } from "./sidepanel/SidePanelRelatedTab.tsx";
@@ -19,9 +21,16 @@ function SidePanelView() {
   const settings = useClipperSettingsStore((s) => s.settings);
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
   const offlineCount = useClipperSettingsStore((s) => s.offlineCount);
+  const deadLetterItems = useClipperSettingsStore((s) => s.deadLetterItems);
 
   const store = useSidePanelStore();
   const controller = useSidePanelController();
+  const deadLetterActions = useOfflineDeadLetterActions({
+    serverUrl: settings.serverUrl,
+    token: settings.token,
+    isConfigured: controller.isConfigured,
+    onStatus: (status) => store.patch({ status }),
+  });
 
   const openOptionsPage = () => {
     void getWebExt()?.runtime?.openOptionsPage?.();
@@ -53,10 +62,22 @@ function SidePanelView() {
             </Button>
           </>
         }
+        deadLetterCount={deadLetterItems.length}
         flushingOffline={store.flushingOffline}
         isConfigured={controller.isConfigured}
         offlineCount={offlineCount}
         onFlushOffline={() => void controller.handleFlushOffline()}
+        onOpenDeadLetter={openOptionsPage}
+      />
+
+      <OfflineDeadLetterCard
+        busyId={deadLetterActions.busyId}
+        copiedId={deadLetterActions.copiedId}
+        isConfigured={controller.isConfigured}
+        items={deadLetterItems}
+        onCopyMarkdown={(item) => void deadLetterActions.handleCopyDeadLetterMarkdown(item)}
+        onDiscard={(id) => void deadLetterActions.handleDiscardDeadLetter(id)}
+        onRetry={(id) => void deadLetterActions.handleRetryDeadLetter(id)}
       />
 
       {settingsLoaded && !controller.isConfigured ? (

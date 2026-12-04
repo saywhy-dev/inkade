@@ -51,6 +51,8 @@ export function useSidePanelController() {
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
+  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
 
   const store = useSidePanelStore();
   const { patch } = store;
@@ -160,7 +162,7 @@ export function useSidePanelController() {
           loadOfflineQueueItems(),
           loadStoredClipperTemplates(),
         ]);
-        setOfflineCount(queue.length);
+        setOfflineQueueSnapshot(queue);
 
         const tab = await resolveTargetTab();
         const urlChanged = Boolean(tab?.url && tab.url !== activeTabUrlRef.current);
@@ -246,7 +248,7 @@ export function useSidePanelController() {
         patch({ refreshing: false });
       }
     },
-    [patch, setLocale, setOfflineCount, setSettings, setSettingsLoaded],
+    [patch, setLocale, setOfflineQueueSnapshot, setSettings, setSettingsLoaded],
   );
 
   useEffect(() => {
@@ -385,7 +387,7 @@ export function useSidePanelController() {
     try {
       const client = createClipperSdkClient({ serverUrl: settings.serverUrl, token: settings.token });
       const res = await flushOfflineQueue(client);
-      setOfflineCount(res.remaining);
+      await refreshOfflineCount();
       patch({
         status: {
           kind: res.remaining > 0 && res.lastError ? "error" : "success",
@@ -395,7 +397,7 @@ export function useSidePanelController() {
     } finally {
       patch({ flushingOffline: false });
     }
-  }, [isConfigured, patch, setOfflineCount, settings.serverUrl, settings.token, t]);
+  }, [isConfigured, patch, refreshOfflineCount, settings.serverUrl, settings.token, t]);
 
   const handleQuickClip = useCallback(async () => {
     const state = useSidePanelStore.getState();

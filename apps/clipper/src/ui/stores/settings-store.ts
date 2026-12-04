@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import { countClipperQueueBuckets } from "../../core/offline-queue.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
   loadOfflineQueueItems,
   saveClipperSettings,
+  type ClipperOfflineQueueItem,
   type ClipperSettings,
 } from "../../shared/storage.ts";
 
@@ -11,9 +13,11 @@ export interface ClipperSettingsStoreState {
   readonly settings: ClipperSettings;
   readonly settingsLoaded: boolean;
   readonly offlineCount: number;
+  readonly deadLetterItems: readonly ClipperOfflineQueueItem[];
   setSettings: (settings: ClipperSettings) => void;
   setSettingsLoaded: (loaded: boolean) => void;
   setOfflineCount: (countOrUpdater: number | ((prev: number) => number)) => void;
+  setOfflineQueueSnapshot: (items: readonly ClipperOfflineQueueItem[]) => void;
   refreshSettings: () => Promise<ClipperSettings>;
   refreshOfflineCount: () => Promise<number>;
   saveSettingsPatch: (patch: Partial<ClipperSettings>) => Promise<ClipperSettings>;
@@ -23,6 +27,7 @@ export const useClipperSettingsStore = create<ClipperSettingsStoreState>((set) =
   settings: DEFAULT_CLIPPER_SETTINGS,
   settingsLoaded: false,
   offlineCount: 0,
+  deadLetterItems: [],
   setSettings: (settings) => set({ settings }),
   setSettingsLoaded: (settingsLoaded) => set({ settingsLoaded }),
   setOfflineCount: (countOrUpdater) =>
@@ -32,6 +37,13 @@ export const useClipperSettingsStore = create<ClipperSettingsStoreState>((set) =
           ? countOrUpdater(state.offlineCount)
           : countOrUpdater,
     })),
+  setOfflineQueueSnapshot: (items) => {
+    const counts = countClipperQueueBuckets(items);
+    set({
+      offlineCount: counts.activeCount,
+      deadLetterItems: counts.deadLetterItems,
+    });
+  },
   refreshSettings: async () => {
     const loaded = await loadClipperSettings();
     set({ settings: loaded, settingsLoaded: true });
@@ -39,8 +51,12 @@ export const useClipperSettingsStore = create<ClipperSettingsStoreState>((set) =
   },
   refreshOfflineCount: async () => {
     const items = await loadOfflineQueueItems();
-    set({ offlineCount: items.length });
-    return items.length;
+    const counts = countClipperQueueBuckets(items);
+    set({
+      offlineCount: counts.activeCount,
+      deadLetterItems: counts.deadLetterItems,
+    });
+    return counts.activeCount;
   },
   saveSettingsPatch: async (patch) => {
     const saved = await saveClipperSettings(patch);

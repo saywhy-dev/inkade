@@ -13,7 +13,9 @@ import { PopupNoticeCards } from "./popup/PopupNoticeCards.tsx";
 import { usePopupController } from "./popup/usePopupController.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
+import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import { launchClipperPairingFlow, openDocInInkadeTab } from "./shared/clipper-ui-helpers.ts";
+import { useOfflineDeadLetterActions } from "./shared/useOfflineDeadLetterActions.ts";
 import { usePopupStore } from "./stores/popup-store.ts";
 import { useClipperSettingsStore } from "./stores/settings-store.ts";
 
@@ -22,9 +24,16 @@ function PopupView() {
   const settings = useClipperSettingsStore((s) => s.settings);
   const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
   const offlineCount = useClipperSettingsStore((s) => s.offlineCount);
+  const deadLetterItems = useClipperSettingsStore((s) => s.deadLetterItems);
 
   const store = usePopupStore();
   const controller = usePopupController();
+  const deadLetterActions = useOfflineDeadLetterActions({
+    serverUrl: settings.serverUrl,
+    token: settings.token,
+    isConfigured: controller.isConfigured,
+    onStatus: (status) => store.patch({ status }),
+  });
 
   const openOptionsPage = () => {
     void getWebExt()?.runtime?.openOptionsPage?.();
@@ -68,10 +77,22 @@ function PopupView() {
           connected: store.connected,
           connecting: store.connecting,
         }}
+        deadLetterCount={deadLetterItems.length}
         flushingOffline={store.flushingOffline}
         isConfigured={controller.isConfigured}
         offlineCount={offlineCount}
         onFlushOffline={() => void controller.handleFlushOffline()}
+        onOpenDeadLetter={openOptionsPage}
+      />
+
+      <OfflineDeadLetterCard
+        busyId={deadLetterActions.busyId}
+        copiedId={deadLetterActions.copiedId}
+        isConfigured={controller.isConfigured}
+        items={deadLetterItems}
+        onCopyMarkdown={(item) => void deadLetterActions.handleCopyDeadLetterMarkdown(item)}
+        onDiscard={(id) => void deadLetterActions.handleDiscardDeadLetter(id)}
+        onRetry={(id) => void deadLetterActions.handleRetryDeadLetter(id)}
       />
 
       <PopupNoticeCards

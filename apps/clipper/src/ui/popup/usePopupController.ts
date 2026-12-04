@@ -58,6 +58,8 @@ export function usePopupController() {
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
   const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
+  const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
   const saveSettingsPatch = useClipperSettingsStore((s) => s.saveSettingsPatch);
 
   const store = usePopupStore();
@@ -225,7 +227,7 @@ export function usePopupController() {
       setSettings(loaded);
       setLocale(loaded.locale);
       setSettingsLoaded(true);
-      setOfflineCount(queue.length);
+      setOfflineQueueSnapshot(queue);
 
       const catalog =
         storedTemplates && storedTemplates.length > 0
@@ -279,7 +281,7 @@ export function usePopupController() {
         }
       }
     })();
-  }, [connectToServer, extractFromTab, patch, setLocale, setOfflineCount, setSettings, setSettingsLoaded]);
+  }, [connectToServer, extractFromTab, patch, setLocale, setOfflineQueueSnapshot, setSettings, setSettingsLoaded]);
 
   const debouncedSaveDraft = useDebounceCallback(
     (payload: Parameters<typeof savePopupDraft>[0]) => {
@@ -416,7 +418,7 @@ export function usePopupController() {
         token: settings.token,
       });
       const res = await flushOfflineQueue(client);
-      setOfflineCount(res.remaining);
+      await refreshOfflineCount();
       patch({
         status: {
           kind: res.remaining > 0 && res.lastError ? "error" : "success",
@@ -429,7 +431,7 @@ export function usePopupController() {
     } finally {
       patch({ flushingOffline: false });
     }
-  }, [patch, setOfflineCount, settings.serverUrl, settings.token, t]);
+  }, [patch, refreshOfflineCount, settings.serverUrl, settings.token, t]);
 
   const handleClipPage = useCallback(
     async (action: "create-new" | "update-body" | "update-meta") => {

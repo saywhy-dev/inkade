@@ -1,11 +1,13 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import type { OfflineQueuedMutation } from "@inkade/sdk/offline";
+import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -16,9 +18,14 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  discardMobileDeadLetterMutation,
   flushOfflineQueueNow,
+  formatMobileDeadLetterMarkdown,
+  listMobileDeadLetterMutations,
   mobileQueryClient,
+  retryMobileDeadLetterMutation,
 } from "../src/api/client.ts";
+import { DeadLetterQueueSection } from "../src/components/DeadLetterQueueSection.tsx";
 import { HoldConfirmButton } from "../src/components/HoldConfirmButton.tsx";
 import { triggerOutcomeHaptic } from "../src/lib/haptics.ts";
 import { clearCredentials } from "../src/storage/credentials.ts";
@@ -34,9 +41,54 @@ export default function NativeShellModalScreen(): React.ReactElement {
   const whoami = useAppStore((s) => s.whoami);
   const isOnline = useAppStore((s) => s.isOnline);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
+  const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const setHapticsEnabled = useAppStore((s) => s.setHapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
+
+  const [deadLetterItems, setDeadLetterItems] = useState<readonly OfflineQueuedMutation[]>([]);
+  const [busyDeadLetterId, setBusyDeadLetterId] = useState<string | null>(null);
+
+  const loadDeadLetters = useCallback(async () => {
+    const items = await listMobileDeadLetterMutations().catch(() => []);
+    setDeadLetterItems(items);
+  }, []);
+
+  useEffect(() => {
+    void loadDeadLetters();
+  }, [deadLetterMutationCount, pendingMutationCount, loadDeadLetters]);
+
+  const handleRetryDeadLetter = async (id: string): Promise<void> => {
+    setBusyDeadLetterId(id);
+    try {
+      const ok = await retryMobileDeadLetterMutation(id);
+      await loadDeadLetters();
+      if (ok) {
+        showToast({ message: t("mobile.offline.retriedToast"), tone: "success" });
+      }
+    } finally {
+      setBusyDeadLetterId(null);
+    }
+  };
+
+  const handleCopyDeadLetter = async (item: OfflineQueuedMutation): Promise<void> => {
+    await Clipboard.setStringAsync(formatMobileDeadLetterMarkdown(item));
+    void triggerOutcomeHaptic(hapticsEnabled, "success");
+    showToast({ message: t("common.copied"), tone: "success" });
+  };
+
+  const handleDiscardDeadLetter = async (id: string): Promise<void> => {
+    setBusyDeadLetterId(id);
+    try {
+      const removed = await discardMobileDeadLetterMutation(id);
+      await loadDeadLetters();
+      if (removed) {
+        showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
+      }
+    } finally {
+      setBusyDeadLetterId(null);
+    }
+  };
 
   const handleSwitchServer = async () => {
     await clearCredentials();
@@ -175,7 +227,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                   : t("mobile.settings.networkOffline")}
               </Text>
             </View>
-            <View style={styles.rowLast}>
+            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
               <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
                 {t("mobile.settings.pendingMutationsLabel")}
               </Text>
@@ -183,6 +235,32 @@ export default function NativeShellModalScreen(): React.ReactElement {
                 {t("mobile.settings.pendingCount", { count: pendingMutationCount })}
               </Text>
             </View>
+            <View style={styles.rowLast}>
+              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
+                {t("mobile.offline.deadLetterSectionLabel")}
+              </Text>
+              <Text
+                style={[
+                  styles.rowValue,
+                  {
+                    color:
+                      deadLetterMutationCount > 0
+                        ? theme.colors.destructive
+                        : theme.colors.foreground,
+                  },
+                ]}
+              >
+                {t("mobile.offline.deadLetterCount", { count: deadLetterMutationCount })}
+              </Text>
+            </View>
+
+            <DeadLetterQueueSection
+              busyId={busyDeadLetterId}
+              items={deadLetterItems}
+              onCopyMarkdown={(item) => void handleCopyDeadLetter(item)}
+              onDiscard={(id) => void handleDiscardDeadLetter(id)}
+              onRetry={(id) => void handleRetryDeadLetter(id)}
+            />
 
             <View style={styles.actionsCol}>
               <Pressable

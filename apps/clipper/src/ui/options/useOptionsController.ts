@@ -19,7 +19,9 @@ import { AI_PROVIDER_PRESETS, testAiProviderConnection } from "../../core/interp
 import {
   clearOfflineQueue,
   flushOfflineQueue,
+  formatClipperQueueItemAsMarkdown,
   removeOfflineQueueItem,
+  retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "../../core/offline-queue.ts";
 import {
@@ -189,6 +191,7 @@ export function useOptionsController() {
   const [offlineQueue, setOfflineQueue] = useState<readonly ClipperOfflineQueueItem[]>([]);
   const [flushingQueue, setFlushingQueue] = useState(false);
   const [busyQueueId, setBusyQueueId] = useState<string | null>(null);
+  const [copiedQueueId, setCopiedQueueId] = useState<string | null>(null);
   const [status, setStatus] = useState<ClipperUiStatus | null>(null);
 
   const hydrateFromSettings = useCallback(
@@ -455,6 +458,7 @@ export function useOptionsController() {
     async (id: string) => {
       setBusyQueueId(id);
       try {
+        await retryClipperDeadLetterItem(id);
         const res = await retryOfflineQueueItem(buildClientFromForm(), id);
         setOfflineQueue(await loadOfflineQueueItems());
         setStatus({
@@ -468,6 +472,25 @@ export function useOptionsController() {
       }
     },
     [buildClientFromForm, t],
+  );
+
+  const handleCopyQueueMarkdown = useCallback(
+    async (item: ClipperOfflineQueueItem) => {
+      const md = formatClipperQueueItemAsMarkdown(item);
+      try {
+        await navigator.clipboard.writeText(md);
+        setCopiedQueueId(item.id);
+        setTimeout(() => {
+          setCopiedQueueId((prev) => (prev === item.id ? null : prev));
+        }, 1600);
+      } catch (err) {
+        setStatus({
+          kind: "error",
+          text: err instanceof Error ? err.message : t("common.unknownError"),
+        });
+      }
+    },
+    [t],
   );
 
   const handleClearQueue = useCallback(async () => {
@@ -512,6 +535,7 @@ export function useOptionsController() {
     offlineQueue,
     flushingQueue,
     busyQueueId,
+    copiedQueueId,
     status,
     getConnectionValues,
     buildClientFromForm,
@@ -524,6 +548,7 @@ export function useOptionsController() {
     handleTestAi,
     handleFlushQueue,
     handleRetryQueueItem,
+    handleCopyQueueMarkdown,
     handleClearQueue,
     handleRemoveQueueItem,
   };

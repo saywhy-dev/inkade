@@ -131,12 +131,24 @@ export interface IngestUrlOfflinePayload {
   readonly appendToDaily?: boolean | undefined;
 }
 
+export type ClipperOfflineQueueItemStatus = "pending" | "retry_wait" | "dead_letter";
+
+export interface ClipperOfflineQueueItemError {
+  readonly status?: number | undefined;
+  readonly code?: string | undefined;
+  readonly message: string;
+  readonly at: string;
+}
+
 export interface ClipperOfflineQueueItemBase {
   readonly id: string;
   readonly label: string;
   readonly createdAt: string;
   readonly attempts: number;
+  readonly status?: ClipperOfflineQueueItemStatus | undefined;
+  readonly nextRetryAt?: string | null | undefined;
   readonly lastError?: string | undefined;
+  readonly lastErrorDetail?: ClipperOfflineQueueItemError | null | undefined;
 }
 
 export type ClipperOfflineQueueItem = ClipperOfflineQueueItemBase &

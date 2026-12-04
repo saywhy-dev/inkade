@@ -1,0 +1,399 @@
+import { describe, expect, test } from "bun:test";
+import { asDocumentId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
+import { InkadeClient } from "./client.ts";
+import type { FetchLike } from "./http-transport.ts";
+import {
+  DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS,
+  DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS,
+  discardDeadLetterMutation,
+  enqueueOfflineMutationWithCache,
+  flushOfflineMutationQueue,
+  formatDeadLetterAsMarkdown,
+  listDeadLetterMutations,
+  MemoryOfflineCacheBackend,
+  retryDeadLetterMutation,
+  type OfflineQueuedMutation,
+} from "./offline-queue.ts";
+
+function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
+  const now = "2026-12-01T00:00:00.000Z";
+  return {
+    id: asDocumentId("doc_1"),
+    workspaceId: asWorkspaceId("ws_default"),
+    spaceId: asSpaceId("spc_inbox"),
+    kind: "clip",
+    title: "Doc",
+    slug: "doc",
+    dailyDate: null,
+    contentMarkdown: "Server copy",
+    contentText: "Server copy",
+    excerpt: "Server copy",
+    tags: [],
+    version: 3,
+    pinned: false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    trashedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection", () => {
+  test("401 on first of 5 FIFO mutations preserves all 5 items, marks retry_wait, and halts FIFO immediately", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    for (let i = 1; i <= 5; i++) {
+      await enqueueOfflineMutationWithCache(
+        backend,
+        {
+          kind: "create_document",
+          workspaceId: asWorkspaceId("ws_default"),
+          input: {
+            spaceId: asSpaceId("spc_inbox"),
+            kind: "clip",
+            title: `Note ${i}`,
+            contentMarkdown: `User body ${i}`,
+          },
+        },
+        `mut_${i}`,
+      );
+    }
+
+    const attempted: string[] = [];
+    const fakeFetch: FetchLike = (_input, init) => {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
+      attempted.push(body.title ?? "unknown");
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Token expired" } }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+
+    const result = await flushOfflineMutationQueue(backend, client);
+    expect(attempted).toEqual(["Note 1"]);
+    expect(result.applied).toEqual([]);
+    expect(result.remaining).toBe(5);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.retryable).toBe(true);
+
+    const stored = await backend.listMutations();
+    expect(stored).toHaveLength(5);
+    const first = stored[0] as OfflineQueuedMutation & {
+      status?: string;
+      nextRetryAt?: string | null;
+      lastError?: { status?: number; message: string } | null;
+    };
+    expect(first.attempts).toBe(1);
+    expect(first.status).toBe("retry_wait");
+    expect(typeof first.nextRetryAt).toBe("string");
+    expect(first.lastError?.status).toBe(401);
+    expect(stored[1]?.attempts).toBe(0);
+  });
+
+  test("429 on first of 5 FIFO mutations preserves all 5 items and halts FIFO immediately", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    for (let i = 1; i <= 5; i++) {
+      await enqueueOfflineMutationWithCache(
+        backend,
+        {
+          kind: "create_document",
+          workspaceId: asWorkspaceId("ws_default"),
+          input: {
+            spaceId: asSpaceId("spc_inbox"),
+            kind: "clip",
+            title: `Rate Note ${i}`,
+            contentMarkdown: `Body ${i}`,
+          },
+        },
+        `mut_rl_${i}`,
+      );
+    }
+
+    const attempted: string[] = [];
+    const fakeFetch: FetchLike = (_input, init) => {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
+      attempted.push(body.title ?? "unknown");
+      return Promise.resolve(
+        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Slow down" } }), {
+          status: 429,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+
+    const result = await flushOfflineMutationQueue(backend, client);
+    expect(attempted).toEqual(["Rate Note 1"]);
+    expect(result.remaining).toBe(5);
+    expect(await backend.listMutations()).toHaveLength(5);
+  });
+
+  test("409 conflict moves mutation to dead_letter instead of silently deleting user content", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "update_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: asDocumentId("doc_1"),
+        input: {
+          title: "My Offline Title",
+          contentMarkdown: "Important user draft that must never be lost",
+          expectedVersion: 1,
+        },
+      },
+      "mut_conflict_1",
+    );
+
+    const serverLatest = makeDoc({ id: asDocumentId("doc_1"), version: 5, contentMarkdown: "Server edit" });
+    const fakeFetch: FetchLike = (_input, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "PATCH") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: "VERSION_CONFLICT", message: "Version mismatch" } }),
+            { status: 409, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ document: serverLatest }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+
+    const result = await flushOfflineMutationQueue(backend, client);
+    expect(result.conflicts).toHaveLength(1);
+    expect(result.remaining).toBe(0);
+
+    const stored = await backend.listMutations();
+    expect(stored).toHaveLength(1);
+    const dead = stored[0] as OfflineQueuedMutation & {
+      status?: string;
+      lastError?: { status?: number; serverDocument?: DocumentRecord | null } | null;
+    };
+    expect(dead.status).toBe("dead_letter");
+    if (dead.kind === "update_document") {
+      expect(dead.input.contentMarkdown).toBe("Important user draft that must never be lost");
+    }
+    expect(dead.lastError?.status).toBe(409);
+    expect(dead.lastError?.serverDocument?.version).toBe(5);
+  });
+
+  test("400/403/404 and attempts >= 10 transition to dead_letter with onDeadLetter callback and never delete", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    for (const [id, status] of [
+      ["m_400", 400],
+      ["m_403", 403],
+      ["m_404", 404],
+    ] as const) {
+      await enqueueOfflineMutationWithCache(
+        backend,
+        {
+          kind: "daily_append",
+          workspaceId: asWorkspaceId("ws_default"),
+          date: "2026-12-01",
+          input: { contentMarkdown: `Keep ${status} body` },
+        },
+        id,
+      );
+    }
+    // Pre-existing legacy record without status/nextRetryAt/lastError already at attempts = 9
+    await backend.putMutation({
+      id: "m_max_attempts",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-01",
+      queuedAt: new Date(Date.now() + 60_000).toISOString(),
+      attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 1,
+      input: { contentMarkdown: "Exhausted retry body" },
+    });
+
+    const seenDeadLetters: string[] = [];
+    let callIdx = 0;
+    const statuses = [400, 403, 404, 408];
+    const fakeFetch: FetchLike = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/documents/daily/")) {
+        const st = statuses[callIdx++] ?? 503;
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: `ERR_${st}`, message: `Failed ${st}` } }), {
+            status: st,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+
+    const result = await flushOfflineMutationQueue(backend, client, {
+      onDeadLetter: (m) => seenDeadLetters.push(m.id),
+    });
+
+    expect(result.remaining).toBe(0);
+    expect(result.deadLetterCount).toBe(4);
+    expect(seenDeadLetters).toEqual(["m_400", "m_403", "m_404", "m_max_attempts"]);
+
+    const deadList = await listDeadLetterMutations(backend);
+    expect(deadList).toHaveLength(4);
+    expect(deadList.map((d) => d.lastError?.status)).toEqual([400, 403, 404, 408]);
+  });
+
+  test("respectBackoff pauses FIFO until nextRetryAt, and recovery primitives retry/export/discard explicitly", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Recoverable Note",
+          contentMarkdown: "Full preserved markdown body",
+          tags: ["keep"],
+        },
+      },
+      "mut_rec_1",
+    );
+
+    const t0 = Date.parse("2026-12-01T12:00:00.000Z");
+    let mode: "408" | "403" | "201" = "408";
+    let fetchCalls = 0;
+
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        fetchCalls += 1;
+        if (mode === "408") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "TIMEOUT", message: "Request timeout" } }), {
+              status: 408,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        if (mode === "403") {
+          return Promise.resolve(
+            new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Scope denied" } }), {
+              status: 403,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ document: makeDoc({ id: asDocumentId("doc_recovered"), title: "Recoverable Note" }) }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          ),
+        );
+      },
+    });
+
+    const first = await flushOfflineMutationQueue(backend, client, { now: t0 });
+    expect(first.remaining).toBe(1);
+    expect(fetchCalls).toBe(1);
+
+    // Before backoff expires, respectBackoff skips network calls
+    const early = await flushOfflineMutationQueue(backend, client, {
+      respectBackoff: true,
+      now: t0 + 500,
+    });
+    expect(fetchCalls).toBe(1);
+    expect(early.remaining).toBe(1);
+
+    // After backoff expires, next flush runs and hits 403 -> dead_letter
+    mode = "403";
+    const second = await flushOfflineMutationQueue(backend, client, {
+      respectBackoff: true,
+      now: t0 + 5_000,
+    });
+    expect(fetchCalls).toBe(2);
+    expect(second.remaining).toBe(0);
+    expect(second.deadLetterCount).toBe(1);
+
+    const dead = await listDeadLetterMutations(backend);
+    expect(dead).toHaveLength(1);
+    const md = formatDeadLetterAsMarkdown(dead[0]!);
+    expect(md).toContain("# Recoverable Note");
+    expect(md).toContain("Full preserved markdown body");
+    expect(md).toContain("HTTP 403");
+
+    // Subsequent auto-flush ignores dead_letter items
+    mode = "201";
+    await flushOfflineMutationQueue(backend, client);
+    expect(fetchCalls).toBe(2);
+
+    // Explicit retry resets status to pending & attempts = 0, allowing flush to succeed
+    const retried = await retryDeadLetterMutation(backend, "mut_rec_1");
+    expect(retried?.status).toBe("pending");
+    expect(retried?.attempts).toBe(0);
+    const recovered = await flushOfflineMutationQueue(backend, client);
+    expect(recovered.applied).toEqual(["mut_rec_1"]);
+    expect(recovered.deadLetterCount).toBe(0);
+
+    // Explicit discard removes only when confirmed
+    await backend.putMutation({
+      ...retried!,
+      id: "mut_discard_1",
+      status: "dead_letter",
+    });
+    expect(await discardDeadLetterMutation(backend, "mut_discard_1")).toBe(true);
+    expect(await discardDeadLetterMutation(backend, "mut_missing")).toBe(false);
+    expect(await listDeadLetterMutations(backend)).toHaveLength(0);
+  });
+
+  test("enforces dead-letter capacity cap while keeping active items intact", async () => {
+    expect(DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS).toBe(200);
+    const backend = new MemoryOfflineCacheBackend();
+    for (let i = 1; i <= 5; i++) {
+      await backend.putMutation({
+        id: `m_cap_${i}`,
+        kind: "daily_append",
+        workspaceId: asWorkspaceId("ws_default"),
+        date: "2026-12-01",
+        queuedAt: `2026-12-01T00:00:0${i}.000Z`,
+        attempts: 0,
+        input: { contentMarkdown: `Body ${i}` },
+      });
+    }
+
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message: "Invalid" } }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+    });
+
+    const res = await flushOfflineMutationQueue(backend, client, {
+      maxDeadLetterItems: 3,
+    });
+    expect(res.deadLetterCount).toBe(3);
+    const remainingDead = await listDeadLetterMutations(backend);
+    expect(remainingDead.map((d) => d.id)).toEqual(["m_cap_3", "m_cap_4", "m_cap_5"]);
+  });
+});

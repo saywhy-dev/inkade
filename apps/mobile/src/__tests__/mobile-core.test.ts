@@ -1,11 +1,18 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import {
   InkadeApiError,
   InkadeClient,
+  type FetchLike,
 } from "@inkade/sdk";
-import { flushOfflineMutationQueue } from "@inkade/sdk/offline";
+import {
+  discardDeadLetterMutation,
+  flushOfflineMutationQueue,
+  formatDeadLetterAsMarkdown,
+  listDeadLetterMutations,
+  retryDeadLetterMutation,
+} from "@inkade/sdk/offline";
 import {
   isLikelyNetworkError,
   parseCaptureIncomingParams,
@@ -239,5 +246,109 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(ALMOST_READY_THRESHOLD).toBe(0.85);
     expect(advanceMobileHoldProgress(0.5, 750, 1500, "fill")).toBeCloseTo(1, 5);
     expect(advanceMobileHoldProgress(0.5, 150, 1500, "drain")).toBeCloseTo(0.24, 5);
+  });
+
+  test("preserves 401/429 and 409/403 dead-letter mutations in real SQLite backend with explicit recovery", async () => {
+    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
+
+    await backend.putMutation({
+      id: "m_sql_dead",
+      kind: "create_document",
+      workspaceId: asWorkspaceId("ws_1"),
+      queuedAt: "2026-12-01T01:00:00.000Z",
+      attempts: 0,
+      input: {
+        spaceId: asSpaceId("spc_inbox"),
+        kind: "clip",
+        title: "Mobile Offline Note",
+        contentMarkdown: "Preserved mobile body",
+      },
+    });
+    await backend.putMutation({
+      id: "m_sql_tail",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_1"),
+      date: "2026-12-01",
+      queuedAt: "2026-12-01T02:00:00.000Z",
+      attempts: 0,
+      input: { contentMarkdown: "Second daily entry" },
+    });
+
+    let phase: "401" | "403_first" | "201" = "401";
+    const fakeFetch: FetchLike = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (phase === "401") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Expired" } }), {
+            status: 401,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (phase === "403_first" && url.endsWith("/api/v1/documents")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Denied" } }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/documents/daily/2026-12-01")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              document: { id: asDocumentId("doc_daily"), workspaceId: asWorkspaceId("ws_1") },
+              nodes: [],
+              bindings: [],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            document: { id: asDocumentId("doc_new"), title: "Mobile Offline Note" },
+            node: { id: "nod_1" },
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        ),
+      );
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+
+    const first = await flushOfflineMutationQueue(backend, client);
+    expect(first.remaining).toBe(2);
+    expect(first.deadLetterCount).toBe(0);
+
+    phase = "403_first";
+    const second = await flushOfflineMutationQueue(backend, client);
+    expect(second.applied).toEqual(["m_sql_tail"]);
+    expect(second.remaining).toBe(0);
+    expect(second.deadLetterCount).toBe(1);
+
+    const deadLetters = await listDeadLetterMutations(backend);
+    expect(deadLetters).toHaveLength(1);
+    expect(formatDeadLetterAsMarkdown(deadLetters[0]!)).toContain("Preserved mobile body");
+
+    phase = "201";
+    const retried = await retryDeadLetterMutation(backend, "m_sql_dead");
+    expect(retried?.status).toBe("pending");
+    expect(retried?.attempts).toBe(0);
+
+    const recovered = await flushOfflineMutationQueue(backend, client);
+    expect(recovered.applied).toEqual(["m_sql_dead"]);
+    expect(await backend.listMutations()).toHaveLength(0);
+
+    await backend.putMutation({
+      ...retried!,
+      id: "m_sql_discard",
+      status: "dead_letter",
+    });
+    expect(await discardDeadLetterMutation(backend, "m_sql_discard")).toBe(true);
+    expect(await listDeadLetterMutations(backend)).toHaveLength(0);
   });
 });
