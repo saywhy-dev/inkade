@@ -213,6 +213,17 @@
   }
 }
 
+/* Vertically center single-line toasts (no description) and remove the close button's negative top offset. */
+[data-skin] [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"])) {
+  align-items: center;
+}
+
+[data-skin]
+  [data-control-family="popup"][data-popup-kind="toast"][data-slot="content"]:not(:has([data-slot="description"]))
+  [data-control-family="button"][data-popup-kind="toast"][data-popup-part="close"] {
+  margin-block-start: 0;
+}
+
 /* Keep the command palette header divider on the outer row only and align subtle dividers. */
 [data-control-family="popup"][data-popup-kind="command"][data-slot="input-wrapper"] {
   border-block-end-width: 0;
