@@ -12,6 +12,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { InkadeClient } from "./client.ts";
+import type { FetchCredentials, FetchLike } from "./http-transport.ts";
 import {
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
@@ -199,6 +200,8 @@ export interface YjsDocumentSyncClientOptions {
   readonly docId: DocumentId;
   readonly baseUrl?: string | undefined;
   readonly token?: string | undefined;
+  readonly credentials?: FetchCredentials | undefined;
+  readonly fetch?: FetchLike | typeof fetch | undefined;
   readonly ydoc?: Y.Doc | undefined;
   readonly enableIndexedDb?: boolean | undefined;
   readonly indexedDbPrefix?: string | undefined;
@@ -223,15 +226,25 @@ function encodeSyncUpdate(update: Uint8Array): Uint8Array {
   return encoding.toUint8Array(encoder);
 }
 
-function toWebSocketSyncUrl(baseUrl: string, docId: DocumentId, token?: string): string {
+function toHttpBaseUrl(baseUrl: string): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  if (cleanBase.startsWith("wss://")) {
+    return `https://${cleanBase.slice("wss://".length)}`;
+  }
+  if (cleanBase.startsWith("ws://")) {
+    return `http://${cleanBase.slice("ws://".length)}`;
+  }
+  return cleanBase;
+}
+
+function toWebSocketSyncUrl(baseUrl: string, docId: DocumentId, ticket: string): string {
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const wsBase = cleanBase.startsWith("https://")
     ? `wss://${cleanBase.slice("https://".length)}`
     : cleanBase.startsWith("http://")
       ? `ws://${cleanBase.slice("http://".length)}`
       : cleanBase;
-  const qs = token ? `?token=${encodeURIComponent(token)}` : "";
-  return `${wsBase}/api/v1/sync/${encodeURIComponent(docId)}${qs}`;
+  return `${wsBase}/api/v1/sync/${encodeURIComponent(docId)}?ticket=${encodeURIComponent(ticket)}`;
 }
 
 export class YjsDocumentSyncClient {
@@ -239,6 +252,8 @@ export class YjsDocumentSyncClient {
   readonly ydoc: Y.Doc;
   private readonly baseUrl: string | undefined;
   private readonly token: string | undefined;
+  private readonly credentials: FetchCredentials | undefined;
+  private readonly fetchFn: FetchLike;
   private readonly enableIndexedDb: boolean;
   private readonly indexedDbPrefix: string;
   private readonly WebSocketImpl: typeof WebSocket | undefined;
@@ -270,6 +285,9 @@ export class YjsDocumentSyncClient {
     this.ydoc = options.ydoc ?? new Y.Doc();
     this.baseUrl = options.baseUrl;
     this.token = options.token;
+    this.credentials = options.credentials;
+    this.fetchFn =
+      options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.enableIndexedDb = options.enableIndexedDb ?? true;
     this.indexedDbPrefix = options.indexedDbPrefix ?? "inkade-yjs:";
     this.WebSocketImpl = options.WebSocketImpl ?? globalThis.WebSocket;
@@ -323,13 +341,92 @@ export class YjsDocumentSyncClient {
     await this.openSocket();
   }
 
-  private openSocket(): Promise<void> {
+  private scheduleReconnect(): void {
+    if (this.closed || this.reconnectTimer) return;
+    const delay = Math.min(this.initialRetryDelayMs * 2 ** this.attempt, this.maxRetryDelayMs);
+    this.attempt++;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.openSocket();
+    }, delay);
+  }
+
+  private async requestSyncTicket(): Promise<{
+    readonly ticket: string | null;
+    readonly retryable: boolean;
+  }> {
+    if (!this.baseUrl) return { ticket: null, retryable: false };
+    const httpBase = toHttpBaseUrl(this.baseUrl);
+    const headers = new Headers({ "content-type": "application/json" });
+    if (this.token) {
+      headers.set("authorization", `Bearer ${this.token}`);
+    }
+    const resolvedCredentials = this.credentials ?? (this.token ? undefined : "include");
+    try {
+      const response = await this.fetchFn(
+        `${httpBase}/api/v1/sync/${encodeURIComponent(this.docId)}/ticket`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({}),
+          ...(resolvedCredentials !== undefined ? { credentials: resolvedCredentials } : {}),
+        },
+      );
+      if (!response.ok) {
+        let code = "HTTP_ERROR";
+        let message = `Sync ticket request failed with status ${response.status}`;
+        try {
+          const parsed = (await response.json()) as {
+            error?: { code?: string; message?: string };
+          };
+          if (parsed.error?.code) code = parsed.error.code;
+          if (parsed.error?.message) message = parsed.error.message;
+        } catch {
+          // ignore non-json error body
+        }
+        this.onErrorCallback?.({ code, message });
+        const permanentAuthFailure =
+          response.status === 401 || response.status === 403 || response.status === 404;
+        return { ticket: null, retryable: !permanentAuthFailure };
+      }
+      const payload = (await response.json()) as { ticket?: unknown };
+      if (typeof payload.ticket !== "string" || payload.ticket.length === 0) {
+        this.onErrorCallback?.({
+          code: "INVALID_TICKET",
+          message: "Sync ticket endpoint returned an empty ticket",
+        });
+        return { ticket: null, retryable: true };
+      }
+      return { ticket: payload.ticket, retryable: false };
+    } catch (error) {
+      this.onErrorCallback?.({
+        code: "NETWORK_ERROR",
+        message: error instanceof Error ? error.message : "Failed to request sync ticket",
+      });
+      return { ticket: null, retryable: true };
+    }
+  }
+
+  private async openSocket(): Promise<void> {
     if (this.closed || !this.baseUrl || !this.WebSocketImpl) {
-      return Promise.resolve();
+      return;
     }
 
-    const url = toWebSocketSyncUrl(this.baseUrl, this.docId, this.token);
     this.setStatus("connecting");
+    const { ticket, retryable } = await this.requestSyncTicket();
+    if (this.closed) {
+      this.setStatus("disconnected");
+      return;
+    }
+    if (!ticket) {
+      this.setStatus("offline");
+      if (retryable) {
+        this.scheduleReconnect();
+      }
+      return;
+    }
+
+    const url = toWebSocketSyncUrl(this.baseUrl, this.docId, ticket);
 
     return new Promise<void>((resolve) => {
       let settled = false;
@@ -434,12 +531,7 @@ export class YjsDocumentSyncClient {
         if (evt.code === 4001 || evt.code === 4003) {
           return;
         }
-        const delay = Math.min(this.initialRetryDelayMs * 2 ** this.attempt, this.maxRetryDelayMs);
-        this.attempt++;
-        this.reconnectTimer = setTimeout(() => {
-          this.reconnectTimer = null;
-          void this.openSocket();
-        }, delay);
+        this.scheduleReconnect();
       });
     });
   }

@@ -1,11 +1,43 @@
 import { createMiddleware } from "hono/factory";
-import pino, { type Logger } from "pino";
+import pino, { type DestinationStream, type Logger } from "pino";
 import type { InkadeAppEnv } from "./types.ts";
 
 export type ServerLogger = Logger;
 
 export interface CreateServerLoggerOptions {
   readonly level?: string | undefined;
+  readonly destination?: DestinationStream | undefined;
+}
+
+const SENSITIVE_QUERY_PARAM_RE = /([?&](?:token|ticket)=)([^&#\s]*)/gi;
+
+/**
+ * Redacts sensitive `token` and `ticket` query parameter values from logged URLs.
+ */
+export function sanitizeLogUrl(rawUrl: string): string {
+  return rawUrl.replace(SENSITIVE_QUERY_PARAM_RE, "$1[REDACTED]");
+}
+
+function sanitizeLoggedObject(obj: Record<string, unknown>): Record<string, unknown> {
+  let copy: Record<string, unknown> | null = null;
+  if (typeof obj.url === "string") {
+    const sanitized = sanitizeLogUrl(obj.url);
+    if (sanitized !== obj.url) {
+      copy = { ...obj, url: sanitized };
+    }
+  }
+  const reqVal = obj.req;
+  if (reqVal && typeof reqVal === "object" && !Array.isArray(reqVal)) {
+    const reqObj = reqVal as Record<string, unknown>;
+    if (typeof reqObj.url === "string") {
+      const sanitizedReqUrl = sanitizeLogUrl(reqObj.url);
+      if (sanitizedReqUrl !== reqObj.url) {
+        copy ??= { ...obj };
+        copy.req = { ...reqObj, url: sanitizedReqUrl };
+      }
+    }
+  }
+  return copy ?? obj;
 }
 
 function isTestRuntime(): boolean {
@@ -26,7 +58,7 @@ export function createServerLogger(options?: CreateServerLoggerOptions): ServerL
     process.env.INKADE_LOG_LEVEL ??
     process.env.LOG_LEVEL ??
     (isTestRuntime() ? "silent" : "info");
-  return pino({
+  const pinoOptions = {
     name: "inkade-server",
     level,
     base: null,
@@ -34,14 +66,24 @@ export function createServerLogger(options?: CreateServerLoggerOptions): ServerL
       paths: [
         "req.headers.authorization",
         "headers.authorization",
+        "req.headers.cookie",
+        "headers.cookie",
+        "cookie",
+        "*.cookie",
         "apiKey",
         "*.apiKey",
         "token",
         "*.token",
+        "ticket",
+        "*.ticket",
       ],
       censor: "[REDACTED]",
     },
-  });
+    formatters: {
+      log: sanitizeLoggedObject,
+    },
+  };
+  return options?.destination ? pino(pinoOptions, options.destination) : pino(pinoOptions);
 }
 
 /**

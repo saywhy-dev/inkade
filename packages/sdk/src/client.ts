@@ -107,6 +107,11 @@ import {
 } from "./resources/outline.ts";
 import { type PreferencesResource, createPreferencesResource } from "./resources/preferences.ts";
 import { type PublicSitesResource, createPublicSitesResource } from "./resources/public-sites.ts";
+import {
+  type RealtimeResource,
+  type SyncTicketResponse,
+  createRealtimeResource,
+} from "./resources/realtime.ts";
 import { type CalendarResource, type SyncCalendarSubscriptionResponse, createCalendarResource } from "./resources/calendar.ts";
 import {
   type BriefingsResource,
@@ -184,6 +189,7 @@ export type {
   PromoteOutlineNodeInput,
   PromoteOutlineNodeResponse,
   PublicSitesResource,
+  RealtimeResource,
   RevisionDiffResponse,
   RssFeedsResource,
   SavedViewsResource,
@@ -194,6 +200,7 @@ export type {
   ShareLinksResource,
   SpacesResource,
   SyncCalendarSubscriptionResponse,
+  SyncTicketResponse,
   TasksResource,
   TemplatesResource,
   ThreadBindingsResource,
@@ -249,6 +256,7 @@ export class InkadeClient {
   readonly ingestAudio: IngestAudioResource;
   readonly publicSites: PublicSitesResource;
   readonly briefings: BriefingsResource;
+  readonly realtime: RealtimeResource;
 
   constructor(config: InkadeClientConfig) {
     this.transport = new InkadeHttpTransport(config);
@@ -284,6 +292,14 @@ export class InkadeClient {
     this.ingestAudio = createIngestAudioResource(this.transport);
     this.publicSites = createPublicSitesResource(this.transport);
     this.briefings = createBriefingsResource(this.transport);
+    this.realtime = createRealtimeResource(this.transport);
+  }
+
+  /**
+   * Issues a short-lived single-use WebSocket sync ticket for the given document.
+   */
+  requestSyncTicket(docId: Parameters<RealtimeResource["requestSyncTicket"]>[0]): Promise<SyncTicketResponse> {
+    return this.realtime.requestSyncTicket(docId);
   }
 
   /**

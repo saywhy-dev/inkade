@@ -19,9 +19,12 @@ import * as Y from "yjs";
 import {
   asDocumentId,
   evaluateScopeAccess,
+  InkadeError,
   isInkadeError,
+  type ApiTokenId,
   type DocumentId,
   type DocumentRecord,
+  type SpaceId,
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
@@ -31,7 +34,10 @@ import {
   resolvePrincipalFromRequest,
   type PrincipalResolverDeps,
 } from "../auth/principal.ts";
-import type { ServerLogger } from "../logger.ts";
+import { sha256Hex } from "../auth/tokens.ts";
+import { randomBase64Url } from "../lib/crypto-tokens.ts";
+import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
+import { sanitizeLogUrl, type ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 
 export const YJS_MSG_SYNC_STEP_1 = messageYjsSyncStep1;
@@ -42,8 +48,66 @@ export const YJS_MSG_ERROR = 4;
 
 const DEFAULT_PERSIST_DEBOUNCE_MS = 500;
 const DEFAULT_PERSIST_MAX_WAIT_MS = 3_000;
+const DEFAULT_SYNC_TICKET_TTL_MS = 30_000;
+const DEFAULT_MAX_SYNC_TICKETS = 10_000;
+const DEFAULT_REVALIDATION_INTERVAL_MS = 30_000;
 const DB_BOOTSTRAP_ORIGIN = "db-bootstrap";
 const PEER_CLOSE_ORIGIN = "peer-close";
+
+export interface SyncTicketRecord {
+  readonly workspaceId: WorkspaceId;
+  readonly documentId: DocumentId;
+  readonly principal: Principal;
+  readonly tokenId: ApiTokenId | null;
+}
+
+export interface YjsSyncTicketResult {
+  readonly ticket: string;
+  readonly expiresAt: string;
+}
+
+export interface YjsUpgradeAuditEvent {
+  readonly principal: Principal;
+  readonly documentId: DocumentId;
+  readonly spaceId: SpaceId | null;
+  readonly decision: "allowed" | "denied";
+  readonly action: string;
+  readonly resource: string;
+  readonly summary: string;
+  readonly reason?: string | undefined;
+}
+
+const yjsHubBindings = new WeakMap<object, YjsSyncHub>();
+
+/**
+ * Associates a `YjsSyncHub` with a shared app dependency key (e.g. `SseHub`) so route handlers
+ * can issue sync tickets without changing `ApiV1RouterDeps`.
+ */
+export function bindYjsSyncHub(key: object, hub: YjsSyncHub): void {
+  yjsHubBindings.set(key, hub);
+}
+
+/**
+ * Resolves the `YjsSyncHub` associated with a shared app dependency key.
+ */
+export function resolveYjsSyncHub(key: object): YjsSyncHub | undefined {
+  return yjsHubBindings.get(key);
+}
+
+function isDefaultSameOrigin(rawOrigin: string, reqUrl: URL): boolean {
+  const trimmed = rawOrigin.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return trimmed.toLowerCase() === parsed.origin.toLowerCase() && parsed.origin === reqUrl.origin;
+  } catch {
+    return false;
+  }
+}
 
 export type YjsWsJsonMessage =
   | { readonly type: "sync-step-1"; readonly stateVectorBase64?: string | undefined }
@@ -102,6 +166,10 @@ export interface YjsSyncHubDeps {
   readonly logger?: ServerLogger | undefined;
   readonly persistDebounceMs?: number | undefined;
   readonly persistMaxWaitMs?: number | undefined;
+  readonly syncTicketTtlMs?: number | undefined;
+  readonly revalidationIntervalMs?: number | undefined;
+  readonly isAllowedOrigin?: ((origin: string, req: Request) => boolean) | undefined;
+  readonly onUpgradeAudit?: ((event: YjsUpgradeAuditEvent) => void | Promise<void>) | undefined;
 }
 
 export function encodeYjsSyncMessage(msgType: number, payload: Uint8Array): Uint8Array {
@@ -139,12 +207,99 @@ export function parseSyncRouteDocumentId(pathname: string): DocumentId | null {
 export class YjsSyncHub {
   private readonly rooms = new Map<string, YjsRoom>();
   private readonly roomLoadPromises = new Map<string, Promise<YjsRoom>>();
+  private readonly syncTickets: EphemeralTicketStore<SyncTicketRecord>;
   private readonly persistDebounceMs: number;
   private readonly persistMaxWaitMs: number;
+  private readonly revalidationIntervalMs: number;
+  private revalidationTimer: ReturnType<typeof setInterval> | null = null;
+  private revalidationInFlight = false;
+  private closed = false;
 
   constructor(private readonly deps: YjsSyncHubDeps) {
     this.persistDebounceMs = deps.persistDebounceMs ?? DEFAULT_PERSIST_DEBOUNCE_MS;
     this.persistMaxWaitMs = deps.persistMaxWaitMs ?? DEFAULT_PERSIST_MAX_WAIT_MS;
+    this.revalidationIntervalMs = Math.max(
+      10,
+      deps.revalidationIntervalMs ?? DEFAULT_REVALIDATION_INTERVAL_MS,
+    );
+    this.syncTickets = new EphemeralTicketStore<SyncTicketRecord>({
+      ttlMs: deps.syncTicketTtlMs ?? DEFAULT_SYNC_TICKET_TTL_MS,
+      maxEntries: DEFAULT_MAX_SYNC_TICKETS,
+      pruneThrottleMs: 60_000,
+    });
+  }
+
+  private ensureRevalidationTimer(): void {
+    if (this.closed || this.revalidationTimer !== null) return;
+    this.revalidationTimer = setInterval(() => {
+      if (this.closed || this.revalidationInFlight) return;
+      this.revalidationInFlight = true;
+      void this.revalidatePeers().finally(() => {
+        this.revalidationInFlight = false;
+      });
+    }, this.revalidationIntervalMs);
+    if (typeof this.revalidationTimer === "object" && "unref" in this.revalidationTimer) {
+      this.revalidationTimer.unref();
+    }
+  }
+
+  private stopRevalidationTimer(): void {
+    if (this.revalidationTimer !== null) {
+      clearInterval(this.revalidationTimer);
+      this.revalidationTimer = null;
+    }
+  }
+
+  async issueSyncTicket(
+    principal: Principal,
+    documentId: DocumentId,
+  ): Promise<YjsSyncTicketResult> {
+    const authz = await this.authorizeDocumentAccess(principal, documentId, "read");
+    if (!authz.doc) {
+      if (!authz.scope) {
+        throw new InkadeError("UNAUTHORIZED", authz.reason ?? "Token is revoked or expired");
+      }
+      throw new InkadeError("NOT_FOUND", authz.reason ?? `Document "${documentId}" not found`);
+    }
+    if (!authz.allowed) {
+      throw new InkadeError("FORBIDDEN", authz.reason ?? "Access denied");
+    }
+
+    const ticket = `ytk_${randomBase64Url(24)}`;
+    const hash = await sha256Hex(ticket);
+    const { expiresAtMs } = this.syncTickets.set(hash, {
+      workspaceId: principal.workspaceId,
+      documentId,
+      principal,
+      tokenId: principal.kind === "token" ? principal.tokenId : null,
+    });
+    return {
+      ticket,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+    };
+  }
+
+  async revalidatePeers(filterTokenId?: ApiTokenId): Promise<void> {
+    const roomsSnapshot = [...this.rooms.values()];
+    for (const room of roomsSnapshot) {
+      if (room.destroyed || room.closing) continue;
+      const peersSnapshot = [...room.peers.values()];
+      for (const peer of peersSnapshot) {
+        if (filterTokenId !== undefined) {
+          if (peer.principal.kind !== "token" || peer.principal.tokenId !== filterTokenId) {
+            continue;
+          }
+        }
+        const authz = await this.authorizeDocumentAccess(
+          peer.principal,
+          room.documentId,
+          "read",
+        );
+        if (!authz.allowed) {
+          await this.evictRevokedPeer(room, peer, "Access revoked");
+        }
+      }
+    }
   }
 
   getRoom(workspaceId: WorkspaceId, documentId: DocumentId): YjsRoom | undefined {
@@ -370,6 +525,51 @@ export class YjsSyncHub {
     }
   }
 
+  private logUpgradeOutcome(params: {
+    readonly requestId: string;
+    readonly req: Request;
+    readonly url: URL;
+    readonly documentId: DocumentId;
+    readonly status: number;
+    readonly startMs: number;
+    readonly origin?: string | null | undefined;
+    readonly principal?: Principal | undefined;
+    readonly peerId?: string | undefined;
+    readonly reason?: string | undefined;
+  }): void {
+    const durationMs = Number((performance.now() - params.startMs).toFixed(2));
+    const payload = {
+      requestId: params.requestId,
+      method: params.req.method,
+      path: params.url.pathname,
+      url: sanitizeLogUrl(params.req.url),
+      status: params.status,
+      durationMs,
+      documentId: params.documentId,
+      ...(params.origin != null ? { origin: params.origin } : {}),
+      ...(params.principal ? { principalKind: params.principal.kind } : {}),
+      ...(params.peerId ? { peerId: params.peerId } : {}),
+      ...(params.reason ? { reason: params.reason } : {}),
+    };
+    if (params.status >= 400) {
+      this.deps.logger?.warn(payload, "ws upgrade rejected");
+    } else {
+      this.deps.logger?.info(payload, "ws upgrade");
+    }
+  }
+
+  private emitUpgradeAudit(event: YjsUpgradeAuditEvent): void {
+    if (!this.deps.onUpgradeAudit) return;
+    try {
+      const pending = this.deps.onUpgradeAudit(event);
+      if (pending && typeof pending === "object" && "catch" in pending) {
+        void pending.catch(() => {});
+      }
+    } catch {
+      // Never let audit callback failure break WebSocket upgrade flow
+    }
+  }
+
   async handleHttpUpgrade(
     req: Request,
     server?: BunWebSocketUpgradeServer,
@@ -378,73 +578,248 @@ export class YjsSyncHub {
     const documentId = parseSyncRouteDocumentId(url.pathname);
     if (!documentId) return undefined;
 
-    const tokenParam = url.searchParams.get("token");
-    const effectiveReq =
-      tokenParam && !req.headers.has("authorization")
-        ? new Request(req.url, {
-            headers: (() => {
-              const h = new Headers(req.headers);
-              h.set("authorization", `Bearer ${tokenParam}`);
-              return h;
-            })(),
-          })
-        : req;
+    const startMs = performance.now();
+    const incomingId = req.headers.get("x-request-id")?.trim();
+    const requestId = incomingId && incomingId.length > 0 ? incomingId : crypto.randomUUID();
+    const origin = req.headers.get("origin");
 
-    let principal: Principal;
-    try {
-      principal = await resolvePrincipalFromRequest(effectiveReq, this.deps.principalDeps);
-    } catch (error) {
-      const msg = isInkadeError(error) ? error.message : "Unauthorized";
-      return new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: msg } }), {
-        status: 401,
-        headers: { "content-type": "application/json" },
+    const jsonError = (status: number, code: string, message: string): Response =>
+      new Response(JSON.stringify({ error: { code, message } }), {
+        status,
+        headers: {
+          "content-type": "application/json",
+          "x-request-id": requestId,
+        },
       });
+
+    // 1. Origin whitelist check (CSWSH defense)
+    if (origin !== null) {
+      const originAllowed = this.deps.isAllowedOrigin
+        ? this.deps.isAllowedOrigin(origin, req)
+        : isDefaultSameOrigin(origin, url);
+      if (!originAllowed) {
+        this.logUpgradeOutcome({
+          requestId,
+          req,
+          url,
+          documentId,
+          status: 403,
+          startMs,
+          origin,
+          reason: "origin_rejected",
+        });
+        return jsonError(403, "FORBIDDEN", "Cross-origin WebSocket upgrade rejected");
+      }
+    }
+
+    // 2. Reject long-lived bearer token in URL query string (?token=)
+    if (url.searchParams.has("token")) {
+      this.logUpgradeOutcome({
+        requestId,
+        req,
+        url,
+        documentId,
+        status: 401,
+        startMs,
+        origin,
+        reason: "query_token_rejected",
+      });
+      return jsonError(
+        401,
+        "UNAUTHORIZED",
+        "Bearer token in WebSocket URL query is not allowed; use a single-use sync ticket",
+      );
+    }
+
+    // 3. Resolve principal via single-use ?ticket= OR standard Authorization / cookie session
+    let principal: Principal;
+    if (url.searchParams.has("ticket")) {
+      const rawTicket = url.searchParams.get("ticket")?.trim() ?? "";
+      if (!rawTicket) {
+        this.logUpgradeOutcome({
+          requestId,
+          req,
+          url,
+          documentId,
+          status: 401,
+          startMs,
+          origin,
+          reason: "empty_ticket",
+        });
+        return jsonError(401, "UNAUTHORIZED", "Invalid or expired sync ticket");
+      }
+      const ticketHash = await sha256Hex(rawTicket);
+      const ticketRecord = this.syncTickets.take(ticketHash);
+      if (!ticketRecord || ticketRecord.documentId !== documentId) {
+        this.logUpgradeOutcome({
+          requestId,
+          req,
+          url,
+          documentId,
+          status: 401,
+          startMs,
+          origin,
+          reason: ticketRecord ? "ticket_document_mismatch" : "invalid_or_expired_ticket",
+        });
+        return jsonError(401, "UNAUTHORIZED", "Invalid, expired, or mismatched sync ticket");
+      }
+      principal = ticketRecord.principal;
+    } else {
+      try {
+        principal = await resolvePrincipalFromRequest(req, this.deps.principalDeps);
+      } catch (error) {
+        const msg = isInkadeError(error) ? error.message : "Unauthorized";
+        this.logUpgradeOutcome({
+          requestId,
+          req,
+          url,
+          documentId,
+          status: 401,
+          startMs,
+          origin,
+          reason: "unauthorized",
+        });
+        return jsonError(401, "UNAUTHORIZED", msg);
+      }
     }
 
     const authz = await this.authorizeDocumentAccess(principal, documentId, "read");
     if (!authz.doc) {
-      return new Response(
-        JSON.stringify({
-          error: {
-            code: authz.scope ? "NOT_FOUND" : "UNAUTHORIZED",
-            message: authz.reason ?? "Document not found",
-          },
-        }),
-        { status: authz.scope ? 404 : 401, headers: { "content-type": "application/json" } },
+      const status = authz.scope ? 404 : 401;
+      this.logUpgradeOutcome({
+        requestId,
+        req,
+        url,
+        documentId,
+        status,
+        startMs,
+        origin,
+        principal,
+        reason: authz.scope ? "document_not_found" : "token_revoked_or_expired",
+      });
+      if (!authz.scope) {
+        this.emitUpgradeAudit({
+          principal,
+          documentId,
+          spaceId: null,
+          decision: "denied",
+          action: "WS /api/v1/sync/:docId",
+          resource: url.pathname,
+          summary: `WS upgrade denied: ${authz.reason ?? "Token revoked or expired"}`,
+          reason: authz.reason ?? "Token revoked or expired",
+        });
+      }
+      return jsonError(
+        status,
+        authz.scope ? "NOT_FOUND" : "UNAUTHORIZED",
+        authz.reason ?? "Document not found",
       );
     }
     if (!authz.allowed) {
-      return new Response(
-        JSON.stringify({
-          error: { code: "FORBIDDEN", message: authz.reason ?? "Access denied" },
-        }),
-        { status: 403, headers: { "content-type": "application/json" } },
-      );
+      this.logUpgradeOutcome({
+        requestId,
+        req,
+        url,
+        documentId,
+        status: 403,
+        startMs,
+        origin,
+        principal,
+        reason: "scope_forbidden",
+      });
+      this.emitUpgradeAudit({
+        principal,
+        documentId,
+        spaceId: authz.doc.spaceId,
+        decision: "denied",
+        action: "WS /api/v1/sync/:docId",
+        resource: url.pathname,
+        summary: `WS upgrade denied: ${authz.reason ?? "Access denied"}`,
+        reason: authz.reason ?? "Access denied",
+      });
+      return jsonError(403, "FORBIDDEN", authz.reason ?? "Access denied");
     }
 
     if (!server) {
-      return new Response(
-        JSON.stringify({
-          error: {
-            code: "UPGRADE_REQUIRED",
-            message: "WebSocket upgrade server is required for /api/v1/sync/:docId",
-          },
-        }),
-        { status: 426, headers: { "content-type": "application/json" } },
+      this.logUpgradeOutcome({
+        requestId,
+        req,
+        url,
+        documentId,
+        status: 426,
+        startMs,
+        origin,
+        principal,
+        reason: "upgrade_required",
+      });
+      return jsonError(
+        426,
+        "UPGRADE_REQUIRED",
+        "WebSocket upgrade server is required for /api/v1/sync/:docId",
       );
     }
 
     const peerId = `peer_${crypto.randomUUID()}`;
     const upgraded = server.upgrade(req, { data: { peerId, documentId, principal } });
     if (!upgraded) {
-      return new Response("WebSocket upgrade failed", { status: 400 });
+      this.logUpgradeOutcome({
+        requestId,
+        req,
+        url,
+        documentId,
+        status: 400,
+        startMs,
+        origin,
+        principal,
+        reason: "upgrade_failed",
+      });
+      return new Response("WebSocket upgrade failed", {
+        status: 400,
+        headers: { "x-request-id": requestId },
+      });
     }
+
+    this.logUpgradeOutcome({
+      requestId,
+      req,
+      url,
+      documentId,
+      status: 101,
+      startMs,
+      origin,
+      principal,
+      peerId,
+    });
+    this.emitUpgradeAudit({
+      principal,
+      documentId,
+      spaceId: authz.doc.spaceId,
+      decision: "allowed",
+      action: "WS /api/v1/sync/:docId",
+      resource: url.pathname,
+      summary: `WS /api/v1/sync/${documentId} -> 101`,
+    });
     return undefined;
   }
 
   async handlePeerOpen(peer: YjsPeerData): Promise<void> {
+    if (this.closed) {
+      peer.close(1001, "Server closing");
+      return;
+    }
+    const authz = await this.authorizeDocumentAccess(peer.principal, peer.documentId, "read");
+    if (!authz.allowed) {
+      peer.close(4001, "Access revoked");
+      return;
+    }
+
     const room = await this.getOrLoadRoom(peer.principal.workspaceId, peer.documentId);
+    if (this.closed || room.destroyed || room.closing) {
+      peer.close(1001, "Server closing");
+      return;
+    }
     room.peers.set(peer.peerId, peer);
+    this.ensureRevalidationTimer();
 
     const enc2 = encoding.createEncoder();
     writeSyncStep2(enc2, room.ydoc);
@@ -465,7 +840,11 @@ export class YjsSyncHub {
     peer: YjsPeerData,
     rawMessage: string | Uint8Array | ArrayBuffer,
   ): Promise<void> {
-    const room = await this.getOrLoadRoom(peer.principal.workspaceId, peer.documentId);
+    const key = `${peer.principal.workspaceId}:${peer.documentId}`;
+    const room = this.rooms.get(key);
+    if (!room || room.destroyed || room.closing || room.peers.get(peer.peerId) !== peer) {
+      return;
+    }
 
     if (typeof rawMessage === "string") {
       peer.prefersJson = true;
@@ -484,6 +863,7 @@ export class YjsSyncHub {
       }
 
       if (parsed.type === "sync-step-1") {
+        if (!(await this.ensurePeerCanRead(peer, room))) return;
         const sv = parsed.stateVectorBase64
           ? new Uint8Array(Buffer.from(parsed.stateVectorBase64, "base64"))
           : undefined;
@@ -500,7 +880,7 @@ export class YjsSyncHub {
       }
 
       if (parsed.type === "update" || parsed.type === "sync-step-2") {
-        if (!(await this.ensurePeerCanWrite(peer))) return;
+        if (!(await this.ensurePeerCanWrite(peer, room))) return;
         Y.applyUpdate(room.ydoc, new Uint8Array(Buffer.from(parsed.updateBase64, "base64")), peer.peerId);
       }
       return;
@@ -524,8 +904,12 @@ export class YjsSyncHub {
       return;
     }
 
+    if (decoded.msgType === YJS_MSG_SYNC_STEP_1) {
+      if (!(await this.ensurePeerCanRead(peer, room))) return;
+    }
+
     if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
-      if (!(await this.ensurePeerCanWrite(peer))) return;
+      if (!(await this.ensurePeerCanWrite(peer, room))) return;
     }
 
     if (
@@ -541,19 +925,53 @@ export class YjsSyncHub {
     }
   }
 
-  private async ensurePeerCanWrite(peer: YjsPeerData): Promise<boolean> {
+  private async evictRevokedPeer(room: YjsRoom, peer: YjsPeerData, reason: string): Promise<void> {
+    if (room.peers.get(peer.peerId) !== peer) {
+      return;
+    }
+    room.peers.delete(peer.peerId);
+    if (peer.awarenessClientIds.size > 0) {
+      removeAwarenessStates(
+        room.awareness,
+        [...peer.awarenessClientIds],
+        PEER_CLOSE_ORIGIN,
+      );
+      peer.awarenessClientIds.clear();
+    }
+    peer.close(4001, reason);
+
+    const key = `${room.workspaceId}:${room.documentId}`;
+    if (room.peers.size === 0 && !room.closing && this.rooms.get(key) === room) {
+      await this.flushRoom(room);
+      if (room.peers.size === 0 && !room.closing && this.rooms.get(key) === room) {
+        this.destroyRoom(key, room);
+      }
+    }
+  }
+
+  private async ensurePeerCanRead(peer: YjsPeerData, room: YjsRoom): Promise<boolean> {
+    const authz = await this.authorizeDocumentAccess(peer.principal, peer.documentId, "read");
+    if (!authz.allowed) {
+      await this.evictRevokedPeer(room, peer, "Access revoked");
+      return false;
+    }
+    return true;
+  }
+
+  private async ensurePeerCanWrite(peer: YjsPeerData, room: YjsRoom): Promise<boolean> {
     const authz = await this.authorizeDocumentAccess(peer.principal, peer.documentId, "write");
     if (!authz.allowed) {
+      if (!authz.scope) {
+        await this.evictRevokedPeer(room, peer, "Access revoked");
+        return false;
+      }
       peer.sendText(
         JSON.stringify({
           type: "error",
-          code: authz.scope ? "FORBIDDEN" : "UNAUTHORIZED",
+          code: "FORBIDDEN",
           message: authz.reason ?? "Write permission is required to mutate document",
         } satisfies YjsWsJsonMessage),
       );
-      if (!authz.scope) {
-        peer.close(4001, "Unauthorized");
-      }
       return false;
     }
     return true;
@@ -567,6 +985,9 @@ export class YjsSyncHub {
       room.ydoc.destroy();
     }
     this.rooms.delete(key);
+    if (this.rooms.size === 0) {
+      this.stopRevalidationTimer();
+    }
   }
 
   async handlePeerClose(
@@ -603,6 +1024,8 @@ export class YjsSyncHub {
   }
 
   close(): Promise<void> {
+    this.closed = true;
+    this.stopRevalidationTimer();
     const entries = [...this.rooms.entries()];
     this.rooms.clear();
     const pending: Promise<void>[] = [];

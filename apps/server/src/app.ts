@@ -23,7 +23,11 @@ import { createUseCaseDispatcher } from "./application/dispatcher.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { createPrincipalMiddleware } from "./auth/principal.ts";
 import { EphemeralTicketStore } from "./lib/ephemeral-ticket-store.ts";
-import { resolveForwardedBaseUrl, sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
+import {
+  resolveForwardedBaseUrl,
+  resolveForwardedOrigin,
+  sanitizeForwardedPrefix,
+} from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import {
   MCP_APPS_UI_EXTENSION,
@@ -33,6 +37,7 @@ import {
 import { createInkadeMcpServer } from "./mcp/server.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import {
+  bindYjsSyncHub,
   parseSyncRouteDocumentId,
   YjsSyncHub,
   type BunWebSocketUpgradeServer,
@@ -255,6 +260,36 @@ export function isAllowedCorsOrigin(
   );
 }
 
+function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean {
+  const trimmed = rawOrigin.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  const canonical = canonicalOriginOf(parsed);
+  if (!canonical || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+    return false;
+  }
+  if (trimmed.toLowerCase() !== canonical.toLowerCase()) {
+    return false;
+  }
+  try {
+    const reqOrigin = new URL(req.url).origin.toLowerCase();
+    if (canonical.toLowerCase() === reqOrigin) {
+      return true;
+    }
+    const forwardedOrigin = resolveForwardedOrigin(req).toLowerCase();
+    return canonical.toLowerCase() === forwardedOrigin;
+  } catch {
+    return false;
+  }
+}
+
 function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
   const baseHref = prefix ? `${prefix}/` : "/";
   const injection = `<base href="${baseHref}" /><script>window.__INKADE_BASE_PATH__=${JSON.stringify(prefix)};</script>`;
@@ -355,6 +390,13 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const embedTickets = new EmbedTicketManager();
 
+  const corsAllowlist = buildCorsOriginAllowlist({
+    baseURL: options.baseURL,
+    appOrigin: runtimeConfig.appOrigin,
+    trustedOrigins: options.trustedOrigins,
+    corsOrigins: options.corsOrigins,
+  });
+
   const principalDeps = {
     tokenRuleRepo: repos.tokenRule,
     auth,
@@ -370,7 +412,29 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tokenRuleRepo: repos.tokenRule,
     principalDeps,
     logger,
+    isAllowedOrigin: (origin, req) =>
+      isAllowedCorsOrigin(origin, corsAllowlist) || isSameWebSocketOrigin(origin, req),
+    onUpgradeAudit: (evt) => {
+      void services.audit
+        .recordPrincipalEvent(evt.principal, {
+          transport: "rest",
+          action: evt.action,
+          resource: evt.resource,
+          spaceId: evt.spaceId,
+          documentId: evt.documentId,
+          decision: evt.decision,
+          reason: evt.reason ?? null,
+          summary: evt.summary,
+          reversible: false,
+          irreversibleReason: evt.decision === "denied" ? "Access denied" : null,
+        })
+        .catch(() => {});
+    },
   });
+  bindYjsSyncHub(sseHub, yjsHub);
+  const unsubscribeYjsTokenWatcher = services.token.onTokenChanged((tokenId) =>
+    yjsHub.revalidatePeers(tokenId),
+  );
   const websocket = yjsHub.createBunWebSocketHandlers();
 
   const app = new Hono<InkadeAppEnv>();
@@ -396,13 +460,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       }
     });
   }
-
-  const corsAllowlist = buildCorsOriginAllowlist({
-    baseURL: options.baseURL,
-    appOrigin: runtimeConfig.appOrigin,
-    trustedOrigins: options.trustedOrigins,
-    corsOrigins: options.corsOrigins,
-  });
 
   const honoCors = cors({
     origin: (origin) => (isAllowedCorsOrigin(origin, corsAllowlist) ? origin : ""),
@@ -773,6 +830,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     websocket,
     close: () => {
       closed = true;
+      unsubscribeYjsTokenWatcher();
       services.briefing.stopScheduler();
       void yjsHub.close();
       if (ownsSqlite) {

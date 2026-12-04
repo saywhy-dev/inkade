@@ -12,6 +12,7 @@ import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import { resolveCurrentPrincipalScope } from "../../auth/principal.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
+import { resolveYjsSyncHub, type YjsSyncHub } from "../../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -20,6 +21,7 @@ export interface RealtimeRouteDeps {
   readonly sseHub: SseHub;
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets?: EmbedTicketManager | undefined;
+  readonly yjsHub?: YjsSyncHub | undefined;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
 }
@@ -140,6 +142,23 @@ export function registerRealtimeRoutes(
       });
     },
   );
+
+  router.post("/sync/:docId/ticket", async (c) => {
+    const yjsHub = deps.yjsHub ?? resolveYjsSyncHub(deps.sseHub);
+    if (!yjsHub) {
+      throw new InkadeError("INTERNAL_ERROR", "Yjs sync hub is not initialized");
+    }
+    const principal = c.get("principal");
+    const documentId = asDocumentId(c.req.param("docId"));
+    const sink = c.get("execCtx").auditSink;
+    if (sink) {
+      sink.action = "POST /api/v1/sync/:docId/ticket";
+      sink.documentId = documentId;
+      sink.resource = `/api/v1/sync/${documentId}/ticket`;
+    }
+    const issued = await yjsHub.issueSyncTicket(principal, documentId);
+    return c.json(issued, 201);
+  });
 
   router.get("/events", async (c) => {
     const principal = c.get("principal");

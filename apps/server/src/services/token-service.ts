@@ -34,12 +34,39 @@ export interface CreateApiTokenResult {
   readonly rawToken: string;
 }
 
+export type TokenChangeListener = (
+  tokenId: ApiTokenId,
+  action: "updated" | "revoked",
+) => void | Promise<void>;
+
 export class TokenService {
+  private readonly tokenChangeListeners = new Set<TokenChangeListener>();
+
   constructor(
     private readonly tokenRuleRepo: TokenRuleRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly sseHub: SseHub,
   ) {}
+
+  onTokenChanged(listener: TokenChangeListener): () => void {
+    this.tokenChangeListeners.add(listener);
+    return () => {
+      this.tokenChangeListeners.delete(listener);
+    };
+  }
+
+  private async notifyTokenChanged(
+    tokenId: ApiTokenId,
+    action: "updated" | "revoked",
+  ): Promise<void> {
+    for (const listener of this.tokenChangeListeners) {
+      try {
+        await listener(tokenId, action);
+      } catch {
+        // Keep token mutation resilient if an observer fails
+      }
+    }
+  }
 
   async whoamiScope(principal: Principal): Promise<WhoAmIScopeResult> {
     const allSpaces = await getAllWorkspaceSpaces(
@@ -128,6 +155,7 @@ export class TokenService {
       actorType: principal.actorType,
       payload: { entity: "token", action: "updated", entityId: token.id },
     });
+    await this.notifyTokenChanged(token.id, "updated");
 
     return token;
   }
@@ -148,6 +176,7 @@ export class TokenService {
       actorType: principal.actorType,
       payload: { entity: "token", action: "revoked", entityId: token.id },
     });
+    await this.notifyTokenChanged(token.id, "revoked");
 
     return token;
   }

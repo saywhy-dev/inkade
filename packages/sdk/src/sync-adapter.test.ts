@@ -234,13 +234,32 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     const serverDoc = new Y.Doc();
     type Listener = (evt: { data?: unknown; code?: number }) => void;
     const peers = new Set<FakeWebSocket>();
+    const openedUrls: string[] = [];
+    const ticketRequests: string[] = [];
+    let ticketSeq = 0;
+
+    const mockTicketFetch: typeof fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      ticketRequests.push(`${init?.method ?? "GET"} ${url}`);
+      ticketSeq++;
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            ticket: `ytk_mock_${ticketSeq}`,
+            expiresAt: new Date(Date.now() + 30_000).toISOString(),
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as typeof fetch;
 
     class FakeWebSocket {
       binaryType = "arraybuffer";
       readyState = 0;
       private readonly listeners = new Map<string, Set<Listener>>();
 
-      constructor(_url: string) {
+      constructor(url: string) {
+        openedUrls.push(url);
         peers.add(this);
         queueMicrotask(() => {
           this.readyState = 1;
@@ -300,6 +319,7 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     const clientA = new YjsDocumentSyncClient({
       docId: asDocumentId("doc_crdt_1"),
       baseUrl: "http://127.0.0.1:9999",
+      fetch: mockTicketFetch,
       ydoc: docA,
       enableIndexedDb: false,
       WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
@@ -307,6 +327,7 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     const clientB = new YjsDocumentSyncClient({
       docId: asDocumentId("doc_crdt_1"),
       baseUrl: "http://127.0.0.1:9999",
+      fetch: mockTicketFetch,
       ydoc: docB,
       enableIndexedDb: false,
       WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
@@ -315,6 +336,15 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     await clientA.connect();
     await clientB.connect();
     await Bun.sleep(30);
+
+    expect(ticketRequests).toEqual([
+      "POST http://127.0.0.1:9999/api/v1/sync/doc_crdt_1/ticket",
+      "POST http://127.0.0.1:9999/api/v1/sync/doc_crdt_1/ticket",
+    ]);
+    expect(openedUrls).toEqual([
+      "ws://127.0.0.1:9999/api/v1/sync/doc_crdt_1?ticket=ytk_mock_1",
+      "ws://127.0.0.1:9999/api/v1/sync/doc_crdt_1?ticket=ytk_mock_2",
+    ]);
 
     // Concurrent online edit after both joined
     docA.getText("markdown").insert(docA.getText("markdown").length, "Gamma");
