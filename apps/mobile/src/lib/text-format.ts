@@ -1,56 +1,5 @@
 import { InkadeApiError } from "@inkade/sdk";
 
-export interface HighlightedSnippetSegment {
-  readonly text: string;
-  readonly highlighted: boolean;
-}
-
-function decodeBasicHtmlEntities(input: string): string {
-  return input
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
-}
-
-function sanitizeSnippetText(raw: string): string {
-  return decodeBasicHtmlEntities(raw.replace(/<[^>]+>/g, ""));
-}
-
-/**
- * Splits server FTS snippet strings containing `<mark>...</mark>` into styled highlight segments
- * while stripping stray HTML tags so raw markup never leaks into native `<Text>` views.
- */
-export function parseHighlightedSnippet(raw: string): readonly HighlightedSnippetSegment[] {
-  if (!raw) return [];
-  const parts = raw.split(/(<mark\b[^>]*>[\s\S]*?<\/mark>)/gi);
-  const out: HighlightedSnippetSegment[] = [];
-
-  for (const part of parts) {
-    if (!part) continue;
-    const markMatch = part.match(/^<mark\b[^>]*>([\s\S]*?)<\/mark>$/i);
-    if (markMatch) {
-      const clean = sanitizeSnippetText(markMatch[1] ?? "");
-      if (clean) out.push({ text: clean, highlighted: true });
-    } else {
-      const clean = sanitizeSnippetText(part);
-      if (clean) out.push({ text: clean, highlighted: false });
-    }
-  }
-
-  return out;
-}
-
-/**
- * Maps `ReanimatedSwipeable` open direction to semantic Inbox triage actions:
- * swiping right (`"right"`) reveals the left Move panel; swiping left (`"left"`) triggers Trash.
- */
-export function resolveInboxSwipeAction(direction: string): "move" | "trash" {
-  return direction === "right" ? "move" : "trash";
-}
-
 export interface CaptureIncomingParams {
   readonly target?: string | undefined;
   readonly url?: string | undefined;

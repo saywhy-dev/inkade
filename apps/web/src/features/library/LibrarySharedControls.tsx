@@ -1,4 +1,4 @@
-import type { DocumentKind, LibraryViewMode, SavedView, SortDirection } from "@inkade/core";
+import type { LibraryViewMode, SavedView, SortDirection } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -411,5 +411,3 @@ export function LibraryActiveFilterBadges({
     </div>
   );
 }
-
-export type KindLabelsRecord = Readonly<Record<DocumentKind, string>>;

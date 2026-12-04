@@ -269,10 +269,6 @@ export function applyEmbedDatasetAttributes(config: Pick<EmbedConfig, "embed" | 
   }
 }
 
-export function isEmbedMode(): boolean {
-  return resolveCurrentEmbedConfig().embed;
-}
-
 export function consumeEmbedTicketFromUrl(): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);

@@ -1,0 +1,126 @@
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { enUS, zhCN } from "../packages/i18n/src/index.ts";
+import {
+  buildReferenceIndex,
+  checkCatalogs,
+  extractPlaceholders,
+  findUnusedKeys,
+  flattenCatalog,
+} from "./check-i18n.ts";
+
+const EMPTY_INDEX = { literals: new Set<string>(), dynamicPrefixes: new Set<string>() };
+
+function indexOf(opts: { literals?: string[]; prefixes?: string[] }) {
+  return {
+    literals: new Set(opts.literals ?? []),
+    dynamicPrefixes: new Set(opts.prefixes ?? []),
+  };
+}
+
+describe("check-i18n catalogs", () => {
+  it("flattens nested catalogs to dotted leaf keys", () => {
+    const flat = flattenCatalog({ ns: { a: "x", deep: { b: "y" } } });
+    expect([...flat.keys()].sort()).toEqual(["ns.a", "ns.deep.b"]);
+  });
+
+  it("extracts sorted unique placeholders", () => {
+    expect(extractPlaceholders("{{b}} of {{ a }} and {{b}}")).toEqual(["a", "b"]);
+  });
+
+  it("reports asymmetric keys and placeholder drift", () => {
+    const { errors } = checkCatalogs(
+      { a: "你好 {{count}}", onlyZh: "仅中文" },
+      { a: "hello {{total}}" },
+      EMPTY_INDEX,
+    );
+    expect(errors.some((e) => e.includes("Missing key \"onlyZh\""))).toBe(true);
+    expect(errors.some((e) => e.includes("Placeholder mismatch for \"a\""))).toBe(true);
+  });
+
+  it("reports unused leaf keys", () => {
+    const { unused } = checkCatalogs(
+      { used: "u", dead: "d" },
+      { used: "u", dead: "d" },
+      indexOf({ literals: ["used"] }),
+    );
+    expect(unused).toEqual(["dead"]);
+  });
+});
+
+describe("check-i18n unused key scanner", () => {
+  it("keeps keys referenced by exact string literals", () => {
+    expect(findUnusedKeys(["ns.a", "ns.b"], indexOf({ literals: ["ns.a"] }))).toEqual(["ns.b"]);
+  });
+
+  it("keeps keys hit by a dynamic template prefix", () => {
+    const index = indexOf({ prefixes: ["dummy.kind"] });
+    expect(
+      findUnusedKeys(["dummy.kindOutline", "dummy.kindClip", "dummy.other"], index),
+    ).toEqual(["dummy.other"]);
+  });
+
+  it("does not treat an unrelated literal as a prefix", () => {
+    expect(findUnusedKeys(["dummy.statOpen"], indexOf({ literals: ["dummy"] }))).toEqual([
+      "dummy.statOpen",
+    ]);
+  });
+});
+
+describe("check-i18n reference index over source files", () => {
+  const root = mkdtempSync(join(tmpdir(), "inkade-i18n-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  mkdirSync(join(root, "packages", "app", "src"), { recursive: true });
+  mkdirSync(join(root, "apps", "web", "src"), { recursive: true });
+  mkdirSync(join(root, "packages", "i18n", "src", "locales"), { recursive: true });
+  writeFileSync(
+    join(root, "packages", "app", "src", "a.ts"),
+    [
+      'export const exact = "ns.exact";',
+      "export const dyn = (kind: string) => " + "`ns.dyn" + "${kind}`" + ";",
+      'export const unrelated = "other";',
+    ].join("\n"),
+  );
+  // Files inside a locales folder are data, never references.
+  writeFileSync(
+    join(root, "packages", "i18n", "src", "locales", "en-US.ts"),
+    'export const x = { "ns.localeOnly": "should not count" };',
+  );
+  // Skipped build output must not count either.
+  mkdirSync(join(root, "apps", "web", "dist"), { recursive: true });
+  writeFileSync(join(root, "apps", "web", "dist", "bundle.js"), 'var k = "ns.distOnly";');
+
+  it("collects literals and template prefixes, ignoring locale data and dist output", () => {
+    const index = buildReferenceIndex(root);
+    expect(index.literals.has("ns.exact")).toBe(true);
+    expect(index.dynamicPrefixes.has("ns.dyn")).toBe(true);
+    expect(index.literals.has("ns.localeOnly")).toBe(false);
+    expect(index.literals.has("ns.distOnly")).toBe(false);
+  });
+
+  it("flags only the unreferenced keys", () => {
+    const index = buildReferenceIndex(root);
+    const unused = findUnusedKeys(
+      ["ns.exact", "ns.dynOne", "ns.dynTwo", "ns.localeOnly", "ns.distOnly"],
+      index,
+    );
+    expect(unused).toEqual(["ns.distOnly", "ns.localeOnly"]);
+  });
+});
+
+describe("check-i18n repository gate", () => {
+  it("has zero unused keys across the whole repository", () => {
+    const root = join(import.meta.dir, "..");
+    const index = buildReferenceIndex(root);
+    const { errors, unused } = checkCatalogs(
+      zhCN as unknown as Record<string, unknown>,
+      enUS as unknown as Record<string, unknown>,
+      index,
+    );
+    expect(errors).toEqual([]);
+    expect(unused).toEqual([]);
+  });
+});

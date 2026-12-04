@@ -1,11 +1,7 @@
-import { formatLocalIsoDate, todayLocalDateString } from "@inkade/core";
+import { todayLocalDateString } from "@inkade/core";
 import { getInkadeLocale, type InkadeLocale, t } from "@inkade/i18n";
 import { addDays, format, parseISO } from "date-fns";
 import { enUS, zhCN } from "date-fns/locale";
-
-export function formatDailyDate(date: Date): string {
-  return formatLocalIsoDate(date);
-}
 
 export function getTodayDailyDate(): string {
   return todayLocalDateString();

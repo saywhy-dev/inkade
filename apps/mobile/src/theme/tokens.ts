@@ -247,10 +247,6 @@ export function resolveSpaceColor(color?: string): string {
   return SPACE_COLOR_HEX["indigo"]!;
 }
 
-export function isDarkSurface(surface: MobileSurfaceTheme): boolean {
-  return surface === "dark" || surface === "dark-dimmed";
-}
-
 export function resolveEffectiveSurface(
   preference: SurfacePreference,
   systemScheme: "light" | "dark" | null | undefined,
@@ -386,18 +382,3 @@ export function buildMobileTheme(input: {
 export function getMinTouchTarget(os: string): number {
   return os === "ios" ? 44 : 48;
 }
-
-export const SPACING = {
-  xs: 4,
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
-} as const;
-
-export const RADII = {
-  sm: 6,
-  md: 8,
-  lg: 10,
-  full: 9999,
-} as const;

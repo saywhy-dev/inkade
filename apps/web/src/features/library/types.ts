@@ -93,12 +93,6 @@ export function summarizeDocAde(bindings: readonly AdeThreadBinding[] | undefine
   };
 }
 
-export function getKindBadgeVariant(kind: DocumentKind): "info" | "secondary" | "outline" {
-  if (kind === "article") return "info";
-  if (kind === "clip") return "secondary";
-  return "outline";
-}
-
 export interface LibraryViewUrlState {
   readonly view?: LibraryViewMode | undefined;
   readonly sort?: DocumentSortField | undefined;

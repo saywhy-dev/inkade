@@ -871,7 +871,6 @@ export function useLibraryWorkspace({
     pinnedOnly,
     unreadOnly,
     itemRefs,
-    listPaneCollapsed,
     listPaneHidden,
     handleToggleListPane,
     kindLabels,

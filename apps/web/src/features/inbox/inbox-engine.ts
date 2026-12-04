@@ -170,26 +170,6 @@ export interface UnifiedInboxResult {
   readonly counts: UnifiedInboxCounts;
 }
 
-export function getUnifiedInboxBucket(kind: UnifiedInboxKind): UnifiedInboxActiveBucket {
-  switch (kind) {
-    case "blocking_question":
-    case "conflict":
-    case "failed":
-    case "briefing_failed":
-    case "completed":
-    case "attention":
-      return "exceptions";
-    case "digest":
-      return "digest";
-    case "clip":
-      return "clips";
-    default: {
-      const _exhaustive: never = kind;
-      return _exhaustive;
-    }
-  }
-}
-
 /** Returns true when a document was explicitly triaged/archived out of Inbox. */
 export function isInboxArchivedDoc(doc: Pick<DocumentSummary, "triage">): boolean {
   return doc.triage?.archived === true;

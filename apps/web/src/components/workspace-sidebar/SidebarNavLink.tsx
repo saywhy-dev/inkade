@@ -5,8 +5,6 @@ import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 
-export type SidebarMode = "tree" | "doc";
-
 export interface SidebarNavLinkProps {
   readonly to:
     | "/daily"
