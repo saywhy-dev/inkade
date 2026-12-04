@@ -47,7 +47,7 @@ const VARIANT_MAP: Readonly<Record<ButtonVariant, VariantMapping>> = {
 };
 
 const SVG_CLASSES =
-  "[&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
+  "[&_svg:not([class*='opacity-'])]:opacity-80 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
 
 /** Inkade's pre-Control-UI density ramp, kept so 143 call sites do not resize. */
 const SIZE_MAP: Readonly<
@@ -72,8 +72,7 @@ const SIZE_MAP: Readonly<
   "icon-xs": {
     size: "xs",
     iconOnly: true,
-    className:
-      "size-7 sm:size-6 not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-4 sm:not-in-data-[slot=input-group]:[&_svg:not([class*='size-'])]:size-3.5",
+    className: "size-7 sm:size-6",
   },
   "icon-sm": { size: "sm", iconOnly: true, className: "size-8 sm:size-7" },
   "icon-lg": { size: "lg", iconOnly: true, className: "size-10 sm:size-9" },

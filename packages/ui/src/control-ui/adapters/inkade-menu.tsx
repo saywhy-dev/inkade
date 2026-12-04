@@ -1,5 +1,6 @@
 "use client";
 
+import { Menu as BaseMenu } from "@base-ui/react/menu";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -17,15 +18,56 @@ import {
   DropdownMenuTrigger,
   type DropdownMenuContentProps,
   type DropdownMenuItemProps,
+  type DropdownMenuTriggerProps,
 } from "@ctrl-ui/react/ui/dropdown-menu";
 import type React from "react";
+import { isValidElement } from "react";
 import { cn } from "../../lib/utils.ts";
 
 /** Suppresses Inkade's glide pill when it overlaps Control UI's own highlight. */
 const GLIDE_SUPPRESS = "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
 
 export const Menu = DropdownMenu;
-export const MenuTrigger = DropdownMenuTrigger;
+
+/**
+ * Preserves caller-owned intrinsic trigger elements (`render={<button ... />}`)
+ * without letting Control UI stamp default surface button styles or `inline-flex`
+ * over visibility utilities (e.g. hover-only row actions).
+ */
+export function MenuTrigger<Payload = unknown>({
+  size,
+  iconOnly,
+  variant,
+  className,
+  ...props
+}: DropdownMenuTriggerProps<Payload>): React.ReactElement {
+  if (
+    props.render !== undefined &&
+    isValidElement(props.render) &&
+    typeof props.render.type === "string" &&
+    size === undefined &&
+    iconOnly === undefined &&
+    variant === undefined
+  ) {
+    return (
+      <BaseMenu.Trigger
+        {...props}
+        {...(className !== undefined ? { className } : {})}
+        data-control-ui="dropdown-menu"
+        data-slot="trigger"
+      />
+    );
+  }
+  return (
+    <DropdownMenuTrigger
+      {...props}
+      {...(className !== undefined ? { className } : {})}
+      {...(iconOnly !== undefined ? { iconOnly } : {})}
+      {...(size !== undefined ? { size } : {})}
+      {...(variant !== undefined ? { variant } : {})}
+    />
+  );
+}
 export const MenuGroup = DropdownMenuGroup;
 export const MenuSeparator = DropdownMenuSeparator;
 export const MenuShortcut = DropdownMenuShortcut;

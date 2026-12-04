@@ -195,6 +195,22 @@
   box-shadow: none;
 }
 
+@layer components {
+  /* Unified Inkade button icon scale (xs: 13px, sm: 14px, md: 16px, lg: 18px). */
+  :where([data-control-family="button"][data-control="true"][data-size="xs"]) {
+    --cui-button-icon: 0.8125rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="sm"]) {
+    --cui-button-icon: 0.875rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="md"]) {
+    --cui-button-icon: 1rem;
+  }
+  :where([data-control-family="button"][data-control="true"][data-size="lg"]) {
+    --cui-button-icon: 1.125rem;
+  }
+}
+
 /* Restore Dialog/Drawer vertical gap when a <form> wraps Panel + Footer. */
 [data-control-family="popup"]:is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"])[data-slot="content"] > form {
   display: flex;

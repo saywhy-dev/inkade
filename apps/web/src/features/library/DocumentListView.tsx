@@ -335,7 +335,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   />
                 }
               >
-                <MenuDotsIcon className="size-4" />
+                <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {!isReadOnly && (

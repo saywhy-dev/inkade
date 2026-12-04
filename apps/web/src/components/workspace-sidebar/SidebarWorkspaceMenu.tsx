@@ -282,7 +282,7 @@ export function SidebarWorkspaceMenu({
           title={t("nav.newDocument")}
           variant="outline"
         >
-          <FileAddIcon className="size-3.5" />
+          <FileAddIcon />
         </Button>
       </div>
     </>

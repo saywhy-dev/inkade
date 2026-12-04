@@ -14,6 +14,8 @@ import {
   FieldLabel,
   Input,
   Kbd,
+  Menu,
+  MenuTrigger,
   Popover,
   PopoverTrigger,
   Switch,
@@ -35,6 +37,7 @@ describe("controls-hygiene", () => {
     expect(outlineHtml).toContain('data-size="xs"');
     expect(outlineHtml).toContain('type="button"');
     expect(outlineHtml).toContain("h-7");
+    expect(outlineHtml).not.toContain("sm:[&_svg:not([class*='size-'])]:size-4");
 
     const primaryHtml = renderToStaticMarkup(
       React.createElement(Button, { variant: "default" }, "Save"),
@@ -251,6 +254,23 @@ describe("controls-hygiene", () => {
     );
     expect(popoverTriggerHtml).toContain('data-control-ui="popover"');
     expect(popoverTriggerHtml).toContain('data-slot="trigger"');
+
+    const intrinsicMenuTriggerHtml = renderToStaticMarkup(
+      React.createElement(
+        Menu,
+        null,
+        React.createElement(
+          MenuTrigger,
+          { render: React.createElement("button", { className: "hidden size-5", type: "button" }) },
+          "More",
+        ),
+      ),
+    );
+    expect(intrinsicMenuTriggerHtml).toContain('data-control-ui="dropdown-menu"');
+    expect(intrinsicMenuTriggerHtml).toContain('data-slot="trigger"');
+    expect(intrinsicMenuTriggerHtml).toContain("hidden size-5");
+    expect(intrinsicMenuTriggerHtml).not.toContain('data-control="true"');
+    expect(intrinsicMenuTriggerHtml).not.toContain("inline-flex");
   });
 
   it("enforces mobile bulk-bar placement in DocumentListView", () => {
