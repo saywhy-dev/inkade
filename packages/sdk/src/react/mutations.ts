@@ -52,7 +52,7 @@ import type {
   LinkDocumentTargetResponse,
   SyncCalendarSubscriptionResponse,
 } from "../client.ts";
-import { inkadeQueryKeys } from "../query-keys.ts";
+import { inkadeInvalidations, inkadeQueryKeys } from "../query-keys.ts";
 import { useInkadeClient } from "./provider.tsx";
 
 export interface DeleteDocumentMutationVariables {
@@ -79,11 +79,9 @@ export function useRestoreDocumentMutation(
     ...options,
     mutationFn: (documentId) => client.documents.restore(documentId),
     onSuccess: async (data, documentId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
+      await Promise.all(
+        inkadeInvalidations.documentChanged(queryClient, { documentId }),
+      );
       await options?.onSuccess?.(data, documentId, onMutateResult, context);
     },
   });
@@ -109,12 +107,11 @@ export function useDeleteDocumentMutation(
     ...options,
     mutationFn: ({ documentId, hard }) => client.documents.delete(documentId, { hard }),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.documentId) }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-      ]);
+      await Promise.all(
+        inkadeInvalidations.documentChanged(queryClient, {
+          documentId: variables.documentId,
+        }),
+      );
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -135,20 +132,18 @@ export function useRollbackAuditBatchMutation(
     mutationFn: ({ batchId, input }) => client.auditLogs.rollbackBatch(batchId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] }),
+        ...inkadeInvalidations.auditChanged(queryClient),
+        ...inkadeInvalidations.briefingChanged(queryClient),
+        ...inkadeInvalidations.documentChanged(queryClient),
+        ...inkadeInvalidations.outlineChanged(queryClient),
       ]);
       for (const item of data.items) {
         queryClient.setQueryData(inkadeQueryKeys.document(item.documentId), item.document);
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(item.documentId) }),
-          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(item.documentId) }),
+          ...inkadeInvalidations.documentChanged(queryClient, {
+            documentId: item.documentId,
+          }),
+          ...inkadeInvalidations.outlineChanged(queryClient, item.documentId),
         ]);
       }
       await options?.onSuccess?.(data, variables, onMutateResult, context);
@@ -165,10 +160,7 @@ export function useArchiveSpaceMutation(
     ...options,
     mutationFn: (spaceId) => client.spaces.archive(spaceId),
     onSuccess: async (data, spaceId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "spaces"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
+      await Promise.all(inkadeInvalidations.spaceChanged(queryClient, spaceId));
       await options?.onSuccess?.(data, spaceId, onMutateResult, context);
     },
   });
@@ -183,7 +175,7 @@ export function useDeleteSavedViewMutation(
     ...options,
     mutationFn: (viewId) => client.savedViews.delete(viewId),
     onSuccess: async (data, viewId, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
+      await Promise.all(inkadeInvalidations.savedViewChanged(queryClient));
       await options?.onSuccess?.(data, viewId, onMutateResult, context);
     },
   });
@@ -198,7 +190,7 @@ export function useCreateShareLinkMutation(
     ...options,
     mutationFn: (input) => client.shareLinks.create(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "share-links"] });
+      await Promise.all(inkadeInvalidations.shareLinkChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -213,7 +205,7 @@ export function useRevokeShareLinkMutation(
     ...options,
     mutationFn: (shareLinkId) => client.shareLinks.revoke(shareLinkId),
     onSuccess: async (data, shareLinkId, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "share-links"] });
+      await Promise.all(inkadeInvalidations.shareLinkChanged(queryClient));
       await options?.onSuccess?.(data, shareLinkId, onMutateResult, context);
     },
   });
@@ -236,11 +228,7 @@ export function useUpsertSpaceSchemaMutation(
     ...options,
     mutationFn: ({ spaceId, input }) => client.spaces.upsertSchema(spaceId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "space-schema"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.spaceSchemas() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.spaceSchemaChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -256,9 +244,8 @@ export function useReindexSearchMutation(
     mutationFn: () => client.search.reindex(),
     onSuccess: async (data, variables, onMutateResult, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.searchIndexStatus() }),
+        ...inkadeInvalidations.workspaceCounters(queryClient),
+        ...inkadeInvalidations.searchIndex(queryClient),
       ]);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
@@ -275,7 +262,7 @@ export function useUpdateAiSettingsMutation(
     mutationFn: (input) => client.ai.updateSettings(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
       queryClient.setQueryData(inkadeQueryKeys.aiSettings(), data);
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.searchIndexStatus() });
+      await Promise.all(inkadeInvalidations.searchIndex(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -303,11 +290,7 @@ export function useCreateContextPackMutation(
     ...options,
     mutationFn: (input) => client.contextPacks.create(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "context-pack"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.connectStatus() }),
-      ]);
+      await Promise.all(inkadeInvalidations.contextPackChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -322,10 +305,7 @@ export function useUpdateContextPackMutation(
     ...options,
     mutationFn: ({ packId, input }) => client.contextPacks.update(packId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "context-pack"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.contextPackChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -340,11 +320,7 @@ export function useDeleteContextPackMutation(
     ...options,
     mutationFn: (packId) => client.contextPacks.delete(packId),
     onSuccess: async (data, packId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "context-pack"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.connectStatus() }),
-      ]);
+      await Promise.all(inkadeInvalidations.contextPackChanged(queryClient));
       await options?.onSuccess?.(data, packId, onMutateResult, context);
     },
   });
@@ -362,10 +338,7 @@ export function useCreateCalendarSubscriptionMutation(
     ...options,
     mutationFn: (input) => client.calendar.createSubscription(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "calendar-events"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.calendarChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -384,10 +357,7 @@ export function useUpdateCalendarSubscriptionMutation(
     mutationFn: ({ subscriptionId, input }) =>
       client.calendar.updateSubscription(subscriptionId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "calendar-events"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.calendarChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -402,10 +372,7 @@ export function useDeleteCalendarSubscriptionMutation(
     ...options,
     mutationFn: (subscriptionId) => client.calendar.deleteSubscription(subscriptionId),
     onSuccess: async (data, subscriptionId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "calendar-events"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.calendarChanged(queryClient));
       await options?.onSuccess?.(data, subscriptionId, onMutateResult, context);
     },
   });
@@ -423,10 +390,7 @@ export function useRefreshCalendarSubscriptionMutation(
     ...options,
     mutationFn: (subscriptionId) => client.calendar.refreshSubscription(subscriptionId),
     onSuccess: async (data, subscriptionId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.calendarSubscriptions() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "calendar-events"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.calendarChanged(queryClient));
       await options?.onSuccess?.(data, subscriptionId, onMutateResult, context);
     },
   });
@@ -451,16 +415,14 @@ export function useLinkDocumentTargetMutation(
       client.documents.linkTarget(documentId, targetDocumentId),
     onSuccess: async (data, variables, onMutateResult, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "workspace-graph"] }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.document(variables.documentId),
+        ...inkadeInvalidations.graph(queryClient),
+        ...inkadeInvalidations.documentChanged(queryClient, {
+          documentId: variables.documentId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.document(variables.targetDocumentId),
+        ...inkadeInvalidations.documentChanged(queryClient, {
+          documentId: variables.targetDocumentId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(variables.documentId),
-        }),
+        ...inkadeInvalidations.outlineChanged(queryClient, variables.documentId),
       ]);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
@@ -481,7 +443,7 @@ export function useCreatePublicSiteMutation(
     ...options,
     mutationFn: (input) => client.publicSites.create(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.publicSites() });
+      await Promise.all(inkadeInvalidations.publicSiteChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -496,10 +458,7 @@ export function useUpdatePublicSiteMutation(
     ...options,
     mutationFn: ({ siteId, input }) => client.publicSites.update(siteId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.publicSites() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.publicSite(data.slug) }),
-      ]);
+      await Promise.all(inkadeInvalidations.publicSiteChanged(queryClient, data.slug));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -527,7 +486,7 @@ export function useCreateBriefingJobMutation(
     ...options,
     mutationFn: (input) => client.briefings.createJob(input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
+      await Promise.all(inkadeInvalidations.briefingChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -545,10 +504,7 @@ export function useUpdateBriefingJobMutation(
     ...options,
     mutationFn: ({ jobId, input }) => client.briefings.updateJob(jobId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.briefingChanged(queryClient));
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -566,10 +522,7 @@ export function useDeleteBriefingJobMutation(
     ...options,
     mutationFn: (jobId) => client.briefings.deleteJob(jobId),
     onSuccess: async (data, jobId, onMutateResult, context) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] }),
-      ]);
+      await Promise.all(inkadeInvalidations.briefingChanged(queryClient));
       await options?.onSuccess?.(data, jobId, onMutateResult, context);
     },
   });
@@ -588,28 +541,12 @@ export function useRunBriefingJobNowMutation(
     mutationFn: ({ jobId, input }) => client.briefings.runJobNow(jobId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] }),
-        ...(data.documentId
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.document(data.documentId),
-              }),
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.outlineNodes(data.documentId),
-              }),
-              queryClient.invalidateQueries({
-                queryKey: inkadeQueryKeys.revisions(data.documentId),
-              }),
-            ]
-          : []),
+        ...inkadeInvalidations.briefingChanged(queryClient),
+        ...inkadeInvalidations.auditChanged(queryClient),
+        ...inkadeInvalidations.documentChanged(queryClient, {
+          ...(data.documentId ? { documentId: data.documentId } : {}),
+        }),
+        ...inkadeInvalidations.outlineChanged(queryClient, data.documentId ?? undefined),
       ]);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
@@ -625,7 +562,7 @@ export function useDeletePublicSiteMutation(
     ...options,
     mutationFn: (siteId) => client.publicSites.delete(siteId),
     onSuccess: async (data, siteId, onMutateResult, context) => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.publicSites() });
+      await Promise.all(inkadeInvalidations.publicSiteChanged(queryClient));
       await options?.onSuccess?.(data, siteId, onMutateResult, context);
     },
   });
@@ -658,15 +595,12 @@ export function useAddHighlightCommentMutation(
     mutationFn: ({ highlightId, input }) => client.highlights.addComment(highlightId, input),
     onSuccess: async (data, variables, onMutateResult, context) => {
       const docId = variables.documentId ?? data.highlight.documentId;
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(docId) }),
-        queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads", docId],
+      await Promise.all(
+        inkadeInvalidations.highlightChanged(queryClient, {
+          documentId: docId,
+          highlightId: variables.highlightId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.highlightComments(variables.highlightId),
-        }),
-      ]);
+      );
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -692,15 +626,12 @@ export function useSendHighlightToAgentMutation(
     onSuccess: async (data, variables, onMutateResult, context) => {
       const docId = variables.documentId ?? data.highlight.documentId;
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(docId) }),
-        queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads", docId],
+        ...inkadeInvalidations.highlightChanged(queryClient, {
+          documentId: docId,
+          highlightId: variables.highlightId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.highlightComments(variables.highlightId),
-        }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "wake-events"] }),
+        ...inkadeInvalidations.threadBindingChanged(queryClient),
+        ...inkadeInvalidations.wakeChanged(queryClient),
       ]);
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
@@ -722,15 +653,12 @@ export function useResolveHighlightMutation(
     mutationFn: ({ highlightId }) => client.highlights.resolve(highlightId),
     onSuccess: async (data, variables, onMutateResult, context) => {
       const docId = variables.documentId ?? data.documentId;
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(docId) }),
-        queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads", docId],
+      await Promise.all(
+        inkadeInvalidations.highlightChanged(queryClient, {
+          documentId: docId,
+          highlightId: variables.highlightId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.highlightComments(variables.highlightId),
-        }),
-      ]);
+      );
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });
@@ -746,15 +674,12 @@ export function useReopenHighlightMutation(
     mutationFn: ({ highlightId }) => client.highlights.reopen(highlightId),
     onSuccess: async (data, variables, onMutateResult, context) => {
       const docId = variables.documentId ?? data.documentId;
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(docId) }),
-        queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads", docId],
+      await Promise.all(
+        inkadeInvalidations.highlightChanged(queryClient, {
+          documentId: docId,
+          highlightId: variables.highlightId,
         }),
-        queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.highlightComments(variables.highlightId),
-        }),
-      ]);
+      );
       await options?.onSuccess?.(data, variables, onMutateResult, context);
     },
   });

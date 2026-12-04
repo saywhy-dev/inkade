@@ -17,6 +17,7 @@ import { generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 export interface WhoAmIScopeResult {
   readonly workspaceId: WorkspaceId;
@@ -124,12 +125,10 @@ export class TokenService {
       tokenPrefix,
     });
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "token", action: "created", entityId: token.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "token",
+      action: "created",
+      entityId: token.id,
     });
 
     return { token, rawToken };
@@ -148,12 +147,10 @@ export class TokenService {
     assertAdminPrincipal(principal, allSpaces);
 
     const token = await this.tokenRuleRepo.updateApiToken(principal.workspaceId, tokenId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "token", action: "updated", entityId: token.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "token",
+      action: "updated",
+      entityId: token.id,
     });
     await this.notifyTokenChanged(token.id, "updated");
 
@@ -169,12 +166,10 @@ export class TokenService {
     assertAdminPrincipal(principal, allSpaces);
 
     const token = await this.tokenRuleRepo.revokeApiToken(principal.workspaceId, tokenId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "token", action: "revoked", entityId: token.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "token",
+      action: "revoked",
+      entityId: token.id,
     });
     await this.notifyTokenChanged(token.id, "revoked");
 

@@ -7,6 +7,7 @@ import type {
   RevisionId,
   SpaceId,
 } from "@inkade/core";
+import { documentEntityChanged, spaceEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
 import type { PendingSseEvent, RollbackDocRef } from "./contracts.ts";
 
@@ -16,35 +17,17 @@ export function documentChangedEvent(
   principal: Principal,
   action: "created" | "updated" | "deleted" = "updated",
 ): PendingSseEvent {
-  return {
-    type: "entity.changed",
-    workspaceId: principal.workspaceId,
-    spaceId: doc.spaceId,
-    documentId: doc.id,
-    documentKind: doc.kind,
-    tags: doc.tags,
-    actorType: principal.actorType,
-    payload: { entity: "document", action, entityId: doc.id },
-  };
+  return documentEntityChanged(principal, doc, { entity: "document", action, entityId: doc.id });
 }
 
 /** `entity.changed` for the outline tree of a restored outline document. */
 export function outlineBatchMutatedEvent(doc: RollbackDocRef, principal: Principal): PendingSseEvent {
-  return {
-    type: "entity.changed",
-    workspaceId: principal.workspaceId,
-    spaceId: doc.spaceId,
-    documentId: doc.id,
-    documentKind: doc.kind,
-    tags: doc.tags,
-    actorType: principal.actorType,
-    payload: {
-      entity: "outline",
-      action: "batch_mutated",
-      entityId: doc.id,
-      relatedDocumentId: doc.id,
-    },
-  };
+  return documentEntityChanged(principal, doc, {
+    entity: "outline",
+    action: "batch_mutated",
+    entityId: doc.id,
+    relatedDocumentId: doc.id,
+  });
 }
 
 /** `entity.changed` for a Space or its property schema (both carry no document fields). */
@@ -55,13 +38,7 @@ export function spaceEntityEvent(
   action: InkadeEntityChangeAction,
   entityId: string,
 ): PendingSseEvent {
-  return {
-    type: "entity.changed",
-    workspaceId: principal.workspaceId,
-    spaceId,
-    actorType: principal.actorType,
-    payload: { entity, action, entityId },
-  };
+  return spaceEntityChanged(principal, spaceId, { entity, action, entityId });
 }
 
 export function auditRolledBackEvent(

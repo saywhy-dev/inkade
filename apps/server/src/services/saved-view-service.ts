@@ -8,6 +8,7 @@ import type { SpaceRepo, WorkspaceRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 export class SavedViewService {
   constructor(
@@ -27,12 +28,10 @@ export class SavedViewService {
     );
     assertAdminPrincipal(principal, allSpaces);
     const view = await this.workspaceRepo.createSavedView(principal.workspaceId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "saved_view", action: "created", entityId: view.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "saved_view",
+      action: "created",
+      entityId: view.id,
     });
     return view;
   }
@@ -48,12 +47,10 @@ export class SavedViewService {
     );
     assertAdminPrincipal(principal, allSpaces);
     const view = await this.workspaceRepo.updateSavedView(principal.workspaceId, viewId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "saved_view", action: "updated", entityId: view.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "saved_view",
+      action: "updated",
+      entityId: view.id,
     });
     return view;
   }
@@ -65,12 +62,10 @@ export class SavedViewService {
     );
     assertAdminPrincipal(principal, allSpaces);
     await this.workspaceRepo.deleteSavedView(principal.workspaceId, viewId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "saved_view", action: "deleted", entityId: viewId },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "saved_view",
+      action: "deleted",
+      entityId: viewId,
     });
   }
 }

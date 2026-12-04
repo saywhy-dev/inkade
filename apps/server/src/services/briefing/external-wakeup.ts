@@ -14,6 +14,7 @@ import { withSuppressedAudit, type ExecutionContext } from "../../application/ex
 import type { Principal } from "../../types.ts";
 import { renderTemplateTokens } from "./render.ts";
 import type { BriefingServiceDeps, GatheredBriefingEvidence } from "./types.ts";
+import { publishSpaceEntityChanged } from "../../realtime/entity-events.ts";
 
 async function appendBindingWakeupStep(
   deps: BriefingServiceDeps,
@@ -130,13 +131,16 @@ export async function dispatchExternalWakeup(params: {
       scopeSummary: summarizeEffectiveScope(principal.scope, allSpaces),
     },
   });
-  deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId,
-    spaceId: eventSpaceId,
-    actorType: principal.actorType,
-    payload: { entity: "briefing_job", action: "updated", entityId: job.id },
-  });
+  publishSpaceEntityChanged(
+    deps.sseHub,
+    { workspaceId, actorType: principal.actorType },
+    eventSpaceId,
+    {
+      entity: "briefing_job",
+      action: "updated",
+      entityId: job.id,
+    },
+  );
 
   return completedRun;
 }

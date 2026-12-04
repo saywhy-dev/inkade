@@ -55,6 +55,7 @@ import {
   resolveOutlineNodeDocumentId,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export interface OutlineServiceRepos {
   readonly tx: TransactionRunner;
@@ -215,15 +216,10 @@ export class OutlineService {
         }
       }
 
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: document.spaceId,
-        documentId: document.id,
-        documentKind: document.kind,
-        tags: document.tags,
-        actorType: principal.actorType,
-        payload: { entity: "document", action: "created", entityId: document.id },
+      publishDocumentEntityChanged(this.sseHub, principal, document, {
+        entity: "document",
+        action: "created",
+        entityId: document.id,
       });
     }
 
@@ -289,20 +285,11 @@ export class OutlineService {
       scope: principal.scope,
       enforceWriteScope: principal.kind === "token",
       onSynced: (siblingDoc, synced) => {
-        this.sseHub.publish({
-          type: "entity.changed",
-          workspaceId: principal.workspaceId,
-          spaceId: siblingDoc.spaceId,
-          documentId: siblingDoc.id,
-          documentKind: siblingDoc.kind,
-          tags: siblingDoc.tags,
-          actorType: principal.actorType,
-          payload: {
-            entity: "outline",
-            action: "updated",
-            entityId: synced.id,
-            relatedDocumentId: siblingDoc.id,
-          },
+        publishDocumentEntityChanged(this.sseHub, principal, siblingDoc, {
+          entity: "outline",
+          action: "updated",
+          entityId: synced.id,
+          relatedDocumentId: siblingDoc.id,
         });
         this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
       },
@@ -381,20 +368,11 @@ export class OutlineService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "created",
-        entityId: created.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "outline",
+      action: "created",
+      entityId: created.id,
+      relatedDocumentId: doc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, doc.id);
 
@@ -605,20 +583,11 @@ export class OutlineService {
       { actorType: principal.actorType, actorId: principal.actorId },
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: targetDoc.spaceId,
-      documentId: targetDoc.id,
-      documentKind: targetDoc.kind,
-      tags: targetDoc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "created",
-        entityId: spawnedNextNode.id,
-        relatedDocumentId: targetDoc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, targetDoc, {
+      entity: "outline",
+      action: "created",
+      entityId: spawnedNextNode.id,
+      relatedDocumentId: targetDoc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, targetDoc.id);
 
@@ -664,20 +633,11 @@ export class OutlineService {
           { actorType: principal.actorType, actorId: principal.actorId },
         );
         deletedSpawnedNodeId = spawnedNode.id;
-        this.sseHub.publish({
-          type: "entity.changed",
-          workspaceId: principal.workspaceId,
-          spaceId: spawnedDoc.spaceId,
-          documentId: spawnedDoc.id,
-          documentKind: spawnedDoc.kind,
-          tags: spawnedDoc.tags,
-          actorType: principal.actorType,
-          payload: {
-            entity: "outline",
-            action: "deleted",
-            entityId: spawnedNode.id,
-            relatedDocumentId: spawnedDoc.id,
-          },
+        publishDocumentEntityChanged(this.sseHub, principal, spawnedDoc, {
+          entity: "outline",
+          action: "deleted",
+          entityId: spawnedNode.id,
+          relatedDocumentId: spawnedDoc.id,
         });
         this.onDocumentChanged?.(principal.workspaceId, spawnedDoc.id);
       }
@@ -751,20 +711,11 @@ export class OutlineService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "updated",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "outline",
+      action: "updated",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, doc.id);
 
@@ -849,20 +800,11 @@ export class OutlineService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "moved",
-        entityId: moved.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "outline",
+      action: "moved",
+      entityId: moved.id,
+      relatedDocumentId: doc.id,
     });
     await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
@@ -909,20 +851,11 @@ export class OutlineService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "deleted",
-        entityId: deleted[0]?.id ?? nodeId,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "outline",
+      action: "deleted",
+      entityId: deleted[0]?.id ?? nodeId,
+      relatedDocumentId: doc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, doc.id);
 
@@ -971,20 +904,11 @@ export class OutlineService {
       );
     }
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: toDoc.spaceId,
-      documentId: toDoc.id,
-      documentKind: toDoc.kind,
-      tags: toDoc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "rolled_over",
-        entityId: toDoc.id,
-        relatedDocumentId: fromDocumentId,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, toDoc, {
+      entity: "outline",
+      action: "rolled_over",
+      entityId: toDoc.id,
+      relatedDocumentId: fromDocumentId,
     });
 
     return rolled;
@@ -1073,20 +997,11 @@ export class OutlineService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "batch_mutated",
-        entityId: result.documentId,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "outline",
+      action: "batch_mutated",
+      entityId: result.documentId,
+      relatedDocumentId: doc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, doc.id);
 
@@ -1137,47 +1052,24 @@ export class OutlineService {
     );
 
     if (!options?.suppressSse) {
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: restored.document.spaceId,
-        documentId: restored.document.id,
-        documentKind: restored.document.kind,
-        tags: restored.document.tags,
-        actorType: principal.actorType,
-        payload: { entity: "document", action: "updated", entityId: restored.document.id },
+      publishDocumentEntityChanged(this.sseHub, principal, restored.document, {
+        entity: "document",
+        action: "updated",
+        entityId: restored.document.id,
       });
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: restored.document.spaceId,
-        documentId: restored.document.id,
-        documentKind: restored.document.kind,
-        tags: restored.document.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "outline",
-          action: "batch_mutated",
-          entityId: restored.document.id,
-          relatedDocumentId: restored.document.id,
-        },
+      publishDocumentEntityChanged(this.sseHub, principal, restored.document, {
+        entity: "outline",
+        action: "batch_mutated",
+        entityId: restored.document.id,
+        relatedDocumentId: restored.document.id,
       });
       this.onDocumentChanged?.(principal.workspaceId, restored.document.id);
       for (const { siblingDoc, syncedNode } of syncedMirrors) {
-        this.sseHub.publish({
-          type: "entity.changed",
-          workspaceId: principal.workspaceId,
-          spaceId: siblingDoc.spaceId,
-          documentId: siblingDoc.id,
-          documentKind: siblingDoc.kind,
-          tags: siblingDoc.tags,
-          actorType: principal.actorType,
-          payload: {
-            entity: "outline",
-            action: "updated",
-            entityId: syncedNode.id,
-            relatedDocumentId: siblingDoc.id,
-          },
+        publishDocumentEntityChanged(this.sseHub, principal, siblingDoc, {
+          entity: "outline",
+          action: "updated",
+          entityId: syncedNode.id,
+          relatedDocumentId: siblingDoc.id,
         });
         this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
       }

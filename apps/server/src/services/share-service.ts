@@ -31,7 +31,13 @@ import type {
 } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  loadAuthorizedDocument,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export class ShareService {
   constructor(
@@ -44,6 +50,10 @@ export class ShareService {
     private readonly attachmentRepo?: AttachmentRepo,
   ) {}
 
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo };
+  }
+
   async listShareLinks(
     principal: Principal,
     documentId?: DocumentId,
@@ -54,16 +64,9 @@ export class ShareService {
     );
 
     if (documentId) {
-      const doc = await this.documentRepo.getDocumentById(principal.workspaceId, documentId);
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      await loadAuthorizedActiveDocument(this.authDeps, principal, documentId, "read", {
         allSpaces,
-      );
+      });
       return this.shareRepo.listShareLinks(principal.workspaceId, documentId);
     }
 
@@ -94,18 +97,11 @@ export class ShareService {
     input: CreateShareLinkInput,
   ): Promise<ShareLink> {
     assertGovernanceAllowed(principal.kind, principal.scope, "share_link.create");
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      input.documentId,
       "write",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     if (input.expiresAt !== undefined && input.expiresAt !== null) {
@@ -122,20 +118,11 @@ export class ShareService {
       expiresAt: input.expiresAt ?? null,
     });
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "share_link",
-        action: "created",
-        entityId: shareLink.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "share_link",
+      action: "created",
+      entityId: shareLink.id,
+      relatedDocumentId: doc.id,
     });
 
     return shareLink;
@@ -147,35 +134,20 @@ export class ShareService {
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Share link "${shareLinkId}" not found`);
     }
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc) {
-      throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedDocument(
+      this.authDeps,
+      principal,
+      existing.documentId,
       "write",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+      { allowTrashed: true },
     );
 
     const revoked = await this.shareRepo.revokeShareLink(principal.workspaceId, shareLinkId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "share_link",
-        action: "revoked",
-        entityId: revoked.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "share_link",
+      action: "revoked",
+      entityId: revoked.id,
+      relatedDocumentId: doc.id,
     });
     return revoked;
   }

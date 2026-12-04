@@ -16,7 +16,7 @@ import {
 import { DEFAULT_SPACE_IDS, type ListBriefingRunsOptions } from "@inkade/db";
 import type { Cron } from "croner";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { defaultDnsResolver } from "../lib/ssrf-fetch.ts";
+import { applySafeFetchTransport, createSafeFetchTransport } from "../lib/ssrf-fetch.ts";
 import type { Principal } from "../types.ts";
 import { executeBriefingJob } from "./briefing/execution.ts";
 import {
@@ -40,6 +40,7 @@ import type {
   ListBriefingJobsResult,
 } from "./briefing/types.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishSpaceEntityChanged } from "../realtime/entity-events.ts";
 
 export type {
   BriefingLlmOverrideResult,
@@ -58,19 +59,13 @@ export class BriefingService {
     transport?: BriefingServiceTransport,
   ) {
     this.transport = {
-      fetchFn: transport?.fetchFn ?? ((input, init) => fetch(input, init)),
-      resolveDns: transport?.resolveDns ?? defaultDnsResolver,
-      allowLocalForTest: transport?.allowLocalForTest ?? false,
+      ...createSafeFetchTransport(transport),
       generateBriefingText: transport?.generateBriefingText,
     };
   }
 
   setTestTransport(transport: BriefingServiceTransport): void {
-    if (transport.fetchFn !== undefined) this.transport.fetchFn = transport.fetchFn;
-    if (transport.resolveDns !== undefined) this.transport.resolveDns = transport.resolveDns;
-    if (transport.allowLocalForTest !== undefined) {
-      this.transport.allowLocalForTest = transport.allowLocalForTest;
-    }
+    applySafeFetchTransport(this.transport, transport);
     if ("generateBriefingText" in transport) {
       this.transport.generateBriefingText = transport.generateBriefingText;
     }
@@ -173,12 +168,10 @@ export class BriefingService {
     const enriched = enrichJobNextRun(created);
     this.scheduleSingleJob(enriched);
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "briefing_job", action: "created", entityId: enriched.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, targetSpaceId, {
+      entity: "briefing_job",
+      action: "created",
+      entityId: enriched.id,
     });
 
     return enriched;
@@ -227,12 +220,10 @@ export class BriefingService {
     const enriched = enrichJobNextRun(updated);
     this.scheduleSingleJob(enriched);
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: nextSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "briefing_job", action: "updated", entityId: enriched.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, nextSpaceId, {
+      entity: "briefing_job",
+      action: "updated",
+      entityId: enriched.id,
     });
 
     return enriched;
@@ -261,12 +252,10 @@ export class BriefingService {
       this.activeCronJobs.delete(jobId);
     }
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "briefing_job", action: "deleted", entityId: jobId },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, targetSpaceId, {
+      entity: "briefing_job",
+      action: "deleted",
+      entityId: jobId,
     });
   }
 
@@ -303,17 +292,11 @@ export class BriefingService {
       runId,
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId,
-      actorType: principal.actorType,
-      payload: {
-        entity: "briefing_run",
-        action: "dismissed",
-        entityId: updated.id,
-        meta: { jobId: updated.jobId },
-      },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, spaceId, {
+      entity: "briefing_run",
+      action: "dismissed",
+      entityId: updated.id,
+      meta: { jobId: updated.jobId },
     });
 
     return updated;

@@ -30,6 +30,7 @@ import type { AuditService } from "./audit-service.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 export interface TemplateServiceRepos {
   readonly workspaceRepo: WorkspaceRepo;
@@ -67,12 +68,10 @@ export class TemplateService {
       principal.workspaceId,
       input,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "template", action: "created", entityId: template.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "template",
+      action: "created",
+      entityId: template.id,
     });
     return template;
   }
@@ -92,12 +91,10 @@ export class TemplateService {
       templateId,
       input,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "template", action: "updated", entityId: template.id },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "template",
+      action: "updated",
+      entityId: template.id,
     });
     return template;
   }
@@ -109,12 +106,10 @@ export class TemplateService {
     );
     assertAdminPrincipal(principal, allSpaces);
     await this.repos.workspaceRepo.deleteDocumentTemplate(principal.workspaceId, templateId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "template", action: "deleted", entityId: templateId },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "template",
+      action: "deleted",
+      entityId: templateId,
     });
   }
 

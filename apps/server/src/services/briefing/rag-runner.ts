@@ -30,6 +30,10 @@ import type {
   BriefingServiceDeps,
   GatheredBriefingEvidence,
 } from "./types.ts";
+import {
+  publishDocumentEntityChanged,
+  publishSpaceEntityChanged,
+} from "../../realtime/entity-events.ts";
 
 interface TargetWriteResult {
   readonly documentId: DocumentId;
@@ -125,16 +129,16 @@ async function markUnreadAndNotifyDoc(
   await deps.documentRepo.setDocumentUnreadAgentUpdate(workspaceId, documentId, true);
   const refreshedDoc = await deps.documentRepo.getDocumentById(workspaceId, documentId);
   if (refreshedDoc) {
-    deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId,
-      spaceId: refreshedDoc.spaceId,
-      documentId: refreshedDoc.id,
-      documentKind: refreshedDoc.kind,
-      tags: refreshedDoc.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "updated", entityId: refreshedDoc.id },
-    });
+    publishDocumentEntityChanged(
+      deps.sseHub,
+      { workspaceId, actorType: principal.actorType },
+      refreshedDoc,
+      {
+        entity: "document",
+        action: "updated",
+        entityId: refreshedDoc.id,
+      },
+    );
   }
   deps.onDocumentChanged?.(workspaceId, documentId);
 }
@@ -360,29 +364,33 @@ export async function runBuiltinRagBriefing(params: {
     lastStatus: "succeeded",
   });
 
-  deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId,
-    spaceId: targetResult.spaceId,
-    documentId: targetResult.documentId,
-    documentKind: targetResult.kind,
-    tags: targetResult.tags,
-    actorType: principal.actorType,
-    payload: {
+  publishDocumentEntityChanged(
+    deps.sseHub,
+    { workspaceId, actorType: principal.actorType },
+    {
+      id: targetResult.documentId,
+      spaceId: targetResult.spaceId,
+      kind: targetResult.kind,
+      tags: targetResult.tags,
+    },
+    {
       entity: "briefing_run",
       action: "succeeded",
       entityId: completedRun.id,
       relatedDocumentId: targetResult.documentId ?? null,
       meta: { jobId: completedRun.jobId },
     },
-  });
-  deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId,
-    spaceId: targetResult.spaceId,
-    actorType: principal.actorType,
-    payload: { entity: "briefing_job", action: "updated", entityId: job.id },
-  });
+  );
+  publishSpaceEntityChanged(
+    deps.sseHub,
+    { workspaceId, actorType: principal.actorType },
+    targetResult.spaceId,
+    {
+      entity: "briefing_job",
+      action: "updated",
+      entityId: job.id,
+    },
+  );
 
   return completedRun;
 }

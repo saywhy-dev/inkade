@@ -22,6 +22,7 @@ import {
   type FetchFn,
 } from "../lib/ssrf-fetch.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 const MAX_ICS_BYTES = 5 * 1024 * 1024;
 const ICS_FETCH_TIMEOUT_MS = 15_000;
@@ -227,16 +228,10 @@ export class CalendarService {
       subscriptionId,
       input,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: {
-        entity: "calendar_subscription",
-        action: "updated",
-        entityId: updated.id,
-      },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "calendar_subscription",
+      action: "updated",
+      entityId: updated.id,
     });
     return updated;
   }
@@ -247,16 +242,10 @@ export class CalendarService {
       principal.workspaceId,
       subscriptionId,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: {
-        entity: "calendar_subscription",
-        action: "deleted",
-        entityId: subscriptionId,
-      },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "calendar_subscription",
+      action: "deleted",
+      entityId: subscriptionId,
     });
   }
 
@@ -348,16 +337,10 @@ export class CalendarService {
         },
       );
 
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: null,
-        actorType: principal.actorType,
-        payload: {
-          entity: "calendar_subscription",
-          action: "synced",
-          entityId: updated.id,
-        },
+      publishWorkspaceEntityChanged(this.sseHub, principal, {
+        entity: "calendar_subscription",
+        action: "synced",
+        entityId: updated.id,
       });
 
       return { subscription: updated, syncedCount: eventRecords.length };

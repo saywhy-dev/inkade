@@ -18,6 +18,7 @@ import { dispatchExternalWakeup } from "./external-wakeup.ts";
 import { runBuiltinRagBriefing } from "./rag-runner.ts";
 import { resolveExecutionScope } from "./schedule.ts";
 import type { BriefingRuntimeTransport, BriefingServiceDeps } from "./types.ts";
+import { publishSpaceEntityChanged } from "../../realtime/entity-events.ts";
 
 export async function recordFailedBriefingRun(params: {
   readonly deps: BriefingServiceDeps;
@@ -86,25 +87,27 @@ export async function recordFailedBriefingRun(params: {
       .catch(() => {});
   }
 
-  deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId: callerPrincipal.workspaceId,
-    spaceId: targetSpaceId,
-    actorType: executionPrincipal.actorType,
-    payload: {
+  publishSpaceEntityChanged(
+    deps.sseHub,
+    { workspaceId: callerPrincipal.workspaceId, actorType: executionPrincipal.actorType },
+    targetSpaceId,
+    {
       entity: "briefing_run",
       action: "failed",
       entityId: failedRun.id,
       meta: { jobId: failedRun.jobId },
     },
-  });
-  deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId: callerPrincipal.workspaceId,
-    spaceId: targetSpaceId,
-    actorType: executionPrincipal.actorType,
-    payload: { entity: "briefing_job", action: "updated", entityId: job.id },
-  });
+  );
+  publishSpaceEntityChanged(
+    deps.sseHub,
+    { workspaceId: callerPrincipal.workspaceId, actorType: executionPrincipal.actorType },
+    targetSpaceId,
+    {
+      entity: "briefing_job",
+      action: "updated",
+      entityId: job.id,
+    },
+  );
 
   return failedRun;
 }

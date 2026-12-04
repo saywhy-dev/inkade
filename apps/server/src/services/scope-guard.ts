@@ -35,6 +35,8 @@ export interface LoadAuthorizedDocumentDeps {
 export interface LoadAuthorizedDocumentOptions {
   readonly allowTrashed?: boolean | undefined;
   readonly allSpaces?: readonly Space[] | undefined;
+  /** Treat workspace-internal documents (tasks inbox, system notes) as not found. */
+  readonly excludeSystemInternal?: boolean | undefined;
 }
 
 export interface LoadAuthorizedDocumentResult<A extends ScopeAction = ScopeAction> {
@@ -134,7 +136,11 @@ export async function loadAuthorizedDocument<A extends ScopeAction>(
       : getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId),
   ]);
 
-  if (!doc || (!options.allowTrashed && doc.trashedAt !== null)) {
+  if (
+    !doc ||
+    (!options.allowTrashed && doc.trashedAt !== null) ||
+    (options.excludeSystemInternal === true && isSystemInternalDocument(doc))
+  ) {
     throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
   }
 

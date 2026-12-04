@@ -5,6 +5,42 @@ import { InkadeError } from "@inkade/core";
 export type DnsResolver = (hostname: string) => Promise<readonly string[]>;
 export type FetchFn = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
+/** The three knobs every outbound-fetch service exposes to tests. */
+export interface SafeFetchTestTransport {
+  readonly fetchFn?: FetchFn | undefined;
+  readonly resolveDns?: DnsResolver | undefined;
+  readonly allowLocalForTest?: boolean | undefined;
+}
+
+/** Resolved, mutable transport a service holds for the lifetime of its process. */
+export interface SafeFetchTransport {
+  fetchFn: FetchFn;
+  resolveDns: DnsResolver;
+  allowLocalForTest: boolean;
+}
+
+export function createSafeFetchTransport(
+  transport?: SafeFetchTestTransport,
+): SafeFetchTransport {
+  return {
+    fetchFn: transport?.fetchFn ?? ((input, init) => fetch(input, init)),
+    resolveDns: transport?.resolveDns ?? defaultDnsResolver,
+    allowLocalForTest: transport?.allowLocalForTest ?? false,
+  };
+}
+
+/** Applies whichever test overrides are present, leaving the rest at their current value. */
+export function applySafeFetchTransport(
+  target: SafeFetchTransport,
+  transport: SafeFetchTestTransport,
+): void {
+  if (transport.fetchFn !== undefined) target.fetchFn = transport.fetchFn;
+  if (transport.resolveDns !== undefined) target.resolveDns = transport.resolveDns;
+  if (transport.allowLocalForTest !== undefined) {
+    target.allowLocalForTest = transport.allowLocalForTest;
+  }
+}
+
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
   "localhost.localdomain",

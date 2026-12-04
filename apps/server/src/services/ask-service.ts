@@ -2,7 +2,6 @@ import {
   cleanDisplaySnippet,
   countBpeTokens,
   InkadeError,
-  isSystemInternalDocument,
   resolveAllowedSpaceIds,
   truncateToTokenBudget,
   type AskCitation,
@@ -22,16 +21,22 @@ import {
   validateAiEndpointUrl,
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
-import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import {
+  applySafeFetchTransport,
+  createSafeFetchTransport,
+  type SafeFetchTestTransport,
+  type SafeFetchTransport,
+} from "../lib/ssrf-fetch.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  listAuthorizedSummaries,
+  loadAuthorizedActiveDocument,
+} from "./scope-guard.ts";
 import type { SemanticSearchService } from "./semantic-search-service.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
 
-export interface AskServiceTransport {
-  readonly fetchFn?: FetchFn | undefined;
-  readonly resolveDns?: DnsResolver | undefined;
-  readonly allowLocalForTest?: boolean | undefined;
-}
+export type AskServiceTransport = SafeFetchTestTransport;
 
 export interface PreparedAskContext {
   readonly input: ParsedAskRequestInput;
@@ -107,9 +112,7 @@ function buildOfflineEvidenceAnswer(
 }
 
 export class AskService {
-  private fetchFn: FetchFn;
-  private resolveDns: DnsResolver;
-  private allowLocalForTest: boolean;
+  private readonly transport: SafeFetchTransport;
 
   constructor(
     private readonly deps: {
@@ -125,15 +128,11 @@ export class AskService {
     private readonly audit?: AuditService,
     transport?: AskServiceTransport,
   ) {
-    this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
-    this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
-    this.allowLocalForTest = transport?.allowLocalForTest ?? false;
+    this.transport = createSafeFetchTransport(transport);
   }
 
   setTestTransport(transport: AskServiceTransport): void {
-    if (transport.fetchFn !== undefined) this.fetchFn = transport.fetchFn;
-    if (transport.resolveDns !== undefined) this.resolveDns = transport.resolveDns;
-    if (transport.allowLocalForTest !== undefined) this.allowLocalForTest = transport.allowLocalForTest;
+    applySafeFetchTransport(this.transport, transport);
   }
 
   async prepareAsk(
@@ -169,17 +168,14 @@ export class AskService {
     if (mode === "documents" && context?.documentIds && context.documentIds.length > 0) {
       narrowedDocIds = new Set<DocumentId>();
       for (const docId of context.documentIds) {
-        const doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, docId);
-        if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) {
-          throw new InkadeError("NOT_FOUND", `Document "${docId}" not found`);
-        }
-        assertScope(
-          principal.scope,
+        await loadAuthorizedActiveDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          docId,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
+          { allSpaces, excludeSystemInternal: true },
         );
-        narrowedDocIds.add(doc.id);
+        narrowedDocIds.add(docId);
       }
     } else if (mode === "savedView" && context?.savedViewId) {
       const view = await this.deps.workspaceRepo.getSavedViewById(
@@ -327,8 +323,8 @@ export class AskService {
     if (hasConfiguredLlm) {
       await validateAiEndpointUrl(settings.baseUrl, {
         allowPrivateLoopback: settings.provider === "ollama",
-        resolveDns: this.resolveDns,
-        allowLocalForTest: this.allowLocalForTest,
+        resolveDns: this.transport.resolveDns,
+        allowLocalForTest: this.transport.allowLocalForTest,
       });
     }
 
@@ -411,7 +407,7 @@ export class AskService {
         baseUrl: prepared.settings.baseUrl,
         model: prepared.settings.model,
         apiKey: prepared.settings.apiKey,
-        fetchFn: this.fetchFn,
+        fetchFn: this.transport.fetchFn,
       });
 
       const result = streamText({

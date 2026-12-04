@@ -1,7 +1,5 @@
 import {
   buildEmbeddingModelKey,
-  InkadeError,
-  isSystemInternalDocument,
   type DocumentId,
   type DocumentRecord,
   type OutlineNode,
@@ -15,12 +13,21 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
+import {
+  applySafeFetchTransport,
+  createSafeFetchTransport,
+  type SafeFetchTestTransport,
+} from "../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import { OramaIndexService } from "./orama-index-service.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
 import {
   CentroidLruCache,
   hydrateDocCentroids,
@@ -87,28 +94,20 @@ export class SemanticSearchService {
     options?: SemanticSearchServiceOptions,
   ) {
     this.injectedProvider = options?.embeddingProvider;
-    const fetchFn = (options?.fetchFn as FetchFn | undefined) ?? ((input, init) => fetch(input, init));
-    this.transport = {
-      fetchFn,
-      resolveDns: options?.resolveDns ?? defaultDnsResolver,
-      allowLocalForTest: options?.allowLocalForTest ?? false,
-    };
+    this.transport = createSafeFetchTransport(options);
+    const fetchFn = this.transport.fetchFn;
     this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn as EmbeddingFetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
   }
 
-  setTestTransport(transport: {
-    readonly fetchFn?: FetchFn | undefined;
-    readonly resolveDns?: DnsResolver | undefined;
-    readonly allowLocalForTest?: boolean | undefined;
-  }): void {
-    if (transport.fetchFn !== undefined) this.transport.fetchFn = transport.fetchFn;
-    if (transport.resolveDns !== undefined) this.transport.resolveDns = transport.resolveDns;
-    if (transport.allowLocalForTest !== undefined) {
-      this.transport.allowLocalForTest = transport.allowLocalForTest;
-    }
+  setTestTransport(transport: SafeFetchTestTransport): void {
+    applySafeFetchTransport(this.transport, transport);
+  }
+
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
   }
 
   get providerName(): string {
@@ -321,20 +320,12 @@ export class SemanticSearchService {
     documentId: DocumentId,
     limit = 10,
   ): Promise<readonly RelatedDocumentHit[]> {
-    const sourceDoc = await this.repos.documentRepo.getDocumentById(
-      principal.workspaceId,
+    const { doc: sourceDoc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
       documentId,
-    );
-    if (!sourceDoc || sourceDoc.trashedAt !== null || isSystemInternalDocument(sourceDoc)) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
       "read",
-      { spaceId: sourceDoc.spaceId, kind: sourceDoc.kind, tags: sourceDoc.tags },
-      allSpaces,
+      { excludeSystemInternal: true },
     );
 
     const { authorizedDocs } = await resolveAuthorizedDocs(this.repos, principal, {});

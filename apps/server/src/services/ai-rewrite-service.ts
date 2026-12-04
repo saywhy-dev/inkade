@@ -21,9 +21,10 @@ import {
 } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
-  defaultDnsResolver,
-  type DnsResolver,
-  type FetchFn,
+  applySafeFetchTransport,
+  createSafeFetchTransport,
+  type SafeFetchTestTransport,
+  type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
 import {
   assertAdminPrincipal,
@@ -47,10 +48,7 @@ export interface AiRewritePreparedContext {
   readonly userPrompt: string;
 }
 
-export interface AiRewriteTestTransport {
-  readonly fetchFn?: FetchFn | undefined;
-  readonly resolveDns?: DnsResolver | undefined;
-  readonly allowLocalForTest?: boolean | undefined;
+export interface AiRewriteTestTransport extends SafeFetchTestTransport {
   readonly rateLimitMaxRequests?: number | undefined;
   readonly rateLimitWindowMs?: number | undefined;
   readonly now?: (() => number) | undefined;
@@ -110,9 +108,7 @@ export class AiRewriteService {
   private readonly documentRepo: DocumentRepo;
   private readonly spaceRepo: SpaceRepo;
   private readonly audit?: AuditService | undefined;
-  private fetchFn: FetchFn;
-  private resolveDns: DnsResolver;
-  private allowLocalForTest: boolean;
+  private readonly transport: SafeFetchTransport;
   private readonly rewriteRateLimiter: SlidingWindowRateLimiter;
 
   constructor(
@@ -128,9 +124,7 @@ export class AiRewriteService {
     this.documentRepo = deps.documentRepo;
     this.spaceRepo = deps.spaceRepo;
     this.audit = audit;
-    this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
-    this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
-    this.allowLocalForTest = transport?.allowLocalForTest ?? false;
+    this.transport = createSafeFetchTransport(transport);
     this.rewriteRateLimiter = new SlidingWindowRateLimiter({
       maxRequests: transport?.rateLimitMaxRequests ?? DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN,
       windowMs: transport?.rateLimitWindowMs ?? DEFAULT_AI_REWRITE_RATE_LIMIT_WINDOW_MS,
@@ -148,15 +142,7 @@ export class AiRewriteService {
   }
 
   setTestTransport(transport: AiRewriteTestTransport): void {
-    if (transport.fetchFn !== undefined) {
-      this.fetchFn = transport.fetchFn;
-    }
-    if (transport.resolveDns !== undefined) {
-      this.resolveDns = transport.resolveDns;
-    }
-    if (transport.allowLocalForTest !== undefined) {
-      this.allowLocalForTest = transport.allowLocalForTest;
-    }
+    applySafeFetchTransport(this.transport, transport);
   }
 
   private async validateBaseUrl(
@@ -165,8 +151,8 @@ export class AiRewriteService {
   ): Promise<string> {
     return validateAiEndpointUrl(rawUrl, {
       allowPrivateLoopback,
-      resolveDns: this.resolveDns,
-      allowLocalForTest: this.allowLocalForTest,
+      resolveDns: this.transport.resolveDns,
+      allowLocalForTest: this.transport.allowLocalForTest,
     });
   }
 
@@ -313,7 +299,7 @@ export class AiRewriteService {
         baseUrl: prepared.baseUrl,
         model: prepared.model,
         apiKey: prepared.apiKey,
-        fetchFn: this.fetchFn,
+        fetchFn: this.transport.fetchFn,
       });
 
       const result = streamText({

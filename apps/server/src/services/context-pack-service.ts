@@ -40,6 +40,7 @@ import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
+import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 function buildCandidateSectionHeader(doc: DocumentRecord): string {
   const trustTier = deriveDocumentTrustTier(doc);
@@ -104,17 +105,11 @@ export class ContextPackService {
       slug,
     });
 
-    this.sseHub.publish({
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      type: "entity.changed",
-      payload: {
-        entity: "context_pack",
-        action: "created",
-        entityId: created.id,
-        meta: { slug: created.slug },
-      },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "context_pack",
+      action: "created",
+      entityId: created.id,
+      meta: { slug: created.slug },
     });
     return created;
   }
@@ -135,17 +130,11 @@ export class ContextPackService {
       asContextPackId(packId),
       input,
     );
-    this.sseHub.publish({
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      type: "entity.changed",
-      payload: {
-        entity: "context_pack",
-        action: "updated",
-        entityId: updated.id,
-        meta: { slug: updated.slug },
-      },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "context_pack",
+      action: "updated",
+      entityId: updated.id,
+      meta: { slug: updated.slug },
     });
     return updated;
   }
@@ -159,16 +148,10 @@ export class ContextPackService {
 
     const cleanId = asContextPackId(packId);
     await this.deps.contextPackRepo.deleteContextPack(principal.workspaceId, cleanId);
-    this.sseHub.publish({
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      type: "entity.changed",
-      payload: {
-        entity: "context_pack",
-        action: "deleted",
-        entityId: cleanId,
-      },
+    publishWorkspaceEntityChanged(this.sseHub, principal, {
+      entity: "context_pack",
+      action: "deleted",
+      entityId: cleanId,
     });
   }
 

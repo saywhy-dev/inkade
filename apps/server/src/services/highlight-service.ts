@@ -4,7 +4,6 @@ import {
   type CreateDocumentHighlightInput,
   type DocumentHighlight,
   type DocumentId,
-  type DocumentRecord,
   type HighlightComment,
   type HighlightCommentAuthorType,
   type HighlightCommentThread,
@@ -21,8 +20,14 @@ import {
 import type { DocumentRepo, RevisionLinkRepo, SpaceRepo, ThreadBindingRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  loadAuthorizedActiveDocument,
+  loadAuthorizedDocument,
+  type AuthorizedDocument,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export class HighlightService {
   constructor(
@@ -34,13 +39,17 @@ export class HighlightService {
     private readonly threadBindingRepo?: ThreadBindingRepo,
   ) {}
 
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo };
+  }
+
   private async loadAuthorizedHighlightDoc(
     principal: Principal,
     highlightId: HighlightId,
     action: "read" | "append" | "write" | "soft_delete",
   ): Promise<{
     readonly highlight: DocumentHighlight;
-    readonly doc: DocumentRecord;
+    readonly doc: AuthorizedDocument;
     readonly allSpaces: readonly Space[];
   }> {
     const existing = await this.revisionLinkRepo.getDocumentHighlightById(
@@ -51,18 +60,12 @@ export class HighlightService {
       throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || (action !== "soft_delete" && doc.trashedAt !== null)) {
-      throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc, allSpaces } = await loadAuthorizedDocument(
+      this.authDeps,
+      principal,
+      existing.documentId,
       action,
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+      { allowTrashed: action === "soft_delete" },
     );
 
     return { highlight: existing, doc, allSpaces };
@@ -72,19 +75,7 @@ export class HighlightService {
     principal: Principal,
     documentId: DocumentId,
   ): Promise<readonly DocumentHighlight[]> {
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
-      "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    );
+    await loadAuthorizedActiveDocument(this.authDeps, principal, documentId, "read");
     return this.revisionLinkRepo.listDocumentHighlights(principal.workspaceId, documentId);
   }
 
@@ -93,18 +84,11 @@ export class HighlightService {
     documentId: DocumentId,
     input: CreateDocumentHighlightInput,
   ): Promise<DocumentHighlight> {
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      documentId,
       "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const highlight = await this.revisionLinkRepo.createDocumentHighlight(
@@ -113,21 +97,12 @@ export class HighlightService {
       input,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "highlight",
-        action: "created",
-        entityId: highlight.id,
-        relatedDocumentId: doc.id,
-        highlightId: highlight.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "highlight",
+      action: "created",
+      entityId: highlight.id,
+      relatedDocumentId: doc.id,
+      highlightId: highlight.id,
     });
 
     return highlight;
@@ -146,18 +121,11 @@ export class HighlightService {
       throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      existing.documentId,
       "write",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const updated = await this.revisionLinkRepo.updateDocumentHighlight(
@@ -166,21 +134,12 @@ export class HighlightService {
       input,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "highlight",
-        action: "updated",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-        highlightId: updated.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "highlight",
+      action: "updated",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
+      highlightId: updated.id,
     });
 
     return updated;
@@ -195,37 +154,22 @@ export class HighlightService {
       throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc) {
-      throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedDocument(
+      this.authDeps,
+      principal,
+      existing.documentId,
       "soft_delete",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
+      { allowTrashed: true },
     );
 
     await this.revisionLinkRepo.deleteDocumentHighlight(principal.workspaceId, highlightId);
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "highlight",
-        action: "deleted",
-        entityId: highlightId,
-        relatedDocumentId: doc.id,
-        highlightId,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "highlight",
+      action: "deleted",
+      entityId: highlightId,
+      relatedDocumentId: doc.id,
+      highlightId,
     });
   }
 
@@ -315,21 +259,12 @@ export class HighlightService {
       (await this.revisionLinkRepo.getDocumentHighlightById(principal.workspaceId, highlightId)) ??
       (await this.loadAuthorizedHighlightDoc(principal, highlightId, "read")).highlight;
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "highlight",
-        action: "commented",
-        entityId: comment.id,
-        relatedDocumentId: doc.id,
-        highlightId: comment.highlightId,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "highlight",
+      action: "commented",
+      entityId: comment.id,
+      relatedDocumentId: doc.id,
+      highlightId: comment.highlightId,
     });
 
     if (input.resolve === true) {
@@ -361,22 +296,13 @@ export class HighlightService {
           },
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "highlight",
-        action: "resolved",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-        highlightId: updated.id,
-        meta: { resolved },
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "highlight",
+      action: "resolved",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
+      highlightId: updated.id,
+      meta: { resolved },
     });
 
     return updated;
@@ -538,21 +464,12 @@ export class HighlightService {
         existing.id,
         { bindingId: wakeEvent.bindingId },
       );
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: doc.spaceId,
-        documentId: doc.id,
-        documentKind: doc.kind,
-        tags: doc.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "highlight",
-          action: "updated",
-          entityId: bound.id,
-          relatedDocumentId: doc.id,
-          highlightId: bound.id,
-        },
+      publishDocumentEntityChanged(this.sseHub, principal, doc, {
+        entity: "highlight",
+        action: "updated",
+        entityId: bound.id,
+        relatedDocumentId: doc.id,
+        highlightId: bound.id,
       });
     }
 

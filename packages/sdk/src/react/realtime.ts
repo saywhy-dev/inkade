@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
-import { inkadeQueryKeys } from "../query-keys.ts";
+import { inkadeInvalidations } from "../query-keys.ts";
 import { subscribeInkadeEvents } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
 
@@ -46,167 +46,105 @@ function applyEntityChangedToQueryCache(
 ): void {
   const docId = event.documentId;
   const { entity, action, entityId, relatedDocumentId, highlightId } = event.payload;
+  const targetDocId = relatedDocumentId ?? docId;
 
   switch (entity) {
     case "space":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "spaces"] });
+      inkadeInvalidations.spaceChanged(queryClient);
       return;
 
     case "space_schema":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.spaceSchemas() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "space-schema"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] });
+      inkadeInvalidations.spaceSchemaChanged(queryClient);
       return;
 
     case "document":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] });
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(docId) });
-      }
-      if (event.documentKind === "outline") {
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] });
-      }
+      inkadeInvalidations.documentChanged(queryClient, {
+        ...(docId ? { documentId: docId } : {}),
+        ...(event.documentKind ? { kind: event.documentKind } : {}),
+      });
       return;
 
     case "calendar_subscription":
-      void queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.calendarSubscriptions(),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "calendar-events"],
-      });
+      inkadeInvalidations.calendarChanged(queryClient);
       return;
 
     case "outline":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-      }
+      inkadeInvalidations.outlineChanged(queryClient, docId);
       return;
 
     case "thread_binding":
-      void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
-      });
+      inkadeInvalidations.threadBindingChanged(queryClient);
       return;
 
     case "highlight":
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(docId) });
-        void queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads", docId],
-        });
-      } else {
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "highlights"] });
-        void queryClient.invalidateQueries({
-          queryKey: [...inkadeQueryKeys.all, "comment-threads"],
-        });
-      }
-      if ((action === "commented" || action === "resolved") && highlightId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.highlightComments(highlightId),
-        });
-      }
+      inkadeInvalidations.highlightChanged(queryClient, {
+        ...(docId ? { documentId: docId } : {}),
+        ...((action === "commented" || action === "resolved") && highlightId
+          ? { highlightId }
+          : {}),
+      });
       return;
 
     case "template":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "templates"] });
+      inkadeInvalidations.templateChanged(queryClient);
       return;
 
     case "share_link":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "share-links"] });
+      inkadeInvalidations.shareLinkChanged(queryClient);
       return;
 
     case "saved_view":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
+      inkadeInvalidations.savedViewChanged(queryClient);
       return;
 
     case "token":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tokens() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.connectStatus() });
+      inkadeInvalidations.tokenChanged(queryClient);
       return;
 
     case "preferences":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.preferences() });
+      inkadeInvalidations.preferencesChanged(queryClient);
       return;
 
     case "context_pack":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "context-pack"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.connectStatus() });
+      inkadeInvalidations.contextPackChanged(queryClient);
       return;
 
-    case "document_asset": {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssets() });
-      if (entityId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.pdfAsset(asDocumentAssetId(entityId)),
-        });
-      }
-      const targetDocId = relatedDocumentId ?? docId;
-      if (targetDocId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.pdfAssetByDocument(targetDocId),
-        });
-      }
+    case "document_asset":
+      inkadeInvalidations.pdfAssetChanged(queryClient, {
+        ...(entityId ? { assetId: asDocumentAssetId(entityId) } : {}),
+        ...(targetDocId ? { documentId: targetDocId } : {}),
+      });
       return;
-    }
 
-    case "document_artifact": {
-      const targetDocId = relatedDocumentId ?? docId;
-      if (targetDocId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.artifacts(targetDocId),
-        });
-      }
-      if (entityId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.artifact(asDocumentArtifactId(entityId)),
-        });
-      }
+    case "document_artifact":
+      inkadeInvalidations.artifactChanged(queryClient, {
+        ...(entityId ? { artifactId: asDocumentArtifactId(entityId) } : {}),
+        ...(targetDocId ? { documentId: targetDocId } : {}),
+      });
       return;
-    }
 
     case "rss_feed":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.rssFeeds() });
+      inkadeInvalidations.rssFeedChanged(queryClient);
       return;
 
     case "ingest_webhook":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.ingestWebhooks() });
+      inkadeInvalidations.ingestWebhookChanged(queryClient);
       return;
 
     case "briefing_job":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
+      inkadeInvalidations.briefingChanged(queryClient);
       return;
 
     case "briefing_run":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
+      inkadeInvalidations.briefingChanged(queryClient);
       if (action === "succeeded") {
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-        if (docId) {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(docId) });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(docId) });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(docId) });
-        }
+        inkadeInvalidations.documentChanged(queryClient, {
+          ...(docId ? { documentId: docId } : {}),
+        });
+        inkadeInvalidations.outlineChanged(queryClient, docId);
+        inkadeInvalidations.auditChanged(queryClient);
       } else if (action === "failed") {
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
+        inkadeInvalidations.auditChanged(queryClient);
       }
       return;
 
@@ -237,70 +175,50 @@ export function applyInkadeEventToQueryCache(
       return;
 
     case "audit.rolled_back":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() });
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(docId) });
-        if (event.documentKind === "outline") {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(docId) });
-        }
-      }
+      inkadeInvalidations.auditChanged(queryClient);
+      inkadeInvalidations.briefingChanged(queryClient);
+      inkadeInvalidations.documentChanged(queryClient, {
+        ...(docId ? { documentId: docId } : {}),
+        ...(event.documentKind ? { kind: event.documentKind } : {}),
+      });
       if (event.documentKind === "outline") {
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        inkadeInvalidations.outlineChanged(queryClient, docId);
       }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
       return;
 
-    case "audit.batch_rolled_back":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "daily"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+    case "audit.batch_rolled_back": {
+      inkadeInvalidations.auditChanged(queryClient);
+      inkadeInvalidations.briefingChanged(queryClient);
+      inkadeInvalidations.documentChanged(queryClient);
+      inkadeInvalidations.outlineChanged(queryClient);
       for (const item of event.payload.items) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(item.documentId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(item.documentId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(item.documentId) });
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(item.documentId),
+        inkadeInvalidations.documentChanged(queryClient, {
+          documentId: item.documentId,
         });
+        inkadeInvalidations.outlineChanged(queryClient, item.documentId);
       }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
       return;
+    }
 
     case "import.committed":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "spaces"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      inkadeInvalidations.spaceChanged(queryClient);
+      inkadeInvalidations.documentChanged(queryClient);
+      inkadeInvalidations.auditChanged(queryClient);
       return;
 
     case "briefing.wakeup":
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-logs"] });
+      inkadeInvalidations.briefingChanged(queryClient);
+      inkadeInvalidations.threadBindingChanged(queryClient);
+      inkadeInvalidations.auditChanged(queryClient);
       return;
 
     case "wake.enqueued":
     case "wake.acked":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "wake-events"] });
+      inkadeInvalidations.wakeChanged(queryClient);
       return;
 
     case "bridge.session.updated":
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "bridge-sessions"] });
+      inkadeInvalidations.bridgeSessionChanged(queryClient);
       return;
 
     case "embed.shell_event":

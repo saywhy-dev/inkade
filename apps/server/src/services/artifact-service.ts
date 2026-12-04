@@ -47,8 +47,9 @@ import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { HighlightService } from "./highlight-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { getAllWorkspaceSpaces, loadAuthorizedActiveDocument } from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export const DEFAULT_SANDBOX_TICKET_TTL_MS = 120_000;
 const DEFAULT_MAX_SANDBOX_TICKETS = 10_000;
@@ -236,21 +237,11 @@ export class ArtifactService {
     documentId: DocumentId,
     action: "read" | "append" | "write" | "soft_delete",
   ): Promise<DocumentRecord> {
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(
-        this.repos.spaceRepo,
-        principal.workspaceId,
-      ),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo },
+      principal,
+      documentId,
       action,
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
     return doc;
   }
@@ -276,24 +267,13 @@ export class ArtifactService {
     sources: ParsedCreateDocumentArtifactInput["sources"],
   ): Promise<void> {
     if (!sources || sources.length === 0) return;
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.repos.spaceRepo,
-      principal.workspaceId,
-    );
     for (const src of sources) {
       if (src.kind === "document") {
-        const doc = await this.repos.documentRepo.getDocumentById(
-          principal.workspaceId,
+        await loadAuthorizedActiveDocument(
+          { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo },
+          principal,
           src.documentId,
-        );
-        if (!doc || doc.trashedAt !== null) {
-          throw new InkadeError("NOT_FOUND", `Source document "${src.documentId}" not found`);
-        }
-        assertScope(
-          principal.scope,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
         );
       } else if (src.kind === "attachment" && this.deps.attachmentService) {
         await this.deps.attachmentService.getAttachment(principal, src.attachmentId);
@@ -392,20 +372,11 @@ export class ArtifactService {
       ctx,
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "document_artifact",
-        action: "created",
-        entityId: artifact.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.deps.sseHub, principal, doc, {
+      entity: "document_artifact",
+      action: "created",
+      entityId: artifact.id,
+      relatedDocumentId: doc.id,
     });
 
     return {
@@ -503,20 +474,11 @@ export class ArtifactService {
       options?.ctx,
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "document_artifact",
-        action: "updated",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.deps.sseHub, principal, doc, {
+      entity: "document_artifact",
+      action: "updated",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
     });
 
     return { artifact: updated, validation };
@@ -547,20 +509,11 @@ export class ArtifactService {
       ctx,
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "document_artifact",
-        action: "deleted",
-        entityId: deleted.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.deps.sseHub, principal, doc, {
+      entity: "document_artifact",
+      action: "deleted",
+      entityId: deleted.id,
+      relatedDocumentId: doc.id,
     });
 
     return { deleted: true, id: artifactId };

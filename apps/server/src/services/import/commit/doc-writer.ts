@@ -11,6 +11,7 @@ import { createFingerprintMatcher, findExistingMatch } from "../matching.ts";
 import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
 import { rewriteDocxMediaReferences } from "./attachments.ts";
 import type { ImportCommitContext } from "./context.ts";
+import { publishDocumentEntityChanged } from "../../../realtime/entity-events.ts";
 
 type EnsureFolderSpace = (segments: readonly string[]) => Promise<Space>;
 type FingerprintMatcher = ReturnType<typeof createFingerprintMatcher>;
@@ -214,15 +215,10 @@ async function createImportedDocument(
     ctx.execCtx,
   );
 
-  ctx.deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId: ctx.principal.workspaceId,
-    spaceId: created.spaceId,
-    documentId: created.id,
-    documentKind: created.kind,
-    tags: created.tags,
-    actorType: ctx.principal.actorType,
-    payload: { entity: "document", action: "created", entityId: created.id },
+  publishDocumentEntityChanged(ctx.deps.sseHub, ctx.principal, created, {
+    entity: "document",
+    action: "created",
+    entityId: created.id,
   });
 
   state.createdDocumentIds.push(created.id);

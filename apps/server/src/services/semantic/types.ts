@@ -15,7 +15,8 @@ import type {
   SearchFtsRepo,
   SpaceRepo,
 } from "@inkade/db";
-import type { DnsResolver, FetchFn } from "../../lib/ssrf-fetch.ts";
+import type { DnsResolver } from "../../lib/ssrf-fetch.ts";
+import type { SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
@@ -79,11 +80,7 @@ export interface CachedDocCentroid {
   readonly vector: readonly number[] | null;
 }
 
-export interface SemanticRuntimeTransport {
-  fetchFn: FetchFn;
-  resolveDns: DnsResolver;
-  allowLocalForTest: boolean;
-}
+export type SemanticRuntimeTransport = SafeFetchTransport;
 
 export interface ReindexProgressState {
   active: boolean;

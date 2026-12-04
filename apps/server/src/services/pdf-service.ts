@@ -9,6 +9,7 @@ import {
   type DocumentAsset,
   type DocumentAssetId,
   type DocumentId,
+  type DocumentRecord,
   type OutlineNode,
   type PdfAnnotation,
   type PdfAnnotationMutationResult,
@@ -33,18 +34,24 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AttachmentService } from "./attachment-service.ts";
-import { defaultDnsResolver, type DnsResolver, type FetchFn } from "../lib/ssrf-fetch.ts";
+import {
+  applySafeFetchTransport,
+  createSafeFetchTransport,
+  type SafeFetchTestTransport,
+  type SafeFetchTransport,
+} from "../lib/ssrf-fetch.ts";
+import { loadAuthorizedActiveDocument, type LoadAuthorizedDocumentDeps } from "./scope-guard.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  publishDocumentEntityChanged,
+  publishWorkspaceEntityChanged,
+} from "../realtime/entity-events.ts";
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
-export interface PdfServiceTransport {
-  readonly fetchFn?: FetchFn | undefined;
-  readonly resolveDns?: DnsResolver | undefined;
-  readonly allowLocalForTest?: boolean | undefined;
-}
+export type PdfServiceTransport = SafeFetchTestTransport;
 
 function buildFallbackPageDistillation(
   page: number,
@@ -66,9 +73,7 @@ function buildFallbackPageDistillation(
 }
 
 export class PdfService {
-  private fetchFn: FetchFn;
-  private resolveDns: DnsResolver;
-  private allowLocalForTest: boolean;
+  private readonly transport: SafeFetchTransport;
 
   constructor(
     private readonly deps: {
@@ -86,15 +91,15 @@ export class PdfService {
     },
     transport?: PdfServiceTransport,
   ) {
-    this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
-    this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
-    this.allowLocalForTest = transport?.allowLocalForTest ?? false;
+    this.transport = createSafeFetchTransport(transport);
+  }
+
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo };
   }
 
   setTestTransport(transport: PdfServiceTransport): void {
-    if (transport.fetchFn !== undefined) this.fetchFn = transport.fetchFn;
-    if (transport.resolveDns !== undefined) this.resolveDns = transport.resolveDns;
-    if (transport.allowLocalForTest !== undefined) this.allowLocalForTest = transport.allowLocalForTest;
+    applySafeFetchTransport(this.transport, transport);
   }
 
   private async extractPdfPages(bytes: Uint8Array): Promise<{
@@ -172,21 +177,13 @@ export class PdfService {
       principal.workspaceId,
     );
 
-    let companionDoc;
+    let companionDoc: DocumentRecord;
     if (input.documentId) {
-      companionDoc = await this.deps.documentRepo.getDocumentById(
-        principal.workspaceId,
-        input.documentId,
-      );
-      if (!companionDoc || companionDoc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
-        "write",
-        { spaceId: companionDoc.spaceId, kind: companionDoc.kind, tags: companionDoc.tags },
-        allSpaces,
-      );
+      companionDoc = (
+        await loadAuthorizedActiveDocument(this.authDeps, principal, input.documentId, "write", {
+          allSpaces,
+        })
+      ).doc;
     } else {
       const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
       const targetSpace =
@@ -262,20 +259,11 @@ export class PdfService {
     await this.indexPdfPagesToFts(principal.workspaceId, asset, updatedDoc, extracted.pages);
     this.deps.onDocumentChanged?.(principal.workspaceId, updatedDoc.id);
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updatedDoc.spaceId,
-      documentId: updatedDoc.id,
-      documentKind: updatedDoc.kind,
-      tags: updatedDoc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "document_asset",
-        action: "created",
-        entityId: asset.id,
-        relatedDocumentId: updatedDoc.id,
-      },
+    publishDocumentEntityChanged(this.deps.sseHub, principal, updatedDoc, {
+      entity: "document_asset",
+      action: "created",
+      entityId: asset.id,
+      relatedDocumentId: updatedDoc.id,
     });
 
     return {
@@ -366,20 +354,7 @@ export class PdfService {
     principal: Principal,
     documentId: DocumentId,
   ): Promise<DocumentAsset | null> {
-    const doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(
-      this.deps.spaceRepo,
-      principal.workspaceId,
-    );
-    assertScope(
-      principal.scope,
-      "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    );
+    await loadAuthorizedActiveDocument(this.authDeps, principal, documentId, "read");
     const asset = await this.deps.attachmentRepo.getDocumentAssetByDocumentId(
       principal.workspaceId,
       documentId,
@@ -453,18 +428,12 @@ export class PdfService {
       },
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
+    publishWorkspaceEntityChanged(this.deps.sseHub, principal, {
       documentId: updatedAsset.companionDocumentId ?? undefined,
-      actorType: principal.actorType,
-      payload: {
-        entity: "document_asset",
-        action: "updated",
-        entityId: updatedAsset.id,
-        relatedDocumentId: updatedAsset.companionDocumentId,
-      },
+      entity: "document_asset",
+      action: "updated",
+      entityId: updatedAsset.id,
+      relatedDocumentId: updatedAsset.companionDocumentId,
     });
 
     return {
@@ -554,8 +523,8 @@ export class PdfService {
       try {
         await validateAiEndpointUrl(settings.baseUrl, {
           allowPrivateLoopback: settings.provider === "ollama",
-          resolveDns: this.resolveDns,
-          allowLocalForTest: this.allowLocalForTest,
+          resolveDns: this.transport.resolveDns,
+          allowLocalForTest: this.transport.allowLocalForTest,
         });
         const languageHint =
           input.targetLanguage === "zh-CN"
@@ -568,7 +537,7 @@ export class PdfService {
           baseUrl: settings.baseUrl,
           model: settings.model,
           apiKey: settings.apiKey,
-          fetchFn: this.fetchFn,
+          fetchFn: this.transport.fetchFn,
         });
         const result = await generateText({
           model,

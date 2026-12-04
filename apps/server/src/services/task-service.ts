@@ -41,7 +41,13 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
-import { assertScope, getAllWorkspaceSpaces, resolveOutlineNodeDocumentId } from "./scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  loadAuthorizedDocument,
+  resolveOutlineNodeDocumentId,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
 
 export interface TaskServiceRepos {
   readonly tx?: TransactionRunner | undefined;
@@ -299,6 +305,10 @@ export class TaskService {
     private readonly documentService: DocumentService,
   ) {}
 
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
+  }
+
   private async indexOutlineNodesAndSubtasks(
     visibleRows: Awaited<ReturnType<OutlineRepo["listDocumentTasks"]>>,
     bindings: readonly AdeThreadBinding[],
@@ -512,14 +522,11 @@ export class TaskService {
     let targetDoc: DocumentRecord;
 
     if (input.documentId) {
-      targetDoc = await this.documentService.getDocument(principal, input.documentId);
-      const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-      assertScope(
-        principal.scope,
-        "append",
-        { spaceId: targetDoc.spaceId, kind: targetDoc.kind, tags: targetDoc.tags },
-        allSpaces,
-      );
+      targetDoc = (
+        await loadAuthorizedDocument(this.authDeps, principal, input.documentId, "append", {
+          allowTrashed: true,
+        })
+      ).doc;
       if (targetDoc.kind !== "outline") {
         return this.createMarkdownTaskInDocument(principal, targetDoc, fields, ctx);
       }
@@ -663,7 +670,6 @@ export class TaskService {
   private async partitionBatchTaskTargets(
     principal: Principal,
     nodeIds: readonly TaskTargetId[],
-    allSpaces: readonly Space[],
   ) {
     const outlineByDoc = new Map<DocumentId, OutlineNodeId[]>();
     const markdownByDoc = new Map<DocumentId, DocumentTaskRecord[]>();
@@ -671,14 +677,10 @@ export class TaskService {
 
     const verifyDocWriteScope = async (docId: DocumentId) => {
       if (verifiedDocs.has(docId)) return;
-      const doc = await this.documentService.getDocument(principal, docId);
-      assertScope(
-        principal.scope,
-        "write",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
-      );
-      verifiedDocs.add(doc.id);
+      await loadAuthorizedDocument(this.authDeps, principal, docId, "write", {
+        allowTrashed: true,
+      });
+      verifiedDocs.add(docId);
     };
 
     for (const id of [...new Set(nodeIds)]) {
@@ -765,11 +767,9 @@ export class TaskService {
       readonly updated: readonly OutlineNode[];
       readonly spawned: readonly OutlineNode[];
     }> => {
-      const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
       const { outlineByDoc, markdownByDoc } = await this.partitionBatchTaskTargets(
         principal,
         input.nodeIds,
-        allSpaces,
       );
 
       const outlinePatch = toOutlineNodePatch(input);

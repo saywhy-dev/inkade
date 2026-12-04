@@ -14,6 +14,7 @@ import type { ListSpacesOptions, PropertySchemaRepo, SpaceRepo } from "@inkade/d
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { publishSpaceEntityChanged } from "../realtime/entity-events.ts";
 
 export class SpaceService {
   constructor(
@@ -76,12 +77,10 @@ export class SpaceService {
     }
 
     const created = await this.spaceRepo.createSpace(principal.workspaceId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: created.id,
-      actorType: principal.actorType,
-      payload: { entity: "space", action: "created", entityId: created.id },
+    publishSpaceEntityChanged(this.sseHub, principal, created.id, {
+      entity: "space",
+      action: "created",
+      entityId: created.id,
     });
     return created;
   }
@@ -116,12 +115,10 @@ export class SpaceService {
     }
 
     const updated = await this.spaceRepo.updateSpace(principal.workspaceId, spaceId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.id,
-      actorType: principal.actorType,
-      payload: { entity: "space", action: "updated", entityId: updated.id },
+    publishSpaceEntityChanged(this.sseHub, principal, updated.id, {
+      entity: "space",
+      action: "updated",
+      entityId: updated.id,
     });
     return updated;
   }
@@ -138,12 +135,10 @@ export class SpaceService {
     assertScope(principal.scope, "soft_delete", { spaceId, resourceType: "space" }, allSpaces);
 
     const archived = await this.spaceRepo.archiveSpace(principal.workspaceId, spaceId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: archived.id,
-      actorType: principal.actorType,
-      payload: { entity: "space", action: "archived", entityId: archived.id },
+    publishSpaceEntityChanged(this.sseHub, principal, archived.id, {
+      entity: "space",
+      action: "archived",
+      entityId: archived.id,
     });
     return archived;
   }
@@ -214,12 +209,10 @@ export class SpaceService {
       input.templateId ? { templateId: input.templateId, fields } : { spaceId, fields },
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: saved.spaceId,
-      actorType: principal.actorType,
-      payload: { entity: "space_schema", action: "updated", entityId: saved.id },
+    publishSpaceEntityChanged(this.sseHub, principal, saved.spaceId, {
+      entity: "space_schema",
+      action: "updated",
+      entityId: saved.id,
     });
     return saved;
   }

@@ -18,7 +18,7 @@ import type {
   ThreadBindingRepo,
   TokenRuleRepo,
 } from "@inkade/db";
-import type { DnsResolver, FetchFn } from "../../lib/ssrf-fetch.ts";
+import type { SafeFetchTestTransport, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { ContextPackService } from "../context-pack-service.ts";
@@ -31,10 +31,7 @@ export interface BriefingLlmOverrideResult {
   readonly text: string;
 }
 
-export interface BriefingServiceTransport {
-  readonly fetchFn?: FetchFn | undefined;
-  readonly resolveDns?: DnsResolver | undefined;
-  readonly allowLocalForTest?: boolean | undefined;
+export interface BriefingServiceTransport extends SafeFetchTestTransport {
   readonly generateBriefingText?: ((params: {
     readonly job: AgentBriefingJobRecord;
     readonly prompt: string;
@@ -49,10 +46,7 @@ export interface BriefingServiceTransport {
   }) => Promise<BriefingLlmOverrideResult>) | undefined;
 }
 
-export interface BriefingRuntimeTransport {
-  fetchFn: FetchFn;
-  resolveDns: DnsResolver;
-  allowLocalForTest: boolean;
+export interface BriefingRuntimeTransport extends SafeFetchTransport {
   generateBriefingText?: BriefingServiceTransport["generateBriefingText"];
 }
 

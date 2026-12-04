@@ -38,7 +38,11 @@ import type {
 import type { BridgeRequestContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  getAllWorkspaceSpaces,
+  loadAuthorizedActiveDocument,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
 
 export const WAKE_COALESCE_WINDOW_MS = 1_500;
 export const WAKE_RATE_LIMIT_MAX_PER_MIN = 20;
@@ -107,6 +111,10 @@ export class WakeService {
     private readonly repos: WakeServiceRepos,
     private readonly sseHub: SseHub,
   ) {}
+
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
+  }
 
   parseBridgeHeaders(
     headers: Headers | Readonly<Record<string, string | undefined>>,
@@ -253,19 +261,11 @@ export class WakeService {
   }
 
   async enqueueWake(principal: Principal, input: EnqueueWakeInput): Promise<WakeEnvelope> {
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, input.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      input.documentId,
       "append",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     let resolvedBinding: AdeThreadBinding | null = null;
@@ -530,19 +530,9 @@ export class WakeService {
     );
 
     if (input.documentId) {
-      const doc = await this.repos.documentRepo.getDocumentById(
-        principal.workspaceId,
-        input.documentId,
-      );
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      await loadAuthorizedActiveDocument(this.authDeps, principal, input.documentId, "read", {
         allSpaces,
-      );
+      });
     }
 
     if (input.bindingId) {
@@ -553,19 +543,9 @@ export class WakeService {
       if (!binding) {
         throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
       }
-      const doc = await this.repos.documentRepo.getDocumentById(
-        principal.workspaceId,
-        binding.documentId,
-      );
-      if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${binding.documentId}" not found`);
-      }
-      assertScope(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      await loadAuthorizedActiveDocument(this.authDeps, principal, binding.documentId, "read", {
         allSpaces,
-      );
+      });
     }
 
     const ctx = bridgeContext;
@@ -734,19 +714,11 @@ export class WakeService {
       throw new InkadeError("NOT_FOUND", `Wake event "${wakeId}" not found`);
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.repos.documentRepo.getDocumentById(principal.workspaceId, existing.documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    if (!doc || doc.trashedAt !== null) {
-      throw new InkadeError("NOT_FOUND", `Document "${existing.documentId}" not found`);
-    }
-
-    assertScope(
-      principal.scope,
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      existing.documentId,
       "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
     );
 
     const acked = await this.repos.wakeRepo.ackWakeEvent(

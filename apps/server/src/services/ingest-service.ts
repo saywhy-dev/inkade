@@ -45,15 +45,20 @@ import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import { parseClipHtml } from "../lib/clip-html-parser.ts";
 import {
+  applySafeFetchTransport,
   assertSafeExternalUrl,
-  defaultDnsResolver,
+  createSafeFetchTransport,
   readBytesWithLimit,
-  type DnsResolver,
-  type FetchFn,
+  type SafeFetchTestTransport,
+  type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  publishSpaceEntityChanged,
+  publishWorkspaceEntityChanged,
+} from "../realtime/entity-events.ts";
 
 const MAX_RSS_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -64,11 +69,7 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const MAX_AUDIO_RESPONSE_BYTES = 1024 * 1024;
 const AUDIO_TRANSCRIPTION_TIMEOUT_MS = 30_000;
 
-export interface IngestServiceTransport {
-  readonly fetchFn?: FetchFn | undefined;
-  readonly resolveDns?: DnsResolver | undefined;
-  readonly allowLocalForTest?: boolean | undefined;
-}
+export type IngestServiceTransport = SafeFetchTestTransport;
 
 interface ParsedFeedEntry {
   readonly title: string;
@@ -186,9 +187,7 @@ function extractFeedEntries(rawFeedText: string, feedUrl: string): {
 }
 
 export class IngestService {
-  private fetchFn: FetchFn;
-  private resolveDns: DnsResolver;
-  private allowLocalForTest: boolean;
+  private readonly transport: SafeFetchTransport;
   private readonly webhookRateBuckets = new Map<string, number[]>();
 
   constructor(
@@ -207,15 +206,11 @@ export class IngestService {
     },
     transport?: IngestServiceTransport,
   ) {
-    this.fetchFn = transport?.fetchFn ?? ((input, init) => fetch(input, init));
-    this.resolveDns = transport?.resolveDns ?? defaultDnsResolver;
-    this.allowLocalForTest = transport?.allowLocalForTest ?? false;
+    this.transport = createSafeFetchTransport(transport);
   }
 
   setTestTransport(transport: IngestServiceTransport): void {
-    if (transport.fetchFn !== undefined) this.fetchFn = transport.fetchFn;
-    if (transport.resolveDns !== undefined) this.resolveDns = transport.resolveDns;
-    if (transport.allowLocalForTest !== undefined) this.allowLocalForTest = transport.allowLocalForTest;
+    applySafeFetchTransport(this.transport, transport);
   }
 
   private async resolveDefaultCaptureSpaceId(
@@ -284,12 +279,10 @@ export class IngestService {
       tokenPrefix,
     });
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: webhook.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "ingest_webhook", action: "created", entityId: webhook.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, webhook.targetSpaceId, {
+      entity: "ingest_webhook",
+      action: "created",
+      entityId: webhook.id,
     });
 
     return {
@@ -317,12 +310,10 @@ export class IngestService {
       webhookId,
       patch,
     );
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "ingest_webhook", action: "updated", entityId: updated.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, updated.targetSpaceId, {
+      entity: "ingest_webhook",
+      action: "updated",
+      entityId: updated.id,
     });
     return updated;
   }
@@ -334,12 +325,10 @@ export class IngestService {
     );
     assertAdminPrincipal(principal, allSpaces);
     await this.deps.ingestRepo.deleteIngestWebhook(principal.workspaceId, webhookId);
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: null,
-      actorType: principal.actorType,
-      payload: { entity: "ingest_webhook", action: "deleted", entityId: webhookId },
+    publishWorkspaceEntityChanged(this.deps.sseHub, principal, {
+      entity: "ingest_webhook",
+      action: "deleted",
+      entityId: webhookId,
     });
   }
 
@@ -448,19 +437,18 @@ export class IngestService {
       webhook.id,
       new Date().toISOString(),
     );
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: webhook.workspaceId,
-      spaceId: webhook.targetSpaceId,
-      documentId: created.id,
-      actorType: "agent",
-      payload: {
+    publishSpaceEntityChanged(
+      this.deps.sseHub,
+      { workspaceId: webhook.workspaceId, actorType: "agent" },
+      webhook.targetSpaceId,
+      {
+        documentId: created.id,
         entity: "ingest_webhook",
         action: "ingested",
         entityId: webhook.id,
         relatedDocumentId: created.id,
       },
-    });
+    );
 
     return {
       webhookId: webhook.id,
@@ -479,14 +467,14 @@ export class IngestService {
   ): Promise<{ readonly status: number; readonly text: string; readonly etag: string | null; readonly lastModified: string | null }> {
     let currentUrl = rawUrl;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!this.allowLocalForTest) {
-        await assertSafeExternalUrl(currentUrl, this.resolveDns);
+      if (!this.transport.allowLocalForTest) {
+        await assertSafeExternalUrl(currentUrl, this.transport.resolveDns);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
       let res: Response;
       try {
-        res = await this.fetchFn(currentUrl, {
+        res = await this.transport.fetchFn(currentUrl, {
           headers: {
             "user-agent": "Inkade-Feed-Reader/1.0",
             accept: "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*",
@@ -549,8 +537,8 @@ export class IngestService {
   }
 
   async createFeed(principal: Principal, input: CreateRssFeedInput): Promise<RssFeedRecord> {
-    if (!this.allowLocalForTest) {
-      await assertSafeExternalUrl(input.url, this.resolveDns);
+    if (!this.transport.allowLocalForTest) {
+      await assertSafeExternalUrl(input.url, this.transport.resolveDns);
     }
     const targetSpaceId = await this.resolveDefaultCaptureSpaceId(
       principal,
@@ -564,12 +552,10 @@ export class IngestService {
       targetSpaceId,
       enabled: input.enabled ?? true,
     });
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: feed.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "rss_feed", action: "created", entityId: feed.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, feed.targetSpaceId, {
+      entity: "rss_feed",
+      action: "created",
+      entityId: feed.id,
     });
     return feed;
   }
@@ -604,12 +590,10 @@ export class IngestService {
       feedId,
       patch,
     );
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "rss_feed", action: "updated", entityId: updated.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, updated.targetSpaceId, {
+      entity: "rss_feed",
+      action: "updated",
+      entityId: updated.id,
     });
     return updated;
   }
@@ -633,12 +617,10 @@ export class IngestService {
       allSpaces,
     );
     await this.deps.ingestRepo.deleteRssFeed(principal.workspaceId, feedId);
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: existing.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "rss_feed", action: "deleted", entityId: feedId },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, existing.targetSpaceId, {
+      entity: "rss_feed",
+      action: "deleted",
+      entityId: feedId,
     });
   }
 
@@ -760,12 +742,10 @@ export class IngestService {
       },
     );
 
-    this.deps.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updatedFeed.targetSpaceId,
-      actorType: principal.actorType,
-      payload: { entity: "rss_feed", action: "synced", entityId: updatedFeed.id },
+    publishSpaceEntityChanged(this.deps.sseHub, principal, updatedFeed.targetSpaceId, {
+      entity: "rss_feed",
+      action: "synced",
+      entityId: updatedFeed.id,
     });
 
     return {
@@ -832,8 +812,8 @@ export class IngestService {
 
     const safeEndpoint = await validateAiEndpointUrl(rawEndpoint, {
       allowPrivateLoopback: settings.provider === "ollama",
-      resolveDns: this.resolveDns,
-      allowLocalForTest: this.allowLocalForTest,
+      resolveDns: this.transport.resolveDns,
+      allowLocalForTest: this.transport.allowLocalForTest,
     });
 
     const cleanFilename = basename(input.filename.trim() || "voice-memo.webm");
@@ -869,7 +849,7 @@ export class IngestService {
       headers["authorization"] = `Bearer ${settings.apiKey.trim()}`;
     }
 
-    const response = await this.fetchFn(safeEndpoint, {
+    const response = await this.transport.fetchFn(safeEndpoint, {
       method: "POST",
       headers,
       body: formData,

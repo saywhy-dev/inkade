@@ -5,6 +5,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { ImportCommitContext } from "./context.ts";
+import { publishSpaceEntityChanged } from "../../../realtime/entity-events.ts";
 
 /**
  * Builds (and caches) the nested Space tree an import targets: every folder path of the bundle is
@@ -100,12 +101,10 @@ async function recordSpaceCreated(
     },
     ctx.execCtx,
   );
-  ctx.deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId: ctx.principal.workspaceId,
-    spaceId,
-    actorType: ctx.principal.actorType,
-    payload: { entity: "space", action: "created", entityId: spaceId },
+  publishSpaceEntityChanged(ctx.deps.sseHub, ctx.principal, spaceId, {
+    entity: "space",
+    action: "created",
+    entityId: spaceId,
   });
 }
 
@@ -156,11 +155,9 @@ async function applySchemaPlan(
     },
     ctx.execCtx,
   );
-  ctx.deps.sseHub.publish({
-    type: "entity.changed",
-    workspaceId: ctx.principal.workspaceId,
-    spaceId: targetSpace.id,
-    actorType: ctx.principal.actorType,
-    payload: { entity: "space_schema", action: "updated", entityId: savedSchema.id },
+  publishSpaceEntityChanged(ctx.deps.sseHub, ctx.principal, targetSpace.id, {
+    entity: "space_schema",
+    action: "updated",
+    entityId: savedSchema.id,
   });
 }

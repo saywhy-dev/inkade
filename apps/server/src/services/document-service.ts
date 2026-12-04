@@ -61,6 +61,8 @@ import {
   resolveOutlineNodeDocumentId,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
+import { loadAuthorizedDocument, type LoadAuthorizedDocumentDeps } from "./scope-guard.ts";
 
 export interface DocumentServiceRepos {
   readonly tx: TransactionRunner;
@@ -114,6 +116,10 @@ export class DocumentService {
       readonly deleteAttachmentBlobs?: ((keys: readonly string[]) => Promise<void>) | undefined;
     },
   ) {}
+
+  private get authDeps(): LoadAuthorizedDocumentDeps {
+    return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
+  }
 
   private resolveUpdatedTrustTier(
     current: DocumentRecord,
@@ -212,17 +218,9 @@ export class DocumentService {
   }
 
   async getDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
-    const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!doc) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
-      "read",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    );
+    const { doc } = await loadAuthorizedDocument(this.authDeps, principal, documentId, "read", {
+      allowTrashed: true,
+    });
     return doc;
   }
 
@@ -300,15 +298,10 @@ export class DocumentService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: created.spaceId,
-      documentId: created.id,
-      documentKind: created.kind,
-      tags: created.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "created", entityId: created.id },
+    publishDocumentEntityChanged(this.sseHub, principal, created, {
+      entity: "document",
+      action: "created",
+      entityId: created.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, created.id);
 
@@ -728,15 +721,10 @@ export class DocumentService {
     });
 
     for (const afterSrc of updatedBacklinkSources) {
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: afterSrc.spaceId,
-        documentId: afterSrc.id,
-        documentKind: afterSrc.kind,
-        tags: afterSrc.tags,
-        actorType: principal.actorType,
-        payload: { entity: "document", action: "updated", entityId: afterSrc.id },
+      publishDocumentEntityChanged(this.sseHub, principal, afterSrc, {
+        entity: "document",
+        action: "updated",
+        entityId: afterSrc.id,
       });
       this.onDocumentChanged?.(principal.workspaceId, afterSrc.id);
     }
@@ -750,15 +738,10 @@ export class DocumentService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.spaceId,
-      documentId: updated.id,
-      documentKind: updated.kind,
-      tags: updated.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "updated", entityId: updated.id },
+    publishDocumentEntityChanged(this.sseHub, principal, updated, {
+      entity: "document",
+      action: "updated",
+      entityId: updated.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
     await this.wakeService?.claimUnownedForDocumentWrite(principal, updated.id, ctx?.bridgeContext);
@@ -892,15 +875,10 @@ export class DocumentService {
       );
     }
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.spaceId,
-      documentId: updated.id,
-      documentKind: updated.kind,
-      tags: updated.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "updated", entityId: updated.id },
+    publishDocumentEntityChanged(this.sseHub, principal, updated, {
+      entity: "document",
+      action: "updated",
+      entityId: updated.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
     await this.wakeService?.claimUnownedForDocumentWrite(
@@ -917,17 +895,9 @@ export class DocumentService {
     documentId: DocumentId,
     ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
-    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!current) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
-      "soft_delete",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-      allSpaces,
-    );
+    await loadAuthorizedDocument(this.authDeps, principal, documentId, "soft_delete", {
+      allowTrashed: true,
+    });
 
     const trashed = await this.repos.documentRepo.trashDocument(principal.workspaceId, documentId);
     await this.auditService?.captureOrRecord(
@@ -943,15 +913,10 @@ export class DocumentService {
       },
       ctx,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: trashed.spaceId,
-      documentId: trashed.id,
-      documentKind: trashed.kind,
-      tags: trashed.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "trashed", entityId: trashed.id },
+    publishDocumentEntityChanged(this.sseHub, principal, trashed, {
+      entity: "document",
+      action: "trashed",
+      entityId: trashed.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, trashed.id);
     return trashed;
@@ -962,17 +927,9 @@ export class DocumentService {
     documentId: DocumentId,
     ctx?: ExecutionContext,
   ): Promise<DocumentRecord> {
-    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!current) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
-      "write",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-      allSpaces,
-    );
+    await loadAuthorizedDocument(this.authDeps, principal, documentId, "write", {
+      allowTrashed: true,
+    });
 
     const restored = await this.repos.documentRepo.restoreDocument(principal.workspaceId, documentId);
     await this.auditService?.captureOrRecord(
@@ -988,15 +945,10 @@ export class DocumentService {
       },
       ctx,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: restored.spaceId,
-      documentId: restored.id,
-      documentKind: restored.kind,
-      tags: restored.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "restored", entityId: restored.id },
+    publishDocumentEntityChanged(this.sseHub, principal, restored, {
+      entity: "document",
+      action: "restored",
+      entityId: restored.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, restored.id);
     return restored;
@@ -1069,16 +1021,12 @@ export class DocumentService {
     documentId: DocumentId,
     ctx?: ExecutionContext,
   ): Promise<void> {
-    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!current) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
+    const { doc: current } = await loadAuthorizedDocument(
+      this.authDeps,
+      principal,
+      documentId,
       "hard_delete",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-      allSpaces,
+      { allowTrashed: true },
     );
 
     const purged = await this.repos.tx.runInTx(async () => {
@@ -1100,42 +1048,24 @@ export class DocumentService {
     });
 
     await this.cleanupPurgedResourcesAfterCommit([purged]);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: current.spaceId,
-      documentId: current.id,
-      documentKind: current.kind,
-      tags: current.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "deleted", entityId: documentId },
+    publishDocumentEntityChanged(this.sseHub, principal, current, {
+      entity: "document",
+      action: "deleted",
+      entityId: documentId,
     });
     this.onDocumentChanged?.(principal.workspaceId, current.id);
   }
 
   async markAgentUpdateRead(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {
-    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!current) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    assertScope(
-      principal.scope,
-      "write",
-      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-      allSpaces,
-    );
+    await loadAuthorizedDocument(this.authDeps, principal, documentId, "write", {
+      allowTrashed: true,
+    });
 
     const updated = await this.repos.documentRepo.markDocumentAgentUpdateRead(principal.workspaceId, documentId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: updated.spaceId,
-      documentId: updated.id,
-      documentKind: updated.kind,
-      tags: updated.tags,
-      actorType: principal.actorType,
-      payload: { entity: "document", action: "updated", entityId: updated.id },
+    publishDocumentEntityChanged(this.sseHub, principal, updated, {
+      entity: "document",
+      action: "updated",
+      entityId: updated.id,
     });
     return updated;
   }
@@ -1278,15 +1208,10 @@ export class DocumentService {
     }
 
     if (current.kind !== "outline" && !ctx?.suppressSse) {
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: updated.spaceId,
-        documentId: updated.id,
-        documentKind: updated.kind,
-        tags: updated.tags,
-        actorType: principal.actorType,
-        payload: { entity: "document", action: "updated", entityId: updated.id },
+      publishDocumentEntityChanged(this.sseHub, principal, updated, {
+        entity: "document",
+        action: "updated",
+        entityId: updated.id,
       });
       this.onDocumentChanged?.(principal.workspaceId, updated.id);
     }
@@ -1394,20 +1319,11 @@ export class DocumentService {
         { contentMarkdown: nextNodeMarkdown },
       );
 
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: sourceDoc.spaceId,
-        documentId: sourceDoc.id,
-        documentKind: sourceDoc.kind,
-        tags: sourceDoc.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "outline",
-          action: "updated",
-          entityId: updatedNode.id,
-          relatedDocumentId: sourceDoc.id,
-        },
+      publishDocumentEntityChanged(this.sseHub, principal, sourceDoc, {
+        entity: "outline",
+        action: "updated",
+        entityId: updatedNode.id,
+        relatedDocumentId: sourceDoc.id,
       });
     }
 
@@ -1438,20 +1354,11 @@ export class DocumentService {
       { batchId: batchCtx?.batchId, executionMode: batchCtx?.executionMode },
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: sourceDoc.spaceId,
-      documentId: sourceDoc.id,
-      documentKind: sourceDoc.kind,
-      tags: sourceDoc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "outline",
-        action: "created",
-        entityId: createdNode.id,
-        relatedDocumentId: sourceDoc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, sourceDoc, {
+      entity: "outline",
+      action: "created",
+      entityId: createdNode.id,
+      relatedDocumentId: sourceDoc.id,
     });
     this.onDocumentChanged?.(principal.workspaceId, sourceDoc.id);
 

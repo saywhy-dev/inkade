@@ -38,6 +38,7 @@ import {
   SlidingWindowRateLimiter,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
+import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
 export const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -146,20 +147,11 @@ export class ThreadBindingService {
         steeringQueue: nextQueue,
         lastSyncedAt: now,
       });
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: doc.spaceId,
-        documentId: doc.id,
-        documentKind: doc.kind,
-        tags: doc.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "thread_binding",
-          action: "updated",
-          entityId: updated.id,
-          relatedDocumentId: doc.id,
-        },
+      publishDocumentEntityChanged(this.sseHub, principal, doc, {
+        entity: "thread_binding",
+        action: "updated",
+        entityId: updated.id,
+        relatedDocumentId: doc.id,
       });
       return updated;
     }
@@ -202,20 +194,11 @@ export class ThreadBindingService {
     }
 
     const binding = await this.repos.threadBindingRepo.upsertThreadBinding(principal.workspaceId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: existing ? "updated" : "created",
-        entityId: binding.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: existing ? "updated" : "created",
+      entityId: binding.id,
+      relatedDocumentId: doc.id,
     });
     return binding;
   }
@@ -260,20 +243,11 @@ export class ThreadBindingService {
       },
       ctx,
     );
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "updated",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "updated",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
     });
     return updated;
   }
@@ -357,24 +331,15 @@ export class ThreadBindingService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "approved",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-        meta: {
-          decision: input.decision,
-          alwaysAllow: input.alwaysAllow ?? false,
-        },
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "approved",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
+      meta: {
+                decision: input.decision,
+                alwaysAllow: input.alwaysAllow ?? false,
+              },
     });
 
     await this.wakeService?.enqueueWake(principal, {
@@ -454,20 +419,11 @@ export class ThreadBindingService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "steered",
-        entityId: updated.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "steered",
+      entityId: updated.id,
+      relatedDocumentId: doc.id,
     });
 
     await this.wakeService?.enqueueWake(principal, {
@@ -502,20 +458,11 @@ export class ThreadBindingService {
     );
 
     const claimed = await this.repos.threadBindingRepo.claimThreadBinding(principal.workspaceId, bindingId, input);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "claimed",
-        entityId: claimed.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "claimed",
+      entityId: claimed.id,
+      relatedDocumentId: doc.id,
     });
     await this.wakeService?.claimUnownedForBinding(principal, claimed);
     return claimed;
@@ -651,20 +598,11 @@ export class ThreadBindingService {
       ctx,
     );
 
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "updated",
-        entityId: binding.id,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "updated",
+      entityId: binding.id,
+      relatedDocumentId: doc.id,
     });
 
     return { binding, questionId };
@@ -685,20 +623,11 @@ export class ThreadBindingService {
     );
 
     await this.repos.threadBindingRepo.deleteThreadBinding(principal.workspaceId, bindingId);
-    this.sseHub.publish({
-      type: "entity.changed",
-      workspaceId: principal.workspaceId,
-      spaceId: doc.spaceId,
-      documentId: doc.id,
-      documentKind: doc.kind,
-      tags: doc.tags,
-      actorType: principal.actorType,
-      payload: {
-        entity: "thread_binding",
-        action: "deleted",
-        entityId: bindingId,
-        relatedDocumentId: doc.id,
-      },
+    publishDocumentEntityChanged(this.sseHub, principal, doc, {
+      entity: "thread_binding",
+      action: "deleted",
+      entityId: bindingId,
+      relatedDocumentId: doc.id,
     });
   }
 }
