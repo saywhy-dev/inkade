@@ -98,8 +98,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
     setBulkTagDraft,
     studioDocId,
     setStudioDocId,
-    splitDocId,
-    setSplitDocId,
     kindFilter,
     setKindFilter,
     searchText,
@@ -301,8 +299,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             <DocumentDetailView
               documentId={studioDocId}
               embeddedInList
-              externalSplitDocId={splitDocId}
-              onExternalSplitClear={() => setSplitDocId(null)}
               readonly={isReadOnly}
               spaces={spaces}
               workspaceDocs={allDocs}
@@ -762,9 +758,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   <DocumentDetailView
                     documentId={selectedDocId}
                     embeddedInList
-                    externalSplitDocId={splitDocId}
                     listPaneHidden={listPaneHidden}
-                    onExternalSplitClear={() => setSplitDocId(null)}
                     onToggleListPane={handleToggleListPane}
                     readonly={isReadOnly}
                     spaces={spaces}

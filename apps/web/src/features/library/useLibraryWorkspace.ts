@@ -32,6 +32,7 @@ import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
 import { tagMatchesFilter } from "../shell/super-command-parser.ts";
@@ -160,7 +161,16 @@ export function useLibraryWorkspace({
   const [inlineTagDraft, setInlineTagDraft] = useState("");
   const [openPriorityEditorDocId, setOpenPriorityEditorDocId] = useState<DocumentId | null>(null);
   const [studioDocId, setStudioDocId] = useState<DocumentId | null>(null);
-  const [splitDocId, setSplitDocId] = useState<DocumentId | null>(null);
+  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
+  const globalSplitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
+  const splitDocId = splitOpen ? globalSplitDocId : null;
+  const setSplitDocId = useCallback((nextId: DocumentId | null): void => {
+    if (nextId) {
+      useWorkspaceShellStore.getState().openSplitDocument(nextId);
+    } else {
+      useWorkspaceTabsStore.getState().closeSplit();
+    }
+  }, []);
   const [localKindFilter, setLocalKindFilter] = useState<"all" | DocumentKind>(
     () => initialKind ?? urlState?.kind ?? "all",
   );
@@ -664,12 +674,11 @@ export function useLibraryWorkspace({
   const handleOpenStudioDoc = useCallback(
     (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>): void => {
       if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
+        useWorkspaceShellStore.getState().openSplitDocument(doc.id);
         if (selectedDocId && selectedDocId !== doc.id) {
           setStudioDocId(selectedDocId);
-          setSplitDocId(doc.id);
           return;
         }
-        useWorkspaceShellStore.getState().openSplitDocument(doc.id);
       }
       setSelectedDocId(doc.id);
       setActiveCursorDocId(doc.id);
@@ -683,12 +692,11 @@ export function useLibraryWorkspace({
   );
 
   const handleSplitFromStudio = (doc: DocumentSummary): void => {
+    useWorkspaceShellStore.getState().openSplitDocument(doc.id);
     if (selectedDocId && selectedDocId !== doc.id) {
       setStudioDocId(selectedDocId);
-      setSplitDocId(doc.id);
       return;
     }
-    useWorkspaceShellStore.getState().openSplitDocument(doc.id);
     setSelectedDocId(doc.id);
     setStudioDocId(doc.id);
   };

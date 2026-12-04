@@ -321,10 +321,11 @@ export function LibraryListMode({
                       {isLgUp && selectedDocId && selectedDocId !== doc.id && (
                         <Button
                           aria-label={t("library.openInSplitPane")}
-                          onClick={() => setSplitDocId(doc.id)}
+                          aria-pressed={isSplitActive}
+                          onClick={() => setSplitDocId(isSplitActive ? null : doc.id)}
                           size="icon-xs"
                           title={t("library.openInSplitPane")}
-                          variant="ghost"
+                          variant={isSplitActive ? "secondary" : "ghost"}
                         >
                           <Columns2Icon />
                         </Button>

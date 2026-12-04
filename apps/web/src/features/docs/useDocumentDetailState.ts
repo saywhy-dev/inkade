@@ -55,8 +55,6 @@ export function useDocumentDetailState({
   onToggleListPane,
   spaces: spacesProp,
   workspaceDocs: workspaceDocsProp,
-  externalSplitDocId,
-  onExternalSplitClear,
 }: DocumentDetailViewProps) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -151,8 +149,6 @@ export function useDocumentDetailState({
     documentId,
     workspaceDocs,
     isLgUp,
-    embeddedInList,
-    externalSplitDocId,
     setHighlightedNodeId,
   });
   const { splitMode, splitDocId } = mirrorAndLinks;
@@ -308,7 +304,6 @@ export function useDocumentDetailState({
     embeddedInList: Boolean(embeddedInList),
     listPaneHidden: Boolean(listPaneHidden),
     onToggleListPane,
-    onExternalSplitClear,
     inspectorOpen,
     effectiveTheme,
     typographyPrefs,

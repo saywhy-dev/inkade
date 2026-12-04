@@ -90,7 +90,6 @@ export function DocumentHeaderBar({
     splitMode,
     setSplitMode,
     splitDocId,
-    onExternalSplitClear,
     toc,
     setMobileTocOpen,
     setShareOpen,
@@ -449,7 +448,6 @@ export function DocumentHeaderBar({
                   useWorkspaceShellStore.getState().setInspectorOpen(false);
                 } else {
                   setSplitMode("closed");
-                  onExternalSplitClear?.();
                 }
               }}
             >
