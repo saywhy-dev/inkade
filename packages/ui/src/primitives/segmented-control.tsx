@@ -75,6 +75,20 @@ export function SegmentedControlItem({
   const contextSize = React.useContext(SegmentedControlContext);
   const resolvedSize = size ?? contextSize;
 
+  const rawDataPressed = (props as Record<string, unknown>)["data-pressed"];
+  const hasExplicitPressed = pressed !== undefined;
+  const inferredPressed =
+    hasExplicitPressed
+      ? pressed
+      : "data-pressed" in props
+        ? rawDataPressed !== undefined && rawDataPressed !== false
+        : undefined;
+  const shouldSyncAriaPressed =
+    inferredPressed !== undefined &&
+    props.role !== "radio" &&
+    props.role !== "tab" &&
+    props["aria-pressed"] === undefined;
+
   const defaultProps = {
     className: cn(
       "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-[max(2px,calc(var(--radius-control)-2px))] border border-transparent font-medium text-[13px] text-muted-foreground outline-none transition-[color,background-color,border-color] hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
@@ -88,12 +102,8 @@ export function SegmentedControlItem({
     ),
     "data-size": resolvedSize,
     "data-slot": "segmented-control-item",
-    ...(pressed !== undefined
-      ? {
-          ...(props.role !== "radio" && props.role !== "tab" ? { "aria-pressed": pressed } : {}),
-          "data-pressed": pressed ? "" : undefined,
-        }
-      : {}),
+    ...(shouldSyncAriaPressed ? { "aria-pressed": inferredPressed } : {}),
+    ...(hasExplicitPressed ? { "data-pressed": pressed ? "" : undefined } : {}),
     ...(render ? {} : { type: "button" as const }),
   };
 

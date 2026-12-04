@@ -370,5 +370,149 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-canvas-width-on-split": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow hand-rolled canvasWidth max-w-* classes or wrapping MasterListPane split views with workspaceCanvasWidth; require WidthScope via resolveWidthContainerClass.",
+        },
+        schema: [],
+        messages: {
+          noHandRolledCanvasWidth:
+            "Do not hand-roll canvasWidth max-w-* classes or apply workspaceCanvasWidth directly on split-pane/board views. Use resolveWidthContainerClass(scope: WidthScope) from apps/web/src/features/shell/geometry.ts.",
+        },
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        if (
+          !normalized.endsWith(".tsx") &&
+          !normalized.endsWith(".ts")
+        ) {
+          return {};
+        }
+        if (
+          normalized.endsWith("/features/shell/geometry.ts") ||
+          isTestFilePath(normalized)
+        ) {
+          return {};
+        }
+
+        const sourceCode = context.sourceCode ?? context.getSourceCode?.();
+        const isCanvasWidthExpr = (node) => {
+          if (!node) return false;
+          if (node.type === "Identifier") {
+            return node.name === "canvasWidth" || node.name === "workspaceCanvasWidth";
+          }
+          if (node.type === "MemberExpression" && !node.computed && node.property?.type === "Identifier") {
+            return (
+              node.property.name === "canvasWidth" ||
+              node.property.name === "workspaceCanvasWidth"
+            );
+          }
+          return false;
+        };
+
+        const containsMaxWidthClass = (node) => {
+          if (!node || !sourceCode) return false;
+          const text = sourceCode.getText(node);
+          return /\bmax-w-(?!full\b|none\b)/.test(text);
+        };
+
+        return {
+          BinaryExpression(node) {
+            if (node.operator !== "===" && node.operator !== "!==") return;
+            const leftIsCanvas = isCanvasWidthExpr(node.left);
+            const rightIsCanvas = isCanvasWidthExpr(node.right);
+            if (!leftIsCanvas && !rightIsCanvas) return;
+
+            const literal = leftIsCanvas ? node.right : node.left;
+            if (literal?.type !== "Literal" || literal.value !== "centered") return;
+
+            const parent = node.parent;
+            if (
+              parent &&
+              (parent.type === "LogicalExpression" || parent.type === "ConditionalExpression") &&
+              containsMaxWidthClass(parent)
+            ) {
+              context.report({
+                node: parent,
+                messageId: "noHandRolledCanvasWidth",
+              });
+            }
+          },
+          JSXOpeningElement(node) {
+            if (node.name?.type !== "JSXIdentifier" || node.name.name !== "MasterListPane") {
+              return;
+            }
+            let curr = node.parent?.parent;
+            while (curr) {
+              if (curr.type === "JSXElement" && curr.openingElement) {
+                for (const attr of curr.openingElement.attributes ?? []) {
+                  if (
+                    attr.type === "JSXAttribute" &&
+                    attr.name?.type === "JSXIdentifier" &&
+                    attr.name.name === "className" &&
+                    containsMaxWidthClass(attr.value)
+                  ) {
+                    context.report({
+                      node: attr,
+                      messageId: "noHandRolledCanvasWidth",
+                    });
+                    return;
+                  }
+                }
+              }
+              curr = curr.parent;
+            }
+          },
+        };
+      },
+    },
+    "no-segmented-data-checked": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow legacy data-checked on SegmentedControlItem; require explicit pressed prop so data-pressed and aria-pressed stay in sync.",
+        },
+        schema: [],
+        messages: {
+          noSegmentedDataChecked:
+            "Use the explicit pressed={boolean} prop on <SegmentedControlItem> instead of data-checked so data-pressed and aria-pressed stay synchronized.",
+        },
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        if (!normalized.endsWith(".tsx") || isTestFilePath(normalized)) {
+          return {};
+        }
+
+        return {
+          JSXOpeningElement(node) {
+            if (
+              node.name?.type !== "JSXIdentifier" ||
+              node.name.name !== "SegmentedControlItem"
+            ) {
+              return;
+            }
+            for (const attr of node.attributes ?? []) {
+              if (
+                attr.type === "JSXAttribute" &&
+                attr.name?.type === "JSXIdentifier" &&
+                attr.name.name === "data-checked"
+              ) {
+                context.report({
+                  node: attr,
+                  messageId: "noSegmentedDataChecked",
+                });
+              }
+            }
+          },
+        };
+      },
+    },
   },
 };

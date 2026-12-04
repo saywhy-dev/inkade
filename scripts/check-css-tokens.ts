@@ -12,6 +12,24 @@ const REQUIRED_INKADE_TOKENS = [
   "--corner-shape",
 ] as const;
 
+const REQUIRED_L1_LAYOUT_TOKENS = [
+  "--inkade-header-h",
+  "--inkade-subheader-h",
+  "--inkade-tabstrip-h",
+  "--inkade-mobile-nav-h",
+  "--inkade-pad-pane",
+  "--inkade-pad-row-x",
+  "--inkade-measure-narrow",
+  "--inkade-measure-default",
+  "--inkade-measure-wide",
+  "--inkade-board-lane-min",
+  "--inkade-divider",
+  "--inkade-divider-strong",
+  "--z-rail",
+  "--z-float-bar",
+  "--z-graph-legend",
+] as const;
+
 const TSX_SCAN_ROOTS = [
   "apps/web/src",
   "apps/clipper/src",
@@ -80,9 +98,35 @@ for (const root of TSX_SCAN_ROOTS) {
   }
 }
 
+// 4. Verify L1 framework layout/geometry/z-index tokens are declared in tokens.css
+const tokensCss = fs.readFileSync(path.join(ROOT, "packages/ui/src/theme/tokens.css"), "utf8");
+for (const token of REQUIRED_L1_LAYOUT_TOKENS) {
+  if (!tokensCss.includes(`${token}:`)) {
+    errors.push(
+      `packages/ui/src/theme/tokens.css is missing required L1 layout token: ${token}`,
+    );
+  }
+}
+
+// 5. Forbid skin stylesheets from declaring/overriding --inkade-* layout namespace tokens
+const SKIN_INKADE_DECL_RE = /--inkade-[a-z0-9-]+\s*:/i;
+for (const skinFile of walkFiles("packages/ui/src/vendor/skins")) {
+  if (!skinFile.endsWith(".css")) continue;
+  const lines = fs.readFileSync(path.join(ROOT, skinFile), "utf8").split("\n");
+  lines.forEach((line, idx) => {
+    if (SKIN_INKADE_DECL_RE.test(line)) {
+      errors.push(
+        `${skinFile}:${idx + 1} declares an --inkade-* layout token; skins must not override L1 --inkade-* geometry tokens (declare them exclusively in packages/ui/src/theme/tokens.css)`,
+      );
+    }
+  });
+}
+
 if (errors.length > 0) {
   console.error("CSS token & semantic hygiene check failed:\n" + errors.map((e) => `  - ${e}`).join("\n"));
   process.exit(1);
 }
 
-console.log("check:css-tokens passed (skin imports, inkade bridges, and *-text hygiene verified).");
+console.log(
+  "check:css-tokens passed (skin imports, L1 --inkade-* lock, skin namespace isolation, inkade bridges, and *-text hygiene verified).",
+);

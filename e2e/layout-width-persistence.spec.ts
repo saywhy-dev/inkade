@@ -95,27 +95,39 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    // --- /tasks: Board + Priority grouping + Centered width toggle ---
+    // --- /tasks: List centered width toggle + Board fluid WidthScope + Priority grouping ---
     await page.goto("/tasks");
+    await expect(page.getByTestId("workspace-width-toggle")).toHaveCount(0);
+
+    // Single-column List mode exposes canvas width and shrinks when set to centered
+    const fluidListBox = await page.getByTestId("tasks-body-container").boundingBox();
+    expect(fluidListBox).not.toBeNull();
+    await page.getByTestId("view-display-trigger").click();
+    await page.getByTestId("view-display-canvas-width").getByRole("button", { name: "居中" }).click();
+    await expect(
+      page.getByTestId("view-display-canvas-width").locator('[data-value="centered"]'),
+    ).toHaveAttribute("data-pressed", "");
+    await expect(
+      page.getByTestId("view-display-canvas-width").locator('[data-value="centered"]'),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    const centeredListBox = await page.getByTestId("tasks-body-container").boundingBox();
+    expect(centeredListBox).not.toBeNull();
+    expect(centeredListBox!.width).toBeLessThan(fluidListBox!.width - 100);
+
+    // Switch to Board + Priority grouping: board-or-agenda stays fluid and hides fake canvas-width toggle
     await page.getByTestId("tasks-header").getByRole("button", { name: "看板", exact: true }).click();
     await expect(page.getByTestId("tasks-board-view")).toBeVisible();
     await page.getByRole("button", { name: "按优先级" }).click();
     await expect(
       page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
     ).toBeVisible();
-
-    const fluidBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
-    expect(fluidBodyBox).not.toBeNull();
-    await expect(page.getByTestId("workspace-width-toggle")).toHaveCount(0);
+    const boardBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
+    expect(boardBodyBox).not.toBeNull();
+    expect(boardBodyBox!.width).toBeGreaterThanOrEqual(fluidListBox!.width - 4);
     await page.getByTestId("view-display-trigger").click();
-    await page.getByTestId("view-display-canvas-width").getByRole("button", { name: "居中" }).click();
-    await expect(
-      page.getByTestId("view-display-canvas-width").locator('[data-value="centered"]'),
-    ).toHaveAttribute("data-pressed", "");
+    await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
     await page.keyboard.press("Escape");
-    const centeredBodyBox = await page.getByTestId("tasks-body-container").boundingBox();
-    expect(centeredBodyBox).not.toBeNull();
-    expect(centeredBodyBox!.width).toBeLessThan(fluidBodyBox!.width - 100);
 
     // Confirm debounced Layer 3 server sync completes
     await expect
@@ -125,14 +137,24 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
       })
       .toBe("board:priority:centered");
 
-    // Reload keeps Board + Priority + Centered
+    // Reload keeps Board + Priority (fluid) and preserves Centered for List mode
     await page.reload();
     await expect(
       page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
     ).toBeVisible();
     await expect
       .poll(async () => (await page.getByTestId("tasks-body-container").boundingBox())?.width ?? 0)
-      .toBeLessThan(fluidBodyBox!.width - 100);
+      .toBeGreaterThanOrEqual(fluidListBox!.width - 4);
+
+    // Verify centered preference still takes effect when switching back to List, then restore Board
+    await page.getByTestId("tasks-header").getByRole("button", { name: "列表", exact: true }).click();
+    await expect
+      .poll(async () => (await page.getByTestId("tasks-body-container").boundingBox())?.width ?? 0)
+      .toBeLessThan(fluidListBox!.width - 100);
+    await page.getByTestId("tasks-header").getByRole("button", { name: "看板", exact: true }).click();
+    await expect(
+      page.getByTestId("tasks-board-view").locator('[data-board-column="priority:p1"]'),
+    ).toBeVisible();
 
     // Navigate away to clean /library and back via sidebar link -> still remembers Tasks preferences!
     await page.locator("aside").getByRole("link", { name: /Library/i }).first().click();

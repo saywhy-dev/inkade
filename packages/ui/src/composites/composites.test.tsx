@@ -2,9 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { initInkadeI18n } from "@inkade/i18n";
 import {
+  BoardLane,
+  BoardTrack,
   ConfirmActionDialog,
   CopyableField,
   DangerZone,
+  EditorPopoverSurface,
   EmptyState,
   FloatingBulkActionBar,
   InlineCallout,
@@ -217,5 +220,59 @@ describe("ConfirmActionDialog", () => {
     );
     expect(closedHtml).toBe("");
     expect(typeof ConfirmActionDialog).toBe("function");
+  });
+});
+
+describe("BoardTrack & BoardLane", () => {
+  it("renders unified swimlane geometry, empty fallback, drag state, and footer slot", () => {
+    const html = renderToStaticMarkup(
+      <BoardTrack>
+        <BoardLane
+          count={2}
+          footer={<span>+ Add</span>}
+          isDragOver
+          title={<span>In Progress</span>}
+        >
+          <div>Card A</div>
+        </BoardLane>
+        <BoardLane count={0} emptyLabel="No items" isEmpty title={<span>Done</span>}>
+          {null}
+        </BoardLane>
+      </BoardTrack>,
+    );
+    expect(html).toContain('data-slot="board-track"');
+    expect(html).toContain('data-slot="board-lane"');
+    expect(html).toContain('data-slot="board-lane-header"');
+    expect(html).toContain('data-slot="board-lane-footer"');
+    expect(html).toContain('data-drag-over="true"');
+    expect(html).toContain("--inkade-board-lane-min");
+    expect(html).toContain("--inkade-subheader-h");
+    expect(html).toContain("Card A");
+    expect(html).toContain("+ Add");
+    expect(html).toContain("No items");
+  });
+});
+
+describe("EditorPopoverSurface", () => {
+  it("renders all density tiers and supports form polymorphism with unified overlay tokens", () => {
+    for (const density of ["toolbar", "menu", "panel", "flush"] as const) {
+      const html = renderToStaticMarkup(
+        <EditorPopoverSurface density={density}>
+          <span>{density}</span>
+        </EditorPopoverSurface>,
+      );
+      expect(html).toContain('data-inkade-ui-overlay="true"');
+      expect(html).toContain(`data-popover-density="${density}"`);
+      expect(html).toContain("--radius-menu");
+      expect(html).toContain("--inkade-shadow-overlay");
+    }
+
+    const formHtml = renderToStaticMarkup(
+      <EditorPopoverSurface as="form" density="panel">
+        <button type="submit">Apply</button>
+      </EditorPopoverSurface>,
+    );
+    expect(formHtml.startsWith("<form ")).toBe(true);
+    expect(formHtml).toContain('data-popover-density="panel"');
   });
 });

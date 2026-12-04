@@ -119,6 +119,8 @@ export default [
       "inkade-arch/no-reexport-shim": "error",
       "inkade-arch/no-service-cycle": "error",
       "inkade-arch/no-feature-cycle": "error",
+      "inkade-arch/no-canvas-width-on-split": "error",
+      "inkade-arch/no-segmented-data-checked": "error",
       "boundaries/dependencies": [
         "error",
         {

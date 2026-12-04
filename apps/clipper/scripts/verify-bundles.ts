@@ -7,8 +7,9 @@ const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
-// Only content-loader.js is size-capped: it is injected into every page, so it must stay tiny.
-// Page scripts and styles.css are reported but not capped, to keep headroom for feature growth.
+const MAX_STYLES_CSS_BYTES = 480 * 1024;
+// content-loader.js is injected into every page so it stays tiny; styles.css stays capped
+// at 480 KB so expressive web skins or the full Control UI stylesheet can never leak into Clipper.
 const FORBIDDEN_BUNDLE_MARKERS = [
   "useVirtualizer",
   "virtual-core",
@@ -221,6 +222,10 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
   const stylesPath = join(targetDir, "styles.css");
   assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
   sizes["styles.css"] = statSync(stylesPath).size;
+  assertCondition(
+    sizes["styles.css"] <= MAX_STYLES_CSS_BYTES,
+    `${targetName}: styles.css (${(sizes["styles.css"] / 1024).toFixed(1)} KB) exceeds ${(MAX_STYLES_CSS_BYTES / 1024).toFixed(0)} KB budget — ensure expressive skins and full Control UI index.css stay out of control-ui-clipper.css`,
+  );
 
   for (const entry of readdirSync(targetDir)) {
     if (!entry.endsWith(".js")) continue;

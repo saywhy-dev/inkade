@@ -47,15 +47,25 @@ Never import `apps/*` from `packages/*`.
   `@inkade/ui` entry, never from `primitives`/`composites`, so clipper stays lean.
 - `src/primitives/` — the lightweight single barrel (`@inkade/ui/primitives`) for extensions and
   thin hosts. It must stay free of editor/heavy dependencies.
-- `src/composites/` — 11 zero-business pure UI composites (`@inkade/ui/composites`). Forbidden
+- `src/composites/` — 13 zero-business pure UI composites (`@inkade/ui/composites`, including `BoardLane`/`BoardTrack` and `EditorPopoverSurface`). Forbidden
   imports: `@inkade/core`, `@inkade/sdk`, `@tanstack/react-router`; all user-facing copy must go
   through `@inkade/i18n`.
-- `src/vendor/skins/` — vendored pure-CSS skins (`modern-apple`, `linear`); `refined` ships with
-  the npm package. `data-skin` is applied only to the app content subtree by
+- `src/vendor/skins/` — vendored pure-CSS skins (`modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`); `refined` ships with
+  the npm package (`inkade` is built-in). `data-skin` is applied only to the app content subtree by
   `<InkadeSkinBoundary>`, never to `<html>`, and the skin object never carries `colorScheme` or
   `motion`.
 - `patches/@ctrl-ui+react@0.15.0.patch` (with root `package.json` `patchedDependencies`) strips
   `lucide-react` fallbacks from Control UI; `INKADE_SKIN_ICONS` covers 100% of the consumed keys.
+
+## UI Architecture Invariants & Enforcement
+
+| Invariant | Single Source of Truth | Automated Enforcement |
+| :--- | :--- | :--- |
+| Split-pane views never wrap in `workspaceCanvasWidth` or show fake width toggles | `WidthScope` + `resolveWidthContainerClass` (`apps/web/src/features/shell/geometry.ts`) & `ViewDisplayWidthControl` | ESLint `inkade-arch/no-canvas-width-on-split` + E2E `layout-craft-gates.spec.ts` |
+| L1 shell geometry tokens (`--inkade-*`, `--z-graph-legend`) locked against skin overrides | `packages/ui/src/theme/tokens.css` | `bun run check:css-tokens` |
+| `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
+| Single responsive breakpoint & `<1440px` split-pane / right-rail exclusivity | `INKADE_BREAKPOINTS` (`packages/ui/src/lib/breakpoints.ts`) + `WorkspaceLayout.tsx` | E2E `layout-craft-gates.spec.ts` |
+| Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
 
 ## Commands
 
@@ -64,6 +74,7 @@ bun install             # Install workspace dependencies
 bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage
+bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
 bun run lint            # Enforce ESLint architecture boundaries, i18n, and UI rules
 bun run typecheck       # Typecheck all TypeScript packages
 bun test                # Run unit and integration tests

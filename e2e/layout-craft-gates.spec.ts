@@ -696,4 +696,158 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       );
     }
   });
+
+  test("V9 architecture convergence geometry gates: split-pane flush, single breakpoint, rail exclusivity, popover anchor, zero fake width options", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("v9-geom");
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `V9-Geom-${suffix}`,
+          contentMarkdown: `# V9 Geometry Gate\n\nParagraph verifying typography popover anchor and split-pane rail exclusivity.`,
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    try {
+      // Force workspaceCanvasWidth="centered" so split-pane flush-left & WidthScope are actively proven
+      const prefRes = await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { layout: { workspaceCanvasWidth: "centered" } },
+      });
+      expect(prefRes.status).toBe(200);
+
+      // 1. Split-pane flush-left wall alignment under centered preference (/threads & /library?view=list)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      for (const [route, paneTestId] of [
+        ["/threads", "threads-list-pane"],
+        ["/library?view=list", "library-list-pane"],
+      ] as const) {
+        await page.goto(route);
+        const mainEl = page.locator("main").first();
+        const paneEl = page.getByTestId(paneTestId);
+        await expect(mainEl).toBeVisible();
+        await expect(paneEl).toBeVisible();
+        const [mainBox, paneBox] = await Promise.all([mainEl.boundingBox(), paneEl.boundingBox()]);
+        expect(mainBox).not.toBeNull();
+        expect(paneBox).not.toBeNull();
+        expect(Math.abs(paneBox!.x - mainBox!.x)).toBeLessThanOrEqual(1);
+      }
+
+      // 2. Single breakpoint (768, 799, 1440): zero double header (inline fallback hidden when topbar active)
+      for (const vp of [
+        { width: 768, height: 1024 },
+        { width: 799, height: 1024 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(vp);
+        await page.goto("/library?view=list");
+        const topbar = page.locator('[data-slot="app-topbar"]').first();
+        await expect(topbar).toBeVisible();
+        const topbarBox = await topbar.boundingBox();
+        expect(topbarBox).not.toBeNull();
+        expect(topbarBox!.height).toBeLessThanOrEqual(48);
+        await expect(page.locator('[data-slot="view-header-inline"]')).toHaveCount(0);
+      }
+
+      // 3. <1440px (1280x800) split pane & desktop right rail never coexist
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`/docs/${docId}`);
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "分屏对照" }).click();
+      const splitAside = page.locator('aside[aria-label="分屏对照面板"]');
+      await expect(splitAside).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+
+      // Opening Inspector at 1280px must close split pane cleanly
+      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(1);
+      await expect(splitAside).toHaveCount(0);
+
+      // Re-opening split pane at 1280px must close right rail cleanly
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "分屏对照" }).click();
+      await expect(splitAside).toBeVisible();
+      await expect(page.locator('[data-slot="app-right-rail"]')).toHaveCount(0);
+      // Close split pane cleanly before next check
+      await splitAside.getByRole("button", { name: /关闭分屏/ }).click();
+      await expect(splitAside).toHaveCount(0);
+
+      // 4. Typography popover opens below topbar without overlapping header
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${docId}`);
+      const topbarBox = await page.locator('[data-slot="app-topbar"]').first().boundingBox();
+      expect(topbarBox).not.toBeNull();
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      await page.getByRole("menuitem", { name: "排版与阅读偏好" }).click();
+      const typoPanel = page.getByTestId("typography-popover-panel");
+      await expect(typoPanel).toBeVisible();
+      const typoBox = await typoPanel.boundingBox();
+      expect(typoBox).not.toBeNull();
+      expect(typoBox!.y).toBeGreaterThanOrEqual(topbarBox!.y + topbarBox!.height - 1);
+      await page.keyboard.press("Escape");
+
+      // 5. MasterListPane unified rounded-card rows & zero floating group border-b (/threads & /inbox)
+      for (const [route, paneTestId] of [
+        ["/threads", "threads-list-pane"],
+        ["/inbox", "inbox-list-pane"],
+      ] as const) {
+        await page.goto(route);
+        const pane = page.getByTestId(paneTestId);
+        await expect(pane).toBeVisible();
+        const groupDividerCount = await pane
+          .locator('[data-slot="master-list-group-header"]')
+          .evaluateAll((els) =>
+            els.filter((el) => Number.parseFloat(getComputedStyle(el).borderBottomWidth) > 0).length,
+          );
+        expect(groupDividerCount).toBe(0);
+      }
+
+      // 6. Width option honesty: zero fake options on split-pane/board; active on grid/trash/daily
+      await page.goto("/library?view=list");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      await page.goto("/library?view=board");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      await page.goto("/library?view=grid");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      await page.goto("/trash");
+      await page.getByTestId("view-display-trigger").click();
+      await expect(page.getByTestId("view-display-canvas-width")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      await page.goto("/daily");
+      await page.getByTestId("view-display-trigger").click();
+      const dailyMeasure = page.getByTestId("view-display-reader-measure");
+      await expect(dailyMeasure).toBeVisible();
+      await expect(dailyMeasure.locator('[data-value="65ch"]')).toBeVisible();
+      await expect(dailyMeasure.locator('[data-value="72ch"]')).toBeVisible();
+      await expect(dailyMeasure.locator('[data-value="88ch"]')).toBeVisible();
+      await expect(dailyMeasure.locator('[data-value="full"]')).toBeVisible();
+      await page.keyboard.press("Escape");
+    } finally {
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: { layout: { workspaceCanvasWidth: "fluid" } },
+      }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
 });

@@ -26,15 +26,20 @@
      - **Inbox（收件箱）**：统一承接异常阻塞（红点角标由单一数据源 `WorkspaceSummary` / `useUnifiedWorkspaceBadges` 驱动）、静默变更与剪藏；
      - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces（`tone="tinted"` 轻量柔和图标） / Views / Tags** 目录树；
    - 底部常驻实用工具条（`SidebarFooterUtilities`：实时同步状态、主题切换、废纸篓、快捷键速查、设置弹窗；常驻大型引导卡不再长期占据侧栏）。
-2. **中栏：单层 `44px` 顶栏 + 等高 `40px` (`h-10`) 栏头对齐与自适应画布**
-   - 桌面端顶部统一收敛为单层 `44px`（`h-11`）无缝顶栏：页面头部标题、核心筛选与操作通过 `PageHeaderSlot` Portal 直接注入顶栏中心插槽，不额外堆叠双层二级大顶栏；当处于 `< md` 窄屏或 `embed=1&hide=topbar` 宿主嵌入态时，`PageHeaderSlot` 自动退化回 `[data-slot="page-header-slot-fallback"]` 行内头部；进入 `/docs/*` 时顶栏隐藏冗余 `+ 快记` 并统一文档右轨触发器为 `28×28`（`size="icon-sm"`）纯单色图标；
-   - 在 `Library` 列表双栏视图下：中间列表栏（默认 `288px`，`248–420px` 可拖拽）头部精简为单行 `40px`（`h-10`：`搜索 + 类型下拉过滤菜单 + 排序`），与右侧嵌入文档 `40px`（`h-10`）栏头边缘对齐；列表卡片将文档类型图标右移，左侧严格对齐标题与摘要，悬停或选中态平滑浮现复选框；
-   - 响应式 3/4 栏自适应规则：在 `2xl`（`>= 1536px`）宽屏下支持「左导航 + 中列表 + 正文 + 右 Inspector」四栏共存；在 `< 1536px`（`md`..`2xl`）打开右轨时自动折叠中栏列表（并通过文档左角标支持一键切换展开），避免挤压正文版心；
-   - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`）收口，文档阅读排版配置收口至文档「更多 (`More ...`)」菜单中的弹窗，去掉冗杂的顶栏宽度切换与浮动滚动计数器；
-   - `Daily`：沉浸居中的每日大纲画布（最大行宽 `760px`），按需展开 `AgentComposerPanel` 与 `DailyFocusRail`，已移除冗余周日历带；
-   - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），无装饰性左侧优先级彩条（`TaskItemCard` 采用纯灰阶平铺与柔和 `--surface-active` 选中态）；
+2. **中栏：单层 `44px` 顶栏 + 等高 `40px` (`--inkade-subheader-h`) 栏头对齐与 `WidthScope` 宽度契约**
+   - 桌面端统一以 `INKADE_BREAKPOINTS`（`md = 768px`、`lg = 1024px`、`xl = 1280px`、`2xl = 1536px`）作为单一响应式断点源，消除 `768–799px` 双层顶栏空窗；顶部统一收敛为单层 `44px`（`--inkade-header-h`）无缝顶栏，`< md` 窄屏或 `embed=1&hide=topbar` 时通过 `ViewHeaderVariantProvider` 退化为行内头部；
+   - **页面宽度治理单一真源（`WidthScope` / `resolveWidthContainerClass`）**：
+     - `split-pane`（`Inbox` / `Library list` / `Threads status`）：始终贴左全宽 `max-w-none`，禁止套 `mx-auto max-w-*` 或在 `ViewDisplayPopover` 暴露无效的画布宽度选项（由 `inkade-arch/no-canvas-width-on-split` 守卫）；
+     - `board-or-agenda`（`Library board|table` / `Tasks board|agenda` / `Daily kanban`）：始终铺满流体宽 `max-w-none`；
+     - `single-column`（`Library grid` / `Tasks list` / `Threads conflicts` / `Trash`）：真实响应 `workspaceCanvasWidth`（`fluid` vs `centered 960px`）；
+     - `reader`（`DocumentDetail` / `Daily outline|tasks`）：统一由 4 档 `readerMeasure`（`65ch` / `72ch` / `88ch` / `full`）经 `--inkade-measure-*` L1 令牌驱动；
+   - **`MasterListPane` 统一槽位与圆角卡片范式**：`Inbox` / `Library(list)` / `Threads` 共享 `MasterListPane`、`MasterListBody`、`MasterListGroupHeader`、`MasterListRow`；采用 `40px` 等高栏头 + `p-2` 留白圆角卡片行（无组头浮动 `border-b`、无多余左侧 `border-l`）；
+   - **分屏与右轨互斥守卫**：在 `< 1440px` 视口下，`WorkspaceSplitPane` 与桌面端右轨严格互斥，打开任一方自动收起另一方；
+   - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`，判别联合 `ViewDisplayWidthControl`）收口，文档阅读排版配置以锚定 `Popover` 挂在操作组下方不遮挡顶栏；
+   - `Daily`：沉浸居中的每日大纲画布（支持完整 4 档 `readerMeasure`），按需展开 `AgentComposerPanel` 与 `DailyFocusRail`；
+   - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），行内前置多选复选框（桌面与触屏可达，无负偏移裁切），看板泳道与 `Library` 看板共享 `BoardTrack`/`BoardLane`；
    - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或点击工具栏图标进入编辑态；
-   - `Threads`：`340px` 精简列表栏配三段式 `divide-y` 无框绑定详情与静态审计摘要。
+   - `Threads`：`340px` 精简列表栏配无框绑定详情与静态审计摘要。
 3. **右栏：互斥单轨上下文容器与三标签统一可编辑 Inspector（`DocumentInspectorPanel`，默认 `340px`）**
    - 右侧上下文轨在桌面端严格互斥（同一时刻 `[data-slot="app-right-rail"]` 最多存在 `1` 个），在 **Focus（今日焦点） / TOC（文档大纲） / Inspector / Ask** 之间自动切换或让位；无宿主 `toggleInspector` 的 Mode B/C 嵌入场景自动降级为右滑 `Drawer` 打开同一 `DocumentInspectorPanel`；
    - `DocumentInspectorPanel` 位于 `@inkade/views`，收口文档全部元信息并采用 3 个正交极简文本 Tab：
@@ -118,7 +123,9 @@ packages/ui/src/
 │   ├── labels.ts                # controlUi.* i18n 槽位
 │   └── adapters/                # Inkade → Control UI 无缝适配器（props/命名兼容）
 ├── primitives/                  # 轻量单一 Barrel（@inkade/ui/primitives，Clipper 入口）
-├── composites/                  # 11 组零业务纯 UI 组合件（@inkade/ui/composites）
+├── composites/                  # 13 组零业务纯 UI 组合件（@inkade/ui/composites）
+│   ├── BoardLane.tsx            # BoardTrack / BoardLane 统一看板泳道
+│   ├── EditorPopoverSurface.tsx # 编辑器与阅读器浮层统一视觉壳（4 档密度）
 │   ├── TagChipsInput.tsx        # renderTag 注入，默认纯 Badge chip
 │   ├── SettingRow.tsx           # SettingsGroup / SettingRow / DangerZone / SectionHeader
 │   ├── FloatingBulkActionBar.tsx
@@ -130,8 +137,8 @@ packages/ui/src/
 │   ├── InlineCallout.tsx
 │   ├── SidebarHoverPeek.tsx
 │   └── KbdChordGroup.tsx
-├── vendor/skins/                # 官方纯 CSS 皮肤（modern-apple / linear；refined 随 npm 包）
-├── theme/tokens.css             # Inkade 亮/暗/四表面/四强调色 + 字体/动效/radius 种子
+├── vendor/skins/                # 9 套官方纯 CSS 皮肤（modern-apple / linear / sketch / cuicui / mastra / rig / xp / windows-98 / refined 随 npm 包）
+├── theme/tokens.css             # L1 锁死壳层几何 (--inkade-*) + 亮/暗/四表面/四强调色 + 字体/动效/radius 种子
 └── index.ts                     # 显式命名导出（0 行 export *）
 ```
 
@@ -142,7 +149,8 @@ packages/ui/src/
 - **表面、圆角与层级哲学（继承 `cosscom/ui` 与 Linear/Craft/Raycast 高密度克制原则）**：
   - 90% 界面保持中性灰阶与清晰留白：亮色背景 `#ffffff`、侧栏 `neutral-50`，边框使用极细半透明 `--alpha(var(--color-black) / 8%)`；引入语义选中底色 `--surface-active` 区分柔和选中态与悬浮高亮态；
   - 统一 `1x` 圆角收敛策略：卡片与面板收敛至 `rounded-lg`，列表行、按钮与命令项收敛至 `rounded-md`；`Card` 与 `Empty` 原语默认保持扁平无强阴影，禁用多套嵌套双框与重装饰外框；
-  - `Badge` 与 `TagPill` 默认采用无边框轻底色样式（仅按需传递语义变体），列表/看板/任务行严禁使用装饰性左侧优先级彩条（由 ESLint `inkade-arch/no-priority-left-stripe` 守卫），顶栏与导航铬严禁使用滚动数字计数动效（由 ESLint `inkade-arch/no-toolbar-odometer` 守卫）；
+  - `Badge` 与 `TagPill` 默认采用无边框轻底色样式（仅按需传递语义变体），任务行与卡片避免重装饰左侧彩条，顶栏与导航铬保持静态可读计数；
+  - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；Clipper CSS 体积上限 `<= 480 KB`（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
   - 暗色模式绝不使用刺眼纯黑 `#000`，采用 `coss` 柔暖炭灰（`color-mix(in srgb, neutral-950 95%, white)`）配 `--alpha(white / 6%)` 边框，保护长时间代码与长文阅读体验。
 - **语义色克制（仅用于状态与信号）**：
   - `queued` → Neutral 灰；
@@ -163,24 +171,20 @@ packages/ui/src/
 4. **结构化加载与空状态**：禁止全屏粗暴 spinner，使用匹配真实排版的 `Skeleton` 与指导明确操作路径的 `Empty` 状态卡片。
 5. **键盘与无障碍**：基于 Base UI 原生 ARIA 与焦点管理，所有模态框、浮层、下拉菜单、侧滑抽屉均支持键盘闭环操作。
 
-### 4.3 多皮肤架构（4 Surface × 4 Accent × 4 Skin）
+### 4.4 多皮肤架构（4 Surface × 4 Accent × 10 Skin）
 
 - **四种 Inkade Surface**（Paper Light / Night / Slate / Sepia）由 `html` 的 `data-surface` / `data-paper` 驱动；
-  **四种强调色**（indigo / sage / terracotta / mono）由 `data-accent` 驱动；**四套 Control UI Skin**
-  （`inkade` / `refined` / `modern-apple` / `linear`）由内容子树根 `<div data-skin>` 驱动，互不叠加作用域。
+  **四种强调色**（indigo / sage / terracotta / mono）由 `data-accent` 驱动；**十套 Control UI 纯 CSS Skin**
+  （4 Standard：`inkade` / `refined` / `modern-apple` / `linear`；6 Expressive：`sketch` / `cuicui` / `mastra` / `rig` / `xp` / `windows-98`）由内容子树根 `<div data-skin>` 驱动，互不叠加作用域。
+- **L1/L2 Token 命名空间隔离**：壳层几何与层级（`--inkade-header-h` / `--inkade-subheader-h` / `--inkade-divider` / `--inkade-measure-*` / `--inkade-board-lane-min` / `--z-graph-legend` 等 15 个 L1 令牌）在 `tokens.css` 锁死，皮肤目录禁止声明任何 `--inkade-*` 变量（`check:css-tokens` 强守卫）；固定浅色怀旧皮肤（`xp` / `windows-98`）声明 `color-scheme: light` 防止暗色模式下的原生控件反色。
 - `<InkadeSkinBoundary skin={createInkadeSkin({ id: uiSkinId })}>` 只渲染 `<div data-skin={id}>`；
   `skin.id` 必须与 DOM 属性逐字一致，`data-skin` 严禁挂到 `<html>`，skin 对象严禁携带
   `colorScheme` / `motion`（否则会劫持 `.dark` 与 `data-motion="reduced-pulse"`）。
 - **圆角种子代数**：`[data-skin="inkade"]` 内 `--radius: 3px` 为种子，`--radius-control/field/panel/scene`
-  显式锁定为 6/6/10/12px；其余皮肤使用各自 `theme.css` 的 `--radius` 种子（refined 10px、
-  modern-apple 10px、linear 4px），由各皮肤 `[data-skin][data-skin]` 规则覆盖，绝不继承
-  Inkade `:root` 的结果值 `--radius: 6px` 造成 6 倍膨胀。
-- **字体栈**：每个非 inkade 皮肤显式重申 `"Inter", "PingFang SC", "Noto Sans SC"`，避免皮肤自带的
-  `--font-sans` 丢失中文回退。
-- **双层 Token 桥接**：`theme.css` 的 `:where(:root, [data-skin])` 为 0 特异性，Inkade `:root` 与
-  `[data-skin="inkade"]` 桥接（8 个 `--z-*`、`--font-*`、实体 `--muted/--accent/--secondary`）始终生效；
-  Inkade 侧浮层层级统一使用 `--inkade-shadow-overlay`（避免与 CU `@theme inline` 冲突）。
-- **设置入口**：`AppearanceSettings` 提供「界面皮肤」选择组，持久化于 `preferences-store.uiSkinId`。
+  显式锁定为 6/6/10/12px；其余皮肤使用各自 `theme.css` 的 `--radius` 种子，由各皮肤 `[data-skin][data-skin]` 规则覆盖，绝不继承 Inkade `:root` 的结果值造成膨胀。
+- **字体栈**：每个非 inkade 皮肤显式重申 `"Inter", "PingFang SC", "Noto Sans SC"`，避免皮肤自带的 `--font-sans` 丢失中文回退。
+- **双层 Token 桥接与 Prose 分层**：`theme.css` 的 `:where(:root, [data-skin])` 为 0 特异性，Inkade `:root` 与 `[data-skin="inkade"]` 桥接始终生效；`prose.css` 通过 `@layer components` 声明 `.inkade-prose` 默认宽，允许外层 `resolveReaderMeasureClass` 工具类干净覆盖；Inkade 侧浮层层级统一使用 `--inkade-shadow-overlay`。
+- **设置入口**：`AppearanceSettings` 诚实区分「本设备外观（主题/壳层/表面/强调色/10 套皮肤悬浮预览/动效）」与「阅读与工作区偏好（跨设备同步：字体/字号/阅读版心/工作台画布宽度/标签页）」。
 
 ### 6.3 Control UI 上游升级常青 SOP（5 步标准流，锁定基线 `@ctrl-ui/react@0.15.0`）
 

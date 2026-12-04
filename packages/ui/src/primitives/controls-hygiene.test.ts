@@ -18,9 +18,11 @@ import {
   MenuTrigger,
   Popover,
   PopoverTrigger,
+  ScrubInput,
   Switch,
   Textarea,
 } from "./index.ts";
+import { ResizeHandle } from "./resize-handle.tsx";
 import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../control-ui/adapters/inkade-select.tsx";
@@ -301,5 +303,58 @@ describe("controls-hygiene", () => {
 
     expect(libraryPageSource).toContain('testId="library-bulk-bar"');
     expect(libraryPageSource).toContain("FloatingBulkActionBar");
+  });
+
+  it("enforces V9 Wave 1 adapter hygiene, height parity, SegmentedControl aria-pressed, and focus-visible rings", () => {
+    const legacyPressedHtml = renderToStaticMarkup(
+      React.createElement(
+        SegmentedControl,
+        { size: "sm" },
+        React.createElement(SegmentedControlItem, { "data-pressed": "" } as React.ComponentProps<typeof SegmentedControlItem>, "LegacyActive"),
+        React.createElement(SegmentedControlItem, { role: "tab", "aria-selected": true }, "TabItem"),
+      ),
+    );
+    expect(legacyPressedHtml).toContain('aria-pressed="true"');
+    expect(legacyPressedHtml).toContain('role="tab"');
+    expect(legacyPressedHtml).not.toContain('role="tab" aria-pressed');
+
+    const scrollHtml = renderToStaticMarkup(
+      React.createElement(
+        ScrollArea,
+        { opticalFade: true, overscrollContain: true, fill: true, viewportClassName: "qa-clean-vp" },
+        React.createElement("div", null, "Content"),
+      ),
+    );
+    expect(scrollHtml).toContain("qa-clean-vp");
+    expect(scrollHtml).not.toContain("opticalFade");
+    expect(scrollHtml).not.toContain("overscrollContain");
+
+    const lgInputHtml = renderToStaticMarkup(
+      React.createElement(Input, { placeholder: "Large", size: "lg" }),
+    );
+    expect(lgInputHtml).toContain("h-10");
+    expect(lgInputHtml).toContain("sm:h-9");
+
+    const lgSelectHtml = renderToStaticMarkup(
+      React.createElement(
+        Select,
+        { defaultValue: "a" },
+        React.createElement(SelectTrigger, { size: "lg" }, React.createElement(SelectValue)),
+      ),
+    );
+    expect(lgSelectHtml).toContain("h-10");
+    expect(lgSelectHtml).toContain("sm:h-9");
+
+    const resizeHtml = renderToStaticMarkup(
+      React.createElement(ResizeHandle, { ariaLabel: "Resize pane", onResizeDelta: () => {} }),
+    );
+    expect(resizeHtml).toContain('role="separator"');
+    expect(resizeHtml).toContain("focus-visible:outline-2");
+
+    const scrubHtml = renderToStaticMarkup(
+      React.createElement(ScrubInput, { label: "W", max: 100, min: 0, onChange: () => {}, value: 50 }),
+    );
+    expect(scrubHtml).toContain('role="slider"');
+    expect(scrubHtml).toContain("focus-visible:outline-2");
   });
 });
