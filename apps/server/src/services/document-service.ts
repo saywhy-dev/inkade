@@ -430,20 +430,16 @@ export class DocumentService {
     );
   }
 
-  async updateDocument(
+  private validateDocumentUpdateScopes(
     principal: Principal,
-    documentId: DocumentId,
+    current: DocumentRecord,
     input: UpdateDocumentInput,
-    ctx?: ExecutionContext,
-  ): Promise<DocumentRecord> {
-    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
-    if (!current) {
-      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
-    }
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+  ): void {
     if (current.trashedAt !== null) {
       throw new InkadeError(
         "CONFLICT",
-        `Document "${documentId}" is in trash and must be restored before updating`,
+        `Document "${current.id}" is in trash and must be restored before updating`,
       );
     }
     if (
@@ -456,7 +452,6 @@ export class DocumentService {
         "Outline documents must be mutated via outline node operations",
       );
     }
-    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
 
     assertScope(
       principal.scope,
@@ -486,6 +481,209 @@ export class DocumentService {
         allSpaces,
       );
     }
+  }
+
+  private async syncOutlineBacklinkNodes(
+    principal: Principal,
+    srcDoc: DocumentRecord,
+    latestVersion: number,
+    oldTitle: string,
+    oldSlug: string,
+    newTitle: string,
+    changeSummary: string,
+    now: string,
+  ): Promise<boolean> {
+    const srcNodes = await this.repos.outlineRepo.listOutlineNodes(srcDoc.id);
+    let outlineChanged = false;
+    for (const node of srcNodes) {
+      const contentRewrite = rewriteWikilinksTitle(node.contentMarkdown, oldTitle, oldSlug, newTitle);
+      const prevNoteMd = node.noteMarkdown ?? "";
+      const noteRewrite = prevNoteMd
+        ? rewriteWikilinksTitle(prevNoteMd, oldTitle, oldSlug, newTitle)
+        : { markdown: "", changed: false };
+      if (!contentRewrite.changed && !noteRewrite.changed) {
+        continue;
+      }
+      if (!outlineChanged) {
+        await this.repos.revisionLinkRepo.ensureOutlineBaselineRevision(
+          { id: srcDoc.id, version: latestVersion, createdAt: srcDoc.createdAt },
+          now,
+        );
+        outlineChanged = true;
+      }
+      await this.repos.outlineRepo.updateOutlineNode(
+        principal.workspaceId,
+        srcDoc.id,
+        node.id,
+        {
+          ...(contentRewrite.changed ? { contentMarkdown: contentRewrite.markdown } : {}),
+          ...(noteRewrite.changed ? { noteMarkdown: noteRewrite.markdown } : {}),
+        },
+        { recordRevision: false, timestamp: now },
+      );
+    }
+
+    if (outlineChanged) {
+      await this.repos.revisionLinkRepo.recordOutlinePostMutationRevision({
+        documentId: srcDoc.id,
+        currentVersion: latestVersion,
+        actorType: principal.actorType,
+        actorId: principal.actorId,
+        changeSummary,
+        ts: now,
+      });
+    }
+    return outlineChanged;
+  }
+
+  private async syncRenamedDocumentBacklinks(
+    principal: Principal,
+    documentId: DocumentId,
+    current: DocumentRecord,
+    newTitle: string,
+    allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+  ): Promise<DocumentRecord[]> {
+    const candidateSrcIds = await this.repos.revisionLinkRepo.listIncomingLinkSourceDocIds(
+      principal.workspaceId,
+      documentId,
+      current.title,
+    );
+    const now = new Date().toISOString();
+    const isUnrestrictedAdmin =
+      principal.scope.permission === "admin" &&
+      principal.scope.spaceIds === "*" &&
+      (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
+      principal.scope.allowedKinds === undefined;
+
+    const touchedSources: DocumentRecord[] = [];
+    for (const srcId of candidateSrcIds) {
+      if (srcId === documentId) continue;
+      const srcDoc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
+      if (!srcDoc || srcDoc.trashedAt !== null) continue;
+      if (
+        !isUnrestrictedAdmin &&
+        !evaluateScopeAccess(
+          principal.scope,
+          "write",
+          { spaceId: srcDoc.spaceId, kind: srcDoc.kind, tags: srcDoc.tags },
+          allSpaces,
+        ).allowed
+      ) {
+        continue;
+      }
+
+      let srcModified = false;
+      let latestVersion = srcDoc.version;
+      const changeSummary = `Synced wikilink title "${current.title}" -> "${newTitle}"`;
+
+      if (srcDoc.contentMarkdown) {
+        const rewriteRes = rewriteWikilinksTitle(
+          srcDoc.contentMarkdown,
+          current.title,
+          current.slug,
+          newTitle,
+        );
+        if (rewriteRes.changed && rewriteRes.markdown !== srcDoc.contentMarkdown) {
+          const updatedSrc = await this.repos.documentRepo.updateDocument(
+            principal.workspaceId,
+            srcDoc.id,
+            {
+              contentMarkdown: rewriteRes.markdown,
+              changeSummary,
+              unreadAgentUpdate: srcDoc.unreadAgentUpdate,
+            },
+            { actorType: principal.actorType, actorId: principal.actorId },
+          );
+          latestVersion = updatedSrc.version;
+          srcModified = true;
+        }
+      }
+
+      if (srcDoc.kind === "outline") {
+        const outlineChanged = await this.syncOutlineBacklinkNodes(
+          principal,
+          srcDoc,
+          latestVersion,
+          current.title,
+          current.slug,
+          newTitle,
+          changeSummary,
+          now,
+        );
+        if (outlineChanged) srcModified = true;
+      }
+
+      if (srcModified) {
+        const refreshedSrc = await this.repos.documentRepo.getDocumentById(
+          principal.workspaceId,
+          srcDoc.id,
+        );
+        if (refreshedSrc) touchedSources.push(refreshedSrc);
+      }
+    }
+    return touchedSources;
+  }
+
+  private async recordDocumentUpdateAudit(
+    principal: Principal,
+    current: DocumentRecord,
+    updated: DocumentRecord,
+    beforeRev: DocumentRevision | null,
+    changeSummary: string | null | undefined,
+    ctx?: ExecutionContext,
+  ): Promise<void> {
+    if (updated.version !== current.version) {
+      const afterRev = await this.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
+      await this.auditService?.captureOrRecord(
+        principal,
+        {
+          spaceId: updated.spaceId,
+          documentId: updated.id,
+          beforeRevisionId: beforeRev?.id ?? null,
+          afterRevisionId: afterRev?.id ?? null,
+          diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
+          reversible: Boolean(beforeRev && afterRev),
+          irreversibleReason:
+            beforeRev && afterRev ? null : "Missing before/after revision snapshot",
+          summary: changeSummary ?? `Updated "${updated.title}" (v${updated.version})`,
+          fallbackAction: "document.update",
+          fallbackResource: `document:${updated.id}`,
+        },
+        ctx,
+      );
+      return;
+    }
+
+    await this.auditService?.captureOrRecord(
+      principal,
+      {
+        spaceId: updated.spaceId,
+        documentId: updated.id,
+        beforeRevisionId: null,
+        afterRevisionId: null,
+        diffPreview: null,
+        reversible: false,
+        irreversibleReason: "Metadata update did not create a content revision",
+        summary: `Updated metadata on "${updated.title}"`,
+        fallbackAction: "document.update",
+        fallbackResource: `document:${updated.id}`,
+      },
+      ctx,
+    );
+  }
+
+  async updateDocument(
+    principal: Principal,
+    documentId: DocumentId,
+    input: UpdateDocumentInput,
+    ctx?: ExecutionContext,
+  ): Promise<DocumentRecord> {
+    const current = await this.repos.documentRepo.getDocumentById(principal.workspaceId, documentId);
+    if (!current) {
+      throw new InkadeError("NOT_FOUND", `Document "${documentId}" not found`);
+    }
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    this.validateDocumentUpdateScopes(principal, current, input, allSpaces);
 
     const targetSpaceId = input.spaceId ?? current.spaceId;
     const normalizedProperties = await this.normalizePropertiesInput(
@@ -516,128 +714,16 @@ export class DocumentService {
           executionMode: batchCtx?.executionMode,
         },
       );
-
-      const touchedSources: DocumentRecord[] = [];
-      if (input.syncBacklinks && input.title && input.title !== current.title) {
-        const candidateSrcIds = await this.repos.revisionLinkRepo.listIncomingLinkSourceDocIds(
-          principal.workspaceId,
-          documentId,
-          current.title,
-        );
-        const now = new Date().toISOString();
-        const isUnrestrictedAdmin =
-          principal.scope.permission === "admin" &&
-          principal.scope.spaceIds === "*" &&
-          (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
-          principal.scope.allowedKinds === undefined;
-
-        for (const srcId of candidateSrcIds) {
-          if (srcId === documentId) continue;
-          const srcDoc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
-          if (!srcDoc || srcDoc.trashedAt !== null) continue;
-          if (
-            !isUnrestrictedAdmin &&
-            !evaluateScopeAccess(
-              principal.scope,
-              "write",
-              { spaceId: srcDoc.spaceId, kind: srcDoc.kind, tags: srcDoc.tags },
-              allSpaces,
-            ).allowed
-          ) {
-            continue;
-          }
-
-          let srcModified = false;
-          let latestVersion = srcDoc.version;
-          const changeSummary = `Synced wikilink title "${current.title}" -> "${input.title}"`;
-
-          if (srcDoc.contentMarkdown) {
-            const rewriteRes = rewriteWikilinksTitle(
-              srcDoc.contentMarkdown,
-              current.title,
-              current.slug,
+      const touchedSources =
+        input.syncBacklinks && input.title && input.title !== current.title
+          ? await this.syncRenamedDocumentBacklinks(
+              principal,
+              documentId,
+              current,
               input.title,
-            );
-            if (rewriteRes.changed && rewriteRes.markdown !== srcDoc.contentMarkdown) {
-              const updatedSrc = await this.repos.documentRepo.updateDocument(
-                principal.workspaceId,
-                srcDoc.id,
-                {
-                  contentMarkdown: rewriteRes.markdown,
-                  changeSummary,
-                  unreadAgentUpdate: srcDoc.unreadAgentUpdate,
-                },
-                {
-                  actorType: principal.actorType,
-                  actorId: principal.actorId,
-                },
-              );
-              latestVersion = updatedSrc.version;
-              srcModified = true;
-            }
-          }
-
-          if (srcDoc.kind === "outline") {
-            const srcNodes = await this.repos.outlineRepo.listOutlineNodes(srcDoc.id);
-            let outlineChanged = false;
-            for (const node of srcNodes) {
-              const contentRewrite = rewriteWikilinksTitle(
-                node.contentMarkdown,
-                current.title,
-                current.slug,
-                input.title,
-              );
-              const prevNoteMd = node.noteMarkdown ?? "";
-              const noteRewrite = prevNoteMd
-                ? rewriteWikilinksTitle(prevNoteMd, current.title, current.slug, input.title)
-                : { markdown: "", changed: false };
-              if (!contentRewrite.changed && !noteRewrite.changed) {
-                continue;
-              }
-              if (!outlineChanged) {
-                await this.repos.revisionLinkRepo.ensureOutlineBaselineRevision(
-                  { id: srcDoc.id, version: latestVersion, createdAt: srcDoc.createdAt },
-                  now,
-                );
-                outlineChanged = true;
-              }
-              await this.repos.outlineRepo.updateOutlineNode(
-                principal.workspaceId,
-                srcDoc.id,
-                node.id,
-                {
-                  ...(contentRewrite.changed ? { contentMarkdown: contentRewrite.markdown } : {}),
-                  ...(noteRewrite.changed ? { noteMarkdown: noteRewrite.markdown } : {}),
-                },
-                { recordRevision: false, timestamp: now },
-              );
-            }
-
-            if (outlineChanged) {
-              await this.repos.revisionLinkRepo.recordOutlinePostMutationRevision({
-                documentId: srcDoc.id,
-                currentVersion: latestVersion,
-                actorType: principal.actorType,
-                actorId: principal.actorId,
-                changeSummary,
-                ts: now,
-              });
-              srcModified = true;
-            }
-          }
-
-          if (srcModified) {
-            const refreshedSrc = await this.repos.documentRepo.getDocumentById(
-              principal.workspaceId,
-              srcDoc.id,
-            );
-            if (refreshedSrc) {
-              touchedSources.push(refreshedSrc);
-            }
-          }
-        }
-      }
-
+              allSpaces,
+            )
+          : [];
       return { beforeRev: preRev, updated: nextDoc, updatedBacklinkSources: touchedSources };
     });
 
@@ -655,43 +741,14 @@ export class DocumentService {
       this.onDocumentChanged?.(principal.workspaceId, afterSrc.id);
     }
 
-    if (updated.version !== current.version) {
-      const afterRev = await this.repos.revisionLinkRepo.getRevision(updated.id, updated.version);
-      await this.auditService?.captureOrRecord(
-        principal,
-        {
-          spaceId: updated.spaceId,
-          documentId: updated.id,
-          beforeRevisionId: beforeRev?.id ?? null,
-          afterRevisionId: afterRev?.id ?? null,
-          diffPreview: buildCompactDiffPreview(current.contentMarkdown, updated.contentMarkdown),
-          reversible: Boolean(beforeRev && afterRev),
-          irreversibleReason:
-            beforeRev && afterRev ? null : "Missing before/after revision snapshot",
-          summary: input.changeSummary ?? `Updated "${updated.title}" (v${updated.version})`,
-          fallbackAction: "document.update",
-          fallbackResource: `document:${updated.id}`,
-        },
-        ctx,
-      );
-    } else {
-      await this.auditService?.captureOrRecord(
-        principal,
-        {
-          spaceId: updated.spaceId,
-          documentId: updated.id,
-          beforeRevisionId: null,
-          afterRevisionId: null,
-          diffPreview: null,
-          reversible: false,
-          irreversibleReason: "Metadata update did not create a content revision",
-          summary: `Updated metadata on "${updated.title}"`,
-          fallbackAction: "document.update",
-          fallbackResource: `document:${updated.id}`,
-        },
-        ctx,
-      );
-    }
+    await this.recordDocumentUpdateAudit(
+      principal,
+      current,
+      updated,
+      beforeRev,
+      input.changeSummary,
+      ctx,
+    );
 
     this.sseHub.publish({
       type: "entity.changed",
@@ -704,13 +761,54 @@ export class DocumentService {
       payload: { entity: "document", action: "updated", entityId: updated.id },
     });
     this.onDocumentChanged?.(principal.workspaceId, updated.id);
-    await this.wakeService?.claimUnownedForDocumentWrite(
-      principal,
-      updated.id,
-      ctx?.bridgeContext,
-    );
+    await this.wakeService?.claimUnownedForDocumentWrite(principal, updated.id, ctx?.bridgeContext);
 
     return updated;
+  }
+
+  private resolvePatchedSectionMarkdown(
+    current: DocumentRecord,
+    input: PatchDocumentSectionInput,
+  ): { readonly nextMarkdown: string; readonly targetLabel: string } {
+    const targetPendingId =
+      typeof input.targetPendingId === "string" && input.targetPendingId.trim().length > 0
+        ? input.targetPendingId.trim()
+        : undefined;
+
+    if (targetPendingId) {
+      const replaced = replacePendingBlock(current.contentMarkdown, targetPendingId, input.markdown);
+      if (!replaced.ok) {
+        throw new InkadeError(
+          "CONFLICT",
+          `Pending block "${targetPendingId}" was not found in document "${current.id}" (it may have been removed or converted to prose by a human)`,
+          {
+            reason: replaced.reason,
+            targetPendingId,
+            remainingPendingIds: extractPendingBlocks(current.contentMarkdown).map((b) => b.id),
+          },
+        );
+      }
+      return { nextMarkdown: replaced.markdown, targetLabel: `pending:${targetPendingId}` };
+    }
+
+    if (input.headingPath) {
+      const nextMarkdown = patchMarkdownSection(
+        current.contentMarkdown,
+        input.headingPath,
+        input.mode ?? "replace",
+        input.markdown,
+        { createIfMissing: input.createIfMissing },
+      );
+      const targetLabel = Array.isArray(input.headingPath)
+        ? input.headingPath.join(" > ")
+        : input.headingPath;
+      return { nextMarkdown, targetLabel };
+    }
+
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Either targetPendingId or headingPath must be provided",
+    );
   }
 
   async patchDocumentSection(
@@ -752,46 +850,7 @@ export class DocumentService {
       );
     }
 
-    const targetPendingId =
-      typeof input.targetPendingId === "string" && input.targetPendingId.trim().length > 0
-        ? input.targetPendingId.trim()
-        : undefined;
-
-    let nextMarkdown: string;
-    if (targetPendingId) {
-      const replaced = replacePendingBlock(current.contentMarkdown, targetPendingId, input.markdown);
-      if (!replaced.ok) {
-        throw new InkadeError(
-          "CONFLICT",
-          `Pending block "${targetPendingId}" was not found in document "${documentId}" (it may have been removed or converted to prose by a human)`,
-          {
-            reason: replaced.reason,
-            targetPendingId,
-            remainingPendingIds: extractPendingBlocks(current.contentMarkdown).map((b) => b.id),
-          },
-        );
-      }
-      nextMarkdown = replaced.markdown;
-    } else if (input.headingPath) {
-      nextMarkdown = patchMarkdownSection(
-        current.contentMarkdown,
-        input.headingPath,
-        input.mode ?? "replace",
-        input.markdown,
-        { createIfMissing: input.createIfMissing },
-      );
-    } else {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        "Either targetPendingId or headingPath must be provided",
-      );
-    }
-
-    const targetLabel = targetPendingId
-      ? `pending:${targetPendingId}`
-      : Array.isArray(input.headingPath)
-        ? input.headingPath.join(" > ")
-        : (input.headingPath ?? "section");
+    const { nextMarkdown, targetLabel } = this.resolvePatchedSectionMarkdown(current, input);
 
     const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
     const beforeRev = await this.repos.revisionLinkRepo.getLatestRevision(documentId);
@@ -1355,6 +1414,58 @@ export class DocumentService {
     return { article, updatedNode };
   }
 
+  private async linkWikilinkToOutline(
+    principal: Principal,
+    sourceDoc: DocumentRecord,
+    wikilink: string,
+    ctx?: ExecutionContext,
+  ): Promise<{
+    readonly document: DocumentRecord;
+    readonly linked: boolean;
+    readonly alreadyLinked: boolean;
+    readonly createdNodeId: OutlineNodeId | null;
+  }> {
+    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
+    const createdNode = await this.repos.outlineRepo.createOutlineNode(
+      principal.workspaceId,
+      {
+        documentId: sourceDoc.id,
+        parentNodeId: null,
+        contentMarkdown: wikilink,
+        authorType: principal.kind === "token" ? "agent" : "human",
+        authorId: principal.actorId,
+      },
+      { batchId: batchCtx?.batchId, executionMode: batchCtx?.executionMode },
+    );
+
+    this.sseHub.publish({
+      type: "entity.changed",
+      workspaceId: principal.workspaceId,
+      spaceId: sourceDoc.spaceId,
+      documentId: sourceDoc.id,
+      documentKind: sourceDoc.kind,
+      tags: sourceDoc.tags,
+      actorType: principal.actorType,
+      payload: {
+        entity: "outline",
+        action: "created",
+        entityId: createdNode.id,
+        relatedDocumentId: sourceDoc.id,
+      },
+    });
+    this.onDocumentChanged?.(principal.workspaceId, sourceDoc.id);
+
+    const refreshed =
+      (await this.repos.documentRepo.getDocumentById(principal.workspaceId, sourceDoc.id)) ??
+      sourceDoc;
+    return {
+      document: refreshed,
+      linked: true,
+      alreadyLinked: false,
+      createdNodeId: createdNode.id,
+    };
+  }
+
   async linkDocumentTarget(
     principal: Principal,
     sourceDocumentId: DocumentId,
@@ -1401,59 +1512,12 @@ export class DocumentService {
       sourceDoc.id,
     );
     if (outgoing.some((link) => link.targetDocumentId === targetDoc.id)) {
-      return {
-        document: sourceDoc,
-        linked: true,
-        alreadyLinked: true,
-        createdNodeId: null,
-      };
+      return { document: sourceDoc, linked: true, alreadyLinked: true, createdNodeId: null };
     }
 
     const wikilink = `[[${targetDoc.title}]]`;
     if (sourceDoc.kind === "outline") {
-      const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
-      const authorType = principal.kind === "token" ? "agent" : "human";
-      const createdNode = await this.repos.outlineRepo.createOutlineNode(
-        principal.workspaceId,
-        {
-          documentId: sourceDoc.id,
-          parentNodeId: null,
-          contentMarkdown: wikilink,
-          authorType,
-          authorId: principal.actorId,
-        },
-        {
-          batchId: batchCtx?.batchId,
-          executionMode: batchCtx?.executionMode,
-        },
-      );
-
-      this.sseHub.publish({
-        type: "entity.changed",
-        workspaceId: principal.workspaceId,
-        spaceId: sourceDoc.spaceId,
-        documentId: sourceDoc.id,
-        documentKind: sourceDoc.kind,
-        tags: sourceDoc.tags,
-        actorType: principal.actorType,
-        payload: {
-          entity: "outline",
-          action: "created",
-          entityId: createdNode.id,
-          relatedDocumentId: sourceDoc.id,
-        },
-      });
-      this.onDocumentChanged?.(principal.workspaceId, sourceDoc.id);
-
-      const refreshed =
-        (await this.repos.documentRepo.getDocumentById(principal.workspaceId, sourceDoc.id)) ??
-        sourceDoc;
-      return {
-        document: refreshed,
-        linked: true,
-        alreadyLinked: false,
-        createdNodeId: createdNode.id,
-      };
+      return this.linkWikilinkToOutline(principal, sourceDoc, wikilink, ctx);
     }
 
     const trimmed = sourceDoc.contentMarkdown.trimEnd();
@@ -1469,11 +1533,6 @@ export class DocumentService {
       ctx,
     );
 
-    return {
-      document: updated,
-      linked: true,
-      alreadyLinked: false,
-      createdNodeId: null,
-    };
+    return { document: updated, linked: true, alreadyLinked: false, createdNodeId: null };
   }
 }

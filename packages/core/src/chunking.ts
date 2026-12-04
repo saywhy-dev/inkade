@@ -9,8 +9,8 @@ import { hashTextForEmbedding } from "./utils/index.ts";
 import {
   INKADE_ARTIFACT_FENCE_LANG,
   parseInkadeArtifactPayload,
-  trimReadableExcerpt,
-} from "./markdown.ts";
+} from "./markdown/artifact.ts";
+import { trimReadableExcerpt } from "./markdown/parse-once.ts";
 import type { DocumentKind, OutlineNode } from "./types/index.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
 

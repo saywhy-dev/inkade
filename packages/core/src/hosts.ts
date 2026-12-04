@@ -123,3 +123,16 @@ export function getHostBadgeTone(kind: string | null | undefined): HostBadgeTone
   }
   return HOST_BADGE_TONES[hash % HOST_BADGE_TONES.length]!;
 }
+
+/**
+ * Extracts a display-ready hostname (without leading `www.`) from an HTTP(S) URL.
+ */
+export function extractSourceDomain(sourceUrl?: string | null): string | null {
+  if (!sourceUrl) return null;
+  try {
+    const hostname = new URL(sourceUrl).hostname.replace(/^www\./i, "");
+    return hostname || null;
+  } catch {
+    return null;
+  }
+}

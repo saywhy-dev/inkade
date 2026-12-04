@@ -159,7 +159,7 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/index.ts") ||
             normalized.endsWith("/packages/core/src/chunking.ts") ||
             normalized.endsWith("/packages/core/src/frontmatter.ts") ||
-            normalized.endsWith("/packages/core/src/markdown.ts") ||
+            normalized.includes("/packages/core/src/markdown/") ||
             normalized.endsWith("/packages/core/src/tasks.ts")
           ) {
             return false;

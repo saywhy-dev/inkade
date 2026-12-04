@@ -10,6 +10,7 @@ import { zValidate } from "./validation.ts";
 import { registerAdminRoutes } from "./v1/admin.ts";
 import { registerAiRoutes } from "./v1/ai.ts";
 import { registerArtifactRoutes } from "./v1/artifacts.ts";
+import { registerAttachmentRoutes } from "./v1/attachments.ts";
 import { createRestAuditMiddleware } from "./v1/audit-middleware.ts";
 import {
   registerAuthenticatedWorkspaceRoutes,
@@ -19,6 +20,7 @@ import { registerClipRoutes } from "./v1/clips.ts";
 import { registerBriefingRoutes } from "./v1/briefings.ts";
 import { registerContextPackRoutes } from "./v1/context-packs.ts";
 import { registerDocumentRoutes } from "./v1/documents.ts";
+import { registerHighlightRoutes } from "./v1/highlights.ts";
 import {
   registerIngestAndPdfRoutes,
   registerPublicIngestRoutes,
@@ -27,6 +29,7 @@ import { registerOutlineRoutes } from "./v1/outline.ts";
 import { registerPreferencesRoutes } from "./v1/preferences.ts";
 import { registerRealtimeRoutes } from "./v1/realtime.ts";
 import { registerSearchRoutes } from "./v1/search.ts";
+import { registerShareLinkRoutes } from "./v1/share-links.ts";
 import { registerSpaceRoutes } from "./v1/spaces.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
@@ -120,6 +123,9 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   });
   registerSpaceRoutes(router, services, dispatcher);
   registerDocumentRoutes(router, services, dispatcher);
+  registerHighlightRoutes(router, services, dispatcher);
+  registerShareLinkRoutes(router, services);
+  registerAttachmentRoutes(router, services);
   registerTaskRoutes(router, services, dispatcher);
   registerOutlineRoutes(router, services, dispatcher);
   registerThreadRoutes(router, services, dispatcher);

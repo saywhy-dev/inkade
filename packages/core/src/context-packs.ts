@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { slugifyTitle } from "./markdown.ts";
+import { slugifyTitle } from "./markdown/ast.ts";
 import {
   documentIdSchema,
   savedViewIdSchema,

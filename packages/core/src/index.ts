@@ -7,7 +7,52 @@ export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./scope.ts";
 export * from "./ordering.ts";
-export * from "./markdown.ts";
+export { slugifyTitle, stripLeadingDuplicateTitle } from "./markdown/ast.ts";
+export {
+  extractArtifactBlocks,
+  formatInkadeArtifactFence,
+  INKADE_ARTIFACT_FENCE_LANG,
+  parseInkadeArtifactPayload,
+  replaceInkadeArtifactFencesWithFallback,
+  serializeInkadeArtifactPayload,
+  type InkadeArtifactBlock,
+  type InkadeArtifactFencePayload,
+} from "./markdown/artifact.ts";
+export {
+  extractInlineTags,
+  extractWikilinks,
+  rewriteWikilinksTitle,
+} from "./markdown/links.ts";
+export {
+  extractExcerpt,
+  markdownToPlainText,
+  parseDocumentOnce,
+  parseDocumentOnceCached,
+  trimReadableExcerpt,
+  type ParsedMarkdownDocument,
+} from "./markdown/parse-once.ts";
+export {
+  buildScaffoldMarkdown,
+  extractPendingBlocks,
+  INKADE_PENDING_FENCE_LANG,
+  INKADE_PENDING_STATUSES,
+  parseInkadePendingPayload,
+  replacePendingBlock,
+  serializeInkadePendingPayload,
+  type BuildScaffoldMarkdownInput,
+  type InkadePendingBlock,
+  type InkadePendingPayload,
+  type InkadePendingStatus,
+  type ReplacePendingBlockResult,
+  type ScaffoldSectionSpec,
+} from "./markdown/pending.ts";
+export { extractToc, patchMarkdownSection } from "./markdown/sections.ts";
+export {
+  splitMarkdownIntoSlides,
+  stripMarkdownSpeakerNotes,
+  type MarkdownPresentationSlide,
+  type SplitMarkdownSlidesResult,
+} from "./markdown/slides.ts";
 export * from "./markdown-tasks.ts";
 export * from "./frontmatter.ts";
 export * from "./cjk.ts";

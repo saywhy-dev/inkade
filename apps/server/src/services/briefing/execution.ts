@@ -1,0 +1,228 @@
+import {
+  createId,
+  ID_PREFIXES,
+  type AgentBriefingJobRecord,
+  type AgentBriefingRunRecord,
+  type AuditBatchId,
+  type BriefingRunId,
+  type BriefingTriggerKind,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import type { ExecutionContext } from "../../application/execution-context.ts";
+import type { Principal } from "../../types.ts";
+import { extractUpstreamErrorMessage } from "../ai-provider-factory.ts";
+import { assertScope } from "../scope-guard.ts";
+import { gatherBriefingEvidence } from "./evidence.ts";
+import { dispatchExternalWakeup } from "./external-wakeup.ts";
+import { runBuiltinRagBriefing } from "./rag-runner.ts";
+import { resolveExecutionScope } from "./schedule.ts";
+import type { BriefingRuntimeTransport, BriefingServiceDeps } from "./types.ts";
+
+export async function recordFailedBriefingRun(params: {
+  readonly deps: BriefingServiceDeps;
+  readonly callerPrincipal: Principal;
+  readonly executionPrincipal: Principal;
+  readonly job: AgentBriefingJobRecord;
+  readonly runId: BriefingRunId;
+  readonly batchId: AuditBatchId;
+  readonly targetSpaceId: SpaceId;
+  readonly startedMs: number;
+  readonly rawMessage: string;
+  readonly execCtx?: ExecutionContext | undefined;
+}): Promise<AgentBriefingRunRecord> {
+  const {
+    deps,
+    callerPrincipal,
+    executionPrincipal,
+    job,
+    runId,
+    batchId,
+    targetSpaceId,
+    startedMs,
+    rawMessage,
+    execCtx,
+  } = params;
+  const finishedAt = new Date().toISOString();
+  const durationMs = Math.max(0, Date.now() - startedMs);
+  const errorMessage = rawMessage.trim() || "Briefing execution failed";
+
+  const failedRun = await deps.briefingRepo.updateBriefingRun(
+    callerPrincipal.workspaceId,
+    runId,
+    { status: "failed", errorMessage, durationMs, finishedAt },
+  );
+  await deps.briefingRepo.updateBriefingJob(callerPrincipal.workspaceId, job.id, {
+    lastRunAt: finishedAt,
+    lastStatus: "failed",
+  });
+
+  const activeSink = execCtx?.auditSink;
+  if (activeSink) {
+    activeSink.action = "briefing.run.failed";
+    activeSink.resource = `briefing-job:${job.id}`;
+    activeSink.spaceId = targetSpaceId;
+    activeSink.batchId = batchId;
+    activeSink.executionMode = "autonomous";
+    activeSink.summary = `Briefing "${job.name}" failed: ${errorMessage}`;
+    activeSink.reversible = false;
+  } else {
+    await deps.auditService
+      .recordPrincipalEvent(
+        executionPrincipal,
+        {
+          transport: execCtx?.transport ?? "system",
+          action: "briefing.run.failed",
+          resource: `briefing-job:${job.id}`,
+          spaceId: targetSpaceId,
+          decision: "allowed",
+          summary: `Briefing "${job.name}" failed: ${errorMessage}`,
+          reversible: false,
+          batchId,
+          executionMode: "autonomous",
+        },
+        execCtx,
+      )
+      .catch(() => {});
+  }
+
+  deps.sseHub.publish({
+    type: "entity.changed",
+    workspaceId: callerPrincipal.workspaceId,
+    spaceId: targetSpaceId,
+    actorType: executionPrincipal.actorType,
+    payload: {
+      entity: "briefing_run",
+      action: "failed",
+      entityId: failedRun.id,
+      meta: { jobId: failedRun.jobId },
+    },
+  });
+  deps.sseHub.publish({
+    type: "entity.changed",
+    workspaceId: callerPrincipal.workspaceId,
+    spaceId: targetSpaceId,
+    actorType: executionPrincipal.actorType,
+    payload: { entity: "briefing_job", action: "updated", entityId: job.id },
+  });
+
+  return failedRun;
+}
+
+export async function executeBriefingJob(params: {
+  readonly deps: BriefingServiceDeps;
+  readonly transport: BriefingRuntimeTransport;
+  readonly callerPrincipal: Principal;
+  readonly job: AgentBriefingJobRecord;
+  readonly allSpaces: readonly Space[];
+  readonly targetSpaceId: SpaceId;
+  readonly triggerKind: BriefingTriggerKind;
+  readonly simulateError?: string | undefined;
+  readonly ctx?: ExecutionContext | undefined;
+}): Promise<AgentBriefingRunRecord> {
+  const {
+    deps,
+    transport,
+    callerPrincipal,
+    job,
+    allSpaces,
+    targetSpaceId,
+    triggerKind,
+    simulateError,
+    ctx,
+  } = params;
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
+  const batchId = createId(ID_PREFIXES.auditBatch);
+
+  const { effectiveScope, tokenPolicyError } = await resolveExecutionScope(
+    deps.tokenRuleRepo,
+    callerPrincipal,
+    job,
+    allSpaces,
+  );
+  const executionPrincipal: Principal =
+    callerPrincipal.kind === "token"
+      ? { ...callerPrincipal, scope: effectiveScope, actorType: "agent" }
+      : { ...callerPrincipal, scope: effectiveScope };
+
+  // Validate effective scope against the target BEFORE executing or creating anything.
+  const requiredTargetPerm =
+    job.executionPath === "external_ade"
+      ? "append"
+      : job.target.mode === "daily_section"
+        ? "append"
+        : "write";
+  assertScope(
+    effectiveScope,
+    requiredTargetPerm,
+    {
+      spaceId: targetSpaceId,
+      kind: job.target.mode === "daily_section" ? "outline" : "article",
+      tags: job.target.tags,
+      resourceType: "space",
+    },
+    allSpaces,
+  );
+
+  const run = await deps.briefingRepo.createBriefingRun(callerPrincipal.workspaceId, {
+    jobId: job.id,
+    triggerKind,
+    status: job.executionPath === "external_ade" ? "dispatched" : "succeeded",
+    batchId,
+    startedAt,
+  });
+
+  const fail = (rawMessage: string) =>
+    recordFailedBriefingRun({
+      deps,
+      callerPrincipal,
+      executionPrincipal,
+      job,
+      runId: run.id,
+      batchId,
+      targetSpaceId,
+      startedMs,
+      rawMessage,
+      execCtx: ctx,
+    });
+
+  if (simulateError) return fail(simulateError);
+  if (tokenPolicyError) return fail(tokenPolicyError);
+
+  try {
+    const evidence = await gatherBriefingEvidence(deps, executionPrincipal, job, allSpaces);
+
+    if (job.executionPath === "external_ade") {
+      return await dispatchExternalWakeup({
+        deps,
+        principal: executionPrincipal,
+        job,
+        run,
+        batchId,
+        targetSpaceId,
+        allSpaces,
+        evidence,
+        triggerKind,
+        startedMs,
+        ctx,
+      });
+    }
+
+    return await runBuiltinRagBriefing({
+      deps,
+      transport,
+      principal: executionPrincipal,
+      job,
+      run,
+      batchId,
+      targetSpaceId,
+      allSpaces,
+      evidence,
+      startedMs,
+      ctx,
+    });
+  } catch (err) {
+    return fail(extractUpstreamErrorMessage(err, "Briefing execution failed"));
+  }
+}
