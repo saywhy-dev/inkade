@@ -16,7 +16,7 @@ import {
   outlineToProseMirrorDoc,
   prosemirrorToOutlineBatchOps,
 } from "../outline-diff-ops.ts";
-import { cycleTodoState } from "../outline-helpers.ts";
+import { cycleTodoState, toggleTodoCheckedState } from "../outline-helpers.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import {
   applyTempIdMapToState,
@@ -313,8 +313,8 @@ export function useOutlineSync({
     [ensurePersistedNode, latestRef, syncMetaSlotsState, viewRef],
   );
 
-  const executeToggleTodo = useCallback(
-    (itemPos: number) => {
+  const applyCheckedTransition = useCallback(
+    (itemPos: number, computeNext: (current: boolean | null) => boolean | null) => {
       const view = viewRef.current;
       if (!view || latestRef.current.readOnly) return;
       const item = view.state.doc.nodeAt(itemPos);
@@ -322,11 +322,21 @@ export function useOutlineSync({
       const attrs = getOutlineItemAttrs(item.attrs);
       const tr = view.state.tr.setNodeMarkup(itemPos, undefined, {
         ...item.attrs,
-        checked: cycleTodoState(attrs.checked),
+        checked: computeNext(attrs.checked),
       });
       view.dispatch(tr);
     },
     [latestRef, viewRef],
+  );
+
+  const executeToggleTodo = useCallback(
+    (itemPos: number) => applyCheckedTransition(itemPos, cycleTodoState),
+    [applyCheckedTransition],
+  );
+
+  const executeToggleTodoCheckbox = useCallback(
+    (itemPos: number) => applyCheckedTransition(itemPos, toggleTodoCheckedState),
+    [applyCheckedTransition],
   );
 
   const executeToggleCollapse = useCallback(
@@ -516,6 +526,7 @@ export function useOutlineSync({
     ensurePersistedNode,
     executeDeferNode,
     executeToggleTodo,
+    executeToggleTodoCheckbox,
     executeToggleCollapse,
     executeAddOrFocusNote,
     executeProtectedDelete,

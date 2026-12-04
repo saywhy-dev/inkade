@@ -207,6 +207,16 @@ function orderSnapshotTopologically(snapshot: readonly OutlineNode[]): OutlineNo
   return ordered;
 }
 
+export interface BatchUpdatedNodeTransition {
+  readonly previous: OutlineNode | undefined;
+  readonly updated: OutlineNode;
+}
+
+export interface BatchOutlineNodesWithTransitionsResult {
+  readonly result: BatchOutlineNodesResult;
+  readonly updatedTransitions: readonly BatchUpdatedNodeTransition[];
+}
+
 export async function batchMutateOutlineInTx(
   repos: OutlineTxRepos,
   workspaceId: WorkspaceId,
@@ -214,12 +224,30 @@ export async function batchMutateOutlineInTx(
   operations: readonly OutlineBatchOperation[],
   options: OutlineTxActorOptions = {},
 ): Promise<BatchOutlineNodesResult> {
+  const { result } = await batchMutateOutlineWithTransitionsInTx(
+    repos,
+    workspaceId,
+    doc,
+    operations,
+    options,
+  );
+  return result;
+}
+
+export async function batchMutateOutlineWithTransitionsInTx(
+  repos: OutlineTxRepos,
+  workspaceId: WorkspaceId,
+  doc: DocumentRecord,
+  operations: readonly OutlineBatchOperation[],
+  options: OutlineTxActorOptions = {},
+): Promise<BatchOutlineNodesWithTransitionsResult> {
   return repos.tx.runInTx(async () => {
     const now = new Date().toISOString();
     const actorType: ActorType = options.actorType ?? "human";
     const actorId = options.actorId ?? null;
     const existingNodes = await repos.outlineRepo.listOutlineNodes(doc.id);
     const nodeMap = new Map<string, OutlineNode>(existingNodes.map((n) => [n.id, n]));
+    const preUpdateById = new Map<OutlineNodeId, OutlineNode>();
 
     const currentDoc = (await repos.documentRepo.getDocumentById(workspaceId, doc.id)) ?? doc;
     if (operations.length > 0) {
@@ -288,6 +316,9 @@ export async function batchMutateOutlineInTx(
         const existing = nodeMap.get(targetId);
         if (!existing) {
           throw new InkadeError("NOT_FOUND", `Outline node "${op.nodeId}" not found`);
+        }
+        if (!preUpdateById.has(existing.id)) {
+          preUpdateById.set(existing.id, existing);
         }
 
         const resolvedMirrorId =
@@ -387,15 +418,33 @@ export async function batchMutateOutlineInTx(
       });
     }
 
+    const deletedIdSet = new Set(deletedIds);
+    const seenTransitionIds = new Set<OutlineNodeId>();
+    const updatedTransitions: BatchUpdatedNodeTransition[] = [];
+    for (let i = updated.length - 1; i >= 0; i -= 1) {
+      const candidate = updated[i]!;
+      if (seenTransitionIds.has(candidate.id) || deletedIdSet.has(candidate.id)) {
+        continue;
+      }
+      seenTransitionIds.add(candidate.id);
+      updatedTransitions.unshift({
+        previous: preUpdateById.get(candidate.id),
+        updated: nodeMap.get(candidate.id) ?? candidate,
+      });
+    }
+
     const nodes = await repos.outlineRepo.listOutlineNodes(doc.id);
     return {
-      documentId: doc.id,
-      tempIdMap,
-      created,
-      updated,
-      moved,
-      deletedIds,
-      nodes,
+      result: {
+        documentId: doc.id,
+        tempIdMap,
+        created,
+        updated,
+        moved,
+        deletedIds,
+        nodes,
+      },
+      updatedTransitions,
     };
   });
 }

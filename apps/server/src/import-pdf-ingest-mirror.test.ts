@@ -518,4 +518,46 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     const searchMatches = await sdk.outlineNodes.search("SQLite replication", 10);
     expect(searchMatches.length).toBeGreaterThanOrEqual(2);
   });
+
+  test("same-document mirror sibling reflects synced content and checked state immediately in batchMutate response", async () => {
+    const { baseUrl } = await startPhase44Server();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const doc = await sdk.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.inbox),
+      kind: "outline",
+      title: "Same-Doc Mirror Board",
+    });
+
+    const canonical = await sdk.outlineNodes.create({
+      documentId: doc.id,
+      parentNodeId: null,
+      contentMarkdown: "Initial task copy",
+      checked: false,
+    });
+
+    const mirrorRes = await sdk.outlineNodes.mirror(canonical.id, {
+      targetDocumentId: doc.id,
+      parentNodeId: null,
+    });
+
+    const batchRes = await sdk.outlineNodes.batch({
+      documentId: doc.id,
+      operations: [
+        {
+          op: "update",
+          nodeId: canonical.id,
+          contentMarkdown: "Updated task copy",
+          checked: true,
+        },
+      ],
+    });
+
+    const returnedCanonical = batchRes.nodes.find((n) => n.id === canonical.id);
+    const returnedMirror = batchRes.nodes.find((n) => n.id === mirrorRes.node.id);
+    expect(returnedCanonical?.contentMarkdown).toBe("Updated task copy");
+    expect(returnedCanonical?.checked).toBe(true);
+    expect(returnedMirror?.contentMarkdown).toBe("Updated task copy");
+    expect(returnedMirror?.checked).toBe(true);
+  });
 });

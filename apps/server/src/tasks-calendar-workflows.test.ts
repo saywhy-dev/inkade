@@ -228,4 +228,64 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
       await mcpClient.close();
     }
   });
+
+  test("outline batchMutate spawns next recurring task on completion and undoes untouched occurrence on uncheck", async () => {
+    const { baseUrl } = await startTestServer();
+    const sdk = createInkadeClient({ baseUrl });
+
+    const outlineDoc = await sdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.inbox,
+      kind: "outline",
+      title: "Recurring Outline",
+    });
+
+    const node = await sdk.outlineNodes.create({
+      documentId: outlineDoc.id,
+      parentNodeId: null,
+      contentMarkdown: "Weekly status check",
+      checked: false,
+      scheduledDate: "2026-11-25",
+      recurrenceRule: "weekly",
+    });
+
+    const completeBatch = await sdk.outlineNodes.batch({
+      documentId: outlineDoc.id,
+      operations: [
+        {
+          op: "update",
+          nodeId: node.id,
+          checked: true,
+        },
+      ],
+    });
+
+    const completedParent = completeBatch.nodes.find((n) => n.id === node.id);
+    expect(completedParent?.checked).toBe(true);
+    expect(completedParent?.spawnedNextNodeId).toBeTruthy();
+
+    const spawnedId = completedParent!.spawnedNextNodeId!;
+    const spawnedInNodes = completeBatch.nodes.find((n) => n.id === spawnedId);
+    expect(spawnedInNodes).toBeTruthy();
+    expect(spawnedInNodes?.checked).toBe(false);
+    expect(spawnedInNodes?.scheduledDate).toBe("2026-12-02");
+    expect(spawnedInNodes?.recurrenceRule).toBe("weekly");
+    expect(completeBatch.created.some((n) => n.id === spawnedId)).toBe(true);
+
+    const undoBatch = await sdk.outlineNodes.batch({
+      documentId: outlineDoc.id,
+      operations: [
+        {
+          op: "update",
+          nodeId: node.id,
+          checked: false,
+        },
+      ],
+    });
+
+    const uncheckedParent = undoBatch.nodes.find((n) => n.id === node.id);
+    expect(uncheckedParent?.checked).toBe(false);
+    expect(uncheckedParent?.spawnedNextNodeId ?? null).toBeNull();
+    expect(undoBatch.nodes.some((n) => n.id === spawnedId)).toBe(false);
+    expect(undoBatch.deletedIds).toContain(spawnedId);
+  });
 });

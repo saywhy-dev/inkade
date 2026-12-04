@@ -294,6 +294,7 @@ export function ProseMirrorOutlineEditor({
     ensurePersistedNode,
     executeDeferNode,
     executeToggleTodo,
+    executeToggleTodoCheckbox,
     executeToggleCollapse,
     executeAddOrFocusNote,
     executeProtectedDelete,
@@ -333,6 +334,7 @@ export function ProseMirrorOutlineEditor({
     activeNodes,
     workspaceDocs,
     allKnownTags,
+    hasMirrorHandler: Boolean(onCreateMirror),
     t,
   });
 
@@ -384,7 +386,7 @@ export function ProseMirrorOutlineEditor({
           latestRef.current.setFocusRootId(asOutlineNodeId(nodeId));
         }
       },
-      onToggleTodo: (itemPos) => executeToggleTodo(itemPos),
+      onToggleTodo: (itemPos) => executeToggleTodoCheckbox(itemPos),
       onToggleCollapse: (itemPos) => executeToggleCollapse(itemPos),
       onAddNote: (itemPos) => executeAddOrFocusNote(itemPos),
       onOpenNodeMenu: (itemPos, nodeId, sourceBindingId, rect) => {
@@ -537,6 +539,7 @@ export function ProseMirrorOutlineEditor({
     executeProtectedDelete,
     executeToggleCollapse,
     executeToggleTodo,
+    executeToggleTodoCheckbox,
     scheduleFlush,
     setActiveTrigger,
     setDeleteGuard,

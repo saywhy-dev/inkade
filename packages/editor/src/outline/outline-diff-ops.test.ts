@@ -7,7 +7,7 @@ import {
   parseIndentedMarkdownToOutlineEntries,
   prosemirrorToOutlineBatchOps,
 } from "./outline-diff-ops.ts";
-import { outlineSchema } from "./outline-schema.ts";
+import { getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";
 
 function makeNode(
   overrides: Omit<Partial<OutlineNode>, "id" | "parentNodeId" | "sourceBindingId"> & {
@@ -307,6 +307,33 @@ describe("outline-diff-ops", () => {
       parentNodeId: "root_a",
       contentMarkdown: "Child 2",
       checked: false,
+    });
+  });
+
+  it("assigns a client tempId to empty-document initial placeholder so DnD and tempId reconciliation work immediately", () => {
+    const emptyDoc = outlineToProseMirrorDoc([]);
+    expect(emptyDoc.childCount).toBe(1);
+    const placeholder = emptyDoc.child(0);
+    const placeholderNodeId = getOutlineItemAttrs(placeholder.attrs).nodeId;
+    expect(typeof placeholderNodeId).toBe("string");
+    expect(placeholderNodeId?.startsWith("temp_pm_")).toBe(true);
+
+    // Blank placeholder emits no server ops
+    expect(prosemirrorToOutlineBatchOps([], emptyDoc)).toEqual([]);
+
+    // Once user types into the placeholder, the create op carries that same tempId
+    const paraType = outlineSchema.nodes["outlineParagraph"];
+    const typedDoc = outlineSchema.nodes["outlineDoc"].create(null, [
+      placeholder.type.create(placeholder.attrs, [
+        paraType.create(null, [outlineSchema.text("First item")]),
+      ]),
+    ]);
+    const ops = prosemirrorToOutlineBatchOps([], typedDoc);
+    expect(ops).toHaveLength(1);
+    expect(ops[0]).toMatchObject({
+      op: "create",
+      tempId: placeholderNodeId ?? undefined,
+      contentMarkdown: "First item",
     });
   });
 });

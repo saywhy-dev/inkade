@@ -235,6 +235,15 @@ export function cycleTodoState(checked: boolean | null): boolean | null {
 }
 
 /**
+ * Toggles an existing todo item's checked state without removing its todo type (`false` <-> `true`).
+ * Preserves `null` if the node is not a todo.
+ */
+export function toggleTodoCheckedState(checked: boolean | null): boolean | null {
+  if (checked === null) return null;
+  return !checked;
+}
+
+/**
  * Computes the move target (`parentNodeId`, `afterNodeId`, `beforeNodeId`, `orderKey`)
  * when dragging `draggedId` onto `targetId` at `position`. Returns `null` if invalid or cyclic.
  */

@@ -81,7 +81,7 @@ export function outlineToProseMirrorDoc(
     rootItems.push(
       itemType.create(
         {
-          nodeId: null,
+          nodeId: createClientTempNodeId(),
           checked: null,
           collapsed: false,
           authorType: "human",

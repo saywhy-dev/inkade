@@ -53,6 +53,7 @@ import type {
 
 export function buildOutlineSlashCommands(
   t: ReturnType<typeof useInkadeTranslation>["t"],
+  options?: { readonly hasMirrorHandler?: boolean | undefined },
 ): readonly SlashCommandOption[] {
   return [
     {
@@ -181,13 +182,17 @@ export function buildOutlineSlashCommands(
       keywords: "blockref embed 块引用",
       icon: <RepeatIcon className="size-3.5" />,
     },
-    {
-      id: "mirror",
-      label: t("mirrorNode.slashMirrorLabel"),
-      description: t("mirrorNode.slashMirrorDesc"),
-      keywords: "mirror 镜像 同步",
-      icon: <RepeatIcon className="size-3.5 text-teal-600 dark:text-teal-400" />,
-    },
+    ...(options?.hasMirrorHandler
+      ? [
+          {
+            id: "mirror" as const,
+            label: t("mirrorNode.slashMirrorLabel"),
+            description: t("mirrorNode.slashMirrorDesc"),
+            keywords: "mirror 镜像 同步",
+            icon: <RepeatIcon className="size-3.5 text-teal-600 dark:text-teal-400" />,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -494,12 +499,13 @@ export function createOutlineKeymapPlugin({
     const attrs = getOutlineItemAttrs(info.item.attrs);
     const paraText = info.textNode.textContent;
     const childItems = getChildOutlineItems(info.item);
+    const hasNote = Boolean(findNoteInItem(info.item, info.itemPos));
 
     if (paraText.length === 0) {
       if (info.itemDepth > 1) {
         return outdentCommand(state, dispatch);
       }
-      if (childItems.length > 0) return true;
+      if (childItems.length > 0 || hasNote) return true;
 
       if (
         isNodeBindingProtected(
@@ -528,7 +534,6 @@ export function createOutlineKeymapPlugin({
     const prevItem = state.doc.nodeAt(prevPos);
     if (!prevItem || prevItem.type.name !== "outlineItem") return true;
 
-    const hasNote = Boolean(findNoteInItem(info.item, info.itemPos));
     if (
       isNodeBindingProtected(
         { nodeId: attrs.nodeId, sourceBindingId: attrs.sourceBindingId },
@@ -636,7 +641,8 @@ export function handleOutlinePaste(
 
   const currentEmpty =
     info.item.child(0).textContent.trim().length === 0 &&
-    getChildOutlineItems(info.item).length === 0;
+    getChildOutlineItems(info.item).length === 0 &&
+    !findNoteInItem(info.item, info.itemPos);
 
   let tr = view.state.tr;
   if (currentEmpty && pmItems[0]) {

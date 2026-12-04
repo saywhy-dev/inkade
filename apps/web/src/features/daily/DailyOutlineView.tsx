@@ -18,6 +18,7 @@ import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { PromoteNodeDialog } from "../shell/PromoteNodeDialog.tsx";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
+import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { DailyAgentAndStreamSection } from "./DailyAgentAndStreamSection.tsx";
@@ -59,6 +60,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     focusRootId,
     setFocusRootId,
     highlightedNodeId,
+    setHighlightedNodeId,
     dispatchTarget,
     setDispatchTarget,
     promoteTarget,
@@ -91,6 +93,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     unbindMutation,
     updateTaskScheduleMutation,
   } = state;
+
+  const mirrorActions = useOutlineMirrorActions({
+    documentId: dailyDoc?.id,
+    onHighlightLocalNode: setHighlightedNodeId,
+  });
 
   const body = (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
@@ -279,6 +286,8 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                       }
                       onBatchMutate={handleBatchMutate}
                       onClickTag={handleClickTag}
+                      onCopyBlockLink={mirrorActions.handleCopyBlockLink}
+                      onCreateMirror={mirrorActions.handleCreateOutlineMirror}
                       onCreateNode={(input) => createNodeMutation.mutate(input)}
                       onDeferNode={(node, target) =>
                         handleDeferNode(dailyDoc.id, activeDate, nodes, node, target)
@@ -297,8 +306,12 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                       onMarkBindingRead={(binding) => markBindingReadMutation.mutate(binding.id)}
                       onMoveNode={(nodeId, move) => moveNodeMutation.mutate({ nodeId, move })}
                       onOpenBinding={openBindingTarget}
+                      onOpenBlockDeepLink={mirrorActions.handleOpenBlockDeepLink}
                       onOpenDate={goDate}
                       onOpenDocument={handleOpenDocument}
+                      onOpenMirroredSource={(mirrorId) =>
+                        void mirrorActions.handleOpenMirroredSource(mirrorId)
+                      }
                       onPromoteToArticle={(rootNode, subtree) =>
                         setPromoteTarget({
                           documentId: dailyDoc.id,
@@ -308,6 +321,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                       }
                       onRolloverAll={() => rolloverAllMutation.mutate()}
                       onRolloverSelected={(ids) => rolloverSelectedMutation.mutate(ids)}
+                      onSearchWorkspaceNodes={mirrorActions.handleSearchWorkspaceNodes}
                       onUnbindBinding={(binding) => unbindMutation.mutate(binding.id)}
                       onUpdateNode={(nodeId, patch) => updateNodeMutation.mutate({ nodeId, patch })}
                       readOnly={isReadOnly || dailyQuery.isPlaceholderData}

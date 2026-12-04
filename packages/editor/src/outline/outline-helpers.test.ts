@@ -9,6 +9,7 @@ import {
   getOutlineBreadcrumbs,
   isImeComposing,
   resolveOutlineKeyboardAction,
+  toggleTodoCheckedState,
 } from "./outline-helpers.ts";
 
 function makeNode(
@@ -333,5 +334,11 @@ describe("outline-helpers", () => {
       startIndex: 5,
     });
     expect(extractSlashTrigger("https://example.com/path", 24)).toBeNull();
+  });
+
+  it("toggles todo checked state in 2-state checkbox mode while keeping null non-todos intact", () => {
+    expect(toggleTodoCheckedState(false)).toBe(true);
+    expect(toggleTodoCheckedState(true)).toBe(false);
+    expect(toggleTodoCheckedState(null)).toBeNull();
   });
 });

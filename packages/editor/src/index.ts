@@ -188,6 +188,7 @@ export {
   countOutlineHiddenDescendants,
   createClientTempNodeId,
   cycleTodoState,
+  toggleTodoCheckedState,
   extractBlockRefTrigger,
   extractSlashTrigger,
   extractTagTrigger,

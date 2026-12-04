@@ -35,6 +35,7 @@ export {
   compareOrderKeys,
   computeDropMoveTarget,
   cycleTodoState,
+  toggleTodoCheckedState,
   extractSlashTrigger,
   extractWikilinkTrigger,
   flattenVisibleOutline,

@@ -36,6 +36,7 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import { useRef, useState } from "react";
 import type { BlockTurnIntoTarget } from "../types.ts";
+import { convertArticleBlockAtPos, isConvertibleArticleBlockType } from "./block-turn-into.ts";
 import {
   hideAllEditorBubbleMenus,
   shouldHideDragHandleForSelection,
@@ -239,86 +240,12 @@ export function EditorDragHandle({
 
   const turnBlockInto = (target: BlockTurnIntoTarget): void => {
     if (!activeTarget) return;
-    const pos = activeTarget.pos;
-    const node = editor.state.doc.nodeAt(pos);
-    if (!node) return;
-    const nonConvertibleAtoms = new Set([
-      "image",
-      "inkadeMathBlock",
-      "inkadeColumns",
-      "table",
-      "horizontalRule",
-    ]);
-    if (nonConvertibleAtoms.has(node.type.name)) {
-      return;
-    }
-    const text = node.textContent;
-    const innerPos = Math.min(editor.state.doc.content.size, pos + 1);
-
-    // Turning a wrapper block (callout / toggle) into a flat block unwraps its outer container cleanly
-    if (node.type.name === "inkadeCallout" || node.type.name === "inkadeToggle") {
-      const inlineContent = text ? [{ type: "text", text }] : [];
-      if (target === "paragraph") {
-        editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).insertContentAt(pos, { type: "paragraph", content: inlineContent }).run();
-        return;
-      }
-      if (target === "h1" || target === "h2" || target === "h3") {
-        const level = target === "h1" ? 1 : target === "h2" ? 2 : 3;
-        editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).insertContentAt(pos, { type: "heading", attrs: { level }, content: inlineContent }).run();
-        return;
-      }
-      if (target === "code") {
-        editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).insertContentAt(pos, { type: "codeBlock", content: inlineContent }).run();
-        return;
-      }
-    }
-
-    editor.chain().focus().setTextSelection(innerPos).run();
-
-    if (target === "paragraph") {
-      if (!editor.isActive("paragraph")) editor.chain().focus().setParagraph().run();
-    } else if (target === "h1") {
-      if (!editor.isActive("heading", { level: 1 })) editor.chain().focus().setHeading({ level: 1 }).run();
-    } else if (target === "h2") {
-      if (!editor.isActive("heading", { level: 2 })) editor.chain().focus().setHeading({ level: 2 }).run();
-    } else if (target === "h3") {
-      if (!editor.isActive("heading", { level: 3 })) editor.chain().focus().setHeading({ level: 3 }).run();
-    } else if (target === "bullet") {
-      if (!editor.isActive("bulletList")) editor.chain().focus().toggleBulletList().run();
-    } else if (target === "ordered") {
-      if (!editor.isActive("orderedList")) editor.chain().focus().toggleOrderedList().run();
-    } else if (target === "task") {
-      if (!editor.isActive("taskList")) editor.chain().focus().toggleTaskList().run();
-    } else if (target === "blockquote") {
-      if (!editor.isActive("blockquote")) editor.chain().focus().toggleBlockquote().run();
-    } else if (target === "code") {
-      if (!editor.isActive("codeBlock")) editor.chain().focus().toggleCodeBlock().run();
-    } else if (target === "callout") {
-      if (node.type.name === "inkadeCallout") return;
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: pos, to: pos + node.nodeSize })
-        .insertContentAt(pos, {
-          type: "inkadeCallout",
-          attrs: { kind: "note" },
-          content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }],
-        })
-        .run();
-    } else if (target === "toggle") {
-      if (node.type.name === "inkadeToggle") return;
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: pos, to: pos + node.nodeSize })
-        .insertContentAt(pos, {
-          type: "inkadeToggle",
-          attrs: { summary: text.slice(0, 60), open: true },
-          content: [{ type: "paragraph" }],
-        })
-        .run();
-    }
+    convertArticleBlockAtPos(editor, activeTarget.pos, target);
   };
+
+  const canTurnBlockInto = activeTarget
+    ? isConvertibleArticleBlockType(activeTarget.node.type.name)
+    : false;
 
   return (
     <DragHandle
@@ -425,58 +352,60 @@ export function EditorDragHandle({
               {t("editor.blockMoveDown")}
             </MenuItem>
             <MenuSeparator />
-            <MenuSub>
-              <MenuSubTrigger>
-                <ParagraphIcon />
-                {t("editor.blockTurnInto")}
-              </MenuSubTrigger>
-              <MenuSubPopup>
-                <MenuItem onClick={() => turnBlockInto("paragraph")}>
+            {canTurnBlockInto ? (
+              <MenuSub>
+                <MenuSubTrigger>
                   <ParagraphIcon />
-                  {t("editor.slashParagraph")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("h1")}>
-                  <Heading1Icon />
-                  {t("editor.slashHeading1")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("h2")}>
-                  <Heading2Icon />
-                  {t("editor.slashHeading2")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("h3")}>
-                  <Heading3Icon />
-                  {t("editor.slashHeading3")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("bullet")}>
-                  <ListIcon />
-                  {t("editor.slashBulletList")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("ordered")}>
-                  <ListOrderedIcon />
-                  {t("editor.slashOrderedList")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("task")}>
-                  <CheckSquareIcon />
-                  {t("editor.slashTaskList")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("blockquote")}>
-                  <QuoteIcon />
-                  {t("editor.blockquote")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("code")}>
-                  <CodeIcon />
-                  {t("editor.slashCodeBlock")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("callout")}>
-                  <InfoCircleIcon />
-                  {t("editor.slashCalloutNote")}
-                </MenuItem>
-                <MenuItem onClick={() => turnBlockInto("toggle")}>
-                  <AltArrowRightIcon />
-                  {t("editor.slashToggle")}
-                </MenuItem>
-              </MenuSubPopup>
-            </MenuSub>
+                  {t("editor.blockTurnInto")}
+                </MenuSubTrigger>
+                <MenuSubPopup>
+                  <MenuItem onClick={() => turnBlockInto("paragraph")}>
+                    <ParagraphIcon />
+                    {t("editor.slashParagraph")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("h1")}>
+                    <Heading1Icon />
+                    {t("editor.slashHeading1")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("h2")}>
+                    <Heading2Icon />
+                    {t("editor.slashHeading2")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("h3")}>
+                    <Heading3Icon />
+                    {t("editor.slashHeading3")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("bullet")}>
+                    <ListIcon />
+                    {t("editor.slashBulletList")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("ordered")}>
+                    <ListOrderedIcon />
+                    {t("editor.slashOrderedList")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("task")}>
+                    <CheckSquareIcon />
+                    {t("editor.slashTaskList")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("blockquote")}>
+                    <QuoteIcon />
+                    {t("editor.blockquote")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("code")}>
+                    <CodeIcon />
+                    {t("editor.slashCodeBlock")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("callout")}>
+                    <InfoCircleIcon />
+                    {t("editor.slashCalloutNote")}
+                  </MenuItem>
+                  <MenuItem onClick={() => turnBlockInto("toggle")}>
+                    <AltArrowRightIcon />
+                    {t("editor.slashToggle")}
+                  </MenuItem>
+                </MenuSubPopup>
+              </MenuSub>
+            ) : null}
             <MenuItem
               onClick={() => {
                 if (!activeTarget) return;

@@ -27,6 +27,7 @@ import type { PromoteNodeTarget } from "../shell/PromoteNodeDialog.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { formatDailyHeading, getRelativeDailyBadge } from "../shell/dates.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 
 export interface StreamDayCardProps {
   readonly dayDate: string;
@@ -81,6 +82,7 @@ export function StreamDayCard({
 
   const doc = dayQuery.data?.document ?? null;
   const nodes = dayQuery.data?.nodes ?? [];
+  const mirrorActions = useOutlineMirrorActions({ documentId: doc?.id });
 
   const bindingsQuery = useInkadeThreadBindings(
     doc?.id ? { documentId: doc.id } : {},
@@ -140,6 +142,8 @@ export function StreamDayCard({
           nodes={nodes}
           onBatchMutate={handleBatchMutate}
           onClickTag={onClickTag}
+          onCopyBlockLink={mirrorActions.handleCopyBlockLink}
+          onCreateMirror={mirrorActions.handleCreateOutlineMirror}
           onDeferNode={(node, target) => onDeferNode(doc.id, dayDate, nodes, node, target)}
           onDispatchToAde={(node) =>
             onDispatch({
@@ -151,11 +155,14 @@ export function StreamDayCard({
           }
           onMarkBindingRead={(b) => onMarkBindingRead(b.id)}
           onOpenBinding={onOpenBinding}
+          onOpenBlockDeepLink={mirrorActions.handleOpenBlockDeepLink}
           onOpenDate={onOpenDate}
           onOpenDocument={onOpenDocument}
+          onOpenMirroredSource={(mirrorId) => void mirrorActions.handleOpenMirroredSource(mirrorId)}
           onPromoteToArticle={(rootNode, subtree) =>
             onPromote({ documentId: doc.id, rootNode, subtree })
           }
+          onSearchWorkspaceNodes={mirrorActions.handleSearchWorkspaceNodes}
           onUnbindBinding={(b) => onUnbindBinding(b.id)}
           readOnly={readOnly}
           rolloverDocDatesById={rolloverDocDatesById}

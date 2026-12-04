@@ -123,7 +123,7 @@ function DocumentDetailStage({
         isPending={state.primaryOutlineNodesQuery.isPending}
         isReadOnly={state.isReadOnly}
         nodes={state.primaryOutlineNodesQuery.data ?? []}
-        onBatchMutate={async (ops) => { await state.handlePrimaryOutlineBatch(ops); }}
+        onBatchMutate={state.handlePrimaryOutlineBatch}
         onClickTag={(tag) => navigation.openLibrary({ tag })}
         onCopyBlockLink={(nodeId, deepLink) => state.handleCopyBlockLink(nodeId, deepLink)}
         onCreateMirror={state.handleCreateOutlineMirror}

@@ -31,6 +31,7 @@ export interface UseOutlineTriggersOptions {
   readonly activeNodes: readonly OutlineNode[];
   readonly workspaceDocs: readonly ProseMirrorWorkspaceDocSummary[];
   readonly allKnownTags: readonly string[];
+  readonly hasMirrorHandler?: boolean | undefined;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }
 
@@ -41,6 +42,7 @@ export function useOutlineTriggers({
   activeNodes,
   workspaceDocs,
   allKnownTags,
+  hasMirrorHandler = false,
   t,
 }: UseOutlineTriggersOptions) {
   const [activeTrigger, setActiveTrigger] = useState<ActiveTrigger | null>(null);
@@ -48,7 +50,10 @@ export function useOutlineTriggers({
   const activeTriggerRef = useRef<ActiveTrigger | null>(null);
   activeTriggerRef.current = activeTrigger;
 
-  const slashCommands = useMemo(() => buildOutlineSlashCommands(t), [t]);
+  const slashCommands = useMemo(
+    () => buildOutlineSlashCommands(t, { hasMirrorHandler }),
+    [t, hasMirrorHandler],
+  );
 
   const updateTriggerFromView = useCallback(
     (view: EditorView) => {
@@ -405,10 +410,12 @@ export function useOutlineTriggers({
       setActiveTrigger(null);
 
       if (cmd === "mirror") {
-        latestRef.current.onOpenMirrorPull?.({
-          itemPos: trig.itemPos,
-          nodeId: itemAttrs?.nodeId ?? null,
-        });
+        if (hasMirrorHandler) {
+          latestRef.current.onOpenMirrorPull?.({
+            itemPos: trig.itemPos,
+            nodeId: itemAttrs?.nodeId ?? null,
+          });
+        }
         return;
       }
 
@@ -425,7 +432,7 @@ export function useOutlineTriggers({
         }
       }
     },
-    [filteredTriggerItems, latestRef, viewRef],
+    [filteredTriggerItems, hasMirrorHandler, latestRef, viewRef],
   );
 
   triggerSelectionRef.current = {

@@ -1,16 +1,12 @@
 import {
   asDocumentId,
   type BatchOutlineNodesResult,
-  type CreateOutlineNodeInput,
   type DocumentId,
-  type MoveOutlineNodeInput,
   type OutlineBatchOperation,
-  type OutlineNodeId,
   type Space,
-  type UpdateOutlineNodeInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeDailyOutline,
@@ -32,7 +28,7 @@ import {
   SelectValue,
   Skeleton,
 } from "@inkade/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
@@ -40,6 +36,7 @@ import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horiz
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { useAppNavigation } from "./navigation.ts";
+import { useOutlineMirrorActions } from "./useOutlineMirrorActions.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
 import { getTodayDailyDate } from "./dates.ts";
@@ -140,6 +137,8 @@ export function WorkspaceSplitPane({
           operations: [...operations],
         });
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), result.nodes);
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
         return result;
       } catch (err) {
         notifier.error(t("daily.batchSaveFailed"), err);
@@ -150,35 +149,35 @@ export function WorkspaceSplitPane({
     [client.outlineNodes, notifier, queryClient, splitDocId, t],
   );
 
-  const invalidateDaily = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
-  }, [queryClient, today]);
+  const handleSplitDailyBatch = useCallback(
+    async (
+      operations: readonly OutlineBatchOperation[],
+    ): Promise<BatchOutlineNodesResult | void> => {
+      const targetDocId = splitDailyQuery.data?.document.id;
+      if (!targetDocId) return;
+      try {
+        const result = await client.outlineNodes.batch({
+          documentId: targetDocId,
+          operations: [...operations],
+        });
+        queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(today), (prev) =>
+          prev ? { ...prev, nodes: result.nodes } : prev,
+        );
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        return result;
+      } catch (err) {
+        notifier.error(t("daily.batchSaveFailed"), err);
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+        return undefined;
+      }
+    },
+    [client.outlineNodes, notifier, queryClient, splitDailyQuery.data?.document.id, t, today],
+  );
 
-  const splitCreateNodeMutation = useMutation({
-    mutationFn: (input: CreateOutlineNodeInput) => client.outlineNodes.create(input),
-    onSuccess: invalidateDaily,
-    onError: (err) => notifier.error(t("daily.batchSaveFailed"), err),
-  });
-
-  const splitUpdateNodeMutation = useMutation({
-    mutationFn: ({ nodeId, patch }: { readonly nodeId: OutlineNodeId; readonly patch: UpdateOutlineNodeInput }) =>
-      client.outlineNodes.update(nodeId, patch),
-    onSuccess: invalidateDaily,
-    onError: (err) => notifier.error(t("daily.batchSaveFailed"), err),
-  });
-
-  const splitMoveNodeMutation = useMutation({
-    mutationFn: ({ nodeId, move }: { readonly nodeId: OutlineNodeId; readonly move: MoveOutlineNodeInput }) =>
-      client.outlineNodes.move(nodeId, move),
-    onSuccess: invalidateDaily,
-    onError: (err) => notifier.error(t("daily.batchSaveFailed"), err),
-  });
-
-  const splitDeleteNodeMutation = useMutation({
-    mutationFn: (nodeId: OutlineNodeId) => client.outlineNodes.delete(nodeId),
-    onSuccess: invalidateDaily,
-    onError: (err) => notifier.error(t("daily.batchSaveFailed"), err),
-  });
+  const splitMirrorDocumentId =
+    splitMode === "daily" ? splitDailyQuery.data?.document.id : splitDocQuery.data?.id;
+  const splitMirrorActions = useOutlineMirrorActions({ documentId: splitMirrorDocumentId });
 
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string) => {
@@ -318,13 +317,15 @@ export function WorkspaceSplitPane({
                 <ProseMirrorOutlineEditor
                   documentId={splitDailyQuery.data.document.id}
                   nodes={splitDailyQuery.data.nodes}
-                  onCreateNode={(input) => splitCreateNodeMutation.mutate(input)}
-                  onDeleteNode={(nodeId) => splitDeleteNodeMutation.mutate(nodeId)}
-                  onMoveNode={(nodeId, move) => splitMoveNodeMutation.mutate({ nodeId, move })}
+                  onBatchMutate={handleSplitDailyBatch}
+                  onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
+                  onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
+                  onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
                   onOpenDocument={handleOpenWikilink}
-                  onUpdateNode={(nodeId, patch) =>
-                    splitUpdateNodeMutation.mutate({ nodeId, patch })
+                  onOpenMirroredSource={(mirrorId) =>
+                    void splitMirrorActions.handleOpenMirroredSource(mirrorId)
                   }
+                  onSearchWorkspaceNodes={splitMirrorActions.handleSearchWorkspaceNodes}
                   rootTitle={splitDailyQuery.data.document.title}
                   workspaceDocs={workspaceDocs}
                 />
@@ -348,7 +349,14 @@ export function WorkspaceSplitPane({
                       documentId={splitDocQuery.data.id}
                       nodes={splitDocNodesQuery.data ?? []}
                       onBatchMutate={handleSplitOutlineBatch}
+                      onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
+                      onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
+                      onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
                       onOpenDocument={handleOpenWikilink}
+                      onOpenMirroredSource={(mirrorId) =>
+                        void splitMirrorActions.handleOpenMirroredSource(mirrorId)
+                      }
+                      onSearchWorkspaceNodes={splitMirrorActions.handleSearchWorkspaceNodes}
                       rootTitle={splitDocQuery.data.title}
                       workspaceDocs={workspaceDocs}
                     />
