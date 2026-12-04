@@ -78,21 +78,38 @@ export interface InkadeEmbedHostController {
   readonly destroy: () => void;
 }
 
+/**
+ * Resolves the exact origin host messages may be posted to. A wildcard target is never
+ * returned: the caller must supply an `http(s)` origin or an iframe with an `http(s)` src.
+ */
 function inferTargetOrigin(iframe: EmbedIframeLike | null, explicitOrigin?: string): string {
-  if (explicitOrigin && explicitOrigin.trim().length > 0) {
-    return explicitOrigin.trim();
+  const explicit = explicitOrigin?.trim();
+  if (explicit) {
+    const parsed = parseHttpOrigin(explicit);
+    if (parsed) return parsed;
+    throw new Error(
+      `createInkadeEmbedHost: targetOrigin "${explicit}" is not an absolute http(s) origin`,
+    );
   }
-  if (iframe?.src) {
-    try {
-      const parsed = new URL(iframe.src);
-      if (parsed.origin && parsed.origin !== "null") {
-        return parsed.origin;
-      }
-    } catch {
-      // ignore relative or malformed src
-    }
+  const src = iframe?.src?.trim();
+  if (src) {
+    const parsed = parseHttpOrigin(src);
+    if (parsed) return parsed;
   }
-  return "*";
+  throw new Error(
+    "createInkadeEmbedHost: an explicit http(s) targetOrigin or an iframe with an http(s) src is required",
+  );
+}
+
+function parseHttpOrigin(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
 }
 
 function resolveHostWindow(explicit?: EmbedHostWindowLike): EmbedHostWindowLike | null {
@@ -114,8 +131,10 @@ export function createInkadeEmbedHost(
   iframe: EmbedIframeLike | null,
   options: InkadeEmbedHostOptions,
 ): InkadeEmbedHostController {
-  const targetOrigin = inferTargetOrigin(iframe, options.targetOrigin);
-  const hostWindow = resolveHostWindow(options.hostWindow);
+  // Only a framed document has a postMessage target; the SSE relay mode (`iframe === null`)
+  // has no parent window to listen to and must not register a message listener at all.
+  const targetOrigin = iframe ? inferTargetOrigin(iframe, options.targetOrigin) : null;
+  const hostWindow = iframe ? resolveHostWindow(options.hostWindow) : null;
   const serverBaseUrl = options.serverBaseUrl?.replace(/\/+$/, "");
   const fetchFn: FetchLike =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -124,7 +143,7 @@ export function createInkadeEmbedHost(
   const post = (message: HostToInkadeMessage): void => {
     if (destroyed) return;
     const win = iframe?.contentWindow;
-    if (win && typeof win.postMessage === "function") {
+    if (win && typeof win.postMessage === "function" && targetOrigin) {
       win.postMessage(message, targetOrigin);
       return;
     }
@@ -250,11 +269,11 @@ export function createInkadeEmbedHost(
   };
 
   const onMessage = (event: EmbedMessageEventLike): void => {
-    if (destroyed) return;
+    if (destroyed || !targetOrigin) return;
     if (iframe?.contentWindow && event.source && event.source !== iframe.contentWindow) {
       return;
     }
-    if (targetOrigin !== "*" && event.origin && event.origin !== targetOrigin) {
+    if (event.origin && event.origin !== targetOrigin) {
       return;
     }
 
@@ -267,8 +286,7 @@ export function createInkadeEmbedHost(
     sendHello();
   };
 
-  hostWindow?.addEventListener("message", onMessage);
-  iframe?.addEventListener?.("load", onIframeLoad);
+  hostWindow?.addEventListener("message", onMessage);  iframe?.addEventListener?.("load", onIframeLoad);
   const sseSub =
     serverBaseUrl && options.authToken
       ? subscribeInkadeEvents(

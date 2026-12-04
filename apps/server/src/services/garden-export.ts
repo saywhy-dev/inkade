@@ -11,6 +11,7 @@ import {
   escapeHtml,
   formatPropertyScalar,
   parseMarkdownWithFrontmatter,
+  rehypeSafeUrlAttributes,
   renderOutlineNodesToMarkdown,
   type OutlineNode,
   type PropertyFieldDefinition,
@@ -182,6 +183,9 @@ export async function renderGardenMarkdownToHtml(
     .use(remarkRehype, { allowDangerousHtml: false })
     .use(rehypeSlug)
     .use(rehypeHighlightCodeBlocks)
+    // Drop every unsafe `href`/`src` (javascript:, vbscript:, data:text/html,
+    // data:image/svg+xml, whitespace and entity obfuscations) before serialization.
+    .use(rehypeSafeUrlAttributes)
     .use(rehypeStringify)
     .process(prepared);
 

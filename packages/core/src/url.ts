@@ -1,0 +1,336 @@
+import { z } from "zod";
+
+/**
+ * Shared URL / regex safety primitives. Every URL that crosses a trust boundary
+ * (embed bridge, mobile bridge, DOCX import, Garden & standalone HTML export)
+ * must be validated here so the allowlist stays single-sourced.
+ */
+
+const MAX_URL_CHARS = 8192;
+const MAX_REGEX_PATTERN_CHARS = 256;
+const REGEX_CACHE_LIMIT = 512;
+
+const CONTROL_OR_SPACE = /[\u0000-\u0020\u007f]/;
+const SCHEME_PREFIX = /^([a-z][a-z0-9+.-]*):/i;
+const RASTER_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
+
+const EXTERNAL_SCHEMES = new Set(["http", "https"]);
+const EXPORT_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
+
+const OBFUSCATION_ENTITIES: Readonly<Record<string, string>> = {
+  colon: ":",
+  tab: "\t",
+  newline: "\n",
+  nbsp: " ",
+};
+
+function fromCodePointOrEmpty(code: number): string {
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return "";
+  }
+}
+
+/** Decodes `&#58;` / `&colon;` style escapes so a scheme cannot hide behind entities. */
+function decodeObfuscationEntities(raw: string): string {
+  return raw
+    .replace(/&#x([0-9a-f]{1,6});/gi, (_full, hex: string) =>
+      fromCodePointOrEmpty(Number.parseInt(hex, 16)),
+    )
+    .replace(/&#(\d{1,7});/g, (_full, dec: string) => fromCodePointOrEmpty(Number(dec)))
+    .replace(
+      /&([a-z]{2,8});/gi,
+      (full, name: string) => OBFUSCATION_ENTITIES[name.toLowerCase()] ?? full,
+    );
+}
+
+/**
+ * Trims, decodes entity/percent obfuscation and rejects whitespace/control characters.
+ * Percent escapes may not smuggle a scheme (`%6aavascript:`) or a control character
+ * (`java%0Ascript:`) past the raw-string checks either.
+ */
+function normalizeUrlInput(raw: string): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_URL_CHARS) return null;
+  const decoded = decodeObfuscationEntities(trimmed);
+  if (CONTROL_OR_SPACE.test(decoded)) return null;
+  if (decoded.includes("%")) {
+    const percentDecoded = safeDecodeUriComponent(decoded);
+    if (percentDecoded !== decoded) {
+      if (/[\u0000-\u001f\u007f]/.test(percentDecoded)) return null;
+      // `%20` padding would otherwise hide `  javascript:` behind a relative-looking href.
+      if (percentDecoded !== percentDecoded.trim()) return null;
+      const rawScheme = SCHEME_PREFIX.exec(decoded)?.[1]?.toLowerCase();
+      const decodedScheme = SCHEME_PREFIX.exec(percentDecoded)?.[1]?.toLowerCase();
+      if (decodedScheme && decodedScheme !== rawScheme) return null;
+    }
+  }
+  return decoded;
+}
+
+/**
+ * True only for absolute `http:` / `https:` URLs with a host. Blocks `javascript:`,
+ * `vbscript:`, `data:`, `file:`, protocol-relative URLs and whitespace/newline tricks.
+ */
+export function isSafeExternalUrl(raw: string): boolean {
+  const value = normalizeUrlInput(raw);
+  if (!value) return false;
+  const scheme = SCHEME_PREFIX.exec(value)?.[1]?.toLowerCase();
+  if (!scheme || !EXTERNAL_SCHEMES.has(scheme)) return false;
+  try {
+    const parsed = new URL(value);
+    return EXTERNAL_SCHEMES.has(parsed.protocol.replace(/:$/, "")) && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True for relative paths, `#anchor`, `http(s)`, `mailto`, `tel` and base64 raster
+ * `data:image/(png|jpeg|gif|webp)` URLs. `data:image/svg+xml` and `data:text/html`
+ * are always refused because they execute script.
+ */
+export function isSafeExportHref(raw: string): boolean {
+  const value = normalizeUrlInput(raw);
+  if (!value) return false;
+  const scheme = SCHEME_PREFIX.exec(value)?.[1]?.toLowerCase();
+  if (!scheme) return true;
+  if (scheme === "data") return RASTER_DATA_URL.test(value);
+  if (!EXPORT_SCHEMES.has(scheme)) return false;
+  if (scheme === "mailto" || scheme === "tel") {
+    return value.length > scheme.length + 1;
+  }
+  try {
+    const parsed = new URL(value);
+    return EXTERNAL_SCHEMES.has(parsed.protocol.replace(/:$/, "")) && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** `<img>`/`<source>` counterpart of {@link isSafeExportHref}. */
+export function isSafeExportSrc(raw: string): boolean {
+  return isSafeExportHref(raw);
+}
+
+export const safeExternalUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine(isSafeExternalUrl, "Unsafe external URL");
+
+/** `decodeURIComponent` that never throws `URIError` on malformed `%` sequences. */
+export function safeDecodeUriComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+const HAST_URL_ATTRIBUTES = [
+  ["a", "href"],
+  ["area", "href"],
+  ["link", "href"],
+  ["use", "href"],
+  ["img", "src"],
+  ["source", "src"],
+  ["video", "src"],
+  ["audio", "src"],
+  ["iframe", "src"],
+  ["embed", "src"],
+  ["object", "data"],
+] as const;
+
+interface HastLikeNode {
+  readonly tagName?: unknown;
+  readonly properties?: Record<string, unknown>;
+  readonly children?: unknown;
+}
+
+/**
+ * Rehype-compatible transformer that drops every `href`/`src`/`data` attribute whose
+ * value fails the export allowlist, including `javascript:`, `vbscript:`,
+ * `data:text/html`, `data:image/svg+xml` and whitespace/entity obfuscations.
+ */
+export function sanitizeHastUrlAttributes(tree: unknown): void {
+  if (!tree || typeof tree !== "object") return;
+  const node = tree as HastLikeNode;
+  const tagName = typeof node.tagName === "string" ? node.tagName.toLowerCase() : "";
+  const properties = node.properties;
+  if (properties && tagName) {
+    for (const [allowedTag, attribute] of HAST_URL_ATTRIBUTES) {
+      if (allowedTag !== tagName) continue;
+      const current = properties[attribute];
+      if (typeof current !== "string") continue;
+      const safe =
+        attribute === "src" || attribute === "data"
+          ? isSafeExportSrc(current)
+          : isSafeExportHref(current);
+      if (!safe) delete properties[attribute];
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      sanitizeHastUrlAttributes(child);
+    }
+  }
+}
+
+/** Unified plugin wrapper so exporters can `.use(rehypeSafeUrlAttributes)`. */
+export function rehypeSafeUrlAttributes(): (tree: unknown) => void {
+  return (tree: unknown) => sanitizeHastUrlAttributes(tree);
+}
+
+const safeRegexCache = new Map<string, RegExp | null>();
+
+function rememberRegex(key: string, value: RegExp | null): RegExp | null {
+  if (safeRegexCache.size >= REGEX_CACHE_LIMIT) {
+    const oldest = safeRegexCache.keys().next();
+    if (!oldest.done) safeRegexCache.delete(oldest.value);
+  }
+  safeRegexCache.set(key, value);
+  return value;
+}
+
+/**
+ * Static guard for user-supplied regular expressions. Refuses quantified groups that
+ * already contain a quantifier or an alternation, backreferences and more than two
+ * unbounded quantifiers — the shapes that turn a 40 character URL into minutes of
+ * backtracking.
+ */
+export function isSafeRegexPattern(pattern: string): boolean {
+  if (typeof pattern !== "string" || !pattern) return false;
+  if (pattern.length > MAX_REGEX_PATTERN_CHARS) return false;
+  if (CONTROL_OR_SPACE.test(pattern)) return false;
+  // Backreferences cannot be bounded by this check.
+  if (/\\[1-9]|\\k</.test(pattern)) return false;
+
+  let unboundedQuantifiers = 0;
+  interface GroupState {
+    unbounded: boolean;
+    alternation: boolean;
+    bounded: boolean;
+  }
+  const groups: GroupState[] = [];
+  // Risk carried by the group that just closed and may be quantified next:
+  // hard = contains an unbounded quantifier, soft = only an alternation,
+  // bounded = only counted repeats like `{1,5}`.
+  let pendingRisk: "none" | "bounded" | "soft" | "hard" = "none";
+  let escaped = false;
+  let inClass = false;
+
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]!;
+    if (escaped) {
+      escaped = false;
+      pendingRisk = "none";
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      pendingRisk = "none";
+      continue;
+    }
+    if (ch === "(") {
+      groups.push({ unbounded: false, alternation: false, bounded: false });
+      pendingRisk = "none";
+      // Consume the group prefix (`?:`, `?=`, `?!`, `?<=`, `?<!`, `?<name>`) so its
+      // question mark is not mistaken for a quantifier.
+      if (pattern[i + 1] === "?") {
+        if (pattern[i + 2] === "<" && (pattern[i + 3] === "=" || pattern[i + 3] === "!")) {
+          i += 3;
+        } else if (pattern[i + 2] === "<") {
+          const nameEnd = pattern.indexOf(">", i + 3);
+          i = nameEnd === -1 ? pattern.length : nameEnd;
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (ch === ")") {
+      const closed = groups.pop();
+      if (!closed) return false;
+      pendingRisk = closed.unbounded
+        ? "hard"
+        : closed.alternation
+          ? "soft"
+          : closed.bounded
+            ? "bounded"
+            : "none";
+      if (pendingRisk !== "none" && groups.length > 0) {
+        const parent = groups[groups.length - 1]!;
+        if (closed.unbounded) parent.unbounded = true;
+        if (closed.alternation) parent.alternation = true;
+        parent.bounded = true;
+      }
+      continue;
+    }
+    if (ch === "|") {
+      if (groups.length > 0) groups[groups.length - 1]!.alternation = true;
+      pendingRisk = "none";
+      continue;
+    }
+
+    let isQuantifier = false;
+    let unbounded = false;
+    if (ch === "*" || ch === "+") {
+      isQuantifier = true;
+      unbounded = true;
+    } else if (ch === "?") {
+      isQuantifier = true;
+    } else if (ch === "{") {
+      const bounds = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(i));
+      if (bounds) {
+        isQuantifier = true;
+        // `{n,}` repeats indefinitely; `{n}` / `{n,m}` are bounded.
+        unbounded = bounds[2] !== undefined && bounds[2] === "";
+        i += bounds[0].length - 1;
+      }
+    }
+
+    if (!isQuantifier) {
+      pendingRisk = "none";
+      continue;
+    }
+    // `(a+)+` / `(a{1,5}){1,5}` explode, `(a|aa)+` overlaps, `(www\.|m\.)?` is safe.
+    if (pendingRisk === "hard") return false;
+    if (pendingRisk === "bounded") return false;
+    if (pendingRisk === "soft" && unbounded) return false;
+    if (unbounded) {
+      unboundedQuantifiers += 1;
+      if (unboundedQuantifiers > 2) return false;
+      if (groups.length > 0) groups[groups.length - 1]!.unbounded = true;
+    } else if (groups.length > 0) {
+      groups[groups.length - 1]!.bounded = true;
+    }
+    pendingRisk = "none";
+  }
+
+  return !escaped && !inClass && groups.length === 0;
+}
+
+/** Compiles a pattern only when {@link isSafeRegexPattern} accepts it (512 entry LRU). */
+export function compileSafeRegex(pattern: string, flags = "i"): RegExp | null {
+  if (!isSafeRegexPattern(pattern)) return null;
+  const key = `${flags}\u0000${pattern}`;
+  const cached = safeRegexCache.get(key);
+  if (cached !== undefined) return cached;
+  try {
+    return rememberRegex(key, new RegExp(pattern, flags));
+  } catch {
+    return rememberRegex(key, null);
+  }
+}

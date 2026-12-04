@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeExternalUrlSchema } from "./url.ts";
 import {
   ACCENT_PRESETS,
   MOTION_PROFILES,
@@ -161,7 +162,7 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("open_external_url"),
-    url: z.string().url().refine((val) => /^https?:\/\//i.test(val)),
+    url: safeExternalUrlSchema,
   }),
 ]);
 export type MobileCanvasToHostMessage = z.infer<typeof mobileCanvasToHostMessageSchema>;
@@ -230,7 +231,7 @@ export const mobileShellWebToHostMessageSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("open_external_url"),
-    url: z.string().url().refine((val) => /^https?:\/\//i.test(val)),
+    url: safeExternalUrlSchema,
   }),
   z.object({
     kind: z.literal("haptic"),

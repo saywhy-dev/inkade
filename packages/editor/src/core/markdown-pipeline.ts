@@ -1,3 +1,4 @@
+import { rehypeSafeUrlAttributes } from "@inkade/core";
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
 import rehypeStringify from "rehype-stringify";
@@ -407,6 +408,9 @@ export function createInkadeMarkdownHtmlProcessor(extraRehypePlugins: PluggableL
       },
     })
     .use(extraRehypePlugins)
+    // Runs last so wikilink/placeholder transforms see their original hrefs, and every
+    // remaining `href`/`src` goes through the shared export URL allowlist.
+    .use(rehypeSafeUrlAttributes)
     .use(rehypeStringify, {
       characterReferences: {
         useShortestReferences: false,

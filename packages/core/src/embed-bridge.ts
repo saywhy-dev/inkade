@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { selectionAnchorSchema } from "./types/index.ts";
+import { safeExternalUrlSchema } from "./url.ts";
 
 export const INKADE_EMBED_PROTOCOL = "inkade.embed.v1" as const;
 
@@ -159,7 +160,9 @@ export const inkadeRequestCopyPayloadSchema = z.object({
 export type InkadeRequestCopyPayload = z.infer<typeof inkadeRequestCopyPayloadSchema>;
 
 export const inkadeRequestOpenUrlPayloadSchema = z.object({
-  url: z.string().min(1),
+  // Only absolute http(s) URLs may leave the embed; `javascript:`, `file:` and
+  // whitespace-obfuscated schemes are refused at the protocol boundary.
+  url: safeExternalUrlSchema,
 });
 export type InkadeRequestOpenUrlPayload = z.infer<typeof inkadeRequestOpenUrlPayloadSchema>;
 

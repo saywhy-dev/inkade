@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { matchGlob } from "./glob.ts";
+import { isSafeGlobPattern, matchGlob } from "./glob.ts";
 import { spaceIdSchema } from "./ids.ts";
+import { compileSafeRegex, isSafeRegexPattern } from "./url.ts";
 import type {
   AdeThreadBinding,
   DocumentHighlight,
@@ -9,6 +10,7 @@ import type {
 } from "./types/index.ts";
 
 export const DEFAULT_HIGHLIGHT_CONTEXT_CHARS = 64;
+export const MAX_CLIPPER_TRIGGER_URL_CHARS = 2048;
 export const MAX_HIGHLIGHT_QUOTE_CHARS = 4000;
 export const MAX_HIGHLIGHT_CONTEXT_CHARS = 1000;
 
@@ -469,10 +471,29 @@ export const CLIPPER_TEMPLATE_BEHAVIORS = ["create", "append-existing", "daily-o
 export type ClipperTemplateBehavior = (typeof CLIPPER_TEMPLATE_BEHAVIORS)[number];
 export const clipperTemplateBehaviorSchema = z.enum(CLIPPER_TEMPLATE_BEHAVIORS);
 
-export const clipperTemplateTriggerSchema = z.object({
-  type: clipperTriggerTypeSchema,
-  pattern: z.string().trim().min(1).max(500),
-});
+export const clipperTemplateTriggerSchema = z
+  .object({
+    type: clipperTriggerTypeSchema,
+    pattern: z.string().trim().min(1).max(500),
+  })
+  .superRefine((trigger, ctx) => {
+    // Triggers are user supplied and run against every visited URL, so pathological
+    // patterns must be refused at the schema boundary, not after a hang.
+    if (trigger.type === "regex" && !isSafeRegexPattern(trigger.pattern)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Regex trigger is too complex to evaluate safely",
+        path: ["pattern"],
+      });
+    }
+    if (trigger.type === "glob" && !isSafeGlobPattern(trigger.pattern)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Glob trigger is too complex to evaluate safely",
+        path: ["pattern"],
+      });
+    }
+  });
 export type ClipperTemplateTrigger = z.infer<typeof clipperTemplateTriggerSchema>;
 
 export const clipperPropertyMappingSchema = z.object({
@@ -569,12 +590,10 @@ export function matchClipperTrigger(
     return matchGlob(pattern, context.url);
   }
   if (trigger.type === "regex") {
-    try {
-      const re = new RegExp(pattern, "i");
-      return re.test(context.url);
-    } catch {
-      return false;
-    }
+    if (context.url.length > MAX_CLIPPER_TRIGGER_URL_CHARS) return false;
+    const re = compileSafeRegex(pattern, "i");
+    if (!re) return false;
+    return re.test(context.url);
   }
   if (trigger.type === "schema-type") {
     const targetLower = pattern.toLowerCase();

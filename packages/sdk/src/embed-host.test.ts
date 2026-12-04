@@ -222,3 +222,127 @@ describe("createInkadeEmbedHost", () => {
     controller.destroy();
   });
 });
+
+describe("createInkadeEmbedHost origin hardening", () => {
+  const fakeContentWindow = { postMessage: () => undefined };
+
+  it("refuses to guess a wildcard target origin", () => {
+    expect(() =>
+      createInkadeEmbedHost(
+        { contentWindow: fakeContentWindow, src: "about:blank" },
+        { hostId: "acme-ide" },
+      ),
+    ).toThrow(/targetOrigin/);
+
+    expect(() =>
+      createInkadeEmbedHost(
+        { contentWindow: fakeContentWindow },
+        { hostId: "acme-ide" },
+      ),
+    ).toThrow(/targetOrigin/);
+
+    expect(() =>
+      createInkadeEmbedHost(
+        { contentWindow: fakeContentWindow, src: "javascript:alert(1)" },
+        { hostId: "acme-ide" },
+      ),
+    ).toThrow(/targetOrigin/);
+
+    expect(() =>
+      createInkadeEmbedHost(
+        { contentWindow: fakeContentWindow, src: "https://inkade.example/embed" },
+        { hostId: "acme-ide", targetOrigin: "*" },
+      ),
+    ).toThrow(/targetOrigin/);
+  });
+
+  it("derives the exact origin from an http(s) iframe src and accepts an explicit one", () => {
+    const harness = createMockHostHarness("https://inkade.example");
+    const controller = createInkadeEmbedHost(harness.iframe, {
+      hostId: "acme-ide",
+      hostWindow: harness.hostWindow,
+    });
+    expect(harness.sentMessages[0]?.targetOrigin).toBe("https://inkade.example");
+    controller.destroy();
+
+    const explicit = createMockHostHarness("https://inkade.example");
+    const explicitController = createInkadeEmbedHost(
+      { contentWindow: explicit.iframe.contentWindow },
+      {
+        hostId: "acme-ide",
+        targetOrigin: "https://host.example/app",
+        hostWindow: explicit.hostWindow,
+      },
+    );
+    expect(explicit.sentMessages[0]?.targetOrigin).toBe("https://host.example");
+    explicitController.destroy();
+  });
+
+  it("registers no window message listener in SSE relay mode (iframe === null)", () => {
+    const hostWindow: EmbedHostWindowLike = {
+      addEventListener: () => {
+        throw new Error("must not subscribe to window messages without an iframe");
+      },
+      removeEventListener: () => undefined,
+    };
+    const controller = createInkadeEmbedHost(null, {
+      hostId: "native-shell",
+      hostWindow,
+      embedSessionId: "esid_top_1",
+      fetch: () => Promise.resolve(new Response("{}", { status: 200 })),
+    });
+    controller.destroy();
+  });
+
+  it("ignores forged postMessage origins and refuses unsafe open_url payloads", async () => {
+    const harness = createMockHostHarness("https://trusted.inkade.test");
+    const opened: string[] = [];
+    createInkadeEmbedHost(harness.iframe, {
+      hostId: "cursor",
+      capabilities: ["open_external_url"],
+      hostWindow: harness.hostWindow,
+      onOpenUrl: (url) => {
+        opened.push(url);
+      },
+    });
+
+    for (const url of [
+      "javascript:alert(1)",
+      "java\nscript:alert(1)",
+      "file:///etc/passwd",
+      "data:text/html,<script>alert(1)</script>",
+      "//evil.test/x",
+    ]) {
+      harness.emitFromIframe(
+        {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.request.open_url",
+          requestId: `req_${opened.length}_${url.length}`,
+          payload: { url },
+        },
+        "https://evil.test",
+      );
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    expect(opened).toEqual([]);
+
+    // Same payloads from the trusted origin are dropped by the protocol schema.
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.request.open_url",
+      requestId: "req_trusted_js",
+      payload: { url: "javascript:alert(1)" },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(opened).toEqual([]);
+
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.request.open_url",
+      requestId: "req_trusted_ok",
+      payload: { url: "https://inkade.app/docs" },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(opened).toEqual(["https://inkade.app/docs"]);
+  });
+});

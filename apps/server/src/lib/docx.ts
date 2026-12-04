@@ -1,5 +1,8 @@
 import {
   InkadeError,
+  isSafeExportHref,
+  isSafeExportSrc,
+  isSafeExternalUrl,
   parseInkadePendingPayload,
   parseInkadeViewBlock,
   stripMarkdownSpeakerNotes,
@@ -178,7 +181,20 @@ function toDocxRasterImageType(mimeType: string): RasterDocxImageType | null {
 function isSafeDocxHyperlinkUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.startsWith("#")) return false;
-  return /^(https?:|mailto:|tel:)/i.test(trimmed);
+  // The shared allowlist rejects `javascript:`, `vbscript:`, `data:`, `file:` and
+  // whitespace/entity obfuscations; DOCX links additionally need an explicit scheme.
+  if (isSafeExternalUrl(trimmed)) return true;
+  return isSafeExportHref(trimmed) && /^(?:mailto|tel):/i.test(trimmed);
+}
+
+/** Escapes Markdown link text so a title cannot break out of `[...]`. */
+function escapeMarkdownLinkText(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/[[\]]/g, "\\$&").replace(/\r?\n/g, " ");
+}
+
+/** Escapes a validated URL for a Markdown link destination `(...)`. */
+function escapeMarkdownLinkUrl(url: string): string {
+  return url.replace(/\\/g, "\\\\").replace(/([()<>])/g, "\\$1");
 }
 
 interface InlineStyle {
@@ -1310,7 +1326,12 @@ export function parseDocxPackageFiles(
     const rel = relsMap.get(rId);
     if (!rel) return null;
     if (rel.targetMode?.toLowerCase() === "external") {
-      return `![${altText.replace(/[\[\]]/g, "")}](${rel.target})`;
+      // Only allowlisted image URLs (http(s) or base64 raster data URIs) survive import.
+      if (!isSafeExportSrc(rel.target)) {
+        warnings.push("Skipped external image with unsafe URL in DOCX archive");
+        return null;
+      }
+      return `![${escapeMarkdownLinkText(altText)}](${escapeMarkdownLinkUrl(rel.target)})`;
     }
     const resolvedPath = resolveWordTargetPath(rel.target);
     if (!resolvedPath) return null;
@@ -1410,12 +1431,19 @@ export function parseDocxPackageFiles(
         const rId = getXmlAttr(child, "id");
         const anchor = getXmlAttr(child, "anchor");
         const rel = rId ? relsMap.get(rId) : undefined;
-        if (rel?.target && linkText) {
-          out.push({ kind: "raw", markdown: `[${linkText}](${rel.target})` });
-        } else if (anchor && linkText) {
-          out.push({ kind: "raw", markdown: `[${linkText}](#${anchor})` });
+        const safeLinkText = escapeMarkdownLinkText(linkText);
+        if (rel?.target && linkText && isSafeDocxHyperlinkUrl(rel.target)) {
+          out.push({
+            kind: "raw",
+            markdown: `[${safeLinkText}](${escapeMarkdownLinkUrl(rel.target.trim())})`,
+          });
+        } else if (rel?.target && linkText) {
+          warnings.push("Skipped hyperlink with unsafe URL in DOCX archive");
+          out.push({ kind: "raw", markdown: safeLinkText });
+        } else if (anchor && linkText && /^[A-Za-z0-9_.:-]+$/.test(anchor)) {
+          out.push({ kind: "raw", markdown: `[${safeLinkText}](#${anchor})` });
         } else if (linkText) {
-          out.push({ kind: "raw", markdown: linkText });
+          out.push({ kind: "raw", markdown: safeLinkText });
         }
         continue;
       }

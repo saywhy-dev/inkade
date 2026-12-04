@@ -8,6 +8,7 @@ import {
 import { deriveDocumentTrustTier } from "./lib/trust.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
+import { parseDocxPackageFiles } from "./lib/docx.ts";
 import { buildDocxBytesFromMarkdown } from "./services/docx-codec.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
@@ -260,5 +261,79 @@ describe("Phase 54 Server: DOCX import/export interop, attachment rewrite, scope
     // Verify slide split parity on imported report
     const slides = splitMarkdownIntoSlides(quickImported.document.contentMarkdown, quickImported.document.title);
     expect(slides.slides.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("SZ-12 DOCX import URL allowlist", () => {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+
+  function buildHostilePackage(input: {
+    readonly hyperlinkTarget: string;
+    readonly linkText?: string;
+    readonly imageTarget: string;
+    readonly altText?: string;
+  }): Record<string, Uint8Array> {
+    const linkText = input.linkText ?? "Click me";
+    const altText = input.altText ?? "inline image";
+    return {
+      "word/document.xml": encode(`<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
+<w:p><w:hyperlink r:id="rIdLink"><w:r><w:t>${linkText}</w:t></w:r></w:hyperlink></w:p>
+<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="pic" descr="${altText}"/><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="rIdImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
+</w:body></w:document>`),
+      "word/_rels/document.xml.rels": encode(`<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rIdLink" Type="hyperlink" Target="${input.hyperlinkTarget}" TargetMode="External"/>
+<Relationship Id="rIdImg" Type="image" Target="${input.imageTarget}" TargetMode="External"/>
+</Relationships>`),
+    };
+  }
+
+  const DANGEROUS_TARGETS = [
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "vbscript:msgbox(1)",
+    "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+    "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+    "file:///etc/passwd",
+    "  javascript:alert(1)",
+  ] as const;
+
+  test("drops every non-allowlisted hyperlink and external image target", () => {
+    let checked = 0;
+    for (const hyperlinkTarget of DANGEROUS_TARGETS) {
+      const parsed = parseDocxPackageFiles(
+        buildHostilePackage({ hyperlinkTarget, imageTarget: "javascript:alert(2)" }),
+        { filename: "hostile.docx" },
+      );
+      const lower = parsed.markdown.toLowerCase();
+      for (const token of ["javascript:", "vbscript:", "data:text/html", "data:image/svg+xml", "file:"]) {
+        expect(lower).not.toContain(token);
+      }
+      expect(parsed.markdown).toContain("Click me");
+      expect(parsed.markdown).not.toContain("](");
+      expect(parsed.warnings?.length ?? 0).toBeGreaterThanOrEqual(2);
+      checked += 1;
+    }
+    expect(checked).toBe(DANGEROUS_TARGETS.length);
+  });
+
+  test("keeps allowlisted links, escapes Markdown break-out characters, and keeps raster data images", () => {
+    const parsed = parseDocxPackageFiles(
+      buildHostilePackage({
+        hyperlinkTarget: "https://inkade.dev/a](b",
+        linkText: "Docs ] (x)",
+        imageTarget: "data:image/png;base64,iVBORw0KGgo=",
+        altText: "shot ](fake)",
+      }),
+      { filename: "safe.docx" },
+    );
+
+    // The `]` inside the link text and the `(`/`)` inside the destination are escaped,
+    // so the imported Markdown stays exactly one link and one image.
+    expect(parsed.markdown).toContain("[Docs \\] (x)](https://inkade.dev/a]\\(b)");
+    expect(parsed.markdown).toContain(
+      "![shot \\](fake)](data:image/png;base64,iVBORw0KGgo=)",
+    );
   });
 });

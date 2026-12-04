@@ -1,0 +1,258 @@
+import { describe, expect, test } from "bun:test";
+import {
+  clipperTemplateTriggerSchema,
+  compileSafeRegex,
+  isSafeExportHref,
+  isSafeExportSrc,
+  isSafeExternalUrl,
+  isSafeGlobPattern,
+  isSafeRegexPattern,
+  matchClipperTrigger,
+  matchGlob,
+  safeDecodeUriComponent,
+  safeExternalUrlSchema,
+} from "./index.ts";
+
+const REDOS_BUDGET_MS = 5;
+
+function measure(fn: () => void): number {
+  const start = performance.now();
+  fn();
+  return performance.now() - start;
+}
+
+describe("glob ReDoS elimination", () => {
+  test("20 pathological `*a` globs return false in under 5 ms", () => {
+    const pattern = "*a".repeat(20) + "*";
+    const target = "a".repeat(60) + "b";
+    const elapsed = measure(() => {
+      for (let i = 0; i < 20; i += 1) {
+        expect(matchGlob(pattern, target)).toBe(false);
+      }
+    });
+    expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+  });
+
+  test("exponential no-match glob shapes return false in under 5 ms", () => {
+    const shapes: ReadonlyArray<readonly [string, string]> = [
+      ["*a".repeat(8) + "*b", "a".repeat(40)],
+      ["*a".repeat(12) + "*b", "a".repeat(120)],
+      ["**/".repeat(10) + "*.zzz", "a/".repeat(40) + "b"],
+    ];
+    for (const [pattern, target] of shapes) {
+      const elapsed = measure(() => expect(matchGlob(pattern, target)).toBe(false));
+      expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+    }
+  });
+
+  test("oversize inputs are rejected without compiling a matcher", () => {
+    expect(matchGlob(`${"*".repeat(300)}`, "a")).toBe(false);
+    expect(matchGlob("*a", "a".repeat(4000))).toBe(false);
+    expect(isSafeGlobPattern("*a".repeat(20) + "*")).toBe(false);
+    expect(isSafeGlobPattern("**/personal/*")).toBe(true);
+  });
+
+  test("benign globs keep picomatch-equivalent semantics", () => {
+    const cases: ReadonlyArray<readonly [string, string, boolean]> = [
+      ["**/personal/*", "/Users/alice/projects/personal/inkade", true],
+      ["**/personal/*", "personal/inkade", true],
+      ["**/personal/*", "/Users/alice/projects/work/app", false],
+      ["**/work/**", "C:/repos/work/service", true],
+      ["**/work/**", "C:/repos/work", true],
+      ["/Users/*/projects/inkade/**", "/Users/alice/projects/inkade/apps/web", true],
+      ["/Users/*/projects/inkade/**", "/Users/alice/projects/work/inkade", false],
+      ["https://github.com/*/*", "https://github.com/acme/repo", true],
+      ["https://github.com/*/*", "https://github.com/acme/repo/issues", false],
+      ["**/*.md", "a.md", true],
+      ["a/**/b", "a/b", true],
+      ["a/**/b", "a/x/y/b", true],
+      ["[ab].txt", "b.txt", true],
+      ["{a,b}.txt", "b.txt", true],
+      ["*.ts", "", false],
+      ["foo", "FOO", false],
+    ];
+    for (const [pattern, target, expected] of cases) {
+      expect(`${pattern} ~ ${target} => ${matchGlob(pattern, target)}`).toBe(
+        `${pattern} ~ ${target} => ${expected}`,
+      );
+    }
+  });
+});
+
+describe("safe regex compilation", () => {
+  test("nested-quantifier and ambiguous patterns are refused", () => {
+    const unsafe = [
+      "(a+)+$",
+      "(a*)*b",
+      "(a|aa)+$",
+      "(?:\\w+)*!",
+      "(a{1,5}){1,5}",
+      "^a+a+a+a+b$",
+      "(x+){2,}",
+      "a\\1",
+    ];
+    for (const pattern of unsafe) {
+      expect(isSafeRegexPattern(pattern)).toBe(false);
+      expect(compileSafeRegex(pattern)).toBeNull();
+    }
+  });
+
+  test("catastrophic patterns are rejected in under 5 ms via matchClipperTrigger", () => {
+    const elapsed = measure(() => {
+      expect(
+        matchClipperTrigger(
+          { type: "regex", pattern: "(a+)+$" },
+          { url: "a".repeat(40) + "!" },
+        ),
+      ).toBe(false);
+    });
+    expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+  });
+
+  test("practical URL triggers still compile and match", () => {
+    expect(isSafeRegexPattern("^https://(www\\.)?zhihu\\.com/question/")).toBe(true);
+    const re = compileSafeRegex("^https://(www\\.)?zhihu\\.com/question/", "i");
+    expect(re?.test("https://zhihu.com/question/1")).toBe(true);
+    expect(
+      matchClipperTrigger(
+        { type: "regex", pattern: "^https://(?:www\\.)?example\\.com/" },
+        { url: "https://example.com/a" },
+      ),
+    ).toBe(true);
+    expect(
+      matchClipperTrigger(
+        { type: "regex", pattern: "^https://(?:www\\.)?example\\.com/" },
+        { url: "https://evil.test/a" },
+      ),
+    ).toBe(false);
+  });
+
+  test("schema layer refuses pathological clipper regex and glob triggers", () => {
+    expect(
+      clipperTemplateTriggerSchema.safeParse({ type: "regex", pattern: "(a+)+$" }).success,
+    ).toBe(false);
+    expect(
+      clipperTemplateTriggerSchema.safeParse({
+        type: "glob",
+        pattern: "*a".repeat(20) + "*",
+      }).success,
+    ).toBe(false);
+    expect(
+      clipperTemplateTriggerSchema.safeParse({
+        type: "glob",
+        pattern: "https://github.com/*/*",
+      }).success,
+    ).toBe(true);
+    expect(
+      clipperTemplateTriggerSchema.safeParse({
+        type: "regex",
+        pattern: "^https://(www\\.)?zhihu\\.com/question/",
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("safe URL primitives", () => {
+  test("isSafeExternalUrl allows only http(s) without whitespace or control chars", () => {
+    const allowed = [
+      "https://inkade.app/docs",
+      "http://127.0.0.1:4321/api/v1/health",
+      "  https://inkade.app/trimmed  ",
+    ];
+    for (const url of allowed) {
+      expect(isSafeExternalUrl(url)).toBe(true);
+      expect(safeExternalUrlSchema.safeParse(url).success).toBe(true);
+    }
+
+    const blocked = [
+      "javascript:alert(1)",
+      "JavaScript:alert(1)",
+      " javascript:alert(1)",
+      "java\nscript:alert(1)",
+      "java\u0000script:alert(1)",
+      "vbscript:msgbox(1)",
+      "file:///etc/passwd",
+      "data:text/html,<script>alert(1)</script>",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      "https://inkade.app/\nalert(1)",
+      "https://inkade.app/\tjavascript:alert(1)",
+      "//evil.test/path",
+      "not a url",
+      "",
+    ];
+    for (const url of blocked) {
+      expect(`${url} => ${isSafeExternalUrl(url)}`).toBe(`${url} => false`);
+      expect(safeExternalUrlSchema.safeParse(url).success).toBe(false);
+    }
+  });
+
+  test("isSafeExportHref / isSafeExportSrc keep relative, anchor and raster data URLs", () => {
+    const allowed = [
+      "./docs/a.html",
+      "/library?embed=1",
+      "../up/one.png",
+      "#anchor",
+      "https://inkade.app/x",
+      "mailto:team@inkade.app",
+      "tel:+15555550123",
+      "data:image/png;base64,iVBORw0KGgo=",
+      "data:image/jpeg;base64,/9j/4AAQ",
+      "data:image/gif;base64,R0lGOD",
+      "data:image/webp;base64,UklGRg==",
+    ];
+    for (const url of allowed) {
+      expect(`${url} => ${isSafeExportHref(url)}`).toBe(`${url} => true`);
+      expect(`${url} => ${isSafeExportSrc(url)}`).toBe(`${url} => true`);
+    }
+
+    const blocked = [
+      "javascript:alert(1)",
+      "javascript&colon;alert(1)",
+      "  javascript:alert(1)",
+      "java\nscript:alert(1)",
+      "java\tscript:alert(1)",
+      "java%0Ascript:alert(1)",
+      "%6aavascript:alert(1)",
+      "%20%20javascript:alert(1)",
+      "data&colon;text/html;base64,PHNjcmlwdD4=",
+      "vbscript:msgbox(1)",
+      "data:text/html;base64,PHNjcmlwdD4=",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "data:application/pdf;base64,AAAA",
+      "file:///etc/passwd",
+      "https://inkade.app/\u0000",
+      "",
+    ];
+    for (const url of blocked) {
+      expect(`${url} => ${isSafeExportHref(url)}`).toBe(`${url} => false`);
+      expect(`${url} => ${isSafeExportSrc(url)}`).toBe(`${url} => false`);
+    }
+  });
+
+  test("safeDecodeUriComponent never throws on malformed escapes", () => {
+    expect(safeDecodeUriComponent("%E4%BD%A0%E5%A5%BD")).toBe("你好");
+    const malformed = ["%", "%E4", "%ZZ", "%E0%A4%A", "100%", "%C0%80"];
+    for (const raw of malformed) {
+      expect(safeDecodeUriComponent(raw)).toBe(raw);
+    }
+  });
+
+  test("protocol fuzz corpus is fully rejected (self-check)", () => {
+    const schemes = ["javascript", "JaVaScRiPt", "vbscript", "VBScript", "data", "file", "blob"];
+    const separators = [":", "&#58;", "&colon;", "\n:", "\t:"];
+    const payloads: string[] = [];
+    for (const scheme of schemes) {
+      for (const separator of separators) {
+        payloads.push(`${scheme}${separator}alert(1)`);
+        payloads.push(`${scheme}${separator}//inkade.app`);
+      }
+    }
+    let blocked = 0;
+    for (const payload of payloads) {
+      if (!isSafeExportHref(payload) && !isSafeExportSrc(payload)) blocked += 1;
+    }
+    expect(blocked).toBe(payloads.length);
+    expect(payloads.length).toBeGreaterThanOrEqual(60);
+  });
+});

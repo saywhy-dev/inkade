@@ -58,16 +58,35 @@ interface PendingRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-function getInitialParentTargetOrigin(): string {
-  if (typeof document !== "undefined" && document.referrer) {
-    try {
-      const origin = new URL(document.referrer).origin;
-      if (origin && origin !== "null") return origin;
-    } catch {
-      // ignore referrer parse failure
-    }
+/**
+ * Exact `http(s)` origin of the embedding document, or `null` when it cannot be
+ * determined. A wildcard target is never returned: without an origin we wait for the
+ * host's `host.hello` and lock to its `event.origin` instead.
+ */
+export function resolveParentOriginFromReferrer(referrer: string | undefined | null): string | null {
+  if (!referrer) return null;
+  try {
+    const parsed = new URL(referrer);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return parsed.hostname ? parsed.origin : null;
+  } catch {
+    return null;
   }
-  return "*";
+}
+
+function getReferrerOrigin(): string | null {
+  if (typeof document === "undefined") return null;
+  return resolveParentOriginFromReferrer(document.referrer);
+}
+
+function isHttpOrigin(raw: string | undefined): raw is string {
+  if (!raw || raw === "null") return false;
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function applyHostCssVars(hostId: string, cssVars?: Readonly<Record<string, string>>): void {
@@ -116,7 +135,7 @@ export function useEmbedBridge(options: {
     window.parent === window &&
     Boolean(embedSessionId);
 
-  const postToHost = useCallback((msg: InkadeToHostMessage, allowInitialWildcard = false): boolean => {
+  const postToHost = useCallback((msg: InkadeToHostMessage): boolean => {
     if (typeof window === "undefined") {
       return false;
     }
@@ -133,9 +152,7 @@ export function useEmbedBridge(options: {
         .catch(() => {});
       return true;
     }
-    const targetOrigin =
-      lockedOriginRef.current ??
-      (allowInitialWildcard ? getInitialParentTargetOrigin() : null);
+    const targetOrigin = lockedOriginRef.current;
     if (!targetOrigin) {
       return false;
     }
@@ -205,19 +222,27 @@ export function useEmbedBridge(options: {
       return;
     }
 
+    const sendReady = (): void => {
+      postToHost({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "inkade.ready",
+        payload: {
+          version: "0.1.0",
+          currentPath: currentPathRef.current,
+        },
+      });
+    };
+
     if (window.parent === window) {
       if (!embedSessionId) return;
-      postToHost(
-        {
-          protocol: INKADE_EMBED_PROTOCOL,
-          type: "inkade.ready",
-          payload: {
-            version: "0.1.0",
-            currentPath: currentPathRef.current,
-          },
+      postToHost({
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "inkade.ready",
+        payload: {
+          version: "0.1.0",
+          currentPath: currentPathRef.current,
         },
-        true,
-      );
+      });
       return;
     }
 
@@ -231,9 +256,11 @@ export function useEmbedBridge(options: {
       if (!msg) return;
 
       if (msg.type === "host.hello") {
-        // Lock origin on first valid host.hello
-        if (lockedOriginRef.current === null && event.origin && event.origin !== "null") {
+        // Lock the origin on the first valid host.hello, then answer with inkade.ready
+        // addressed to that exact origin only.
+        if (lockedOriginRef.current === null && isHttpOrigin(event.origin)) {
           lockedOriginRef.current = event.origin;
+          sendReady();
         }
         handleParsedHostMessage(msg);
         return;
@@ -247,24 +274,22 @@ export function useEmbedBridge(options: {
       handleParsedHostMessage(msg);
     };
 
+    // An exact referrer origin is the only origin we may greet before the handshake;
+    // otherwise the host's host.hello establishes it (never a wildcard broadcast).
+    if (lockedOriginRef.current === null) {
+      const referrerOrigin = getReferrerOrigin();
+      if (referrerOrigin) lockedOriginRef.current = referrerOrigin;
+    }
+
     window.addEventListener("message", onMessage);
-    postToHost(
-      {
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.ready",
-        payload: {
-          version: "0.1.0",
-          currentPath: currentPathRef.current,
-        },
-      },
-      true,
-    );
+    sendReady();
 
     const pendingMap = pendingRequestsRef.current;
     return () => {
       window.removeEventListener("message", onMessage);
       for (const [, req] of pendingMap) {
         clearTimeout(req.timer);
+        req.reject(new Error("Host bridge closed"));
       }
       pendingMap.clear();
     };

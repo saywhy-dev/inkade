@@ -13,6 +13,7 @@ export * from "./frontmatter.ts";
 export * from "./cjk.ts";
 export * from "./diff.ts";
 export * from "./glob.ts";
+export * from "./url.ts";
 export * from "./events.ts";
 export * from "./chunking.ts";
 export * from "./context-packs.ts";
