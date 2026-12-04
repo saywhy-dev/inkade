@@ -1,7 +1,6 @@
 import type { AttachmentRecord, DocumentRecord, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Button,
   Drawer,
   DrawerHeader,
   DrawerPanel,
@@ -11,13 +10,13 @@ import {
   ScrollArea,
   saveBlob,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
 import { showErrorToast } from "../../lib/undo.ts";
+import { RailHeader } from "./RailHeader.tsx";
 
 const LazyDocumentInspectorPanel = lazy(() =>
   import("../../features/docs/DocumentInspectorPanel.tsx").then((mod) => ({
@@ -132,35 +131,48 @@ export function RightRailManager({
       );
     }
     if (activeRightRail === "focus" && focusPanel) {
-      return <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{focusPanel}</div>;
+      return (
+        <div className="flex h-full min-h-0 flex-1 flex-col bg-sidebar text-foreground">
+          <RailHeader
+            closeAriaLabel={t("nav.closeRightRail")}
+            isDrawer={isDrawer}
+            onClose={onCloseRightRail}
+            title={t("daily.focusRailTitle")}
+          />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{focusPanel}</div>
+        </div>
+      );
     }
     if (activeRightRail === "toc" && tocPanel) {
       return (
         <div className="flex h-full flex-col bg-sidebar text-foreground">
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5">
-            <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {t("nav.sidebarModeDoc")}
-            </p>
-            <Button
-              aria-label={t("nav.closeRightRail")}
-              onClick={onCloseRightRail}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <CloseIcon />
-            </Button>
-          </div>
+          <RailHeader
+            closeAriaLabel={t("nav.closeRightRail")}
+            isDrawer={isDrawer}
+            onClose={onCloseRightRail}
+            title={t("nav.sidebarModeDoc")}
+          />
           <ScrollArea className="min-h-0 flex-1" scrollFade>
-            <div className="p-2.5">{tocPanel}</div>
+            <div className="p-3.5">{tocPanel}</div>
           </ScrollArea>
         </div>
       );
     }
     if (activeRightRail === "ask") {
       return (
-        <Suspense fallback={null}>
-          <LazyAskInkadePanel onClose={onCloseRightRail} variant="drawer" />
-        </Suspense>
+        <div className="flex h-full flex-col bg-sidebar text-foreground">
+          <RailHeader
+            closeAriaLabel={t("nav.closeRightRail")}
+            isDrawer={isDrawer}
+            onClose={onCloseRightRail}
+            title={t("ask.pageTitle")}
+          />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <Suspense fallback={null}>
+              <LazyAskInkadePanel onClose={onCloseRightRail} variant="drawer" />
+            </Suspense>
+          </div>
+        </div>
       );
     }
     return null;

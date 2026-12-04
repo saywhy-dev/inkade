@@ -25,7 +25,7 @@ import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
 import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MobileNavChrome, type MobileNavChromeProps } from "./top-header/MobileNavChrome.tsx";
 import { MobileViewSwitcherSheet } from "./top-header/MobileViewSwitcherSheet.tsx";
 import { resolveMobileRouteMeta, TopHeaderBreadcrumb } from "./top-header/TopHeaderBreadcrumb.tsx";
@@ -88,7 +88,6 @@ export function TopHeaderBar({
   onBackToWorkspace,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const headerRef = useRef<HTMLElement | null>(null);
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
   const effectiveHideQuickCapture =
@@ -100,43 +99,6 @@ export function TopHeaderBar({
   useEffect(() => {
     headerTooltipHandle.close();
   }, [headerTooltipHandle, pathname, searchStr]);
-
-  useEffect(() => {
-    const headerEl = headerRef.current;
-    if (!headerEl) return;
-    if (scrollProgress !== undefined) {
-      const clamped = Math.min(1, Math.max(0, scrollProgress));
-      headerEl.style.setProperty("--header-scroll-opacity", String(clamped));
-      return;
-    }
-
-    const scrollContainer = headerEl.nextElementSibling;
-    if (!(scrollContainer instanceof HTMLElement)) {
-      headerEl.style.setProperty("--header-scroll-opacity", scrolled ? "1" : "0");
-      return;
-    }
-
-    let rafId: number | null = null;
-    const syncScroll = (): void => {
-      rafId = null;
-      const ratio = Math.min(1, Math.max(0, scrollContainer.scrollTop / 24));
-      headerEl.style.setProperty("--header-scroll-opacity", String(ratio));
-    };
-
-    const scheduleSync = (): void => {
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(syncScroll);
-    };
-
-    syncScroll();
-    scrollContainer.addEventListener("scroll", scheduleSync, { passive: true });
-    return () => {
-      scrollContainer.removeEventListener("scroll", scheduleSync);
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-      }
-    };
-  }, [pathname, scrollProgress, scrolled]);
 
   const spacesQuery = useInkadeSpaces();
   const docsQuery = useInkadeDocuments({ limit: 300 });
@@ -176,11 +138,10 @@ export function TopHeaderBar({
     <TooltipProvider closeDelay={0} delay={80}>
       <header
         className={cn(
-          "sticky top-0 z-20 flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
+          "sticky top-0 z-[var(--z-sticky)] flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
           isSettingsRoute && "md:hidden",
         )}
         data-slot="app-topbar"
-        ref={headerRef}
       >
         <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1.5">
           {!hideSidebarTrigger ? (
@@ -351,26 +312,12 @@ export function TopHeaderBar({
                   }
                 />
               ) : null}
-              {!hideInspector &&
-                hasDocToc &&
-                onToggleRightRail &&
-                (activeRunCount > 0 || !effectiveHideQuickCapture) && (
-                  <span
-                    aria-hidden="true"
-                    className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
-                  />
-                )}
-              {!(
-                !hideInspector &&
-                hasDocToc &&
-                onToggleRightRail
-              ) &&
-                (activeRunCount > 0 || !effectiveHideQuickCapture) && (
-                  <span
-                    aria-hidden="true"
-                    className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
-                  />
-                )}
+              {(activeRunCount > 0 || !effectiveHideQuickCapture) && (
+                <span
+                  aria-hidden="true"
+                  className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
+                />
+              )}
               {activeRunCount > 0 ? (
                 <span
                   aria-label={
@@ -452,7 +399,7 @@ export function TopHeaderBar({
           className="pointer-events-none absolute inset-x-0 top-full h-2.5 transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]"
           data-slot="top-header-optical-fade"
           style={{
-            opacity: resolvedScrollOpacity ?? (scrolled ? 1 : "var(--header-scroll-opacity, 0)"),
+            opacity: resolvedScrollOpacity ?? (scrolled ? 1 : 0),
             background:
               "linear-gradient(to bottom, color-mix(in srgb, var(--foreground) 4%, transparent), transparent)",
           }}

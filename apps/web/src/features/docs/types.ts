@@ -21,8 +21,10 @@ export interface DocumentDetailViewProps {
   readonly readonly?: boolean | undefined;
   readonly hideHeaderActions?: boolean | undefined;
   readonly embeddedInList?: boolean | undefined;
+  readonly suppressEmbeddedDailyHeader?: boolean | undefined;
   readonly listPaneHidden?: boolean | undefined;
   readonly onToggleListPane?: (() => void) | undefined;
+  readonly onBackToList?: (() => void) | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
 }

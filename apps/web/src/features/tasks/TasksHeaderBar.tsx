@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
+  INKADE_MEDIA_QUERIES,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -12,6 +13,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
 import { ListIcon } from "@solar-icons/react/linear/list";
 import type React from "react";
+import { useMediaQuery } from "usehooks-ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
 import type { TasksBoardGroupMode } from "./TasksBoardView.tsx";
@@ -23,7 +25,6 @@ export interface TasksHeaderBarProps {
   readonly groupFilter: TaskGroupFilter;
   readonly isPending: boolean;
   readonly isReadOnly: boolean;
-  readonly isWideMode: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
   readonly onBoardGroupByChange: (next: TasksBoardGroupMode) => void;
   readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
@@ -43,7 +44,6 @@ export function TasksHeaderBar({
   groupFilter,
   isPending: _isPending,
   isReadOnly,
-  isWideMode: _isWideMode,
   kpiGroups,
   onBoardGroupByChange,
   onCanvasWidthChange,
@@ -57,6 +57,7 @@ export function TasksHeaderBar({
   viewMode,
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.md);
 
   const renderKpiTabs = (): React.ReactElement => (
     <div
@@ -156,7 +157,6 @@ export function TasksHeaderBar({
           </SegmentedControl>
 
           <ViewDisplayPopover
-            canvasWidth={canvasWidth}
             compact
             groupByOptions={
               viewMode === "board"
@@ -167,19 +167,11 @@ export function TasksHeaderBar({
                 : undefined
             }
             groupByValue={viewMode === "board" ? boardGroupBy : undefined}
-            layoutOptions={[
-              { value: "list", label: t("tasks.viewList") },
-              { value: "board", label: t("tasks.viewBoard") },
-              { value: "agenda", label: t("tasks.viewAgenda") },
-            ]}
-            layoutValue={viewMode}
-            onCanvasWidthChange={onCanvasWidthChange}
             onGroupByChange={
               viewMode === "board"
                 ? (next) => onBoardGroupByChange(next as TasksBoardGroupMode)
                 : undefined
             }
-            onLayoutChange={(next) => onViewModeChange(next as TasksWorkspaceMode)}
             toggles={[
               {
                 key: "showCompletedInAll",
@@ -188,6 +180,15 @@ export function TasksHeaderBar({
                 onCheckedChange: onShowCompletedInAllChange,
               },
             ]}
+            widthControl={
+              viewMode === "list"
+                ? {
+                    kind: "canvas",
+                    value: canvasWidth,
+                    onChange: onCanvasWidthChange,
+                  }
+                : { kind: "none" }
+            }
           />
         </div>
       }
@@ -197,16 +198,20 @@ export function TasksHeaderBar({
             <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">
               {t("tasks.title")}
             </h1>
-            <span aria-hidden="true" className="hidden h-3.5 w-px bg-border md:inline-block" />
-            <div className="hidden min-w-0 items-center md:flex">
-              {renderKpiTabs()}
-            </div>
+            {isDesktop && (
+              <>
+                <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+                <div className="flex min-w-0 items-center">{renderKpiTabs()}</div>
+              </>
+            )}
           </div>
         }
       />
-      <div className="flex w-full shrink-0 items-center border-b border-border/60 bg-background px-3 md:hidden">
-        {renderKpiTabs()}
-      </div>
+      {!isDesktop && (
+        <div className="flex w-full shrink-0 items-center border-b border-[var(--inkade-divider)] bg-background px-3">
+          {renderKpiTabs()}
+        </div>
+      )}
     </>
   );
 }

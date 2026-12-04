@@ -152,7 +152,7 @@ export function AskInkadePanel({
   const isStreaming = streamState.phase === "streaming";
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col gap-3.5", variant === "drawer" ? "p-4" : "")}>
+    <div className={cn("flex h-full min-h-0 flex-col gap-3.5", variant === "drawer" ? "p-3.5" : "")}>
       <AskScopeControls filteredPickDocs={filteredPickDocs} onPatchScope={(patch) => setScope((p) => ({ ...p, ...patch }))} onToggleDoc={handleToggleDoc} savedViews={savedViewsQuery.data ?? []} scope={scope} spaces={spaces} />
       <AskResultsPane
         citedCardItems={citedCardItems}

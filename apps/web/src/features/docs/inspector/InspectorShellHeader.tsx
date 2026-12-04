@@ -1,8 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, TabsList, TabsTab } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
+import { cn, TabsList, TabsTab } from "@inkade/ui";
 import type React from "react";
+import { RailHeader } from "../../../components/shell/RailHeader.tsx";
 
 export interface InspectorShellHeaderProps {
   readonly isDrawer: boolean;
@@ -16,21 +15,13 @@ export function InspectorShellHeader({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="flex h-11 shrink-0 items-center justify-between gap-2 px-3.5">
-      <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        {t("inspector.title")}
-      </p>
-      {onClose && (
-        <Button
-          aria-label={t("inspector.closeAria")}
-          onClick={onClose}
-          size="icon-xs"
-          variant="ghost"
-        >
-          {isDrawer ? <CloseIcon /> : <PanelRightCloseIcon />}
-        </Button>
-      )}
-    </div>
+    <RailHeader
+      bordered={false}
+      closeAriaLabel={t("inspector.closeAria")}
+      isDrawer={isDrawer}
+      onClose={onClose}
+      title={t("inspector.title")}
+    />
   );
 }
 

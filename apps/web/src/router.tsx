@@ -674,8 +674,8 @@ const trashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/trash",
   staticData: {
-    hasViewHeader: false,
-    paneManaged: false,
+    hasViewHeader: true,
+    paneManaged: true,
     rightRailCapabilities: ["ask"],
     tabKind: "other",
     tabTitleKey: "tabs.untitled",

@@ -39,6 +39,7 @@ export function selectDocumentHeaderBarProps(
     typographyOpen: state.typographyOpen,
     titleRef: state.titleRef,
     onNavigateLibrary: () => state.navigation.openLibrary(),
+    onBackToList: state.onBackToList,
     onNavigateSpace: (spaceId) => state.navigation.openSpace(spaceId),
     onToggleListPane: state.onToggleListPane,
     onToggleAgentDiff: () => state.setShowAgentDiff((prev) => !prev),

@@ -123,11 +123,17 @@ function ConnectedWorkspaceLayout({
     }
   }, [pathname]);
 
+  const showWorkspaceSplit =
+    isDesktop && splitOpen && !embedConfig.embed && !isSettingsRoute;
+  const canRenderDesktopRightRail = isDesktop && (!showWorkspaceSplit || isAtLeast1440);
+  const effectiveActiveRightRail =
+    !isDesktop || canRenderDesktopRightRail ? activeRightRail : null;
+
   useEffect(() => {
-    if (isDesktop && splitOpen && !isAtLeast1440) {
+    if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== null) {
       setActiveRightRail(null);
     }
-  }, [isAtLeast1440, isDesktop, setActiveRightRail, splitOpen]);
+  }, [activeRightRail, isAtLeast1440, isDesktop, setActiveRightRail, splitOpen]);
 
   const handleMobileRightRailOpenChange = useCallback(
     (next: boolean) => {
@@ -145,19 +151,23 @@ function ConnectedWorkspaceLayout({
     if (!isDesktop && activeRightRail !== "inspector") {
       setMobileNavOpen(false);
       useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+    } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== "inspector") {
+      closeSplit();
     }
     toggleInspector();
-  }, [activeRightRail, isDesktop, setMobileNavOpen, toggleInspector]);
+  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, splitOpen, toggleInspector]);
 
   const handleToggleRightRail = useCallback(
     (kind: WorkspaceRightRailKind) => {
       if (!isDesktop && activeRightRail !== kind) {
         setMobileNavOpen(false);
         useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+      } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== kind) {
+        closeSplit();
       }
       toggleRightRail(kind);
     },
-    [activeRightRail, isDesktop, setMobileNavOpen, toggleRightRail],
+    [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, splitOpen, toggleRightRail],
   );
 
   const hideSidebar = embedConfig.hideSidebar;
@@ -188,7 +198,9 @@ function ConnectedWorkspaceLayout({
     <main
       className={cn(
         "flex min-h-0 flex-1 flex-col overflow-hidden",
-        hideMobileNav ? "pb-0" : "pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:pb-0",
+        hideMobileNav
+          ? "pb-0"
+          : "pb-[calc(var(--inkade-mobile-nav-h)+0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0",
       )}
     >
       {children}
@@ -207,8 +219,8 @@ function ConnectedWorkspaceLayout({
             hideMobileNav
               ? "pb-4"
               : isSettingsRoute
-                ? "pb-20 md:pb-0"
-                : "pb-20 md:pb-6",
+                ? "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-0"
+                : "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-6",
           )}
         >
           {children}
@@ -216,9 +228,6 @@ function ConnectedWorkspaceLayout({
       </ScrollArea>
     </main>
   );
-
-  const showWorkspaceSplit =
-    isDesktop && splitOpen && !embedConfig.embed && !isSettingsRoute;
 
   const workspaceBody = showWorkspaceSplit ? (
     <ResizablePanelGroup
@@ -285,14 +294,14 @@ function ConnectedWorkspaceLayout({
         {!hideTopbar ? (
           <TopHeaderBar
             activeAgentTools={activeAgentTools}
-            activeRightRail={activeRightRail}
+            activeRightRail={effectiveActiveRightRail}
             hasDocToc={hasDocToc}
             hasViewHeader={routeMeta.hasViewHeader}
             hideInspector={hideInspector}
             hideQuickCapture={hideQuickCapture}
             hideSidebarTrigger={hideSidebar}
             inspectorDoc={rightRail?.inspectorDocument ?? null}
-            inspectorOpen={!hideInspector && activeRightRail === "inspector"}
+            inspectorOpen={!hideInspector && effectiveActiveRightRail === "inspector"}
             isSettingsRoute={isSettingsRoute}
             onBackToWorkspace={() => void router.navigate({ to: "/daily" })}
             onExpandSidebar={() => setSidebarCollapsed(false)}
@@ -323,7 +332,7 @@ function ConnectedWorkspaceLayout({
       </div>
 
       <RightRailManager
-        activeRightRail={activeRightRail}
+        activeRightRail={effectiveActiveRightRail}
         focusPanel={rightRail?.focus}
         hideInspector={hideInspector}
         inspectorDocument={rightRail?.inspectorDocument}

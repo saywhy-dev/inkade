@@ -52,7 +52,7 @@ export function SidebarViewsAndTagsSection({
         <div key={node.fullPath}>
           <div
             className="flex items-center gap-1 py-0.5"
-            style={{ paddingLeft: `${depth * 12 + 4}px` }}
+            style={{ paddingLeft: `${depth * 12 + 10}px` }}
           >
             {hasChildren ? (
               <button
@@ -125,7 +125,7 @@ export function SidebarViewsAndTagsSection({
               return (
                 <div
                   className={cn(
-                    "group relative z-10 flex items-center gap-1.5 rounded-md px-2 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
+                    "group relative z-10 flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
                     isActiveView
                       ? "bg-sidebar-accent text-sidebar-accent-foreground"
                       : "text-sidebar-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",

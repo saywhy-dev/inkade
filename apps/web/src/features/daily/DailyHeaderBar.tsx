@@ -48,7 +48,6 @@ export function DailyHeaderBar({
     relBadge,
     isToday,
     reviewedAt,
-    canvasWidth,
     readerMeasure,
     updatePreferences,
     viewMode,
@@ -80,26 +79,23 @@ export function DailyHeaderBar({
           <div className="flex items-center gap-0.5">
             <Button
               aria-label={t("daily.prevDay")}
-              className="sm:size-7"
               onClick={() => goDate(shiftDailyDate(activeDate, -1))}
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
             >
               <AltArrowLeftIcon />
             </Button>
             <Button
-              className="sm:h-7 sm:px-2.5"
               onClick={() => goDate(todayStr)}
-              size="xs"
+              size="sm"
               variant={isToday ? "secondary" : "ghost"}
             >
               {t("daily.todayButton")}
             </Button>
             <Button
               aria-label={t("daily.nextDay")}
-              className="sm:size-7"
               onClick={() => goDate(shiftDailyDate(activeDate, 1))}
-              size="icon-xs"
+              size="icon-sm"
               variant="ghost"
             >
               <AltArrowRightIcon />
@@ -109,11 +105,11 @@ export function DailyHeaderBar({
           {dailyDoc && (
             <Button
               aria-pressed={Boolean(reviewedAt)}
-              className="hidden sm:inline-flex sm:h-7 sm:px-2.5 xl:min-w-[5.25rem] xl:justify-center"
+              className="hidden sm:inline-flex xl:min-w-[5.25rem] xl:justify-center"
               data-testid="daily-reviewed-toggle"
               disabled={toggleReviewedMutation.isPending}
               onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
-              size="xs"
+              size="sm"
               title={
                 reviewedAt
                   ? t("daily.reviewedAtTooltip", { time: reviewedAt.slice(0, 16).replace("T", " ") })
@@ -136,10 +132,10 @@ export function DailyHeaderBar({
             <Button
               aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               aria-pressed={composerOpen}
-              className="hidden sm:inline-flex sm:h-7 sm:px-2.5"
+              className="hidden sm:inline-flex"
               data-testid="daily-open-composer-btn"
               onClick={() => setComposerOpen((prev) => !prev)}
-              size="xs"
+              size="sm"
               title={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               variant={composerOpen ? "secondary" : "ghost"}
             >
@@ -153,8 +149,8 @@ export function DailyHeaderBar({
           <SegmentedControl size="sm">
             <SegmentedControlItem
               aria-label={t("daily.viewModeOutline")}
-              data-pressed={viewMode === "outline" ? "" : undefined}
               onClick={() => setViewMode("outline")}
+              pressed={viewMode === "outline"}
               title={t("daily.viewModeOutline")}
             >
               <ListTreeIcon />
@@ -164,8 +160,8 @@ export function DailyHeaderBar({
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("daily.viewModeKanban")}
-              data-pressed={viewMode === "kanban" ? "" : undefined}
               onClick={() => setViewMode("kanban")}
+              pressed={viewMode === "kanban"}
               title={t("daily.viewModeKanban")}
             >
               <Columns3Icon />
@@ -175,8 +171,8 @@ export function DailyHeaderBar({
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("daily.viewModeTasks")}
-              data-pressed={viewMode === "tasks" ? "" : undefined}
               onClick={() => setViewMode("tasks")}
+              pressed={viewMode === "tasks"}
               title={t("daily.viewModeTasks")}
             >
               <CheckSquareIcon />
@@ -189,9 +185,9 @@ export function DailyHeaderBar({
           <Button
             aria-label={t("daily.focusRailToggleAria")}
             aria-pressed={focusRailOpen}
-            className="hidden sm:inline-flex sm:size-7"
+            className="hidden sm:inline-flex"
             onClick={() => setFocusRailOpen((prev) => !prev)}
-            size="icon-xs"
+            size="icon-sm"
             title={t("daily.focusRailToggleAria")}
             variant={focusRailOpen ? "secondary" : "ghost"}
           >
@@ -200,7 +196,6 @@ export function DailyHeaderBar({
 
           <div className="hidden sm:inline-flex">
             <ViewDisplayPopover
-              canvasWidth={viewMode === "kanban" ? canvasWidth : undefined}
               compact
               groupByOptions={
                 viewMode === "kanban"
@@ -212,29 +207,11 @@ export function DailyHeaderBar({
                   : undefined
               }
               groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
-              layoutOptions={[
-                { value: "outline", label: t("daily.viewModeOutline") },
-                { value: "kanban", label: t("daily.viewModeKanban") },
-                { value: "tasks", label: t("daily.viewModeTasks") },
-              ]}
-              layoutValue={viewMode}
-              onCanvasWidthChange={
-                viewMode === "kanban"
-                  ? (next) => updatePreferences({ layout: { workspaceCanvasWidth: next } })
-                  : undefined
-              }
               onGroupByChange={
                 viewMode === "kanban"
                   ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
                   : undefined
               }
-              onLayoutChange={(next) => setViewMode(next as "outline" | "kanban" | "tasks")}
-              onReaderMeasureChange={
-                viewMode !== "kanban"
-                  ? (next) => updatePreferences({ reader: { measure: next } })
-                  : undefined
-              }
-              readerMeasure={viewMode !== "kanban" ? readerMeasure : undefined}
               toggles={[
                 {
                   key: "streamMode",
@@ -243,6 +220,15 @@ export function DailyHeaderBar({
                   onCheckedChange: (checked) => setStreamMode(checked),
                 },
               ]}
+              widthControl={
+                viewMode === "kanban"
+                  ? { kind: "none" }
+                  : {
+                      kind: "reader-measure",
+                      value: readerMeasure,
+                      onChange: (next) => updatePreferences({ reader: { measure: next } }),
+                    }
+              }
             />
           </div>
 
@@ -251,8 +237,7 @@ export function DailyHeaderBar({
               render={
                 <Button
                   aria-label={t("daily.moreActionsAria")}
-                  className="sm:size-7"
-                  size="icon-xs"
+                  size="icon-sm"
                   variant="ghost"
                 />
               }

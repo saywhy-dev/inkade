@@ -71,7 +71,7 @@ export function InspectorCoreMetadataSection({
   return (
     <>
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="w-20 shrink-0 text-muted-foreground">{t("inspector.spaceLabel")}</span>
+        <span className="w-24 shrink-0 text-muted-foreground">{t("inspector.spaceLabel")}</span>
         {!isReadOnly && onChangeSpace && activeSpaces.length > 0 ? (
           <Select<string>
             onValueChange={(nextSpaceId) => {
@@ -113,7 +113,7 @@ export function InspectorCoreMetadataSection({
       </div>
 
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="w-20 shrink-0 text-muted-foreground">{t("inspector.kindLabel")}</span>
+        <span className="w-24 shrink-0 text-muted-foreground">{t("inspector.kindLabel")}</span>
         <span className="inline-flex min-w-0 flex-1 items-center justify-end gap-1.5 font-medium text-foreground">
           <DocumentKindIcon kind={doc.kind} size="xs" />
           <span>{kindLabel}</span>
@@ -121,7 +121,7 @@ export function InspectorCoreMetadataSection({
       </div>
 
       <div className="flex items-start justify-between gap-2 text-xs">
-        <span className="w-20 shrink-0 pt-1 text-muted-foreground">
+        <span className="w-24 shrink-0 pt-1 text-muted-foreground">
           {t("inspector.tagsLabel")}
         </span>
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
@@ -134,7 +134,7 @@ export function InspectorCoreMetadataSection({
               {!isReadOnly && onUpdateTags && (
                 <button
                   aria-label={t("document.removeTagAria", { tag })}
-                  className="inline-flex size-3.5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-65 transition-opacity hover:text-foreground hover:opacity-100"
+                  className="relative inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-65 transition-opacity after:absolute after:-inset-1 after:content-[''] hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
                   onClick={() => onUpdateTags(doc.tags.filter((item) => item !== tag))}
                   type="button"
                 >

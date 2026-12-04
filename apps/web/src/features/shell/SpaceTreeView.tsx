@@ -261,7 +261,7 @@ export function SpaceTreeView({
         <div key={item.space.id}>
           <div
             className={cn(
-              "group relative z-10 flex items-center gap-1 rounded-md px-2 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
+              "group relative z-10 flex items-center gap-1 rounded-md px-2.5 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
               active
                 ? "bg-sidebar-accent text-sidebar-accent-foreground"
                 : "text-sidebar-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",
@@ -315,7 +315,7 @@ export function SpaceTreeView({
               setDragSpaceState(null);
               setDropTargetSpace(null);
             }}
-            style={{ paddingLeft: `${depth * 14 + 8}px` }}
+            style={{ paddingLeft: `${depth * 12 + 10}px` }}
           >
             {isDropBefore ? (
               <span

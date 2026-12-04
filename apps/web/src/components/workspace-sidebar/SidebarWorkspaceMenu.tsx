@@ -95,7 +95,7 @@ export function SidebarWorkspaceMenu({
   return (
     <>
       {/* Sidebar Header: Zero border-b */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-0.5 px-1.5">
+      <div className="flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-0.5 px-2.5">
         <Menu>
           <MenuTrigger
             render={
@@ -262,7 +262,7 @@ export function SidebarWorkspaceMenu({
       </div>
 
       {/* ⌘K Trigger & Quick New Document */}
-      <div className="flex items-center gap-1.5 pl-2.5 pr-3.5 pt-2 pb-1">
+      <div className="flex items-center gap-1.5 px-2.5 pt-2 pb-1">
         <button
           className="flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md border border-border/75 bg-background/75 px-2 text-xs text-muted-foreground transition-colors hover:bg-background hover:text-foreground active:scale-[0.99]"
           onClick={onOpenCommandPalette}

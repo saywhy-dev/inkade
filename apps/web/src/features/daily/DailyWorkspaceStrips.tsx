@@ -71,7 +71,7 @@ export function DailyQuietTriageStrip({
 
   return (
     <div
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-md border border-border/65 bg-muted/25 px-2.5 py-1 text-xs text-muted-foreground"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
       data-testid="daily-quiet-triage-strip"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -136,7 +136,7 @@ export function DailyTodayTodosStrip({
 
   return (
     <section
-      className="shrink-0 border-b border-border/60 pb-2.5"
+      className="shrink-0 rounded-lg border border-border/80 bg-muted/30 px-3 py-2"
       data-testid="daily-today-todos"
     >
       <button

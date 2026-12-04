@@ -16,6 +16,7 @@ import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import type React from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { PromoteNodeDialog } from "../shell/PromoteNodeDialog.tsx";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
@@ -42,6 +43,7 @@ export type { DailyOutlineViewProps, DailyViewMode, DailyViewUrlState };
 export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.ReactElement {
   useKatexStylesheet();
   const embedded = Boolean(props.embedded);
+  const hideHeader = Boolean(props.hideHeader);
   const state = useDailyWorkspace(props);
   const {
     t,
@@ -50,13 +52,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     isCompact,
     activeDate,
     todayStr,
-    canvasWidth,
     readerMeasure,
     viewMode,
     setViewMode,
     kanbanGroupBy,
     setKanbanGroupBy,
-    focusRailOpen,
     focusRootId,
     setFocusRootId,
     highlightedNodeId,
@@ -101,7 +101,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
 
   const body = (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-      {embedded && (
+      {embedded && !hideHeader && (
         <ViewHeaderVariantProvider value="inline">
           <DailyHeaderBar state={state} />
         </ViewHeaderVariantProvider>
@@ -111,13 +111,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         className={cn(
           "flex min-h-0 w-full flex-1 flex-col overflow-hidden",
           isCompact ? "gap-2.5 px-3 pt-2.5 pb-0" : "gap-3 px-4 pt-3 pb-0 lg:px-6",
-          viewMode === "kanban"
-            ? canvasWidth === "centered" && "mx-auto max-w-[960px]"
-            : readerMeasure === "full"
-              ? "max-w-none"
-              : focusRailOpen
-                ? "mx-auto max-w-[1160px]"
-                : "mx-auto max-w-[820px]",
+          resolveWidthContainerClass(
+            viewMode === "kanban"
+              ? { kind: "board-or-agenda" }
+              : { kind: "reader", measure: readerMeasure },
+          ),
         )}
         data-testid="daily-body-container"
       >
@@ -155,8 +153,8 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                 ) : viewMode === "tasks" ? (
                   <div
                     className={cn(
-                      "mx-auto flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
-                      readerMeasure === "full" ? "max-w-none" : "max-w-[740px]",
+                      "flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
+                      resolveWidthContainerClass({ kind: "reader", measure: readerMeasure }),
                     )}
                   >
                     {["w-3/4", "w-2/3", "w-4/5", "w-1/2", "w-5/6"].map((wClass, idx) => (

@@ -14,6 +14,7 @@ import type React from "react";
 import { useRef } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
 import {
   dispatchOrOpenThreadDialog,
@@ -143,7 +144,6 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     visibleOrderedTasks,
     selectedAllCompleted,
     selectedIdsArray,
-    isWideMode,
     activeFilterCount,
     showQuickAddRow,
     handleJumpToContext,
@@ -165,7 +165,6 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       groupFilter={groupFilter}
       isPending={isTasksPending}
       isReadOnly={isReadOnly}
-      isWideMode={isWideMode}
       kpiGroups={kpiGroups}
       onBoardGroupByChange={setBoardGroupBy}
       onCanvasWidthChange={(next) =>
@@ -201,7 +200,11 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       <div
         className={cn(
           "flex min-h-0 w-full flex-1 flex-col gap-2.5 overflow-hidden px-4 pt-3 pb-0 lg:px-6",
-          canvasWidth === "centered" && "mx-auto max-w-[960px]",
+          resolveWidthContainerClass(
+            viewMode === "list"
+              ? { kind: "single-column", canvasWidth }
+              : { kind: "board-or-agenda" },
+          ),
         )}
         data-testid="tasks-body-container"
       >
@@ -359,7 +362,12 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
             </Empty>
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto pb-6",
+              selectedBatchIds.size > 0 && "pb-20",
+            )}
+          >
             <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
             {hasMoreTasks && (
               <TasksPaginationFooter

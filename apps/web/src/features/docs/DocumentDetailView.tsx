@@ -27,6 +27,7 @@ import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -48,16 +49,24 @@ function DocumentStatusFooter({
   doc,
   readingStats,
   revisionCount,
+  sepia,
   onOpenRevisions,
 }: {
   readonly doc: DocumentRecord;
   readonly readingStats: DocumentDetailState["readingStats"];
   readonly revisionCount: number;
+  readonly sepia: boolean;
   readonly onOpenRevisions: () => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <footer className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-border/60 bg-background px-4 py-1.5 text-[11px] text-foreground/75 lg:px-6" data-testid="document-status-bar">
+    <footer
+      className={cn(
+        "flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-[var(--inkade-divider)] bg-background px-4 py-1.5 text-[11px] text-foreground/75 lg:px-8",
+        sepia && "inkade-paper-sepia",
+      )}
+      data-testid="document-status-bar"
+    >
       <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums">
         {doc.kind !== "outline" && (
           <>
@@ -337,9 +346,14 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     );
   }
   if (!doc) return wrapWorkspace(<div className="p-8 text-center text-sm text-muted-foreground">{t("document.notFoundOrForbidden")}</div>);
-  if (doc.kind === "outline" && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} readonly={state.isReadOnly} />;
+  if (doc.kind === "outline" && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} hideHeader={state.suppressEmbeddedDailyHeader} readonly={state.isReadOnly} />;
 
-  const measureClass = state.pdfAsset ? "max-w-none" : state.isSplitOpen ? "max-w-4xl" : state.readerMeasure === "full" ? cn("max-w-none", state.toc.length >= 2 && "xl:pr-16") : state.readerMeasure === "88ch" ? "max-w-[920px]" : state.readerMeasure === "65ch" ? "max-w-[680px]" : "max-w-[760px]";
+  const measureClass = state.pdfAsset
+    ? "max-w-none"
+    : cn(
+        resolveWidthContainerClass({ kind: "reader", measure: state.readerMeasure }),
+        state.readerMeasure === "full" && state.toc.length >= 2 && "xl:pr-16",
+      );
 
   return wrapWorkspace(
     <div className="flex h-full min-h-0 w-full overflow-hidden">
@@ -371,7 +385,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
             <DocumentContextualAiButton onDispatch={() => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) })} />
           )}
         </div>
-        <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} />
+        <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} sepia={state.typographyPrefs.paper === "sepia"} />
       </div>
       <MobileTocDrawer onOpenChange={state.setMobileTocOpen} onScrollToHeading={state.scrollToHeading} open={state.mobileTocOpen} toc={state.toc} visible={doc.kind !== "outline"} />
       <DocumentShareDialog activeShareLinks={state.activeShareLinks} buildPublicShareUrl={state.buildPublicShareUrl} creatingLink={state.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={state.shareLinksQuery.isPending} onCreateShareLink={() => state.quickShareMutation.mutate()} onOpenChange={state.setShareOpen} onOpenInspector={() => { state.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => state.revokeShareLinkMutation.mutate(shareLinkId)} open={state.shareOpen} revokingShareLinkId={state.revokeShareLinkMutation.isPending ? (state.revokeShareLinkMutation.variables ?? null) : null} />

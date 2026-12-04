@@ -8,6 +8,7 @@ import {
   CopyButton,
   DocumentKindIcon,
   Input,
+  ScrollArea,
   Skeleton,
   TagPill,
   ThinkingIndicator,
@@ -98,13 +99,8 @@ export function DailyFocusRail({
       className="flex h-full w-full flex-col overflow-hidden"
       data-testid="daily-focus-rail"
     >
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/60 px-4">
-        <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          {t("daily.focusRailTitle")}
-        </h2>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col divide-y divide-border/60 overflow-y-auto p-4">
+      <ScrollArea className="min-h-0 flex-1" scrollFade>
+        <div className="flex flex-col divide-y divide-border/60 p-3.5">
       {/* Section 1: Today's Focus & Pending ADE */}
       <section className="flex flex-col gap-3 pb-3.5">
 
@@ -600,6 +596,7 @@ export function DailyFocusRail({
         />
       </div>
       </div>
+      </ScrollArea>
     </aside>
   );
 }

@@ -29,7 +29,7 @@ export const OutlineTickScrubber = memo(function OutlineTickScrubber({
     <nav
       aria-label={ariaLabel}
       className={cn(
-        "group/scrubber sticky top-24 hidden w-9 shrink-0 flex-col items-end py-2",
+        "group/scrubber hidden w-9 shrink-0 flex-col items-end py-2",
         isSplitOpen ? "2xl:flex" : "xl:flex",
       )}
       data-testid="outline-tick-scrubber"

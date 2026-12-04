@@ -38,6 +38,7 @@ import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useRef, useState } from "react";
 import { MasterListPane } from "../shell/MasterListPane.tsx";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
@@ -166,7 +167,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
 
   const displayPopoverControl = (
     <ViewDisplayPopover
-      canvasWidth={canvasWidth}
       compact
       densityValue={displayOptions.density}
       footerActions={
@@ -183,9 +183,6 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               },
             ]
           : undefined
-      }
-      onCanvasWidthChange={(next) =>
-        updatePreferences({ layout: { workspaceCanvasWidth: next } })
       }
       onDensityChange={(next) => updateDisplayOptions({ density: next })}
       onOpenChange={setDisplayPopoverOpen}
@@ -224,6 +221,16 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       ]}
       triggerAriaLabel={t("library.displayOptionsAria")}
       triggerTitle={t("library.displayOptionsAria")}
+      widthControl={
+        viewMode === "grid"
+          ? {
+              kind: "canvas",
+              value: canvasWidth,
+              onChange: (next) =>
+                updatePreferences({ layout: { workspaceCanvasWidth: next } }),
+            }
+          : { kind: "none" }
+      }
     />
   );
 
@@ -302,6 +309,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               key={studioDocId}
               readonly={isReadOnly}
               spaces={spaces}
+              suppressEmbeddedDailyHeader
               workspaceDocs={allDocs}
             />
           </div>
@@ -454,9 +462,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 <SegmentedControl size="sm">
                   {(["all", "article", "clip", "outline"] as const).map((k) => (
                     <SegmentedControlItem
-                      data-pressed={kindFilter === k ? "" : undefined}
                       key={k}
                       onClick={() => setKindFilter(k)}
+                      pressed={kindFilter === k}
                     >
                       {k === "all" ? t("common.all") : kindLabels[k]}
                     </SegmentedControlItem>
@@ -533,7 +541,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             <div
               className={cn(
                 "flex min-h-0 w-full flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 pb-0 sm:px-6 sm:pt-4",
-                canvasWidth === "centered" && "mx-auto max-w-[960px]",
+                resolveWidthContainerClass({ kind: "board-or-agenda" }),
               )}
               data-testid="library-body-container"
             >
@@ -569,7 +577,12 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               <div
                 className={cn(
                   "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",
-                  canvasWidth === "centered" && "mx-auto max-w-[960px]",
+                  selectedDocs.length > 0 && "pb-20 md:pb-20",
+                  resolveWidthContainerClass(
+                    viewMode === "grid"
+                      ? { kind: "single-column", canvasWidth }
+                      : { kind: "board-or-agenda" },
+                  ),
                 )}
                 data-testid="library-body-container"
               >
@@ -635,7 +648,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   showEmptyDailiesPill ||
                   hasExtraFilters ||
                   (activeSavedView && isSavedViewModified)) ? (
-                  <div className="flex flex-col gap-1.5 border-b border-border/40 px-2.5 py-1.5">
+                  <>
                     <LibraryActiveFilterBadges
                       activeSavedView={activeSavedView}
                       hiddenEmptyDailyCount={hiddenEmptyDailyCount}
@@ -675,13 +688,13 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                         {t("library.saveViewLayout")}
                       </Button>
                     )}
-                  </div>
+                  </>
                 ) : undefined
               }
               defaultWidth={288}
               desktopBreakpoint="md"
               header={
-                <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/50 px-2.5">
+                <>
                   <Input
                     className="min-w-0 flex-1"
                     onChange={(e) => setSearchText(e.target.value)}
@@ -700,7 +713,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                     sortBy={sortBy}
                     sortDir={sortDir}
                   />
-                </div>
+                </>
               }
               hideOnMobileWhenSelected={Boolean(selectedDocId)}
               maxWidth={420}
@@ -708,29 +721,27 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               pane="libraryList"
               resizeAriaLabel={t("library.resizeListAria")}
               secondaryFilters={
-                <div className="border-b border-border/50 px-2.5 py-1.5">
-                  <SegmentedControl
-                    aria-label={t("library.kindFilterAria")}
-                    className="w-full"
-                    data-testid="library-list-kind-segmented"
-                    size="sm"
-                  >
-                    {(["all", "article", "clip", "outline"] as const).map((k) => (
-                      <SegmentedControlItem
-                        className="min-w-0 flex-1 justify-center px-1.5"
-                        data-kind={k}
-                        data-pressed={kindFilter === k ? "" : undefined}
-                        data-testid={`library-kind-tab-${k}`}
-                        key={k}
-                        onClick={() => setKindFilter(k)}
-                      >
-                        <span className="truncate">
-                          {k === "all" ? t("common.all") : kindLabels[k]}
-                        </span>
-                      </SegmentedControlItem>
-                    ))}
-                  </SegmentedControl>
-                </div>
+                <SegmentedControl
+                  aria-label={t("library.kindFilterAria")}
+                  className="w-full"
+                  data-testid="library-list-kind-segmented"
+                  size="sm"
+                >
+                  {(["all", "article", "clip", "outline"] as const).map((k) => (
+                    <SegmentedControlItem
+                      className="min-w-0 flex-1 justify-center px-1.5"
+                      data-kind={k}
+                      data-testid={`library-kind-tab-${k}`}
+                      key={k}
+                      onClick={() => setKindFilter(k)}
+                      pressed={kindFilter === k}
+                    >
+                      <span className="truncate">
+                        {k === "all" ? t("common.all") : kindLabels[k]}
+                      </span>
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
               }
               testId="library-list-pane"
             >
@@ -744,30 +755,19 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             }`}
           >
             {selectedDocId ? (
-              <>
-                <div className="border-b px-4 py-2 md:hidden">
-                  <Button
-                    onClick={() => setSelectedDocId(null)}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    <ArrowLeftIcon />
-                    {t("library.backToList")}
-                  </Button>
-                </div>
-                <div className="h-full min-h-0 flex-1 overflow-hidden">
-                  <DocumentDetailView
-                    documentId={selectedDocId}
-                    embeddedInList
-                    key={selectedDocId}
-                    listPaneHidden={listPaneHidden}
-                    onToggleListPane={handleToggleListPane}
-                    readonly={isReadOnly}
-                    spaces={spaces}
-                    workspaceDocs={allDocs}
-                  />
-                </div>
-              </>
+              <div className="h-full min-h-0 flex-1 overflow-hidden">
+                <DocumentDetailView
+                  documentId={selectedDocId}
+                  embeddedInList
+                  key={selectedDocId}
+                  listPaneHidden={listPaneHidden}
+                  onBackToList={() => setSelectedDocId(null)}
+                  onToggleListPane={handleToggleListPane}
+                  readonly={isReadOnly}
+                  spaces={spaces}
+                  workspaceDocs={allDocs}
+                />
+              </div>
             ) : docsQuery.isPending ? (
               <DocumentDetailSkeleton />
             ) : (

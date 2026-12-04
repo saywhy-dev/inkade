@@ -26,7 +26,7 @@ import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useEffect, useRef } from "react";
-import { MasterListPane, MasterListRow } from "../shell/MasterListPane.tsx";
+import { MasterListBody, MasterListPane, MasterListRow } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import {
   formatSnoozeUntilShort,
@@ -183,15 +183,14 @@ export function InboxQueuePane({
         ) : undefined
       }
       header={
-        <div className="border-b border-border/50 px-2.5 py-2">
-          <Input
-            onChange={(e) => onChangeFilterText(e.target.value)}
-            placeholder={t("inbox.filterPlaceholder")}
-            size="xs"
-            startAddon={<MagnifierIcon />}
-            value={filterText}
-          />
-        </div>
+        <Input
+          className="min-w-0 flex-1"
+          onChange={(e) => onChangeFilterText(e.target.value)}
+          placeholder={t("inbox.filterPlaceholder")}
+          size="xs"
+          startAddon={<MagnifierIcon />}
+          value={filterText}
+        />
       }
       hideOnMobileWhenSelected={Boolean(selectedItemId)}
       maxWidth={480}
@@ -199,62 +198,62 @@ export function InboxQueuePane({
       pane="inboxList"
       resizeAriaLabel={t("inbox.resizeQueueAria")}
       secondaryFilters={
-        <div className="border-b border-border/50 px-2.5 py-1.5">
-          <SegmentedControl
-            aria-label={t("inbox.filterTabsAria")}
-            className="w-full"
-            role="tablist"
-            size="sm"
-          >
-            {filterTabs.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <SegmentedControlItem
-                  aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-                  aria-selected={selected}
-                  className="min-w-0 flex-1 justify-center gap-1 px-1.5"
-                  data-pressed={selected ? "" : undefined}
-                  key={tab.id}
-                  onClick={() => onChangeTab(tab.id)}
-                  role="tab"
-                  title={tab.fullLabel}
-                >
-                  <span className="truncate">{tab.label}</span>
-                  {tab.count > 0 && (
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
-                      {tab.count}
-                    </span>
-                  )}
-                </SegmentedControlItem>
-              );
-            })}
-          </SegmentedControl>
-        </div>
+        <SegmentedControl
+          aria-label={t("inbox.filterTabsAria")}
+          className="w-full"
+          role="tablist"
+          size="sm"
+        >
+          {filterTabs.map((tab) => {
+            const selected = activeTab === tab.id;
+            return (
+              <SegmentedControlItem
+                aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
+                aria-selected={selected}
+                className="min-w-0 flex-1 justify-center gap-1 px-1.5"
+                key={tab.id}
+                onClick={() => onChangeTab(tab.id)}
+                pressed={selected}
+                role="tab"
+                title={tab.fullLabel}
+              >
+                <span className="truncate">{tab.label}</span>
+                {tab.count > 0 && (
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                    {tab.count}
+                  </span>
+                )}
+              </SegmentedControlItem>
+            );
+          })}
+        </SegmentedControl>
       }
       testId="inbox-list-pane"
     >
 
       <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
         {isLoading ? (
-          <div aria-busy="true" className="divide-y divide-border/60">
-            {["w-44", "w-36", "w-48", "w-40", "w-52"].map((titleWidth, idx) => (
-              <div className="flex flex-col gap-1.5 px-3.5 py-2.5" key={idx}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <Skeleton className="size-1.5 shrink-0 rounded-full" />
-                    <Skeleton className="size-3.5 shrink-0 rounded-sm" />
-                    <Skeleton className={`h-3.5 max-w-full ${titleWidth}`} />
+          <MasterListBody>
+            <div aria-busy="true" className="flex flex-col gap-1">
+              {["w-44", "w-36", "w-48", "w-40", "w-52"].map((titleWidth, idx) => (
+                <div className="flex flex-col gap-1.5 rounded-md bg-muted/35 px-2.5 py-2.5" key={idx}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <Skeleton className="size-1.5 shrink-0 rounded-full" />
+                      <Skeleton className="size-3.5 shrink-0 rounded-sm" />
+                      <Skeleton className={`h-3.5 max-w-full ${titleWidth}`} />
+                    </div>
+                    <Skeleton className="h-3 w-10 shrink-0" />
                   </div>
-                  <Skeleton className="h-3 w-10 shrink-0" />
+                  <Skeleton className="ml-3.5 h-3 w-4/5" />
+                  <div className="flex items-center gap-2 pl-3.5">
+                    <Skeleton className="h-3 w-12" />
+                    <Skeleton className="h-3 w-20" />
+                  </div>
                 </div>
-                <Skeleton className="ml-3.5 h-3 w-4/5" />
-                <div className="flex items-center gap-2 pl-3.5">
-                  <Skeleton className="h-3 w-12" />
-                  <Skeleton className="h-3 w-20" />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </MasterListBody>
         ) : filteredItems.length === 0 ? (
           <Empty className="py-8" density="compact">
             <EmptyHeader>
@@ -305,7 +304,7 @@ export function InboxQueuePane({
             ) : null}
           </Empty>
         ) : (
-          <div className="p-2">
+          <MasterListBody>
             <GlideHighlight
               className="relative w-full"
               highlightClassName="rounded-md bg-muted/45"
@@ -343,17 +342,15 @@ export function InboxQueuePane({
                   <MasterListRow
                     as="button"
                     className={cn(
-                      "absolute top-0 left-0 z-10 gap-1 py-2.5 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-                      isExiting
-                        ? "pointer-events-none -translate-x-2 opacity-0"
-                        : isSelected
-                          ? "bg-surface-active"
-                          : "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent",
+                      "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+                      isExiting && "pointer-events-none -translate-x-2 opacity-0",
                     )}
                     data-glide-item
                     data-inbox-kind={item.kind}
                     data-index={virtualRow.index}
+                    density="comfortable"
                     elementRef={virtualizer.measureElement}
+                    glideManaged
                     key={item.id}
                     onClick={() => onSelectItem(item.id)}
                     selected={isSelected && !isExiting}
@@ -431,7 +428,7 @@ export function InboxQueuePane({
                 );
               })}
             </GlideHighlight>
-          </div>
+          </MasterListBody>
         )}
         {!isLoading && filteredItems.length > 0 ? (
           <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">

@@ -12,7 +12,6 @@ export interface MasterListPaneProps {
   readonly resizeAriaLabel: string;
   readonly desktopBreakpoint?: "md" | "lg" | undefined;
   readonly hideOnMobileWhenSelected?: boolean | undefined;
-  readonly mobileStacked?: boolean | undefined;
   readonly header?: React.ReactNode | undefined;
   readonly secondaryFilters?: React.ReactNode | undefined;
   readonly banners?: React.ReactNode | undefined;
@@ -24,8 +23,8 @@ export interface MasterListPaneProps {
 
 /**
  * Permanent resizable master-list shell shared across Inbox, Library (list), and Threads.
- * Owns width persistence via preferences-store and vertical ResizeHandle geometry;
- * visual row presentation is isolated in MasterListRow below.
+ * Owns width persistence, vertical ResizeHandle geometry, and slot chrome (40px header,
+ * edge-to-edge dividers, 10px pane inset). Never adds `border-l` (AppShell/ResizeHandle owns it).
  */
 export function MasterListPane({
   pane,
@@ -35,7 +34,6 @@ export function MasterListPane({
   resizeAriaLabel,
   desktopBreakpoint = "md",
   hideOnMobileWhenSelected = false,
-  mobileStacked = false,
   header,
   secondaryFilters,
   banners,
@@ -52,14 +50,14 @@ export function MasterListPane({
     side: "left",
   });
   const isDesktop = useMediaQuery(
-    desktopBreakpoint === "lg" ? INKADE_MEDIA_QUERIES.lg : INKADE_MEDIA_QUERIES.min768,
+    desktopBreakpoint === "lg" ? INKADE_MEDIA_QUERIES.lg : INKADE_MEDIA_QUERIES.md,
   );
 
   const sectionClassName =
     desktopBreakpoint === "lg"
       ? cn(
-          "flex min-h-0 flex-col bg-background lg:flex-none lg:shrink-0",
-          mobileStacked ? "max-h-[55vh] border-b border-border/60 lg:max-h-none lg:border-b-0" : "w-full flex-1",
+          "min-h-0 w-full flex-1 flex-col bg-background lg:flex-none lg:shrink-0",
+          hideOnMobileWhenSelected ? "hidden lg:flex" : "flex",
           className,
         )
       : cn(
@@ -76,9 +74,30 @@ export function MasterListPane({
         data-testid={testId}
         style={isDesktop ? { width: `${listPane.width}px` } : undefined}
       >
-        {header}
-        {secondaryFilters}
-        {banners}
+        {header ? (
+          <div
+            className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center gap-1.5 border-b border-[var(--inkade-divider)] px-[var(--inkade-pad-pane)]"
+            data-slot="master-list-header"
+          >
+            {header}
+          </div>
+        ) : null}
+        {secondaryFilters ? (
+          <div
+            className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--inkade-divider)] px-[var(--inkade-pad-pane)] py-1.5"
+            data-slot="master-list-filters"
+          >
+            {secondaryFilters}
+          </div>
+        ) : null}
+        {banners ? (
+          <div
+            className="flex shrink-0 flex-col gap-1.5 border-b border-[var(--inkade-divider)] p-[var(--inkade-pad-pane)] empty:hidden"
+            data-slot="master-list-banners"
+          >
+            {banners}
+          </div>
+        ) : null}
         {children}
         {footer}
       </section>
@@ -99,6 +118,59 @@ export function MasterListPane({
   );
 }
 
+/**
+ * Rounded-card list body container with uniform 8px inset so card text (`+10px` row padding = `18px`)
+ * aligns optically with the `10px`-inset header search input above.
+ */
+export function MasterListBody({
+  className,
+  children,
+}: {
+  readonly className?: string | undefined;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  return (
+    <div className={cn("p-2", className)} data-slot="master-list-body">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Borderless section header inside rounded-card MasterListPane queues (no floating `border-b`).
+ */
+export function MasterListGroupHeader({
+  title,
+  count,
+  className,
+}: {
+  readonly title: React.ReactNode;
+  readonly count?: number | undefined;
+  readonly className?: string | undefined;
+}): React.ReactElement {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-2 px-2.5 pt-2.5 pb-1 first:pt-1",
+        className,
+      )}
+      data-slot="master-list-group-header"
+    >
+      <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
+        {title}
+      </span>
+      {count !== undefined ? (
+        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+          {count}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export type MasterListRowDensity = "compact" | "default" | "comfortable";
+export type MasterListRowTone = "default" | "bulk" | "split" | "unread";
+
 export type MasterListRowElementProps =
   | ({
       readonly as?: "button" | undefined;
@@ -111,18 +183,48 @@ export type MasterListRowElementProps =
 
 export type MasterListRowProps = MasterListRowElementProps & {
   readonly selected?: boolean | undefined;
+  readonly density?: MasterListRowDensity | undefined;
+  readonly tone?: MasterListRowTone | undefined;
+  readonly glideManaged?: boolean | undefined;
+};
+
+const ROW_DENSITY_CLASS: Readonly<Record<MasterListRowDensity, string>> = {
+  compact: "gap-1 py-1.5",
+  default: "gap-1 py-2",
+  comfortable: "gap-1.5 py-2.5",
 };
 
 /**
- * Pure presentational row for master-detail queues.
- * Selected state only changes background fill — never margin, padding, width, or border widths —
- * preventing horizontal text jitter across selection changes.
+ * Pure presentational rounded-card row for master-detail queues.
+ * Owns surface fill states so consumers never override selection backgrounds via `cn()`.
  */
 export function MasterListRow(props: MasterListRowProps): React.ReactElement {
-  const { selected = false, className, children } = props;
+  const {
+    selected = false,
+    density = "default",
+    tone = "default",
+    glideManaged = false,
+    className,
+    children,
+  } = props;
+
+  const surfaceClass =
+    tone === "bulk"
+      ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/45"
+      : selected
+        ? "bg-surface-active"
+        : tone === "split"
+          ? "bg-info/10 ring-1 ring-inset ring-info/35"
+          : tone === "unread"
+            ? "bg-brand-subtle/25 hover:bg-brand-subtle/40"
+            : glideManaged
+              ? "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent"
+              : "bg-transparent hover:bg-accent";
+
   const rowClassName = cn(
-    "group flex w-full cursor-pointer flex-col rounded-md px-2.5 text-left transition-colors duration-[var(--duration-micro)]",
-    selected ? "bg-surface-active" : "bg-transparent hover:bg-accent",
+    "group flex w-full cursor-pointer flex-col rounded-md px-[var(--inkade-pad-row-x)] text-left transition-colors duration-[var(--duration-micro)]",
+    ROW_DENSITY_CLASS[density],
+    surfaceClass,
     className,
   );
 
@@ -130,6 +232,9 @@ export function MasterListRow(props: MasterListRowProps): React.ReactElement {
     const {
       as: _as,
       selected: _selected,
+      density: _density,
+      tone: _tone,
+      glideManaged: _glideManaged,
       className: _className,
       elementRef,
       children: _children,
@@ -152,6 +257,9 @@ export function MasterListRow(props: MasterListRowProps): React.ReactElement {
   const {
     as: _as,
     selected: _selected,
+    density: _density,
+    tone: _tone,
+    glideManaged: _glideManaged,
     className: _className,
     elementRef,
     children: _children,

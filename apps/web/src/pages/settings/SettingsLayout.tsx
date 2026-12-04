@@ -174,7 +174,7 @@ export function SettingsLayout({
           isModal ? "h-full min-h-0" : "md:sticky md:top-0 md:h-svh",
         )}
       >
-        <div className="flex shrink-0 flex-col gap-3 p-3">
+        <div className="flex shrink-0 flex-col gap-3 px-2.5 py-3">
           {isModal ? (
             <div className="flex items-center px-1 pt-0.5">
               <span className="text-sm font-semibold tracking-tight text-foreground">
@@ -222,7 +222,7 @@ export function SettingsLayout({
         </div>
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
-          <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 py-2 pl-2.5 pr-3.5">
+          <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">
             {groupedSections.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs text-muted-foreground">
                 {t("settings.noMatchingSections")}
@@ -288,7 +288,7 @@ export function SettingsLayout({
         </ScrollArea>
 
         <div
-          className="flex shrink-0 flex-col gap-1.5 border-t border-border/60 px-4 py-3 text-xs"
+          className="flex shrink-0 flex-col gap-1.5 border-t border-[var(--inkade-divider)] px-3 py-3 text-xs"
           data-slot="settings-workspace-status"
         >
           <div className="flex items-center gap-1.5 font-semibold text-foreground">
@@ -396,7 +396,7 @@ export function SettingsLayout({
       {/* Right Content Canvas */}
       {isModal ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <div className="hidden h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 pl-6 pr-3 md:flex">
+          <div className="hidden h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-6 md:flex">
             <span className="truncate text-xs font-medium text-muted-foreground">
               {t(GROUP_LABEL_KEYS[activeMeta.group])}
             </span>
@@ -423,14 +423,14 @@ export function SettingsLayout({
             </div>
           </div>
           <ScrollArea className="min-h-0 flex-1" opticalFade scrollFade viewportRef={contentViewportRef}>
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-5 pb-10 sm:px-6 md:px-8 md:pb-10">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8">
               {children}
             </div>
           </ScrollArea>
         </div>
       ) : (
         <div className="min-w-0 flex-1">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 pb-6 sm:px-6 md:px-8 md:pt-8 md:pb-8">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6 sm:px-6 md:px-8 md:py-8">
             {children}
           </div>
         </div>

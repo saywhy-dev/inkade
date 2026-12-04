@@ -245,7 +245,7 @@ export function InspectorSchemaPropertiesSection({
           }}
         >
           <div className="flex items-start gap-1.5">
-            <div className="flex w-28 flex-col gap-1">
+            <div className="flex w-24 flex-col gap-1">
               <Input
                 aria-invalid={newPropKeyError ? true : undefined}
                 className="h-7 w-full text-xs"

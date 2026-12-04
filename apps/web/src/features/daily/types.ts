@@ -15,6 +15,7 @@ export interface DailyOutlineViewProps {
   readonly compact?: boolean | undefined;
   readonly readonly?: boolean | undefined;
   readonly embedded?: boolean | undefined;
+  readonly hideHeader?: boolean | undefined;
   readonly urlState?: DailyViewUrlState | undefined;
   readonly onUrlStateChange?: ((patch: Partial<DailyViewUrlState>) => void) | undefined;
 }

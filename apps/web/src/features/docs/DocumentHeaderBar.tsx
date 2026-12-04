@@ -6,7 +6,7 @@ import type {
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Dialog, DialogPopup, SpaceIcon } from "@inkade/ui";
+import { Button, cn, Popover, PopoverPopup, SpaceIcon } from "@inkade/ui";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { Book2Icon } from "@solar-icons/react/linear/book-2";
 import { Code2Icon } from "@solar-icons/react/linear/code-2";
@@ -20,6 +20,7 @@ import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
+import { useRef } from "react";
 import { InlineDocumentTitle, type InlineDocumentTitleHandle } from "../shell/InlineDocumentTitle.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
@@ -54,6 +55,7 @@ export interface DocumentHeaderBarProps {
   readonly typographyOpen: boolean;
   readonly titleRef: React.RefObject<InlineDocumentTitleHandle | null>;
   readonly onNavigateLibrary: () => void;
+  readonly onBackToList?: (() => void) | undefined;
   readonly onNavigateSpace: (spaceId: SpaceId) => void;
   readonly onToggleListPane?: (() => void) | undefined;
   readonly onToggleAgentDiff: () => void;
@@ -93,6 +95,7 @@ function DocumentHeaderTitle({
   editing,
   autosaveStatus,
   onToggleListPane,
+  onBackToList,
   onNavigateLibrary,
   onNavigateSpace,
 }: Pick<
@@ -104,6 +107,7 @@ function DocumentHeaderTitle({
   | "editing"
   | "autosaveStatus"
   | "onToggleListPane"
+  | "onBackToList"
   | "onNavigateLibrary"
   | "onNavigateSpace"
 > & { readonly doc: DocumentRecord }): React.ReactElement {
@@ -111,6 +115,18 @@ function DocumentHeaderTitle({
 
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs">
+      {embeddedInList && onBackToList && (
+        <Button
+          aria-label={t("library.backToList")}
+          className="shrink-0 md:hidden"
+          onClick={onBackToList}
+          size="icon-xs"
+          title={t("library.backToList")}
+          variant="ghost"
+        >
+          <ArrowLeftIcon />
+        </Button>
+      )}
       {embeddedInList && onToggleListPane && (
         <Button
           aria-label={listPaneHidden ? t("library.expandListPane") : t("library.collapseListPane")}
@@ -170,7 +186,10 @@ function DocumentHeaderTitle({
 }
 
 function DocumentHeaderActionRow(
-  props: Omit<DocumentHeaderBarProps, "part" | "doc"> & { readonly doc: DocumentRecord },
+  props: Omit<DocumentHeaderBarProps, "part" | "doc"> & {
+    readonly doc: DocumentRecord;
+    readonly anchorRef: React.RefObject<HTMLDivElement | null>;
+  },
 ): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { doc, isReadOnly, editing, editorMode, showFormatBar, showAgentDiff, isDirty, hasConflict, savePending, tocCount } = props;
@@ -204,7 +223,11 @@ function DocumentHeaderActionRow(
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5 text-muted-foreground" data-testid="document-header-actions">
+    <div
+      className="flex shrink-0 items-center gap-0.5 text-muted-foreground"
+      data-testid="document-header-actions"
+      ref={props.anchorRef}
+    >
       {doc.version > 1 && (doc.unreadAgentUpdate || showAgentDiff) && (
         <Button aria-label={t("reader.viewDiff")} aria-pressed={showAgentDiff} className="text-muted-foreground hover:text-foreground" onClick={props.onToggleAgentDiff} size="icon-sm" title={t("reader.viewDiff")} type="button" variant={showAgentDiff ? "secondary" : "ghost"}>
           <GitDiffIcon />
@@ -256,34 +279,47 @@ function DocumentHeaderActionRow(
 
 export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const actionsAnchorRef = useRef<HTMLDivElement | null>(null);
   const { doc, part = "all" } = props;
   if (!doc) return null;
 
   const missingRequiredFields = getMissingRequiredSchemaFields(doc, props.spaceSchemaFields);
   const headerTitle = <DocumentHeaderTitle {...props} doc={doc} />;
-  const headerActions = !props.hideHeaderActions ? <DocumentHeaderActionRow {...props} doc={doc} /> : null;
+  const headerActions = !props.hideHeaderActions ? (
+    <DocumentHeaderActionRow {...props} anchorRef={actionsAnchorRef} doc={doc} />
+  ) : null;
 
   const barAndDialogSection = (
     <>
       {props.embeddedInList ? (
-        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 lg:px-4" data-testid="document-header">
+        <div
+          className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3 lg:px-4"
+          data-testid="document-header"
+        >
           {headerTitle}
           {headerActions}
         </div>
       ) : (
         <ViewHeaderBar actions={headerActions} testId="document-header" title={headerTitle} />
       )}
-      <Dialog onOpenChange={props.onTypographyOpenChange} open={props.typographyOpen}>
-        <DialogPopup backdropClassName="bg-transparent dark:bg-transparent backdrop-blur-none" bottomStickOnMobile={false} className="top-14 right-4 left-auto translate-x-0 translate-y-0 max-h-[calc(100dvh-5rem)] max-w-sm p-4 max-sm:inset-x-3 max-sm:top-14 max-sm:w-auto max-sm:max-w-none" showCloseButton>
+      <Popover onOpenChange={props.onTypographyOpenChange} open={props.typographyOpen}>
+        <PopoverPopup
+          align="end"
+          anchor={actionsAnchorRef}
+          className="w-[min(22rem,calc(100vw-1.5rem))] p-4"
+          collisionPadding={12}
+          side="bottom"
+          sideOffset={8}
+        >
           <TypographySettingsPanel onChange={props.onChangeTypography} value={props.typographyPrefs} />
-        </DialogPopup>
-      </Dialog>
+        </PopoverPopup>
+      </Popover>
     </>
   );
   if (part === "bar") return barAndDialogSection;
 
   const heroSection = (
-    <header className="flex flex-col gap-2.5 border-b border-border/50 pb-3" data-testid="document-hero">
+    <header className="flex flex-col gap-2.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
       <InlineDocumentTitle
         documentId={doc.id}
         onCommitTitle={props.onCommitTitle}

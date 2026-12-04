@@ -58,7 +58,7 @@ export function SidebarHoverPeek({
     <>
       <div
         aria-hidden="true"
-        className="fixed top-12 bottom-0 left-0 z-30 hidden w-2.5 lg:block"
+        className="fixed top-[var(--inkade-header-h)] bottom-0 left-0 z-[var(--z-nav)] hidden w-2.5 lg:block"
         onMouseEnter={() => {
           if (!open) schedulePeek(true, openDelayMs);
           else clearTimer();
@@ -68,7 +68,7 @@ export function SidebarHoverPeek({
       <aside
         aria-hidden={!open}
         className={cn(
-          "fixed top-12 bottom-2 left-2 z-40 hidden w-[272px] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-sidebar/96 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[transform,opacity] will-change-transform lg:flex",
+          "fixed top-[calc(var(--inkade-header-h)+0.375rem)] bottom-1.5 left-1.5 z-[var(--z-float-bar)] hidden w-[244px] flex-col overflow-hidden rounded-lg border border-[var(--border-overlay)] bg-sidebar/96 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md transition-[transform,opacity] will-change-transform lg:flex",
           open
             ? "pointer-events-auto translate-x-0 opacity-100 duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)]"
             : "pointer-events-none -translate-x-4 opacity-0 duration-[var(--duration-quick)] ease-out",

@@ -25,6 +25,7 @@ import { FlagIcon } from "@solar-icons/react/linear/flag";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
+import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
@@ -70,8 +71,8 @@ export function DailyFocusTasksList({
   return (
     <div
       className={cn(
-        "mx-auto flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
-        readerMeasure === "full" ? "max-w-none" : "max-w-[740px]",
+        "flex w-full flex-col divide-y divide-border/70 rounded-lg border border-border bg-background",
+        resolveWidthContainerClass({ kind: "reader", measure: readerMeasure }),
       )}
     >
       {[

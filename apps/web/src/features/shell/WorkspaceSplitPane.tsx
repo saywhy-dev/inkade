@@ -214,7 +214,7 @@ export function WorkspaceSplitPane({
       aria-label={t("document.splitPaneHeader")}
       className="flex h-full min-h-0 w-full flex-col bg-background print:hidden"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-3 py-2">
+      <div className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/30 px-3">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <Button
             disabled={isPrimaryDailyToday}

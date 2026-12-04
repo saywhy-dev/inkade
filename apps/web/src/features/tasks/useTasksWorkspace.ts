@@ -661,7 +661,6 @@ export function useTasksWorkspace({
     [allTasks, detailNodeId],
   );
 
-  const isWideMode = viewMode === "board" || viewMode === "agenda";
   const activeFilterCount =
     (priorityFilter !== "__all__" ? 1 : 0) +
     (sourceEngineFilter !== "all" ? 1 : 0) +
@@ -729,7 +728,6 @@ export function useTasksWorkspace({
     visibleOrderedTasks,
     selectedAllCompleted,
     selectedIdsArray,
-    isWideMode,
     activeFilterCount,
     showQuickAddRow,
     handleJumpToContext,

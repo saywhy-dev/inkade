@@ -9,7 +9,11 @@ import {
   useRestoreDocumentMutation,
 } from "@inkade/sdk/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { WorkspaceLayout } from "../components/shell/WorkspaceLayout.tsx";
+import { resolveWidthContainerClass } from "../features/shell/geometry.ts";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
+import { ViewDisplayPopover } from "../features/shell/ViewDisplayPopover.tsx";
+import { ViewHeaderBar } from "../features/shell/ViewHeaderBar.tsx";
 import {
   Badge,
   Button,
@@ -21,6 +25,7 @@ import {
   EmptyMedia,
   EmptyTitle,
   HoldConfirmButton,
+  ScrollArea,
   Skeleton,
   SpaceIcon,
   TagPill,
@@ -114,33 +119,54 @@ export function TrashPage(): React.ReactElement {
   };
 
   const canHardDelete = !(whoamiQuery.data?.effectiveSummary.denyHardDelete ?? true);
-  const { preferences } = useUserPreferences();
+  const { preferences, updatePreferences } = useUserPreferences();
   const canvasWidth = preferences.layout.workspaceCanvasWidth;
 
-  return (
-    <div className="flex w-full flex-col">
-      <header className="flex w-full flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-background px-4 py-2.5 lg:px-6">
-        <div className="flex items-center gap-2">
-          <h1 className="text-base font-semibold tracking-tight">{t("trash.title")}</h1>
-          <Badge className="tabular-nums" size="sm" variant="secondary">
-            {totalTrashedCount}
-          </Badge>
+  const header = (
+    <ViewHeaderBar
+      actions={
+        <div className="flex items-center gap-1.5">
+          {!canHardDelete && (
+            <Badge size="sm" variant="outline">
+              <LockIcon className="size-3" />
+              <span>{t("agentControl.hardDeleteBlockedPolicy")}</span>
+            </Badge>
+          )}
+          <ViewDisplayPopover
+            compact
+            widthControl={{
+              kind: "canvas",
+              value: canvasWidth,
+              onChange: (next) =>
+                updatePreferences({ layout: { workspaceCanvasWidth: next } }),
+            }}
+          />
         </div>
+      }
+      testId="trash-header"
+      title={
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="truncate text-sm font-semibold tracking-tight text-foreground">
+            {t("trash.title")}
+          </h1>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+            {totalTrashedCount}
+          </span>
+        </div>
+      }
+    />
+  );
 
-        {!canHardDelete && (
-          <Badge size="sm" variant="outline">
-            <LockIcon className="size-3" />
-            <span>{t("agentControl.hardDeleteBlockedPolicy")}</span>
-          </Badge>
-        )}
-      </header>
-
-      <div
-        className={cn(
-          "flex w-full flex-col gap-3.5 px-4 py-3.5 lg:px-6",
-          canvasWidth === "centered" && "mx-auto max-w-[960px]",
-        )}
-      >
+  return (
+    <WorkspaceLayout header={header} paneManaged>
+      <ScrollArea className="min-h-0 flex-1" scrollFade>
+        <div
+          className={cn(
+            "flex w-full flex-col gap-3.5 px-4 py-3.5 lg:px-6",
+            resolveWidthContainerClass({ kind: "single-column", canvasWidth }),
+          )}
+          data-testid="trash-body-container"
+        >
 
       {docsQuery.isPending ? (
         <div aria-busy="true" className="flex flex-col gap-3">
@@ -276,7 +302,8 @@ export function TrashPage(): React.ReactElement {
           )}
         </div>
       )}
-      </div>
-    </div>
+        </div>
+      </ScrollArea>
+    </WorkspaceLayout>
   );
 }
