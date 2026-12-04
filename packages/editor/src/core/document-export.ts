@@ -13,7 +13,7 @@ import {
   type ReaderMeasurePref,
   type ReaderPaperModePref,
 } from "@inkade/core";
-import { t as translate } from "@inkade/i18n";
+import { getInkadeLocale, t as translate } from "@inkade/i18n";
 import { saveBlob } from "@inkade/ui";
 import type { Element, ElementContent, Root as HastRoot } from "hast";
 import { createInkadeMarkdownHtmlProcessor } from "./markdown-pipeline.ts";
@@ -29,6 +29,8 @@ export interface StandaloneHtmlExportInput {
   readonly measure?: ReaderMeasurePref | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly updatedAt?: string | undefined;
+  readonly locale?: string | undefined;
+  readonly untitledLabel?: string | undefined;
 }
 
 function getClassList(node: Element): string[] {
@@ -377,6 +379,8 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
   const font = input.font ?? "sans";
   const fontSize = input.fontSize ?? "base";
   const measure = input.measure ?? "72ch";
+  const locale = input.locale?.trim() || getInkadeLocale();
+  const resolvedTitle = input.title || input.untitledLabel || translate("common.untitled");
   const palette = resolveSurfacePalette(theme, paperMode);
   const bodyHtml =
     input.bodyHtml !== undefined
@@ -394,11 +398,11 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
   }
 
   return `<!DOCTYPE html>
-<html lang="en" data-theme="${escapeHtml(theme)}" data-paper="${escapeHtml(paperMode)}">
+<html lang="${escapeHtml(locale)}" data-theme="${escapeHtml(theme)}" data-paper="${escapeHtml(paperMode)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(input.title || "Untitled")}</title>
+  <title>${escapeHtml(resolvedTitle)}</title>
   <style>
     :root {
       color-scheme: ${theme};
@@ -559,7 +563,7 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
 <body>
   <main class="inkade-export-sheet">
     <header class="inkade-export-header">
-      <h1 class="inkade-export-title">${escapeHtml(input.title || "Untitled")}</h1>
+      <h1 class="inkade-export-title">${escapeHtml(resolvedTitle)}</h1>
       ${metaItems.length > 0 ? `<div class="inkade-export-meta">${metaItems.join("")}</div>` : ""}
     </header>
     <article class="inkade-prose">

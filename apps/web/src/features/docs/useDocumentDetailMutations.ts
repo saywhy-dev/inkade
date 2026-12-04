@@ -20,7 +20,7 @@ import {
   type ThreadBindingId,
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
-import type { useInkadeTranslation } from "@inkade/i18n";
+import { getInkadeLocale, type useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useAddHighlightCommentMutation,
@@ -568,6 +568,8 @@ export function useDocumentDetailMutations({
         measure: typographyPrefs.measure,
         tags: doc.tags,
         updatedAt: doc.updatedAt.slice(0, 16).replace("T", " "),
+        locale: getInkadeLocale(),
+        untitledLabel: t("common.untitled"),
       });
       triggerHtmlFileDownload(`${doc.slug || doc.id}.html`, html);
     } catch (err) {

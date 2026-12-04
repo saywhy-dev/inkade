@@ -535,7 +535,40 @@ export default [
       "apps/desktop/src/**/*.{ts,tsx}",
       "apps/mobile/src/**/*.{ts,tsx}",
     ],
-    ignores: ["**/*.test.ts", "**/*.test.tsx"],
+    ignores: [
+      "**/*.test.ts",
+      "**/*.test.tsx",
+      "packages/ui/src/lib/download.ts",
+      "packages/editor/src/core/MermaidZoomView.tsx",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.property.name='postMessage'][arguments.1.type='Literal'][arguments.1.value='*']",
+          message:
+            'Do not pass wildcard "*" as targetOrigin to postMessage; resolve an explicit targetOrigin instead.',
+        },
+        {
+          selector: "CallExpression[callee.name='decodeURIComponent']",
+          message:
+            "Do not call raw decodeURIComponent; use safeDecodeUriComponent from @inkade/core instead.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='URL'][callee.property.name='createObjectURL']",
+          message:
+            "Do not call raw URL.createObjectURL directly; use saveBlob from @inkade/ui for downloads.",
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/ui/src/lib/download.ts",
+      "packages/editor/src/core/MermaidZoomView.tsx",
+    ],
     rules: {
       "no-restricted-syntax": [
         "error",

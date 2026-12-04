@@ -71,4 +71,17 @@ describe("Phase 33 — Standalone HTML Document Export", () => {
     expect(fullHtml).toContain("#design");
     expect(fullHtml).toContain('class="inkade-columns"');
   });
+
+  test("honors localized lang attribute and untitledLabel fallback with escaping", () => {
+    const fullHtml = buildStandaloneDocumentHtml({
+      title: "",
+      locale: "zh-CN",
+      untitledLabel: "无标题 <草稿>",
+      markdown: "Body",
+    });
+
+    expect(fullHtml).toContain('<html lang="zh-CN"');
+    expect(fullHtml).toContain("<title>无标题 &lt;草稿&gt;</title>");
+    expect(fullHtml).toContain('<h1 class="inkade-export-title">无标题 &lt;草稿&gt;</h1>');
+  });
 });
