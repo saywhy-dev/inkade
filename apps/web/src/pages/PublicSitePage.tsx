@@ -225,8 +225,8 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
       data-paper={paper === "sepia" ? "sepia" : undefined}
     >
       {/* Top Editorial Header */}
-      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-[var(--z-sticky)] border-b border-[var(--inkade-divider)] bg-background/90 backdrop-blur-sm">
+        <div className="mx-auto flex h-[var(--inkade-header-h)] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Link
               className="flex min-w-0 items-center gap-2 text-foreground hover:opacity-80"
@@ -282,7 +282,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
       {/* Navigation Directory + Reading Pane */}
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col md:flex-row">
-        <aside className="w-full shrink-0 border-b bg-muted/15 md:sticky md:top-[53px] md:h-[calc(100vh-53px)] md:w-64 md:overflow-y-auto md:border-r md:border-b-0">
+        <aside className="w-full shrink-0 border-b border-[var(--inkade-divider)] bg-muted/15 md:sticky md:top-[var(--inkade-header-h)] md:h-[calc(100vh-var(--inkade-header-h))] md:w-64 md:overflow-y-auto md:border-r md:border-b-0">
           <div className="flex flex-col gap-3 p-3.5 sm:p-4">
             <button
               aria-expanded={mobileNavOpen}

@@ -34,7 +34,7 @@ export function SettingsGroupSkeleton({
           <Skeleton className="h-3.5 w-24" />
         </div>
       )}
-      <div className="divide-y divide-border rounded-lg border border-border bg-card">
+      <div className="divide-y divide-border/70 rounded-[var(--radius-panel)] border border-border/70 bg-card/30">
         {rowCount.map((idx) => {
           const primaryWidth = ROW_WIDTHS[idx % ROW_WIDTHS.length] ?? "w-36";
           return (
@@ -154,7 +154,7 @@ export function SettingsTableSkeleton({
   return (
     <div
       aria-busy="true"
-      className="overflow-hidden rounded-xl border border-border bg-card"
+      className="overflow-hidden rounded-[var(--radius-panel)] border border-border/70 bg-card/30"
       data-slot="settings-table-skeleton"
     >
       <div className="flex items-center gap-4 border-b border-border/70 bg-muted/25 px-4 py-2.5">
@@ -195,7 +195,7 @@ export function SettingsTimelineSkeleton({
   return (
     <div
       aria-busy="true"
-      className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card"
+      className="divide-y divide-border/70 overflow-hidden rounded-[var(--radius-panel)] border border-border/70 bg-card/30"
       data-slot="settings-timeline-skeleton"
     >
       {rowIndices.map((r) => (

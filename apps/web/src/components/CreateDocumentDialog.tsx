@@ -4,6 +4,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   Button,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -141,6 +142,7 @@ export function CreateDocumentDialog({
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("dialogs.createDocTitle")}</DialogTitle>
+          <DialogDescription>{t("dialogs.createDocDesc")}</DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>

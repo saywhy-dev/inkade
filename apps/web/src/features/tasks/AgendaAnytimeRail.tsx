@@ -153,48 +153,49 @@ export function AgendaAnytimeRail({
 
   return (
     <aside
-      className="order-2 flex min-w-0 flex-col gap-2 rounded-xl border border-border/75 bg-muted/25 p-3 lg:order-1 lg:w-72 lg:shrink-0"
+      className="order-2 flex min-w-0 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border/75 bg-muted/25 lg:order-1 lg:h-[696px] lg:w-72 lg:shrink-0"
       data-testid="agenda-anytime-rail"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <InboxIcon className="size-3.5 text-muted-foreground" />
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+      <header className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <InboxIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
             {t("tasks.agendaAnytimeRail")}
           </h3>
         </div>
-        <Badge className="tabular-nums" size="sm" variant="secondary">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
           {anytimeTasks.length}
-        </Badge>
-      </div>
-      <p className="hidden text-[11px] text-muted-foreground lg:block">
-        {isMdUp ? t("tasks.agendaDropHint") : t("tasks.agendaTapHint")}
-      </p>
-      <div
-        className="flex max-h-[420px] flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5 lg:max-h-[580px]"
-        ref={anytimeRef}
-      >
-        {anytimeTasks.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border/70 px-3 py-5 text-center text-xs text-muted-foreground">
-            {t("tasks.agendaAnytimeEmpty")}
-          </p>
-        ) : (
-          anytimeTasks.map((item) => (
-            <AnytimeTaskRow
-              item={item}
-              key={item.node.id}
-              onOpenDetail={onOpenDetail}
-              onToggleComplete={onToggleComplete}
-              onUpdateSchedule={onUpdateSchedule}
-              readonly={readonly}
-              schedulePending={schedulePendingNodeId === item.node.id}
-              todayDate={todayDate}
-            />
-          ))
-        )}
-      </div>
-      {!readonly && onQuickAdd && (
-        <form className="flex items-center gap-1.5 pt-1" onSubmit={handleQuickSubmit}>
+        </span>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+        <p className="hidden text-[11px] text-muted-foreground lg:block">
+          {isMdUp ? t("tasks.agendaDropHint") : t("tasks.agendaTapHint")}
+        </p>
+        <div
+          className="flex max-h-[320px] min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5 lg:max-h-none"
+          ref={anytimeRef}
+        >
+          {anytimeTasks.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-border/70 px-3 py-5 text-center text-xs text-muted-foreground">
+              {t("tasks.agendaAnytimeEmpty")}
+            </p>
+          ) : (
+            anytimeTasks.map((item) => (
+              <AnytimeTaskRow
+                item={item}
+                key={item.node.id}
+                onOpenDetail={onOpenDetail}
+                onToggleComplete={onToggleComplete}
+                onUpdateSchedule={onUpdateSchedule}
+                readonly={readonly}
+                schedulePending={schedulePendingNodeId === item.node.id}
+                todayDate={todayDate}
+              />
+            ))
+          )}
+        </div>
+        {!readonly && onQuickAdd && (
+          <form className="flex shrink-0 items-center gap-1.5 pt-1" onSubmit={handleQuickSubmit}>
           <Input
             className="flex-1"
             onChange={(e) => setQuickDraft(e.target.value)}
@@ -210,8 +211,9 @@ export function AgendaAnytimeRail({
           >
             <AddIcon className="size-3.5" />
           </Button>
-        </form>
-      )}
+          </form>
+        )}
+      </div>
     </aside>
   );
 }

@@ -24,6 +24,7 @@ import {
   Button,
   Checkbox,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -268,123 +269,123 @@ export function ScopeRulesSettings(): React.ReactElement {
         title={t("settings.rulesTitle")}
       />
 
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="space-y-0.5">
-          <h2 className="text-sm font-semibold text-foreground">
-            {t("settings.scopePolicyPreviewTitle")}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {t("settings.scopePolicyPreviewDesc")}
-          </p>
-        </div>
-        <AutonomyDial
-          disabled={updateTokenAutonomyMutation.isPending}
-          onChange={
-            primaryActiveToken
-              ? (mode: ExecutionMode) =>
-                  updateTokenAutonomyMutation.mutate({
-                    id: primaryActiveToken.id,
-                    scope: {
-                      ...primaryActiveToken.scope,
-                      ...quietModeToScopePatch(mode),
-                    },
-                  })
-              : undefined
-          }
-          readOnly={!primaryActiveToken}
-          summary={effectiveSummary}
-          value={effectiveSummary.mode}
-          variant="embedded"
-        />
-      </div>
+      <SettingsGroup>
+        <SettingRow
+          description={t("settings.scopePolicyPreviewDesc")}
+          layout="vertical"
+          title={t("settings.scopePolicyPreviewTitle")}
+        >
+          <AutonomyDial
+            disabled={updateTokenAutonomyMutation.isPending}
+            onChange={
+              primaryActiveToken
+                ? (mode: ExecutionMode) =>
+                    updateTokenAutonomyMutation.mutate({
+                      id: primaryActiveToken.id,
+                      scope: {
+                        ...primaryActiveToken.scope,
+                        ...quietModeToScopePatch(mode),
+                      },
+                    })
+                : undefined
+            }
+            readOnly={!primaryActiveToken}
+            summary={effectiveSummary}
+            value={effectiveSummary.mode}
+            variant="embedded"
+          />
+        </SettingRow>
 
-      {/* Diagnostic Live Match Tester Card */}
-      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        {/* Diagnostic Live Match Tester Row */}
+        <SettingRow
+          badge={
+            testInput.trim() ? (
+              <Badge size="sm" variant={matchedRules.length > 0 ? "success" : "secondary"}>
+                {t("settings.matchedRulesCount", { count: matchedRules.length })}
+              </Badge>
+            ) : null
+          }
+          description={t("settings.liveMatcherDesc")}
+          layout="vertical"
+          title={
+            <span className="inline-flex items-center gap-1.5">
               <SparklesIcon className="size-4 text-primary" />
               <span>{t("settings.liveMatcherTitle")}</span>
-            </div>
-            <p className="text-xs text-muted-foreground">{t("settings.liveMatcherDesc")}</p>
-          </div>
-          {testInput.trim() ? (
-            <Badge size="sm" variant={matchedRules.length > 0 ? "success" : "secondary"}>
-              {t("settings.matchedRulesCount", { count: matchedRules.length })}
-            </Badge>
-          ) : null}
-        </div>
+            </span>
+          }
+        >
+          <div className="flex flex-col gap-2.5">
+            <Input
+              aria-label={t("settings.liveMatcherTitle")}
+              onChange={(e) => setTestInput(e.target.value)}
+              placeholder={t("settings.liveMatcherPlaceholder")}
+              size="sm"
+              value={testInput}
+            />
 
-        <Input
-          aria-label={t("settings.liveMatcherTitle")}
-          onChange={(e) => setTestInput(e.target.value)}
-          placeholder={t("settings.liveMatcherPlaceholder")}
-          size="sm"
-          value={testInput}
-        />
-
-        {!testInput.trim() ? (
-          <p className="text-xs text-muted-foreground">{t("settings.liveMatcherIdleHint")}</p>
-        ) : !topMatch ? (
-          <div className="rounded-md bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-            {t("settings.liveMatcherNoMatch")}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2.5 rounded-md bg-success/[0.07] p-3 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-foreground">{t("settings.topMatchLabel")}</span>
-              <Badge size="sm" variant="default">
-                {topMatch.matchType}
-              </Badge>
-              <code className="font-mono font-semibold text-foreground">{topMatch.pattern}</code>
-              <Badge size="sm" variant="secondary">
-                {t("settings.priorityBadge", { priority: topMatch.priority })}
-              </Badge>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground">{t("settings.writableLabel")}</span>
-              {topMatch.writableSpaceIds.length === 0 ? (
-                <span>—</span>
-              ) : (
-                topMatch.writableSpaceIds.map((id) => {
-                  const sp = spaceById.get(id);
-                  return (
-                    <Badge key={id} size="sm" variant="info">
-                      <SpaceIcon color={sp?.color} icon={sp?.icon} size="xs" />
-                      <span>{sp?.name ?? id}</span>
-                    </Badge>
-                  );
-                })
-              )}
-
-              <span className="ms-2 text-muted-foreground">{t("settings.readonlyLabel")}</span>
-              {topMatch.readonlySpaceIds.length === 0 ? (
-                <span>—</span>
-              ) : (
-                topMatch.readonlySpaceIds.map((id) => {
-                  const sp = spaceById.get(id);
-                  return (
-                    <Badge key={id} size="sm" variant="outline">
-                      <SpaceIcon color={sp?.color} icon={sp?.icon} size="xs" />
-                      <span>{sp?.name ?? id}</span>
-                    </Badge>
-                  );
-                })
-              )}
-            </div>
-
-            {topMatch.extraInstructions ? (
-              <div className="border-t border-success/15 pt-2 text-[11px] text-muted-foreground">
-                <span className="font-medium text-foreground">
-                  {t("settings.extraInstructionsPreview")}
-                </span>{" "}
-                {topMatch.extraInstructions}
+            {!testInput.trim() ? (
+              <p className="text-xs text-muted-foreground">{t("settings.liveMatcherIdleHint")}</p>
+            ) : !topMatch ? (
+              <div className="rounded-md bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                {t("settings.liveMatcherNoMatch")}
               </div>
-            ) : null}
+            ) : (
+              <div className="flex flex-col gap-2.5 rounded-md bg-success/[0.07] p-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground">{t("settings.topMatchLabel")}</span>
+                  <Badge size="sm" variant="default">
+                    {topMatch.matchType}
+                  </Badge>
+                  <code className="font-mono font-semibold text-foreground">{topMatch.pattern}</code>
+                  <Badge size="sm" variant="secondary">
+                    {t("settings.priorityBadge", { priority: topMatch.priority })}
+                  </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-muted-foreground">{t("settings.writableLabel")}</span>
+                  {topMatch.writableSpaceIds.length === 0 ? (
+                    <span>—</span>
+                  ) : (
+                    topMatch.writableSpaceIds.map((id) => {
+                      const sp = spaceById.get(id);
+                      return (
+                        <Badge key={id} size="sm" variant="info">
+                          <SpaceIcon color={sp?.color} icon={sp?.icon} size="xs" />
+                          <span>{sp?.name ?? id}</span>
+                        </Badge>
+                      );
+                    })
+                  )}
+                  <span className="ms-2 text-muted-foreground">{t("settings.readonlyLabel")}</span>
+                  {topMatch.readonlySpaceIds.length === 0 ? (
+                    <span>—</span>
+                  ) : (
+                    topMatch.readonlySpaceIds.map((id) => {
+                      const sp = spaceById.get(id);
+                      return (
+                        <Badge key={id} size="sm" variant="outline">
+                          <SpaceIcon color={sp?.color} icon={sp?.icon} size="xs" />
+                          <span>{sp?.name ?? id}</span>
+                        </Badge>
+                      );
+                    })
+                  )}
+                </div>
+
+                {topMatch.extraInstructions ? (
+                  <div className="border-t border-success/15 pt-2 text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground">
+                      {t("settings.extraInstructionsPreview")}
+                    </span>{" "}
+                    {topMatch.extraInstructions}
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </SettingRow>
+      </SettingsGroup>
 
       {/* Rules List */}
       {rulesQuery.isPending ? (
@@ -511,6 +512,7 @@ export function ScopeRulesSettings(): React.ReactElement {
             <DialogTitle>
               {editingRule ? t("settings.editRuleTitle") : t("settings.createRuleTitle")}
             </DialogTitle>
+            <DialogDescription>{t("settings.ruleDialogDesc")}</DialogDescription>
           </DialogHeader>
           <form noValidate onSubmit={(e) => void handleRuleSubmit(e)}>
             <Form {...ruleForm}>

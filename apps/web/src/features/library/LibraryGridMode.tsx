@@ -17,10 +17,10 @@ import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
 import type React from "react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { extractDisplayProperties, getDocumentExcerpt } from "../shell/typed-properties.ts";
-import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
+import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { DocAdeBadge } from "./LibrarySharedControls.tsx";
 import { summarizeDocAde } from "./types.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
@@ -71,12 +71,16 @@ export function LibraryGridMode({
     return chunked;
   }, [columnCount, filteredDocs]);
 
-  const virtualizer = useListVirtualizer<HTMLDivElement, HTMLDivElement>({
+  const gridWrapperRef = useRef<HTMLDivElement>(null);
+  const { scrollElement, scrollMargin } = useAncestorScrollMetrics(gridWrapperRef, columnCount);
+
+  const virtualizer = useListVirtualizer<HTMLElement, HTMLDivElement>({
     count: rows.length,
-    getScrollElement: () => scrollViewportRef.current,
+    getScrollElement: () => scrollViewportRef.current ?? scrollElement,
     estimateSize: () => (isCompact ? 185 : 225),
     overscan: 4,
     gap: 12,
+    scrollMargin,
     getItemKey: (rowIndex) => rows[rowIndex]?.map((d) => d.id).join(":") ?? rowIndex,
   });
 
@@ -100,6 +104,7 @@ export function LibraryGridMode({
     <div
       className="relative w-full"
       data-testid="library-grid-virtual"
+      ref={gridWrapperRef}
       style={{ height: `${virtualizer.getTotalSize()}px` }}
     >
       {virtualRows.map((virtualRow) => {
@@ -122,7 +127,7 @@ export function LibraryGridMode({
             key={virtualRow.key}
             ref={virtualizer.measureElement}
             style={{
-              transform: `translateY(${virtualRow.start}px)`,
+              transform: `translateY(${virtualRow.start - scrollMargin}px)`,
             }}
           >
             {rowDocs.map((doc) => {

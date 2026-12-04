@@ -17,6 +17,7 @@ export interface ClipperShellHeaderProps {
       }
     | undefined;
   readonly actions?: React.ReactNode | undefined;
+  readonly sticky?: boolean | undefined;
 }
 
 export function ClipperShellHeader({
@@ -28,11 +29,19 @@ export function ClipperShellHeader({
   onOpenDeadLetter,
   connectionBadge,
   actions,
+  sticky = false,
 }: ClipperShellHeaderProps) {
   const { t } = useInkadeTranslation();
 
   return (
-    <header className="flex items-center justify-between gap-2 pb-0.5">
+    <header
+      className={cn(
+        "flex items-center justify-between gap-2",
+        sticky
+          ? "sticky top-0 z-10 -mx-[14px] border-b border-[var(--inkade-divider)] bg-[var(--studio-ground)]/95 px-[14px] pt-3 pb-2 backdrop-blur-xs"
+          : "pb-0.5",
+      )}
+    >
       <div className="flex min-w-0 items-center gap-2 font-semibold text-[13.5px] tracking-tight text-foreground">
         <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <ScissorsIcon className="size-3.5" />

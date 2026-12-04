@@ -85,14 +85,14 @@ export function CodeBlockNodeView({
   return (
     <>
       <NodeViewWrapper
-        className="inkade-block-code my-4 overflow-hidden rounded-lg border border-border/80 bg-code text-code-foreground"
+        className="inkade-block-code my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
         data-language={rawLang}
         data-slot="code-block-card"
         data-type="inkade-code-block"
       >
         {/* Header Bar */}
         <div
-          className="not-typeset flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+          className="not-typeset flex flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
           contentEditable={false}
         >
           <div className="flex items-center gap-2">
@@ -174,20 +174,20 @@ export function CodeBlockNodeView({
             {isMermaid && (
               <SegmentedControl size="sm">
                 <SegmentedControlItem
-                  data-pressed={mermaidMode === "preview" ? "" : undefined}
                   onClick={() => setMermaidMode("preview")}
+                  pressed={mermaidMode === "preview"}
                 >
                   {t("editor.codeMermaidPreview")}
                 </SegmentedControlItem>
                 <SegmentedControlItem
-                  data-pressed={mermaidMode === "split" ? "" : undefined}
                   onClick={() => setMermaidMode("split")}
+                  pressed={mermaidMode === "split"}
                 >
                   {t("editor.codeMermaidSplit")}
                 </SegmentedControlItem>
                 <SegmentedControlItem
-                  data-pressed={mermaidMode === "source" ? "" : undefined}
                   onClick={() => setMermaidMode("source")}
+                  pressed={mermaidMode === "source"}
                 >
                   {t("editor.codeMermaidSource")}
                 </SegmentedControlItem>

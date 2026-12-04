@@ -1,9 +1,20 @@
 // Zero-business pure UI composites: no domain packages or router dependency.
 export {
+  BoardLane,
+  type BoardLaneProps,
+  BoardTrack,
+  type BoardTrackProps,
+} from "./BoardLane.tsx";
+export {
   ConfirmActionDialog,
   type ConfirmActionDialogProps,
 } from "./ConfirmActionDialog.tsx";
 export { CopyableField, type CopyableFieldProps } from "./CopyableField.tsx";
+export {
+  EditorPopoverSurface,
+  type EditorPopoverDensity,
+  type EditorPopoverSurfaceProps,
+} from "./EditorPopoverSurface.tsx";
 export {
   EmptyState,
   type EmptyStateProps,

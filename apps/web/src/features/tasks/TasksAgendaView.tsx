@@ -223,7 +223,10 @@ export function TasksAgendaView({
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-3 lg:flex-row" data-testid="tasks-agenda-view">
+    <div
+      className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-stretch"
+      data-testid="tasks-agenda-view"
+    >
       <AgendaAnytimeRail
         anytimeRef={anytimeRef}
         anytimeTasks={projection.anytimeTasks}
@@ -236,7 +239,7 @@ export function TasksAgendaView({
         schedulePendingNodeId={schedulePendingNodeId}
         todayDate={todayDate}
       />
-      <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card lg:order-2">
+      <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card lg:order-2">
         <AgendaCalendarToolbar
           activeDate={activeDate}
           calendarView={calendarView}

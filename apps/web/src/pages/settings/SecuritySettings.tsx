@@ -3,16 +3,14 @@ import { useInkadeArtifactRuntimeConfig } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  InlineCallout,
   KeyValueGrid,
+  SettingRow,
+  SettingsGroup,
+  SettingsSectionHeader,
   Skeleton,
 } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { LockIcon } from "@solar-icons/react/linear/lock";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
@@ -27,77 +25,68 @@ export function SecuritySettings(): React.ReactElement {
   const isSameSite = status?.sameSite === true || status?.mode === "same_site";
 
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {t("settings.securityPageTitle")}
-          </h2>
-          <p className="text-sm text-muted-foreground">{t("settings.securityPageSubtitle")}</p>
-        </div>
-
-        <Button
-          disabled={runtimeQuery.isFetching}
-          onClick={() => void runtimeQuery.refetch()}
-          size="xs"
-          type="button"
-          variant="outline"
-        >
-          <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
-          {t("inkadeArtifact.refreshAction")}
-        </Button>
-      </div>
+    <div className="flex flex-col gap-6">
+      <SettingsSectionHeader
+        actions={
+          <Button
+            disabled={runtimeQuery.isFetching}
+            onClick={() => void runtimeQuery.refetch()}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <RefreshIcon className={runtimeQuery.isFetching ? "animate-spin" : undefined} />
+            {t("inkadeArtifact.refreshAction")}
+          </Button>
+        }
+        description={t("settings.securityPageSubtitle")}
+        title={t("settings.securityPageTitle")}
+      />
 
       {runtimeQuery.isPending ? (
         <div className="flex flex-col gap-3">
-          <Skeleton className="h-28 w-full rounded-[var(--radius-card)]" />
-          <Skeleton className="h-36 w-full rounded-[var(--radius-card)]" />
+          <Skeleton className="h-28 w-full rounded-[var(--radius-panel)]" />
+          <Skeleton className="h-36 w-full rounded-[var(--radius-panel)]" />
         </div>
       ) : runtimeQuery.isError || !status ? (
-        <Card>
-          <CardContent className="flex items-center gap-2 py-6 text-sm text-destructive-text">
-            <DangerTriangleIcon className="size-4 shrink-0" />
-            <span>{t("settings.securityLoadFailed")}</span>
-          </CardContent>
-        </Card>
+        <InlineCallout tone="danger">
+          <span>{t("settings.securityLoadFailed")}</span>
+        </InlineCallout>
       ) : (
         <>
           {isSameSite ? (
-            <div
-              className="flex items-start gap-3 rounded-[var(--radius-card)] border border-warning/40 bg-warning/10 p-4 text-sm text-warning-text"
-              data-testid="same-site-security-warning"
-              role="alert"
+            <InlineCallout
+              icon={<ShieldWarningIcon />}
+              testId="same-site-security-warning"
+              title={t("settings.securitySameSiteWarningTitle")}
+              tone="warning"
             >
-              <ShieldWarningIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-warning" />
-              <div className="flex flex-col gap-1">
-                <p className="font-semibold">{t("settings.securitySameSiteWarningTitle")}</p>
-                <p className="text-xs leading-relaxed opacity-90">
-                  {t("settings.securitySameSiteWarningBody")}
-                </p>
-              </div>
-            </div>
+              {t("settings.securitySameSiteWarningBody")}
+            </InlineCallout>
           ) : null}
 
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  {isSameSite ? (
-                    <ShieldWarningIcon className="size-4 text-amber-500" />
-                  ) : (
-                    <ShieldCheckIcon className="size-4 text-success-text" />
-                  )}
-                  {t("settings.securityStatusHeading")}
-                </CardTitle>
-                <Badge variant={isSameSite ? "warning" : "success"}>
+          <SettingsGroup>
+            <SettingRow
+              badge={
+                <Badge size="sm" variant={isSameSite ? "warning" : "success"}>
                   {isSameSite
                     ? t("settings.securityModeSameSiteLabel")
                     : t("settings.securityModeIsolatedLabel")}
                 </Badge>
-              </div>
-              <CardDescription>{t("settings.securityModeIsolatedSummary")}</CardDescription>
-            </CardHeader>
-            <CardContent>
+              }
+              description={t("settings.securityModeIsolatedSummary")}
+              layout="vertical"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  {isSameSite ? (
+                    <ShieldWarningIcon className="size-4 text-warning-text" />
+                  ) : (
+                    <ShieldCheckIcon className="size-4 text-success-text" />
+                  )}
+                  <span>{t("settings.securityStatusHeading")}</span>
+                </span>
+              }
+            >
               <KeyValueGrid
                 rows={[
                   {
@@ -127,17 +116,17 @@ export function SecuritySettings(): React.ReactElement {
                 ]}
                 variant="card"
               />
-            </CardContent>
-          </Card>
+            </SettingRow>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <LockIcon className="size-4 text-primary" />
-                {t("settings.securityChecklistHeading")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
+            <SettingRow
+              layout="vertical"
+              title={
+                <span className="inline-flex items-center gap-2">
+                  <LockIcon className="size-4 text-primary" />
+                  <span>{t("settings.securityChecklistHeading")}</span>
+                </span>
+              }
+            >
               <ul className="flex flex-col gap-2.5 text-sm text-foreground">
                 <li className="flex items-start gap-2">
                   <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
@@ -156,8 +145,8 @@ export function SecuritySettings(): React.ReactElement {
                   <span>{t("settings.securityCheckCapabilities")}</span>
                 </li>
               </ul>
-            </CardContent>
-          </Card>
+            </SettingRow>
+          </SettingsGroup>
         </>
       )}
     </div>

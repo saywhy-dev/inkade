@@ -30,20 +30,20 @@ export const MermaidBlock = React.memo(function MermaidBlock({
 
   if (error || !safeSvg) {
     return (
-      <div className="my-4 rounded-xl border bg-code p-3">
-        <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground">
+      <div className="my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground">
+        <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
           <span className="font-mono">{t("reader.mermaidLabel")}</span>
           {error && <span className="text-destructive-text">{error}</span>}
         </div>
-        <pre className="m-0 border-0 bg-transparent p-0 text-xs">{chart}</pre>
+        <pre className="m-0 border-0 bg-transparent p-3.5 text-xs">{chart}</pre>
       </div>
     );
   }
 
   return (
     <>
-      <div className="group relative my-5 overflow-hidden rounded-xl border bg-card p-4">
-        <div className="mb-2 flex items-center justify-between">
+      <div className="group relative my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-card">
+        <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
           <Badge size="sm" variant="outline">
             {t("reader.mermaidLabel")}
           </Badge>
@@ -63,7 +63,7 @@ export const MermaidBlock = React.memo(function MermaidBlock({
           </div>
         </div>
         <div
-          className="flex justify-start overflow-x-auto pb-1 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[480px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
+          className="flex justify-start overflow-x-auto p-4 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[480px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: safeSvg }}
         />
       </div>

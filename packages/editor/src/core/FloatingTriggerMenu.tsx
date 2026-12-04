@@ -1,7 +1,7 @@
 "use client";
 
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { cn } from "@inkade/ui";
+import { cn, EditorPopoverSurface } from "@inkade/ui";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -134,29 +134,26 @@ export function FloatingTriggerMenu({
   if (!open) return null;
 
   const content = (
-    <div
-      className={cn(
-        "not-typeset fixed z-[var(--z-popup)] flex w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
-        className,
-      )}
-      data-inkade-ui-overlay="true"
+    <EditorPopoverSurface
+      className={cn("fixed w-80", className)}
       data-slot={dataSlot}
       data-testid={testId}
+      density="flush"
       onMouseDown={(e) => e.preventDefault()}
-      ref={floatingRef}
       role={role}
       style={
         coords
           ? { top: `${coords.y}px`, left: `${coords.x}px`, visibility: "visible" }
           : { top: "-9999px", left: "-9999px", visibility: "hidden" }
       }
+      surfaceRef={floatingRef}
     >
       {header}
       <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
         {isEmpty && emptyState ? emptyState : children}
       </div>
       {footer}
-    </div>
+    </EditorPopoverSurface>
   );
 
   if (portal && typeof document !== "undefined") {

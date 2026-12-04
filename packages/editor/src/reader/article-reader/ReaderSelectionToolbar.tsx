@@ -7,7 +7,7 @@ import { CopyIcon } from "@solar-icons/react/linear/copy";
 import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
 import { QuoteIcon } from "@solar-icons/react/linear/quote";
 import type React from "react";
-import { Button, cn, Input } from "@inkade/ui";
+import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/MarginaliaOverlay.tsx";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
 import type { FloatingSelectionState } from "./reader-dom-helpers.ts";
@@ -62,15 +62,17 @@ export function ReaderSelectionToolbar({
 
   return (
     <div
-      className="absolute z-30"
+      className="absolute z-[var(--z-popup)]"
       data-inkade-ui-overlay="true"
       style={{ top: `${selectionState.top}px`, left: `${selectionState.left}px` }}
     >
       <SelectionActionBar
         drawer={
           onCreateHighlight ? (
-            <form
-              className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+            <EditorPopoverSurface
+              as="form"
+              className="w-80"
+              density="panel"
               key={noteComposerOpen ? "reader-note-open" : "reader-note-closed"}
               onSubmit={(e) => {
                 e.preventDefault();
@@ -122,7 +124,7 @@ export function ReaderSelectionToolbar({
                   {t("reader.saveNote")}
                 </Button>
               </div>
-            </form>
+            </EditorPopoverSurface>
           ) : undefined
         }
         drawerOpen={Boolean(noteComposerOpen && onCreateHighlight)}

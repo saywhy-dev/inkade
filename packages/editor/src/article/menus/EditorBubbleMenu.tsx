@@ -5,6 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
+  EditorPopoverSurface,
   GlideHighlight,
   Heading1Icon,
   Heading2Icon,
@@ -196,9 +197,10 @@ export function EditorBubbleMenu({
 
   const drawerContent =
     activeDrawer === "turn" ? (
-      <div
-        className="w-44 max-w-[calc(100vw-24px)] rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+      <EditorPopoverSurface
+        className="w-44"
         data-slot="editor-bubble-turn-panel"
+        density="menu"
       >
         <GlideHighlight
           className="flex flex-col gap-0.5"
@@ -285,11 +287,12 @@ export function EditorBubbleMenu({
             </button>
           ))}
         </GlideHighlight>
-      </div>
+      </EditorPopoverSurface>
     ) : activeDrawer === "highlight" ? (
-      <div
-        className="flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover px-2.5 py-1.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+      <EditorPopoverSurface
+        className="w-fit gap-1.5 px-2 py-1"
         data-slot="editor-bubble-highlight-panel"
+        density="toolbar"
       >
         {HIGHLIGHT_COLOR_SWATCHES.map((sw) => (
           <button
@@ -333,11 +336,13 @@ export function EditorBubbleMenu({
         >
           <EraserIcon className="size-3.5" />
         </Button>
-      </div>
+      </EditorPopoverSurface>
     ) : activeDrawer === "link" ? (
-      <form
-        className="flex max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-1.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+      <EditorPopoverSurface
+        as="form"
+        className="gap-1.5 p-2"
         data-slot="editor-bubble-link-panel"
+        density="panel"
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -394,11 +399,13 @@ export function EditorBubbleMenu({
         {linkError && (
           <p className="px-1 text-xs text-destructive-text">{linkError}</p>
         )}
-      </form>
+      </EditorPopoverSurface>
     ) : activeDrawer === "note" && onCreateHighlight && noteRange ? (
-      <form
-        className="flex w-80 max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-[var(--border-overlay)] bg-popover p-2.5 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+      <EditorPopoverSurface
+        as="form"
+        className="w-80"
         data-slot="editor-bubble-note-panel"
+        density="panel"
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
@@ -455,7 +462,7 @@ export function EditorBubbleMenu({
             {t("reader.saveNote")}
           </Button>
         </div>
-      </form>
+      </EditorPopoverSurface>
     ) : null;
 
   return (

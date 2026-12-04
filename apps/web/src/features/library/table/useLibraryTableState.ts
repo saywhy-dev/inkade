@@ -15,7 +15,7 @@ import {
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { DocumentSortField } from "../../shell/typed-properties.ts";
-import { useListVirtualizer } from "../../shell/use-list-virtualizer.ts";
+import { useAncestorScrollMetrics, useListVirtualizer } from "../../shell/use-list-virtualizer.ts";
 import { sumNumericField } from "../numeric.ts";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { useLibraryTableColumns } from "./columns.tsx";
@@ -99,7 +99,7 @@ function useTableExternalSync({
 }: {
   readonly state: LibraryWorkspaceState;
   readonly tableRows: readonly Row<DocumentSummary>[];
-  readonly virtualizer: ReturnType<typeof useListVirtualizer<HTMLDivElement, HTMLTableRowElement>>;
+  readonly virtualizer: ReturnType<typeof useListVirtualizer<HTMLElement, HTMLTableRowElement>>;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
   readonly setColumnSizing: React.Dispatch<React.SetStateAction<ColumnSizingState>>;
   readonly setSorting: React.Dispatch<React.SetStateAction<SortingState>>;
@@ -167,6 +167,7 @@ function useTableVirtualWindow({
   tableRows,
   scrollViewportRef,
   scrollToDocIdRef,
+  tableContainerRef,
   setColumnSizing,
   setSorting,
 }: {
@@ -174,14 +175,20 @@ function useTableVirtualWindow({
   readonly tableRows: readonly Row<DocumentSummary>[];
   readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
+  readonly tableContainerRef: React.RefObject<HTMLDivElement | null>;
   readonly setColumnSizing: React.Dispatch<React.SetStateAction<ColumnSizingState>>;
   readonly setSorting: React.Dispatch<React.SetStateAction<SortingState>>;
 }) {
-  const virtualizer = useListVirtualizer<HTMLDivElement, HTMLTableRowElement>({
+  const { scrollElement, scrollMargin } = useAncestorScrollMetrics(
+    tableContainerRef,
+    state.isCompact,
+  );
+  const virtualizer = useListVirtualizer<HTMLElement, HTMLTableRowElement>({
     count: tableRows.length,
-    getScrollElement: () => scrollViewportRef.current,
+    getScrollElement: () => scrollViewportRef.current ?? scrollElement,
     estimateSize: () => (state.isCompact ? 38 : 48),
     overscan: 10,
+    scrollMargin,
     getItemKey: (index) => tableRows[index]?.id ?? index,
   });
 
@@ -196,9 +203,12 @@ function useTableVirtualWindow({
 
   const virtualItems = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
-  const paddingTop = virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const paddingTop =
+    virtualItems.length > 0 ? Math.max(0, virtualItems[0]!.start - scrollMargin) : 0;
   const paddingBottom =
-    virtualItems.length > 0 ? Math.max(0, totalSize - virtualItems[virtualItems.length - 1]!.end) : 0;
+    virtualItems.length > 0
+      ? Math.max(0, totalSize - (virtualItems[virtualItems.length - 1]!.end - scrollMargin))
+      : 0;
 
   return { virtualizer, virtualItems, paddingTop, paddingBottom };
 }
@@ -208,10 +218,12 @@ export function useLibraryTableState({
   state,
   scrollViewportRef,
   scrollToDocIdRef,
+  tableContainerRef,
 }: {
   readonly state: LibraryWorkspaceState;
   readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
+  readonly tableContainerRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const {
     displayOptions,
@@ -310,6 +322,7 @@ export function useLibraryTableState({
     tableRows,
     scrollViewportRef,
     scrollToDocIdRef,
+    tableContainerRef,
     setColumnSizing,
     setSorting,
   });

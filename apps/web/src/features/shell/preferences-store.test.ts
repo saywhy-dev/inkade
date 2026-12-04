@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DEFAULT_APPEARANCE_PREFERENCES, DEFAULT_USER_PREFERENCES } from "@inkade/core";
 import {
+  resetPreferencesStoreForTests,
   syncAppearanceToDocument,
   usePreferencesStore,
   USER_PREFERENCES_STORAGE_KEY,
@@ -86,7 +87,7 @@ const originalDocumentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "
 
 beforeEach(() => {
   installMemoryDom(false);
-  usePreferencesStore.getState().resetAllPreferences();
+  resetPreferencesStoreForTests();
 });
 
 afterEach(() => {
@@ -105,7 +106,7 @@ afterEach(() => {
 describe("apps/web unified Zustand preferences store", () => {
   test("initializes defaults and persists solely under inkade:preferences:v1 with zero legacy mirrors", () => {
     const { store, dataset } = installMemoryDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     const state = usePreferencesStore.getState();
     expect(state.preferences).toEqual(DEFAULT_USER_PREFERENCES);
@@ -145,7 +146,7 @@ describe("apps/web unified Zustand preferences store", () => {
 
   test("surface theme mutations remember crisp vs dimmed variants and sync dark class", () => {
     const { classes, dataset } = installMemoryDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     usePreferencesStore.getState().setSurfaceTheme("dark-dimmed", { freezeTransitions: false });
     expect(classes.has("dark")).toBe(true);

@@ -394,9 +394,9 @@ export function AgentComposerPanel({
       data-collapsed="false"
       data-slot="agent-composer-panel"
     >
-      {/* Recessed 34px Top Attachment & Scope Bar */}
+      {/* Recessed Top Attachment & Scope Bar */}
       <div
-        className="flex h-[34px] items-center justify-between gap-2 border-b border-border/70 bg-muted/50 px-3"
+        className="flex min-h-[34px] flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/50 px-3 py-1"
         data-slot="composer-attachment-bar"
       >
         <div className="flex min-w-0 items-center gap-1.5">
@@ -474,7 +474,7 @@ export function AgentComposerPanel({
             className="inline-flex max-w-52 items-center gap-1 truncate rounded-md border border-border/80 bg-card px-1.5 py-0.5 text-[11px] text-muted-foreground"
             data-slot="composer-scope-badge"
           >
-            <ShieldCheckIcon aria-hidden="true" className="size-3 shrink-0 text-[#16A34A] dark:text-emerald-400" />
+            <ShieldCheckIcon aria-hidden="true" className="size-3 shrink-0 text-success-text" />
             <span className="truncate">
               {t("agentControl.scopeBadgePrefix", { summary: scopeText })}
             </span>
@@ -688,7 +688,7 @@ export function AgentComposerPanel({
               aria-hidden="true"
               className={cn(
                 "size-1.5 rounded-full",
-                suggestionMode ? "bg-[#16A34A]" : "bg-muted-foreground/50",
+                suggestionMode ? "bg-success" : "bg-muted-foreground/50",
               )}
             />
             <SparklesIcon className="size-3" />

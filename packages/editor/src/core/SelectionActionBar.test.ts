@@ -37,7 +37,7 @@ describe("SelectionActionBar", () => {
 
     expect(html).toContain('data-slot="selection-action-bar"');
     expect(html).toContain('data-slot="selection-action-bar-pill"');
-    expect(html).toContain("rounded-xl");
+    expect(html).toContain("rounded-[var(--radius-menu)]");
     expect(html).toContain("Ask ADE");
     expect(html).toContain('data-slot="grid-disclosure"');
     expect(html).toContain('data-open="true"');
@@ -53,6 +53,6 @@ describe("SelectionActionBar", () => {
       }),
     );
     expect(html).toContain("rounded-full px-1.5 py-1");
-    expect(html).not.toContain("rounded-xl [&_button:not(.rounded-full)]:rounded-lg");
+    expect(html).not.toContain("rounded-[var(--radius-menu)]");
   });
 });

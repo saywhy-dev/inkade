@@ -623,7 +623,7 @@ export function ProseMirrorOutlineEditor({
   };
 
   return (
-    <div className={cn("mx-auto flex w-full max-w-[780px] flex-col gap-3", className)}>
+    <div className={cn("flex w-full flex-col gap-3", className)}>
       <OutlineRolloverBanner
         onDismissRollover={onDismissRollover}
         onOpenSelectDialog={

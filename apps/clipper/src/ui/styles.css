@@ -3,6 +3,8 @@
 @import "@inkade/ui/control-ui-clipper.css";
 
 @source "../../../../packages/ui/src/primitives/*.tsx";
+@source "../../../../packages/ui/src/control-ui/**/*.{ts,tsx}";
+@source "../../../../packages/ui/src/composites/**/*.{ts,tsx}";
 @source "../../../../packages/ui/src/lib/*.ts";
 @source "./**/*.{ts,tsx}";
 
@@ -29,12 +31,12 @@
 @layer components {
   .popup-shell {
     width: 400px;
-    min-height: 400px;
+    min-height: 0;
     max-height: 590px;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
-    padding: 12px 14px 14px;
+    padding: 0 14px 14px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -42,7 +44,7 @@
 
   .sidepanel-shell {
     width: 100%;
-    min-height: 100vh;
+    min-height: 100dvh;
     padding: 12px 14px 20px;
     display: flex;
     flex-direction: column;

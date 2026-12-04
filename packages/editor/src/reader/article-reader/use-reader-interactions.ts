@@ -473,11 +473,16 @@ export function useReaderInteractions({
 
     setNoteComposerOpen(false);
     setNoteInput("");
+    const aboveTop = rect.top - containerRect.top - 52;
+    const resolvedTop =
+      aboveTop < 8
+        ? Math.max(8, rect.bottom - containerRect.top + 10)
+        : aboveTop;
     setSelectionState({
       anchor,
       prefixContext,
       suffixContext,
-      top: Math.max(0, rect.top - containerRect.top - 52),
+      top: resolvedTop,
       left: Math.max(0, Math.min(rect.left - containerRect.left, Math.max(40, containerRect.width - 340))),
     });
   }, [contentMarkdown, noteComposerOpen, proseRef]);

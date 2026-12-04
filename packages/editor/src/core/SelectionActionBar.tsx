@@ -154,10 +154,10 @@ export function SelectionActionBar({
     >
       <div
         className={cn(
-          "flex w-fit max-w-[calc(100vw-1.5rem)] items-center overflow-hidden border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] sm:overflow-x-auto sm:overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "not-typeset flex w-fit max-w-[calc(100vw-1.5rem)] items-center overflow-hidden border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] sm:overflow-x-auto sm:overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           shape === "pill"
             ? "rounded-full px-1.5 py-1"
-            : "rounded-xl [&_button:not(.rounded-full)]:rounded-lg",
+            : "rounded-[var(--radius-menu)] [&_button:not(.rounded-full)]:rounded-[var(--radius-menu-item)]",
           pillClassName,
         )}
         data-slot="selection-action-bar-pill"

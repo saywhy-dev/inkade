@@ -15,6 +15,7 @@ import {
   Button,
   cn,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -580,9 +581,9 @@ export function SpaceSchemaDialog({
               {t("schema.drawerTitle")} · {spaceName}
             </span>
           </DialogTitle>
+          <DialogDescription>{t("schema.drawerSubtitle")}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="max-h-[70vh] overflow-y-auto">
-          <p className="mb-3 text-xs text-muted-foreground">{t("schema.drawerSubtitle")}</p>
           <SpaceSchemaEditor
             fields={schemaQuery.data?.fields ?? EMPTY_SCHEMA_FIELDS}
             onSave={async (fields) => {

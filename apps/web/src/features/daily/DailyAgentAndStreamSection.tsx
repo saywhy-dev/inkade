@@ -98,7 +98,7 @@ export function DailyAgentAndStreamSection({
       )}
 
       {!isReadOnly && dailyDoc && composerOpen && (
-        <div className="mx-auto w-full max-w-[780px]">
+        <div className="w-full">
           <AgentComposerPanel
             collapsible
             defaultCollapsed={false}
@@ -116,7 +116,7 @@ export function DailyAgentAndStreamSection({
       )}
 
       {streamMode && viewMode === "outline" && (
-        <div className="mx-auto mt-4 flex w-full max-w-[780px] flex-col gap-4 border-t pt-5">
+        <div className="mt-4 flex w-full flex-col gap-4 border-t border-[var(--inkade-divider)] pt-5">
           {visibleStreamDates.map((dayDate) => (
             <StreamDayCard
               allDocs={allDocsQuery.data ?? []}

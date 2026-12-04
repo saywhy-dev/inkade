@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asDocumentId } from "@inkade/core";
 import {
+  resetPreferencesStoreForTests,
   usePreferencesStore,
   USER_PREFERENCES_STORAGE_KEY,
 } from "./preferences-store.ts";
@@ -56,7 +57,7 @@ const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "wi
 
 beforeEach(() => {
   installMemoryWindow();
-  usePreferencesStore.getState().resetAllPreferences();
+  resetPreferencesStoreForTests();
   useWorkspaceShellStore.setState({
     activeRightRail: null,
     inspectorTab: "properties",
@@ -219,7 +220,7 @@ describe("Phase 4 declarative shell architecture", () => {
   test("usePreferencesStore persists client pane widths and sidebar collapsed locally without server PATCH", () => {
     const store = installMemoryWindow();
     const prefs = usePreferencesStore;
-    prefs.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     prefs.getState().setPaneWidth("inboxList", 412);
     prefs.getState().setPaneWidth("threadsList", 316);

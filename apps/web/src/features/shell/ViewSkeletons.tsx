@@ -1,5 +1,7 @@
 import { cn, Skeleton } from "@inkade/ui";
 import type React from "react";
+import { resolveReaderMeasureClass } from "./geometry.ts";
+import { useReaderMeasure } from "./preferences-store.ts";
 
 const OUTLINE_ROW_LAYOUT = [
   { depth: 0, width: "w-3/4", hasChip: false },
@@ -51,6 +53,8 @@ export function DocumentDetailSkeleton({
   isSplitOpen = false,
   compact = false,
 }: DocumentDetailSkeletonProps): React.ReactElement {
+  const { readerMeasure } = useReaderMeasure();
+
   if (compact) {
     return (
       <div
@@ -94,7 +98,7 @@ export function DocumentDetailSkeleton({
         <div
           className={cn(
             "mx-auto flex w-full flex-col gap-4 px-4 py-5 lg:px-8",
-            isSplitOpen ? "max-w-4xl" : "max-w-6xl",
+            resolveReaderMeasureClass(readerMeasure),
           )}
         >
           {/* 2-Row Header Mirror */}
@@ -126,7 +130,7 @@ export function DocumentDetailSkeleton({
           {/* Main Prose Body + Right Outline Tick Scrubber Mirror */}
           <div className="relative flex items-start gap-4 pt-2">
             <div className="min-w-0 flex-1">
-              <div className="flex max-w-[72ch] flex-col gap-3.5">
+              <div className="flex w-full flex-col gap-3.5">
                 <div className="flex flex-col gap-2.5">
                   <Skeleton className="h-4 w-full" />
                   <Skeleton className="h-4 w-11/12" />
@@ -303,7 +307,7 @@ export function LibraryGridSkeleton({
       {items.map((item, idx) => (
         <div
           className={cn(
-            "flex flex-col justify-between rounded-xl border border-border bg-card",
+            "flex flex-col justify-between rounded-[var(--radius-panel)] border border-border bg-card",
             compact ? "gap-2 p-3" : "gap-3 p-4",
           )}
           key={idx}
@@ -363,7 +367,7 @@ export function LibraryTableSkeleton({
   return (
     <div
       aria-busy="true"
-      className="overflow-hidden rounded-xl border border-border bg-card"
+      className="overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card"
       data-slot="library-table-skeleton"
     >
       <div className="flex items-center gap-4 border-b border-border/70 bg-muted/25 px-3.5 py-2.5">
@@ -420,7 +424,7 @@ export function LibraryListSkeleton({
       {items.map((item, idx) => (
         <div
           className={cn(
-            "flex flex-col rounded-lg border border-border/45 bg-card/50 px-3",
+            "flex flex-col rounded-md bg-muted/35 px-[var(--inkade-pad-row-x)]",
             compact ? "gap-1 py-1.5" : "gap-1.5 py-2.5",
           )}
           key={idx}
@@ -439,6 +443,46 @@ export function LibraryListSkeleton({
               <Skeleton className="h-4 w-12 rounded-full" />
             </div>
             <Skeleton className="h-3 w-12 shrink-0" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Kanban swimlane skeleton aligned with BoardLane geometry so board view loading causes zero CLS.
+ */
+export function LibraryBoardSkeleton(): React.ReactElement {
+  return (
+    <div
+      aria-busy="true"
+      className="flex min-h-0 flex-1 items-stretch gap-3 overflow-x-auto pb-1"
+      data-slot="library-board-skeleton"
+    >
+      {[0, 1, 2].map((colIdx) => (
+        <div
+          className="flex h-full min-h-0 w-[82vw] max-w-[340px] flex-none flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border/75 bg-muted/25 sm:w-auto sm:min-w-[var(--inkade-board-lane-min)] sm:max-w-none sm:flex-1"
+          key={colIdx}
+        >
+          <div className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3">
+            <Skeleton className="h-4 w-20 rounded-md" />
+            <Skeleton className="h-3.5 w-6 rounded-sm" />
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+            {["w-3/4", "w-5/6", "w-2/3"].map((titleW, cardIdx) => (
+              <div
+                className="flex flex-col gap-2 rounded-lg border border-border/80 bg-background p-2.5"
+                key={cardIdx}
+              >
+                <Skeleton className={cn("h-4", titleW)} />
+                <Skeleton className="h-3 w-11/12" />
+                <div className="flex items-center gap-1.5">
+                  <Skeleton className="h-4 w-14 rounded-full" />
+                  <Skeleton className="h-4 w-12 rounded-full" />
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       ))}

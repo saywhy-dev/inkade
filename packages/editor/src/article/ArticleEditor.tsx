@@ -22,7 +22,7 @@ import {
   useState,
 } from "react";
 import type { DebouncedState } from "usehooks-ts";
-import { cn, Textarea, useResolvedTheme } from "@inkade/ui";
+import { cn, GridDisclosure, Textarea, useResolvedTheme } from "@inkade/ui";
 import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
 import { prosemirrorToYXmlFragment } from "../core/yjs-prosemirror.ts";
 import { ArticleEditorDialogs, ArticleEditorTopChrome } from "./article-editor/ArticleEditorChrome.tsx";
@@ -678,10 +678,10 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       readerMeasure === "full"
         ? "max-w-none"
         : readerMeasure === "65ch"
-          ? "max-w-[min(100%,65ch)]"
+          ? "max-w-[min(100%,var(--inkade-measure-narrow))]"
           : readerMeasure === "88ch"
-            ? "max-w-[min(100%,88ch)]"
-            : "max-w-[min(100%,74ch)]";
+            ? "max-w-[min(100%,var(--inkade-measure-wide))]"
+            : "max-w-[min(100%,var(--inkade-measure-default))]";
 
     return (
       <div
@@ -720,24 +720,28 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
           uploading={uploading}
         />
 
-        {mode === "rich" && editor && showToolbar && !readOnly && (
-          <ArticleFormattingToolbar
-            bindingsCount={bindings.length}
-            borderless={borderless}
-            editor={editor}
-            filteredDocs={filteredDocs}
-            kindLabels={kindLabels}
-            onInsertWikilink={handleInsertWikilink}
-            onOpenAiMenu={() => openAiMenuAtSelection(editor)}
-            onOpenChipPicker={() => setChipPopoverOpen(true)}
-            onOpenImageDialog={() => setImageDialogOpen(true)}
-            onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
-            onWikilinkFilterChange={setWikilinkFilter}
-            onWikilinkOpenChange={setWikilinkOpen}
-            templatesCount={templates.length}
-            wikilinkFilter={wikilinkFilter}
-            wikilinkOpen={wikilinkOpen}
-          />
+        {mode === "rich" && editor && !readOnly && (
+          <GridDisclosure open={showToolbar}>
+            {showToolbar ? (
+              <ArticleFormattingToolbar
+                bindingsCount={bindings.length}
+                borderless={borderless}
+                editor={editor}
+                filteredDocs={filteredDocs}
+                kindLabels={kindLabels}
+                onInsertWikilink={handleInsertWikilink}
+                onOpenAiMenu={() => openAiMenuAtSelection(editor)}
+                onOpenChipPicker={() => setChipPopoverOpen(true)}
+                onOpenImageDialog={() => setImageDialogOpen(true)}
+                onOpenTemplatePicker={() => setTemplatePickerOpen(true)}
+                onWikilinkFilterChange={setWikilinkFilter}
+                onWikilinkOpenChange={setWikilinkOpen}
+                templatesCount={templates.length}
+                wikilinkFilter={wikilinkFilter}
+                wikilinkOpen={wikilinkOpen}
+              />
+            ) : null}
+          </GridDisclosure>
         )}
 
         <div className={cn("min-w-0 max-w-full", borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>

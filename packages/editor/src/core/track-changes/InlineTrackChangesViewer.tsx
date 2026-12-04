@@ -269,7 +269,7 @@ export function InlineTrackChangesViewer({
           <span>{t("diff.noChangesDesc")}</span>
         </div>
       ) : (
-        <div className="inkade-prose mx-auto w-full max-w-[76ch] px-6 py-5">
+        <div className="inkade-prose mx-auto w-full max-w-[var(--inkade-measure-default)] px-6 py-5">
           {segments.map((seg, idx) => {
             if (seg.type === "unchanged") {
               return (

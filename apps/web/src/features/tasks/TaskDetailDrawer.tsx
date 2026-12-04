@@ -230,7 +230,7 @@ export function TaskDetailDrawer({
                     <span className={cn("size-2 shrink-0 rounded-full", style.dotClass)} />
                     <span className="truncate">
                       {priority === "none"
-                        ? t("tasks.priorityNone").slice(0, 1)
+                        ? t("tasks.priorityShortNone")
                         : t(getTaskPriorityLabelKey(priority, true))}
                     </span>
                   </Button>

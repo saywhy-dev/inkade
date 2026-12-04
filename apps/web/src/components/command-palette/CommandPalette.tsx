@@ -489,7 +489,7 @@ export function CommandPalette({
             )}
           </div>
           {activeFilters.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-3.5 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 px-3.5 pb-1.5">
               {activeFilters.map((chip) => (
                 <Badge key={chip.key} size="sm" variant="info">
                   {chip.label}

@@ -12,6 +12,8 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import {
   Badge,
+  BoardLane,
+  BoardTrack,
   Button,
   cn,
   DocumentKindIcon,
@@ -204,7 +206,7 @@ function BoardColumnLane({
   readonly onOpenDoc: (doc: DocumentSummary, event: React.MouseEvent<HTMLElement>) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const colRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLElement>(null);
   const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
@@ -229,55 +231,43 @@ function BoardColumnLane({
   const colorStyle = column.color ? getPropertyOptionColorStyle(column.color) : null;
 
   return (
-    <div
-      className={cn(
-        "flex h-full min-h-0 w-[82vw] max-w-[340px] flex-none snap-center flex-col overflow-hidden rounded-xl border p-2.5 transition-colors sm:w-auto sm:min-w-[216px] sm:max-w-none sm:flex-1 sm:snap-align-none",
-        dragOver
-          ? "border-primary bg-brand-subtle/25"
-          : colorStyle
-            ? colorStyle.laneTintClass
-            : "border-border/80 bg-muted/30",
-      )}
+    <BoardLane
+      count={docs.length}
+      countLabel={t("board.columnCount", { count: docs.length })}
       data-testid={`board-column-${column.value}`}
-      ref={colRef}
-    >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-0.5 pb-2">
-        {column.color ? (
+      emptyLabel={t("board.emptyColumn")}
+      isDragOver={dragOver}
+      isEmpty={docs.length === 0}
+      laneRef={colRef}
+      tintClassName={colorStyle?.laneTintClass}
+      title={
+        column.color ? (
           <PropertyOptionPill color={column.color} label={column.label} />
         ) : (
-          <span className="truncate text-xs font-semibold text-foreground">{column.label}</span>
-        )}
-        <Badge size="sm" variant="secondary">
-          {t("board.columnCount", { count: docs.length })}
-        </Badge>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-2 pr-0.5">
-        {docs.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center px-3 py-8 text-center text-xs text-muted-foreground/60">
-            {t("board.emptyColumn")}
-          </div>
-        ) : (
-          docs.map((doc) => {
-            const sp = spaceById.get(doc.spaceId);
-            return (
-              <DraggableBoardCard
-                cardSchemaFields={cardSchemaFields}
-                doc={doc}
-                fromBucket={column.value}
-                groupFieldKey={groupFieldKey}
-                key={doc.id}
-                onOpen={onOpenDoc}
-                readOnly={readOnly}
-                spaceColor={sp?.color}
-                spaceIcon={sp?.icon}
-                spaceName={sp?.name}
-              />
-            );
-          })
-        )}
-      </div>
-    </div>
+          <span className="truncate text-xs font-semibold tracking-tight text-foreground">
+            {column.label}
+          </span>
+        )
+      }
+    >
+      {docs.map((doc) => {
+        const sp = spaceById.get(doc.spaceId);
+        return (
+          <DraggableBoardCard
+            cardSchemaFields={cardSchemaFields}
+            doc={doc}
+            fromBucket={column.value}
+            groupFieldKey={groupFieldKey}
+            key={doc.id}
+            onOpen={onOpenDoc}
+            readOnly={readOnly}
+            spaceColor={sp?.color}
+            spaceIcon={sp?.icon}
+            spaceName={sp?.name}
+          />
+        );
+      })}
+    </BoardLane>
   );
 }
 
@@ -490,7 +480,7 @@ export function LibraryBoardMode({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none">
+      <BoardTrack>
         {columns.map((column) => (
           <BoardColumnLane
             cardSchemaFields={cardSchemaFields}
@@ -504,7 +494,7 @@ export function LibraryBoardMode({
             spaceById={spaceById}
           />
         ))}
-      </div>
+      </BoardTrack>
     </div>
   );
 }

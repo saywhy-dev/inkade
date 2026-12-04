@@ -4,6 +4,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   Button,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -183,6 +184,7 @@ export function CreateSpaceDialog({
               {editingSpace ? t("dialogs.editSpaceTitle") : t("dialogs.createSpaceTitle")}
             </span>
           </DialogTitle>
+          <DialogDescription>{t("dialogs.createSpaceDesc")}</DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>

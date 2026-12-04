@@ -275,7 +275,7 @@ export function TokensSettings(): React.ReactElement {
                 onValueChange={(val) => setQuickTokenId(val ?? "")}
                 value={quickTargetToken.id}
               >
-                <SelectTrigger className="min-w-44" size="sm">
+                <SelectTrigger className="w-52" size="sm">
                   <SelectValue>{quickTargetToken.name}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>

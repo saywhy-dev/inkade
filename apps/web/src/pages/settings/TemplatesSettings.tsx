@@ -18,6 +18,7 @@ import {
   Button,
   ConfirmActionDialog,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -274,7 +275,7 @@ export function TemplatesSettings(): React.ReactElement {
                 onValueChange={(val) => setSelectedDeleteId(val ?? "__none__")}
                 value={selectedDeleteId}
               >
-                <SelectTrigger className="w-48" size="sm">
+                <SelectTrigger className="w-52" size="sm">
                   <SelectValue>
                     {selectedDeleteId === "__none__"
                       ? t("settings.selectTemplateToDelete")
@@ -315,6 +316,7 @@ export function TemplatesSettings(): React.ReactElement {
             <DialogTitle>
               {editingTemplate ? t("settings.editTemplateTitle") : t("settings.createTemplateTitle")}
             </DialogTitle>
+            <DialogDescription>{t("settings.templateDialogDesc")}</DialogDescription>
           </DialogHeader>
           <form noValidate onSubmit={(e) => void handleSubmit(e)}>
             <Form {...form}>

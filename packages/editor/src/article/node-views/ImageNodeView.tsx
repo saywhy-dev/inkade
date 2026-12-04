@@ -15,6 +15,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  EditorPopoverSurface,
   ImageOffIcon,
   Separator,
 } from "@inkade/ui";
@@ -104,15 +105,16 @@ export function ImageNodeView({
             )}
           </div>
 
-          {/* Floating Hover / Selected Toolbar (outside overflow-hidden frame so narrow images never clip controls) */}
-          <div
+          {/* Floating Hover / Selected Toolbar (bounded to figure width so narrow images never clip off-left) */}
+          <EditorPopoverSurface
             className={cn(
-              "not-typeset absolute top-2 right-2 z-10 flex max-w-[calc(100vw-24px)] flex-wrap items-center justify-end gap-0.5 rounded-lg border border-[var(--border-overlay)] bg-popover/95 p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-sm transition-opacity",
+              "absolute top-2 right-2 z-10 max-w-full justify-end bg-popover/95 backdrop-blur-sm transition-opacity",
               selected
                 ? "opacity-100"
                 : "pointer-events-none opacity-0 group-hover/img:pointer-events-auto group-hover/img:opacity-100",
             )}
             data-slot="editor-image-toolbar"
+            density="toolbar"
           >
               {!readOnly && (
                 <>
@@ -184,7 +186,7 @@ export function ImageNodeView({
                   <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
                 </Button>
               )}
-          </div>
+          </EditorPopoverSurface>
 
           {(!readOnly || alt.length > 0) && (
             <figcaption className="w-full">

@@ -10,6 +10,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   Button,
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -58,6 +59,22 @@ export function SavedViewCreateDialog({
 }: SavedViewCreateDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+
+  const colorLabels = useMemo<Record<SpaceColorName, string>>(
+    () => ({
+      indigo: t("common.spaceColorIndigo"),
+      blue: t("common.spaceColorBlue"),
+      teal: t("common.spaceColorTeal"),
+      emerald: t("common.spaceColorEmerald"),
+      amber: t("common.spaceColorAmber"),
+      orange: t("common.spaceColorOrange"),
+      rose: t("common.spaceColorRose"),
+      pink: t("common.spaceColorPink"),
+      violet: t("common.spaceColorViolet"),
+      slate: t("common.spaceColorSlate"),
+    }),
+    [t],
+  );
 
   const schema = useMemo(
     () =>
@@ -154,6 +171,7 @@ export function SavedViewCreateDialog({
             <BookmarkIcon className="size-4 text-primary" />
             <span>{t("nav.newSavedView")}</span>
           </DialogTitle>
+          <DialogDescription>{t("nav.savedViewDialogDesc")}</DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>
@@ -182,13 +200,14 @@ export function SavedViewCreateDialog({
                   const selected = svColor === colorName;
                   return (
                     <button
-                      aria-label={colorName}
+                      aria-label={colorLabels[colorName]}
                       aria-pressed={selected}
-                      className={`inline-flex size-5 cursor-pointer items-center justify-center rounded-full ${swatch.dotBg} ${
+                      className={`inline-flex size-6 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${swatch.dotBg} ${
                         selected ? "outline-2 outline-offset-2 outline-foreground/75" : ""
                       }`}
                       key={colorName}
                       onClick={() => form.setValue("color", colorName)}
+                      title={colorLabels[colorName]}
                       type="button"
                     >
                       {selected ? <CheckIcon className="size-3 text-white" /> : null}

@@ -104,7 +104,6 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly applyServerRecord: (record: UserPreferencesRecord) => void;
   readonly clearPendingServerPatch: () => void;
   readonly setSyncing: (syncing: boolean) => void;
-  readonly resetAllPreferences: () => void;
 }
 
 function createInitialPersistedState(): InkadePersistedPreferencesState {
@@ -444,17 +443,6 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 
       setSyncing: (syncing) => {
         set({ isSyncing: syncing });
-      },
-
-      resetAllPreferences: () => {
-        const nextState = {
-          ...createInitialPersistedState(),
-          previewUiSkinId: null,
-          isSyncing: false,
-          pendingServerPatch: null,
-        };
-        set(nextState);
-        syncAppearanceToDocument(nextState);
       },
     }),
     {
@@ -900,4 +888,19 @@ export function useSidebarCollapsed(): readonly [
   return usePreferencesStore(
     useShallow((s) => [s.sidebarCollapsed, s.setSidebarCollapsed] as const),
   );
+}
+
+/**
+ * Test-only state reset helper. Kept off the store action interface so production UI
+ * cannot accidentally wipe `updatedAt` and trigger server-vs-local split-brain hydration.
+ */
+export function resetPreferencesStoreForTests(): void {
+  const nextState = {
+    ...createInitialPersistedState(),
+    previewUiSkinId: null,
+    isSyncing: false,
+    pendingServerPatch: null,
+  };
+  usePreferencesStore.setState(nextState);
+  syncAppearanceToDocument(nextState);
 }

@@ -16,7 +16,7 @@ import { StopIcon } from "@solar-icons/react/linear/stop";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button, Input, StreamText, ThinkingIndicator } from "@inkade/ui";
+import { Button, EditorPopoverSurface, Input, StreamText, ThinkingIndicator } from "@inkade/ui";
 
 export interface AdeInlineActionSelection {
   readonly from: number;
@@ -251,17 +251,17 @@ export function AdeInlineActionMenu({
   const menuTitle = hasAiHandler ? t("editor.aiMenuTitle") : t("editor.adeDispatchTitle");
 
   const content = (
-    <div
-      className="not-typeset fixed z-[var(--z-popup)] flex w-[26rem] max-w-[calc(100vw-24px)] flex-col gap-2.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
-      data-inkade-ui-overlay="true"
+    <EditorPopoverSurface
+      className="fixed w-[26rem] gap-2.5 p-3"
       data-slot="ade-inline-action-menu"
       data-testid="editor-ade-action-menu"
-      ref={floatingRef}
+      density="panel"
       style={
         coords
           ? { top: `${coords.y}px`, left: `${coords.x}px`, visibility: "visible" }
           : { top: "-9999px", left: "-9999px", visibility: "hidden" }
       }
+      surfaceRef={floatingRef}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -477,7 +477,7 @@ export function AdeInlineActionMenu({
           </Button>
         </div>
       )}
-    </div>
+    </EditorPopoverSurface>
   );
 
   if (typeof document === "undefined") return content;

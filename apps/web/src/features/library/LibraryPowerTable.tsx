@@ -2,6 +2,7 @@ import type { DocumentId } from "@inkade/core";
 import { cn, Table, TableBody, TableCell, TableRow } from "@inkade/ui";
 import { flexRender } from "@tanstack/react-table";
 import type React from "react";
+import { useRef } from "react";
 import {
   LibraryGroupedTableRow,
   LibraryTableFooter,
@@ -23,6 +24,7 @@ export function LibraryPowerTable({
   scrollViewportRef,
   scrollToDocIdRef,
 }: LibraryPowerTableProps): React.ReactElement {
+  const tableContainerRef = useRef<HTMLDivElement>(null);
   const {
     table,
     tableRows,
@@ -39,7 +41,12 @@ export function LibraryPowerTable({
     setGrouping,
     toggleableColumns,
     handleToggleColVisibility,
-  } = useLibraryTableState({ state, scrollViewportRef, scrollToDocIdRef });
+  } = useLibraryTableState({
+    state,
+    scrollViewportRef,
+    scrollToDocIdRef,
+    tableContainerRef,
+  });
 
   const handleExportCsv = useLibraryCsvExport({
     table,
@@ -59,14 +66,16 @@ export function LibraryPowerTable({
         toggleableColumns={toggleableColumns}
       />
 
-      <Table
-        className="border-t border-border/60"
-        style={{
-          minWidth: "100%",
-          ...(table.getTotalSize() > 1280 ? { width: table.getTotalSize() } : {}),
-        }}
-        variant="default"
-      >
+      <div ref={tableContainerRef}>
+        <Table
+          className="border-t border-[var(--inkade-divider)]"
+          containerClassName="overflow-visible"
+          style={{
+            minWidth: "100%",
+            ...(table.getTotalSize() > 1280 ? { width: table.getTotalSize() } : {}),
+          }}
+          variant="default"
+        >
         <LibraryTableHeader headerGroups={table.getHeaderGroups()} />
         <TableBody>
           {paddingTop > 0 && (
@@ -143,6 +152,7 @@ export function LibraryPowerTable({
           />
         )}
       </Table>
+      </div>
     </div>
   );
 }

@@ -91,8 +91,8 @@ export function ArticleFormattingToolbar({
   return (
     <Toolbar
       className={cn(
-        "not-typeset mb-2 flex flex-wrap items-center gap-1 border-b py-1.5",
-        borderless ? "border-border/50 bg-transparent px-0" : "bg-background px-3",
+        "not-typeset sticky top-0 z-[var(--z-sticky)] mb-2 flex min-h-9 flex-wrap items-center gap-1 border-b border-[var(--inkade-divider)] bg-background/95 py-1.5 backdrop-blur-xs",
+        borderless ? "px-0" : "px-3",
       )}
       data-testid="editor-static-toolbar"
     >

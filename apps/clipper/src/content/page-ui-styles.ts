@@ -10,6 +10,11 @@ export const PAGE_UI_SHADOW_CSS = `
   --corner-shape: superellipse(1.5);
   --focus-ring-dark: rgba(255, 255, 255, 0.72);
   --focus-ring-light: rgba(23, 23, 23, 0.55);
+  --ink-float-bg: rgba(24, 25, 28, 0.96);
+  --ink-float-fg: #eeeeef;
+  --ink-float-border: rgba(255, 255, 255, 0.12);
+  --ink-float-sep: rgba(255, 255, 255, 0.14);
+  --ink-float-radius: 10px;
 }
 
 *, *::before, *::after {
@@ -97,10 +102,10 @@ export const PAGE_UI_SHADOW_CSS = `
   z-index: 2147483646;
   max-width: calc(100vw - 24px);
   pointer-events: auto;
-  background: rgba(24, 25, 28, 0.96);
-  color: #eeeeef;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 9px;
+  background: var(--ink-float-bg);
+  color: var(--ink-float-fg);
+  border: 1px solid var(--ink-float-border);
+  border-radius: var(--ink-float-radius);
   corner-shape: var(--corner-shape);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -125,7 +130,7 @@ export const PAGE_UI_SHADOW_CSS = `
 .ink-sep {
   width: 1px;
   height: 16px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--ink-float-sep);
   margin: 0 2px;
 }
 

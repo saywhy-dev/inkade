@@ -4,7 +4,7 @@ import { asOutlineNodeId, type OutlineNode, type OutlineNodeId } from "@inkade/c
 import { useInkadeTranslation } from "@inkade/i18n";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
-import { Badge } from "@inkade/ui";
+import { Badge, EditorPopoverSurface } from "@inkade/ui";
 import type {
   HoverPreviewState,
   OutlineKindLabels,
@@ -31,10 +31,9 @@ export function OutlineHoverPreviewCard({
   const { t } = useInkadeTranslation();
 
   return (
-    <div
-      className="pointer-events-none fixed z-[var(--z-popup)] w-72 rounded-lg border border-[var(--border-overlay)] bg-popover p-3 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
-      data-inkade-ui-overlay="true"
-      ref={floatingRef}
+    <EditorPopoverSurface
+      className="pointer-events-none fixed w-72 p-3"
+      density="panel"
       style={
         coords
           ? {
@@ -44,6 +43,7 @@ export function OutlineHoverPreviewCard({
             }
           : { left: "-9999px", top: "-9999px", visibility: "hidden" }
       }
+      surfaceRef={floatingRef}
     >
       {hoverPreview.kind === "wikilink" ? (
         (() => {
@@ -97,6 +97,6 @@ export function OutlineHoverPreviewCard({
           );
         })()
       )}
-    </div>
+    </EditorPopoverSurface>
   );
 }

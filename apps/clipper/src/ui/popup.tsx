@@ -84,6 +84,7 @@ function PopupView() {
         offlineCount={offlineCount}
         onFlushOffline={() => void controller.handleFlushOffline()}
         onOpenDeadLetter={openOptionsPage}
+        sticky
       />
 
       <OfflineDeadLetterCard
@@ -133,19 +134,17 @@ function PopupView() {
           {store.selection && store.selection.quote.trim().length >= 2 ? (
             <SegmentedControl className="grid w-full grid-cols-2" size="sm">
               <SegmentedControlItem
-                aria-pressed={store.activeMode === "clip"}
                 className="w-full justify-center text-xs"
-                data-pressed={store.activeMode === "clip" ? "" : undefined}
                 onClick={() => store.setField("activeMode", "clip")}
+                pressed={store.activeMode === "clip"}
               >
                 <BookmarkCheckIcon className="size-3.5" />
                 <span>{t("clipper.modeClipPage")}</span>
               </SegmentedControlItem>
               <SegmentedControlItem
-                aria-pressed={store.activeMode === "highlight"}
                 className="w-full justify-center text-xs"
-                data-pressed={store.activeMode === "highlight" ? "" : undefined}
                 onClick={() => store.setField("activeMode", "highlight")}
+                pressed={store.activeMode === "highlight"}
               >
                 <HighlighterIcon className="size-3.5" />
                 <span>{t("clipper.modeSelectionHighlight")}</span>

@@ -436,33 +436,33 @@ export function TaskItemCard({
       tabIndex={onSelectCard ? -1 : undefined}
     >
       <div className="relative flex items-start gap-2">
-        {/* Batch multi-select toggle (distinct from completion checkbox to keep a11y & checkbox queries clean) */}
+        {/* Batch multi-select toggle — always inline inside the leading slot (zero negative-margin clipping, reachable on desktop & touch) */}
         {!readonly && onToggleBatchSelect && !compact && (
-          <div
-            className={cn(
-              "mt-0.5 shrink-0",
-              checkedForBatch || selectionActive
-                ? "relative"
-                : "hidden sm:flex sm:absolute sm:-left-6 sm:top-0.5",
-            )}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="mt-0.5 flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
             <button
               aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
               aria-pressed={checkedForBatch}
               className={cn(
-                "inline-flex size-4 cursor-pointer items-center justify-center rounded-full border transition-[opacity,border-color,background-color] duration-[var(--duration-micro)]",
-                checkedForBatch
-                  ? "border-primary bg-primary text-primary-foreground opacity-100"
-                  : selectionActive
-                    ? "border-input bg-background opacity-100 hover:border-foreground/40"
-                    : "border-input bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                "inline-flex size-5 -m-0.5 cursor-pointer items-center justify-center rounded-full transition-opacity duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-ring",
+                checkedForBatch || selectionActive
+                  ? "opacity-100"
+                  : "opacity-60 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100",
               )}
               data-slot="task-batch-select"
               onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
               type="button"
             >
-              {checkedForBatch && <CheckIcon className="size-2.5 stroke-[3]" />}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "inline-flex size-4 items-center justify-center rounded-full border transition-[border-color,background-color] duration-[var(--duration-micro)]",
+                  checkedForBatch
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-background hover:border-foreground/40",
+                )}
+              >
+                {checkedForBatch && <CheckIcon className="size-2.5 stroke-[3]" />}
+              </span>
             </button>
           </div>
         )}

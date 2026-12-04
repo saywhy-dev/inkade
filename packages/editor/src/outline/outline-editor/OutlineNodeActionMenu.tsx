@@ -11,7 +11,7 @@ import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import { TargetIcon } from "@solar-icons/react/linear/target";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { Kbd } from "@inkade/ui";
+import { EditorPopoverSurface, Kbd } from "@inkade/ui";
 import type { NodeActionMenuState, OutlineDeferTarget } from "./types.ts";
 
 export interface OutlineNodeActionMenuProps {
@@ -64,17 +64,17 @@ export function OutlineNodeActionMenu({
   const { t } = useInkadeTranslation();
 
   return (
-    <div
-      className="fixed z-[var(--z-popup)] w-60 rounded-lg border border-[var(--border-overlay)] bg-popover p-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]"
+    <EditorPopoverSurface
+      className="fixed w-60"
       data-inkade-node-menu="true"
-      data-inkade-ui-overlay="true"
-      ref={floatingRef}
+      density="menu"
       role="menu"
       style={
         coords
           ? { left: `${coords.x}px`, top: `${coords.y}px`, visibility: "visible" }
           : { left: "-9999px", top: "-9999px", visibility: "hidden" }
       }
+      surfaceRef={floatingRef}
     >
       <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
         {t("outline.nodeActionsTitle")}
@@ -250,6 +250,6 @@ export function OutlineNodeActionMenu({
         <TrashBinMinimalisticIcon className="size-3.5" />
         <span>{t("outline.deleteNode")}</span>
       </button>
-    </div>
+    </EditorPopoverSurface>
   );
 }

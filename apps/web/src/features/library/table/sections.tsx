@@ -45,7 +45,7 @@ export function LibraryTableHeader({
   readonly headerGroups: readonly HeaderGroup<DocumentSummary>[];
 }): React.ReactElement {
   return (
-    <TableHeader>
+    <TableHeader className="sticky top-0 z-[var(--z-sticky)] bg-background/95 backdrop-blur-xs">
       {headerGroups.map((headerGroup) => (
         <TableRow key={headerGroup.id}>
           {headerGroup.headers.map((header) => (
@@ -98,7 +98,7 @@ export function LibraryTableToolbar({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="sticky left-0 flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted-foreground">{t("library.groupByLabel")}</span>

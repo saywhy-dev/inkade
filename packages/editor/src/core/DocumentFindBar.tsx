@@ -6,7 +6,7 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { RoundTransferHorizontalIcon } from "@solar-icons/react/linear/round-transfer-horizontal";
 import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
-import { Button, CaseSensitiveIcon, cn, Input } from "@inkade/ui";
+import { Button, CaseSensitiveIcon, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -271,13 +271,10 @@ export function DocumentFindBar({
         : t("editor.findNoMatches");
 
   return (
-    <div
-      className={cn(
-        "not-typeset sticky top-2 z-30 ms-auto flex w-fit max-w-full flex-col gap-1.5 rounded-lg border border-[var(--border-overlay)] bg-popover p-2 text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
-        className,
-      )}
-      data-inkade-ui-overlay="true"
+    <EditorPopoverSurface
+      className={cn("sticky top-2 ms-auto w-fit max-w-full gap-1.5 p-2", className)}
       data-testid="document-find-bar"
+      density="panel"
       role="search"
     >
       <div className="flex flex-wrap items-center gap-1.5">
@@ -419,6 +416,6 @@ export function DocumentFindBar({
           </Button>
         </div>
       )}
-    </div>
+    </EditorPopoverSurface>
   );
 }

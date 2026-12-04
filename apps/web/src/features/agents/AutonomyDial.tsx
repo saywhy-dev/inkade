@@ -61,8 +61,8 @@ export function AutonomyDial({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3",
-        !isEmbedded && "rounded-lg border border-border bg-card p-3.5 sm:p-4",
+        "@container flex flex-col gap-3",
+        !isEmbedded && "rounded-[var(--radius-panel)] border border-border bg-card p-3.5 sm:p-4",
         className,
       )}
       data-mode={value}
@@ -83,7 +83,7 @@ export function AutonomyDial({
 
       <SegmentedControl
         aria-label={t("settings.autonomyDialAria")}
-        className="grid w-full grid-cols-1 sm:grid-cols-3"
+        className="grid w-full grid-cols-1 @[26rem]:grid-cols-3"
         role="radiogroup"
       >
         {EXECUTION_MODES.map((mode) => {
@@ -107,7 +107,7 @@ export function AutonomyDial({
         })}
       </SegmentedControl>
 
-      <div className="grid gap-2.5 sm:grid-cols-2">
+      <div className="grid gap-2.5 @[26rem]:grid-cols-2">
         <div
           className="flex flex-col gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5"
           data-slot="autonomy-dial-auto-matrix"

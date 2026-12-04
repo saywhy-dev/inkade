@@ -12,6 +12,8 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  BoardLane,
+  BoardTrack,
   Button,
   cn,
   Input,
@@ -194,7 +196,7 @@ function BoardColumn({
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const colRef = useRef<HTMLDivElement>(null);
+  const colRef = useRef<HTMLElement>(null);
   const [isOver, setIsOver] = useState(false);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
@@ -226,116 +228,105 @@ function BoardColumn({
     setDraft("");
   };
 
+  const footerNode =
+    !readonly && onQuickAdd && column.droppable ? (
+      adding ? (
+        <form
+          className="flex flex-col gap-1.5"
+          onBlur={(e) => {
+            if (
+              !draft.trim() &&
+              e.relatedTarget instanceof Node &&
+              !e.currentTarget.contains(e.relatedTarget)
+            ) {
+              setAdding(false);
+            }
+          }}
+          onSubmit={handleSubmit}
+        >
+          <Input
+            autoFocus
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDraft("");
+                setAdding(false);
+              }
+            }}
+            placeholder={t("tasks.boardQuickAddPlaceholder")}
+            size="sm"
+            value={draft}
+          />
+          <div className="flex items-center justify-end gap-1.5">
+            <Button
+              onClick={() => {
+                setDraft("");
+                setAdding(false);
+              }}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button disabled={!draft.trim()} size="xs" type="submit">
+              {t("tasks.boardAddButton")}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <button
+          className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+          onClick={() => setAdding(true)}
+          type="button"
+        >
+          <AddIcon className="size-3.5 shrink-0" />
+          <span>{t("tasks.boardAddTrigger")}</span>
+        </button>
+      )
+    ) : undefined;
+
   return (
-    <section
-      className={cn(
-        "flex h-full min-h-0 w-[82vw] max-w-[340px] min-w-[238px] flex-none snap-center flex-col overflow-hidden rounded-xl border border-border/75 bg-muted/25 transition-colors duration-[var(--duration-micro)] sm:w-auto sm:max-w-none sm:flex-1 sm:snap-align-none",
-        isOver && "border-primary/50 bg-primary/8 ring-1 ring-inset ring-primary/45",
-      )}
+    <BoardLane
+      bodyClassName="gap-1.5"
+      count={column.items.length}
       data-board-column={column.id}
-      ref={colRef}
-    >
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
+      emptyLabel={t("tasks.boardEmptyColumn")}
+      footer={footerNode}
+      isDragOver={isOver}
+      isEmpty={column.items.length === 0}
+      laneRef={colRef}
+      title={
+        <>
           <span className={cn("size-2 shrink-0 rounded-full", column.accentClass)} />
           <h3 className="truncate text-xs font-semibold tracking-tight text-foreground">
             {column.title}
           </h3>
-        </div>
-        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-          {column.items.length}
-        </span>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-2">
-        {column.items.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center rounded-md px-3 py-8 text-center text-xs text-muted-foreground/60">
-            {t("tasks.boardEmptyColumn")}
-          </div>
-        ) : (
-          column.items.map((item) => (
-            <BoardTaskCardWrapper
-              activeTagFilter={activeTagFilter}
-              item={item}
-              key={item.node.id}
-              onClickTag={onClickTag}
-              onDispatchAde={onDispatchAde}
-              onJumpToContext={onJumpToContext}
-              onMarkBindingRead={onMarkBindingRead}
-              onOpenBinding={onOpenBinding}
-              onOpenDetail={onOpenDetail}
-              onToggleComplete={onToggleComplete}
-              onToggleSubtask={onToggleSubtask}
-              onUpdateSchedule={onUpdateSchedule}
-              readonly={readonly}
-              schedulePending={schedulePendingNodeId === item.node.id}
-              space={spacesById.get(item.document.spaceId)}
-              todayDate={todayDate}
-            />
-          ))
-        )}
-      </div>
-
-      {!readonly && onQuickAdd && column.droppable && (
-        <div className="shrink-0 border-t border-border/40 p-2">
-          {adding ? (
-            <form
-              className="flex flex-col gap-1.5"
-              onBlur={(e) => {
-                if (
-                  !draft.trim() &&
-                  e.relatedTarget instanceof Node &&
-                  !e.currentTarget.contains(e.relatedTarget)
-                ) {
-                  setAdding(false);
-                }
-              }}
-              onSubmit={handleSubmit}
-            >
-              <Input
-                autoFocus
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setDraft("");
-                    setAdding(false);
-                  }
-                }}
-                placeholder={t("tasks.boardQuickAddPlaceholder")}
-                size="sm"
-                value={draft}
-              />
-              <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  onClick={() => {
-                    setDraft("");
-                    setAdding(false);
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button disabled={!draft.trim()} size="xs" type="submit">
-                  {t("tasks.boardAddButton")}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <button
-              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-              onClick={() => setAdding(true)}
-              type="button"
-            >
-              <AddIcon className="size-3.5 shrink-0" />
-              <span>{t("tasks.boardAddTrigger")}</span>
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+        </>
+      }
+    >
+      {column.items.map((item) => (
+        <BoardTaskCardWrapper
+          activeTagFilter={activeTagFilter}
+          item={item}
+          key={item.node.id}
+          onClickTag={onClickTag}
+          onDispatchAde={onDispatchAde}
+          onJumpToContext={onJumpToContext}
+          onMarkBindingRead={onMarkBindingRead}
+          onOpenBinding={onOpenBinding}
+          onOpenDetail={onOpenDetail}
+          onToggleComplete={onToggleComplete}
+          onToggleSubtask={onToggleSubtask}
+          onUpdateSchedule={onUpdateSchedule}
+          readonly={readonly}
+          schedulePending={schedulePendingNodeId === item.node.id}
+          space={spacesById.get(item.document.spaceId)}
+          todayDate={todayDate}
+        />
+      ))}
+    </BoardLane>
   );
 }
 
@@ -526,7 +517,7 @@ export function TasksBoardView({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-stretch gap-3 overflow-x-auto pb-1 sm:snap-none">
+      <BoardTrack>
         {columns.map((column) => (
           <BoardColumn
             activeTagFilter={activeTagFilter}
@@ -549,7 +540,7 @@ export function TasksBoardView({
             todayDate={todayDate}
           />
         ))}
-      </div>
+      </BoardTrack>
     </div>
   );
 }

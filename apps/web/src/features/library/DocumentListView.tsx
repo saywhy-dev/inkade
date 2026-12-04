@@ -44,6 +44,7 @@ import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
 import {
   DocumentDetailSkeleton,
+  LibraryBoardSkeleton,
   LibraryGridSkeleton,
   LibraryTableSkeleton,
 } from "../shell/ViewSkeletons.tsx";
@@ -546,7 +547,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               data-testid="library-body-container"
             >
               {docsQuery.isPending ? (
-                <LibraryGridSkeleton compact={isCompact} />
+                <LibraryBoardSkeleton />
               ) : filteredDocs.length === 0 ? (
                 <LibraryEmptyState
                   onCreateArticle={() =>
@@ -573,7 +574,12 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               )}
             </div>
           ) : (
-            <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={studioScrollRef}>
+            <ScrollArea
+              className="min-h-0 flex-1"
+              scrollFade
+              viewportClassName={viewMode === "table" ? "overflow-x-auto" : undefined}
+              viewportRef={studioScrollRef}
+            >
               <div
                 className={cn(
                   "w-full px-4 py-3 pb-6 sm:px-6 sm:py-4 md:pb-4",

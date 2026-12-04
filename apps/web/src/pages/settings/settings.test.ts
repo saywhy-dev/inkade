@@ -23,7 +23,11 @@ import {
 import { evaluateProjectScopeRule, matchProjectScopeRules } from "@inkade/ade-kit";
 import { asProjectRuleId } from "@inkade/core";
 import { computeBucketMeterLayout } from "./BucketMeter.tsx";
-import { usePreferencesStore, USER_PREFERENCES_STORAGE_KEY } from "../../features/shell/preferences-store.ts";
+import {
+  resetPreferencesStoreForTests,
+  usePreferencesStore,
+  USER_PREFERENCES_STORAGE_KEY,
+} from "../../features/shell/preferences-store.ts";
 import { runWithThemeRipple } from "../../lib/theme.ts";
 import {
   DEFAULT_SETTINGS_SECTION,
@@ -261,7 +265,7 @@ describe("theme & V3 appearance helpers", () => {
 
   beforeEach(() => {
     installMockDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
   });
 
   afterEach(() => {
@@ -316,7 +320,7 @@ describe("theme & V3 appearance helpers", () => {
 
   test("setSurfaceTheme synchronizes dark class, themePreference, and dataset.surface under single key", () => {
     const { store, classes, dataset } = installMockDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     usePreferencesStore.getState().setSurfaceTheme("dark-dimmed", { freezeTransitions: false });
     expect(classes.has("dark")).toBe(true);
@@ -352,7 +356,7 @@ describe("theme & V3 appearance helpers", () => {
 
   test("shell, reader typography, and yjs offline helpers persist under unified store and apply attributes", () => {
     const { store, dataset } = installMockDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     usePreferencesStore.getState().setShellStyle("flush");
     expect(dataset["shell"]).toBe("flush");
@@ -370,7 +374,7 @@ describe("theme & V3 appearance helpers", () => {
 
   test("typeset preset, motion profile, and ripple theme fallback work cleanly", () => {
     const { classes, dataset } = installMockDom(false);
-    usePreferencesStore.getState().resetAllPreferences();
+    resetPreferencesStoreForTests();
 
     expect(isTypesetPreset("compact")).toBe(true);
     expect(isTypesetPreset("standard")).toBe(true);

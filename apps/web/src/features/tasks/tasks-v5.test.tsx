@@ -308,7 +308,8 @@ describe("Phase 32 Enterprise Todo UI", () => {
     expect(html).not.toContain('data-board-column="schedule:week"');
     expect(html).toContain("overflow-x-auto");
     expect(html).toContain("items-stretch");
-    expect(html).toContain("min-w-[238px]");
+    expect(html).toContain('data-slot="board-lane"');
+    expect(html).toContain("sm:min-w-[var(--inkade-board-lane-min)]");
     expect(html).toContain("min-w-0 max-w-full");
     expect(html).toContain("Overdue item");
     expect(html).toContain("Anytime item");

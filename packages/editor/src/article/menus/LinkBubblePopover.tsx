@@ -1,7 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input } from "@inkade/ui";
+import { Button, EditorPopoverSurface, Input } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { CheckIcon } from "@solar-icons/react/linear/check";
@@ -116,10 +116,11 @@ export function LinkBubblePopover({
       shouldShow={shouldShowBubble}
       updateDelay={80}
     >
-      <div
-        className="not-typeset flex max-w-[calc(100vw-24px)] flex-wrap items-center gap-1 rounded-lg border border-[var(--border-overlay)] bg-popover/98 px-2 py-1 text-popover-foreground shadow-[var(--inkade-shadow-overlay)] backdrop-blur-md"
+      <EditorPopoverSurface
+        className="gap-1 bg-popover/98 px-2 py-1 backdrop-blur-md"
         data-slot="editor-link-popover"
         data-testid="editor-link-popover"
+        density="toolbar"
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).tagName !== "INPUT") {
             e.preventDefault();
@@ -209,7 +210,7 @@ export function LinkBubblePopover({
             </Button>
           </>
         )}
-      </div>
+      </EditorPopoverSurface>
     </BubbleMenu>
   );
 }

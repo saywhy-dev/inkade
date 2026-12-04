@@ -142,7 +142,7 @@ export function AgentLedgerRow({
                     : "bg-muted-foreground/50",
             )}
           />
-          <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">
+          <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">
             {actorLabel}
           </span>
           <code className="shrink-0 font-mono text-[11px] text-muted-foreground">{entry.action}</code>
@@ -154,7 +154,7 @@ export function AgentLedgerRow({
         <div className="flex shrink-0 items-center gap-2.5">
           {cascadeStatus === "downstream_review" && !hasDiffPreview ? (
             <span
-              className="inline-flex shrink-0 items-center rounded border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
+              className="inline-flex shrink-0 items-center rounded-md border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
               data-slot="agent-ledger-cascade-badge"
             >
               {t("settings.ledgerCascadeBadge")}
@@ -199,7 +199,7 @@ export function AgentLedgerRow({
         <div className="flex min-h-6 items-center justify-between gap-2 pl-3.5 text-[11px]">
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {entry.diffPreview?.oldSnippet ? (
-              <code className="max-w-48 truncate rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10.5px] text-rose-700 line-through dark:text-rose-300">
+              <code className="max-w-48 truncate rounded-md bg-destructive/10 px-1.5 py-0.5 font-mono text-[10.5px] text-destructive-text line-through">
                 {entry.diffPreview.oldSnippet}
               </code>
             ) : null}
@@ -209,7 +209,7 @@ export function AgentLedgerRow({
               </span>
             ) : null}
             {entry.diffPreview?.newSnippet ? (
-              <code className="max-w-48 truncate rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">
+              <code className="max-w-48 truncate rounded-md bg-success/10 px-1.5 py-0.5 font-mono text-[10.5px] text-success-text">
                 {entry.diffPreview.newSnippet}
               </code>
             ) : null}
@@ -218,7 +218,7 @@ export function AgentLedgerRow({
           {cascadeStatus === "downstream_review" ? (
             <span className="inline-flex shrink-0 items-center gap-1.5">
               <span
-                className="inline-flex items-center rounded border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
+                className="inline-flex items-center rounded-md border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
                 data-slot="agent-ledger-cascade-badge"
               >
                 {t("settings.ledgerCascadeBadge")}

@@ -12,9 +12,9 @@ const MAX_VISIBLE_SOURCE_PILLS = 3;
 
 const STEP_DOT_CLASS: Readonly<Record<AgentStepStatus, string>> = {
   pending: "bg-muted-foreground/45",
-  running: "bg-[#2563EB] animate-pulse",
-  completed: "bg-[#16A34A]",
-  failed: "bg-[#DC2626]",
+  running: "bg-info animate-pulse",
+  completed: "bg-success",
+  failed: "bg-destructive",
 };
 
 /**
@@ -164,11 +164,11 @@ export function AgentStepsLog({
           {hasRunning ? (
             <ThinkingIndicator shimmer={false} size="sm" />
           ) : hasFailed ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#DC2626]" />
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
           ) : (
             <span
               aria-hidden="true"
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-[#16A34A]/12 text-[#16A34A] dark:text-success"
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-success/12 text-success-text"
             >
               <CheckIcon className="size-2.5" />
             </span>
@@ -257,9 +257,9 @@ export function AgentStepsLog({
                 className={cn(
                   "shrink-0 font-mono text-[11px] tabular-nums",
                   step.status === "running"
-                    ? "font-medium text-[#2563EB] dark:text-info"
+                    ? "font-medium text-info-text"
                     : step.status === "failed"
-                      ? "text-[#DC2626] dark:text-rose-400"
+                      ? "text-destructive-text"
                       : "text-muted-foreground",
                 )}
                 style={{ fontVariantNumeric: "tabular-nums" }}

@@ -3,8 +3,10 @@ import {
   type AccentPreset,
   MOTION_PROFILES,
   READER_FONT_FAMILIES,
+  READER_FONT_SIZES,
   READER_MEASURES,
   type ReaderFontFamilyPref,
+  type ReaderFontSizePref,
   type ReaderMeasurePref,
   SHELL_STYLES,
   type ShellStyle,
@@ -296,6 +298,12 @@ export function AppearanceSettings({
     mono: t("settings.readerFontMono"),
   };
 
+  const fontSizeLabels: Readonly<Record<ReaderFontSizePref, string>> = {
+    sm: t("settings.readerFontSizeSm"),
+    base: t("settings.readerFontSizeBase"),
+    lg: t("settings.readerFontSizeLg"),
+  };
+
   useEffect(() => {
     return () => {
       setPreviewUiSkinId(null);
@@ -402,8 +410,11 @@ export function AppearanceSettings({
         title={t("settings.sectionAppearanceLabel")}
       />
 
-      {/* Shell Style & 4-Tier Surface Theme */}
-      <SettingsGroup>
+      {/* Device-local Appearance */}
+      <SettingsGroup
+        description={t("settings.appearanceDeviceGroupDesc")}
+        title={t("settings.appearanceDeviceGroupTitle")}
+      >
         <SettingRow
           description={t("settings.appearanceShellDesc")}
           layout="vertical"
@@ -541,10 +552,7 @@ export function AppearanceSettings({
             })}
           </div>
         </SettingRow>
-      </SettingsGroup>
-
-      {/* Control UI Skin */}
-      <SettingsGroup>
+        {/* Control UI Skin */}
         <SettingRow
           badge={
             previewUiSkinId ? (
@@ -573,7 +581,7 @@ export function AppearanceSettings({
           >
             <SelectTrigger
               aria-label={t("settings.uiSkinSelectAria")}
-              className="h-7! min-h-7! w-64"
+              className="h-7! min-h-7! w-52"
               data-testid="ui-skin-select-trigger"
               size="sm"
             >
@@ -607,102 +615,6 @@ export function AppearanceSettings({
               </SelectGroup>
             </SelectPopup>
           </Select>
-        </SettingRow>
-      </SettingsGroup>
-
-      {/* Warm Paper / Sepia, Reader Typography & Language */}
-      <SettingsGroup>
-        <SettingRow
-          description={t("settings.appearancePaperDesc")}
-          layout="vertical"
-          title={t("settings.appearancePaperTitle")}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <BookBookmarkIcon className="size-3.5" />
-              <span>
-                {paper === "sepia"
-                  ? t("settings.paperSepiaLabel")
-                  : t("settings.paperDefaultLabel")}
-              </span>
-            </div>
-            <Switch
-              aria-label={t("settings.appearancePaperTitle")}
-              checked={paper === "sepia"}
-              onCheckedChange={(checked) => setPaper(checked ? "sepia" : "default")}
-            />
-          </div>
-          <div
-            className={cn(
-              "rounded-xl border px-4 py-3 text-xs leading-relaxed transition-colors duration-150",
-              paper === "sepia"
-                ? "inkade-paper-sepia border-[var(--paper-sepia-border)]"
-                : "border-border bg-background text-foreground",
-            )}
-            data-paper={paper}
-          >
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
-              {t("settings.paperPreviewTitle")}
-            </div>
-            <p className="m-0">{t("settings.paperPreviewSample")}</p>
-          </div>
-        </SettingRow>
-
-        <SettingRow
-          description={t("settings.appearanceReaderFontDesc")}
-          title={t("settings.appearanceReaderFontTitle")}
-        >
-          <SegmentedControl size="sm">
-            {READER_FONT_FAMILIES.map((font) => (
-              <SegmentedControlItem
-                key={font}
-                onClick={() => setReaderFont(font)}
-                pressed={readerFont === font}
-              >
-                {fontLabels[font]}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-        </SettingRow>
-
-        <SettingRow
-          description={t("settings.appearanceReaderMeasureDesc")}
-          title={t("settings.appearanceReaderMeasureTitle")}
-        >
-          <SegmentedControl size="sm">
-            {READER_MEASURES.map((measure) => (
-              <SegmentedControlItem
-                key={measure}
-                onClick={() => {
-                  setReaderMeasure(measure);
-                  updatePreferences({ reader: { measure } });
-                }}
-                pressed={readerMeasure === measure}
-              >
-                {measureLabels[measure]}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-        </SettingRow>
-
-        <SettingRow
-          description={t("settings.workspaceWidthDesc")}
-          title={t("settings.workspaceWidthTitle")}
-        >
-          <SegmentedControl size="sm">
-            <SegmentedControlItem
-              onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "fluid" } })}
-              pressed={preferences.layout.workspaceCanvasWidth === "fluid"}
-            >
-              {t("settings.workspaceWidthFluid")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "centered" } })}
-              pressed={preferences.layout.workspaceCanvasWidth === "centered"}
-            >
-              {t("settings.workspaceWidthCentered")}
-            </SegmentedControlItem>
-          </SegmentedControl>
         </SettingRow>
 
         <SettingRow
@@ -778,6 +690,119 @@ export function AppearanceSettings({
                 {loc === "zh-CN" ? t("settings.localeZhCn") : t("settings.localeEnUs")}
               </SegmentedControlItem>
             ))}
+          </SegmentedControl>
+        </SettingRow>
+      </SettingsGroup>
+
+      {/* Cross-device Synced Reading & Workspace Preferences */}
+      <SettingsGroup
+        description={t("settings.appearanceSyncedGroupDesc")}
+        title={t("settings.appearanceSyncedGroupTitle")}
+      >
+        <SettingRow
+          description={t("settings.appearancePaperDesc")}
+          layout="vertical"
+          title={t("settings.appearancePaperTitle")}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <BookBookmarkIcon className="size-3.5" />
+              <span>
+                {paper === "sepia"
+                  ? t("settings.paperSepiaLabel")
+                  : t("settings.paperDefaultLabel")}
+              </span>
+            </div>
+            <Switch
+              aria-label={t("settings.appearancePaperTitle")}
+              checked={paper === "sepia"}
+              onCheckedChange={(checked) => setPaper(checked ? "sepia" : "default")}
+            />
+          </div>
+          <div
+            className={cn(
+              "rounded-[var(--radius-panel)] border px-4 py-3 text-xs leading-relaxed transition-colors duration-150",
+              paper === "sepia"
+                ? "inkade-paper-sepia border-[var(--paper-sepia-border)]"
+                : "border-border bg-background text-foreground",
+            )}
+            data-paper={paper}
+          >
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
+              {t("settings.paperPreviewTitle")}
+            </div>
+            <p className="m-0">{t("settings.paperPreviewSample")}</p>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          description={t("settings.appearanceReaderFontDesc")}
+          title={t("settings.appearanceReaderFontTitle")}
+        >
+          <SegmentedControl size="sm">
+            {READER_FONT_FAMILIES.map((font) => (
+              <SegmentedControlItem
+                key={font}
+                onClick={() => setReaderFont(font)}
+                pressed={readerFont === font}
+              >
+                {fontLabels[font]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </SettingRow>
+
+        <SettingRow
+          description={t("settings.appearanceReaderFontSizeDesc")}
+          title={t("settings.appearanceReaderFontSizeTitle")}
+        >
+          <SegmentedControl size="sm">
+            {READER_FONT_SIZES.map((fontSize) => (
+              <SegmentedControlItem
+                key={fontSize}
+                onClick={() => updatePreferences({ reader: { fontSize } })}
+                pressed={preferences.reader.fontSize === fontSize}
+              >
+                {fontSizeLabels[fontSize]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </SettingRow>
+
+        <SettingRow
+          description={t("settings.appearanceReaderMeasureDesc")}
+          title={t("settings.appearanceReaderMeasureTitle")}
+        >
+          <SegmentedControl size="sm">
+            {READER_MEASURES.map((measure) => (
+              <SegmentedControlItem
+                key={measure}
+                onClick={() => setReaderMeasure(measure)}
+                pressed={readerMeasure === measure}
+              >
+                {measureLabels[measure]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </SettingRow>
+
+        <SettingRow
+          description={t("settings.workspaceWidthDesc")}
+          title={t("settings.workspaceWidthTitle")}
+        >
+          <SegmentedControl size="sm">
+            <SegmentedControlItem
+              onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "fluid" } })}
+              pressed={preferences.layout.workspaceCanvasWidth === "fluid"}
+            >
+              {t("settings.workspaceWidthFluid")}
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "centered" } })}
+              pressed={preferences.layout.workspaceCanvasWidth === "centered"}
+            >
+              {t("settings.workspaceWidthCentered")}
+            </SegmentedControlItem>
           </SegmentedControl>
         </SettingRow>
 

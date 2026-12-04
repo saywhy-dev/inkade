@@ -239,7 +239,7 @@ export function SpacesSettings(): React.ReactElement {
               }
               value={selectedArchiveId}
             >
-              <SelectTrigger className="w-48" size="sm">
+              <SelectTrigger className="w-52" size="sm">
                 <SelectValue>
                   {selectedArchiveId === "__none__"
                     ? t("settings.selectSpaceToArchive")

@@ -222,8 +222,8 @@ export function ApprovalCard({
       <div
         className={cn(
           variant === "card"
-            ? "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]"
-            : "flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-3 py-2 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
+            ? "flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-border bg-card px-3 py-2.5 shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]"
+            : "flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-3 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
           className,
         )}
         data-approval-decision={resolvedDecision}
@@ -234,9 +234,9 @@ export function ApprovalCard({
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {resolvedDecision === "approved" ? (
-            <CheckCircleIcon className="size-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
+            <CheckCircleIcon className="size-4 shrink-0 text-success-text" />
           ) : resolvedDecision === "denied" ? (
-            <CloseCircleIcon className="size-4 shrink-0 text-[#DC2626] dark:text-rose-400" />
+            <CloseCircleIcon className="size-4 shrink-0 text-destructive-text" />
           ) : (
             <SliderHorizontalIcon className="size-4 shrink-0 text-warning-text" />
           )}
@@ -270,8 +270,8 @@ export function ApprovalCard({
     <div
       className={cn(
         variant === "card"
-          ? "flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3 shadow-[var(--shadow-card)]"
-          : "flex flex-col gap-2.5 rounded-md bg-muted/35 p-2.5",
+          ? "flex min-h-[52px] flex-col gap-2.5 rounded-[var(--radius-panel)] border border-border bg-card px-3 py-2.5 shadow-[var(--shadow-card)]"
+          : "flex min-h-[52px] flex-col gap-2.5 rounded-md bg-muted/35 px-3 py-2.5",
         className,
       )}
       data-countdown-paused={isPaused ? "true" : "false"}

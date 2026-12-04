@@ -934,7 +934,13 @@ export function GraphPage(): React.ReactElement {
 
         {/* Bottom-Left Edge Legend */}
         {nodes.length > 0 ? (
-          <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/85 bg-background/95 px-3 py-1.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm">
+          <div
+            className={cn(
+              "pointer-events-none absolute bottom-3 left-3 z-[var(--z-graph-legend)] flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border/85 bg-background/95 px-3 py-1.5 text-[11px] font-medium text-foreground/85 shadow-sm backdrop-blur-sm",
+              selectedNode && "hidden sm:flex",
+            )}
+            data-slot="graph-legend"
+          >
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="inline-flex items-center -space-x-1">
                 <span className="inline-block size-2 rounded-full bg-primary ring-1 ring-background" />
@@ -966,11 +972,12 @@ export function GraphPage(): React.ReactElement {
           </div>
         ) : null}
 
-        {/* Right Node Preview Drawer */}
+        {/* Node Preview Drawer — responsive bottom sheet on narrow viewports, right floating panel on desktop */}
         {selectedNode ? (
           <aside
             aria-label={selectedNode.title}
-            className="absolute top-3 right-3 bottom-3 z-20 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border bg-background/95 shadow-lg backdrop-blur-sm"
+            className="absolute inset-x-3 bottom-3 top-auto z-[var(--z-float-bar)] flex max-h-[55%] flex-col overflow-hidden rounded-[var(--radius-panel)] border bg-background/95 shadow-[var(--inkade-shadow-overlay)] backdrop-blur-sm sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-14 sm:max-h-none sm:w-80"
+            data-slot="graph-node-drawer"
           >
             <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
               <div className="min-w-0 flex-1">
