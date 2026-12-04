@@ -25,6 +25,7 @@ import {
   type DocumentVisibility,
   type OutlineNode,
   type OutlineNodeId,
+  type PaginatedDocumentListResponse,
   type PatchDocumentSectionInput,
   type PropertySchemaValidationResult,
   type RevisionDiffResult,
@@ -180,10 +181,10 @@ export class DocumentService {
     return validation;
   }
 
-  async listDocuments(
+  private async prepareListDocumentOptions(
     principal: Principal,
-    options?: ListDocumentsOptions,
-  ): Promise<readonly DocumentSummary[]> {
+    options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  ): Promise<ListDocumentsOptions | null> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.repos.spaceRepo,
       principal.workspaceId,
@@ -204,17 +205,45 @@ export class DocumentService {
       (spaceIds && spaceIds.length === 0) ||
       (principal.scope.allowedKinds && principal.scope.allowedKinds.length === 0)
     ) {
-      return [];
+      return null;
     }
 
-    return this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
+    const query = options?.query ?? options?.q;
+    return {
       ...options,
+      ...(query !== undefined ? { query } : {}),
       spaceIds,
       allowedKinds: principal.scope.allowedKinds,
       tagAllowlist: principal.scope.tagAllowlist,
-      limit: options?.limit ?? 100,
+      limit: options?.limit === null ? null : (options?.limit ?? 100),
       offset: options?.offset ?? 0,
-    });
+    };
+  }
+
+  async listDocuments(
+    principal: Principal,
+    options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  ): Promise<readonly DocumentSummary[]> {
+    const resolved = await this.prepareListDocumentOptions(principal, options);
+    if (!resolved) return [];
+    return this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, resolved);
+  }
+
+  async listDocumentsPage(
+    principal: Principal,
+    options?: ListDocumentsOptions & { readonly q?: string | undefined },
+  ): Promise<PaginatedDocumentListResponse> {
+    const resolved = await this.prepareListDocumentOptions(principal, options);
+    if (!resolved) {
+      return { documents: [], total: 0, hasMore: false };
+    }
+    const [documents, total] = await Promise.all([
+      this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, resolved),
+      this.repos.documentRepo.countDocumentSummaries(principal.workspaceId, resolved),
+    ]);
+    const offset = resolved.offset ?? 0;
+    const hasMore = resolved.limit === null ? false : offset + documents.length < total;
+    return { documents, total, hasMore };
   }
 
   async getDocument(principal: Principal, documentId: DocumentId): Promise<DocumentRecord> {

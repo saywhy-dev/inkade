@@ -2,6 +2,8 @@ import {
   asDocumentId,
   asSpaceId,
   type OutlineNodeId,
+  type SavedViewId,
+  type SpaceId,
 } from "@inkade/core";
 import {
   clipperPairSearchSchema,
@@ -170,11 +172,19 @@ function DailyRouteView({
   );
 }
 
+type LibraryRouteUrlPatch = Partial<LibraryViewUrlState> & {
+  readonly tag?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly pinnedOnly?: boolean | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly viewId?: SavedViewId | undefined;
+};
+
 function LibraryRouteView(props: DocumentListViewProps) {
   const navigate = useNavigate();
 
   const handleUrlStateChange = useCallback(
-    (patch: Partial<LibraryViewUrlState>) => {
+    (patch: LibraryRouteUrlPatch) => {
       const nextKind =
         "kind" in patch
           ? patch.kind === "all"
@@ -182,15 +192,43 @@ function LibraryRouteView(props: DocumentListViewProps) {
             : patch.kind
           : (props.urlState?.kind === "all" ? undefined : props.urlState?.kind) ??
             props.initialKind;
-      const mergedSearch = {
-        ...(props.initialTag ? { tag: props.initialTag } : {}),
-        ...(props.initialSpaceId ? { spaceId: props.initialSpaceId } : {}),
-        ...(props.initialPinnedOnly ? { pinnedOnly: true } : {}),
-        ...(props.initialUnreadOnly ? { unreadOnly: true } : {}),
-        ...(props.activeViewId ? { viewId: props.activeViewId } : {}),
-        ...props.urlState,
-        ...patch,
-        kind: nextKind,
+      const nextTag = "tag" in patch ? patch.tag : props.initialTag;
+      const nextSpaceId = "spaceId" in patch ? patch.spaceId : props.initialSpaceId;
+      const nextPinnedOnly =
+        "pinnedOnly" in patch
+          ? patch.pinnedOnly
+            ? true
+            : undefined
+          : props.initialPinnedOnly
+            ? true
+            : undefined;
+      const nextUnreadOnly =
+        "unreadOnly" in patch
+          ? patch.unreadOnly
+            ? true
+            : undefined
+          : props.initialUnreadOnly
+            ? true
+            : undefined;
+      const nextViewId = "viewId" in patch ? patch.viewId : props.activeViewId;
+      const nextView = "view" in patch ? patch.view : props.urlState?.view;
+      const nextSort = "sort" in patch ? patch.sort : props.urlState?.sort;
+      const nextDir = "dir" in patch ? patch.dir : props.urlState?.dir;
+      const nextQ = "q" in patch ? patch.q : props.urlState?.q;
+      const nextDoc = "doc" in patch ? patch.doc : props.urlState?.doc;
+
+      const mergedSearch: LibrarySearchParams = {
+        ...(nextTag ? { tag: nextTag } : {}),
+        ...(nextSpaceId ? { spaceId: nextSpaceId } : {}),
+        ...(nextPinnedOnly ? { pinnedOnly: true } : {}),
+        ...(nextUnreadOnly ? { unreadOnly: true } : {}),
+        ...(nextViewId ? { viewId: nextViewId } : {}),
+        ...(nextView ? { view: nextView } : {}),
+        ...(nextSort ? { sort: nextSort } : {}),
+        ...(nextDir ? { dir: nextDir } : {}),
+        ...(nextQ ? { q: nextQ } : {}),
+        ...(nextDoc ? { doc: nextDoc } : {}),
+        ...(nextKind ? { kind: nextKind } : {}),
       };
       if (props.spaceId) {
         void navigate({

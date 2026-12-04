@@ -129,12 +129,10 @@ function registerDocumentCrudRoutes(
   dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/documents", zValidate("query", listDocumentsQuerySchema), async (c) => {
-    const result = await dispatcher.dispatch({
-      op: "list_documents",
-      principal: c.get("principal"),
-      input: c.req.valid("query"),
-      ctx: c.get("execCtx"),
-    });
+    const result = await services.document.listDocumentsPage(
+      c.get("principal"),
+      c.req.valid("query"),
+    );
     return c.json(result);
   });
 

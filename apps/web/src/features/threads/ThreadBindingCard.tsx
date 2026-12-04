@@ -343,7 +343,7 @@ export function ThreadBindingCard({
         >
           <FileTextIcon className="size-3.5 shrink-0" />
           <span className="max-w-44 truncate">
-            {sourceDoc?.title ?? binding.documentId}
+            {binding.documentTitle ?? sourceDoc?.title ?? binding.documentId}
           </span>
           {binding.nodeId && (
             <span className="font-mono text-[10px] text-muted-foreground">

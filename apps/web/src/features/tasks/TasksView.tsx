@@ -1,5 +1,6 @@
 import type { OutlineNodeId } from "@inkade/core";
 import {
+  Button,
   cn,
   Empty,
   EmptyDescription,
@@ -41,6 +42,44 @@ export type {
   TasksViewUrlState,
   TasksWorkspaceMode,
 };
+
+function TasksPaginationFooter({
+  className,
+  loaded,
+  total,
+  isFetchingNextPage,
+  onLoadMore,
+  t,
+}: {
+  readonly className: string;
+  readonly loaded: number;
+  readonly total: number;
+  readonly isFetchingNextPage: boolean;
+  readonly onLoadMore: () => void;
+  readonly t: ReturnType<typeof useTasksWorkspace>["t"];
+}): React.ReactElement {
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-2 text-xs text-muted-foreground",
+        className,
+      )}
+      data-testid="tasks-pagination-footer"
+    >
+      <span className="tabular-nums">
+        {t("tasks.loadedOfTotal", { loaded, total })}
+      </span>
+      <Button
+        loading={isFetchingNextPage}
+        onClick={onLoadMore}
+        size="xs"
+        variant="outline"
+      >
+        {isFetchingNextPage ? t("tasks.loadingMore") : t("tasks.loadMore")}
+      </Button>
+    </div>
+  );
+}
 
 export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   const scrollToNodeIdRef = useRef<((nodeId: OutlineNodeId) => void) | null>(null);
@@ -91,6 +130,10 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     parsedQuickSyntax,
     hasQuickTokens,
     tasksQuery,
+    isTasksPending,
+    allTasksCount,
+    totalTasksCount,
+    hasMoreTasks,
     spaces,
     spaceById,
     stats,
@@ -120,7 +163,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       boardGroupBy={boardGroupBy}
       canvasWidth={canvasWidth}
       groupFilter={groupFilter}
-      isPending={tasksQuery.isPending}
+      isPending={isTasksPending}
       isReadOnly={isReadOnly}
       isWideMode={isWideMode}
       kpiGroups={kpiGroups}
@@ -200,7 +243,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           />
         </div>
 
-        {tasksQuery.isPending ? (
+        {isTasksPending ? (
           <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
             <div className="flex flex-col gap-2.5">
               {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
@@ -224,48 +267,60 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
             </div>
           </div>
         ) : viewMode === "board" ? (
-          <TasksBoardView
-            activeTagFilter={tagFilter || undefined}
-            groupBy={boardGroupBy}
-            onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
-            onDispatchAde={(item) =>
-              dispatchOrOpenThreadDialog(
-                {
-                  documentId: item.document.id,
-                  documentTitle: item.document.title,
-                  nodeId: item.node.id,
-                  excerpt: item.node.contentText || item.node.contentMarkdown,
-                },
-                setDispatchTarget,
-              )
-            }
-            onGroupByChange={setBoardGroupBy}
-            onJumpToContext={handleJumpToContext}
-            onMarkBindingRead={(b) => markBindingReadMutation.mutate(b.id)}
-            onOpenBinding={(b) => openBindingInHostOrTab(b)}
-            onOpenDetail={(item) => setDetailNodeId(item.node.id)}
-            onQuickAddToColumn={
-              isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })
-            }
-            onToggleComplete={(item, nextChecked) =>
-              toggleTodoMutation.mutate({ node: item.node, nextChecked })
-            }
-            onToggleSubtask={(subtaskId, nextChecked) =>
-              toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
-            }
-            onUpdateSchedule={async (item, patch) => {
-              await updateScheduleMutation.mutateAsync({ item, patch });
-            }}
-            readonly={isReadOnly}
-            schedulePendingNodeId={
-              updateScheduleMutation.isPending
-                ? updateScheduleMutation.variables?.item.node.id
-                : null
-            }
-            spacesById={spaceById}
-            tasks={filteredTasks}
-            todayDate={todayStr}
-          />
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <TasksBoardView
+              activeTagFilter={tagFilter || undefined}
+              groupBy={boardGroupBy}
+              onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
+              onDispatchAde={(item) =>
+                dispatchOrOpenThreadDialog(
+                  {
+                    documentId: item.document.id,
+                    documentTitle: item.document.title,
+                    nodeId: item.node.id,
+                    excerpt: item.node.contentText || item.node.contentMarkdown,
+                  },
+                  setDispatchTarget,
+                )
+              }
+              onGroupByChange={setBoardGroupBy}
+              onJumpToContext={handleJumpToContext}
+              onMarkBindingRead={(b) => markBindingReadMutation.mutate(b.id)}
+              onOpenBinding={(b) => openBindingInHostOrTab(b)}
+              onOpenDetail={(item) => setDetailNodeId(item.node.id)}
+              onQuickAddToColumn={
+                isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })
+              }
+              onToggleComplete={(item, nextChecked) =>
+                toggleTodoMutation.mutate({ node: item.node, nextChecked })
+              }
+              onToggleSubtask={(subtaskId, nextChecked) =>
+                toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
+              }
+              onUpdateSchedule={async (item, patch) => {
+                await updateScheduleMutation.mutateAsync({ item, patch });
+              }}
+              readonly={isReadOnly}
+              schedulePendingNodeId={
+                updateScheduleMutation.isPending
+                  ? updateScheduleMutation.variables?.item.node.id
+                  : null
+              }
+              spacesById={spaceById}
+              tasks={filteredTasks}
+              todayDate={todayStr}
+            />
+            {hasMoreTasks && (
+              <TasksPaginationFooter
+                className="shrink-0 py-2"
+                isFetchingNextPage={tasksQuery.isFetchingNextPage}
+                loaded={allTasksCount}
+                onLoadMore={() => void tasksQuery.fetchNextPage()}
+                t={t}
+                total={totalTasksCount}
+              />
+            )}
+          </div>
         ) : viewMode === "agenda" ? (
           <div className="min-h-0 flex-1 overflow-y-auto pb-6">
             <TasksAgendaView
@@ -306,6 +361,16 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto pb-6">
             <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
+            {hasMoreTasks && (
+              <TasksPaginationFooter
+                className="mt-3 pt-3"
+                isFetchingNextPage={tasksQuery.isFetchingNextPage}
+                loaded={allTasksCount}
+                onLoadMore={() => void tasksQuery.fetchNextPage()}
+                t={t}
+                total={totalTasksCount}
+              />
+            )}
           </div>
         )}
 

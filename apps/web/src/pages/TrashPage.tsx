@@ -1,13 +1,14 @@
-import type { DocumentKind } from "@inkade/core";
+import type { DocumentId, DocumentKind, DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { isInkadeApiError } from "@inkade/sdk";
+import { inkadeQueryKeys, isInkadeApiError, type ListDocumentsParams } from "@inkade/sdk";
 import {
   useDeleteDocumentMutation,
-  useInkadeDocuments,
+  useInkadeClient,
   useInkadeSpaces,
   useInkadeWhoami,
   useRestoreDocumentMutation,
 } from "@inkade/sdk/react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
 import {
   Badge,
@@ -31,8 +32,12 @@ import type React from "react";
 import { useMemo } from "react";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 
+const TRASH_PAGE_SIZE = 50;
+const TRASH_QUERY_FILTER: ListDocumentsParams = { trashedOnly: true };
+
 export function TrashPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
 
   const kindLabels: Readonly<Record<DocumentKind, string>> = {
     outline: t("common.kindOutline"),
@@ -44,20 +49,44 @@ export function TrashPage(): React.ReactElement {
 
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
 
-  const docsQuery = useInkadeDocuments({ includeTrashed: true, limit: 250 });
+  const docsQuery = useInfiniteQuery({
+    queryKey: [...inkadeQueryKeys.documents(TRASH_QUERY_FILTER), "infinite"] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      client.documents.listPage({
+        trashedOnly: true,
+        limit: TRASH_PAGE_SIZE,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.hasMore) return undefined;
+      return allPages.reduce((sum, page) => sum + page.documents.length, 0);
+    },
+  });
 
   const spaceById = useMemo(
     () => new Map((spacesQuery.data ?? []).map((s) => [s.id, s])),
     [spacesQuery.data],
   );
 
-  const trashedDocs = useMemo(
-    () =>
-      (docsQuery.data ?? [])
-        .filter((d) => d.trashedAt !== null)
-        .sort((a, b) => (b.trashedAt ?? "").localeCompare(a.trashedAt ?? "")),
-    [docsQuery.data],
-  );
+  const trashedDocs = useMemo(() => {
+    const pages = docsQuery.data?.pages ?? [];
+    const deduped = new Map<DocumentId, DocumentSummary>();
+    for (const page of pages) {
+      for (const doc of page.documents) {
+        if (!deduped.has(doc.id)) {
+          deduped.set(doc.id, doc);
+        }
+      }
+    }
+    return [...deduped.values()];
+  }, [docsQuery.data]);
+
+  const totalTrashedCount = useMemo(() => {
+    const pages = docsQuery.data?.pages;
+    if (!pages || pages.length === 0) return trashedDocs.length;
+    return pages[pages.length - 1]?.total ?? trashedDocs.length;
+  }, [docsQuery.data, trashedDocs.length]);
 
   const restoreMutation = useRestoreDocumentMutation({
     onSuccess: (restored) => {
@@ -80,7 +109,7 @@ export function TrashPage(): React.ReactElement {
   });
   const hardDeleteMutation = {
     ...hardDeleteMutationBase,
-    mutate: (documentId: import("@inkade/core").DocumentId) =>
+    mutate: (documentId: DocumentId) =>
       hardDeleteMutationBase.mutate({ documentId, hard: true }),
   };
 
@@ -94,7 +123,7 @@ export function TrashPage(): React.ReactElement {
         <div className="flex items-center gap-2">
           <h1 className="text-base font-semibold tracking-tight">{t("trash.title")}</h1>
           <Badge className="tabular-nums" size="sm" variant="secondary">
-            {trashedDocs.length}
+            {totalTrashedCount}
           </Badge>
         </div>
 
@@ -153,6 +182,11 @@ export function TrashPage(): React.ReactElement {
         <div className="flex flex-col gap-2">
           {trashedDocs.map((doc) => {
             const space = spaceById.get(doc.spaceId);
+            const isRestoringRow =
+              restoreMutation.isPending && restoreMutation.variables === doc.id;
+            const isDeletingRow =
+              hardDeleteMutationBase.isPending &&
+              hardDeleteMutationBase.variables?.documentId === doc.id;
             return (
               <div
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5 text-card-foreground transition-colors duration-[var(--duration-fast)] ease-[var(--ease-smooth-out)] hover:border-foreground/20"
@@ -189,7 +223,8 @@ export function TrashPage(): React.ReactElement {
                 <div className="flex items-center gap-2">
                   <Button
                     className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-                    loading={restoreMutation.isPending}
+                    disabled={isDeletingRow}
+                    loading={isRestoringRow}
                     onClick={() => restoreMutation.mutate(doc.id)}
                     size="xs"
                     variant="outline"
@@ -199,7 +234,7 @@ export function TrashPage(): React.ReactElement {
                   </Button>
                   {canHardDelete ? (
                     <HoldConfirmButton
-                      disabled={hardDeleteMutation.isPending}
+                      disabled={isDeletingRow || isRestoringRow}
                       holdDurationMs={1200}
                       holdingLabel={t("common.keepHolding")}
                       onConfirm={() => hardDeleteMutation.mutate(doc.id)}
@@ -218,6 +253,27 @@ export function TrashPage(): React.ReactElement {
               </div>
             );
           })}
+          {docsQuery.hasNextPage && (
+            <div
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-1 pt-3 text-xs text-muted-foreground"
+              data-testid="trash-pagination-footer"
+            >
+              <span className="tabular-nums">
+                {t("trash.loadedCounter", {
+                  loaded: trashedDocs.length,
+                  total: totalTrashedCount,
+                })}
+              </span>
+              <Button
+                loading={docsQuery.isFetchingNextPage}
+                onClick={() => void docsQuery.fetchNextPage()}
+                size="xs"
+                variant="outline"
+              >
+                {docsQuery.isFetchingNextPage ? t("trash.loadingMore") : t("trash.loadMore")}
+              </Button>
+            </div>
+          )}
         </div>
       )}
       </div>

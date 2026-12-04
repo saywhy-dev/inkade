@@ -10,7 +10,9 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useInkadeTasks } from "@inkade/sdk/react";
+import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
+import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -51,6 +53,8 @@ export function useTasksWorkspace({
   scrollToNodeIdRef,
 }: UseTasksWorkspaceOptions) {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
   const navigation = useAppNavigation();
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const { preferences, updatePreferences } = useUserPreferences();
@@ -238,12 +242,36 @@ export function useTasksWorkspace({
     onClearBatchSelection: clearBatchSelection,
   });
 
-  const tasksQuery = useInkadeTasks({
-    status: "all",
-    ...(spaceFilter !== "__all__" ? { spaceId: spaceFilter } : {}),
-    ...(tagFilter ? { tag: tagFilter } : {}),
-    limit: 500,
+  const TASKS_PAGE_SIZE = 200;
+  const taskFilter = useMemo<ListTasksParams>(
+    () => ({
+      status: "all",
+      ...(spaceFilter !== "__all__" ? { spaceId: spaceFilter } : {}),
+      ...(tagFilter ? { tag: tagFilter } : {}),
+    }),
+    [spaceFilter, tagFilter],
+  );
+  const tasksQuery = useInfiniteQuery({
+    queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
+    initialPageParam: 0,
+    placeholderData: keepPreviousData,
+    queryFn: ({ pageParam }) =>
+      client.tasks.listPage({
+        ...taskFilter,
+        limit: TASKS_PAGE_SIZE,
+        offset: pageParam,
+      }),
+    getNextPageParam: (lastPage, allPages) => {
+      if (!lastPage.hasMore) return undefined;
+      return allPages.reduce((sum, page) => sum + page.tasks.length, 0);
+    },
   });
+
+  const legacySeededTasks = queryClient.getQueryData<readonly WorkspaceTaskItem[]>(
+    inkadeQueryKeys.tasks({ status: "all", limit: 500 }),
+  );
+  const usingLegacySeededTasks =
+    !tasksQuery.data && spaceFilter === "__all__" && !tagFilter && Boolean(legacySeededTasks);
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
@@ -251,7 +279,29 @@ export function useTasksWorkspace({
     () => new Map(spaces.map((s) => [s.id, s])),
     [spaces],
   );
-  const allTasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
+  const allTasks = useMemo(() => {
+    if (usingLegacySeededTasks && legacySeededTasks) {
+      return legacySeededTasks;
+    }
+    const pages = tasksQuery.data?.pages ?? [];
+    const deduped = new Map<string, WorkspaceTaskItem>();
+    for (const page of pages) {
+      for (const item of page.tasks) {
+        const key = item.taskId ?? item.node.id;
+        if (!deduped.has(key)) {
+          deduped.set(key, item);
+        }
+      }
+    }
+    return [...deduped.values()];
+  }, [legacySeededTasks, tasksQuery.data, usingLegacySeededTasks]);
+  const isTasksPending = tasksQuery.isPending && !usingLegacySeededTasks;
+  const totalTasksCount = useMemo(() => {
+    const pages = tasksQuery.data?.pages;
+    if (!pages || pages.length === 0) return allTasks.length;
+    return pages[pages.length - 1]?.total ?? allTasks.length;
+  }, [allTasks.length, tasksQuery.data]);
+  const hasMoreTasks = Boolean(tasksQuery.hasNextPage);
 
   const isOverdueTask = useCallback(
     (item: WorkspaceTaskItem): boolean =>
@@ -665,6 +715,10 @@ export function useTasksWorkspace({
     quickAddInputRef,
     rowRefs,
     tasksQuery,
+    isTasksPending,
+    allTasksCount: allTasks.length,
+    totalTasksCount,
+    hasMoreTasks,
     spaces,
     spaceById,
     stats,

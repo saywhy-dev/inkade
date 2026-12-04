@@ -12,6 +12,7 @@ import type {
   ImportConflictPolicy,
   OutlineNode,
   OutlineNodeId,
+  PaginatedDocumentListResponse,
   PatchDocumentSectionInput,
   RelatedDocumentHit,
   RevisionDiffResult,
@@ -25,7 +26,26 @@ import type {
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 import type { DocumentListFilter } from "../query-keys.ts";
 
-export type ListDocumentsParams = DocumentListFilter;
+export interface ListDocumentsParams extends DocumentListFilter {
+  readonly trashedOnly?: boolean | undefined;
+  readonly unreadOnly?: boolean | undefined;
+  readonly q?: string | undefined;
+}
+
+function buildDocumentsQuery(params: ListDocumentsParams = {}): string {
+  return buildQuery({
+    spaceId: params.spaceId,
+    kind: params.kind,
+    tag: params.tag,
+    pinnedOnly: params.pinnedOnly,
+    includeTrashed: params.includeTrashed,
+    trashedOnly: params.trashedOnly,
+    unreadOnly: params.unreadOnly,
+    q: params.q,
+    limit: params.limit,
+    offset: params.offset,
+  });
+}
 
 export interface DailyOutlineResponse {
   readonly document: DocumentRecord;
@@ -79,6 +99,7 @@ export type ImportDocxInput =
 
 export interface DocumentsResource {
   list(params?: ListDocumentsParams): Promise<readonly DocumentSummary[]>;
+  listPage(params?: ListDocumentsParams): Promise<PaginatedDocumentListResponse>;
   get(documentId: DocumentId): Promise<DocumentRecord>;
   getDaily(date: string): Promise<DailyOutlineResponse>;
   create(input: CreateDocumentInput): Promise<DocumentRecord>;
@@ -118,22 +139,28 @@ export interface DocumentsResource {
 }
 
 export function createDocumentsResource(transport: InkadeHttpTransport): DocumentsResource {
+  const listPage = async (
+    params: ListDocumentsParams = {},
+  ): Promise<PaginatedDocumentListResponse> => {
+    const query = buildDocumentsQuery(params);
+    const res = await transport.requestJson<Partial<PaginatedDocumentListResponse>>(
+      `/api/v1/documents${query}`,
+    );
+    const documents = res.documents ?? [];
+    return {
+      documents,
+      total: res.total ?? documents.length,
+      hasMore: Boolean(res.hasMore),
+    };
+  };
+
   return {
     async list(params = {}) {
-      const query = buildQuery({
-        spaceId: params.spaceId,
-        kind: params.kind,
-        tag: params.tag,
-        pinnedOnly: params.pinnedOnly,
-        includeTrashed: params.includeTrashed,
-        limit: params.limit,
-        offset: params.offset,
-      });
-      const res = await transport.requestJson<{ readonly documents: readonly DocumentSummary[] }>(
-        `/api/v1/documents${query}`,
-      );
-      return res.documents;
+      const { documents } = await listPage(params);
+      return documents;
     },
+
+    listPage,
 
     async get(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(

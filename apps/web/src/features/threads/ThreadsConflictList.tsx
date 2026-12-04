@@ -59,7 +59,9 @@ export function ThreadsConflictList({
                   className="size-2 shrink-0 rounded-full bg-[#D97706]"
                 />
                 <h2 className="truncate text-sm font-semibold text-foreground">
-                  {targetDoc?.title ?? conflict.documentId}
+                  {conflict.bindings.find((b) => b.documentTitle)?.documentTitle ??
+                    targetDoc?.title ??
+                    conflict.documentId}
                 </h2>
                 <Badge size="sm" variant="warning">
                   {scopeBadgeLabel}

@@ -3,6 +3,7 @@ import type {
   CreateTaskInput,
   DocumentRecord,
   OutlineNode,
+  PaginatedTaskListResponse,
   RescheduleTaskInput,
   TaskTargetId,
   UpdateTaskInput,
@@ -32,6 +33,7 @@ export interface BatchUpdateTasksResponse {
 
 export interface TasksResource {
   list(params?: ListTasksParams): Promise<readonly WorkspaceTaskItem[]>;
+  listPage(params?: ListTasksParams): Promise<PaginatedTaskListResponse>;
   create(input: CreateTaskInput): Promise<CreateTaskResponse>;
   update(taskId: TaskTargetId, input: UpdateTaskInput): Promise<UpdateTaskResponse>;
   batchUpdate(input: BatchUpdateTasksInput): Promise<BatchUpdateTasksResponse>;
@@ -39,26 +41,38 @@ export interface TasksResource {
 }
 
 export function createTasksResource(transport: InkadeHttpTransport): TasksResource {
+  const listPage = async (params: ListTasksParams = {}): Promise<PaginatedTaskListResponse> => {
+    const query = buildQuery({
+      status: params.status,
+      sourceEngine: params.sourceEngine,
+      spaceId: params.spaceId,
+      tag: params.tag,
+      priority: params.priority,
+      bucket: params.bucket,
+      scheduledDate: params.scheduledDate,
+      dueDate: params.dueDate,
+      includeAnytime: params.includeAnytime,
+      limit: params.limit,
+      offset: params.offset,
+    });
+    const res = await transport.requestJson<Partial<PaginatedTaskListResponse>>(
+      `/api/v1/tasks${query}`,
+    );
+    const tasks = res.tasks ?? [];
+    return {
+      tasks,
+      total: res.total ?? tasks.length,
+      hasMore: Boolean(res.hasMore),
+    };
+  };
+
   return {
     async list(params = {}) {
-      const query = buildQuery({
-        status: params.status,
-        sourceEngine: params.sourceEngine,
-        spaceId: params.spaceId,
-        tag: params.tag,
-        priority: params.priority,
-        bucket: params.bucket,
-        scheduledDate: params.scheduledDate,
-        dueDate: params.dueDate,
-        includeAnytime: params.includeAnytime,
-        limit: params.limit,
-        offset: params.offset,
-      });
-      const res = await transport.requestJson<{ readonly tasks: readonly WorkspaceTaskItem[] }>(
-        `/api/v1/tasks${query}`,
-      );
-      return res.tasks;
+      const { tasks } = await listPage(params);
+      return tasks;
     },
+
+    listPage,
 
     create(input) {
       return transport.requestJson<CreateTaskResponse>("/api/v1/tasks", {

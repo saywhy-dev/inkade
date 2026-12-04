@@ -13,7 +13,7 @@ import {
   type ClaimThreadBindingInput,
   type CreateThreadBindingInput,
   type DocumentId,
-  type DocumentRecord,
+  type DocumentSummary,
   type HumanDecisionUrgency,
   type OutlineNodeId,
   type SteerThreadBindingInput,
@@ -99,25 +99,30 @@ export class ThreadBindingService {
     const bindings = await this.repos.threadBindingRepo.listThreadBindings(principal.workspaceId, options);
     if (bindings.length === 0) return [];
 
-    const docCache = new Map<DocumentId, DocumentRecord | null>();
-    const uniqueDocIds = [...new Set(bindings.map((b) => b.documentId))];
-    await Promise.all(
-      uniqueDocIds.map(async (docId) => {
-        const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, docId);
-        docCache.set(docId, doc);
-      }),
-    );
+    // Single batch lookup for active documents to avoid N+1 queries and include documentTitle.
+    const docs = await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
+      includeSystem: true,
+      limit: null,
+    });
+    const docCache = new Map<DocumentId, DocumentSummary>(docs.map((doc) => [doc.id, doc]));
 
-    return bindings.filter((binding) => {
+    const visibleBindings: AdeThreadBinding[] = [];
+    for (const binding of bindings) {
       const doc = docCache.get(binding.documentId);
-      if (!doc || doc.trashedAt !== null) return false;
-      return evaluateScopeAccess(
+      if (!doc || doc.trashedAt !== null) continue;
+      const allowed = evaluateScopeAccess(
         principal.scope,
         "read",
         { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
         allSpaces,
       ).allowed;
-    });
+      if (!allowed) continue;
+      visibleBindings.push({
+        ...binding,
+        documentTitle: doc.title,
+      });
+    }
+    return visibleBindings;
   }
 
   async getBinding(

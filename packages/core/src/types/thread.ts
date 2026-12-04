@@ -97,6 +97,7 @@ export interface AdeThreadBinding {
   readonly id: ThreadBindingId;
   readonly workspaceId: WorkspaceId;
   readonly documentId: DocumentId;
+  readonly documentTitle?: string | null | undefined;
   readonly nodeId: OutlineNodeId | null;
   readonly selectionAnchor: SelectionAnchor | null;
   readonly adeKind: AdeKind;

@@ -99,6 +99,12 @@ export interface WorkspaceTaskItem {
   readonly subtasks?: readonly WorkspaceTaskSubtask[] | undefined;
 }
 
+export interface PaginatedTaskListResponse {
+  readonly tasks: readonly WorkspaceTaskItem[];
+  readonly total: number;
+  readonly hasMore: boolean;
+}
+
 export interface UpdateOutlineNodeResult {
   readonly node: OutlineNode;
   readonly spawnedNextNode?: OutlineNode | null | undefined;

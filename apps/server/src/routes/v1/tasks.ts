@@ -31,12 +31,10 @@ export function registerTaskRoutes(
   dispatcher: UseCaseDispatcher,
 ): void {
   router.get("/tasks", zValidate("query", listTasksQuerySchema), async (c) => {
-    const result = await dispatcher.dispatch({
-      op: "list_tasks",
-      principal: c.get("principal"),
-      input: c.req.valid("query"),
-      ctx: c.get("execCtx"),
-    });
+    const result = await services.task.listTasksPage(
+      c.get("principal"),
+      c.req.valid("query"),
+    );
     return c.json(result);
   });
 

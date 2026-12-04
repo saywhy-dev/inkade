@@ -21,6 +21,7 @@ import {
   type DocumentTaskRecord,
   type OutlineNode,
   type OutlineNodeId,
+  type PaginatedTaskListResponse,
   type ParsedListTasksQuery,
   type RescheduleTaskInput,
   type Space,
@@ -358,6 +359,14 @@ export class TaskService {
     principal: Principal,
     query: ListTasksServiceQuery = {},
   ): Promise<readonly WorkspaceTaskItem[]> {
+    const { tasks } = await this.listTasksPage(principal, query);
+    return tasks;
+  }
+
+  async listTasksPage(
+    principal: Principal,
+    query: ListTasksServiceQuery = {},
+  ): Promise<PaginatedTaskListResponse> {
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     if (query.spaceId) {
       assertScope(principal.scope, "read", { spaceId: query.spaceId, resourceType: "space" }, allSpaces);
@@ -446,9 +455,15 @@ export class TaskService {
     }
 
     sortWorkspaceTaskItems(items);
+    const total = items.length;
     const offset = Math.max(query.offset ?? 0, 0);
     const limit = Math.min(Math.max(query.limit ?? 200, 1), 500);
-    return items.slice(offset, offset + limit);
+    const tasks = items.slice(offset, offset + limit);
+    return {
+      tasks,
+      total,
+      hasMore: offset + tasks.length < total,
+    };
   }
 
   private async createMarkdownTaskInDocument(

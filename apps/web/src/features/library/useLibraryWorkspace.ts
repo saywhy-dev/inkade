@@ -5,6 +5,7 @@ import type {
   DocumentSummary,
   LibrarySortField,
   LibraryViewMode,
+  PaginatedDocumentListResponse,
   PropertyFieldDefinition,
   SavedViewDisplayMode,
   SavedViewFilter,
@@ -16,16 +17,17 @@ import type {
   SpacePropertySchema,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeSavedViews,
   useInkadeSpaces,
   useInkadeSpaceSchemas,
   useInkadeThreadBindings,
+  useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
@@ -44,8 +46,15 @@ import {
   isEmptyDailyDocument,
   LIBRARY_PAGE_SIZE,
   type LibraryDisplayOptions,
+  type LibraryViewUrlState,
 } from "./types.ts";
 import { useLibraryMutations } from "./useLibraryMutations.ts";
+
+function isDocSummaryArray(
+  page: PaginatedDocumentListResponse | readonly DocumentSummary[],
+): page is readonly DocumentSummary[] {
+  return Array.isArray(page);
+}
 
 export interface UseLibraryWorkspaceOptions extends DocumentListViewProps {
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
@@ -190,8 +199,12 @@ export function useLibraryWorkspace({
   const [localKindFilter, setLocalKindFilter] = useState<"all" | DocumentKind>(
     () => initialKind ?? urlState?.kind ?? "all",
   );
-  const kindFilter: "all" | DocumentKind =
-    initialKind ?? (isUrlSearchControlled ? (urlState?.kind ?? "all") : localKindFilter);
+  useEffect(() => {
+    setLocalKindFilter(initialKind ?? "all");
+  }, [initialKind]);
+  const kindFilter: "all" | DocumentKind = isUrlSearchControlled
+    ? (urlState && "kind" in urlState ? (urlState.kind ?? "all") : (initialKind ?? "all"))
+    : localKindFilter;
   const setKindFilter = useCallback(
     (next: "all" | DocumentKind) => {
       setLocalKindFilter(next);
@@ -212,12 +225,36 @@ export function useLibraryWorkspace({
     },
     [isUrlSearchControlled, onUrlStateChange],
   );
-  const [tagFilter, setTagFilter] = useState<string | null>(initialTag ?? null);
+  const [tagFilter, setTagFilterState] = useState<string | null>(initialTag ?? null);
+  const setTagFilter = useCallback(
+    (next: string | null) => {
+      setTagFilterState(next);
+      if (onUrlStateChange) {
+        onUrlStateChange({ tag: next ?? undefined } as Partial<LibraryViewUrlState>);
+      }
+    },
+    [onUrlStateChange],
+  );
   const [spaceFilterId, setSpaceFilterId] = useState<SpaceId | undefined>(
     spaceId ?? initialSpaceId,
   );
   const [pinnedOnly, setPinnedOnly] = useState(Boolean(initialPinnedOnly));
   const [unreadOnly, setUnreadOnly] = useState(Boolean(initialUnreadOnly));
+  const [debouncedSearchText, setDebouncedSearchText] = useState<string>(() => searchText.trim());
+  useEffect(() => {
+    const trimmed = searchText.trim();
+    if (trimmed === debouncedSearchText) return;
+    if (trimmed.length === 0) {
+      setDebouncedSearchText("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchText(trimmed);
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [debouncedSearchText, searchText]);
   const lastAppliedViewRef = useRef<SavedViewId | null>(null);
   const itemRefs = useRef<Map<DocumentId, HTMLElement>>(new Map());
 
@@ -242,7 +279,7 @@ export function useLibraryWorkspace({
   };
 
   useEffect(() => {
-    setTagFilter(initialTag ?? null);
+    setTagFilterState(initialTag ?? null);
   }, [initialTag]);
 
   useEffect(() => {
@@ -267,18 +304,82 @@ export function useLibraryWorkspace({
 
   const spacesQuery = useInkadeSpaces();
   const spaceSchemasQuery = useInkadeSpaceSchemas();
+  const hasServerFilterActive = Boolean(
+    spaceFilterId ||
+      kindFilter !== "all" ||
+      tagFilter ||
+      pinnedOnly ||
+      unreadOnly ||
+      debouncedSearchText,
+  );
+  const summaryQuery = useInkadeWorkspaceSummary({ enabled: hasServerFilterActive });
 
-  const docsQuery = useInfiniteQuery({
-    queryKey: [...inkadeQueryKeys.documents(), "infinite"] as const,
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const activeSpaces = useMemo(
+    () => spaces.filter((s) => s.archivedAt === null),
+    [spaces],
+  );
+
+  const matchingSpaceIds = useMemo(() => {
+    if (!spaceFilterId) return null;
+    const result = new Set<SpaceId>([spaceFilterId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const s of spaces) {
+        if (s.parentId && result.has(s.parentId) && !result.has(s.id)) {
+          result.add(s.id);
+          changed = true;
+        }
+      }
+    }
+    return result;
+  }, [spaceFilterId, spaces]);
+
+  const serverFilter = useMemo<ListDocumentsParams>(() => {
+    const canPushSpaceId =
+      Boolean(spaceFilterId) && (!matchingSpaceIds || matchingSpaceIds.size <= 1);
+    return {
+      ...(canPushSpaceId && spaceFilterId ? { spaceId: spaceFilterId } : {}),
+      ...(kindFilter !== "all" ? { kind: kindFilter } : {}),
+      ...(tagFilter ? { tag: tagFilter } : {}),
+      ...(pinnedOnly ? { pinnedOnly: true } : {}),
+      ...(unreadOnly ? { unreadOnly: true } : {}),
+      ...(debouncedSearchText ? { q: debouncedSearchText } : {}),
+    };
+  }, [
+    debouncedSearchText,
+    kindFilter,
+    matchingSpaceIds,
+    pinnedOnly,
+    spaceFilterId,
+    tagFilter,
+    unreadOnly,
+  ]);
+
+  const docsQuery = useInfiniteQuery<
+    PaginatedDocumentListResponse | readonly DocumentSummary[],
+    Error
+  >({
+    queryKey: [...inkadeQueryKeys.documents(serverFilter), "infinite"] as const,
     initialPageParam: 0,
+    placeholderData: keepPreviousData,
     queryFn: ({ pageParam }) =>
-      client.documents.list({
+      client.documents.listPage({
+        ...serverFilter,
         limit: LIBRARY_PAGE_SIZE,
-        offset: pageParam,
+        offset: Number(pageParam ?? 0),
       }),
     getNextPageParam: (lastPage, allPages) => {
-      if (lastPage.length < LIBRARY_PAGE_SIZE) return undefined;
-      return allPages.reduce((sum, page) => sum + page.length, 0);
+      const items = isDocSummaryArray(lastPage) ? lastPage : lastPage.documents;
+      const hasMore = isDocSummaryArray(lastPage)
+        ? items.length >= LIBRARY_PAGE_SIZE
+        : lastPage.hasMore;
+      if (!hasMore) return undefined;
+      return allPages.reduce(
+        (sum, page) => sum + (isDocSummaryArray(page) ? page.length : page.documents.length),
+        0,
+      );
     },
   });
 
@@ -288,17 +389,12 @@ export function useLibraryWorkspace({
     enabled: Boolean(activeViewId),
   });
 
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const activeSpaces = useMemo(
-    () => spaces.filter((s) => s.archivedAt === null),
-    [spaces],
-  );
-
   const allDocs = useMemo(() => {
     const pages = docsQuery.data?.pages ?? [];
     const deduped = new Map<DocumentId, DocumentSummary>();
     for (const page of pages) {
-      for (const doc of page) {
+      const items = isDocSummaryArray(page) ? page : page.documents;
+      for (const doc of items) {
         if (!deduped.has(doc.id)) {
           deduped.set(doc.id, doc);
         }
@@ -377,7 +473,30 @@ export function useLibraryWorkspace({
     if (typeof filter.query === "string") {
       setLocalSearchText(filter.query);
     }
-  }, [activeViewId, activeSavedView]);
+    if (filter.spaceId && !spaceFilterId) {
+      setSpaceFilterId(filter.spaceId);
+    }
+    if (filter.kind && kindFilter === "all") {
+      setLocalKindFilter(filter.kind);
+    }
+    if (filter.tag && !tagFilter) {
+      setTagFilterState(filter.tag);
+    }
+    if (filter.pinnedOnly && !pinnedOnly) {
+      setPinnedOnly(true);
+    }
+    if (filter.unreadOnly && !unreadOnly) {
+      setUnreadOnly(true);
+    }
+  }, [
+    activeSavedView,
+    activeViewId,
+    kindFilter,
+    pinnedOnly,
+    spaceFilterId,
+    tagFilter,
+    unreadOnly,
+  ]);
 
   const activeSpace = useMemo(
     () => (spaceFilterId ? (spaces.find((s) => s.id === spaceFilterId) ?? null) : null),
@@ -429,24 +548,11 @@ export function useLibraryWorkspace({
     [spaces],
   );
 
-  const matchingSpaceIds = useMemo(() => {
-    if (!spaceFilterId) return null;
-    const result = new Set<SpaceId>([spaceFilterId]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const s of spaces) {
-        if (s.parentId && result.has(s.parentId) && !result.has(s.id)) {
-          result.add(s.id);
-          changed = true;
-        }
-      }
-    }
-    return result;
-  }, [spaceFilterId, spaces]);
-
   const allWorkspaceTags = useMemo(() => {
     const unique = new Set<string>();
+    for (const entry of summaryQuery.data?.tags ?? []) {
+      if (entry.tag.trim()) unique.add(entry.tag);
+    }
     for (const d of allDocs) {
       if (d.trashedAt !== null) continue;
       for (const tag of d.tags) {
@@ -454,7 +560,7 @@ export function useLibraryWorkspace({
       }
     }
     return [...unique].sort((a, b) => a.localeCompare(b));
-  }, [allDocs]);
+  }, [allDocs, summaryQuery.data?.tags]);
 
   const { filteredDocs, hiddenEmptyDailyCount, hasEmptyDailyDocs } = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -464,11 +570,12 @@ export function useLibraryWorkspace({
       .filter((d) => (kindFilter === "all" ? true : d.kind === kindFilter))
       .filter((d) => (!tagFilter ? true : d.tags.some((tItem) => tagMatchesFilter(tItem, tagFilter))))
       .filter((d) => (!pinnedOnly ? true : d.pinned))
-      .filter((d) => (!unreadOnly ? true : d.unreadAgentUpdate))
+      .filter((d) => (!unreadOnly ? true : d.unreadAgentUpdate || d.triage?.markedUnread === true))
       .filter((d) => {
         if (!q) return true;
         return (
           d.title.toLowerCase().includes(q) ||
+          d.slug.toLowerCase().includes(q) ||
           d.excerpt.toLowerCase().includes(q) ||
           d.tags.some((tag) => tag.toLowerCase().includes(q))
         );
@@ -570,7 +677,13 @@ export function useLibraryWorkspace({
   }, [filteredDocs]);
 
   const hasExtraFilters = Boolean(
-    tagFilter || pinnedOnly || unreadOnly || activeSavedView || (!spaceId && spaceFilterId),
+    tagFilter ||
+      pinnedOnly ||
+      unreadOnly ||
+      activeSavedView ||
+      (!spaceId && spaceFilterId) ||
+      kindFilter !== "all" ||
+      searchText.trim().length > 0,
   );
 
   const persistableSortBy: LibrarySortField | undefined =
@@ -796,16 +909,27 @@ export function useLibraryWorkspace({
   };
 
   const handleResetFilters = (): void => {
-    setTagFilter(null);
+    setTagFilterState(null);
     setPinnedOnly(false);
     setUnreadOnly(false);
     setLocalKindFilter("all");
     setLocalSearchText("");
+    setDebouncedSearchText("");
     if (!spaceId) {
       setSpaceFilterId(undefined);
+    }
+    if (onUrlStateChange) {
+      onUrlStateChange({
+        kind: undefined,
+        q: undefined,
+        tag: undefined,
+        pinnedOnly: undefined,
+        unreadOnly: undefined,
+        viewId: undefined,
+        ...(!spaceId ? { spaceId: undefined } : {}),
+      } as Partial<LibraryViewUrlState>);
+    } else if (!spaceId) {
       navigation.openLibrary();
-    } else if (isUrlSearchControlled) {
-      onUrlStateChange?.({ kind: undefined, q: undefined });
     }
   };
 

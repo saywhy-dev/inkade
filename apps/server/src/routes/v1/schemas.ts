@@ -14,6 +14,9 @@ import {
   templateIdSchema,
 } from "@inkade/core";
 
+const emptyStringToUndefined = (val: unknown) =>
+  typeof val === "string" && val.trim().length === 0 ? undefined : val;
+
 export const booleanQuerySchema = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
@@ -28,6 +31,9 @@ export const listDocumentsQuerySchema = z.object({
   tag: z.string().min(1).optional(),
   pinnedOnly: booleanQuerySchema.optional(),
   includeTrashed: booleanQuerySchema.optional(),
+  trashedOnly: booleanQuerySchema.optional(),
+  unreadOnly: booleanQuerySchema.optional(),
+  q: z.preprocess(emptyStringToUndefined, z.string().trim().min(1).max(300).optional()),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   offset: z.coerce.number().int().min(0).optional(),
 });
@@ -127,9 +133,6 @@ export const waitWakeEventsQuerySchema = z.object({
   timeoutMs: z.coerce.number().int().min(0).max(30000).optional(),
   markDelivered: booleanQuerySchema.optional(),
 });
-
-const emptyStringToUndefined = (val: unknown) =>
-  typeof val === "string" && val.trim().length === 0 ? undefined : val;
 
 export const booleanFlagQuerySchema = z
   .enum(["true", "false", "1", "0"])

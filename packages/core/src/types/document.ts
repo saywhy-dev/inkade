@@ -97,6 +97,12 @@ export type DocumentSummary =
   | ArticleDocumentSummary
   | ClipDocumentSummary;
 
+export interface PaginatedDocumentListResponse {
+  readonly documents: readonly DocumentSummary[];
+  readonly total: number;
+  readonly hasMore: boolean;
+}
+
 export interface DocumentBase extends DocumentSummaryBase {
   readonly contentMarkdown: string;
   readonly contentText: string;

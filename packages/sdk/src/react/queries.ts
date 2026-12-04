@@ -90,6 +90,9 @@ function pickDefinedDocumentFilter(params: ListDocumentsParams = {}): ListDocume
     ...(params.tag !== undefined ? { tag: params.tag } : {}),
     ...(params.pinnedOnly !== undefined ? { pinnedOnly: params.pinnedOnly } : {}),
     ...(params.includeTrashed !== undefined ? { includeTrashed: params.includeTrashed } : {}),
+    ...(params.trashedOnly !== undefined ? { trashedOnly: params.trashedOnly } : {}),
+    ...(params.unreadOnly !== undefined ? { unreadOnly: params.unreadOnly } : {}),
+    ...(params.q !== undefined ? { q: params.q } : {}),
     ...(params.limit !== undefined ? { limit: params.limit } : {}),
     ...(params.offset !== undefined ? { offset: params.offset } : {}),
   };

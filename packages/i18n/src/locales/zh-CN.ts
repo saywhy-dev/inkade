@@ -1544,6 +1544,9 @@ export const zhCN = {
     agendaCalendarReadOnlyBadge: "外部只读",
     agendaExternalEventMeta: "{{calendar}} · 外部只读日程",
     agendaExternalCount: "{{count}} 条外部日程",
+    loadedOfTotal: "已加载 {{loaded}} / {{total}} 条待办，仍有更多结果",
+    loadMore: "加载更多待办",
+    loadingMore: "加载中…",
   },
   threads: {
     title: "Threads 会话",
@@ -1600,6 +1603,9 @@ export const zhCN = {
     restoreFailed: "恢复失败",
     hardDeletedToast: "已永久删除文档",
     hardDeleteFailed: "永久删除失败",
+    loadedCounter: "已加载 {{loaded}} / {{total}} 篇",
+    loadMore: "加载更多",
+    loadingMore: "加载中…",
   },
   dialogs: {
     createDocTitle: "新建文档",

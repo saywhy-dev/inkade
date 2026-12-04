@@ -12,7 +12,6 @@ import {
   syncTrayWaitingInputCount,
 } from "@inkade/desktop/bridge";
 import {
-  useInkadeDocuments,
   useInkadeRealtimeSync,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
@@ -271,12 +270,8 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const shellSummaryQuery = useInkadeWorkspaceSummary({
     enabled: embedConfig.embed || tauriRuntime !== null,
   });
-  const embedDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: embedConfig.embed });
 
-  const embedUnreadDocsCount = useMemo(
-    () => (embedDocsQuery.data ?? []).filter((d) => d.trashedAt === null && d.unreadAgentUpdate).length,
-    [embedDocsQuery.data],
-  );
+  const embedUnreadDocsCount = shellSummaryQuery.data?.unreadDigestDocsCount ?? 0;
   const waitingCount = shellSummaryQuery.data?.attentionThreadsCount ?? 0;
 
   useEffect(() => {

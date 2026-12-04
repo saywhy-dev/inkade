@@ -34,6 +34,7 @@ import {
   useInkadeRevisions,
   useInkadeSpaces,
   useInkadeThreadBindings,
+  useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -172,7 +173,19 @@ export function useInboxTriage({
     whoamiQuery.data?.scope.permission === "admin" &&
     whoamiQuery.data?.scope.spaceIds === "*";
   const spacesQuery = useInkadeSpaces();
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const inboxSpaceId = useMemo(
+    () => spaces.find((s) => s.slug === "inbox")?.id ?? asSpaceId("spc_inbox"),
+    [spaces],
+  );
+  const summaryQuery = useInkadeWorkspaceSummary();
   const docsQuery = useInkadeDocuments({ limit: 300 });
+  const clipDocsQuery = useInkadeDocuments({ kind: "clip", limit: 500 });
+  const unreadDocsQuery = useInkadeDocuments({ unreadOnly: true, limit: 500 });
+  const inboxSpaceDocsQuery = useInkadeDocuments(
+    { spaceId: inboxSpaceId, limit: 500 },
+    { enabled: spacesQuery.isSuccess },
+  );
   const bindingsQuery = useInkadeThreadBindings({});
   const briefingRunsQuery = useInkadeBriefingRuns({ limit: 50 });
   const auditBatchesQuery = useInkadeAuditBatches(20, { enabled: isAdminPrincipal });
@@ -210,8 +223,27 @@ export function useInboxTriage({
     return map;
   }, [auditBatchesQuery.data, briefingRunsQuery.data, t]);
 
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const allDocs = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
+  const allDocs = useMemo(() => {
+    const deduped = new Map<DocumentId, DocumentSummary>();
+    for (const list of [
+      docsQuery.data,
+      clipDocsQuery.data,
+      inboxSpaceDocsQuery.data,
+      unreadDocsQuery.data,
+    ]) {
+      for (const doc of list ?? []) {
+        if (!deduped.has(doc.id)) {
+          deduped.set(doc.id, doc);
+        }
+      }
+    }
+    return [...deduped.values()];
+  }, [
+    clipDocsQuery.data,
+    docsQuery.data,
+    inboxSpaceDocsQuery.data,
+    unreadDocsQuery.data,
+  ]);
   const allBindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
 
   const docsById = useMemo(() => new Map(allDocs.map((d) => [d.id, d])), [allDocs]);
@@ -221,13 +253,13 @@ export function useInboxTriage({
     for (const d of allDocs) {
       rec[d.id] = d.title;
     }
+    for (const b of allBindings) {
+      if (b.documentTitle) {
+        rec[b.documentId] = b.documentTitle;
+      }
+    }
     return rec;
-  }, [allDocs]);
-
-  const inboxSpaceId = useMemo(
-    () => spaces.find((s) => s.slug === "inbox")?.id ?? asSpaceId("spc_inbox"),
-    [spaces],
-  );
+  }, [allBindings, allDocs]);
 
   const researchSpaceId = useMemo(
     () =>
@@ -255,7 +287,7 @@ export function useInboxTriage({
   const {
     active: unifiedItems,
     snoozed: snoozedItems,
-    counts: tabCounts,
+    counts: rawTabCounts,
   } = useMemo(
     () =>
       buildUnifiedInboxEntries({
@@ -281,6 +313,26 @@ export function useInboxTriage({
       inboxLocalState.unreadMap,
     ],
   );
+
+  const tabCounts = useMemo(() => {
+    const serverUnreadDigest = summaryQuery.data?.unreadDigestDocsCount;
+    if (typeof serverUnreadDigest !== "number") {
+      return rawTabCounts;
+    }
+    const snoozedDigestCount = snoozedItems.filter((item) => item.kind === "digest").length;
+    const adjustedDigest = Math.max(
+      rawTabCounts.digest,
+      Math.max(0, serverUnreadDigest - snoozedDigestCount),
+    );
+    if (adjustedDigest === rawTabCounts.digest) {
+      return rawTabCounts;
+    }
+    return {
+      ...rawTabCounts,
+      digest: adjustedDigest,
+      all: rawTabCounts.exceptions + adjustedDigest + rawTabCounts.clips,
+    };
+  }, [rawTabCounts, snoozedItems, summaryQuery.data?.unreadDigestDocsCount]);
 
   const activeTab: InboxFilterTab =
     explicitRequestedTab ??

@@ -1550,6 +1550,9 @@ export const enUS: InkadeTranslationSchema = {
     agendaCalendarReadOnlyBadge: "Read-only",
     agendaExternalEventMeta: "{{calendar}} · Read-only",
     agendaExternalCount: "{{count}} external",
+    loadedOfTotal: "Showing {{loaded}} of {{total}} tasks (more available)",
+    loadMore: "Load more tasks",
+    loadingMore: "Loading more…",
   },
   threads: {
     title: "Threads Console",
@@ -1606,6 +1609,9 @@ export const enUS: InkadeTranslationSchema = {
     restoreFailed: "Failed to restore",
     hardDeletedToast: "Document permanently deleted",
     hardDeleteFailed: "Failed to permanently delete",
+    loadedCounter: "Showing {{loaded}} of {{total}}",
+    loadMore: "Load more",
+    loadingMore: "Loading more…",
   },
   dialogs: {
     createDocTitle: "New Document",

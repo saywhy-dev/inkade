@@ -247,8 +247,13 @@ export function useThreadsWorkspace({
     for (const doc of docsQuery.data ?? []) {
       rec[doc.id] = doc.title;
     }
+    for (const binding of bindingsQuery.data ?? []) {
+      if (binding.documentTitle) {
+        rec[binding.documentId] = binding.documentTitle;
+      }
+    }
     return rec;
-  }, [docsQuery.data]);
+  }, [bindingsQuery.data, docsQuery.data]);
 
   const conflicts = useMemo(
     () => detectBindingConflicts(bindingsQuery.data ?? []),
@@ -263,7 +268,11 @@ export function useThreadsWorkspace({
         kindFilter === "all" || conflict.bindings.some((b) => b.adeKind === kindFilter);
       if (!matchesKind) return false;
       if (!q) return true;
-      const docTitle = docMap.get(conflict.documentId)?.title ?? "";
+      const docTitle =
+        docTitlesRecord[conflict.documentId] ??
+        conflict.bindings.find((b) => b.documentTitle)?.documentTitle ??
+        docMap.get(conflict.documentId)?.title ??
+        "";
       return (
         docTitle.toLowerCase().includes(q) ||
         conflict.bindings.some(
@@ -273,7 +282,7 @@ export function useThreadsWorkspace({
         )
       );
     });
-  }, [conflicts, focusedConflictDocId, kindFilter, searchText, docMap]);
+  }, [conflicts, docMap, docTitlesRecord, focusedConflictDocId, kindFilter, searchText]);
 
   const filteredBindings = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -281,7 +290,7 @@ export function useThreadsWorkspace({
       .filter((b) => (kindFilter === "all" ? true : b.adeKind === kindFilter))
       .filter((b) => {
         if (!q) return true;
-        const docTitle = docMap.get(b.documentId)?.title ?? "";
+        const docTitle = b.documentTitle ?? docMap.get(b.documentId)?.title ?? "";
         return (
           b.title.toLowerCase().includes(q) ||
           (b.lastSummary ?? "").toLowerCase().includes(q) ||
