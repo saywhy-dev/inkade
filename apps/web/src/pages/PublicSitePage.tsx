@@ -419,7 +419,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
                   embeddedViewSnapshots={activeDocument.embeddedViews}
                   enableKeyboardNav={false}
                   hideTitleHeader
-                  onOpenWikilink={handleOpenWikilink}
+                  navigationActions={{ onOpenWikilink: handleOpenWikilink }}
                   readerFont={readerFont}
                   readerMeasure={typography.measure}
                   showToc

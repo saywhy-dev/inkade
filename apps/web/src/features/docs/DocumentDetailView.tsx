@@ -1,10 +1,8 @@
-import type { ViewQueryRequestInput } from "@inkade/core";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { ArticleEditor } from "@inkade/editor/article";
-import { DocumentFindBar, MarginaliaOverlay } from "@inkade/editor/core";
-import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import type { DocumentRecord, ViewQueryRequestInput } from "@inkade/core";
+import { DocumentFindBar } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
-import { useKatexStylesheet } from "../../lib/katex-css.ts";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   Button,
   cn,
@@ -19,931 +17,369 @@ import {
   MenuTrigger,
   ScrollArea,
 } from "@inkade/ui";
-import { PresentationModal } from "./PresentationModal.tsx";
 import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
-import { lazy, Suspense, useCallback } from "react";
-
-const LazyPdfStudyViewer = lazy(() =>
-  import("./PdfStudyViewer.tsx").then((mod) => ({ default: mod.PdfStudyViewer })),
-);
+import { useCallback } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
+import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import {
-  DocumentDetailSkeleton,
-  OutlineTreeSkeleton,
-} from "../shell/ViewSkeletons.tsx";
-import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
+import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
+import { selectDocumentHeaderBarProps, selectDocumentReviewPanelsProps } from "./document-detail-adapters.ts";
 import { DocumentHeaderBar } from "./DocumentHeaderBar.tsx";
 import { DocumentOutlineSidebarPanel } from "./DocumentOutlineSidebarPanel.tsx";
+import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import { DocumentReviewPanels } from "./DocumentReviewPanels.tsx";
-import {
-  DocumentShareDialog,
-  MobileTocDrawer,
-} from "./DocumentShareAndTocDrawers.tsx";
+import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
-import {
-  type DocumentDetailViewProps,
-  EMPTY_BINDINGS,
-  EMPTY_HIGHLIGHTS,
-} from "./types.ts";
-import { useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { PresentationModal } from "./PresentationModal.tsx";
+import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
+import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
 
 export type { DocumentDetailViewProps };
+
+function DocumentStatusFooter({
+  doc,
+  readingStats,
+  revisionCount,
+  onOpenRevisions,
+}: {
+  readonly doc: DocumentRecord;
+  readonly readingStats: DocumentDetailState["readingStats"];
+  readonly revisionCount: number;
+  readonly onOpenRevisions: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <footer className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-border/60 bg-background px-4 py-1.5 text-[11px] text-foreground/75 lg:px-6" data-testid="document-status-bar">
+      <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums">
+        {doc.kind !== "outline" && (
+          <>
+            <span className="truncate">{t("document.statusWordCharCount", { words: readingStats.wordCount, chars: readingStats.charCount })}</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline">{t("reader.readingTime", { minutes: readingStats.minutes })}</span>
+          </>
+        )}
+      </div>
+      <button className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground" onClick={onOpenRevisions} title={t("document.statusRevisionsCount", { count: revisionCount })} type="button">
+        <span>{t("common.version", { version: doc.version })}</span>
+      </button>
+    </footer>
+  );
+}
+
+function DocumentContextualAiButton({ onDispatch }: { readonly onDispatch: () => void }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="pointer-events-auto absolute right-5 bottom-4 z-10 hidden lg:block">
+      <Menu>
+        <MenuTrigger render={<Button aria-label={t("document.contextualAiAria")} className="rounded-full border border-border/60 bg-background/90 text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground" data-testid="document-contextual-ai-btn" size="icon-sm" title={t("document.contextualAiAria")} variant="ghost" />}>
+          <SparklesIcon className="size-3.5" />
+        </MenuTrigger>
+        <MenuPopup align="end" side="top">
+          <MenuItem onClick={() => useWorkspaceShellStore.getState().toggleRightRail("ask")}>
+            <ChatSquareIcon /><span>{t("document.contextualAskAction")}</span>
+          </MenuItem>
+          <MenuItem onClick={onDispatch}><PlaneIcon /><span>{t("document.contextualDispatchAction")}</span></MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
+  );
+}
+
+function DocumentDetailStage({
+  state,
+  doc,
+  onQueryInkadeView,
+  onIssueArtifactTicket,
+  onSubmitArtifactComment,
+  onOpenSecuritySettings,
+}: {
+  readonly state: DocumentDetailState;
+  readonly doc: DocumentRecord;
+  readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
+  readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
+  readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
+  readonly onOpenSecuritySettings: () => void;
+}): React.ReactElement {
+  const { t, client, navigation, queryClient } = state;
+
+  if (doc.kind === "outline") {
+    return (
+      <DocumentOutlineStage
+        activePdfAnnotationId={state.activePdfAnnotationId}
+        activePdfPage={state.activePdfPage}
+        bindings={state.bindingsQuery.data ?? []}
+        distillingPdfPage={state.distillingPdfPage}
+        doc={doc}
+        fetchPdfBytes={state.fetchPdfBytes}
+        highlightedNodeId={state.highlightedNodeId}
+        isPending={state.primaryOutlineNodesQuery.isPending}
+        isReadOnly={state.isReadOnly}
+        nodes={state.primaryOutlineNodesQuery.data ?? []}
+        onBatchMutate={async (ops) => { await state.handlePrimaryOutlineBatch(ops); }}
+        onClickTag={(tag) => navigation.openLibrary({ tag })}
+        onCopyBlockLink={(nodeId, deepLink) => state.handleCopyBlockLink(nodeId, deepLink)}
+        onCreateMirror={state.handleCreateOutlineMirror}
+        onCreatePdfAnnotation={state.handleCreatePdfAnnotation}
+        onDeletePdfAnnotation={state.handleDeletePdfAnnotation}
+        onDispatchNode={(node) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, nodeId: node.id, excerpt: node.contentText || node.contentMarkdown })}
+        onDistillPdfPage={state.handleDistillPdfPage}
+        onOpenBlockDeepLink={state.handleOpenBlockDeepLink}
+        onOpenDocument={(targetSlugOrId) => state.handleOpenWikilink(targetSlugOrId)}
+        onOpenMirroredSource={(mirrorId) => void state.handleOpenMirroredSource(mirrorId)}
+        onOpenPdfCitation={state.handleOpenPdfCitation}
+        onSearchWorkspaceNodes={state.handleSearchWorkspaceNodes}
+        pdfAsset={state.pdfAsset}
+        workspaceDocs={state.workspaceDocs}
+      />
+    );
+  }
+
+  if (state.editing) {
+    return (
+      <DocumentArticleEditStage
+        activeHighlightId={state.activeHighlightId}
+        autosaveStatus={state.autosaveStatus}
+        bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS}
+        bridgeSessions={state.onlineBridgeSessions}
+        commentsByHighlightId={state.commentsByHighlightId}
+        deliveryReceipts={state.deliveryReceipts}
+        doc={doc}
+        editorAnchorPositions={state.editorAnchorPositions}
+        editorHostRef={state.editorHostRef}
+        editorMode={state.editorMode}
+        editorRef={state.editorRef}
+        effectiveTheme={state.effectiveTheme}
+        findOpen={state.findOpen}
+        hasConflict={state.hasConflict}
+        highlightStatusFilter={state.highlightStatusFilter}
+        highlights={state.highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
+        isDirty={state.isDirty}
+        isReadOnly={state.isReadOnly}
+        onAddHighlightComment={state.handleAddHighlightComment}
+        onAiRewriteStream={({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
+          client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal })
+        }
+        onAskAgent={(anchor) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: anchor.quote, defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
+        onAskFromHighlight={(hl) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: { quote: hl.quote }, excerpt: hl.quote, defaultTitle: t("document.askPrefix", { quote: hl.quote.slice(0, 60) }) })}
+        onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
+        onChangeMarkdown={(next) => { state.latestDraftRef.current = next; state.setDraftMarkdown(next); state.setIsDirty(next !== state.canonicalEditorBody); }}
+        onCreateHighlight={(input) =>
+          state.createHighlightMutation.mutate({
+            quote: input.quote,
+            prefixContext: input.prefixContext,
+            suffixContext: input.suffixContext,
+            color: input.color,
+            ...(input.noteMarkdown !== undefined ? { noteMarkdown: input.noteMarkdown } : {}),
+          })
+        }
+        onCreateLinkedDocument={async ({ title, kind }) => {
+          try {
+            const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === "article" ? `# ${title}\n\n` : undefined });
+            await queryClient.refetchQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+            inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
+            return { id: created.id, title: created.title };
+          } catch (err) {
+            inkadeNotifier.error(t("document.createDocFailed"), err);
+            return null;
+          }
+        }}
+        onCreateMissingDoc={(title) => state.createMissingDocMutation.mutate(title)}
+        onDeleteHighlight={(id) => state.deleteHighlightMutation.mutate(id)}
+        onDispatchAde={({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
+        onFindOpenChange={state.setFindOpen}
+        onFocusTitle={() => state.titleRef.current?.focusEnd()}
+        onHighlightSelection={({ quote, color }) => state.createHighlightMutation.mutate({ quote, prefixContext: "", suffixContext: "", color })}
+        onIssueArtifactTicket={onIssueArtifactTicket}
+        onModeChange={state.setEditorMode}
+        onOpenAiSettings={() => navigation.openSettings?.("rag")}
+        onOpenBinding={(binding) => state.openBindingTarget(binding)}
+        onOpenDocument={(targetId) => navigation.openDocument(targetId)}
+        onOpenSecuritySettings={onOpenSecuritySettings}
+        onOpenWikilink={state.handleOpenWikilink}
+        onQueryInkadeView={onQueryInkadeView}
+        onReopenHighlight={(highlightId) => state.reopenHighlightMutation.mutate({ highlightId, documentId: doc.id })}
+        onResolveConflict={() => state.openInspectorTarget("revisions")}
+        onResolveHighlight={(highlightId) => state.resolveHighlightMutation.mutate({ highlightId, documentId: doc.id })}
+        onSave={state.handleImmediateSave}
+        onScrollToHighlight={state.scrollToHighlight}
+        onSelectHighlight={(hlId) => state.setActiveHighlightId(hlId)}
+        onSendToAgent={state.handleSendHighlightToAgent}
+        onShowToolbarChange={state.setShowFormatBar}
+        onStatusFilterChange={state.setHighlightStatusFilter}
+        onSubmitArtifactComment={onSubmitArtifactComment}
+        onUpdateHighlight={(highlightId, patch) => state.updateHighlightMutation.mutate({ highlightId, patch })}
+        onUploadFile={async (file) => {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const uploaded = await client.attachments.upload({ documentId: doc.id, filename: file.name, mimeType: file.type || "application/octet-stream", data: bytes });
+          return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
+        }}
+        replyingHighlightId={state.addCommentMutation.isPending ? (state.addCommentMutation.variables?.highlightId ?? null) : null}
+        saving={state.saveMutation.isPending}
+        sendingHighlightId={state.sendHighlightToAgentMutation.isPending ? (state.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null}
+        showFormatBar={state.showFormatBar}
+        showInlineMarginalia={state.inspectorOpen || state.isSplitOpen || !state.isXlUp}
+        showRailMarginalia={!state.inspectorOpen && !state.isSplitOpen}
+        spaces={state.spaces}
+        templates={state.templatesQuery.data ?? []}
+        typographyPrefs={state.typographyPrefs}
+        workspaceDocs={state.workspaceDocs}
+      />
+    );
+  }
+
+  return (
+    <ArticleReader
+      activeHighlightId={state.activeHighlightId}
+      agentActions={{
+        onAskAgent: (anchor) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: anchor.quote, defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) }),
+        onMarkAgentUpdateRead: () => state.markAgentReadMutation.mutate(),
+        onOpenBinding: (binding) => state.openBindingTarget(binding),
+        onSendToAgent: state.handleSendHighlightToAgent,
+        onViewDiff: () => { state.setReviewMode("inline"); state.setShowAgentDiff((prev) => !prev); },
+      }}
+      artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
+      bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS}
+      bridgeSessions={state.onlineBridgeSessions}
+      commentsByHighlightId={state.commentsByHighlightId}
+      deliveryReceipts={state.deliveryReceipts}
+      document={{ ...doc, unreadAgentUpdate: false }}
+      enableKeyboardNav={!state.showAgentDiff}
+      hideTitleHeader
+      highlightActions={{
+        onAddComment: state.handleAddHighlightComment,
+        onCreate: (input) =>
+          state.createHighlightMutation.mutate({
+            quote: input.quote,
+            prefixContext: input.prefixContext,
+            suffixContext: input.suffixContext,
+            color: input.color,
+            ...(input.noteMarkdown !== undefined ? { noteMarkdown: input.noteMarkdown } : {}),
+          }),
+        onDelete: (id) => state.deleteHighlightMutation.mutate(id),
+        onReopen: (highlightId) => state.reopenHighlightMutation.mutate({ highlightId, documentId: doc.id }),
+        onResolve: (highlightId) => state.resolveHighlightMutation.mutate({ highlightId, documentId: doc.id }),
+        onSelect: (hlId) => state.setActiveHighlightId(hlId),
+        onSelectionQuoteChange: state.setSelectedReaderQuote,
+        onStatusFilterChange: state.setHighlightStatusFilter,
+        onUpdate: (highlightId, patch) => state.updateHighlightMutation.mutate({ highlightId, patch }),
+      }}
+      highlights={state.highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
+      navigationActions={{
+        onCreateMissingDoc: (title) => state.createMissingDocMutation.mutate(title),
+        onExcerptToDaily: (anchor, mdQuote) => void state.handleExcerptToDaily(anchor, mdQuote),
+        onOpenDocument: (targetId) => navigation.openDocument(targetId),
+        onOpenSecuritySettings,
+        onOpenWikilink: state.handleOpenWikilink,
+      }}
+      onChangeTypographyPrefs={state.handleTypographyChange}
+      readOnly={state.isReadOnly}
+      readerFont={state.typographyPrefs.fontFamily}
+      readerFontSize={state.typographyPrefs.fontSize}
+      readerMeasure={state.typographyPrefs.measure}
+      replyingHighlightId={state.addCommentMutation.isPending ? (state.addCommentMutation.variables?.highlightId ?? null) : null}
+      sendingHighlightId={state.sendHighlightToAgentMutation.isPending ? (state.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null}
+      showMarginaliaRail={!state.inspectorOpen && !state.isSplitOpen}
+      showToc={false}
+      spaces={state.spaces}
+      statusFilter={state.highlightStatusFilter}
+      suppressInnerSepiaBox
+      theme={state.effectiveTheme}
+      typographyPrefs={state.typographyPrefs}
+      workspaceDocs={state.workspaceDocs}
+    />
+  );
+}
 
 export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
   useKatexStylesheet();
   const state = useDocumentDetailState(props);
-  const {
-    t,
-    client,
-    navigation,
-    environment,
-    queryClient,
-    isReadOnly,
-    inspectorOpen,
-    effectiveTheme,
-    typographyPrefs,
-    readerMeasure,
-    isLgUp,
-    isXlUp,
-    editorMode,
-    setEditorMode,
-    showFormatBar,
-    setShowFormatBar,
-    findOpen,
-    setFindOpen,
-    highlightedNodeId,
-    activeHighlightId,
-    setActiveHighlightId,
-    highlightStatusFilter,
-    setHighlightStatusFilter,
-    setSelectedReaderQuote,
-    commentsByHighlightId,
-    onlineBridgeSessions,
-    showAgentDiff,
-    setShowAgentDiff,
-    setReviewMode,
-    hasConflict,
-    dispatchTarget,
-    setDispatchTarget,
-    mobileTocOpen,
-    setMobileTocOpen,
-    shareOpen,
-    setShareOpen,
-    primaryScrollRef,
-    primaryContentRef,
-    editorRef,
-    titleRef,
-    activeHeadingStore,
-    latestDraftRef,
-    setDraftMarkdown,
-    isDirty,
-    setIsDirty,
-    autosaveStatus,
-    editorHostRef,
-    editorAnchorPositions,
-    splitMode,
-    spaces,
-    workspaceDocs,
-    docQuery,
-    doc,
-    pdfAsset,
-    activePdfPage,
-    activePdfAnnotationId,
-    distillingPdfPage,
-    fetchPdfBytes,
-    handleCreatePdfAnnotation,
-    handleDeletePdfAnnotation,
-    handleDistillPdfPage,
-    handleOpenPdfCitation,
-    handleSearchWorkspaceNodes,
-    handleCreateOutlineMirror,
-    handleCopyBlockLink,
-    handleOpenBlockDeepLink,
-    handleOpenMirroredSource,
-    editing,
-    bindingsQuery,
-    highlightsQuery,
-    templatesQuery,
-    primaryOutlineNodesQuery,
-    shareLinksQuery,
-    canonicalEditorBody,
-    toc,
-    readingStats,
-    embeddedInList,
-    isSplitOpen,
-    activeShareLinks,
-    buildPublicShareUrl,
-    revisionCount,
-    openDispatch,
-    openBindingTarget,
-    handleTypographyChange,
-    handleImmediateSave,
-    handleOpenWikilink,
-    scrollToHeading,
-    scrollToHighlight,
-    handleOpenThreadsTab,
-    quickShareMutation,
-    revokeShareLinkMutation,
-    handlePrimaryOutlineBatch,
-    saveMutation,
-    markAgentReadMutation,
-    createHighlightMutation,
-    updateHighlightMutation,
-    deleteHighlightMutation,
-    deliveryReceipts,
-    addCommentMutation,
-    sendHighlightToAgentMutation,
-    handleAddHighlightComment,
-    handleSendHighlightToAgent,
-    resolveHighlightMutation,
-    reopenHighlightMutation,
-    createMissingDocMutation,
-    handleExcerptToDaily,
-    openInspectorTarget,
-  } = state;
+  const { t, client, navigation, environment, docQuery, doc } = state;
 
-  const handleQueryInkadeView = useCallback(
-    (spec: ViewQueryRequestInput) => client.views.query(spec),
-    [client],
-  );
-
+  const handleQueryInkadeView = useCallback((spec: ViewQueryRequestInput) => client.views.query(spec), [client]);
   const handleIssueArtifactTicket = useCallback(
-    (artifactId: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) =>
-      client.artifacts.issueSandboxTicket(artifactId),
+    (artifactId: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) => client.artifacts.issueSandboxTicket(artifactId),
     [client],
   );
-
   const handleSubmitArtifactComment = useCallback(
-    (
-      artifactId: Parameters<typeof client.artifacts.submitComment>[0],
-      input: Parameters<typeof client.artifacts.submitComment>[1],
-    ) => client.artifacts.submitComment(artifactId, input),
+    (artifactId: Parameters<typeof client.artifacts.submitComment>[0], input: Parameters<typeof client.artifacts.submitComment>[1]) =>
+      client.artifacts.submitComment(artifactId, input),
     [client],
   );
+  const handleOpenSecuritySettings = useCallback(() => navigation.openSettings?.("security"), [navigation]);
 
-  const handleOpenSecuritySettings = useCallback(() => {
-    navigation.openSettings?.("security");
-  }, [navigation]);
-
-  const wrapWorkspace = (
-    content: React.ReactElement,
-    header?: React.ReactElement,
-  ): React.ReactElement =>
-    embeddedInList ? (
-      content
-    ) : (
+  const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement =>
+    state.embeddedInList ? content : (
       <WorkspaceLayout
         header={header}
         paneManaged
-        {...(doc
-          ? {
-              rightRail: {
-                toc: (
-                  <DocumentOutlineSidebarPanel
-                    bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-                    highlights={highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
-                    onOpenThreadsTab={handleOpenThreadsTab}
-                    onScrollToHeading={scrollToHeading}
-                    onScrollToHighlight={scrollToHighlight}
-                    store={activeHeadingStore}
-                    toc={toc}
-                  />
-                ),
-                inspectorDocument: doc,
-              },
-            }
-          : {})}
-      >
-        {content}
-      </WorkspaceLayout>
+        {...(doc ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={state.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={state.scrollToHeading} onScrollToHighlight={state.scrollToHighlight} store={state.activeHeadingStore} toc={state.toc} />, inspectorDocument: doc } } : {})}
+      >{content}</WorkspaceLayout>
     );
 
-  if (docQuery.isPending) {
-    return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={isLgUp && splitMode !== "closed"} />);
-  }
-
+  if (docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && state.splitMode !== "closed"} />);
   if (docQuery.isError) {
     return wrapWorkspace(
       <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
         <Empty className="w-full rounded-xl border border-dashed py-12">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <DangerTriangleIcon />
-            </EmptyMedia>
-            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-            <EmptyDescription>
-              {docQuery.error instanceof Error
-                ? docQuery.error.message
-                : t("document.loadFailedDesc")}
-            </EmptyDescription>
-          </EmptyHeader>
-          <Button onClick={() => void docQuery.refetch()} size="sm">
-            {t("common.retry")}
-          </Button>
+          <EmptyHeader><EmptyMedia variant="icon"><DangerTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
+          <Button onClick={() => void docQuery.refetch()} size="sm">{t("common.retry")}</Button>
         </Empty>
       </div>,
     );
   }
+  if (!doc) return wrapWorkspace(<div className="p-8 text-center text-sm text-muted-foreground">{t("document.notFoundOrForbidden")}</div>);
+  if (doc.kind === "outline" && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} readonly={state.isReadOnly} />;
 
-  if (!doc) {
-    return wrapWorkspace(
-      <div className="p-8 text-center text-sm text-muted-foreground">
-        {t("document.notFoundOrForbidden")}
-      </div>,
-    );
-  }
-
-  if (doc.kind === "outline" && doc.dailyDate) {
-    return (
-      <DailyOutlineView
-        date={doc.dailyDate}
-        embedded={embeddedInList}
-        readonly={isReadOnly}
-      />
-    );
-  }
-
-  const primaryScrollContent = (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      {embeddedInList && <DocumentHeaderBar part="bar" state={state} />}
-
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <ScrollArea
-          className="h-full min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:max-w-full"
-          overscrollContain
-          viewportClassName="overflow-x-hidden"
-          viewportRef={primaryScrollRef}
-        >
-          <div
-            className={cn(
-              "min-h-full w-full min-w-0 max-w-full",
-              typographyPrefs.paper === "sepia" && "inkade-paper-sepia",
-            )}
-            data-paper={typographyPrefs.paper === "sepia" ? "sepia" : undefined}
-            data-slot="document-canvas"
-          >
-            <div className="w-full min-w-0 max-w-full px-4 lg:px-8">
-              <div
-                className={cn(
-                  "mx-auto flex w-full min-w-0 max-w-full flex-col gap-3 pb-6",
-                  !pdfAsset && !embeddedInList ? "pt-6 sm:pt-10" : "pt-3",
-                  pdfAsset
-                    ? "max-w-none"
-                    : isSplitOpen
-                      ? "max-w-4xl"
-                      : readerMeasure === "full"
-                        ? cn("max-w-none", toc.length >= 2 && "xl:pr-16")
-                        : readerMeasure === "88ch"
-                          ? "max-w-[920px]"
-                          : readerMeasure === "65ch"
-                            ? "max-w-[680px]"
-                            : "max-w-[760px]",
-                )}
-              >
-              <DocumentHeaderBar part="hero" state={state} />
-
-              <DocumentReviewPanels state={state} />
-
-              <div className="relative flex min-w-0 max-w-full items-start gap-4">
-              <div
-                className="min-w-0 max-w-full flex-1"
-                data-reader-font={typographyPrefs.fontFamily}
-                data-reader-measure={typographyPrefs.measure}
-                ref={primaryContentRef}
-                style={{
-                  fontFamily:
-                    typographyPrefs.fontFamily === "serif"
-                      ? "var(--font-serif)"
-                      : typographyPrefs.fontFamily === "mono"
-                        ? "var(--font-mono)"
-                        : undefined,
-                }}
-              >
-                {(doc.kind === "outline" || !editing) && (
-                  <DocumentFindBar
-                    canReplace={false}
-                    containerRef={primaryContentRef}
-                    onClose={() => setFindOpen(false)}
-                    open={findOpen}
-                  />
-                )}
-                {doc.kind === "outline" ? (
-                  primaryOutlineNodesQuery.isPending ? (
-                    <OutlineTreeSkeleton rows={6} showToolbar />
-                  ) : pdfAsset ? (
-                    <div
-                      className="grid grid-cols-1 gap-4 lg:grid-cols-2"
-                      data-slot="pdf-study-split"
-                    >
-                      <div className="flex h-[65vh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border/80 bg-muted/20 lg:sticky lg:top-3 lg:h-[calc(100vh-10.5rem)]">
-                        <Suspense
-                          fallback={
-                            <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
-                              {t("pdfStudy.loadingPdf")}
-                            </div>
-                          }
-                        >
-                          <LazyPdfStudyViewer
-                            annotations={pdfAsset.annotations}
-                            assetId={pdfAsset.id}
-                            distillingPage={distillingPdfPage}
-                            fetchPdfBytes={fetchPdfBytes}
-                            focusAnnotationId={activePdfAnnotationId}
-                            focusPage={activePdfPage}
-                            onCreateAnnotation={handleCreatePdfAnnotation}
-                            onDeleteAnnotation={handleDeletePdfAnnotation}
-                            onDistillPage={handleDistillPdfPage}
-                            readOnly={isReadOnly}
-                          />
-                        </Suspense>
-                      </div>
-                      <div className="min-w-0">
-                        <ProseMirrorOutlineEditor
-                          bindings={bindingsQuery.data ?? []}
-                          documentId={doc.id}
-                          hideRootBreadcrumbTitle
-                          highlightedNodeId={highlightedNodeId}
-                          nodes={primaryOutlineNodesQuery.data ?? []}
-                          onBatchMutate={handlePrimaryOutlineBatch}
-                          onClickTag={(tag) => navigation.openLibrary({ tag })}
-                          onCopyBlockLink={(nodeId, deepLink) =>
-                            handleCopyBlockLink(nodeId, deepLink)
-                          }
-                          onCreateMirror={handleCreateOutlineMirror}
-                          onDispatchToAde={(node) =>
-                            openDispatch({
-                              documentId: doc.id,
-                              documentTitle: doc.title,
-                              nodeId: node.id,
-                              excerpt: node.contentText || node.contentMarkdown,
-                            })
-                          }
-                          onOpenBlockDeepLink={handleOpenBlockDeepLink}
-                          onOpenDocument={(targetSlugOrId) => handleOpenWikilink(targetSlugOrId)}
-                          onOpenMirroredSource={(mirrorId) => void handleOpenMirroredSource(mirrorId)}
-                          onOpenPdfCitation={handleOpenPdfCitation}
-                          onSearchWorkspaceNodes={handleSearchWorkspaceNodes}
-                          readOnly={isReadOnly}
-                          rootTitle={doc.title}
-                          workspaceDocs={workspaceDocs}
-                        />
-                        {(primaryOutlineNodesQuery.data ?? []).length <= 1 ? (
-                          <p className="mt-3 rounded-lg border border-dashed border-border/75 bg-muted/15 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                            {t("pdfStudy.outlineCompanionHint")}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : (
-                    <ProseMirrorOutlineEditor
-                      bindings={bindingsQuery.data ?? []}
-                      documentId={doc.id}
-                      hideRootBreadcrumbTitle
-                      highlightedNodeId={highlightedNodeId}
-                      nodes={primaryOutlineNodesQuery.data ?? []}
-                      onBatchMutate={handlePrimaryOutlineBatch}
-                      onClickTag={(tag) => navigation.openLibrary({ tag })}
-                      onCopyBlockLink={(nodeId, deepLink) =>
-                        handleCopyBlockLink(nodeId, deepLink)
-                      }
-                      onCreateMirror={handleCreateOutlineMirror}
-                      onDispatchToAde={(node) =>
-                        openDispatch({
-                          documentId: doc.id,
-                          documentTitle: doc.title,
-                          nodeId: node.id,
-                          excerpt: node.contentText || node.contentMarkdown,
-                        })
-                      }
-                      onOpenBlockDeepLink={handleOpenBlockDeepLink}
-                      onOpenDocument={(targetSlugOrId) => handleOpenWikilink(targetSlugOrId)}
-                      onOpenMirroredSource={(mirrorId) => void handleOpenMirroredSource(mirrorId)}
-                      onOpenPdfCitation={handleOpenPdfCitation}
-                      onSearchWorkspaceNodes={handleSearchWorkspaceNodes}
-                      readOnly={isReadOnly}
-                      rootTitle={doc.title}
-                      workspaceDocs={workspaceDocs}
-                    />
-                  )
-                ) : editing ? (
-                  <div className="flex min-w-0 max-w-full items-start gap-6">
-                    <div className="min-w-0 max-w-full flex-1" ref={editorHostRef}>
-                      <ArticleEditor
-                        activeHighlightId={activeHighlightId}
-                        autosaveStatus={autosaveStatus}
-                        bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-                        borderless
-                        defaultShowToolbar={false}
-                        document={doc}
-                        findOpen={findOpen}
-                        fontSize={typographyPrefs.fontSize}
-                        hasVersionConflict={hasConflict}
-                        hideTopChrome
-                        highlights={highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
-                        isDirty={isDirty}
-                        mentionDocuments={workspaceDocs}
-                        mode={editorMode}
-                        onAiRewriteStream={({
-                          action,
-                          prompt,
-                          selectedText,
-                          fullMarkdown,
-                          onDelta,
-                          signal,
-                        }) =>
-                          client.ai.rewriteStream(
-                            {
-                              documentId: doc.id,
-                              docTitle: doc.title,
-                              action,
-                              ...(prompt ? { prompt } : {}),
-                              selectedText,
-                              contextMarkdown: fullMarkdown,
-                            },
-                            { onDelta, signal },
-                          )
-                        }
-                        onAskAgent={(anchor) =>
-                          openDispatch({
-                            documentId: doc.id,
-                            documentTitle: doc.title,
-                            selectionAnchor: anchor,
-                            excerpt: anchor.quote,
-                            defaultTitle: t("document.askPrefix", {
-                              quote: anchor.quote.slice(0, 60),
-                            }),
-                          })
-                        }
-                        onBindAdeThread={(query) =>
-                          openDispatch({
-                            documentId: doc.id,
-                            documentTitle: doc.title,
-                            excerpt: query.trim() || doc.title,
-                            defaultTitle: query.trim() || doc.title,
-                          })
-                        }
-                        onChangeMarkdown={(next) => {
-                          latestDraftRef.current = next;
-                          setDraftMarkdown(next);
-                          setIsDirty(next !== canonicalEditorBody);
-                        }}
-                        onCreateHighlight={(input) =>
-                          createHighlightMutation.mutate({
-                            quote: input.quote,
-                            prefixContext: input.prefixContext,
-                            suffixContext: input.suffixContext,
-                            color: input.color,
-                            ...(input.noteMarkdown !== undefined
-                              ? { noteMarkdown: input.noteMarkdown }
-                              : {}),
-                          })
-                        }
-                        onCreateLinkedDocument={async ({ title, kind }) => {
-                          try {
-                            const created = await client.documents.create({
-                              spaceId: doc.spaceId,
-                              kind,
-                              title,
-                              contentMarkdown: kind === "article" ? `# ${title}\n\n` : undefined,
-                            });
-                            await queryClient.refetchQueries({
-                              queryKey: [...inkadeQueryKeys.all, "documents"],
-                            });
-                            void queryClient.invalidateQueries({
-                              queryKey: inkadeQueryKeys.workspaceSummary(),
-                            });
-                            inkadeNotifier.success(
-                              t("document.createdFromWikilink", { title: created.title }),
-                            );
-                            return { id: created.id, title: created.title };
-                          } catch (err) {
-                            inkadeNotifier.error(t("document.createDocFailed"), err);
-                            return null;
-                          }
-                        }}
-                        onCreateMissingDoc={(title) => createMissingDocMutation.mutate(title)}
-                        onDispatchAde={({ anchor, instruction }) =>
-                          openDispatch({
-                            documentId: doc.id,
-                            documentTitle: doc.title,
-                            selectionAnchor: anchor,
-                            excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote,
-                            defaultTitle: instruction
-                              ? instruction.slice(0, 72)
-                              : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-                          })
-                        }
-                        onFindOpenChange={setFindOpen}
-                        onFocusTitle={() => titleRef.current?.focusEnd()}
-                        onHighlightSelection={({ quote, color }) =>
-                          createHighlightMutation.mutate({
-                            quote,
-                            prefixContext: "",
-                            suffixContext: "",
-                            color,
-                          })
-                        }
-                        onIssueArtifactTicket={handleIssueArtifactTicket}
-                        onModeChange={setEditorMode}
-                        onOpenAiSettings={() => navigation.openSettings?.("rag")}
-                        onOpenBinding={(binding) => {
-                          openBindingTarget(binding);
-                        }}
-                        onOpenDocument={(targetId) => navigation.openDocument(targetId)}
-                        onOpenSecuritySettings={handleOpenSecuritySettings}
-                        onOpenWikilink={handleOpenWikilink}
-                        onQueryInkadeView={handleQueryInkadeView}
-                        onSubmitArtifactComment={handleSubmitArtifactComment}
-                        onResolveConflict={() => openInspectorTarget("revisions")}
-                        onSave={handleImmediateSave}
-                        onSelectHighlight={(hlId) => setActiveHighlightId(hlId)}
-                        onShowToolbarChange={setShowFormatBar}
-                        onUploadFile={async (file) => {
-                          const bytes = new Uint8Array(await file.arrayBuffer());
-                          const uploaded = await client.attachments.upload({
-                            documentId: doc.id,
-                            filename: file.name,
-                            mimeType: file.type || "application/octet-stream",
-                            data: bytes,
-                          });
-                          return {
-                            url: uploaded.downloadUrl,
-                            filename: uploaded.attachment.filename,
-                          };
-                        }}
-                        paperMode={typographyPrefs.paper}
-                        readerFont={typographyPrefs.fontFamily}
-                        readerMeasure={typographyPrefs.measure}
-                        ref={editorRef}
-                        saving={saveMutation.isPending}
-                        serverSyncToken={doc.updatedAt}
-                        showToolbar={showFormatBar}
-                        spaces={spaces}
-                        stripDuplicateTitle
-                        suppressInnerSepiaBox
-                        templates={templatesQuery.data ?? []}
-                        theme={effectiveTheme}
-                        workspaceDocs={workspaceDocs}
-                      />
-
-                      {(inspectorOpen || isSplitOpen || !isXlUp) &&
-                        ((highlightsQuery.data ?? EMPTY_HIGHLIGHTS).length > 0 ||
-                          (bindingsQuery.data ?? EMPTY_BINDINGS).some((b) =>
-                            Boolean(b.selectionAnchor?.quote),
-                          )) && (
-                          <MarginaliaOverlay
-                            activeHighlightId={activeHighlightId}
-                            anchorPositions={editorAnchorPositions}
-                            bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-                            bridgeSessions={onlineBridgeSessions}
-                            commentsByHighlightId={commentsByHighlightId}
-                            deliveryReceipts={deliveryReceipts}
-                            highlights={highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
-                            mode="inline"
-                            onAddComment={handleAddHighlightComment}
-                            onAskFromHighlight={(hl) =>
-                              openDispatch({
-                                documentId: doc.id,
-                                documentTitle: doc.title,
-                                selectionAnchor: { quote: hl.quote },
-                                excerpt: hl.quote,
-                                defaultTitle: t("document.askPrefix", {
-                                  quote: hl.quote.slice(0, 60),
-                                }),
-                              })
-                            }
-                            onDeleteHighlight={(id) => deleteHighlightMutation.mutate(id)}
-                            onOpenBinding={(binding) => {
-                              openBindingTarget(binding);
-                            }}
-                            onReopenHighlight={(highlightId) =>
-                              reopenHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                            }
-                            onResolveHighlight={(highlightId) =>
-                              resolveHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                            }
-                            onSelectHighlight={scrollToHighlight}
-                            onSendToAgent={handleSendHighlightToAgent}
-                            onStatusFilterChange={setHighlightStatusFilter}
-                            onUpdateHighlight={(highlightId, patch) =>
-                              updateHighlightMutation.mutate({ highlightId, patch })
-                            }
-                            readOnly={isReadOnly}
-                            replyingHighlightId={
-                              addCommentMutation.isPending
-                                ? (addCommentMutation.variables?.highlightId ?? null)
-                                : null
-                            }
-                            sendingHighlightId={
-                              sendHighlightToAgentMutation.isPending
-                                ? (sendHighlightToAgentMutation.variables?.highlightId ?? null)
-                                : null
-                            }
-                            statusFilter={highlightStatusFilter}
-                          />
-                        )}
-                    </div>
-
-                    {!inspectorOpen &&
-                      !isSplitOpen &&
-                      ((highlightsQuery.data ?? EMPTY_HIGHLIGHTS).length > 0 ||
-                        (bindingsQuery.data ?? EMPTY_BINDINGS).some((b) =>
-                          Boolean(b.selectionAnchor?.quote),
-                        )) && (
-                        <div className="hidden flex-col gap-6 xl:flex">
-                          <MarginaliaOverlay
-                            activeHighlightId={activeHighlightId}
-                            anchorPositions={editorAnchorPositions}
-                            bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-                            bridgeSessions={onlineBridgeSessions}
-                            commentsByHighlightId={commentsByHighlightId}
-                            deliveryReceipts={deliveryReceipts}
-                            highlights={highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
-                            mode="rail"
-                            onAddComment={handleAddHighlightComment}
-                            onAskFromHighlight={(hl) =>
-                              openDispatch({
-                                documentId: doc.id,
-                                documentTitle: doc.title,
-                                selectionAnchor: { quote: hl.quote },
-                                excerpt: hl.quote,
-                                defaultTitle: t("document.askPrefix", {
-                                  quote: hl.quote.slice(0, 60),
-                                }),
-                              })
-                            }
-                            onDeleteHighlight={(id) => deleteHighlightMutation.mutate(id)}
-                            onOpenBinding={(binding) => {
-                              openBindingTarget(binding);
-                            }}
-                            onReopenHighlight={(highlightId) =>
-                              reopenHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                            }
-                            onResolveHighlight={(highlightId) =>
-                              resolveHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                            }
-                            onSelectHighlight={scrollToHighlight}
-                            onSendToAgent={handleSendHighlightToAgent}
-                            onStatusFilterChange={setHighlightStatusFilter}
-                            onUpdateHighlight={(highlightId, patch) =>
-                              updateHighlightMutation.mutate({ highlightId, patch })
-                            }
-                            readOnly={isReadOnly}
-                            replyingHighlightId={
-                              addCommentMutation.isPending
-                                ? (addCommentMutation.variables?.highlightId ?? null)
-                                : null
-                            }
-                            sendingHighlightId={
-                              sendHighlightToAgentMutation.isPending
-                                ? (sendHighlightToAgentMutation.variables?.highlightId ?? null)
-                                : null
-                            }
-                            statusFilter={highlightStatusFilter}
-                          />
-                        </div>
-                      )}
-                  </div>
-                ) : (
-                  <ArticleReader
-                    activeHighlightId={activeHighlightId}
-                    bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-                    bridgeSessions={onlineBridgeSessions}
-                    commentsByHighlightId={commentsByHighlightId}
-                    deliveryReceipts={deliveryReceipts}
-                    document={{ ...doc, unreadAgentUpdate: false }}
-                    enableKeyboardNav={!showAgentDiff}
-                    hideTitleHeader
-                    highlights={highlightsQuery.data ?? EMPTY_HIGHLIGHTS}
-                    onAddComment={handleAddHighlightComment}
-                    onAskAgent={(anchor) =>
-                      openDispatch({
-                        documentId: doc.id,
-                        documentTitle: doc.title,
-                        selectionAnchor: anchor,
-                        excerpt: anchor.quote,
-                        defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-                      })
-                    }
-                    onChangeTypographyPrefs={handleTypographyChange}
-                    onCreateHighlight={(input) => createHighlightMutation.mutate(input)}
-                    onCreateMissingDoc={(title) => createMissingDocMutation.mutate(title)}
-                    onDeleteHighlight={(id) => deleteHighlightMutation.mutate(id)}
-                    onExcerptToDaily={(anchor, mdQuote) =>
-                      void handleExcerptToDaily(anchor, mdQuote)
-                    }
-                    onIssueArtifactTicket={handleIssueArtifactTicket}
-                    onMarkAgentUpdateRead={() => markAgentReadMutation.mutate()}
-                    onOpenBinding={(binding) => {
-                      openBindingTarget(binding);
-                    }}
-                    onOpenDocument={(targetId) => navigation.openDocument(targetId)}
-                    onOpenSecuritySettings={handleOpenSecuritySettings}
-                    onOpenWikilink={handleOpenWikilink}
-                    onQueryInkadeView={handleQueryInkadeView}
-                    onReopenHighlight={(highlightId) =>
-                      reopenHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                    }
-                    onResolveHighlight={(highlightId) =>
-                      resolveHighlightMutation.mutate({ highlightId, documentId: doc.id })
-                    }
-                    onSelectHighlight={(hlId) => setActiveHighlightId(hlId)}
-                    onSelectionQuoteChange={setSelectedReaderQuote}
-                    onSendToAgent={handleSendHighlightToAgent}
-                    onStatusFilterChange={setHighlightStatusFilter}
-                    onSubmitArtifactComment={handleSubmitArtifactComment}
-                    onUpdateHighlight={(highlightId, patch) =>
-                      updateHighlightMutation.mutate({ highlightId, patch })
-                    }
-                    onViewDiff={() => {
-                      setReviewMode("inline");
-                      setShowAgentDiff((prev) => !prev);
-                    }}
-                    readOnly={isReadOnly}
-                    readerFont={typographyPrefs.fontFamily}
-                    readerFontSize={typographyPrefs.fontSize}
-                    readerMeasure={typographyPrefs.measure}
-                    replyingHighlightId={
-                      addCommentMutation.isPending
-                        ? (addCommentMutation.variables?.highlightId ?? null)
-                        : null
-                    }
-                    sendingHighlightId={
-                      sendHighlightToAgentMutation.isPending
-                        ? (sendHighlightToAgentMutation.variables?.highlightId ?? null)
-                        : null
-                    }
-                    showMarginaliaRail={!inspectorOpen && !isSplitOpen}
-                    showToc={false}
-                    spaces={spaces}
-                    statusFilter={highlightStatusFilter}
-                    suppressInnerSepiaBox
-                    theme={effectiveTheme}
-                    typographyPrefs={typographyPrefs}
-                    workspaceDocs={workspaceDocs}
-                  />
-                )}
-              </div>
-            </div>
-            </div>
-            </div>
-          </div>
-        </ScrollArea>
-
-        {doc.kind !== "outline" && toc.length >= 2 && (
-          <div className="pointer-events-auto absolute top-14 right-3 z-10 hidden xl:block">
-            <OutlineTickScrubber
-              ariaLabel={t("reader.tickScrubberAria")}
-              isSplitOpen={isSplitOpen}
-              onScrollToHeading={scrollToHeading}
-              outlineTitle={t("reader.sidebarOutlineTitle")}
-              store={activeHeadingStore}
-              toc={toc}
-            />
-          </div>
-        )}
-
-        {!environment.embed && !isReadOnly && doc.kind !== "outline" && (
-          <div className="pointer-events-auto absolute right-5 bottom-4 z-10 hidden lg:block">
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("document.contextualAiAria")}
-                    className="rounded-full border border-border/60 bg-background/90 text-muted-foreground shadow-xs backdrop-blur-xs hover:text-foreground"
-                    data-testid="document-contextual-ai-btn"
-                    size="icon-sm"
-                    title={t("document.contextualAiAria")}
-                    variant="ghost"
-                  />
-                }
-              >
-                <SparklesIcon className="size-3.5" />
-              </MenuTrigger>
-              <MenuPopup align="end" side="top">
-                <MenuItem
-                  onClick={() => useWorkspaceShellStore.getState().toggleRightRail("ask")}
-                >
-                  <ChatSquareIcon />
-                  <span>{t("document.contextualAskAction")}</span>
-                </MenuItem>
-                <MenuItem
-                  onClick={() =>
-                    openDispatch({
-                      documentId: doc.id,
-                      documentTitle: doc.title,
-                      excerpt: doc.excerpt || doc.contentText.slice(0, 240),
-                    })
-                  }
-                >
-                  <PlaneIcon />
-                  <span>{t("document.contextualDispatchAction")}</span>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          </div>
-        )}
-      </div>
-
-      <footer
-        className="flex shrink-0 flex-nowrap items-center justify-between gap-2 border-t border-border/60 bg-background px-4 py-1.5 text-[11px] text-foreground/75 lg:px-6"
-        data-testid="document-status-bar"
-      >
-        <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap tabular-nums">
-          {doc.kind !== "outline" && (
-            <>
-              <span className="truncate">
-                {t("document.statusWordCharCount", {
-                  words: readingStats.wordCount,
-                  chars: readingStats.charCount,
-                })}
-              </span>
-              <span aria-hidden="true" className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline">
-                {t("reader.readingTime", { minutes: readingStats.minutes })}
-              </span>
-            </>
-          )}
-        </div>
-
-        <button
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground"
-          onClick={() => openInspectorTarget("revisions")}
-          title={t("document.statusRevisionsCount", { count: revisionCount })}
-          type="button"
-        >
-          <span>{t("common.version", { version: doc.version })}</span>
-        </button>
-      </footer>
-    </div>
-  );
+  const measureClass = state.pdfAsset ? "max-w-none" : state.isSplitOpen ? "max-w-4xl" : state.readerMeasure === "full" ? cn("max-w-none", state.toc.length >= 2 && "xl:pr-16") : state.readerMeasure === "88ch" ? "max-w-[920px]" : state.readerMeasure === "65ch" ? "max-w-[680px]" : "max-w-[760px]";
 
   return wrapWorkspace(
     <div className="flex h-full min-h-0 w-full overflow-hidden">
-      {primaryScrollContent}
-
-      <MobileTocDrawer
-        onOpenChange={setMobileTocOpen}
-        onScrollToHeading={scrollToHeading}
-        open={mobileTocOpen}
-        toc={toc}
-        visible={doc.kind !== "outline"}
-      />
-
-      <DocumentShareDialog
-        activeShareLinks={activeShareLinks}
-        buildPublicShareUrl={buildPublicShareUrl}
-        creatingLink={quickShareMutation.isPending}
-        docTitle={doc.title}
-        isPendingLinks={shareLinksQuery.isPending}
-        onCreateShareLink={() => quickShareMutation.mutate()}
-        onOpenChange={setShareOpen}
-        onOpenInspector={() => {
-          setShareOpen(false);
-          openInspectorTarget("share");
-        }}
-        onRevokeShareLink={(shareLinkId) => revokeShareLinkMutation.mutate(shareLinkId)}
-        open={shareOpen}
-        revokingShareLinkId={
-          revokeShareLinkMutation.isPending ? (revokeShareLinkMutation.variables ?? null) : null
-        }
-      />
-
-      <DispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
-
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+        {state.embeddedInList && <DocumentHeaderBar {...selectDocumentHeaderBarProps(state, "bar")} />}
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <ScrollArea className="h-full min-h-0 w-full min-w-0 [&_[data-slot=scroll-area-content]]:w-full [&_[data-slot=scroll-area-content]]:max-w-full" overscrollContain viewportClassName="overflow-x-hidden" viewportRef={state.primaryScrollRef}>
+            <div className={cn("min-h-full w-full min-w-0 max-w-full", state.typographyPrefs.paper === "sepia" && "inkade-paper-sepia")} data-paper={state.typographyPrefs.paper === "sepia" ? "sepia" : undefined} data-slot="document-canvas">
+              <div className="w-full min-w-0 max-w-full px-4 lg:px-8">
+                <div className={cn("mx-auto flex w-full min-w-0 max-w-full flex-col gap-3 pb-6", !state.pdfAsset && !state.embeddedInList ? "pt-6 sm:pt-10" : "pt-3", measureClass)}>
+                  <DocumentHeaderBar {...selectDocumentHeaderBarProps(state, "hero")} />
+                  <DocumentReviewPanels {...selectDocumentReviewPanelsProps(state)} />
+                  <div className="relative flex min-w-0 max-w-full items-start gap-4">
+                    <div className="min-w-0 max-w-full flex-1" data-reader-font={state.typographyPrefs.fontFamily} data-reader-measure={state.typographyPrefs.measure} ref={state.primaryContentRef} style={{ fontFamily: state.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : state.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}>
+                      {(doc.kind === "outline" || !state.editing) && <DocumentFindBar canReplace={false} containerRef={state.primaryContentRef} onClose={() => state.setFindOpen(false)} open={state.findOpen} />}
+                      <DocumentDetailStage doc={doc} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} state={state} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </ScrollArea>
+          {doc.kind !== "outline" && state.toc.length >= 2 && (
+            <div className="pointer-events-auto absolute top-14 right-3 z-10 hidden xl:block">
+              <OutlineTickScrubber ariaLabel={t("reader.tickScrubberAria")} isSplitOpen={state.isSplitOpen} onScrollToHeading={state.scrollToHeading} outlineTitle={t("reader.sidebarOutlineTitle")} store={state.activeHeadingStore} toc={state.toc} />
+            </div>
+          )}
+          {!environment.embed && !state.isReadOnly && doc.kind !== "outline" && (
+            <DocumentContextualAiButton onDispatch={() => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) })} />
+          )}
+        </div>
+        <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} />
+      </div>
+      <MobileTocDrawer onOpenChange={state.setMobileTocOpen} onScrollToHeading={state.scrollToHeading} open={state.mobileTocOpen} toc={state.toc} visible={doc.kind !== "outline"} />
+      <DocumentShareDialog activeShareLinks={state.activeShareLinks} buildPublicShareUrl={state.buildPublicShareUrl} creatingLink={state.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={state.shareLinksQuery.isPending} onCreateShareLink={() => state.quickShareMutation.mutate()} onOpenChange={state.setShareOpen} onOpenInspector={() => { state.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => state.revokeShareLinkMutation.mutate(shareLinkId)} open={state.shareOpen} revokingShareLinkId={state.revokeShareLinkMutation.isPending ? (state.revokeShareLinkMutation.variables ?? null) : null} />
+      <DispatchAdeDialog onClose={() => state.setDispatchTarget(null)} target={state.dispatchTarget} />
       {doc.kind !== "outline" && (
-        <PresentationModal
-          bindings={bindingsQuery.data ?? EMPTY_BINDINGS}
-          markdown={editing ? state.draftMarkdown || doc.contentMarkdown : doc.contentMarkdown}
-          onIssueArtifactTicket={handleIssueArtifactTicket}
-          onOpenChange={state.setPresentationOpen}
-          onOpenDocument={(targetId) => {
-            state.setPresentationOpen(false);
-            navigation.openDocument(targetId);
-          }}
-          onOpenSecuritySettings={handleOpenSecuritySettings}
-          onOpenWikilink={(targetSlugOrTitle, event) => {
-            state.setPresentationOpen(false);
-            handleOpenWikilink(targetSlugOrTitle, event);
-          }}
-          onQueryInkadeView={handleQueryInkadeView}
-          onSubmitArtifactComment={handleSubmitArtifactComment}
-          open={state.presentationOpen}
-          spaces={spaces}
-          theme={effectiveTheme}
-          title={doc.title}
-          typographyPrefs={typographyPrefs}
-          workspaceDocs={workspaceDocs}
-        />
+        <PresentationModal bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS} markdown={state.editing ? state.draftMarkdown || doc.contentMarkdown : doc.contentMarkdown} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenChange={state.setPresentationOpen} onOpenDocument={(targetId) => { state.setPresentationOpen(false); navigation.openDocument(targetId); }} onOpenSecuritySettings={handleOpenSecuritySettings} onOpenWikilink={(targetSlugOrTitle, event) => { state.setPresentationOpen(false); state.handleOpenWikilink(targetSlugOrTitle, event); }} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} open={state.presentationOpen} spaces={state.spaces} theme={state.effectiveTheme} title={doc.title} typographyPrefs={state.typographyPrefs} workspaceDocs={state.workspaceDocs} />
       )}
     </div>,
-    <DocumentHeaderBar part="bar" state={state} />,
+    <DocumentHeaderBar {...selectDocumentHeaderBarProps(state, "bar")} />,
   );
 }

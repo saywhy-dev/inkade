@@ -1,4 +1,11 @@
-export { ArticleReader, type ArticleReaderProps } from "./ArticleReader.tsx";
+export {
+  ArticleReader,
+  type ArticleReaderAgentActions,
+  type ArticleReaderArtifactActions,
+  type ArticleReaderHighlightActions,
+  type ArticleReaderNavigationActions,
+  type ArticleReaderProps,
+} from "./ArticleReader.tsx";
 export {
   MemoizedMarkdownProse,
   type MemoizedProseProps,

@@ -1,0 +1,115 @@
+import {
+  ARTIFACT_DEFAULT_HEIGHT_PX,
+  ARTIFACT_MAX_HEIGHT_PX,
+  ARTIFACT_MIN_HEIGHT_PX,
+  clamp,
+  type ReaderPaperModePref,
+} from "@inkade/core";
+import { useEffect, useState } from "react";
+import {
+  createInkadeMarkdownUrlTransform,
+  createInkadeRemarkPlugins,
+} from "../markdown-pipeline.ts";
+
+export const ARTIFACT_FALLBACK_REMARK_PLUGINS = createInkadeRemarkPlugins({
+  includeMath: false,
+  includeInkadeSyntax: false,
+});
+
+export const artifactFallbackUrlTransform = createInkadeMarkdownUrlTransform({
+  allowInkadeSchemes: false,
+});
+
+export function resolveArtifactHeightPx(raw?: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return ARTIFACT_DEFAULT_HEIGHT_PX;
+  }
+  return clamp(Math.round(raw), ARTIFACT_MIN_HEIGHT_PX, ARTIFACT_MAX_HEIGHT_PX);
+}
+
+export function buildSandboxThemePayload(theme: "light" | "dark", paper: ReaderPaperModePref) {
+  if (theme === "dark") {
+    return {
+      mode: "dark" as const,
+      paper,
+      tokens: {
+        bg: "#141517",
+        fg: "#eeeeef",
+        muted: "#9b9ea8",
+        border: "rgba(255, 255, 255, 0.1)",
+        surface: "#1b1d22",
+        accent: "#60a5fa",
+        codeBg: "#1e2026",
+      },
+    };
+  }
+  if (paper === "sepia") {
+    return {
+      mode: "light" as const,
+      paper,
+      tokens: {
+        bg: "#fbf8f1",
+        fg: "#2b251e",
+        muted: "#6e6254",
+        border: "rgba(120, 96, 62, 0.16)",
+        surface: "#f4efe4",
+        accent: "#5c4a32",
+        codeBg: "#efe8d8",
+      },
+    };
+  }
+  return {
+    mode: "light" as const,
+    paper,
+    tokens: {
+      bg: "#ffffff",
+      fg: "#171717",
+      muted: "#6b6f76",
+      border: "rgba(0, 0, 0, 0.08)",
+      surface: "#f5f5f5",
+      accent: "#171717",
+      codeBg: "#f8f8f9",
+    },
+  };
+}
+
+export function formatArtifactSourceTime(iso: string): string {
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return iso;
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(parsed));
+  } catch {
+    return iso;
+  }
+}
+
+export function useArtifactPaperMode(explicitPaperMode?: ReaderPaperModePref): ReaderPaperModePref {
+  const [domPaperMode, setDomPaperMode] = useState<ReaderPaperModePref>(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.paper === "sepia") {
+      return "sepia";
+    }
+    return "default";
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const sync = () => {
+      setDomPaperMode(root.dataset.paper === "sepia" ? "sepia" : "default");
+    };
+    sync();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-paper"] });
+    return () => observer.disconnect();
+  }, []);
+
+  return explicitPaperMode === "sepia" || domPaperMode === "sepia" ? "sepia" : "default";
+}

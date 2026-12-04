@@ -389,12 +389,14 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
             document={docRecord}
             embeddedViewSnapshots={shared.embeddedViews}
             enableKeyboardNav={false}
-            onChangeTypographyPrefs={setTypography}
-            onOpenDocument={(_docId, shareToken) => {
-              if (shareToken) {
-                void navigate({ to: "/share/$token", params: { token: shareToken } });
-              }
+            navigationActions={{
+              onOpenDocument: (_docId, shareToken) => {
+                if (shareToken) {
+                  void navigate({ to: "/share/$token", params: { token: shareToken } });
+                }
+              },
             }}
+            onChangeTypographyPrefs={setTypography}
             showToc
             theme={effectiveTheme}
             toc={toc}

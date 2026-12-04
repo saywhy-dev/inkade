@@ -1,0 +1,253 @@
+"use client";
+
+import type {
+  AdeThreadBinding,
+  BridgeSessionId,
+  BridgeSessionRecord,
+  DocumentHighlight,
+  HighlightColor,
+  HighlightComment,
+  HighlightId,
+  ThreadBindingId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button, cn, Textarea } from "@inkade/ui";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import type React from "react";
+import {
+  formatThreadReceiptInfo,
+  HIGHLIGHT_COLOR_SWATCHES,
+  isLegacyArtifactBoilerplateNote,
+  resolveHighlightBinding,
+  type MarginaliaDeliveryReceipt,
+} from "./marginalia-helpers.ts";
+import {
+  HighlightCommentThread,
+  MarginaliaReplyComposer,
+  renderInlineCommentMarkdown,
+} from "./MarginaliaReplyComposer.tsx";
+
+export interface MarginaliaHighlightCardProps {
+  readonly highlight: DocumentHighlight;
+  readonly comments: readonly HighlightComment[];
+  readonly bindings: readonly AdeThreadBinding[];
+  readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
+  readonly deliveryReceipt?: MarginaliaDeliveryReceipt | undefined;
+  readonly isActive: boolean;
+  readonly isEditing: boolean;
+  readonly isExpanded: boolean;
+  readonly isSending: boolean;
+  readonly isReplying: boolean;
+  readonly noteDraft: string;
+  readonly replyDraft: string;
+  readonly sessionPickerOpen: boolean;
+  readonly readOnly: boolean;
+  readonly style?: React.CSSProperties | undefined;
+  readonly cardRef?: ((node: HTMLDivElement | null) => void) | undefined;
+  readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onToggleEdit: () => void;
+  readonly onNoteDraftChange: (next: string) => void;
+  readonly onCancelEdit: () => void;
+  readonly onSaveEdit: () => void;
+  readonly onUpdateHighlight?: ((
+    highlightId: HighlightId,
+    patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
+  ) => void) | undefined;
+  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onResolveHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onReopenHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onAskFromHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
+  readonly onToggleResolvedExpand: () => void;
+  readonly onReplyDraftChange: (next: string) => void;
+  readonly onSubmitReply: () => Promise<void>;
+  readonly onSessionPickerOpenChange: (open: boolean) => void;
+  readonly onDispatchToAgent: (options?: {
+    readonly bridgeSessionId?: BridgeSessionId | null | undefined;
+    readonly bindingId?: ThreadBindingId | null | undefined;
+  }) => Promise<void>;
+  readonly canAddComment: boolean;
+  readonly canSendToAgent: boolean;
+}
+
+function HighlightCardHeader({
+  highlight: hl,
+  readOnly,
+  isResolved,
+  onSelectHighlight,
+  onResolveHighlight,
+  onReopenHighlight,
+  onToggleEdit,
+  onAskFromHighlight,
+  onDeleteHighlight,
+  onUpdateHighlight,
+}: Pick<
+  MarginaliaHighlightCardProps,
+  | "highlight"
+  | "readOnly"
+  | "onSelectHighlight"
+  | "onResolveHighlight"
+  | "onReopenHighlight"
+  | "onToggleEdit"
+  | "onAskFromHighlight"
+  | "onDeleteHighlight"
+  | "onUpdateHighlight"
+> & { readonly isResolved: boolean }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const swatch = HIGHLIGHT_COLOR_SWATCHES[hl.color];
+
+  return (
+    <div className="mb-1.5 flex items-center justify-between gap-1.5">
+      <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
+        <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
+        <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
+      </button>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
+        {!readOnly && !isResolved && onResolveHighlight && (
+          <Button aria-label={t("reader.resolveThread")} onClick={() => onResolveHighlight(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost">
+            <CheckCircleIcon className="size-3" />
+          </Button>
+        )}
+        {!readOnly && isResolved && onReopenHighlight && (
+          <Button aria-label={t("reader.reopenThread")} onClick={() => onReopenHighlight(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost">
+            <RotateAnticlockwiseIcon className="size-3" />
+          </Button>
+        )}
+        {!readOnly && onUpdateHighlight && (
+          <Button aria-label={t("reader.editNote")} onClick={onToggleEdit} size="icon-xs" variant="ghost"><Pen2Icon className="size-3" /></Button>
+        )}
+        {!readOnly && onAskFromHighlight && (
+          <Button aria-label={t("reader.askAgent")} onClick={() => onAskFromHighlight(hl)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3" /></Button>
+        )}
+        {!readOnly && onDeleteHighlight && (
+          <Button aria-label={t("reader.deleteHighlight")} onClick={() => onDeleteHighlight(hl.id)} size="icon-xs" variant="ghost">
+            <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive-foreground" />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HighlightNoteBody({
+  highlight: hl,
+  isEditing,
+  showNoteText,
+  noteDraft,
+  readOnly,
+  hasComments,
+  onUpdateHighlight,
+  onNoteDraftChange,
+  onCancelEdit,
+  onSaveEdit,
+  onToggleEdit,
+}: Pick<
+  MarginaliaHighlightCardProps,
+  "highlight" | "isEditing" | "noteDraft" | "readOnly" | "onUpdateHighlight" | "onNoteDraftChange" | "onCancelEdit" | "onSaveEdit" | "onToggleEdit"
+> & { readonly showNoteText: boolean; readonly hasComments: boolean }): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (isEditing) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        {onUpdateHighlight && (
+          <div className="flex items-center gap-1">
+            {(["amber", "emerald", "blue", "rose"] as const).map((color) => (
+              <button
+                aria-label={color}
+                className={cn("size-4 cursor-pointer rounded-full border", HIGHLIGHT_COLOR_SWATCHES[color].dotClass, hl.color === color && "ring-2 ring-foreground/50 ring-offset-1")}
+                key={color}
+                onClick={() => onUpdateHighlight(hl.id, { color })}
+                type="button"
+              />
+            ))}
+          </div>
+        )}
+        <Textarea autoFocus className="min-h-16 text-xs" onChange={(e) => onNoteDraftChange(e.target.value)} placeholder={t("reader.notePlaceholder")} value={noteDraft} />
+        <div className="flex justify-end gap-1">
+          <Button onClick={onCancelEdit} size="xs" variant="ghost"><CloseIcon className="size-3" />{t("common.cancel")}</Button>
+          <Button onClick={onSaveEdit} size="xs" variant="default"><CheckIcon className="size-3" />{t("reader.saveNote")}</Button>
+        </div>
+      </div>
+    );
+  }
+  if (showNoteText) {
+    return <p className="min-w-0 whitespace-pre-wrap text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">{renderInlineCommentMarkdown(hl.noteMarkdown)}</p>;
+  }
+  if (!readOnly && onUpdateHighlight && !hasComments) {
+    return (
+      <button className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={onToggleEdit} type="button">
+        <ChatSquarePlusIcon className="size-3" />{t("reader.addNote")}
+      </button>
+    );
+  }
+  return null;
+}
+
+export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { highlight: hl, comments, bindings, deliveryReceipt, isActive, isExpanded, readOnly, style, cardRef } = props;
+  const isResolved = hl.status === "resolved";
+  const boundThread = resolveHighlightBinding(hl, bindings);
+  const receiptSummary = formatThreadReceiptInfo({ highlight: hl, comments, receipt: deliveryReceipt, bindings });
+  const cardKey = `highlight:${hl.id}`;
+  const showNoteText = Boolean(hl.noteMarkdown && !isLegacyArtifactBoilerplateNote(hl));
+
+  return (
+    <div
+      className={cn(
+        "min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-colors [overflow-wrap:anywhere]",
+        isResolved && "opacity-80",
+        isActive && "ring-2 ring-primary/40",
+        style ? "absolute right-0 left-0" : "relative",
+      )}
+      data-highlight-status={hl.status}
+      data-marginalia-card-key={style ? cardKey : undefined}
+      data-marginalia-highlight-id={hl.id}
+      ref={style ? cardRef : undefined}
+      style={style}
+    >
+      <HighlightCardHeader {...props} isResolved={isResolved} />
+      {isResolved && (
+        <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+          <span>{t("reader.commentCountLabel", { count: comments.length })}</span>
+          <button className="inline-flex cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={props.onToggleResolvedExpand} type="button">
+            {isExpanded ? <><AltArrowDownIcon className="size-3" />{t("reader.expandResolved")}</> : <><AltArrowRightIcon className="size-3" />{t("reader.collapseResolved")}</>}
+          </button>
+        </div>
+      )}
+      {isExpanded && (
+        <>
+          <HighlightNoteBody {...props} hasComments={comments.length > 0} showNoteText={showNoteText} />
+          <HighlightCommentThread comments={comments} />
+          {!readOnly && (props.canAddComment || props.canSendToAgent) && (
+            <MarginaliaReplyComposer
+              boundThread={boundThread}
+              canAddComment={props.canAddComment}
+              canSendToAgent={props.canSendToAgent}
+              highlightId={hl.id}
+              isReplying={props.isReplying}
+              isSending={props.isSending}
+              onDispatchToAgent={props.onDispatchToAgent}
+              onReplyDraftChange={props.onReplyDraftChange}
+              onSessionPickerOpenChange={props.onSessionPickerOpenChange}
+              onSubmitReply={props.onSubmitReply}
+              onlineBridgeSessions={props.onlineBridgeSessions}
+              receiptSummary={receiptSummary}
+              replyDraft={props.replyDraft}
+              sessionPickerOpen={props.sessionPickerOpen}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}

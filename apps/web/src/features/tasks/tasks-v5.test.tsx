@@ -20,11 +20,11 @@ import { TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TasksAgendaView } from "./TasksAgendaView.tsx";
 import {
   layoutAgendaBlocks,
   slotForAgendaHour,
-  TasksAgendaView,
-} from "./TasksAgendaView.tsx";
+} from "./useAgendaEventProjection.ts";
 import { TaskItemCard } from "./TaskItemCard.tsx";
 import { TaskSchedulePopover } from "./TaskSchedulePopover.tsx";
 import { TasksBoardView } from "./TasksBoardView.tsx";

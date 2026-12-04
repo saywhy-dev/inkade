@@ -1,0 +1,109 @@
+import type { DocumentRecord, DocumentSummary, OutlineNodeId, SelectionAnchor } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import type React from "react";
+import { lazy, Suspense } from "react";
+import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
+import type { PdfStudyViewer } from "./PdfStudyViewer.tsx";
+
+const LazyPdfStudyViewer = lazy(() =>
+  import("./PdfStudyViewer.tsx").then((mod) => ({ default: mod.PdfStudyViewer })),
+);
+
+type OutlineEditorProps = React.ComponentProps<typeof ProseMirrorOutlineEditor>;
+type PdfViewerProps = React.ComponentProps<typeof PdfStudyViewer>;
+
+export interface DocumentOutlineStageProps {
+  readonly doc: DocumentRecord;
+  readonly isPending: boolean;
+  readonly nodes: OutlineEditorProps["nodes"];
+  readonly bindings: OutlineEditorProps["bindings"];
+  readonly highlightedNodeId: OutlineNodeId | null;
+  readonly isReadOnly: boolean;
+  readonly workspaceDocs: readonly DocumentSummary[];
+  readonly pdfAsset: { readonly id: PdfViewerProps["assetId"]; readonly annotations: PdfViewerProps["annotations"] } | null;
+  readonly distillingPdfPage: number | null;
+  readonly activePdfAnnotationId: string | null;
+  readonly activePdfPage: number | null;
+  readonly fetchPdfBytes: PdfViewerProps["fetchPdfBytes"];
+  readonly onCreatePdfAnnotation: PdfViewerProps["onCreateAnnotation"];
+  readonly onDeletePdfAnnotation: PdfViewerProps["onDeleteAnnotation"];
+  readonly onDistillPdfPage: PdfViewerProps["onDistillPage"];
+  readonly onBatchMutate: OutlineEditorProps["onBatchMutate"];
+  readonly onClickTag: OutlineEditorProps["onClickTag"];
+  readonly onCopyBlockLink: OutlineEditorProps["onCopyBlockLink"];
+  readonly onCreateMirror: OutlineEditorProps["onCreateMirror"];
+  readonly onDispatchNode: OutlineEditorProps["onDispatchToAde"];
+  readonly onOpenBlockDeepLink: OutlineEditorProps["onOpenBlockDeepLink"];
+  readonly onOpenDocument: OutlineEditorProps["onOpenDocument"];
+  readonly onOpenMirroredSource: OutlineEditorProps["onOpenMirroredSource"];
+  readonly onOpenPdfCitation: OutlineEditorProps["onOpenPdfCitation"];
+  readonly onSearchWorkspaceNodes: OutlineEditorProps["onSearchWorkspaceNodes"];
+}
+
+export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (props.isPending) return <OutlineTreeSkeleton rows={6} showToolbar />;
+
+  const outlineEditor = (
+    <ProseMirrorOutlineEditor
+      bindings={props.bindings}
+      documentId={props.doc.id}
+      hideRootBreadcrumbTitle
+      highlightedNodeId={props.highlightedNodeId}
+      nodes={props.nodes}
+      onBatchMutate={props.onBatchMutate}
+      onClickTag={props.onClickTag}
+      onCopyBlockLink={props.onCopyBlockLink}
+      onCreateMirror={props.onCreateMirror}
+      onDispatchToAde={props.onDispatchNode}
+      onOpenBlockDeepLink={props.onOpenBlockDeepLink}
+      onOpenDocument={props.onOpenDocument}
+      onOpenMirroredSource={props.onOpenMirroredSource}
+      onOpenPdfCitation={props.onOpenPdfCitation}
+      onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
+      readOnly={props.isReadOnly}
+      rootTitle={props.doc.title}
+      workspaceDocs={props.workspaceDocs}
+    />
+  );
+
+  if (!props.pdfAsset) return outlineEditor;
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" data-slot="pdf-study-split">
+      <div className="flex h-[65vh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border/80 bg-muted/20 lg:sticky lg:top-3 lg:h-[calc(100vh-10.5rem)]">
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+              {t("pdfStudy.loadingPdf")}
+            </div>
+          }
+        >
+          <LazyPdfStudyViewer
+            annotations={props.pdfAsset.annotations}
+            assetId={props.pdfAsset.id}
+            distillingPage={props.distillingPdfPage}
+            fetchPdfBytes={props.fetchPdfBytes}
+            focusAnnotationId={props.activePdfAnnotationId}
+            focusPage={props.activePdfPage}
+            onCreateAnnotation={props.onCreatePdfAnnotation}
+            onDeleteAnnotation={props.onDeletePdfAnnotation}
+            onDistillPage={props.onDistillPdfPage}
+            readOnly={props.isReadOnly}
+          />
+        </Suspense>
+      </div>
+      <div className="min-w-0">
+        {outlineEditor}
+        {props.nodes.length <= 1 ? (
+          <p className="mt-3 rounded-lg border border-dashed border-border/75 bg-muted/15 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            {t("pdfStudy.outlineCompanionHint")}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export type { SelectionAnchor };

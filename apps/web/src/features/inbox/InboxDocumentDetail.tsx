@@ -301,23 +301,28 @@ export function InboxDocumentDetail({
 
             {fullDoc ? (
               <ArticleReader
+                agentActions={{
+                  onAskAgent: (anchor) =>
+                    onDispatchTarget({
+                      documentId: fullDoc.id,
+                      documentTitle: fullDoc.title,
+                      selectionAnchor: anchor,
+                      excerpt: anchor.quote,
+                      defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
+                    }),
+                  onMarkAgentUpdateRead: () => onMarkRead(fullDoc.id),
+                  onViewDiff: () => onOpenDocument(fullDoc.id),
+                }}
+                artifactActions={{
+                  onIssueArtifactTicket,
+                  onSubmitArtifactComment,
+                }}
                 document={{ ...fullDoc, unreadAgentUpdate: false }}
                 enableKeyboardNav={false}
-                onAskAgent={(anchor) =>
-                  onDispatchTarget({
-                    documentId: fullDoc.id,
-                    documentTitle: fullDoc.title,
-                    selectionAnchor: anchor,
-                    excerpt: anchor.quote,
-                    defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-                  })
-                }
-                onIssueArtifactTicket={onIssueArtifactTicket}
-                onMarkAgentUpdateRead={() => onMarkRead(fullDoc.id)}
-                onOpenSecuritySettings={onOpenSecuritySettings}
-                onOpenWikilink={onOpenWikilink}
-                onSubmitArtifactComment={onSubmitArtifactComment}
-                onViewDiff={() => onOpenDocument(fullDoc.id)}
+                navigationActions={{
+                  onOpenSecuritySettings,
+                  onOpenWikilink,
+                }}
                 showMarginaliaRail={false}
                 showToc={false}
                 spaces={spaces}
@@ -455,23 +460,28 @@ export function InboxDocumentDetail({
         <div className="mx-auto w-full max-w-[72ch] px-4 py-6 lg:px-8">
           {fullDoc ? (
             <ArticleReader
+              agentActions={{
+                onAskAgent: (anchor) =>
+                  onDispatchTarget({
+                    documentId: fullDoc.id,
+                    documentTitle: fullDoc.title,
+                    selectionAnchor: anchor,
+                    excerpt: anchor.quote,
+                    defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
+                  }),
+                onMarkAgentUpdateRead: () => onMarkRead(fullDoc.id),
+                onViewDiff: () => onOpenDocument(clipDoc.id),
+              }}
+              artifactActions={{
+                onIssueArtifactTicket,
+                onSubmitArtifactComment,
+              }}
               document={fullDoc}
               enableKeyboardNav={false}
-              onAskAgent={(anchor) =>
-                onDispatchTarget({
-                  documentId: fullDoc.id,
-                  documentTitle: fullDoc.title,
-                  selectionAnchor: anchor,
-                  excerpt: anchor.quote,
-                  defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
-                })
-              }
-              onIssueArtifactTicket={onIssueArtifactTicket}
-              onMarkAgentUpdateRead={() => onMarkRead(fullDoc.id)}
-              onOpenSecuritySettings={onOpenSecuritySettings}
-              onOpenWikilink={onOpenWikilink}
-              onSubmitArtifactComment={onSubmitArtifactComment}
-              onViewDiff={() => onOpenDocument(clipDoc.id)}
+              navigationActions={{
+                onOpenSecuritySettings,
+                onOpenWikilink,
+              }}
               showMarginaliaRail={false}
               showToc={false}
               spaces={spaces}

@@ -356,12 +356,16 @@ export function WorkspaceSplitPane({
                 )
               ) : (
                 <ArticleReader
+                  artifactActions={{
+                    onIssueArtifactTicket: handleIssueArtifactTicket,
+                    onSubmitArtifactComment: handleSubmitArtifactComment,
+                  }}
                   document={splitDocQuery.data}
                   enableKeyboardNav={false}
-                  onIssueArtifactTicket={handleIssueArtifactTicket}
-                  onOpenSecuritySettings={handleOpenSecuritySettings}
-                  onOpenWikilink={handleOpenWikilink}
-                  onSubmitArtifactComment={handleSubmitArtifactComment}
+                  navigationActions={{
+                    onOpenSecuritySettings: handleOpenSecuritySettings,
+                    onOpenWikilink: handleOpenWikilink,
+                  }}
                   readerFont={readerFont}
                   readerMeasure={readerMeasure}
                   showToc={false}
