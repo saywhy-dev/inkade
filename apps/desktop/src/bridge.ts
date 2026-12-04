@@ -1,4 +1,4 @@
-import { adeKindSchema, isValidDailyDate, type AdeKind } from "@inkade/core";
+import { adeKindSchema, isValidDailyDate, safeDecodeUriComponent, type AdeKind } from "@inkade/core";
 
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
 
@@ -95,7 +95,7 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
   const segments = parsed.pathname
     .split("/")
     .filter(Boolean)
-    .map((segment) => decodeURIComponent(segment));
+    .map((segment) => safeDecodeUriComponent(segment));
 
   if (host === "daily") {
     const rawDate = segments[0];

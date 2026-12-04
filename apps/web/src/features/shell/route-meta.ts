@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentId, type DocumentKind } from "@inkade/core";
+import { asDocumentId, safeDecodeUriComponent, type DocumentId, type DocumentKind } from "@inkade/core";
 import type { WorkspaceTabInput, WorkspaceTabRouteKind } from "./workspace-tabs-store.ts";
 
 export type WorkspaceRightRailKind = "focus" | "inspector" | "toc" | "ask";
@@ -134,7 +134,7 @@ export function buildWorkspaceTabFromMatches(
     const rawId =
       typeof rawParam === "string" && rawParam.trim()
         ? rawParam
-        : decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
+        : safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
     const docId = rawId ? asDocumentId(rawId) : undefined;
     const matched = docId ? docLookup.get(docId) : undefined;
     return {

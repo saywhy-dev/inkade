@@ -8,6 +8,7 @@ import {
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
+import { saveBlob } from "@inkade/ui";
 import { Card } from "@inkade/ui/primitives";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -157,12 +158,7 @@ export function TemplateManager({ client }: TemplateManagerProps) {
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(templates, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "inkade-clipper-templates.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, "inkade-clipper-templates.json");
   };
 
   const handleImportJson = async (event: React.ChangeEvent<HTMLInputElement>) => {

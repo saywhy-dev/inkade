@@ -31,6 +31,7 @@ import {
   useRevokeShareLinkMutation,
   useSendHighlightToAgentMutation,
 } from "@inkade/sdk/react";
+import { saveBlob } from "@inkade/ui";
 import {
   buildStandaloneDocumentHtml,
   type MarginaliaDeliveryReceipt,
@@ -519,12 +520,7 @@ export function useDocumentDetailMutations({
     try {
       const markdown = await client.documents.exportMarkdown(doc.id);
       const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${doc.slug || doc.id}.md`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `${doc.slug || doc.id}.md`);
     } catch (err) {
       inkadeNotifier.error(t("document.exportMdFailed"), err);
     }

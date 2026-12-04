@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentRecord, type OutlineNodeId } from "@inkade/core";
+import { asDocumentId, safeDecodeUriComponent, type DocumentRecord, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   cn,
@@ -174,7 +174,7 @@ function ConnectedWorkspaceLayout({
   const primaryDocId =
     routeMeta.tabKind === "doc"
       ? asDocumentId(
-          decodeURIComponent(
+          safeDecodeUriComponent(
             typeof rawDocParam === "string"
               ? rawDocParam
               : (pathname.slice("/docs/".length).split("/")[0] ?? ""),

@@ -8,6 +8,7 @@ export const FORBIDDEN_INITIAL_CHUNKS = [
   "vendor-katex",
   "vendor-tokenizer",
   "vendor-calendar",
+  "vendor-temporal",
   "vendor-graph",
   "vendor-pdf",
 ] as const;
@@ -18,6 +19,7 @@ export const FORBIDDEN_PRECACHE_PATTERNS: readonly RegExp[] = [
   /vendor-katex/i,
   /vendor-tokenizer/i,
   /vendor-calendar/i,
+  /vendor-temporal/i,
   /vendor-graph/i,
   /vendor-pdf/i,
   /vendor-markdown/i,
@@ -38,10 +40,10 @@ export interface BundleBudgetConfig {
 }
 
 export const DEFAULT_BUNDLE_BUDGET: BundleBudgetConfig = {
-  maxInitialJsRawBytes: Math.ceil(2_518_520 * 1.05), // 2,644,446 B (~2.52 MiB)
-  maxInitialJsGzipBytes: Math.ceil(757_894 * 1.05), // 795,789 B (~777 KiB)
-  maxSwPrecacheRawBytes: Math.ceil(2_998_824 * 1.05), // 3,148,766 B (~3.00 MiB)
-  maxSwPrecacheGzipBytes: Math.ceil(899_512 * 1.05), // 944,488 B (~922 KiB)
+  maxInitialJsRawBytes: Math.ceil(2_175_000 * 1.05), // 2,283,750 B (~2.18 MiB)
+  maxInitialJsGzipBytes: Math.ceil(658_000 * 1.05), // 690,900 B (~675 KiB)
+  maxSwPrecacheRawBytes: Math.ceil(2_660_000 * 1.05), // 2,793,000 B (~2.66 MiB)
+  maxSwPrecacheGzipBytes: Math.ceil(800_000 * 1.05), // 840,000 B (~820 KiB)
   maxSwPrecacheEntries: 25,
 };
 

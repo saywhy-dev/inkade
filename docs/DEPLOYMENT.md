@@ -140,7 +140,7 @@ If you expose a Docker Compose or local Bun instance behind **Cloudflare Tunnel*
 
 Verify these controls before opening your instance to the internet:
 
-- [ ] `NODE_ENV=production` is set (`apps/server` emits startup warnings if placeholder secrets remain).
+- [ ] `NODE_ENV=production` is set (`apps/server` refuses to start if `INKADE_AUTH_SECRET` is missing, shorter than 32 chars, or uses a placeholder value).
 - [ ] `INKADE_LOCAL_AUTO_AUTH=false` (never expose passwordless local auto-auth publicly).
 - [ ] `INKADE_AUTH_SECRET` is a unique 32+ character random value.
 - [ ] `INKADE_BASE_URL` matches your HTTPS public origin (`https://notes.example.com`) so Better Auth `trustedOrigins` validates proxy `Origin` headers cleanly.

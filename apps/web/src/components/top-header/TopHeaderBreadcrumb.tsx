@@ -1,4 +1,4 @@
-import type { DocumentRecord, DocumentSummary, Space } from "@inkade/core";
+import { safeDecodeUriComponent, type DocumentRecord, type DocumentSummary, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DocumentKindIcon, SpaceIcon, TagPill } from "@inkade/ui";
 import { getRelativeDailyBadge, getTodayDailyDate } from "../../features/shell/dates.ts";
@@ -113,7 +113,7 @@ export function resolveMobileRouteMeta({
     };
   }
   if (pathname.startsWith("/spaces/")) {
-    const spaceId = decodeURIComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
+    const spaceId = safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
     const space = spaces.find((s) => s.id === spaceId) ?? null;
     return {
       icon: <SpaceIcon color={space?.color} icon={space?.icon} size="xs" tone="mono" />,
@@ -122,7 +122,7 @@ export function resolveMobileRouteMeta({
     };
   }
   if (pathname.startsWith("/docs/")) {
-    const docId = decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
+    const docId = safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
     const doc =
       inspectorDoc?.id === docId
         ? inspectorDoc
@@ -258,7 +258,7 @@ export function TopHeaderBreadcrumb({
   }
 
   if (pathname.startsWith("/spaces/")) {
-    const spaceId = decodeURIComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
+    const spaceId = safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
     const space = spaces.find((s) => s.id === spaceId) ?? null;
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -271,7 +271,7 @@ export function TopHeaderBreadcrumb({
   }
 
   if (pathname.startsWith("/docs/")) {
-    const docId = decodeURIComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
+    const docId = safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
     const doc =
       inspectorDoc?.id === docId
         ? inspectorDoc

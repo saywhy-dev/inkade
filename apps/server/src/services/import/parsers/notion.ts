@@ -4,6 +4,7 @@ import {
   extractInlineTags,
   hashTextForEmbedding,
   parseMarkdownWithFrontmatter,
+  safeDecodeUriComponent,
   stripNotionUuidSuffix,
 } from "@inkade/core";
 import { coerceCsvCellValue, inferCsvPropertySchema } from "../csv-schema.ts";
@@ -80,7 +81,7 @@ function toNotionPageDoc(
   const linkMatches = parsedFm.bodyMarkdown.matchAll(/\[[^\]]*\]\(([^)]+\.md)\)/gi);
   for (const m of linkMatches) {
     const href = m[1] ?? "";
-    const decoded = decodeURIComponent(href.split("#")[0] ?? href);
+    const decoded = safeDecodeUriComponent(href.split("#")[0] ?? href);
     notionLinkTargets.push({
       rawHref: href,
       strippedTitle: stripNotionUuidSuffix(basename(decoded)),

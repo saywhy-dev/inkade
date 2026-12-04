@@ -12,7 +12,7 @@ import {
 } from "./ids.ts";
 import { PERMISSION_RANK } from "./scope.ts";
 import { TASK_SCHEDULE_SLOTS } from "./schedule.ts";
-import { taskBucketSchema, taskPrioritySchema, taskRecurrenceRuleSchema } from "./tasks.ts";
+import { taskBucketSchema, taskPrioritySchema, taskRecurrenceRuleSchema } from "./task-schemas.ts";
 import {
   adeKindSchema,
   adeThreadStatusSchema,

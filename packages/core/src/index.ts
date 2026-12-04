@@ -67,6 +67,7 @@ export * from "./clipper.ts";
 export * from "./agent-control.ts";
 export * from "./ai.ts";
 export * from "./schedule.ts";
+export * from "./task-schemas.ts";
 export * from "./tasks.ts";
 export * from "./preferences.ts";
 export * from "./tool-definitions.ts";

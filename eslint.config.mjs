@@ -492,7 +492,7 @@ export default [
       ],
     },
   },
-  // Security primitive bans (Batch 1)
+  // Security primitive bans (merged per disjoint layer so flat-config no-restricted-syntax entries never shadow each other)
   {
     files: [
       "apps/server/src/services/**/*.ts",
@@ -517,6 +517,11 @@ export default [
           message:
             "Do not call raw unzipSync; use safeUnzipEntries from apps/server/src/lib/safe-unzip.ts instead.",
         },
+        {
+          selector: "CallExpression[callee.name='decodeURIComponent']",
+          message:
+            "Do not call raw decodeURIComponent; use safeDecodeUriComponent from @inkade/core instead.",
+        },
       ],
     },
   },
@@ -539,6 +544,31 @@ export default [
             "CallExpression[callee.property.name='postMessage'][arguments.1.type='Literal'][arguments.1.value='*']",
           message:
             'Do not pass wildcard "*" as targetOrigin to postMessage; resolve an explicit targetOrigin instead.',
+        },
+        {
+          selector: "CallExpression[callee.name='decodeURIComponent']",
+          message:
+            "Do not call raw decodeURIComponent; use safeDecodeUriComponent from @inkade/core instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: [
+      "packages/core/src/**/*.{ts,tsx}",
+      "packages/cli/src/**/*.{ts,tsx}",
+      "packages/clipper-core/src/**/*.{ts,tsx}",
+      "packages/ade-kit/src/**/*.{ts,tsx}",
+      "packages/db/src/**/*.{ts,tsx}",
+    ],
+    ignores: ["packages/core/src/url.ts", "**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.name='decodeURIComponent']",
+          message:
+            "Do not call raw decodeURIComponent; use safeDecodeUriComponent from @inkade/core instead.",
         },
       ],
     },

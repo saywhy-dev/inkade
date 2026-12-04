@@ -22,7 +22,7 @@ import {
   type TaskPriority,
   type TaskRecurrenceRule,
   type WorkspaceTaskSubtask,
-} from "../tasks.ts";
+} from "../task-schemas.ts";
 import { dailyDateSchema, type DocumentKind } from "./common.ts";
 import type { AdeThreadBinding } from "./thread.ts";
 

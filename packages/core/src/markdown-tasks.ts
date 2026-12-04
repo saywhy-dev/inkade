@@ -10,11 +10,8 @@ import {
   slotForScheduledStartMin,
   type TaskScheduleSlot,
 } from "./schedule.ts";
-import {
-  isValidTaskRecurrenceRule,
-  type TaskPriority,
-  type TaskRecurrenceRule,
-} from "./tasks.ts";
+import type { TaskPriority, TaskRecurrenceRule } from "./task-schemas.ts";
+import { isValidTaskRecurrenceRule } from "./tasks.ts";
 
 const taskAstParser = unified().use(remarkParse).use(remarkGfm);
 

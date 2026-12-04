@@ -21,6 +21,7 @@ import {
   evaluateScopeAccess,
   InkadeError,
   isInkadeError,
+  safeDecodeUriComponent,
   type ApiTokenId,
   type DocumentId,
   type DocumentRecord,
@@ -197,11 +198,7 @@ const SYNC_ROUTE_REGEX = /^\/api\/v1\/sync\/([^/]+)$/;
 export function parseSyncRouteDocumentId(pathname: string): DocumentId | null {
   const match = SYNC_ROUTE_REGEX.exec(pathname);
   if (!match || !match[1]) return null;
-  try {
-    return asDocumentId(decodeURIComponent(match[1]));
-  } catch {
-    return asDocumentId(match[1]);
-  }
+  return asDocumentId(safeDecodeUriComponent(match[1]));
 }
 
 export class YjsSyncHub {

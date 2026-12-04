@@ -96,7 +96,6 @@ const plugins: PluginOption[] = [
         "assets/vendor-icons-*.js",
         "assets/vendor-i18n-*.js",
         "assets/vendor-forms-*.js",
-        "assets/vendor-temporal-*.js",
         "assets/preload-helper-*.js",
       ],
       globIgnores: [
@@ -105,6 +104,7 @@ const plugins: PluginOption[] = [
         "**/vendor-pdf*",
         "**/vendor-graph*",
         "**/vendor-calendar*",
+        "**/vendor-temporal*",
         "**/vendor-tiptap*",
         "**/vendor-katex*",
         "**/vendor-markdown*",
@@ -176,6 +176,7 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/chunking.ts") ||
             normalized.endsWith("/packages/core/src/frontmatter.ts") ||
             normalized.includes("/packages/core/src/markdown/") ||
+            normalized.endsWith("/packages/core/src/task-schemas.ts") ||
             normalized.endsWith("/packages/core/src/tasks.ts")
           ) {
             return false;

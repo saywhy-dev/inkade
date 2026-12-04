@@ -8,7 +8,7 @@ import {
 import {
   TASK_PRIORITIES,
   taskRecurrenceRuleSchema,
-} from "./tasks.ts";
+} from "./task-schemas.ts";
 import { TASK_SCHEDULE_SLOTS } from "./schedule.ts";
 import {
   agentPendingApprovalSchema,
