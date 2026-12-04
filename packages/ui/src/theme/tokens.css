@@ -187,7 +187,7 @@
   --secondary: rgba(0, 0, 0, 0.045);
   --secondary-foreground: var(--foreground);
   --muted: rgba(0, 0, 0, 0.038);
-  --muted-foreground: #6b6f76;
+  --muted-foreground: #666a71;
   --border: rgba(0, 0, 0, 0.068);
   --border-overlay: rgba(0, 0, 0, 0.09);
   --border-focus: rgba(0, 0, 0, 0.48);
@@ -285,7 +285,7 @@
   --secondary: rgba(255, 255, 255, 0.055);
   --secondary-foreground: var(--foreground);
   --muted: rgba(255, 255, 255, 0.045);
-  --muted-foreground: #8a8f98;
+  --muted-foreground: #9297a0;
   --border: rgba(255, 255, 255, 0.075);
   --border-overlay: rgba(255, 255, 255, 0.11);
   --border-focus: rgba(255, 255, 255, 0.48);
@@ -1005,6 +1005,7 @@ html.inkade-theme-switching *::after {
 :root {
   --inkade-surface-background: #ffffff;
   --inkade-surface-foreground: #171717;
+  --inkade-surface-muted-foreground: #666a71;
   --inkade-surface-card: #faf9f6;
   --inkade-surface-popover: #ffffff;
   --inkade-surface-sidebar: #f6f5f2;
@@ -1016,6 +1017,7 @@ html.inkade-theme-switching *::after {
 .dark {
   --inkade-surface-background: #141517;
   --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-muted-foreground: #9297a0;
   --inkade-surface-card: #18191c;
   --inkade-surface-popover: #1e2024;
   --inkade-surface-sidebar: #111214;
@@ -1027,6 +1029,7 @@ html.inkade-theme-switching *::after {
 :root[data-surface="light-dimmed"]:not(.dark) {
   --inkade-surface-background: #fbfaf7;
   --inkade-surface-foreground: #1c1b18;
+  --inkade-surface-muted-foreground: #635f56;
   --inkade-surface-card: #f7f5f0;
   --inkade-surface-popover: #ffffff;
   --inkade-surface-sidebar: #f4f3ef;
@@ -1038,6 +1041,7 @@ html.inkade-theme-switching *::after {
 .dark[data-surface="dark-dimmed"] {
   --inkade-surface-background: #191b1f;
   --inkade-surface-foreground: #eeeeef;
+  --inkade-surface-muted-foreground: #969ca6;
   --inkade-surface-card: #1f2126;
   --inkade-surface-popover: #25282e;
   --inkade-surface-sidebar: #141518;
@@ -1049,6 +1053,7 @@ html.inkade-theme-switching *::after {
 :root[data-paper="sepia"]:not(.dark) {
   --inkade-surface-background: var(--paper-sepia);
   --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-muted-foreground: var(--paper-sepia-muted);
   --inkade-surface-card: #fdfaf3;
   --inkade-surface-popover: #fefcf7;
   --inkade-surface-sidebar: #f3ecdf;
@@ -1060,6 +1065,7 @@ html.inkade-theme-switching *::after {
 .dark[data-paper="sepia"] {
   --inkade-surface-background: var(--paper-sepia);
   --inkade-surface-foreground: var(--paper-sepia-foreground);
+  --inkade-surface-muted-foreground: var(--paper-sepia-muted);
   --inkade-surface-card: #1b1814;
   --inkade-surface-popover: #221e19;
   --inkade-surface-sidebar: #13110e;

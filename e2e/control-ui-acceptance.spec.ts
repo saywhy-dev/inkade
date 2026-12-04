@@ -888,13 +888,24 @@ test.describe("Control UI real-browser acceptance", () => {
     const dividerParity = await page.evaluate(() => {
       const header = document.querySelector("header");
       const handle = document.querySelector<HTMLElement>('[data-slot="resize-handle"]');
+      const boundary = document.querySelector<HTMLElement>('[data-skin="inkade"]');
+      const kbd = document.querySelector<HTMLElement>('[data-control-ui="kbd"]');
+      const boundaryCs = boundary ? getComputedStyle(boundary) : null;
       return {
         headerBorderBottom: header ? getComputedStyle(header).borderBottomColor : null,
         handleBg: handle ? getComputedStyle(handle).backgroundColor : null,
+        mutedFg: boundaryCs?.getPropertyValue("--muted-foreground").trim() ?? "",
+        fg: boundaryCs?.getPropertyValue("--foreground").trim() ?? "",
+        kbdColor: kbd ? getComputedStyle(kbd).color : null,
       };
     });
     expect(dividerParity.headerBorderBottom).not.toBeNull();
     expect(dividerParity.handleBg).toBe(dividerParity.headerBorderBottom);
+    // Regression guard against CSS variable cycle (--scale-neutral-seed <-> --muted-foreground)
+    expect(dividerParity.mutedFg.length).toBeGreaterThan(0);
+    expect(dividerParity.mutedFg).not.toBe(dividerParity.fg);
+    expect(dividerParity.kbdColor).not.toBeNull();
+    expect(dividerParity.kbdColor).not.toBe("rgba(0, 0, 0, 0)");
 
     await page.getByRole("button", { name: "更多文档操作" }).click();
     await page.getByTestId("document-presentation-btn").click();

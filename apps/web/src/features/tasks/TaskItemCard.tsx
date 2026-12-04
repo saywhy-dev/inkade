@@ -436,18 +436,13 @@ export function TaskItemCard({
       tabIndex={onSelectCard ? -1 : undefined}
     >
       <div className="relative flex items-start gap-2">
-        {/* Batch multi-select toggle — inline leading dashed-square selector (visually distinct from completion Checkbox, zero negative-margin clipping, reachable on desktop & touch) */}
-        {!readonly && onToggleBatchSelect && !compact && (
+        {/* Leading batch multi-select toggle — appears inline only while multi-select is active so resting rows stay flush-left with zero phantom indent and zero negative-margin clipping */}
+        {!readonly && onToggleBatchSelect && !compact && (checkedForBatch || selectionActive) && (
           <div className="mt-0.5 flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
             <button
               aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
               aria-pressed={checkedForBatch}
-              className={cn(
-                "inline-flex size-5 -m-0.5 cursor-pointer items-center justify-center rounded-[5px] transition-opacity duration-[var(--duration-micro)] focus-visible:outline-2 focus-visible:outline-ring",
-                checkedForBatch || selectionActive
-                  ? "opacity-100"
-                  : "opacity-55 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100",
-              )}
+              className="inline-flex size-5 -m-0.5 cursor-pointer items-center justify-center rounded-[5px] focus-visible:outline-2 focus-visible:outline-ring"
               data-slot="task-batch-select"
               data-testid="task-batch-select"
               onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
@@ -459,7 +454,7 @@ export function TaskItemCard({
                   "inline-flex size-3.5 items-center justify-center rounded-[4px] border transition-[border-color,background-color] duration-[var(--duration-micro)]",
                   checkedForBatch
                     ? "border-primary bg-primary text-primary-foreground"
-                    : "border-dashed border-muted-foreground/55 bg-background/80 hover:border-foreground/55",
+                    : "border-dashed border-muted-foreground/60 bg-background/80 hover:border-foreground/60",
                 )}
               >
                 {checkedForBatch && <CheckIcon className="size-2.5 stroke-[3]" />}
@@ -517,6 +512,23 @@ export function TaskItemCard({
           )}
           onClick={(e) => e.stopPropagation()}
         >
+          {!readonly && onToggleBatchSelect && !compact && !(checkedForBatch || selectionActive) && (
+            <button
+              aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
+              aria-pressed={false}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              data-slot="task-batch-select"
+              data-testid="task-batch-select"
+              onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
+              title={t("tasks.selectTaskAria", { title: cleanTitle })}
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                className="inline-flex size-3.5 items-center justify-center rounded-[4px] border border-dashed border-muted-foreground/65 bg-background/80"
+              />
+            </button>
+          )}
           {!readonly && !isCompleted && !item.node.rolledOverToDocId && (
             <TaskSchedulePopover
               compact={compact}

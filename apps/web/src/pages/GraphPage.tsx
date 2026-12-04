@@ -121,18 +121,45 @@ const GRAPH_FALLBACK_PALETTE: GraphThemePalette = {
   series: [],
 };
 
-/** Normalizes any CSS color (oklch/hsl/color-mix) into canvas-parseable rgb/hex. */
-function normalizeCssColor(value: string): string | null {
+let cachedColorProbeCtx: CanvasRenderingContext2D | null | undefined;
+
+function getColorProbeContext(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
+  if (cachedColorProbeCtx !== undefined) return cachedColorProbeCtx;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  cachedColorProbeCtx = canvas.getContext("2d", { willReadFrequently: true });
+  return cachedColorProbeCtx;
+}
+
+/**
+ * Rasterizes any CSS Color 4 expression (oklch/oklab/hsl/color-mix) through a 1x1 sRGB canvas
+ * into guaranteed #rrggbb / rgba(...) so Sigma.js WebGL floatColor never falls back to #000000.
+ */
+function normalizeCssColor(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  const context = document.createElement("canvas").getContext("2d");
+  const context = getColorProbeContext();
   if (!context) return null;
   const sentinel = "#010203";
   context.fillStyle = sentinel;
   context.fillStyle = trimmed;
-  const resolved = String(context.fillStyle);
-  return resolved === sentinel ? null : resolved;
+  if (String(context.fillStyle) === sentinel && trimmed.toLowerCase() !== sentinel) {
+    return null;
+  }
+  context.clearRect(0, 0, 1, 1);
+  context.fillRect(0, 0, 1, 1);
+  const pixel = context.getImageData(0, 0, 1, 1).data;
+  const r = pixel[0] ?? 0;
+  const g = pixel[1] ?? 0;
+  const b = pixel[2] ?? 0;
+  const a = pixel[3] ?? 0;
+  if (a === 0 && trimmed !== "transparent") return null;
+  if (a === 255) {
+    return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${Number((a / 255).toFixed(3))})`;
 }
 
 function readThemeTokenColor(probe: HTMLElement | null, token: string): string | null {

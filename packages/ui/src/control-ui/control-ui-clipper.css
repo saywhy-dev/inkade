@@ -80,7 +80,7 @@
 }
 
 :where([data-skin]) {
-  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
+  --inkade-divider: color-mix(in oklab, var(--border) 60%, transparent);
   --inkade-divider-strong: var(--border);
 }
 
@@ -107,6 +107,7 @@
   --scroll-fade-size: 1rem;
   --background: var(--inkade-surface-background);
   --foreground: var(--inkade-surface-foreground);
+  --muted-foreground: var(--inkade-surface-muted-foreground);
   --card: var(--inkade-surface-card);
   --card-foreground: var(--foreground);
   --popover: var(--inkade-surface-popover);

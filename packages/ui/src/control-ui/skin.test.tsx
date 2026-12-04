@@ -95,6 +95,7 @@ describe("Control UI closed stylesheets", () => {
       expect(skinBlock).toContain("--control-h-sm: 1.75rem");
       expect(skinBlock).toContain("--shadow-size: 1");
       expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
+      expect(skinBlock).toContain("--muted-foreground: var(--inkade-surface-muted-foreground)");
       expect(skinBlock).toContain("--sidebar: var(--inkade-surface-sidebar)");
       expect(skinBlock).toContain("--border: var(--inkade-surface-border)");
       const zTokens = [
