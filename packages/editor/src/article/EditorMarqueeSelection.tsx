@@ -47,7 +47,30 @@ const IGNORE_MARQUEE_SELECTOR = [
 interface TopBlockEntry {
   readonly pos: number;
   readonly end: number;
-  readonly rect: DOMRect;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+function findMarqueeScrollContainer(el: HTMLElement): HTMLElement | null {
+  let parent = el.parentElement;
+  while (parent) {
+    if (parent.getAttribute("data-slot") === "scroll-area-viewport") {
+      return parent;
+    }
+    const style = window.getComputedStyle(parent);
+    if (
+      style.overflowY === "auto" ||
+      style.overflowY === "scroll" ||
+      style.overflowX === "auto" ||
+      style.overflowX === "scroll"
+    ) {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
 }
 
 function collectTopBlocks(editor: Editor): TopBlockEntry[] {
@@ -55,22 +78,35 @@ function collectTopBlocks(editor: Editor): TopBlockEntry[] {
   editor.state.doc.forEach((child, offset) => {
     const dom = editor.view.nodeDOM(offset);
     if (dom instanceof Element) {
+      const rect = dom.getBoundingClientRect();
       blocks.push({
         pos: offset,
         end: offset + child.nodeSize,
-        rect: dom.getBoundingClientRect(),
+        left: rect.left,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
       });
     }
   });
   return blocks;
 }
 
-function rectsIntersect(a: DOMRect, b: MarqueeRect): boolean {
+function rectsIntersect(
+  a: TopBlockEntry,
+  b: MarqueeRect,
+  scrollDx: number,
+  scrollDy: number,
+): boolean {
+  const left = a.left - scrollDx;
+  const top = a.top - scrollDy;
+  const right = a.right - scrollDx;
+  const bottom = a.bottom - scrollDy;
   return (
-    a.bottom >= b.top &&
-    a.top <= b.top + b.height &&
-    a.right >= b.left &&
-    a.left <= b.left + b.width
+    bottom >= b.top &&
+    top <= b.top + b.height &&
+    right >= b.left &&
+    left <= b.left + b.width
   );
 }
 
@@ -138,11 +174,32 @@ export function EditorMarqueeSelection({
 
       const startX = e.clientX;
       const startY = e.clientY;
+      const scrollContainer = findMarqueeScrollContainer(pmDom);
+      const initialScrollLeft = scrollContainer ? scrollContainer.scrollLeft : window.scrollX;
+      const initialScrollTop = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+      // Measure top-level block coordinates once on mousedown; mousemove never reads DOM geometry.
+      let cachedBlocks: TopBlockEntry[] = collectTopBlocks(editor);
+
       let didExceedThreshold = false;
       let hasNodeSelection = false;
       let lastRangeKey = "";
+      let isFinished = false;
+      let rafId = 0;
+      let latestClientX = startX;
+      let latestClientY = startY;
+
+      const cancelPendingFrame = (): void => {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      };
 
       const finish = (cancelled: boolean): void => {
+        if (isFinished) return;
+        isFinished = true;
+        cancelPendingFrame();
+        cachedBlocks = [];
         cleanupDragListeners?.();
         cleanupDragListeners = null;
         setMarqueeRect(null);
@@ -179,13 +236,12 @@ export function EditorMarqueeSelection({
         }
       };
 
-      const handleMouseMove = (ev: MouseEvent): void => {
-        if ((ev.buttons & 1) === 0 && didExceedThreshold) {
-          finish(false);
-          return;
-        }
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
+      const processMoveFrame = (): void => {
+        rafId = 0;
+        if (isFinished || editor.isDestroyed) return;
+
+        const dx = latestClientX - startX;
+        const dy = latestClientY - startY;
         if (!didExceedThreshold) {
           if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
           didExceedThreshold = true;
@@ -193,20 +249,23 @@ export function EditorMarqueeSelection({
         }
 
         const nextRect: MarqueeRect = {
-          left: Math.min(startX, ev.clientX),
-          top: Math.min(startY, ev.clientY),
+          left: Math.min(startX, latestClientX),
+          top: Math.min(startY, latestClientY),
           width: Math.max(1, Math.abs(dx)),
           height: Math.max(1, Math.abs(dy)),
         };
         setMarqueeRect(nextRect);
 
-        if (editor.isDestroyed) return;
-        const blocks = collectTopBlocks(editor);
+        const currentScrollLeft = scrollContainer ? scrollContainer.scrollLeft : window.scrollX;
+        const currentScrollTop = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+        const scrollDx = currentScrollLeft - initialScrollLeft;
+        const scrollDy = currentScrollTop - initialScrollTop;
+
         let firstMatch: TopBlockEntry | null = null;
         let lastMatch: TopBlockEntry | null = null;
 
-        for (const block of blocks) {
-          if (rectsIntersect(block.rect, nextRect)) {
+        for (const block of cachedBlocks) {
+          if (rectsIntersect(block, nextRect, scrollDx, scrollDy)) {
             if (!firstMatch) firstMatch = block;
             lastMatch = block;
           }
@@ -230,6 +289,18 @@ export function EditorMarqueeSelection({
         }
       };
 
+      const handleMouseMove = (ev: MouseEvent): void => {
+        if ((ev.buttons & 1) === 0 && didExceedThreshold) {
+          finish(false);
+          return;
+        }
+        latestClientX = ev.clientX;
+        latestClientY = ev.clientY;
+        if (rafId === 0) {
+          rafId = window.requestAnimationFrame(processMoveFrame);
+        }
+      };
+
       const handleMouseUp = (): void => {
         finish(false);
       };
@@ -245,6 +316,8 @@ export function EditorMarqueeSelection({
       };
 
       cleanupDragListeners = () => {
+        cancelPendingFrame();
+        cachedBlocks = [];
         window.removeEventListener("mousemove", handleMouseMove);
         window.removeEventListener("mouseup", handleMouseUp);
         window.removeEventListener("keydown", handleKeyDown);

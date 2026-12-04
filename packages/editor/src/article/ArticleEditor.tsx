@@ -24,6 +24,7 @@ import {
 import type { DebouncedState } from "usehooks-ts";
 import { cn, Textarea, useResolvedTheme } from "@inkade/ui";
 import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
+import { prosemirrorToYXmlFragment } from "../core/yjs-prosemirror.ts";
 import { ArticleEditorDialogs, ArticleEditorTopChrome } from "./article-editor/ArticleEditorChrome.tsx";
 import { ArticleFormattingToolbar } from "./article-editor/ArticleFormattingToolbar.tsx";
 import {
@@ -343,6 +344,26 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         ...(yjsFragment && yjsFragment.length > 0
           ? {}
           : { content: incomingMarkdown, contentType: "markdown" as const }),
+        onBeforeCreate({ editor: activeEditor }) {
+          if (!yjsFragment || yjsFragment.length > 0 || incomingMarkdown.trim().length === 0) {
+            return;
+          }
+          // Markdown extension's beforeCreate hook runs first and converts options.content to JSON
+          const preParsed =
+            typeof activeEditor.options.content === "object" && activeEditor.options.content !== null
+              ? activeEditor.options.content
+              : activeEditor.markdown?.parse(incomingMarkdown);
+          if (
+            preParsed &&
+            typeof preParsed === "object" &&
+            "content" in preParsed &&
+            Array.isArray(preParsed.content) &&
+            preParsed.content.length > 0
+          ) {
+            const seedDoc = activeEditor.schema.nodeFromJSON(preParsed);
+            prosemirrorToYXmlFragment(seedDoc, yjsFragment);
+          }
+        },
         editorProps: {
           attributes: {
             class: "inkade-prose min-h-[380px] outline-none focus:outline-none",

@@ -124,6 +124,25 @@ export interface AnchorSpec {
   readonly suffixContext?: string | undefined;
 }
 
+export interface NormalizedTextIndex {
+  readonly fullText: string;
+  readonly normalized: string;
+  readonly normalizedLower: string;
+  readonly origStarts: readonly number[];
+  readonly origEnds: readonly number[];
+}
+
+interface MarkdownStrippedSegmentIndex {
+  readonly normalizedLower: string;
+  readonly origStarts: readonly number[];
+  readonly origEnds: readonly number[];
+}
+
+const markdownStrippedIndexCache = new WeakMap<
+  NormalizedTextIndex,
+  MarkdownStrippedSegmentIndex | null
+>();
+
 function scoreContextSimilarity(
   text: string,
   matchStart: number,
@@ -308,18 +327,12 @@ function buildMarkdownStrippedIndex(text: string): {
   return { normalized, origStarts, origEnds };
 }
 
-/**
- * Triple-context fuzzy anchor matcher (`quote`, `prefixContext`, `suffixContext`)
- * mapping persisted W3C TextQuoteSelector highlights or ADE `selectionAnchor`s onto document text.
- */
-export function matchHighlightAnchor(text: string, anchor: AnchorSpec): AnchorMatchResult | null {
-  const quote = anchor.quote.trim();
-  if (!text || !quote) return null;
-
-  const prefix = anchor.prefixContext ?? "";
-  const suffix = anchor.suffixContext ?? "";
-
-  // 1. Exact occurrence search, disambiguated by prefix/suffix similarity
+function matchExactHighlightAnchor(
+  text: string,
+  quote: string,
+  prefix: string,
+  suffix: string,
+): AnchorMatchResult | null {
   const exactMatches: number[] = [];
   let idx = text.indexOf(quote);
   while (idx !== -1) {
@@ -343,11 +356,68 @@ export function matchHighlightAnchor(text: string, anchor: AnchorSpec): AnchorMa
     }
     return { start: bestStart, end: bestStart + quote.length, exact: true };
   }
+  return null;
+}
+
+/**
+ * Precomputes a reusable whitespace-normalized text index so multiple highlights
+ * and thread bindings against the same document avoid rebuilding O(N) offset tables.
+ */
+export function createNormalizedTextIndex(fullText: string): NormalizedTextIndex {
+  const { normalized, origStarts, origEnds } = buildNormalizedTextIndex(fullText);
+  return {
+    fullText,
+    normalized,
+    normalizedLower: normalized.toLowerCase(),
+    origStarts,
+    origEnds,
+  };
+}
+
+function getOrCreateMarkdownStrippedIndex(
+  index: NormalizedTextIndex,
+): MarkdownStrippedSegmentIndex | null {
+  if (markdownStrippedIndexCache.has(index)) {
+    return markdownStrippedIndexCache.get(index) ?? null;
+  }
+  if (!/[`*_=~\[\]]/.test(index.fullText)) {
+    markdownStrippedIndexCache.set(index, null);
+    return null;
+  }
+  const mdIdx = buildMarkdownStrippedIndex(index.fullText);
+  const cached: MarkdownStrippedSegmentIndex = {
+    normalizedLower: mdIdx.normalized.toLowerCase(),
+    origStarts: mdIdx.origStarts,
+    origEnds: mdIdx.origEnds,
+  };
+  markdownStrippedIndexCache.set(index, cached);
+  return cached;
+}
+
+/**
+ * Matches an anchor against a precomputed `NormalizedTextIndex` without rebuilding
+ * whitespace-normalized or Markdown-stripped offset tables across repeated calls.
+ */
+export function matchHighlightAnchorWithIndex(
+  index: NormalizedTextIndex,
+  anchor: AnchorSpec,
+): AnchorMatchResult | null {
+  const quote = anchor.quote.trim();
+  const text = index.fullText;
+  if (!text || !quote) return null;
+
+  const prefix = anchor.prefixContext ?? "";
+  const suffix = anchor.suffixContext ?? "";
+
+  // 1. Exact occurrence search, disambiguated by prefix/suffix similarity
+  const exact = matchExactHighlightAnchor(text, quote, prefix, suffix);
+  if (exact) {
+    return exact;
+  }
 
   // 2. Whitespace-collapsed & case-insensitive match mapped back to original offsets
-  const { normalized, origStarts, origEnds } = buildNormalizedTextIndex(text);
+  const { normalizedLower: normLower, origStarts, origEnds } = index;
   const normQuote = quote.replace(/\s+/g, " ");
-  const normLower = normalized.toLowerCase();
   const quoteLower = normQuote.toLowerCase();
   const normPrefixLower = prefix.replace(/\s+/g, " ").toLowerCase();
   const normSuffixLower = suffix.replace(/\s+/g, " ").toLowerCase();
@@ -383,11 +453,10 @@ export function matchHighlightAnchor(text: string, anchor: AnchorSpec): AnchorMa
     }
   }
 
-  if (/[`*_=~\[\]]/.test(text)) {
-    const mdIdx = buildMarkdownStrippedIndex(text);
-    const mdNormLower = mdIdx.normalized.toLowerCase();
+  const mdIdx = getOrCreateMarkdownStrippedIndex(index);
+  if (mdIdx) {
     const mdMatch = findFuzzyRangeInNormalizedIndex(
-      mdNormLower,
+      mdIdx.normalizedLower,
       mdIdx.origStarts,
       mdIdx.origEnds,
       strippedQuoteLower || quoteLower,
@@ -416,6 +485,28 @@ export function matchHighlightAnchor(text: string, anchor: AnchorSpec): AnchorMa
   }
 
   return null;
+}
+
+/**
+ * Triple-context fuzzy anchor matcher (`quote`, `prefixContext`, `suffixContext`)
+ * mapping persisted W3C TextQuoteSelector highlights or ADE `selectionAnchor`s onto document text.
+ */
+export function matchHighlightAnchor(text: string, anchor: AnchorSpec): AnchorMatchResult | null {
+  const quote = anchor.quote.trim();
+  if (!text || !quote) return null;
+
+  // Fast path: exact matches avoid building any normalized index for one-off lookups
+  const exact = matchExactHighlightAnchor(
+    text,
+    quote,
+    anchor.prefixContext ?? "",
+    anchor.suffixContext ?? "",
+  );
+  if (exact) {
+    return exact;
+  }
+
+  return matchHighlightAnchorWithIndex(createNormalizedTextIndex(text), anchor);
 }
 
 /**

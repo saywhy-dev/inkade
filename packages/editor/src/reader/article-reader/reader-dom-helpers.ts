@@ -97,16 +97,39 @@ export function findNearestHeadingSlug(
   return undefined;
 }
 
+const dynamicSplitTextNodes = new WeakSet<Text>();
+
+function mergeDynamicSplitTextNode(node: Node): void {
+  if (node.nodeType !== Node.TEXT_NODE) return;
+  const textNode = node as Text;
+  if (!dynamicSplitTextNodes.has(textNode)) return;
+  const prev = textNode.previousSibling;
+  if (prev && prev.nodeType === Node.TEXT_NODE) {
+    (prev as Text).appendData(textNode.data);
+    textNode.parentNode?.removeChild(textNode);
+    dynamicSplitTextNodes.delete(textNode);
+  }
+}
+
 export function unwrapInkadeMarks(container: HTMLElement): void {
   const marks = container.querySelectorAll("mark[data-inkade-dynamic-mark]");
   for (const mark of marks) {
     const parent = mark.parentNode;
     if (!parent) continue;
+    const afterMark = mark.nextSibling;
+    const movedNodes: Node[] = [];
     while (mark.firstChild) {
-      parent.insertBefore(mark.firstChild, mark);
+      const child = mark.firstChild;
+      parent.insertBefore(child, mark);
+      movedNodes.push(child);
     }
     parent.removeChild(mark);
-    parent.normalize();
+    for (const moved of movedNodes) {
+      mergeDynamicSplitTextNode(moved);
+    }
+    if (afterMark) {
+      mergeDynamicSplitTextNode(afterMark);
+    }
   }
 }
 
@@ -151,6 +174,7 @@ export function wrapTextRangeWithMark(
     if (localEnd <= localStart) continue;
 
     try {
+      const prevLen = seg.node.length;
       const range = document.createRange();
       range.setStart(seg.node, localStart);
       range.setEnd(seg.node, localEnd);
@@ -161,6 +185,12 @@ export function wrapTextRangeWithMark(
         mark.setAttribute(k, v);
       }
       range.surroundContents(mark);
+      if (localStart > 0 && mark.firstChild && mark.firstChild.nodeType === Node.TEXT_NODE) {
+        dynamicSplitTextNodes.add(mark.firstChild as Text);
+      }
+      if (localEnd < prevLen && mark.nextSibling && mark.nextSibling.nodeType === Node.TEXT_NODE) {
+        dynamicSplitTextNodes.add(mark.nextSibling as Text);
+      }
       if (!firstMark) firstMark = mark;
     } catch {
       // Skip ranges crossing incompatible inline boundaries

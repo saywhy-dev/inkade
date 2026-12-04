@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback, type DebouncedState } from "usehooks-ts";
 import type * as Y from "yjs";
 import { sanitizeSerializedMarkdown } from "../markdown-utils.ts";
@@ -64,8 +64,10 @@ export function useArticleEditorSync({
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
 
+  const pendingEmitRef = useRef(false);
   const handleDebouncedEmit = useCallback(
     (activeEditor: Editor) => {
+      pendingEmitRef.current = false;
       if (activeEditor.isDestroyed) return;
       const md = sanitizeSerializedMarkdown(activeEditor.getMarkdown());
       if (md !== lastEmittedMarkdownRef.current) {
@@ -76,7 +78,23 @@ export function useArticleEditorSync({
     [lastEmittedMarkdownRef, onChangeMarkdownRef],
   );
 
-  const debouncedEmit = useDebounceCallback(handleDebouncedEmit, 260);
+  const rawDebouncedEmit = useDebounceCallback(handleDebouncedEmit, 260);
+  const debouncedEmit = useMemo<DebouncedState<(activeEditor: Editor) => void>>(() => {
+    const wrapped = ((activeEditor: Editor) => {
+      pendingEmitRef.current = true;
+      rawDebouncedEmit(activeEditor);
+    }) as DebouncedState<(activeEditor: Editor) => void>;
+    wrapped.cancel = () => {
+      pendingEmitRef.current = false;
+      rawDebouncedEmit.cancel();
+    };
+    wrapped.flush = () => {
+      pendingEmitRef.current = false;
+      rawDebouncedEmit.flush();
+    };
+    wrapped.isPending = () => pendingEmitRef.current;
+    return wrapped;
+  }, [rawDebouncedEmit]);
   debouncedEmitRef.current = debouncedEmit;
 
   const flushMarkdown = useCallback((): string => {
@@ -182,13 +200,17 @@ export function useArticleEditorSync({
       return;
     }
 
-    lastDocIdRef.current = docId;
-    lastVersionRef.current = docVersion;
-    lastSyncedServerTokenRef.current = serverSyncToken;
-
-    if (yjsFragment && yjsFragment.length > 0) return;
+    if (yjsFragment && yjsFragment.length > 0) {
+      lastDocIdRef.current = docId;
+      lastVersionRef.current = docVersion;
+      lastSyncedServerTokenRef.current = serverSyncToken;
+      return;
+    }
 
     if (switchedDoc) {
+      lastDocIdRef.current = docId;
+      lastVersionRef.current = docVersion;
+      lastSyncedServerTokenRef.current = serverSyncToken;
       debouncedEmit.cancel();
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
@@ -205,8 +227,13 @@ export function useArticleEditorSync({
       return;
     }
 
-    if (hasVersionConflict || isDirtyRef.current || debouncedEmit.isPending()) return;
+    if (hasVersionConflict || isDirty || isDirtyRef.current || debouncedEmit.isPending()) {
+      return;
+    }
+
     if (incomingMarkdown === lastEmittedMarkdownRef.current) {
+      lastVersionRef.current = docVersion;
+      lastSyncedServerTokenRef.current = serverSyncToken;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       return;
     }
@@ -214,6 +241,8 @@ export function useArticleEditorSync({
     if (editor && !editor.isDestroyed) {
       const liveMd = sanitizeSerializedMarkdown(editor.getMarkdown());
       if (liveMd === incomingMarkdown) {
+        lastVersionRef.current = docVersion;
+        lastSyncedServerTokenRef.current = serverSyncToken;
         lastEmittedMarkdownRef.current = incomingMarkdown;
         lastSyncedServerMarkdownRef.current = incomingMarkdown;
         return;
@@ -224,6 +253,8 @@ export function useArticleEditorSync({
       ) {
         return;
       }
+      lastVersionRef.current = docVersion;
+      lastSyncedServerTokenRef.current = serverSyncToken;
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       setSourceDraft(incomingMarkdown);
@@ -232,6 +263,8 @@ export function useArticleEditorSync({
         emitUpdate: false,
       });
     } else {
+      lastVersionRef.current = docVersion;
+      lastSyncedServerTokenRef.current = serverSyncToken;
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       setSourceDraft(incomingMarkdown);
@@ -243,6 +276,7 @@ export function useArticleEditorSync({
     editor,
     hasVersionConflict,
     incomingMarkdown,
+    isDirty,
     lastEmittedMarkdownRef,
     serverSyncToken,
     setAiSelectionRange,

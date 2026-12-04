@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import type * as Y from "yjs";
 import {
@@ -70,27 +70,67 @@ export function useOutlineSync({
   const [metaSlotEntries, setMetaSlotEntries] = useState<
     Array<{ readonly nodeId: string; readonly el: HTMLElement }>
   >([]);
+  const lastMetaSnapshotRef = useRef<
+    ReadonlyArray<{ readonly nodeId: string; readonly el: HTMLElement; readonly signature: string }>
+  >([]);
 
   const syncMetaSlotsState = useCallback(() => {
     const view = viewRef.current;
     if (!view) return;
-    const activeEntries: Array<{ readonly nodeId: string; readonly el: HTMLElement }> = [];
+    if (lastMetaSnapshotRef.current.length === 0 && metaSlotsMapRef.current.size === 0) {
+      return;
+    }
+
+    const activeSnapshot: Array<{
+      readonly nodeId: string;
+      readonly el: HTMLElement;
+      readonly signature: string;
+    }> = [];
     const seen = new Set<string>();
+    const activeById = latestRef.current.activeById;
+    const bindingsCountByNode = latestRef.current.bindingsCountByNode;
+
     view.state.doc.descendants((node) => {
       if (node.type.name === "outlineItem") {
-        const id = getOutlineItemAttrs(node.attrs).nodeId;
+        const attrs = getOutlineItemAttrs(node.attrs);
+        const id = attrs.nodeId;
         if (id && !seen.has(id)) {
           const el = metaSlotsMapRef.current.get(id);
           if (el && el.isConnected) {
             seen.add(id);
-            activeEntries.push({ nodeId: id, el });
+            const typedId = asOutlineNodeId(id);
+            const latestNode = activeById.get(typedId);
+            const bindingCount = bindingsCountByNode.get(typedId) ?? 0;
+            const effectiveRolledOver =
+              attrs.rolledOverToDocId ?? latestNode?.rolledOverToDocId ?? "";
+            const effectiveMirror = attrs.mirrorOfNodeId ?? latestNode?.mirrorOfNodeId ?? "";
+            const signature = `${attrs.authorType}|${attrs.sourceBindingId ?? ""}|${effectiveMirror}|${effectiveRolledOver}|${bindingCount}`;
+            activeSnapshot.push({ nodeId: id, el, signature });
           }
         }
       }
       return true;
     });
-    setMetaSlotEntries(activeEntries);
-  }, [metaSlotsMapRef, viewRef]);
+
+    const prevSnapshot = lastMetaSnapshotRef.current;
+    if (
+      prevSnapshot.length === activeSnapshot.length &&
+      prevSnapshot.every((prevItem, idx) => {
+        const nextItem = activeSnapshot[idx];
+        return (
+          nextItem !== undefined &&
+          prevItem.nodeId === nextItem.nodeId &&
+          prevItem.el === nextItem.el &&
+          prevItem.signature === nextItem.signature
+        );
+      })
+    ) {
+      return;
+    }
+
+    lastMetaSnapshotRef.current = activeSnapshot;
+    setMetaSlotEntries(activeSnapshot.map(({ nodeId, el }) => ({ nodeId, el })));
+  }, [latestRef, metaSlotsMapRef, viewRef]);
 
   const flushChanges = useCallback(async (): Promise<BatchOutlineNodesResult | null> => {
     const view = viewRef.current;

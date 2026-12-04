@@ -70,7 +70,7 @@ import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import Papa from "papaparse";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type DocumentSortField, extractDisplayProperties } from "../shell/typed-properties.ts";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { DocAdeBadge } from "./LibrarySharedControls.tsx";
@@ -296,6 +296,134 @@ function SchemaInlineCellEditor({
   );
 }
 
+interface InlineTagEditorCellProps {
+  readonly doc: DocumentSummary;
+  readonly allWorkspaceTags: readonly string[];
+  readonly isReadOnly: boolean;
+  readonly isPending: boolean;
+  readonly onUpdateTags: (docId: DocumentId, tags: readonly string[]) => void;
+}
+
+function InlineTagEditorCell({
+  doc,
+  allWorkspaceTags,
+  isReadOnly,
+  isPending,
+  onUpdateTags,
+}: InlineTagEditorCellProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const tagSuggestions = useMemo(
+    () => allWorkspaceTags.filter((tag) => !doc.tags.includes(tag)),
+    [allWorkspaceTags, doc.tags],
+  );
+
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <Popover
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen);
+          if (!nextOpen) setDraft("");
+        }}
+        open={open}
+      >
+        <PopoverTrigger
+          render={
+            <button
+              aria-label={t("library.quickEditTagsAria")}
+              className="group/tagbtn flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted disabled:cursor-default"
+              data-testid={`library-inline-tags-${doc.id}`}
+              disabled={isReadOnly}
+              type="button"
+            />
+          }
+        >
+          <div className="min-w-0 flex-1">
+            <TagList
+              emptyFallback={<span className="text-muted-foreground">—</span>}
+              formatOverflow={(count) => t("library.moreTagsCount", { count })}
+              maxFallbackVisible={2}
+              size="sm"
+              tags={doc.tags}
+            />
+          </div>
+          {!isReadOnly && (
+            <AddIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
+          )}
+        </PopoverTrigger>
+        <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
+          <div className="flex flex-col gap-2.5">
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleanTag = draft.trim().replace(/^#+/, "");
+                if (!cleanTag) return;
+                if (!doc.tags.includes(cleanTag)) {
+                  onUpdateTags(doc.id, [...doc.tags, cleanTag]);
+                }
+                setDraft("");
+              }}
+            >
+              <input
+                className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs focus:outline-none"
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={t("library.addTagPlaceholder")}
+                value={draft}
+              />
+              <Button disabled={!draft.trim() || isPending} size="xs" type="submit">
+                {t("library.addTagAction")}
+              </Button>
+            </form>
+            {doc.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
+                {doc.tags.map((tag) => (
+                  <button
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    key={tag}
+                    onClick={() =>
+                      onUpdateTags(
+                        doc.id,
+                        doc.tags.filter((item) => item !== tag),
+                      )
+                    }
+                    type="button"
+                  >
+                    <span>{tag}</span>
+                    <CloseIcon className="size-2.5" />
+                  </button>
+                ))}
+              </div>
+            )}
+            {tagSuggestions.length === 0 ? (
+              doc.tags.length === 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t("library.noWorkspaceTags")}
+                </p>
+              )
+            ) : (
+              <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto border-t border-border/60 pt-2">
+                {tagSuggestions.map((tag) => (
+                  <button
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground"
+                    key={tag}
+                    onClick={() => onUpdateTags(doc.id, [...doc.tags, tag])}
+                    type="button"
+                  >
+                    <AddIcon className="size-2.5" />
+                    <span>{tag}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </PopoverPopup>
+      </Popover>
+    </div>
+  );
+}
+
 export function LibraryPowerTable({
   state,
   scrollViewportRef,
@@ -327,10 +455,6 @@ export function LibraryPowerTable({
     activeCursorDocId,
     openPriorityEditorDocId,
     setOpenPriorityEditorDocId,
-    openTagEditorDocId,
-    setOpenTagEditorDocId,
-    inlineTagDraft,
-    setInlineTagDraft,
     kindLabels,
     itemRefs,
     toggleDocSelection,
@@ -426,6 +550,15 @@ export function LibraryPowerTable({
         (f) => f.type === "select",
       ),
     [activeSchemaFields, allSchemaFields],
+  );
+
+  const mutateTags = quickUpdateTagsMutation.mutate;
+  const isUpdatingTags = quickUpdateTagsMutation.isPending;
+  const handleUpdateTags = useCallback(
+    (docId: DocumentId, tags: readonly string[]) => {
+      mutateTags({ docId, tags: [...tags] });
+    },
+    [mutateTags],
   );
 
   const columns = useMemo<ColumnDef<DocumentSummary>[]>(() => {
@@ -735,125 +868,15 @@ export function LibraryPowerTable({
         enableSorting: false,
         enableGrouping: false,
         header: t("library.colTags"),
-        cell: ({ row }) => {
-          const doc = row.original;
-          const tagSuggestions = allWorkspaceTags.filter((tag) => !doc.tags.includes(tag));
-          return (
-            <div onClick={(e) => e.stopPropagation()}>
-              <Popover
-                onOpenChange={(nextOpen) => {
-                  setOpenTagEditorDocId(nextOpen ? doc.id : null);
-                  if (!nextOpen) setInlineTagDraft("");
-                }}
-                open={openTagEditorDocId === doc.id}
-              >
-                <PopoverTrigger
-                  render={
-                    <button
-                      aria-label={t("library.quickEditTagsAria")}
-                      className="group/tagbtn flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted disabled:cursor-default"
-                      data-testid={`library-inline-tags-${doc.id}`}
-                      disabled={isReadOnly}
-                      type="button"
-                    />
-                  }
-                >
-                  <div className="min-w-0 flex-1">
-                    <TagList
-                      emptyFallback={<span className="text-muted-foreground">—</span>}
-                      formatOverflow={(count) => t("library.moreTagsCount", { count })}
-                      maxFallbackVisible={2}
-                      size="sm"
-                      tags={doc.tags}
-                    />
-                  </div>
-                  {!isReadOnly && (
-                    <AddIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
-                  )}
-                </PopoverTrigger>
-                <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
-                  <div className="flex flex-col gap-2.5">
-                    <form
-                      className="flex items-center gap-1.5"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const cleanTag = inlineTagDraft.trim().replace(/^#+/, "");
-                        if (!cleanTag) return;
-                        if (!doc.tags.includes(cleanTag)) {
-                          quickUpdateTagsMutation.mutate({
-                            docId: doc.id,
-                            tags: [...doc.tags, cleanTag],
-                          });
-                        }
-                        setInlineTagDraft("");
-                      }}
-                    >
-                      <input
-                        className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs focus:outline-none"
-                        onChange={(e) => setInlineTagDraft(e.target.value)}
-                        placeholder={t("library.addTagPlaceholder")}
-                        value={inlineTagDraft}
-                      />
-                      <Button
-                        disabled={!inlineTagDraft.trim() || quickUpdateTagsMutation.isPending}
-                        size="xs"
-                        type="submit"
-                      >
-                        {t("library.addTagAction")}
-                      </Button>
-                    </form>
-                    {doc.tags.length > 0 && (
-                      <div className="flex flex-wrap gap-1 border-t border-border/60 pt-2">
-                        {doc.tags.map((tag) => (
-                          <button
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
-                            key={tag}
-                            onClick={() =>
-                              quickUpdateTagsMutation.mutate({
-                                docId: doc.id,
-                                tags: doc.tags.filter((item) => item !== tag),
-                              })
-                            }
-                            type="button"
-                          >
-                            <span>{tag}</span>
-                            <CloseIcon className="size-2.5" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {tagSuggestions.length === 0 ? (
-                      doc.tags.length === 0 && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {t("library.noWorkspaceTags")}
-                        </p>
-                      )
-                    ) : (
-                      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto border-t border-border/60 pt-2">
-                        {tagSuggestions.map((tag) => (
-                          <button
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground"
-                            key={tag}
-                            onClick={() =>
-                              quickUpdateTagsMutation.mutate({
-                                docId: doc.id,
-                                tags: [...doc.tags, tag],
-                              })
-                            }
-                            type="button"
-                          >
-                            <AddIcon className="size-2.5" />
-                            <span>{tag}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </PopoverPopup>
-              </Popover>
-            </div>
-          );
-        },
+        cell: ({ row }) => (
+          <InlineTagEditorCell
+            allWorkspaceTags={allWorkspaceTags}
+            doc={row.original}
+            isPending={isUpdatingTags}
+            isReadOnly={isReadOnly}
+            onUpdateTags={handleUpdateTags}
+          />
+        ),
       },
       {
         id: "ade",
@@ -956,21 +979,18 @@ export function LibraryPowerTable({
     dynamicFields,
     handleOpenStudioDoc,
     handleSplitFromStudio,
-    inlineTagDraft,
+    handleUpdateTags,
     isLgUp,
     isReadOnly,
+    isUpdatingTags,
     kindLabels,
     openPriorityEditorDocId,
-    openTagEditorDocId,
     quickMoveSpaceMutation,
     quickUpdatePriorityMutation,
     quickUpdatePropertiesMutation,
-    quickUpdateTagsMutation,
     schemaPriorityField,
     selectedDocIds,
-    setInlineTagDraft,
     setOpenPriorityEditorDocId,
-    setOpenTagEditorDocId,
     spaceById,
     t,
     toggleDocSelection,
@@ -1284,8 +1304,10 @@ export function LibraryPowerTable({
               return (
                 <TableRow
                   className="cursor-pointer bg-muted/40 hover:bg-muted/65"
+                  data-index={virtualRow.index}
                   key={row.id}
                   onClick={row.getToggleExpandedHandler()}
+                  ref={virtualizer.measureElement}
                 >
                   <TableCell colSpan={visibleColumnsCount}>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">

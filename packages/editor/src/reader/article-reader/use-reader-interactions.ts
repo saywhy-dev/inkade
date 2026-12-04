@@ -1,18 +1,17 @@
-import type {
-  AdeThreadBinding,
-  DocumentHighlight,
-  HighlightColor,
-  HighlightId,
-  ReaderTypographyPrefs,
-  SelectionAnchor,
-  TocEntry,
+import {
+  createNormalizedTextIndex,
+  matchHighlightAnchorWithIndex,
+  type AdeThreadBinding,
+  type DocumentHighlight,
+  type HighlightColor,
+  type HighlightId,
+  type ReaderTypographyPrefs,
+  type SelectionAnchor,
+  type TocEntry,
 } from "@inkade/core";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useCopyToClipboard, useEventListener } from "usehooks-ts";
-import {
-  type MarginaliaAnchorPosition,
-  matchHighlightAnchor,
-} from "../../core/MarginaliaOverlay.tsx";
+import type { MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
 import {
   collectTextSegments,
   findNearestHeadingSlug,
@@ -156,6 +155,7 @@ export function useReaderInteractions({
     }
 
     const { fullText, segments } = collectTextSegments(container);
+    const textIndex = createNormalizedTextIndex(fullText);
     const containerRect = container.getBoundingClientRect();
 
     interface PendingMarkWrap {
@@ -168,7 +168,7 @@ export function useReaderInteractions({
 
     const wraps: PendingMarkWrap[] = [];
     for (const hl of highlights) {
-      const match = matchHighlightAnchor(fullText, {
+      const match = matchHighlightAnchorWithIndex(textIndex, {
         quote: hl.quote,
         prefixContext: hl.prefixContext,
         suffixContext: hl.suffixContext,
@@ -189,7 +189,7 @@ export function useReaderInteractions({
 
     for (const binding of bindings) {
       if (!binding.selectionAnchor?.quote) continue;
-      const match = matchHighlightAnchor(fullText, {
+      const match = matchHighlightAnchorWithIndex(textIndex, {
         quote: binding.selectionAnchor.quote,
       });
       if (!match) continue;
@@ -251,7 +251,17 @@ export function useReaderInteractions({
     return () => {
       unwrapInkadeMarks(container);
     };
-  }, [highlights, bindings, renderedMarkdown, activeHighlightId, prefs, proseRef]);
+  }, [
+    highlights,
+    bindings,
+    renderedMarkdown,
+    activeHighlightId,
+    prefs.fontFamily,
+    prefs.fontSize,
+    prefs.measure,
+    prefs.paper,
+    proseRef,
+  ]);
 
   // Apply Readwise-style paragraph keyboard cursor attribute
   useEffect(() => {

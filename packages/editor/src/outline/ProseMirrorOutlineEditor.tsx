@@ -14,7 +14,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
-import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
@@ -51,8 +51,7 @@ import {
 } from "./outline-editor/OutlineRolloverBannerAndDialogs.tsx";
 import { OutlineTriggerPopover } from "./outline-editor/OutlineTriggerPopover.tsx";
 import {
-  buildLivePreviewDecorations,
-  outlineDecoPluginKey,
+  createOutlineLivePreviewPlugin,
 } from "./outline-editor/outline-live-preview.ts";
 import { computePreviewDeferDate, findItemPosByNodeId } from "./outline-editor/pm-helpers.ts";
 import type {
@@ -355,30 +354,21 @@ export function ProseMirrorOutlineEditor({
     );
     lastSyncedNodesRef.current = latestRef.current.nodes;
 
-    const decoPlugin = new Plugin({
-      key: outlineDecoPluginKey,
-      props: {
-        decorations: (state) =>
-          buildLivePreviewDecorations(
-            state.doc,
-            state.selection.from,
-            state.selection.to,
-            metaSlotsMapRef.current,
-            (attrs) => {
-              const attrNodeId = attrs.nodeId ? asOutlineNodeId(attrs.nodeId) : null;
-              return Boolean(
-                attrs.authorType === "agent" ||
-                  attrs.mirrorOfNodeId ||
-                  attrs.rolledOverToDocId ||
-                  (attrNodeId &&
-                    (Boolean(latestRef.current.activeById.get(attrNodeId)?.rolledOverToDocId) ||
-                      (latestRef.current.bindingsByNode.get(attrNodeId)?.length ?? 0) > 0)),
-              );
-            },
-            latestRef.current.highlightedNodeId,
-            latestRef.current.readOnly ? null : latestRef.current.emptyLineHint,
-          ),
+    const decoPlugin = createOutlineLivePreviewPlugin({
+      metaSlots: metaSlotsMapRef.current,
+      needsMetaSlot: (attrs) => {
+        const attrNodeId = attrs.nodeId ? asOutlineNodeId(attrs.nodeId) : null;
+        return Boolean(
+          attrs.authorType === "agent" ||
+            attrs.mirrorOfNodeId ||
+            attrs.rolledOverToDocId ||
+            (attrNodeId &&
+              (Boolean(latestRef.current.activeById.get(attrNodeId)?.rolledOverToDocId) ||
+                (latestRef.current.bindingsByNode.get(attrNodeId)?.length ?? 0) > 0)),
+        );
       },
+      getHighlightedNodeId: () => latestRef.current.highlightedNodeId,
+      getEmptyLineHint: () => (latestRef.current.readOnly ? null : latestRef.current.emptyLineHint),
     });
 
     const nodeViewBridge: NodeViewActionBridge = {
