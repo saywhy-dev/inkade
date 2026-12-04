@@ -13,9 +13,10 @@ export type TextareaProps = ControlTextareaProps & {
   unstyled?: boolean;
 };
 
-const SIZE_CLASS: Record<"sm" | "lg", string> = {
-  sm: "min-h-16.5 px-2.5 py-1",
-  lg: "min-h-18.5 px-3 py-2",
+const SIZE_CLASS: Record<"sm" | "default" | "lg", string> = {
+  sm: "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-1 text-sm",
+  default: "min-h-17.5 px-[calc(--spacing(3)-1px)] py-1.5 text-base sm:text-sm",
+  lg: "min-h-18.5 px-[calc(--spacing(3.5)-1px)] py-2 text-base sm:text-sm",
 };
 
 export function Textarea({
@@ -24,7 +25,8 @@ export function Textarea({
   unstyled = false,
   ...props
 }: TextareaProps): React.ReactElement {
-  const sizeClass = size === "sm" || size === "lg" ? SIZE_CLASS[size] : undefined;
+  const sizeClass =
+    size === "sm" || size === "default" || size === "lg" ? SIZE_CLASS[size] : undefined;
 
   if (unstyled) {
     return (

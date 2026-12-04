@@ -263,7 +263,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                 )}
               </div>
             ) : (
-              <ScrollArea className="min-h-0 flex-1" opticalFade opticalFadeTone="background">
+              <ScrollArea className="min-h-0 flex-1" opticalFade>
                 <div
                   className={cn(
                     "flex flex-col gap-4 pb-8 transition-opacity duration-[var(--duration-quick)]",

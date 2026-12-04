@@ -2,6 +2,7 @@
 [data-skin="windows-98"][data-skin],
 .dark [data-skin="windows-98"][data-skin],
 .dark[data-skin="windows-98"][data-skin] {
+  color-scheme: light;
   --font-sans: Tahoma, Arial, "PingFang SC", "Noto Sans SC", sans-serif;
   --font-mono: "Lucida Console", Consolas, monospace;
   --text-body: 0.75rem;

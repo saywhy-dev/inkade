@@ -511,14 +511,14 @@ export function TasksBoardView({
           </span>
           <SegmentedControl size="sm">
             <SegmentedControlItem
-              data-checked={groupBy === "schedule" ? "" : undefined}
               onClick={() => setGroupBy("schedule")}
+              pressed={groupBy === "schedule"}
             >
               {t("tasks.boardGroupSchedule")}
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-checked={groupBy === "priority" ? "" : undefined}
               onClick={() => setGroupBy("priority")}
+              pressed={groupBy === "priority"}
             >
               {t("tasks.boardGroupPriority")}
             </SegmentedControlItem>

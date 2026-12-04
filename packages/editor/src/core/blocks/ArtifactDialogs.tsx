@@ -98,7 +98,7 @@ export function ArtifactFullscreenDialog({
         <DialogHeader>
           <DialogTitle>{displayTitle}</DialogTitle>
         </DialogHeader>
-        <DialogPanel className="p-0" scrollFade={false}>
+        <DialogPanel className="p-0">
           {ticket ? (
             <iframe
               className="block h-[76vh] w-full border-0 bg-background"

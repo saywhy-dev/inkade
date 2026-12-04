@@ -21,7 +21,7 @@ const SIZE_MAP: Readonly<
 > = {
   xs: {
     size: "xs",
-    box: "h-6.5 px-[calc(--spacing(2)-1px)] sm:h-5.5",
+    box: "h-7 px-[calc(--spacing(2)-1px)] sm:h-6",
     text: "text-xs",
   },
   sm: {
@@ -36,7 +36,7 @@ const SIZE_MAP: Readonly<
   },
   lg: {
     size: "lg",
-    box: "h-9.5 px-[calc(--spacing(3.5)-1px)] sm:h-8.5",
+    box: "h-10 px-[calc(--spacing(3.5)-1px)] sm:h-9",
     text: "text-base sm:text-sm",
   },
 };

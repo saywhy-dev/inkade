@@ -25,8 +25,6 @@ export const PopoverHeader = CuPopoverHeader;
 export type PopoverPopupProps = Omit<CuPopoverContentProps, "padding"> & {
   viewportClassName?: string | undefined;
   tooltipStyle?: boolean | undefined;
-  alignOffset?: number | undefined;
-  portalProps?: unknown;
 };
 
 /** Inkade calls this `PopoverPopup`; Control UI calls it `PopoverContent`. */
@@ -34,8 +32,6 @@ export function PopoverPopup({
   className,
   viewportClassName,
   tooltipStyle = false,
-  alignOffset: _alignOffset,
-  portalProps: _portalProps,
   children,
   ...props
 }: PopoverPopupProps): React.ReactElement {
@@ -44,11 +40,12 @@ export function PopoverPopup({
       {...props}
       className={cn(
         tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
-        viewportClassName && "p-0",
+        viewportClassName && "flex flex-col",
+        viewportClassName,
         className,
       )}
     >
-      {viewportClassName ? <div className={cn("flex flex-col", viewportClassName)}>{children}</div> : children}
+      {children}
     </CuPopoverContent>
   );
 }

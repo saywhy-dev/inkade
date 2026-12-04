@@ -273,7 +273,7 @@ export function ResizeHandle({
         isVertical
           ? "h-full w-px cursor-col-resize after:absolute after:inset-y-0 after:-left-[4px] after:-right-[4px] after:content-['']"
           : "h-px w-full cursor-row-resize after:absolute after:inset-x-0 after:-top-[4px] after:-bottom-[4px] after:content-['']",
-        "focus-visible:bg-primary",
+        "focus-visible:bg-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
         className,
       )}
       data-orientation={orientation}

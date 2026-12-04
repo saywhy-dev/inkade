@@ -50,7 +50,6 @@ export type ScrollAreaProps = Omit<
 > & {
   scrollFade?: boolean | undefined;
   opticalFade?: boolean | undefined;
-  opticalFadeTone?: OpticalFadeTone | undefined;
   fill?: boolean | undefined;
   overscrollContain?: boolean | undefined;
   onViewportScroll?: React.UIEventHandler<HTMLDivElement> | undefined;

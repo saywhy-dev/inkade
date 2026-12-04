@@ -238,7 +238,7 @@ export function AutocompleteList({
   ...props
 }: AutocompletePrimitive.List.Props): React.ReactElement {
   return (
-    <ScrollArea opticalFade opticalFadeTone="popover" overscrollContain scrollbarGutter>
+    <ScrollArea opticalFade overscrollContain scrollbarGutter>
       <AutocompletePrimitive.List
         className={cn(
           "not-empty:scroll-py-1 not-empty:p-1 in-data-has-overflow-y:pe-3",

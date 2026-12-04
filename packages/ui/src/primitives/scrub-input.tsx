@@ -75,7 +75,7 @@ export function ScrubInput({
         aria-valuemax={max}
         aria-valuemin={min}
         aria-valuenow={value}
-        className="flex h-full shrink-0 cursor-ew-resize touch-none items-center rounded-sm px-1 font-medium text-muted-foreground select-none hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+        className="flex h-full shrink-0 cursor-ew-resize touch-none items-center rounded-sm px-1 font-medium text-muted-foreground select-none hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
         onKeyDown={(e) => {
           if (disabled) return;
           const mult = e.shiftKey ? 10 : 1;

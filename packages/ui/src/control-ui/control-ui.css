@@ -86,7 +86,10 @@
   --canvas: var(--background);
   --z-raised: 10;
   --z-sticky: 20;
+  --z-rail: 25;
   --z-nav: 30;
+  --z-float-bar: 35;
+  --z-graph-legend: 38;
   --z-overlay: 70;
   --z-modal: calc(var(--z-overlay) + 1);
   --z-popup: 80;
@@ -96,10 +99,36 @@
   --scale-primary-seed: var(--primary);
 }
 
-/* Re-resolve font-family and neutral seed at the skin boundary so skins take effect. */
+/* Re-resolve font-family, neutral seed, dividers, and shadow-size-scaled elevations at every skin boundary. */
 :where([data-skin]) {
   font-family: var(--font-sans);
   --scale-neutral-seed: var(--muted-foreground);
+  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
+  --inkade-divider-strong: var(--border);
+  --elevation-control: 0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.045);
+  --elevation-card:
+    0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.03),
+    0 calc(4px * var(--shadow-size, 1)) calc(12px * var(--shadow-size, 1)) calc(-4px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.045);
+  --elevation-raised:
+    0 calc(4px * var(--shadow-size, 1)) calc(14px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.08),
+    0 calc(1px * var(--shadow-size, 1)) calc(3px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.04);
+  --elevation-overlay:
+    0 calc(12px * var(--shadow-size, 1)) calc(32px * var(--shadow-size, 1)) calc(-6px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.14),
+    0 calc(2px * var(--shadow-size, 1)) calc(6px * var(--shadow-size, 1)) calc(-1px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.06);
+  --inkade-shadow-overlay: var(--elevation-overlay);
+}
+
+.dark :where([data-skin]),
+:where([data-skin]).dark {
+  --elevation-control: 0 calc(1px * var(--shadow-size, 1)) calc(2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.32);
+  --elevation-card: 0 calc(2px * var(--shadow-size, 1)) calc(8px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.32);
+  --elevation-raised:
+    0 calc(8px * var(--shadow-size, 1)) calc(24px * var(--shadow-size, 1)) calc(-4px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.48),
+    0 calc(2px * var(--shadow-size, 1)) calc(6px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.28);
+  --elevation-overlay:
+    0 calc(16px * var(--shadow-size, 1)) calc(40px * var(--shadow-size, 1)) calc(-8px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.62),
+    0 calc(4px * var(--shadow-size, 1)) calc(12px * var(--shadow-size, 1)) calc(-2px * var(--shadow-size, 1)) rgba(0, 0, 0, 0.38);
+  --inkade-shadow-overlay: var(--elevation-overlay);
 }
 
 /* 2) Inkade skin subtree: opaque fill surfaces + --radius seed algebra (never the 6px result). */
@@ -123,6 +152,7 @@
   --control-h-md: 2rem;
   --control-h-lg: 2.25rem;
   --shadow-size: 1;
+  --scroll-fade-size: 1rem;
   --background: var(--inkade-surface-background);
   --foreground: var(--inkade-surface-foreground);
   --card: var(--inkade-surface-card);
@@ -165,8 +195,8 @@
   --warning-text: var(--color-amber-400);
 }
 
-/* Fixed-light skins keep light overlay shadow even when html carries .dark. */
-.dark :is([data-skin="windows-98"], [data-skin="xp"]) {
+/* Fixed-light windows-98 keeps light overlay shadow even when html carries .dark. */
+.dark [data-skin="windows-98"] {
   --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
 }
 
@@ -254,23 +284,17 @@
   gap: calc(var(--spacing) * 3);
 }
 
-/* Keep ScrollArea edge fade crisp and subtle without blurry fog. */
-[data-skin] [data-control-family="scroll-area"][data-slot="root"] {
-  --scroll-fade-size: 1rem;
-}
-
 /* Lock vertical layout metrics in Settings Appearance while the skin dropdown is open
    so live-previewing skins on hover never shifts the trigger or popup under the cursor. */
 [data-skin] [data-skin-menu-open="true"] {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
-  --text-body: 0.8125rem;
+  --text-body: 0.875rem;
   --text-label: 0.75rem;
   --text-caption: 0.6875rem;
   --control-h: 2rem;
   --control-h-sm: 1.75rem;
-  --padding-x: 0.5rem;
+  --padding-x: 0.75rem;
   --padding-y: 0.375rem;
-  --cui-control-border-width: 1px;
 }
 
 /* Keep skin selector dropdown row heights and geometry fixed while live-previewing skins on hover. */
@@ -291,8 +315,10 @@
 }
 
 [data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
-  block-size: 2.25rem;
   min-block-size: 2.25rem;
+  block-size: 2.25rem;
+  transform: none;
+  transition: none;
 }
 
 [data-skin] [data-testid="ui-skin-select-popup"] [data-slot="group-label"] {
@@ -320,13 +346,6 @@
 /* Allow DrawerPopup(showBar=false) to suppress CU's built-in handle without stacking a second bar. */
 [data-control-family="popup"][data-popup-kind="drawer"][data-inkade-hide-handle="true"] > [data-slot="handle"] {
   display: none;
-}
-
-[data-skin] [data-testid="ui-skin-select-popup"] [data-slot="item"] {
-  min-block-size: 2.25rem;
-  block-size: 2.25rem;
-  transform: none;
-  transition: none;
 }
 
 /* Inkade underline & compact strip Tabs variants (override all 4 skins uniformly). */

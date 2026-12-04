@@ -263,8 +263,12 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await page.goto("/settings/appearance");
     await expect(page.getByText("工作台画布宽度")).toBeVisible();
     await expect(page.getByRole("button", { name: "全宽", exact: true })).toHaveAttribute(
-      "data-checked",
+      "data-pressed",
       "",
+    );
+    await expect(page.getByRole("button", { name: "全宽", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
     await page.getByRole("button", { name: "居中宽栏", exact: true }).click();
     await expect

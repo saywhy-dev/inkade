@@ -50,8 +50,6 @@ export type DrawerPopupProps = Omit<CuDrawerContentProps, "side" | "surface" | "
   variant?: DrawerVariant | undefined;
   showCloseButton?: boolean | undefined;
   showBar?: boolean | undefined;
-  closeProps?: Record<string, unknown> | undefined;
-  portalProps?: unknown;
 };
 
 /** Inkade calls this `DrawerPopup`; Control UI calls it `DrawerContent`. */
@@ -63,8 +61,6 @@ export function DrawerPopup({
   variant = "default",
   showCloseButton = false,
   showBar = false,
-  closeProps: _closeProps,
-  portalProps: _portalProps,
   children,
   ...props
 }: DrawerPopupProps): React.ReactElement {
@@ -101,18 +97,12 @@ export function DrawerPopup({
 
 export type DrawerPanelProps = React.ComponentProps<"div"> & {
   scrollable?: boolean | undefined;
-  scrollFade?: boolean | undefined;
-  allowSelection?: boolean | undefined;
-  render?: unknown;
 };
 
 /** Inkade calls this `DrawerPanel`; Control UI calls it `DrawerBody`. */
 export function DrawerPanel({
   className,
   scrollable = true,
-  scrollFade: _scrollFade,
-  allowSelection: _allowSelection,
-  render: _render,
   ...props
 }: DrawerPanelProps): React.ReactElement {
   return (

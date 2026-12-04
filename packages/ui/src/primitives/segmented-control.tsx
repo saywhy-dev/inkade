@@ -42,8 +42,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/60 bg-muted/85 dark:border-white/[0.07] dark:bg-black/28",
-      size === "sm" ? "p-px" : "p-0.5",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-[var(--radius-control)] border border-border/60 bg-muted/85 p-px dark:border-white/[0.07] dark:bg-black/28",
       className,
     ),
     "data-size": size,
@@ -65,10 +64,12 @@ export function SegmentedControl({
 
 export function SegmentedControlItem({
   className,
+  pressed,
   render,
   size,
   ...props
 }: useRender.ComponentProps<"button"> & {
+  pressed?: boolean | undefined;
   size?: SegmentedControlSize;
 }): React.ReactElement {
   const contextSize = React.useContext(SegmentedControlContext);
@@ -77,8 +78,8 @@ export function SegmentedControlItem({
   const defaultProps = {
     className: cn(
       "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap rounded-[max(2px,calc(var(--radius-control)-2px))] border border-transparent font-medium text-[13px] text-muted-foreground outline-none transition-[color,background-color,border-color] hover:bg-transparent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)] disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64",
-      "data-checked:border-border/75 data-checked:bg-background data-checked:font-semibold data-checked:text-foreground data-checked:shadow-[var(--elevation-control)] dark:data-checked:border-white/10 dark:data-checked:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
       "data-pressed:border-border/75 data-pressed:bg-background data-pressed:font-semibold data-pressed:text-foreground data-pressed:shadow-[var(--elevation-control)] dark:data-pressed:border-white/10 dark:data-pressed:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
+      "aria-[pressed=true]:border-border/75 aria-[pressed=true]:bg-background aria-[pressed=true]:font-semibold aria-[pressed=true]:text-foreground aria-[pressed=true]:shadow-[var(--elevation-control)] dark:aria-[pressed=true]:border-white/10 dark:aria-[pressed=true]:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
       "aria-[current=page]:border-border/75 aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-[var(--elevation-control)] dark:aria-[current=page]:border-white/10 dark:aria-[current=page]:bg-[color-mix(in_srgb,var(--popover)_88%,white_8%)]",
       "[:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:border-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:shadow-none!",
       segmentedControlItemLayoutClassName,
@@ -87,6 +88,12 @@ export function SegmentedControlItem({
     ),
     "data-size": resolvedSize,
     "data-slot": "segmented-control-item",
+    ...(pressed !== undefined
+      ? {
+          ...(props.role !== "radio" && props.role !== "tab" ? { "aria-pressed": pressed } : {}),
+          "data-pressed": pressed ? "" : undefined,
+        }
+      : {}),
     ...(render ? {} : { type: "button" as const }),
   };
 
@@ -98,11 +105,11 @@ export function SegmentedControlItem({
 }
 
 const activeItemSelector =
-  ':scope > [data-checked], :scope > [aria-current="page"], :scope > [data-pressed]';
+  ':scope > [data-pressed], :scope > [aria-pressed="true"], :scope > [aria-current="page"]';
 
 const observedAttributes: string[] = [
-  "data-checked",
   "aria-current",
+  "aria-pressed",
   "data-pressed",
 ];
 

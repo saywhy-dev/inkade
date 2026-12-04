@@ -66,7 +66,10 @@
   --canvas: var(--background);
   --z-raised: 10;
   --z-sticky: 20;
+  --z-rail: 25;
   --z-nav: 30;
+  --z-float-bar: 35;
+  --z-graph-legend: 38;
   --z-overlay: 70;
   --z-modal: calc(var(--z-overlay) + 1);
   --z-popup: 80;
@@ -74,6 +77,11 @@
   --z-tooltip: 95;
   --scale-neutral-seed: var(--muted-foreground);
   --scale-primary-seed: var(--primary);
+}
+
+:where([data-skin]) {
+  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
+  --inkade-divider-strong: var(--border);
 }
 
 [data-skin="inkade"] {
@@ -96,6 +104,7 @@
   --control-h-md: 2rem;
   --control-h-lg: 2.25rem;
   --shadow-size: 1;
+  --scroll-fade-size: 1rem;
   --background: var(--inkade-surface-background);
   --foreground: var(--inkade-surface-foreground);
   --card: var(--inkade-surface-card);

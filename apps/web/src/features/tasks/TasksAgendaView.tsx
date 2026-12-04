@@ -150,8 +150,8 @@ function AgendaCalendarToolbar({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl size="sm">
-          <SegmentedControlItem data-checked={calendarView === "timeGridDay" ? "" : undefined} onClick={() => onSwitchView("timeGridDay")}>{t("tasks.agendaDayView")}</SegmentedControlItem>
-          <SegmentedControlItem data-checked={calendarView === "timeGridWeek" ? "" : undefined} onClick={() => onSwitchView("timeGridWeek")}>{t("tasks.agendaWeekView")}</SegmentedControlItem>
+          <SegmentedControlItem onClick={() => onSwitchView("timeGridDay")} pressed={calendarView === "timeGridDay"}>{t("tasks.agendaDayView")}</SegmentedControlItem>
+          <SegmentedControlItem onClick={() => onSwitchView("timeGridWeek")} pressed={calendarView === "timeGridWeek"}>{t("tasks.agendaWeekView")}</SegmentedControlItem>
         </SegmentedControl>
         <CalendarSubscriptionsPopover readonly={readonly} />
         <div className="flex items-center gap-0.5">

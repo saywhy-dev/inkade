@@ -78,19 +78,13 @@ export const MenuSub = DropdownMenuSub;
 export const MenuSubTrigger = DropdownMenuSubTrigger;
 export const MenuSubPopup = DropdownMenuSubContent;
 
-export type MenuPopupProps = DropdownMenuContentProps & {
-  /** Accepted for Inkade API compatibility; Control UI positions from the trigger. */
-  anchor?: unknown;
-  portalProps?: unknown;
-};
+export type MenuPopupProps = DropdownMenuContentProps;
 
 export function MenuPopup({
   className,
   side = "bottom",
   align = "center",
   sideOffset = 4,
-  anchor: _anchor,
-  portalProps: _portalProps,
   ...props
 }: MenuPopupProps): React.ReactElement {
   return (

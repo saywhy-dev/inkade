@@ -41,9 +41,6 @@ export const DialogDescription = CuDialogDescription;
 export type DialogPopupProps = CuDialogContentProps & {
   bottomStickOnMobile?: boolean | undefined;
   backdropClassName?: string | undefined;
-  viewportClassName?: string | undefined;
-  closeProps?: Record<string, unknown> | undefined;
-  portalProps?: unknown;
 };
 
 /** Inkade calls this `DialogPopup`; Control UI calls it `DialogContent`. */
@@ -51,9 +48,6 @@ export function DialogPopup({
   className,
   bottomStickOnMobile = true,
   backdropClassName,
-  viewportClassName: _viewportClassName,
-  closeProps: _closeProps,
-  portalProps: _portalProps,
   closeLabel,
   ...props
 }: DialogPopupProps): React.ReactElement {
@@ -74,12 +68,10 @@ export function DialogPopup({
   );
 }
 
-export type DialogPanelProps = React.ComponentProps<"div"> & {
-  scrollFade?: boolean | undefined;
-};
+export type DialogPanelProps = React.ComponentProps<"div">;
 
 /** Inkade calls this `DialogPanel`; Control UI calls it `DialogBody`. */
-export function DialogPanel({ className, scrollFade: _scrollFade, ...props }: DialogPanelProps): React.ReactElement {
+export function DialogPanel({ className, ...props }: DialogPanelProps): React.ReactElement {
   return (
     <CuDialogBody
       {...(props as React.ComponentProps<typeof CuDialogBody>)}

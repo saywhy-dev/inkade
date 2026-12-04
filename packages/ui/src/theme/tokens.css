@@ -107,6 +107,35 @@
   --radius-dialog: var(--radius-xl);
   --radius: var(--radius-control);
   color-scheme: light;
+  --shadow-size: 1;
+
+  /* L1 Layout Geometry & Layering Contract (framework-owned; skins MUST NOT declare --inkade-*) */
+  --inkade-header-h: 2.75rem;
+  --inkade-subheader-h: 2.5rem;
+  --inkade-tabstrip-h: 2rem;
+  --inkade-mobile-nav-h: 3rem;
+  --inkade-pad-pane: 0.625rem;
+  --inkade-pad-row-x: 0.625rem;
+  --inkade-pad-row-y: 0.5rem;
+  --inkade-pad-block: 0.875rem;
+  --inkade-measure-narrow: 65ch;
+  --inkade-measure-default: 72ch;
+  --inkade-measure-wide: 88ch;
+  --inkade-board-lane-min: 18rem;
+  --inkade-divider: color-mix(in oklab, var(--border) 85%, transparent);
+  --inkade-divider-strong: var(--border);
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-rail: 25;
+  --z-nav: 30;
+  --z-float-bar: 35;
+  --z-graph-legend: 38;
+  --z-overlay: 70;
+  --z-modal: calc(var(--z-overlay) + 1);
+  --z-popup: 80;
+  --z-toast: 90;
+  --z-tooltip: 95;
+
   --motion-fast: 120ms;
   --motion-base: 160ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);

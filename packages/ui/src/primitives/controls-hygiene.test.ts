@@ -91,7 +91,8 @@ describe("controls-hygiene", () => {
     expect(xsAddonInputHtml).toContain('data-control-ui="input-group"');
     expect(xsAddonInputHtml).toContain('data-slot="addon"');
     expect(xsAddonInputHtml).toContain('data-size="xs"');
-    expect(xsAddonInputHtml).toContain("h-6.5");
+    expect(xsAddonInputHtml).toContain("h-7");
+    expect(xsAddonInputHtml).toContain("sm:h-6");
     expect(xsAddonInputHtml).toContain('data-control-ui="input-group" data-control-family="field" data-field-kind="input-group" data-slot="addon"');
 
     const unstyledHtml = renderToStaticMarkup(
@@ -120,14 +121,17 @@ describe("controls-hygiene", () => {
       React.createElement(
         SegmentedControl,
         { size: "sm" },
-        React.createElement(SegmentedControlItem, { "aria-current": "page" }, "Today"),
-        React.createElement(SegmentedControlItem, null, "Tonight"),
+        React.createElement(SegmentedControlItem, { pressed: true }, "Today"),
+        React.createElement(SegmentedControlItem, { pressed: false }, "Tonight"),
       ),
     );
 
     expect(segmentedHtml).toContain("rounded-[var(--radius-control)]");
     expect(segmentedHtml).toContain("rounded-[max(2px,calc(var(--radius-control)-2px))]");
     expect(segmentedHtml).toContain("border-border/75");
+    expect(segmentedHtml).toContain('aria-pressed="true"');
+    expect(segmentedHtml).toContain('aria-pressed="false"');
+    expect(segmentedHtml).toContain('data-pressed=""');
     expect(segmentedHtml).toContain("sm:h-6");
     expect(segmentedHtml).toContain("sm:text-xs");
     expect(segmentedHtml).not.toContain("border-white/22");

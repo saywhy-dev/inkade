@@ -128,8 +128,8 @@ export function TasksHeaderBar({
           <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
             <SegmentedControlItem
               aria-label={t("tasks.viewList")}
-              data-checked={viewMode === "list" ? "" : undefined}
               onClick={() => onViewModeChange("list")}
+              pressed={viewMode === "list"}
               title={t("tasks.viewList")}
             >
               <ListIcon className="size-3.5" />
@@ -137,8 +137,8 @@ export function TasksHeaderBar({
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("tasks.viewBoard")}
-              data-checked={viewMode === "board" ? "" : undefined}
               onClick={() => onViewModeChange("board")}
+              pressed={viewMode === "board"}
               title={t("tasks.viewBoard")}
             >
               <Columns3Icon className="size-3.5" />
@@ -146,8 +146,8 @@ export function TasksHeaderBar({
             </SegmentedControlItem>
             <SegmentedControlItem
               aria-label={t("tasks.viewAgenda")}
-              data-checked={viewMode === "agenda" ? "" : undefined}
               onClick={() => onViewModeChange("agenda")}
+              pressed={viewMode === "agenda"}
               title={t("tasks.viewAgenda")}
             >
               <CalendarMarkIcon className="size-3.5" />

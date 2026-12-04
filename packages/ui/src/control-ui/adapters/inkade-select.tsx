@@ -22,7 +22,7 @@ const SIZE_MAP: Readonly<
 > = {
   sm: { size: "sm", className: "h-8 sm:h-7" },
   default: { size: "md", className: "h-9 sm:h-8" },
-  lg: { size: "lg", className: "h-9.5 sm:h-8.5" },
+  lg: { size: "lg", className: "h-10 sm:h-9" },
 };
 
 export const Select = CuSelect;
@@ -48,14 +48,10 @@ export const SelectGroup = CuSelectGroup;
 export const SelectGroupLabel = CuSelectGroupLabel;
 export const SelectSeparator = CuSelectSeparator;
 
-export type SelectPopupProps = Omit<CuSelectContentProps, "ref"> & {
-  portalProps?: unknown;
-  anchor?: unknown;
-  matchTriggerWidth?: boolean | undefined;
-};
+export type SelectPopupProps = Omit<CuSelectContentProps, "ref">;
 
 /** Inkade calls this `SelectPopup`; Control UI calls it `SelectContent`. */
-export function SelectPopup({ portalProps: _portalProps, anchor: _anchor, ...props }: SelectPopupProps): React.ReactElement {
+export function SelectPopup(props: SelectPopupProps): React.ReactElement {
   return <CuSelectContent {...props} />;
 }
 

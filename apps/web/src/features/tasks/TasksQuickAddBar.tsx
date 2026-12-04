@@ -100,9 +100,9 @@ export function TasksQuickAddBar({
             {(["today", "tonight", "tomorrow", "anytime"] as const).map((preset) => (
               <SegmentedControlItem
                 className="text-xs sm:text-xs"
-                data-checked={quickAddPreset === preset ? "" : undefined}
                 key={preset}
                 onClick={() => onPresetChange(preset)}
+                pressed={quickAddPreset === preset}
               >
                 {preset === "today"
                   ? t("tasks.whenToday")

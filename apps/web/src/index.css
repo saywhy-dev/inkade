@@ -39,7 +39,7 @@ html[data-mobile-shell="native"] .safe-area-bottom {
   padding-bottom: 0.25rem;
 }
 
-html[data-density="compact"] {
+html[data-embed="true"][data-density="compact"] {
   font-size: 15px;
 }
 

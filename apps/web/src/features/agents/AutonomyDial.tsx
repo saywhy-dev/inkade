@@ -92,13 +92,13 @@ export function AutonomyDial({
             <SegmentedControlItem
               aria-checked={checked}
               data-autonomy-stop={mode}
-              data-checked={checked ? "" : undefined}
               disabled={!interactive}
               key={mode}
               onClick={() => {
                 if (!interactive) return;
                 onChange?.(mode);
               }}
+              pressed={checked}
               role="radio"
             >
               {t(STOP_LABEL_KEYS[mode])}

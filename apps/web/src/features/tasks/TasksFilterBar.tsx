@@ -284,9 +284,9 @@ export function TasksFilterBar({
           {(["all", "open", "completed"] as const).map((status) => (
             <SegmentedControlItem
               className="text-xs sm:text-xs"
-              data-checked={statusFilter === status ? "" : undefined}
               key={status}
               onClick={() => onStatusFilterChange(status)}
+              pressed={statusFilter === status}
             >
               {status === "all"
                 ? t("tasks.statusAll")

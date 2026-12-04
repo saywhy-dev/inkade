@@ -655,9 +655,9 @@ export function AppearanceSettings({
           <SegmentedControl size="sm">
             {READER_FONT_FAMILIES.map((font) => (
               <SegmentedControlItem
-                data-checked={readerFont === font ? "" : undefined}
                 key={font}
                 onClick={() => setReaderFont(font)}
+                pressed={readerFont === font}
               >
                 {fontLabels[font]}
               </SegmentedControlItem>
@@ -672,12 +672,12 @@ export function AppearanceSettings({
           <SegmentedControl size="sm">
             {READER_MEASURES.map((measure) => (
               <SegmentedControlItem
-                data-checked={readerMeasure === measure ? "" : undefined}
                 key={measure}
                 onClick={() => {
                   setReaderMeasure(measure);
                   updatePreferences({ reader: { measure } });
                 }}
+                pressed={readerMeasure === measure}
               >
                 {measureLabels[measure]}
               </SegmentedControlItem>
@@ -691,14 +691,14 @@ export function AppearanceSettings({
         >
           <SegmentedControl size="sm">
             <SegmentedControlItem
-              data-checked={preferences.layout.workspaceCanvasWidth === "fluid" ? "" : undefined}
               onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "fluid" } })}
+              pressed={preferences.layout.workspaceCanvasWidth === "fluid"}
             >
               {t("settings.workspaceWidthFluid")}
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-checked={preferences.layout.workspaceCanvasWidth === "centered" ? "" : undefined}
               onClick={() => updatePreferences({ layout: { workspaceCanvasWidth: "centered" } })}
+              pressed={preferences.layout.workspaceCanvasWidth === "centered"}
             >
               {t("settings.workspaceWidthCentered")}
             </SegmentedControlItem>
@@ -731,10 +731,10 @@ export function AppearanceSettings({
                         : `${t("settings.typesetStandard")} · ${t("settings.appearanceTypesetStandardNote")}`;
                   return (
                     <SegmentedControlItem
-                      data-checked={typesetPreset === preset ? "" : undefined}
                       data-typeset-option={preset}
                       key={preset}
                       onClick={() => setTypesetPreset(preset)}
+                      pressed={typesetPreset === preset}
                     >
                       {label}
                     </SegmentedControlItem>
@@ -749,10 +749,10 @@ export function AppearanceSettings({
               <SegmentedControl size="sm">
                 {MOTION_PROFILES.map((profile) => (
                   <SegmentedControlItem
-                    data-checked={motionProfile === profile ? "" : undefined}
                     data-motion-option={profile}
                     key={profile}
                     onClick={() => setMotionProfile(profile)}
+                    pressed={motionProfile === profile}
                   >
                     {profile === "comfort"
                       ? t("settings.motionComfort")
@@ -771,9 +771,9 @@ export function AppearanceSettings({
           <SegmentedControl size="sm">
             {SUPPORTED_LOCALES.map((loc) => (
               <SegmentedControlItem
-                data-checked={locale === loc ? "" : undefined}
                 key={loc}
                 onClick={() => void setLocale(loc)}
+                pressed={locale === loc}
               >
                 {loc === "zh-CN" ? t("settings.localeZhCn") : t("settings.localeEnUs")}
               </SegmentedControlItem>

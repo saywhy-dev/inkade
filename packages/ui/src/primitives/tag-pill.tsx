@@ -182,7 +182,7 @@ export function TagPill({
           onClick && "cursor-pointer active:scale-[0.96] hover:bg-muted hover:text-foreground",
         ),
     onClick &&
-      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
+      "relative after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]",
     className,
   );
 

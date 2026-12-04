@@ -11,6 +11,7 @@
   --control-h: 2.5rem;
 
   /* Flat + matte: brutalist controls carry their weight with fill + chamfer, not elevation. */
+  --shadow-size: 0;
   --overlay-opacity: 0.6;
 
   --duration-base: 130ms;
