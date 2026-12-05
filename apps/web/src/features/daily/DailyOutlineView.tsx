@@ -135,6 +135,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         <DailyInlineWeekStrip
           activeDate={activeDate}
           onSelectDate={goDate}
+          onToggleReviewed={
+            dailyDoc ? () => state.toggleReviewedMutation.mutate(!state.reviewedAt) : undefined
+          }
+          reviewedAt={state.reviewedAt}
+          reviewedPending={state.toggleReviewedMutation.isPending}
           todayStr={todayStr}
         />
         <DailyTemplateOfferBanner state={state} />

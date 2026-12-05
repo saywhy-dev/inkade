@@ -141,7 +141,8 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
 
     await expect(page.getByTestId("editor-bubble-menu")).toBeVisible();
     await expect(page.getByRole("button", { name: "加粗" })).toHaveCount(1);
-    await page.getByRole("button", { name: "切换格式工具栏" }).click();
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "切换格式工具栏" }).click();
     await expect(page.getByTestId("editor-static-toolbar")).toBeVisible();
     await expect(page.getByRole("button", { name: "加粗" })).toHaveCount(2);
 

@@ -159,7 +159,9 @@ export function useDocumentDetailState({
   const environment = useShellEnvironment();
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const whoamiQuery = useInkadeWhoami();
-  const inspectorOpen = useWorkspaceShellStore((s) => s.activeRightRail === "inspector");
+  const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
+  const inspectorOpen = activeRightRail === "inspector";
+  const anyRightRailOpen = activeRightRail !== null;
   const effectiveTheme = useResolvedColorScheme(environment.effectiveTheme);
   const queryClient = useQueryClient();
   const { preferences: userPrefs, updatePreferences } = useUserPreferences();
@@ -1114,6 +1116,7 @@ export function useDocumentDetailState({
     listPaneHidden: Boolean(listPaneHidden),
     onToggleListPane,
     inspectorOpen,
+    anyRightRailOpen,
     effectiveTheme,
     typographyPrefs,
     handleTypographyChange,

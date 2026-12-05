@@ -25,7 +25,6 @@ import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
 import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
 import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
 import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
@@ -105,32 +104,6 @@ export function DailyHeaderBar({
 
           {dailyDoc && (
             <Button
-              aria-pressed={Boolean(reviewedAt)}
-              className="hidden @[29rem]/header:inline-flex @[52rem]/header:min-w-[5.25rem] @[52rem]/header:justify-center"
-              data-testid="daily-reviewed-toggle"
-              disabled={toggleReviewedMutation.isPending}
-              onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
-              size="sm"
-              title={
-                reviewedAt
-                  ? t("daily.reviewedAtTooltip", { time: reviewedAt.slice(0, 16).replace("T", " ") })
-                  : t("daily.markReviewedLabel")
-              }
-              variant={reviewedAt ? "secondary" : "ghost"}
-            >
-              {reviewedAt ? (
-                <CheckCircleIcon className="size-3.5 text-success-text" />
-              ) : (
-                <CircleDashedIcon className="size-3.5 text-muted-foreground" />
-              )}
-              <span className="hidden @[52rem]/header:inline">
-                {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
-              </span>
-            </Button>
-          )}
-
-          {dailyDoc && (
-            <Button
               aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               aria-pressed={composerOpen}
               className="hidden @[31rem]/header:inline-flex"
@@ -183,18 +156,6 @@ export function DailyHeaderBar({
             </SegmentedControlItem>
           </SegmentedControl>
 
-          <Button
-            aria-label={t("daily.focusRailToggleAria")}
-            aria-pressed={focusRailOpen}
-            className="hidden sm:inline-flex"
-            onClick={() => setFocusRailOpen((prev) => !prev)}
-            size="icon-sm"
-            title={t("daily.focusRailToggleAria")}
-            variant={focusRailOpen ? "secondary" : "ghost"}
-          >
-            {focusRailOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
-          </Button>
-
           <div className="hidden @[29rem]/header:inline-flex">
             <ViewDisplayPopover
               compact
@@ -214,6 +175,12 @@ export function DailyHeaderBar({
                   : undefined
               }
               toggles={[
+                {
+                  key: "focusRail",
+                  label: t("daily.focusRailToggleAria"),
+                  checked: focusRailOpen,
+                  onCheckedChange: (checked) => setFocusRailOpen(checked),
+                },
                 {
                   key: "streamMode",
                   label: t("daily.streamModeContinuous"),
@@ -264,6 +231,10 @@ export function DailyHeaderBar({
                   </span>
                 </MenuItem>
               )}
+              <MenuItem onClick={() => setFocusRailOpen((prev) => !prev)}>
+                <PanelRightOpenIcon />
+                <span>{t("daily.focusRailToggleAria")}</span>
+              </MenuItem>
               <MenuItem onClick={() => setStreamMode((prev) => !prev)}>
                 <DocumentTextIcon />
                 <span>

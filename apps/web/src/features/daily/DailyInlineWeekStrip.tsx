@@ -1,3 +1,5 @@
+import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
 import type React from "react";
@@ -8,6 +10,9 @@ export interface DailyInlineWeekStripProps {
   readonly activeDate: string;
   readonly todayStr: string;
   readonly onSelectDate: (dateStr: string) => void;
+  readonly reviewedAt?: string | null | undefined;
+  readonly reviewedPending?: boolean | undefined;
+  readonly onToggleReviewed?: (() => void) | undefined;
 }
 
 /**
@@ -17,6 +22,9 @@ export function DailyInlineWeekStrip({
   activeDate,
   todayStr,
   onSelectDate,
+  reviewedAt,
+  reviewedPending = false,
+  onToggleReviewed,
 }: DailyInlineWeekStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
@@ -89,6 +97,32 @@ export function DailyInlineWeekStrip({
           variant="outline"
         >
           {t("daily.jumpToToday")}
+        </Button>
+      )}
+      {onToggleReviewed && (
+        <Button
+          aria-pressed={Boolean(reviewedAt)}
+          className="shrink-0"
+          data-testid="daily-reviewed-toggle"
+          disabled={reviewedPending}
+          onClick={onToggleReviewed}
+          size="xs"
+          title={
+            reviewedAt
+              ? t("daily.reviewedAtTooltip", { time: reviewedAt.slice(0, 16).replace("T", " ") })
+              : t("daily.markReviewedLabel")
+          }
+          type="button"
+          variant={reviewedAt ? "secondary" : "ghost"}
+        >
+          {reviewedAt ? (
+            <CheckCircleIcon className="size-3.5 text-success-text" />
+          ) : (
+            <CircleDashedIcon className="size-3.5 text-muted-foreground" />
+          )}
+          <span className="hidden sm:inline">
+            {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
+          </span>
         </Button>
       )}
     </nav>

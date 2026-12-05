@@ -74,6 +74,7 @@ export interface TaskItemCardProps {
   readonly onSchedulePopoverOpenChange?: ((open: boolean) => void) | undefined;
   readonly schedulePending?: boolean | undefined;
   readonly compact?: boolean | undefined;
+  readonly showDetails?: boolean | undefined;
   readonly draggable?: boolean | undefined;
   readonly isDragging?: boolean | undefined;
   readonly cardRef?: ((el: HTMLDivElement | null) => void) | undefined;
@@ -107,6 +108,7 @@ export function TaskItemCard({
   onSchedulePopoverOpenChange,
   schedulePending = false,
   compact = false,
+  showDetails = true,
   draggable = false,
   isDragging = false,
   cardRef,
@@ -301,35 +303,37 @@ export function TaskItemCard({
         </button>
       )}
 
-      {space && !compact && !isDailyDoc && (
+      {showDetails && space && !compact && !isDailyDoc && (
         <span className="inline-flex items-center gap-1 text-foreground/75">
           <SpaceIcon color={space.color} icon={space.icon} size="xs" />
           <span className="max-w-28 truncate">{space.name}</span>
         </span>
       )}
 
-      <button
-        className={cn(
-          "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
-          !compact && "sm:max-w-56",
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          onJumpToContext?.(item);
-        }}
-        title={t("tasks.jumpToContext")}
-        type="button"
-      >
-        <FileTextIcon className="size-3 shrink-0 opacity-75" />
-        {!isDailyDoc && (
-          <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-            {t(sourceBadgeKey)} ·
+      {showDetails && (
+        <button
+          className={cn(
+            "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
+            !compact && "sm:max-w-56",
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            onJumpToContext?.(item);
+          }}
+          title={t("tasks.jumpToContext")}
+          type="button"
+        >
+          <FileTextIcon className="size-3 shrink-0 opacity-75" />
+          {!isDailyDoc && (
+            <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
+              {t(sourceBadgeKey)} ·
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            {resolveDocumentDisplayTitle(item.document, t("common.untitled"))}
           </span>
-        )}
-        <span className="min-w-0 flex-1 truncate">
-          {resolveDocumentDisplayTitle(item.document, t("common.untitled"))}
-        </span>
-      </button>
+        </button>
+      )}
 
       {item.node.rolledOverToDocId && (
         <span className="text-[11px] text-muted-foreground">
@@ -337,7 +341,7 @@ export function TaskItemCard({
         </span>
       )}
 
-      {mergedTags.length > 0 && (
+      {showDetails && mergedTags.length > 0 && (
         <span
           className="min-w-12 max-w-full"
           onClick={(e) => e.stopPropagation()}

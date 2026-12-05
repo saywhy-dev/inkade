@@ -902,4 +902,86 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       );
     }
   });
+
+  test("Wave 0 Chrome Restraint, Sidebar Customization Persistence & Threads Filter Gate", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("wave0");
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: `Wave 0 Chrome 验收-${suffix}`,
+          contentMarkdown: "# Wave 0\n\n保持阅读列宽与顶栏克制。",
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/daily");
+
+      // 1. Sidebar customization: hide Threads -> moves into More menu -> persists across reload
+      const customizeTrigger = page.getByTestId("sidebar-customize-trigger");
+      await expect(customizeTrigger).toBeVisible();
+      await customizeTrigger.click();
+      const popover = page.getByTestId("sidebar-customize-popover");
+      await expect(popover).toBeVisible();
+
+      const prefPatch = page.waitForResponse(
+        (res) => res.url().includes("/api/v1/preferences") && res.request().method() === "PATCH",
+      );
+      await popover.getByTestId("sidebar-customize-item-threads").getByRole("checkbox").click();
+      await prefPatch;
+      await page.keyboard.press("Escape");
+
+      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+      await page.reload();
+      await expect(page.getByTestId("sidebar-more-nav-trigger")).toBeVisible();
+
+      // 2. Daily topbar restraint: reviewed toggle moved out of topbar into inline week strip
+      await expect(page.getByTestId("daily-reviewed-toggle")).toBeVisible();
+      const dailyHeader = page.getByTestId("daily-header");
+      await expect(dailyHeader.getByTestId("daily-reviewed-toggle")).toHaveCount(0);
+
+      // 3. Threads compact filter popover replaces 2-row segmented filter clutter
+      await page.goto("/threads");
+      const filterTrigger = page.getByTestId("threads-filter-trigger");
+      await expect(filterTrigger).toBeVisible();
+      await filterTrigger.click();
+      await expect(page.getByTestId("threads-filter-popover")).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // 4. Document topbar restraint & reading column width protection (>= 620px with right rail open)
+      await page.goto(`/docs/${docId}`);
+      const docHeader = page.getByTestId("document-header");
+      await expect(docHeader).toBeVisible();
+      await expect(docHeader.getByRole("button", { name: "切换格式工具栏" })).toHaveCount(0);
+      await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();
+      const mainBox = await page.locator("main").first().boundingBox();
+      expect(mainBox).not.toBeNull();
+      expect(mainBox!.width).toBeGreaterThanOrEqual(620);
+    } finally {
+      await apiJson(request, "PATCH", "/api/v1/preferences", {
+        data: {
+          sidebar: {
+            primaryNavOrder: ["inbox", "daily", "tasks", "library", "threads"],
+            hiddenPrimaryNav: [],
+            collapsedSections: ["tags"],
+            badgeStyle: "count",
+          },
+        },
+      }).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/documents/${docId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
 });

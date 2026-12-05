@@ -216,6 +216,40 @@ export type InboxTabPref = z.infer<typeof inboxTabSchema>;
 export const sidebarModeSchema = z.enum(["tree", "doc"]);
 export type SidebarModePref = z.infer<typeof sidebarModeSchema>;
 
+export const PRIMARY_NAV_ITEM_IDS = ["inbox", "daily", "tasks", "library", "threads"] as const;
+export const primaryNavItemIdSchema = z.enum(PRIMARY_NAV_ITEM_IDS);
+export type PrimaryNavItemId = (typeof PRIMARY_NAV_ITEM_IDS)[number];
+
+export const SIDEBAR_SECTION_IDS = ["pinned", "spaces", "views", "tags"] as const;
+export const sidebarSectionIdSchema = z.enum(SIDEBAR_SECTION_IDS);
+export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number];
+
+export const SIDEBAR_BADGE_STYLES = ["count", "dot", "hidden"] as const;
+export const sidebarBadgeStyleSchema = z.enum(SIDEBAR_BADGE_STYLES);
+export type SidebarBadgeStyle = (typeof SIDEBAR_BADGE_STYLES)[number];
+
+export function normalizePrimaryNavOrder(
+  order: readonly PrimaryNavItemId[] | undefined,
+): PrimaryNavItemId[] {
+  const seen = new Set<PrimaryNavItemId>();
+  const out: PrimaryNavItemId[] = [];
+  if (order) {
+    for (const id of order) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+  }
+  for (const id of PRIMARY_NAV_ITEM_IDS) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 const libraryDisplayOptionsBaseShape = {
   showExcerpt: z.boolean(),
   showTags: z.boolean(),
@@ -241,6 +275,7 @@ const tasksPreferencesBaseShape = {
   statusFilter: tasksStatusFilterSchema,
   quickAddPreset: tasksQuickAddPresetSchema,
   showCompletedInAll: z.boolean(),
+  showCardDetails: z.boolean(),
 };
 
 export const tasksPreferencesSchema = z.object({
@@ -250,6 +285,7 @@ export const tasksPreferencesSchema = z.object({
   statusFilter: tasksPreferencesBaseShape.statusFilter.default("open"),
   quickAddPreset: tasksPreferencesBaseShape.quickAddPreset.default("today"),
   showCompletedInAll: tasksPreferencesBaseShape.showCompletedInAll.default(false),
+  showCardDetails: tasksPreferencesBaseShape.showCardDetails.default(false),
 });
 
 const dailyPreferencesBaseShape = {
@@ -328,6 +364,26 @@ export const readerPreferencesSchema = z.object({
   paper: readerPreferencesBaseShape.paper.default("default"),
 });
 
+const sidebarPreferencesBaseShape = {
+  primaryNavOrder: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
+  hiddenPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length - 1),
+  collapsedSections: z.array(sidebarSectionIdSchema).max(SIDEBAR_SECTION_IDS.length),
+  badgeStyle: sidebarBadgeStyleSchema,
+};
+
+export const sidebarPreferencesSchema = z.object({
+  primaryNavOrder: sidebarPreferencesBaseShape.primaryNavOrder.default(() => [
+    ...PRIMARY_NAV_ITEM_IDS,
+  ]),
+  hiddenPrimaryNav: sidebarPreferencesBaseShape.hiddenPrimaryNav.default(
+    () => [] as PrimaryNavItemId[],
+  ),
+  collapsedSections: sidebarPreferencesBaseShape.collapsedSections.default(
+    () => ["tags"] as SidebarSectionId[],
+  ),
+  badgeStyle: sidebarPreferencesBaseShape.badgeStyle.default("count"),
+});
+
 export const userPreferencesSchema = z.object({
   tasks: tasksPreferencesSchema.default(() => tasksPreferencesSchema.parse({})),
   daily: dailyPreferencesSchema.default(() => dailyPreferencesSchema.parse({})),
@@ -336,6 +392,7 @@ export const userPreferencesSchema = z.object({
   inbox: inboxPreferencesSchema.default(() => inboxPreferencesSchema.parse({})),
   layout: layoutPreferencesSchema.default(() => layoutPreferencesSchema.parse({})),
   reader: readerPreferencesSchema.default(() => readerPreferencesSchema.parse({})),
+  sidebar: sidebarPreferencesSchema.default(() => sidebarPreferencesSchema.parse({})),
 });
 
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
@@ -355,6 +412,7 @@ export const userPreferencesPatchSchema = z.object({
   inbox: z.object(inboxPreferencesBaseShape).partial().optional(),
   layout: z.object(layoutPreferencesBaseShape).partial().optional(),
   reader: z.object(readerPreferencesBaseShape).partial().optional(),
+  sidebar: z.object(sidebarPreferencesBaseShape).partial().optional(),
 });
 
 export type UserPreferencesPatch = z.infer<typeof userPreferencesPatchSchema>;
@@ -374,6 +432,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = Object.freeze({
     statusFilter: "open",
     quickAddPreset: "today",
     showCompletedInAll: false,
+    showCardDetails: false,
   },
   daily: {
     viewMode: "outline",
@@ -414,6 +473,12 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = Object.freeze({
     measure: "72ch",
     paper: "default",
   },
+  sidebar: {
+    primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS],
+    hiddenPrimaryNav: [],
+    collapsedSections: ["tags"],
+    badgeStyle: "count",
+  },
 });
 
 export function cloneDefaultUserPreferences(): UserPreferences {
@@ -428,6 +493,12 @@ export function cloneDefaultUserPreferences(): UserPreferences {
     inbox: { ...DEFAULT_USER_PREFERENCES.inbox },
     layout: { ...DEFAULT_USER_PREFERENCES.layout },
     reader: { ...DEFAULT_USER_PREFERENCES.reader },
+    sidebar: {
+      primaryNavOrder: [...DEFAULT_USER_PREFERENCES.sidebar.primaryNavOrder],
+      hiddenPrimaryNav: [...DEFAULT_USER_PREFERENCES.sidebar.hiddenPrimaryNav],
+      collapsedSections: [...DEFAULT_USER_PREFERENCES.sidebar.collapsedSections],
+      badgeStyle: DEFAULT_USER_PREFERENCES.sidebar.badgeStyle,
+    },
   };
 }
 
@@ -490,6 +561,9 @@ export function parseUserPreferences(raw: unknown): UserPreferences {
     reader: isPlainRecord(raw.reader)
       ? stripInvalidFields(raw.reader, readerPreferencesSchema.shape)
       : undefined,
+    sidebar: isPlainRecord(raw.sidebar)
+      ? stripInvalidFields(raw.sidebar, sidebarPreferencesSchema.shape)
+      : undefined,
   });
 
   if (!parsedPatch.success) {
@@ -529,5 +603,15 @@ export function mergeUserPreferences(
     inbox: mergeDefined(base.inbox, patch.inbox),
     layout: mergeDefined(base.layout, patch.layout),
     reader: mergeDefined(base.reader, patch.reader),
+    sidebar: {
+      primaryNavOrder: normalizePrimaryNavOrder(
+        patch.sidebar?.primaryNavOrder ?? base.sidebar.primaryNavOrder,
+      ),
+      hiddenPrimaryNav: [...new Set(patch.sidebar?.hiddenPrimaryNav ?? base.sidebar.hiddenPrimaryNav)],
+      collapsedSections: [
+        ...new Set(patch.sidebar?.collapsedSections ?? base.sidebar.collapsedSections),
+      ],
+      badgeStyle: patch.sidebar?.badgeStyle ?? base.sidebar.badgeStyle,
+    },
   };
 }

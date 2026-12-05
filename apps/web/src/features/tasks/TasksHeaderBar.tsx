@@ -30,10 +30,12 @@ export interface TasksHeaderBarProps {
   readonly onCanvasWidthChange: (next: WorkspaceCanvasWidth) => void;
   readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
   readonly onShowCompletedInAllChange: (next: boolean) => void;
+  readonly onShowCardDetailsChange?: ((next: boolean) => void) | undefined;
   readonly onToggleQuickAdd: () => void;
   readonly onViewModeChange: (next: TasksWorkspaceMode) => void;
   readonly quickAddExpanded: boolean;
   readonly showCompletedInAll: boolean;
+  readonly showCardDetails?: boolean | undefined;
   readonly stats: TasksStats;
   readonly viewMode: TasksWorkspaceMode;
 }
@@ -49,10 +51,12 @@ export function TasksHeaderBar({
   onCanvasWidthChange,
   onGroupFilterChange,
   onShowCompletedInAllChange,
+  onShowCardDetailsChange,
   onToggleQuickAdd,
   onViewModeChange,
   quickAddExpanded,
   showCompletedInAll,
+  showCardDetails = false,
   stats: _stats,
   viewMode,
 }: TasksHeaderBarProps): React.ReactElement {
@@ -179,6 +183,16 @@ export function TasksHeaderBar({
                 checked: showCompletedInAll,
                 onCheckedChange: onShowCompletedInAllChange,
               },
+              ...(onShowCardDetailsChange
+                ? [
+                    {
+                      key: "showCardDetails",
+                      label: t("tasks.showCardDetailsToggle"),
+                      checked: showCardDetails,
+                      onCheckedChange: onShowCardDetailsChange,
+                    },
+                  ]
+                : []),
             ]}
             widthControl={
               viewMode === "list"

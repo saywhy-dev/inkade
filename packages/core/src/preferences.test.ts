@@ -105,20 +105,45 @@ describe("UserPreferences domain schema & helpers", () => {
     });
     expect(
       userPreferencesPatchSchema.parse({
-        tasks: { statusFilter: "all" },
+        tasks: { statusFilter: "all", showCardDetails: true },
         daily: { focusRailOpen: true },
         library: { displayOptions: { showEmptyDailies: true } },
         threads: { hostFilter: "bb" },
         inbox: { defaultTab: "digest" },
         reader: { fontSize: "lg" },
+        sidebar: { hiddenPrimaryNav: ["threads"], badgeStyle: "dot" },
       }),
     ).toEqual({
-      tasks: { statusFilter: "all" },
+      tasks: { statusFilter: "all", showCardDetails: true },
       daily: { focusRailOpen: true },
       library: { displayOptions: { showEmptyDailies: true } },
       threads: { hostFilter: "bb" },
       inbox: { defaultTab: "digest" },
       reader: { fontSize: "lg" },
+      sidebar: { hiddenPrimaryNav: ["threads"], badgeStyle: "dot" },
     });
+  });
+
+  test("normalizes sidebar primaryNavOrder and merges sidebar customization safely", () => {
+    const parsed = parseUserPreferences({
+      sidebar: {
+        primaryNavOrder: ["library", "daily"],
+        hiddenPrimaryNav: ["threads", "threads"],
+        collapsedSections: ["pinned", "tags"],
+        badgeStyle: "dot",
+      },
+      tasks: { showCardDetails: true },
+    });
+    expect(parsed.sidebar.primaryNavOrder).toEqual([
+      "library",
+      "daily",
+      "inbox",
+      "tasks",
+      "threads",
+    ]);
+    expect(parsed.sidebar.hiddenPrimaryNav).toEqual(["threads"]);
+    expect(parsed.sidebar.collapsedSections).toEqual(["pinned", "tags"]);
+    expect(parsed.sidebar.badgeStyle).toBe("dot");
+    expect(parsed.tasks.showCardDetails).toBe(true);
   });
 });

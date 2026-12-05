@@ -40,6 +40,7 @@ export interface DocumentHeaderMenuProps {
   readonly isReadOnly: boolean;
   readonly editing: boolean;
   readonly editorMode: "rich" | "source";
+  readonly showFormatBar: boolean;
   readonly isLgUp: boolean;
   readonly splitMode: SplitMode;
   readonly syncBacklinks: boolean;
@@ -50,6 +51,7 @@ export interface DocumentHeaderMenuProps {
   readonly onToggleAgentDiff: () => void;
   readonly onOpenPresentation: () => void;
   readonly onToggleShareViewerContext: () => void;
+  readonly onToggleFormatBar: () => void;
   readonly onToggleEditorMode: () => void;
   readonly onToggleSyncBacklinks: () => void;
   readonly onToggleSplitPane: () => void;
@@ -114,7 +116,7 @@ function DocumentSpaceAndExportMenuItems({
 
 export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { doc, isReadOnly, editing, editorMode, isLgUp, splitMode, syncBacklinks, shareViewerContext } = props;
+  const { doc, isReadOnly, editing, editorMode, showFormatBar, isLgUp, splitMode, syncBacklinks, shareViewerContext } = props;
 
   return (
     <Menu>
@@ -137,6 +139,12 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
         {doc.kind !== "outline" && !isReadOnly && editing && (
           <>
             <MenuSeparator />
+            {editorMode === "rich" && (
+              <MenuItem onClick={props.onToggleFormatBar}>
+                <CheckIcon className={cn("size-3.5 transition-opacity", showFormatBar ? "opacity-100" : "opacity-0")} />
+                <span>{t("editor.toggleFormatToolbar")}</span>
+              </MenuItem>
+            )}
             <MenuItem onClick={props.onToggleEditorMode}><Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span></MenuItem>
             <MenuItem onClick={props.onToggleSyncBacklinks}>
               <CheckIcon className={cn("size-3.5 transition-opacity", syncBacklinks ? "opacity-100" : "opacity-0")} /><span>{t("document.syncBacklinksAuto")}</span>

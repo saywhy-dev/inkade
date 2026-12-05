@@ -105,6 +105,8 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     setQuickAddPreset,
     showCompletedInAll,
     setShowCompletedInAll,
+    showCardDetails,
+    setShowCardDetails,
     priorityFilter,
     setPriorityFilter,
     sourceEngineFilter,
@@ -190,7 +192,9 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
         })
       }
       onGroupFilterChange={setGroupFilter}
+      onShowCardDetailsChange={(next) => setShowCardDetails(next)}
       onShowCompletedInAllChange={(next) => setShowCompletedInAll(next)}
+      showCardDetails={showCardDetails}
       showCompletedInAll={showCompletedInAll}
       onToggleQuickAdd={() =>
         setQuickAddExpanded((prev) => {

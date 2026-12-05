@@ -20,7 +20,6 @@ import { ListIcon } from "@solar-icons/react/linear/list";
 import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
 import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
 import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
 import { useRef } from "react";
@@ -218,6 +217,7 @@ function DocumentHeaderActionRow(
     isReadOnly,
     editing,
     editorMode,
+    showFormatBar,
     isLgUp: props.isLgUp,
     splitMode: props.splitMode,
     syncBacklinks: props.syncBacklinks,
@@ -228,6 +228,7 @@ function DocumentHeaderActionRow(
     onToggleAgentDiff: props.onToggleAgentDiff,
     onOpenPresentation: props.onOpenPresentation,
     onToggleShareViewerContext: props.onToggleShareViewerContext,
+    onToggleFormatBar: props.onToggleFormatBar,
     onToggleEditorMode: () => props.onSetEditorMode(editorMode === "rich" ? "source" : "rich"),
     onToggleSyncBacklinks: props.onToggleSyncBacklinks,
     onToggleSplitPane: props.onToggleSplitPane,
@@ -257,15 +258,11 @@ function DocumentHeaderActionRow(
           <ListIcon />
         </Button>
       )}
-      {doc.kind !== "outline" && !isReadOnly && editing && (editorMode === "source" ? (
+      {doc.kind !== "outline" && !isReadOnly && editing && editorMode === "source" && (
         <Button aria-label={t("editor.richModeToggle")} className="text-foreground" onClick={() => props.onSetEditorMode("rich")} size="icon-sm" title={t("editor.richModeToggle")} type="button" variant="secondary">
           <Code2Icon />
         </Button>
-      ) : (
-        <Button aria-label={t("editor.toggleFormatToolbar")} aria-pressed={showFormatBar} className="text-muted-foreground hover:text-foreground" onClick={props.onToggleFormatBar} onMouseDown={(e) => e.preventDefault()} size="icon-sm" title={t("editor.toggleFormatToolbar")} type="button" variant={showFormatBar ? "secondary" : "ghost"}>
-          <span className="font-serif text-xs font-semibold leading-none">{t("editor.formatToolbarBadge")}</span>
-        </Button>
-      ))}
+      )}
       {doc.kind !== "outline" && !isReadOnly && editing && isDirty && !props.isDraftUnmaterialized && (
         <Button aria-label={t("common.save")} className="text-foreground" disabled={hasConflict} loading={savePending} onClick={props.onImmediateSave} size="icon-sm" title={t("common.save")} type="button" variant="secondary">
           <DisketteIcon />
@@ -282,14 +279,10 @@ function DocumentHeaderActionRow(
         </Button>
       )}
       {!isReadOnly && !props.isDraftUnmaterialized && (
-        <>
-          <Button aria-label={doc.pinned ? t("document.unpin") : t("document.pin")} aria-pressed={doc.pinned} className={cn("text-muted-foreground hover:text-foreground", doc.pinned && "text-foreground")} onClick={props.onTogglePin} size="icon-sm" title={doc.pinned ? t("document.unpin") : t("document.pin")} type="button" variant={doc.pinned ? "secondary" : "ghost"}>
-            <PinIcon />
-          </Button>
-          <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={props.onOpenDispatch} size="icon-sm" title={t("document.dispatchAde")} type="button" variant="ghost">
-            <PlaneIcon />
-          </Button>
-        </>
+        <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={props.onOpenDispatch} size="sm" title={t("document.dispatchAde")} type="button" variant="ghost">
+          <PlaneIcon className="size-3.5" />
+          <span className="hidden @[44rem]/header:inline">{t("document.dispatchAde")}</span>
+        </Button>
       )}
       {!props.isDraftUnmaterialized && <DocumentHeaderMenu {...menuProps} />}
     </div>

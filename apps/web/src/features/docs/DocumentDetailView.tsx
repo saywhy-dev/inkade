@@ -334,8 +334,8 @@ function DocumentDetailStage({
         saving={state.saveMutation.isPending}
         sendingHighlightId={state.sendHighlightToAgentMutation.isPending ? (state.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null}
         showFormatBar={state.showFormatBar}
-        showInlineMarginalia={state.inspectorOpen || state.isSplitOpen || !state.isXlUp}
-        showRailMarginalia={!state.inspectorOpen && !state.isSplitOpen}
+        showInlineMarginalia={state.anyRightRailOpen || state.isSplitOpen || !state.isXlUp}
+        showRailMarginalia={!state.anyRightRailOpen && !state.isSplitOpen}
         spaces={state.spaces}
         templates={state.templatesQuery.data ?? []}
         typographyPrefs={state.typographyPrefs}
@@ -395,7 +395,7 @@ function DocumentDetailStage({
       readerMeasure={state.typographyPrefs.measure}
       replyingHighlightId={state.addCommentMutation.isPending ? (state.addCommentMutation.variables?.highlightId ?? null) : null}
       sendingHighlightId={state.sendHighlightToAgentMutation.isPending ? (state.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null}
-      showMarginaliaRail={!state.inspectorOpen && !state.isSplitOpen}
+      showMarginaliaRail={!state.anyRightRailOpen && !state.isSplitOpen}
       showToc={false}
       spaces={state.spaces}
       statusFilter={state.highlightStatusFilter}

@@ -84,6 +84,7 @@ export function useTasksWorkspace({
     prefStatusFilter === "done" ? "completed" : prefStatusFilter;
   const quickAddPreset: QuickAddPreset = preferences.tasks.quickAddPreset;
   const showCompletedInAll = preferences.tasks.showCompletedInAll;
+  const showCardDetails = preferences.tasks.showCardDetails;
 
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [quickAddExpanded, setQuickAddExpanded] = useState(false);
@@ -162,6 +163,15 @@ export function useTasksWorkspace({
       updatePreferences({ tasks: { showCompletedInAll: next } });
     },
     [preferences.tasks.showCompletedInAll, updatePreferences],
+  );
+
+  const setShowCardDetails = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next =
+        typeof updater === "function" ? updater(preferences.tasks.showCardDetails) : updater;
+      updatePreferences({ tasks: { showCardDetails: next } });
+    },
+    [preferences.tasks.showCardDetails, updatePreferences],
   );
 
   const setPriorityFilter = useCallback(
@@ -834,6 +844,8 @@ export function useTasksWorkspace({
     setQuickAddPreset,
     showCompletedInAll,
     setShowCompletedInAll,
+    showCardDetails,
+    setShowCardDetails,
     priorityFilter,
     setPriorityFilter,
     sourceEngineFilter,

@@ -209,6 +209,22 @@ describe("Phase 41 UI components & FullCalendar agenda", () => {
     );
     expect(htmlClip).toContain("Clip");
     expect(htmlClip).toContain("Due in 3d");
+
+    const htmlQuiet = renderWithQuerySetup(
+      <TaskItemCard
+        item={articleTask}
+        onToggleComplete={() => {}}
+        onUpdateSchedule={() => {}}
+        showDetails={false}
+        space={SAMPLE_SPACE}
+        todayDate="2026-11-25"
+      />,
+      "en-US",
+    );
+    expect(htmlQuiet).toContain("Overdue 2d");
+    expect(htmlQuiet).toContain("2026-11-25");
+    expect(htmlQuiet).not.toContain("Architecture RFC");
+    expect(htmlQuiet).not.toContain("Product");
   });
 
   it("renders TaskSchedulePopover trigger with formatted scheduledStartMin in en-US and zh-CN", () => {
