@@ -4,6 +4,7 @@ import {
   clipperTemplateSchema,
   matchClipperTrigger,
   matchHighlightAnchor,
+  matchHighlightAnchorContextual,
   normalizeClipUrl,
   parseClipperTemplateFromDocumentTemplate,
   serializeClipperTemplateToDocumentTemplate,
@@ -145,5 +146,30 @@ describe("@inkade/core clipper contracts", () => {
         { url: "https://arxiv.org/abs/2401.00001", schemaTypes: ["ScholarlyArticle"] },
       ),
     ).toBe(true);
+  });
+
+  test("matchHighlightAnchorContextual uses surrounding context to anchor repeated partial quotes", () => {
+    const doc = [
+      "Section One: Designing resilient offline workflows keeps editors responsive when disconnected cleanly.",
+      "Section Two: Designing resilient offline workflows keeps editors responsive across all devices now.",
+    ].join("\n\n");
+
+    const anchored = matchHighlightAnchorContextual(doc, {
+      quote: "Designing resilient offline workflows keeps editors responsive across every device tomorrow",
+      prefixContext: "Section Two: ",
+      suffixContext: " now.",
+    });
+    expect(anchored).not.toBeNull();
+    expect(anchored!.start).toBeGreaterThan(doc.indexOf("Section Two:"));
+    expect(doc.slice(anchored!.start, anchored!.end)).toContain("Designing resilient offline");
+
+    const editedStartAnchored = matchHighlightAnchorContextual(doc, {
+      quote: "Updated intro: offline workflows keeps editors responsive across all devices now",
+      suffixContext: "\n\n",
+    });
+    expect(editedStartAnchored).not.toBeNull();
+    expect(doc.slice(editedStartAnchored!.start, editedStartAnchored!.end)).toContain(
+      "across all devices now",
+    );
   });
 });

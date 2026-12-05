@@ -14,6 +14,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from "../ids.ts";
+import { isValidOrderKey } from "../ordering.ts";
 import { TASK_SCHEDULE_SLOTS, type TaskScheduleSlot } from "../schedule.ts";
 import {
   taskBucketSchema,
@@ -113,13 +114,18 @@ export interface UpdateOutlineNodeResult {
 
 const taskScheduleSlotSchema = z.enum(TASK_SCHEDULE_SLOTS);
 const batchOutlineNodeRefSchema = z.string().trim().min(1);
+export const outlineOrderKeySchema = z
+  .string()
+  .min(2)
+  .max(256)
+  .refine(isValidOrderKey, { message: "Invalid fractional-indexing orderKey" });
 
 export const createOutlineNodeInputSchema = z.object({
   documentId: documentIdSchema,
   parentNodeId: outlineNodeIdSchema.nullable().default(null),
   afterNodeId: outlineNodeIdSchema.nullable().optional(),
   beforeNodeId: outlineNodeIdSchema.nullable().optional(),
-  orderKey: z.string().min(1).optional(),
+  orderKey: outlineOrderKeySchema.optional(),
   contentMarkdown: z.string(),
   noteMarkdown: z.string().optional(),
   checked: z.boolean().nullable().default(null),
@@ -162,7 +168,7 @@ export const moveOutlineNodeInputSchema = z.object({
   parentNodeId: outlineNodeIdSchema.nullable(),
   afterNodeId: outlineNodeIdSchema.nullable().optional(),
   beforeNodeId: outlineNodeIdSchema.nullable().optional(),
-  orderKey: z.string().min(1).optional(),
+  orderKey: outlineOrderKeySchema.optional(),
 });
 export type MoveOutlineNodeInput = z.infer<typeof moveOutlineNodeInputSchema>;
 

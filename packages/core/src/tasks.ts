@@ -128,70 +128,75 @@ export function parseQuickTaskSyntax(
   let dueDate: string | null | undefined;
   let recurrenceRule: TaskRecurrenceRule | undefined;
 
-  const stripMatch = (pattern: RegExp, onMatch: (m: RegExpExecArray) => void): void => {
+  const stripMatch = (pattern: RegExp, onMatch: (m: RegExpExecArray) => boolean): void => {
     const match = pattern.exec(working);
     if (!match) return;
-    onMatch(match);
+    if (!onMatch(match)) return;
     working = `${working.slice(0, match.index)} ${working.slice(match.index + match[0].length)}`;
   };
 
   // Explicit Deadline tokens: @due:YYYY-MM-DD / due:tomorrow / 截止:明天 / ⏳YYYY-MM-DD
   stripMatch(/(?:^|\s)(?:@?due[:=]|@?截止[:=]?)([^\s]+)(?=\s|$)/i, (m) => {
     const resolved = m[1] ? resolveRelativeDatePhrase(m[1], ref) : null;
-    if (resolved) {
-      dueDate = resolved;
-    }
+    if (!resolved) return false;
+    dueDate = resolved;
+    return true;
   });
   if (dueDate === undefined) {
     stripMatch(/(?:^|\s)⏳([^\s]+)(?=\s|$)/u, (m) => {
       const resolved = m[1] ? resolveRelativeDatePhrase(m[1], ref) : null;
-      if (resolved) {
-        dueDate = resolved;
-      }
+      if (!resolved) return false;
+      dueDate = resolved;
+      return true;
     });
   }
 
   // Priority: !1..!4, !p1..!p4, or standalone p1..p4
   stripMatch(/(?:^|\s)(!p?([1-4])|\bp([1-4])\b)(?=\s|$)/i, (m) => {
     const level = m[2] ?? m[3];
-    if (level) {
-      priority = `p${level}` as TaskPriority;
-    }
+    if (!level) return false;
+    priority = `p${level}` as TaskPriority;
+    return true;
   });
 
   // Explicit RRULE token
   stripMatch(/(?:^|\s)(?:rrule:)?(FREQ=(?:DAILY|WEEKLY|MONTHLY|YEARLY)(?:;[A-Z0-9_]+=[A-Z0-9_,+-]+)*)(?=\s|$)/i, (m) => {
     const rule = m[1]?.toUpperCase();
-    if (rule && isValidTaskRecurrenceRule(rule)) {
-      recurrenceRule = rule;
-    }
+    if (!rule || !isValidTaskRecurrenceRule(rule)) return false;
+    recurrenceRule = rule;
+    return true;
   });
 
   // Recurrence keywords (check multi-word patterns before single-word date keywords)
   if (!recurrenceRule) {
     stripMatch(/(?:^|\s)(every\s+day|daily|每天|每日)(?=\s|$)/i, () => {
       recurrenceRule = "daily";
+      return true;
     });
   }
   if (!recurrenceRule) {
     stripMatch(/(?:^|\s)(every\s+weekdays?|weekdays|工作日)(?=\s|$)/i, () => {
       recurrenceRule = "weekdays";
+      return true;
     });
   }
   if (!recurrenceRule) {
     stripMatch(/(?:^|\s)(every\s+week|weekly|每周)(?=\s|$)/i, () => {
       recurrenceRule = "weekly";
+      return true;
     });
   }
   if (!recurrenceRule) {
     stripMatch(/(?:^|\s)(every\s+month|monthly|每月)(?=\s|$)/i, () => {
       recurrenceRule = "monthly";
+      return true;
     });
   }
 
   // Explicit time range: 14:30-16:00 or 9:00~10:30
   stripMatch(/(?:^|\s)⏰?(\d{1,2}:[0-5]\d)\s*[-~–]\s*(\d{1,2}:[0-5]\d)(?=\s|$)/u, (m) => {
     const startMin = m[1] ? parseExplicitClockTime(m[1]) : null;
+    if (startMin === null) return false;
     const endRaw = m[2]?.trim().replace(/^(\d):/, "0$1:");
     const endMin =
       endRaw === "24:00"
@@ -199,21 +204,20 @@ export function parseQuickTaskSyntax(
         : endRaw
           ? parseScheduledTimeHm(endRaw)
           : null;
-    if (startMin !== null) {
-      scheduledStartMin = startMin;
-      if (endMin !== null && endMin > startMin) {
-        durationMin = Math.min(1440, endMin - startMin);
-      }
+    scheduledStartMin = startMin;
+    if (endMin !== null && endMin > startMin) {
+      durationMin = Math.min(1440, endMin - startMin);
     }
+    return true;
   });
 
   // Explicit single clock time: 14:30 or ⏰09:00
   if (scheduledStartMin === undefined) {
     stripMatch(/(?:^|\s)⏰?([01]?\d|2[0-3]):([0-5]\d)(?=\s|$)/u, (m) => {
       const parsed = parseExplicitClockTime(`${m[1]}:${m[2]}`);
-      if (parsed !== null) {
-        scheduledStartMin = parsed;
-      }
+      if (parsed === null) return false;
+      scheduledStartMin = parsed;
+      return true;
     });
   }
 
@@ -221,40 +225,43 @@ export function parseQuickTaskSyntax(
   if (durationMin === undefined) {
     stripMatch(/(?:^|\s)~?(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|小时)(?=\s|$)/i, (m) => {
       const num = Number(m[1]);
-      if (Number.isFinite(num) && num > 0 && num <= 24) {
-        durationMin = Math.round(num * 60);
-      }
+      if (!Number.isFinite(num) || num <= 0 || num > 24) return false;
+      durationMin = Math.round(num * 60);
+      return true;
     });
   }
   if (durationMin === undefined) {
     stripMatch(/(?:^|\s)~?(\d+)\s*(minutes?|mins?|m|分钟|分)(?=\s|$)/i, (m) => {
       const num = Number(m[1]);
-      if (Number.isFinite(num) && num > 0 && num <= 1440) {
-        durationMin = Math.round(num);
-      }
+      if (!Number.isFinite(num) || num <= 0 || num > 1440) return false;
+      durationMin = Math.round(num);
+      return true;
     });
   }
 
   // Scheduled date explicit tokens
   stripMatch(/(?:^|\s)@?(anytime|随时|待定)(?=\s|$)/i, () => {
     scheduledDate = null;
+    return true;
   });
   if (scheduledDate === undefined) {
     stripMatch(/(?:^|\s)@?(\d{4}-\d{2}-\d{2})(?=\s|$)/, (m) => {
       const parsed = m[1] ? parseIsoCalendarDate(m[1]) : null;
-      if (parsed && m[1]) {
-        scheduledDate = m[1];
-      }
+      if (!parsed || !m[1]) return false;
+      scheduledDate = m[1];
+      return true;
     });
   }
   if (scheduledDate === undefined) {
     stripMatch(/(?:^|\s)@?(today|今天|今日)(?=\s|$)/i, () => {
       scheduledDate = formatLocalIsoDate(ref);
+      return true;
     });
   }
   if (scheduledDate === undefined) {
     stripMatch(/(?:^|\s)@?(tomorrow|明天|明日)(?=\s|$)/i, () => {
       scheduledDate = formatLocalIsoDate(shiftLocalCalendarDate(ref, 1));
+      return true;
     });
   }
   if (scheduledDate === undefined) {
@@ -262,21 +269,25 @@ export function parseQuickTaskSyntax(
       const dow = ref.getDay();
       const delta = dow === 0 ? 1 : 8 - dow;
       scheduledDate = formatLocalIsoDate(shiftLocalCalendarDate(ref, delta));
+      return true;
     });
   }
 
   // Standalone timeblock slots (e.g. "明天 下午" / "morning") before NLP time parsing
   stripMatch(/(?:^|\s)(morning|上午|早上)(?=\s|$)/i, () => {
     scheduledSlot = "morning";
+    return true;
   });
   if (!scheduledSlot) {
     stripMatch(/(?:^|\s)(afternoon|下午)(?=\s|$)/i, () => {
       scheduledSlot = "afternoon";
+      return true;
     });
   }
   if (!scheduledSlot) {
     stripMatch(/(?:^|\s)(evening|tonight|晚上|今晚)(?=\s|$)/i, () => {
       scheduledSlot = "evening";
+      return true;
     });
   }
 

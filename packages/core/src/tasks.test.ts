@@ -128,4 +128,20 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     );
     expect(invalid).toBeNull();
   });
+
+  it("preserves rejected or out-of-range quick syntax tokens in task title instead of silently deleting them", () => {
+    const ref = new Date(2026, 10, 27);
+    const badDate = parseQuickTaskSyntax("Fix milestone @due:not-a-date @2026-02-31", ref);
+    expect(badDate.dueDate).toBeUndefined();
+    expect(badDate.scheduledDate).toBeUndefined();
+    expect(badDate.title).toContain("@due:not-a-date");
+    expect(badDate.title).toContain("@2026-02-31");
+
+    const badDuration = parseQuickTaskSyntax("Read spec 0h 9999m FREQ=BOGUS", ref);
+    expect(badDuration.durationMin).toBeUndefined();
+    expect(badDuration.recurrenceRule).toBeUndefined();
+    expect(badDuration.title).toContain("0h");
+    expect(badDuration.title).toContain("9999m");
+    expect(badDuration.title).toContain("FREQ=BOGUS");
+  });
 });

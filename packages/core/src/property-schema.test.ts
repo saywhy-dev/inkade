@@ -319,4 +319,23 @@ limit: 12
     expect(savedViewFilterSchema.parse({ viewMode: "board" }).viewMode).toBe("board");
     expect(savedViewFilterSchema.safeParse({ viewMode: "kanban" }).success).toBe(false);
   });
+
+  test("preserves leading horizontal-rule prose without swallowing content as non-mapping frontmatter", () => {
+    const ruleWrappedProse = "---\n\nIntro paragraph before rule.\n\n---\n\nMain body section.\n";
+    const parsed = parseMarkdownWithFrontmatter(ruleWrappedProse);
+    expect(parsed.hasFrontmatter).toBe(false);
+    expect(parsed.frontmatter).toEqual({});
+    expect(parsed.bodyMarkdown).toBe(ruleWrappedProse);
+    expect(parsed.warnings).toContain("Frontmatter root must be a YAML mapping");
+
+    const listBetweenRules = "---\n- first\n- second\n---\n\nAfter rules.\n";
+    const parsedList = parseMarkdownWithFrontmatter(listBetweenRules);
+    expect(parsedList.hasFrontmatter).toBe(false);
+    expect(parsedList.bodyMarkdown).toBe(listBetweenRules);
+
+    const emptyRules = "---\n---\n\nKeep both dividers.\n";
+    const parsedEmpty = parseMarkdownWithFrontmatter(emptyRules);
+    expect(parsedEmpty.hasFrontmatter).toBe(false);
+    expect(parsedEmpty.bodyMarkdown).toBe(emptyRules);
+  });
 });

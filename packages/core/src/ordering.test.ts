@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asDocumentId,
   createOrderKeyBetween,
   createOrderKeysBetween,
+  createOutlineNodeInputSchema,
   InkadeError,
+  isValidOrderKey,
+  moveOutlineNodeInputSchema,
 } from "./index.ts";
 
 describe("fractional-indexing ordering", () => {
@@ -33,5 +37,38 @@ describe("fractional-indexing ordering", () => {
     expect(() => createOrderKeyBetween("a5", "a2")).toThrow(InkadeError);
     expect(() => createOrderKeysBetween("a5", "a5", 2)).toThrow(InkadeError);
     expect(createOrderKeysBetween(null, null, 0)).toEqual([]);
+  });
+
+  test("validates well-formed orderKey inputs and rejects wedged or non-base62 strings in schemas", () => {
+    const generated = createOrderKeysBetween(null, null, 4);
+    for (const key of generated) {
+      expect(isValidOrderKey(key)).toBe(true);
+    }
+    expect(isValidOrderKey("Zz")).toBe(true);
+
+    for (const bad of ["", "a", "a0!", "a00", "b0", "~~~~~~~~", "a".repeat(300)]) {
+      expect(isValidOrderKey(bad)).toBe(false);
+      expect(
+        createOutlineNodeInputSchema.safeParse({
+          documentId: asDocumentId("doc_1"),
+          contentMarkdown: "Hello",
+          orderKey: bad,
+        }).success,
+      ).toBe(false);
+      expect(
+        moveOutlineNodeInputSchema.safeParse({
+          parentNodeId: null,
+          orderKey: bad,
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      createOutlineNodeInputSchema.safeParse({
+        documentId: asDocumentId("doc_1"),
+        contentMarkdown: "Hello",
+        orderKey: generated[0],
+      }).success,
+    ).toBe(true);
   });
 });

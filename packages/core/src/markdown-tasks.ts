@@ -47,7 +47,7 @@ export interface MarkdownTaskPatch {
   readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
 }
 
-const TASK_LINE_PREFIX_REGEX = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s*)(.*)$/;
+const TASK_LINE_PREFIX_REGEX = /^((?:\s*>\s*)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s*)(.*)$/;
 
 function hashTitleHex(input: string): string {
   let h1 = 0x811c9dc5;
@@ -273,9 +273,20 @@ export function extractMarkdownTasks(markdown: string): ExtractedMarkdownTask[] 
     if (!lineMatch) continue;
     const rawRemainder = lineMatch[4] ?? "";
     const meta = parseRemainderMetadata(rawRemainder);
-    const titleSource = meta.bodyMarkdown || getOwnParagraphText(item);
-    const title = stripInlineMarkdownForTitle(titleSource);
-    const normalizedKey = title.toLowerCase();
+    const hasMetadata =
+      meta.priority !== null ||
+      meta.scheduledDate !== null ||
+      meta.scheduledStartMin !== null ||
+      meta.durationMin !== null ||
+      meta.dueDate !== null ||
+      meta.recurrenceRule !== null;
+    const titleSource = meta.bodyMarkdown
+      ? meta.bodyMarkdown
+      : !hasMetadata && !rawRemainder.trim()
+        ? getOwnParagraphText(item)
+        : "";
+    const title = titleSource ? stripInlineMarkdownForTitle(titleSource) : "";
+    const normalizedKey = (title || rawRemainder).toLowerCase();
     const occ = occurrenceMap.get(normalizedKey) ?? 0;
     occurrenceMap.set(normalizedKey, occ + 1);
     const blockKey = `md_${hashTitleHex(normalizedKey)}_${occ}`;
@@ -285,7 +296,7 @@ export function extractMarkdownTasks(markdown: string): ExtractedMarkdownTask[] 
       blockKey,
       completed: item.checked === true,
       title,
-      bodyMarkdown: meta.bodyMarkdown || title,
+      bodyMarkdown: meta.bodyMarkdown,
       priority: meta.priority,
       scheduledDate: meta.scheduledDate,
       scheduledStartMin: meta.scheduledStartMin,
@@ -424,20 +435,132 @@ export function updateMarkdownTaskLine(
 }
 
 /**
+ * Detects whether trailing Markdown ends inside an unclosed fenced code block
+ * (ignoring blockquote prefixes so both top-level and quoted fences are closed).
+ */
+function findTrailingUnclosedFence(normalizedMarkdown: string): string | null {
+  let openFence: { readonly char: "`" | "~"; readonly length: number; readonly prefix: string } | null =
+    null;
+  for (const line of normalizedMarkdown.split("\n")) {
+    const match = /^((?:\s*>\s*)*\s*)(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    const prefix = match[1] ?? "";
+    const fence = match[2] ?? "";
+    const rest = match[3] ?? "";
+    const fenceChar = fence[0] as "`" | "~";
+    if (!openFence) {
+      if (fenceChar === "`" && rest.includes("`")) continue;
+      openFence = { char: fenceChar, length: fence.length, prefix };
+      continue;
+    }
+    if (
+      fenceChar === openFence.char &&
+      fence.length >= openFence.length &&
+      /^\s*$/.test(rest)
+    ) {
+      openFence = null;
+    }
+  }
+  return openFence ? `${openFence.prefix}${openFence.char.repeat(openFence.length)}` : null;
+}
+
+export interface AppendMarkdownTaskSafeInput {
+  readonly title: string;
+  readonly completed?: boolean | undefined;
+  readonly priority?: TaskPriority | null | undefined;
+  readonly scheduledDate?: string | null | undefined;
+  readonly scheduledStartMin?: number | null | undefined;
+  readonly durationMin?: number | null | undefined;
+  readonly dueDate?: string | null | undefined;
+  readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
+}
+
+export interface AppendMarkdownTaskSafeResult {
+  readonly markdown: string;
+  readonly createdTask: ExtractedMarkdownTask | null;
+  readonly closedUnclosedFence: boolean;
+}
+
+/**
+ * Safely appends a GFM task line, automatically closing any trailing unclosed code fence
+ * and verifying the newly inserted line parses as a live task at its exact line index.
+ */
+export function appendMarkdownTaskLineSafe(
+  markdown: string,
+  input: AppendMarkdownTaskSafeInput,
+): AppendMarkdownTaskSafeResult {
+  const usesCrlf = markdown.includes("\r\n");
+  const eol = usesCrlf ? "\r\n" : "\n";
+  const tokens = buildMetadataSuffix({
+    scheduledDate: input.scheduledDate ?? null,
+    scheduledStartMin: input.scheduledStartMin ?? null,
+    durationMin: input.durationMin ?? null,
+    dueDate: input.dueDate ?? null,
+    priority: input.priority ?? null,
+    recurrenceRule: input.recurrenceRule ?? null,
+  });
+  const body = [input.title.trim(), ...tokens].filter((part) => part.length > 0).join(" ");
+  const line = body ? `- [${input.completed ? "x" : " "}] ${body}` : `- [${input.completed ? "x" : " "}]`;
+  const trimmedTail = markdown.replace(/\s+$/, "");
+  const closingFence = trimmedTail ? findTrailingUnclosedFence(trimmedTail.replace(/\r\n/g, "\n")) : null;
+
+  let nextMarkdown: string;
+  let closedUnclosedFence = false;
+  if (trimmedTail && closingFence) {
+    nextMarkdown = `${trimmedTail}${eol}${closingFence}${eol}${eol}${line}${eol}`;
+    closedUnclosedFence = true;
+  } else {
+    nextMarkdown = trimmedTail ? `${trimmedTail}${eol}${line}${eol}` : `${line}${eol}`;
+  }
+
+  const normalizedLines = nextMarkdown.replace(/\r\n/g, "\n").split("\n");
+  const expectedLineIndex = Math.max(0, normalizedLines.length - 2);
+  const createdTask =
+    extractMarkdownTasks(nextMarkdown).find((task) => task.lineIndex === expectedLineIndex) ?? null;
+
+  return { markdown: nextMarkdown, createdTask, closedUnclosedFence };
+}
+
+/**
+ * Removes a single GFM task list item line in-place while leaving surrounding lines byte-identical.
+ */
+export function removeMarkdownTaskLine(
+  markdown: string,
+  selector: MarkdownTaskSelector,
+): { readonly markdown: string; readonly removedTask: ExtractedMarkdownTask } | null {
+  const tasks = extractMarkdownTasks(markdown);
+  const target =
+    (selector.blockKey
+      ? tasks.find((task) => task.blockKey === selector.blockKey)
+      : undefined) ??
+    (selector.lineIndex !== undefined && selector.lineIndex !== null
+      ? tasks.find((task) => task.lineIndex === selector.lineIndex)
+      : undefined) ??
+    (selector.title
+      ? tasks.find((task) => task.title.toLowerCase() === selector.title?.trim().toLowerCase())
+      : undefined);
+
+  if (!target) return null;
+
+  const usesCrlf = markdown.includes("\r\n");
+  const eol = usesCrlf ? "\r\n" : "\n";
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines[target.lineIndex] === undefined) return null;
+  lines.splice(target.lineIndex, 1);
+  return {
+    markdown: lines.join(eol),
+    removedTask: target,
+  };
+}
+
+/**
  * Appends a clean GFM task item line to an existing Markdown document.
+ * @deprecated Prefer `appendMarkdownTaskLineSafe` in new code; removed after task-service migration.
  */
 export function appendMarkdownTaskLine(
   markdown: string,
-  input: {
-    readonly title: string;
-    readonly completed?: boolean | undefined;
-    readonly priority?: TaskPriority | null | undefined;
-    readonly scheduledDate?: string | null | undefined;
-    readonly scheduledStartMin?: number | null | undefined;
-    readonly durationMin?: number | null | undefined;
-    readonly dueDate?: string | null | undefined;
-    readonly recurrenceRule?: TaskRecurrenceRule | null | undefined;
-  },
+  input: AppendMarkdownTaskSafeInput,
 ): { readonly markdown: string; readonly createdTask: ExtractedMarkdownTask } {
   const usesCrlf = markdown.includes("\r\n");
   const eol = usesCrlf ? "\r\n" : "\n";

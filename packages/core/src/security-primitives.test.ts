@@ -4,6 +4,7 @@ import {
   compileSafeRegex,
   isSafeExportHref,
   isSafeExportSrc,
+  isSafeExternalDeepLink,
   isSafeExternalUrl,
   isSafeGlobPattern,
   isSafeRegexPattern,
@@ -90,6 +91,9 @@ describe("safe regex compilation", () => {
       "^a+a+a+a+b$",
       "(x+){2,}",
       "a\\1",
+      ".*.*!",
+      "^a+a+b$",
+      "^\\w+\\w+x$",
     ];
     for (const pattern of unsafe) {
       expect(isSafeRegexPattern(pattern)).toBe(false);
@@ -254,5 +258,35 @@ describe("safe URL primitives", () => {
     }
     expect(blocked).toBe(payloads.length);
     expect(payloads.length).toBeGreaterThanOrEqual(60);
+  });
+
+  test("isSafeExternalDeepLink restricts persisted deep links to safe relative routes, http(s), and inkade URIs", () => {
+    const allowed = [
+      "https://inkade.app/docs/doc_1",
+      "http://127.0.0.1:3456/threads/thr_1",
+      "inkade://doc/doc_1#node=nod_2",
+      "inkade://thread/bb/thr_1",
+      "/threads/thr_1",
+    ];
+    for (const uri of allowed) {
+      expect(`${uri} => ${isSafeExternalDeepLink(uri)}`).toBe(`${uri} => true`);
+    }
+
+    const blocked = [
+      "javascript:alert(1)",
+      "&#106;avascript:alert(1)",
+      "%6aavascript:alert(1)",
+      "vbscript:msgbox(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "ms-msdt:/id",
+      "inkade:///etc/passwd",
+      "inkade://",
+      "//evil.example/phish",
+      "",
+    ];
+    for (const uri of blocked) {
+      expect(`${uri} => ${isSafeExternalDeepLink(uri)}`).toBe(`${uri} => false`);
+    }
   });
 });

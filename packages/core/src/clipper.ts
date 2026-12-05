@@ -394,33 +394,43 @@ function getOrCreateMarkdownStrippedIndex(
   return cached;
 }
 
-/**
- * Matches an anchor against a precomputed `NormalizedTextIndex` without rebuilding
- * whitespace-normalized or Markdown-stripped offset tables across repeated calls.
- */
-export function matchHighlightAnchorWithIndex(
-  index: NormalizedTextIndex,
-  anchor: AnchorSpec,
-): AnchorMatchResult | null {
-  const quote = anchor.quote.trim();
-  const text = index.fullText;
-  if (!text || !quote) return null;
-
-  const prefix = anchor.prefixContext ?? "";
-  const suffix = anchor.suffixContext ?? "";
-
-  // 1. Exact occurrence search, disambiguated by prefix/suffix similarity
-  const exact = matchExactHighlightAnchor(text, quote, prefix, suffix);
-  if (exact) {
-    return exact;
+function findFuzzyMatchesInNormalized(
+  normalizedLower: string,
+  candidateLower: string,
+): number[] {
+  const matches: number[] = [];
+  if (!candidateLower) return matches;
+  let fIdx = normalizedLower.indexOf(candidateLower);
+  while (fIdx !== -1) {
+    matches.push(fIdx);
+    fIdx = normalizedLower.indexOf(candidateLower, fIdx + Math.max(1, candidateLower.length));
   }
+  return matches;
+}
 
-  // 2. Whitespace-collapsed & case-insensitive match mapped back to original offsets
+function findDirectOrFuzzyAnchor(
+  index: NormalizedTextIndex,
+  quote: string,
+  prefix: string,
+  suffix: string,
+): {
+  readonly match: AnchorMatchResult | null;
+  readonly quoteLower: string;
+  readonly strippedQuoteLower: string;
+  readonly normPrefixLower: string;
+  readonly normSuffixLower: string;
+} {
+  const text = index.fullText;
+  const exact = matchExactHighlightAnchor(text, quote, prefix, suffix);
   const { normalizedLower: normLower, origStarts, origEnds } = index;
-  const normQuote = quote.replace(/\s+/g, " ");
-  const quoteLower = normQuote.toLowerCase();
+  const quoteLower = quote.replace(/\s+/g, " ").toLowerCase();
   const normPrefixLower = prefix.replace(/\s+/g, " ").toLowerCase();
   const normSuffixLower = suffix.replace(/\s+/g, " ").toLowerCase();
+  const strippedQuoteLower = stripInlineMarkdownFormatting(quote).replace(/\s+/g, " ").trim().toLowerCase();
+
+  if (exact) {
+    return { match: exact, quoteLower, strippedQuoteLower, normPrefixLower, normSuffixLower };
+  }
 
   const directFuzzy = findFuzzyRangeInNormalizedIndex(
     normLower,
@@ -431,11 +441,9 @@ export function matchHighlightAnchorWithIndex(
     normSuffixLower,
   );
   if (directFuzzy) {
-    return directFuzzy;
+    return { match: directFuzzy, quoteLower, strippedQuoteLower, normPrefixLower, normSuffixLower };
   }
 
-  // 2.5 Inline Markdown-stripped fallback (covers Markdown quotes matched against DOM plain text & vice versa)
-  const strippedQuoteLower = stripInlineMarkdownFormatting(quote).replace(/\s+/g, " ").trim().toLowerCase();
   const strippedPrefixLower = stripInlineMarkdownFormatting(prefix).replace(/\s+/g, " ").trim().toLowerCase();
   const strippedSuffixLower = stripInlineMarkdownFormatting(suffix).replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -449,7 +457,7 @@ export function matchHighlightAnchorWithIndex(
       strippedSuffixLower,
     );
     if (strippedMatch) {
-      return strippedMatch;
+      return { match: strippedMatch, quoteLower, strippedQuoteLower, normPrefixLower, normSuffixLower };
     }
   }
 
@@ -464,13 +472,40 @@ export function matchHighlightAnchorWithIndex(
       strippedSuffixLower,
     );
     if (mdMatch) {
-      return mdMatch;
+      return { match: mdMatch, quoteLower, strippedQuoteLower, normPrefixLower, normSuffixLower };
     }
   }
 
+  return { match: null, quoteLower, strippedQuoteLower, normPrefixLower, normSuffixLower };
+}
+
+/**
+ * Matches an anchor against a precomputed `NormalizedTextIndex` without rebuilding
+ * whitespace-normalized or Markdown-stripped offset tables across repeated calls.
+ */
+export function matchHighlightAnchorWithIndex(
+  index: NormalizedTextIndex,
+  anchor: AnchorSpec,
+): AnchorMatchResult | null {
+  const quote = anchor.quote.trim();
+  const text = index.fullText;
+  if (!text || !quote) return null;
+
+  const prefix = anchor.prefixContext ?? "";
+  const suffix = anchor.suffixContext ?? "";
+  const resolved = findDirectOrFuzzyAnchor(index, quote, prefix, suffix);
+  if (resolved.match) {
+    return resolved.match;
+  }
+
+  const { normalizedLower: normLower, origStarts, origEnds } = index;
   // 3. Partial anchor fallback when paragraph edges were slightly edited
   const effectivePartialQuote =
-    quoteLower.length >= 24 ? quoteLower : strippedQuoteLower.length >= 24 ? strippedQuoteLower : "";
+    resolved.quoteLower.length >= 24
+      ? resolved.quoteLower
+      : resolved.strippedQuoteLower.length >= 24
+        ? resolved.strippedQuoteLower
+        : "";
   if (effectivePartialQuote.length >= 24) {
     const head = effectivePartialQuote.slice(
       0,
@@ -485,6 +520,99 @@ export function matchHighlightAnchorWithIndex(
   }
 
   return null;
+}
+
+/**
+ * Context-aware highlight matcher that keeps existing exact/fuzzy behavior while anchoring
+ * partial (`>=24` char) edge fallbacks near `prefixContext`/`suffixContext` instead of jumping
+ * to the first document occurrence.
+ */
+export function matchHighlightAnchorContextualWithIndex(
+  index: NormalizedTextIndex,
+  anchor: AnchorSpec,
+): AnchorMatchResult | null {
+  const quote = anchor.quote.trim();
+  const text = index.fullText;
+  if (!text || !quote) return null;
+
+  const prefix = anchor.prefixContext ?? "";
+  const suffix = anchor.suffixContext ?? "";
+  const resolved = findDirectOrFuzzyAnchor(index, quote, prefix, suffix);
+  if (resolved.match) {
+    return resolved.match;
+  }
+
+  const { normalizedLower: normLower, origStarts, origEnds } = index;
+  const effectivePartialQuote =
+    resolved.quoteLower.length >= 24
+      ? resolved.quoteLower
+      : resolved.strippedQuoteLower.length >= 24
+        ? resolved.strippedQuoteLower
+        : "";
+  if (effectivePartialQuote.length < 24) {
+    return null;
+  }
+
+  const sliceLen = Math.min(28, Math.floor(effectivePartialQuote.length * 0.55));
+  const head = effectivePartialQuote.slice(0, sliceLen);
+  const tail = effectivePartialQuote.slice(-sliceLen);
+  const hasStrongContext =
+    resolved.normPrefixLower.trim().length >= 4 || resolved.normSuffixLower.trim().length >= 4;
+
+  const candidatePositions: Array<{ readonly pos: number; readonly len: number; readonly isHead: boolean }> = [];
+  for (const pos of findFuzzyMatchesInNormalized(normLower, head)) {
+    candidatePositions.push({ pos, len: head.length, isHead: true });
+  }
+  if (tail && tail !== head) {
+    for (const pos of findFuzzyMatchesInNormalized(normLower, tail)) {
+      candidatePositions.push({ pos, len: tail.length, isHead: false });
+    }
+  }
+  if (candidatePositions.length === 0) {
+    return null;
+  }
+
+  let best = candidatePositions[0]!;
+  let bestScore = -1;
+  for (const cand of candidatePositions) {
+    const score = scoreContextSimilarity(
+      normLower,
+      cand.pos,
+      cand.pos + cand.len,
+      cand.isHead ? resolved.normPrefixLower : "",
+      cand.isHead ? "" : resolved.normSuffixLower,
+    );
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  if (hasStrongContext && candidatePositions.length > 1 && bestScore <= 0) {
+    return null;
+  }
+
+  const start = origStarts[best.pos] ?? 0;
+  const end = origEnds[Math.min(origEnds.length - 1, best.pos + best.len - 1)] ?? start;
+  return { start, end, exact: false };
+}
+
+export function matchHighlightAnchorContextual(
+  text: string,
+  anchor: AnchorSpec,
+): AnchorMatchResult | null {
+  const quote = anchor.quote.trim();
+  if (!text || !quote) return null;
+  const exact = matchExactHighlightAnchor(
+    text,
+    quote,
+    anchor.prefixContext ?? "",
+    anchor.suffixContext ?? "",
+  );
+  if (exact) {
+    return exact;
+  }
+  return matchHighlightAnchorContextualWithIndex(createNormalizedTextIndex(text), anchor);
 }
 
 /**

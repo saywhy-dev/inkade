@@ -15,6 +15,7 @@ const SCHEME_PREFIX = /^([a-z][a-z0-9+.-]*):/i;
 const RASTER_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
 
 const EXTERNAL_SCHEMES = new Set(["http", "https"]);
+const DEEP_LINK_SCHEMES = new Set(["http", "https", "inkade"]);
 const EXPORT_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
 
 const OBFUSCATION_ENTITIES: Readonly<Record<string, string>> = {
@@ -115,6 +116,28 @@ export function isSafeExportSrc(raw: string): boolean {
   return isSafeExportHref(raw);
 }
 
+/**
+ * Validates persisted `deepLink` targets before rendering links or launching external hosts.
+ * Allows relative single-slash routes (`/threads/...`), `http(s):` URLs, and `inkade:` URIs.
+ */
+export function isSafeExternalDeepLink(raw: string): boolean {
+  const value = normalizeUrlInput(raw);
+  if (!value) return false;
+  if (value.startsWith("/")) {
+    return !value.startsWith("//");
+  }
+  const scheme = SCHEME_PREFIX.exec(value)?.[1]?.toLowerCase();
+  if (!scheme || !DEEP_LINK_SCHEMES.has(scheme)) return false;
+  if (scheme === "http" || scheme === "https") {
+    return isSafeExternalUrl(value);
+  }
+  if (value.startsWith("inkade://")) {
+    const rest = value.slice("inkade://".length);
+    return rest.length > 0 && !rest.startsWith("/");
+  }
+  return value.length > "inkade:".length;
+}
+
 export const safeExternalUrlSchema = z
   .string()
   .trim()
@@ -198,9 +221,9 @@ function rememberRegex(key: string, value: RegExp | null): RegExp | null {
 
 /**
  * Static guard for user-supplied regular expressions. Refuses quantified groups that
- * already contain a quantifier or an alternation, backreferences and more than two
- * unbounded quantifiers — the shapes that turn a 40 character URL into minutes of
- * backtracking.
+ * already contain a quantifier or an alternation, backreferences and more than one
+ * unbounded quantifier — the shapes that turn a 40 character URL into quadratic or
+ * exponential backtracking.
  */
 export function isSafeRegexPattern(pattern: string): boolean {
   if (typeof pattern !== "string" || !pattern) return false;
@@ -311,7 +334,7 @@ export function isSafeRegexPattern(pattern: string): boolean {
     if (pendingRisk === "soft" && unbounded) return false;
     if (unbounded) {
       unboundedQuantifiers += 1;
-      if (unboundedQuantifiers > 2) return false;
+      if (unboundedQuantifiers > 1) return false;
       if (groups.length > 0) groups[groups.length - 1]!.unbounded = true;
     } else if (groups.length > 0) {
       groups[groups.length - 1]!.bounded = true;

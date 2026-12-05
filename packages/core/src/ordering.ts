@@ -1,6 +1,26 @@
 import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
 import { InkadeError } from "./errors.ts";
 
+const MAX_ORDER_KEY_CHARS = 256;
+const ORDER_KEY_SHAPE_REGEX = /^[A-Za-z][0-9A-Za-z]+$/;
+
+/**
+ * Validates that an incoming `orderKey` is a syntactically well-formed base-62
+ * fractional-indexing key with bounded length so callers cannot inject invalid keys.
+ */
+export function isValidOrderKey(orderKey: string): boolean {
+  if (typeof orderKey !== "string") return false;
+  if (orderKey.length < 2 || orderKey.length > MAX_ORDER_KEY_CHARS) return false;
+  if (!ORDER_KEY_SHAPE_REGEX.test(orderKey)) return false;
+  try {
+    generateKeyBetween(orderKey, null);
+    generateKeyBetween(null, orderKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Generates an opaque lexicographically sortable fractional index key between `prevKey` and `nextKey`.
  */

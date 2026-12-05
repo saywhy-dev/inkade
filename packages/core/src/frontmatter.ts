@@ -122,14 +122,23 @@ export function parseMarkdownWithFrontmatter(markdown: string): ParsedFrontmatte
     const parsed: unknown = doc.toJS();
     if (!isPlainRecord(parsed)) {
       return {
-        hasFrontmatter: true,
+        hasFrontmatter: false,
         frontmatter: {},
-        bodyMarkdown,
-        rawYaml,
+        bodyMarkdown: safeMarkdown,
+        rawYaml: null,
         warnings:
           parsed === null || parsed === undefined
             ? warnings
             : [...warnings, "Frontmatter root must be a YAML mapping"],
+      };
+    }
+    if (doc.errors.length > 0 && Object.keys(parsed).length === 0) {
+      return {
+        hasFrontmatter: false,
+        frontmatter: {},
+        bodyMarkdown: safeMarkdown,
+        rawYaml: null,
+        warnings,
       };
     }
     return {
@@ -142,10 +151,10 @@ export function parseMarkdownWithFrontmatter(markdown: string): ParsedFrontmatte
   } catch (err) {
     warnings.push(err instanceof Error ? err.message : String(err));
     return {
-      hasFrontmatter: true,
+      hasFrontmatter: false,
       frontmatter: {},
-      bodyMarkdown,
-      rawYaml,
+      bodyMarkdown: safeMarkdown,
+      rawYaml: null,
       warnings,
     };
   }

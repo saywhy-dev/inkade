@@ -86,6 +86,8 @@ export interface EntityChangedPayload {
   readonly entityId?: string | null | undefined;
   readonly relatedDocumentId?: DocumentId | null | undefined;
   readonly highlightId?: HighlightId | null | undefined;
+  readonly targetTokenId?: ApiTokenId | null | undefined;
+  readonly targetUserId?: UserId | null | undefined;
   readonly meta?: Readonly<Record<string, unknown>> | undefined;
 }
 

@@ -80,7 +80,9 @@ function toMutableTokenScope(scope: TokenScope) {
     spaceIds: scope.spaceIds === "*" ? ("*" as const) : [...scope.spaceIds],
     includeDescendants: scope.includeDescendants,
     denyHardDelete: scope.denyHardDelete,
-    ...(scope.tagAllowlist ? { tagAllowlist: [...scope.tagAllowlist] } : {}),
+    ...(scope.tagAllowlist && scope.tagAllowlist.length > 0
+      ? { tagAllowlist: [...scope.tagAllowlist] }
+      : {}),
     ...(scope.allowedKinds ? { allowedKinds: [...scope.allowedKinds] } : {}),
   };
 }

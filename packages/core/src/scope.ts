@@ -132,11 +132,13 @@ export function evaluateScopeAccess(
     }
   }
 
-  if (
-    resourceType !== "space" &&
-    scope.tagAllowlist !== undefined &&
-    scope.tagAllowlist.length > 0
-  ) {
+  if (resourceType !== "space" && scope.tagAllowlist !== undefined) {
+    if (scope.tagAllowlist.length === 0) {
+      return {
+        allowed: false,
+        reason: "document tags do not match empty token tag allowlist",
+      };
+    }
     const targetTags = target.tags ?? [];
     const hasMatch =
       targetTags.length > 0 && targetTags.some((tag) => scope.tagAllowlist?.includes(tag));
@@ -216,12 +218,12 @@ export function intersectTokenScopes(
   }
 
   let tagAllowlist: string[] | undefined;
-  if (base.tagAllowlist && base.tagAllowlist.length > 0 && overlay.tagAllowlist && overlay.tagAllowlist.length > 0) {
+  if (base.tagAllowlist !== undefined && overlay.tagAllowlist !== undefined) {
     const overlayTagSet = new Set(overlay.tagAllowlist);
     tagAllowlist = base.tagAllowlist.filter((t) => overlayTagSet.has(t));
-  } else if (base.tagAllowlist && base.tagAllowlist.length > 0) {
+  } else if (base.tagAllowlist !== undefined) {
     tagAllowlist = [...base.tagAllowlist];
-  } else if (overlay.tagAllowlist && overlay.tagAllowlist.length > 0) {
+  } else if (overlay.tagAllowlist !== undefined) {
     tagAllowlist = [...overlay.tagAllowlist];
   }
 

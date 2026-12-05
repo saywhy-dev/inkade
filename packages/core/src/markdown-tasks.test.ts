@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   appendMarkdownTaskLine,
+  appendMarkdownTaskLineSafe,
   extractMarkdownTasks,
+  removeMarkdownTaskLine,
   updateMarkdownTaskLine,
 } from "./markdown-tasks.ts";
 
@@ -88,5 +90,66 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
       "# Spec\r\n\r\n- [ ] Existing\r\n- [ ] Ship Phase 41 📅2026-11-26 ⏰10:00-11:00 !p1\r\n",
     );
     expect(appended.createdTask.title).toBe("Ship Phase 41");
+  });
+
+  test("extracts and updates blockquote tasks without duplicating metadata-only tokens", () => {
+    const markdown = [
+      "> - [ ] Review RFC 📅2026-12-01 !p1",
+      "> > * [x] Deep quoted",
+      "- [ ] 📅2026-01-01 ⏰09:00-10:00",
+    ].join("\n");
+
+    const tasks = extractMarkdownTasks(markdown);
+    expect(tasks).toHaveLength(3);
+    expect(tasks[0]).toMatchObject({
+      lineIndex: 0,
+      completed: false,
+      title: "Review RFC",
+      scheduledDate: "2026-12-01",
+      priority: "p1",
+    });
+    expect(tasks[1]).toMatchObject({
+      lineIndex: 1,
+      completed: true,
+      title: "Deep quoted",
+    });
+    expect(tasks[2]).toMatchObject({
+      lineIndex: 2,
+      completed: false,
+      title: "",
+      bodyMarkdown: "",
+      scheduledDate: "2026-01-01",
+      scheduledStartMin: 9 * 60,
+      durationMin: 60,
+    });
+
+    const toggledQuote = updateMarkdownTaskLine(markdown, { lineIndex: 0 }, { completed: true });
+    expect(toggledQuote?.markdown.split("\n")[0]).toBe("> - [x] Review RFC 📅2026-12-01 !p1");
+
+    const toggledMetaOnly = updateMarkdownTaskLine(
+      toggledQuote!.markdown,
+      { lineIndex: 2 },
+      { completed: true },
+    );
+    expect(toggledMetaOnly?.markdown.split("\n")[2]).toBe("- [x] 📅2026-01-01 ⏰09:00-10:00");
+  });
+
+  test("appendMarkdownTaskLineSafe auto-closes trailing unclosed fences and removeMarkdownTaskLine deletes cleanly", () => {
+    const unclosed = "# Draft\n\n- [ ] Earlier task\n\n```ts\nconst hanging = true;";
+    const safeRes = appendMarkdownTaskLineSafe(unclosed, {
+      title: "Recover after fence",
+      scheduledDate: "2026-12-05",
+    });
+    expect(safeRes.closedUnclosedFence).toBe(true);
+    expect(safeRes.createdTask).not.toBeNull();
+    expect(safeRes.createdTask?.title).toBe("Recover after fence");
+    expect(safeRes.markdown).toContain("```\n\n- [ ] Recover after fence 📅2026-12-05\n");
+
+    const removed = removeMarkdownTaskLine(safeRes.markdown, {
+      blockKey: safeRes.createdTask!.blockKey,
+    });
+    expect(removed).not.toBeNull();
+    expect(removed!.removedTask.title).toBe("Recover after fence");
+    expect(removed!.markdown).not.toContain("Recover after fence");
   });
 });

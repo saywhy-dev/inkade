@@ -483,6 +483,7 @@ export interface ViewQueryResponse {
   readonly totalCount: number;
   readonly limit: number;
   readonly offset: number;
+  readonly hasMore?: boolean | undefined;
   readonly schemaFields: readonly PropertyFieldDefinition[];
   readonly numericAggregates: readonly ViewQueryNumericAggregate[];
 }

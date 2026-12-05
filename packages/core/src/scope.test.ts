@@ -3,6 +3,7 @@ import {
   ADMIN_USER_SCOPE,
   asSpaceId,
   evaluateScopeAccess,
+  intersectTokenScopes,
   resolveAllowedSpaceIds,
   summarizeEffectiveScope,
   type Space,
@@ -217,5 +218,69 @@ describe("evaluateScopeAccess", () => {
     expect(summary.tagAllowlist).toEqual(["ai"]);
     expect(summary.allowedKinds).toBeNull();
     expect(summary.denyHardDelete).toBe(true);
+  });
+
+  test("treats empty tagAllowlist: [] as deny-all for documents and preserves disjoint empty intersections", () => {
+    const denyAllTags: TokenScope = {
+      permission: "write",
+      spaceIds: [asSpaceId("spc_research")],
+      includeDescendants: true,
+      tagAllowlist: [],
+      denyHardDelete: true,
+    };
+
+    expect(
+      evaluateScopeAccess(
+        denyAllTags,
+        "read",
+        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["public"] },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    expect(
+      evaluateScopeAccess(
+        denyAllTags,
+        "read",
+        { spaceId: asSpaceId("spc_research"), resourceType: "space" },
+        spaces,
+      ).allowed,
+    ).toBe(true);
+
+    const aOnly: TokenScope = {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      tagAllowlist: ["a"],
+      denyHardDelete: true,
+    };
+    const bOnly: TokenScope = {
+      permission: "read",
+      spaceIds: "*",
+      includeDescendants: true,
+      tagAllowlist: ["b"],
+      denyHardDelete: true,
+    };
+    const intersected = intersectTokenScopes(aOnly, bOnly, spaces);
+    expect(intersected.tagAllowlist).toEqual([]);
+    expect(
+      evaluateScopeAccess(
+        intersected,
+        "read",
+        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["a"] },
+        spaces,
+      ).allowed,
+    ).toBe(false);
+
+    const emptyAndScoped = intersectTokenScopes(denyAllTags, aOnly, spaces);
+    expect(emptyAndScoped.tagAllowlist).toEqual([]);
+    expect(
+      evaluateScopeAccess(
+        emptyAndScoped,
+        "read",
+        { spaceId: asSpaceId("spc_research"), kind: "article", tags: ["a"] },
+        spaces,
+      ).allowed,
+    ).toBe(false);
   });
 });
