@@ -41,6 +41,73 @@ export interface WorkspaceOutlineNodeMatchDto {
   readonly documentKind: DocumentKind;
 }
 
+/**
+ * `batchOutlineNodesInputSchema` hard-caps a batch at 500 operations server-side; stay well under it
+ * so retries and boundary cases never trip the schema.
+ */
+export const MAX_OUTLINE_BATCH_OPS = 450;
+
+/** What the server already committed before a later chunk failed (nothing is rolled back). */
+export interface OutlineBatchPartialResult {
+  readonly documentId: DocumentId | null;
+  readonly tempIdMap: Readonly<Record<string, OutlineNodeId>>;
+  readonly created: readonly OutlineNode[];
+  readonly updated: readonly OutlineNode[];
+  readonly moved: readonly OutlineNode[];
+  readonly deletedIds: readonly OutlineNodeId[];
+  readonly nodes: readonly OutlineNode[];
+}
+
+/** Thrown when a chunk of a chunked outline batch fails, carrying everything already committed. */
+export class OutlineBatchChunkError extends Error {
+  readonly partialResult: OutlineBatchPartialResult;
+  readonly failedChunkIndex: number;
+  readonly totalChunks: number;
+  readonly operationCount: number;
+
+  constructor(
+    message: string,
+    options: {
+      readonly cause: unknown;
+      readonly partialResult: OutlineBatchPartialResult;
+      readonly failedChunkIndex: number;
+      readonly totalChunks: number;
+      readonly operationCount: number;
+    },
+  ) {
+    super(message, { cause: options.cause });
+    this.name = "OutlineBatchChunkError";
+    this.partialResult = options.partialResult;
+    this.failedChunkIndex = options.failedChunkIndex;
+    this.totalChunks = options.totalChunks;
+    this.operationCount = options.operationCount;
+  }
+}
+
+function rewriteOutlineBatchOp(
+  op: BatchOutlineNodesRequestInput["operations"][number],
+  tempIdMap: Readonly<Record<string, OutlineNodeId>>,
+): BatchOutlineNodesRequestInput["operations"][number] {
+  const rewritten: Record<string, unknown> = { ...op };
+  for (const key of ["nodeId", "parentNodeId", "afterNodeId", "beforeNodeId", "mirrorOfNodeId"]) {
+    const ref = rewritten[key];
+    if (typeof ref === "string") {
+      rewritten[key] = tempIdMap[ref] ?? ref;
+    }
+  }
+  return rewritten as BatchOutlineNodesRequestInput["operations"][number];
+}
+
+function requestOutlineBatch(
+  transport: InkadeHttpTransport,
+  input: BatchOutlineNodesRequestInput,
+): Promise<BatchOutlineNodesResult> {
+  return transport.requestJson<BatchOutlineNodesResult>("/api/v1/outline-nodes/batch", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export interface OutlineNodesResource {
   list(documentId: DocumentId): Promise<readonly OutlineNode[]>;
   search(query: string, limit?: number): Promise<readonly WorkspaceOutlineNodeMatchDto[]>;
@@ -70,11 +137,64 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
       return res.matches;
     },
 
-    batch(input) {
-      return transport.requestJson<BatchOutlineNodesResult>("/api/v1/outline-nodes/batch", {
-        method: "POST",
-        body: JSON.stringify(input),
-      });
+    async batch(input) {
+      const operations = input.operations;
+      if (operations.length <= MAX_OUTLINE_BATCH_OPS) {
+        return requestOutlineBatch(transport, input);
+      }
+
+      const chunks: BatchOutlineNodesRequestInput["operations"][] = [];
+      for (let i = 0; i < operations.length; i += MAX_OUTLINE_BATCH_OPS) {
+        chunks.push(operations.slice(i, i + MAX_OUTLINE_BATCH_OPS));
+      }
+
+      const tempIdMap: Record<string, OutlineNodeId> = {};
+      const created: OutlineNode[] = [];
+      const updated: OutlineNode[] = [];
+      const moved: OutlineNode[] = [];
+      const deletedIds: OutlineNodeId[] = [];
+      let documentId: DocumentId | null = null;
+      let nodes: readonly OutlineNode[] = [];
+
+      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+        // Pre-order input guarantees every parent reference was created by an earlier op/chunk.
+        const chunkInput: BatchOutlineNodesRequestInput = {
+          ...(input.documentId !== undefined ? { documentId: input.documentId } : {}),
+          operations: chunks[chunkIndex]!.map((op) => rewriteOutlineBatchOp(op, tempIdMap)),
+        };
+        try {
+          const result = await requestOutlineBatch(transport, chunkInput);
+          documentId = result.documentId;
+          Object.assign(tempIdMap, result.tempIdMap);
+          created.push(...result.created);
+          updated.push(...result.updated);
+          moved.push(...result.moved);
+          deletedIds.push(...result.deletedIds);
+          nodes = result.nodes;
+        } catch (error) {
+          throw new OutlineBatchChunkError(
+            `Outline batch chunk ${chunkIndex + 1}/${chunks.length} failed after ${chunkIndex * MAX_OUTLINE_BATCH_OPS} committed operations`,
+            {
+              cause: error,
+              failedChunkIndex: chunkIndex,
+              totalChunks: chunks.length,
+              operationCount: operations.length,
+              partialResult: { documentId, tempIdMap, created, updated, moved, deletedIds, nodes },
+            },
+          );
+        }
+      }
+
+      // Every chunk committed, so the server returned the document id at least once.
+      return {
+        documentId: documentId!,
+        tempIdMap,
+        created,
+        updated,
+        moved,
+        deletedIds,
+        nodes,
+      };
     },
 
     async create(input) {

@@ -363,6 +363,55 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     expect(await listDeadLetterMutations(backend)).toHaveLength(0);
   });
 
+  test("defaults to respectBackoff: true so a not-yet-due retry_wait halts the flush", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Backoff Note",
+          contentMarkdown: "Body",
+        },
+      },
+      "mut_default_backoff",
+    );
+
+    const t0 = Date.parse("2026-12-01T12:00:00.000Z");
+    let calls = 0;
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        calls += 1;
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Slow down" } }), {
+            status: 429,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    const first = await flushOfflineMutationQueue(backend, client, { now: t0 });
+    expect(calls).toBe(1);
+    expect(first.remaining).toBe(1);
+    const stored = (await backend.listMutations())[0]!;
+    expect(stored.status).toBe("retry_wait");
+    expect(Date.parse(stored.nextRetryAt!)).toBe(t0 + 1_000);
+
+    // No explicit respectBackoff option: the default must still honour nextRetryAt.
+    const early = await flushOfflineMutationQueue(backend, client, { now: t0 + 999 });
+    expect(calls).toBe(1);
+    expect(early.remaining).toBe(1);
+
+    const due = await flushOfflineMutationQueue(backend, client, { now: t0 + 1_000 });
+    expect(calls).toBe(2);
+    expect(due.remaining).toBe(1);
+  });
+
   test("enforces dead-letter capacity cap while keeping active items intact", async () => {
     expect(DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS).toBe(200);
     const backend = new MemoryOfflineCacheBackend();
@@ -378,6 +427,77 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       });
     }
 
+    let fetchCalls = 0;
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        fetchCalls += 1;
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message: "Invalid" } }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    const evictedIds: string[] = [];
+    const res = await flushOfflineMutationQueue(backend, client, {
+      maxDeadLetterItems: 3,
+      onDeadLetterEvicted: (m) => evictedIds.push(m.id),
+    });
+    expect(res.deadLetterCount).toBe(3);
+    expect(res.remaining).toBe(0);
+    expect(evictedIds).toEqual(["m_cap_1", "m_cap_2"]);
+
+    const remainingDead = await listDeadLetterMutations(backend);
+    expect(remainingDead.map((d) => d.id)).toEqual(["m_cap_3", "m_cap_4", "m_cap_5"]);
+
+    // Overflow is retained as "evicted", never deleted: user content survives the cap.
+    const all = await backend.listMutations();
+    expect(all).toHaveLength(5);
+    const evicted = all.filter((m) => m.status === "evicted");
+    expect(evicted.map((m) => m.id)).toEqual(["m_cap_1", "m_cap_2"]);
+    const firstEvicted = evicted[0]!;
+    expect(firstEvicted.kind).toBe("daily_append");
+    if (firstEvicted.kind === "daily_append") {
+      expect(firstEvicted.input.contentMarkdown).toBe("Body 1");
+    }
+
+    // Evicted items are never replayed by later flushes.
+    const callsBefore = fetchCalls;
+    await flushOfflineMutationQueue(backend, client, { maxDeadLetterItems: 3 });
+    expect(fetchCalls).toBe(callsBefore);
+  });
+
+  test("normalizes a non-positive maxDeadLetterItems to the default cap", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    for (let i = 1; i <= DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS + 1; i++) {
+      const stamp = `2026-11-01T00:00:00.${String(i).padStart(3, "0")}Z`;
+      await backend.putMutation({
+        id: `m_old_${i}`,
+        kind: "daily_append",
+        workspaceId: asWorkspaceId("ws_default"),
+        date: "2026-12-01",
+        queuedAt: stamp,
+        attempts: 1,
+        status: "dead_letter",
+        nextRetryAt: null,
+        lastError: { status: 400, message: "Invalid", at: stamp },
+        input: { contentMarkdown: `Old ${i}` },
+      });
+    }
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "daily_append",
+        workspaceId: asWorkspaceId("ws_default"),
+        date: "2026-12-01",
+        input: { contentMarkdown: "Fresh" },
+      },
+      "m_new",
+    );
+
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
       fetch: () =>
@@ -390,10 +510,18 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     });
 
     const res = await flushOfflineMutationQueue(backend, client, {
-      maxDeadLetterItems: 3,
+      maxDeadLetterItems: 0,
+      now: Date.parse("2026-12-01T00:00:00.000Z"),
     });
-    expect(res.deadLetterCount).toBe(3);
-    const remainingDead = await listDeadLetterMutations(backend);
-    expect(remainingDead.map((d) => d.id)).toEqual(["m_cap_3", "m_cap_4", "m_cap_5"]);
+    const all = await backend.listMutations();
+    expect(all.filter((m) => m.status === "dead_letter")).toHaveLength(
+      DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS,
+    );
+    expect(all.filter((m) => m.status === "evicted").map((m) => m.id)).toEqual([
+      "m_old_1",
+      "m_old_2",
+    ]);
+    expect(res.deadLetterCount).toBe(DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS);
+    expect(res.remaining).toBe(0);
   });
 });

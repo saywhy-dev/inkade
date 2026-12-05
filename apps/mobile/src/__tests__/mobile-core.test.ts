@@ -325,7 +325,8 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(first.deadLetterCount).toBe(0);
 
     phase = "403_first";
-    const second = await flushOfflineMutationQueue(backend, client);
+    // Tight-loop test: ignore the 1s backoff written by the 401 so the next FIFO item still runs.
+    const second = await flushOfflineMutationQueue(backend, client, { respectBackoff: false });
     expect(second.applied).toEqual(["m_sql_tail"]);
     expect(second.remaining).toBe(0);
     expect(second.deadLetterCount).toBe(1);

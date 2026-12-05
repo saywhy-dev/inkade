@@ -650,7 +650,8 @@ async function executeDailyAppendViaSdk(
   item: Extract<ClipperOfflineQueueItem, { readonly kind: "append-daily" }>,
 ): Promise<void> {
   const singleBackend = new SingleDailyMutationBackend(sharedOfflineBackend, item);
-  const res = await flushOfflineMutationQueue(singleBackend, client);
+  // The Clipper FIFO loop owns backoff decisions; re-applying the item's nextRetryAt here would stall it.
+  const res = await flushOfflineMutationQueue(singleBackend, client, { respectBackoff: false });
   if (res.applied.includes(item.id)) {
     return;
   }

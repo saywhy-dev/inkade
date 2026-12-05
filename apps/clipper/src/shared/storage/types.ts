@@ -124,7 +124,7 @@ export interface IngestUrlOfflinePayload {
   readonly appendToDaily?: boolean | undefined;
 }
 
-export type ClipperOfflineQueueItemStatus = "pending" | "retry_wait" | "dead_letter";
+export type ClipperOfflineQueueItemStatus = "pending" | "retry_wait" | "dead_letter" | "evicted";
 
 export interface ClipperOfflineQueueItemError {
   readonly status?: number | undefined;

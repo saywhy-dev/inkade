@@ -11,6 +11,8 @@ export interface InkadeSseConfig {
   readonly lastEventId?: string | number | undefined;
   readonly initialRetryDelayMs?: number | undefined;
   readonly maxRetryDelayMs?: number | undefined;
+  /** Consecutive `401` responses tolerated before the stream is treated as fatally unauthorized. */
+  readonly maxAuthRetryAttempts?: number | undefined;
 }
 
 export interface InkadeSseHandlers {
@@ -18,6 +20,8 @@ export interface InkadeSseHandlers {
   readonly onOpen?: (() => void) | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
   readonly onReconnect?: ((attempt: number, delayMs: number) => void) | undefined;
+  /** Terminal authorization failure (`403`, or `401` past the retry cap): the stream stops here. */
+  readonly onFatal?: ((error: InkadeApiError) => void) | undefined;
 }
 
 export interface InkadeSseSubscription {
@@ -27,6 +31,19 @@ export interface InkadeSseSubscription {
 
 function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.replace(/\/+$/, "");
+}
+
+/** Parses an HTTP `Retry-After` header: integer seconds or an HTTP date. */
+function parseSseRetryAfterMs(value: string | null, nowMs = Date.now()): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed) * 1_000;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (!Number.isFinite(dateMs)) return null;
+  return Math.max(0, dateMs - nowMs);
 }
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
@@ -52,11 +69,14 @@ export function subscribeInkadeEvents(
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const initialDelay = config.initialRetryDelayMs ?? 500;
   const maxDelay = config.maxRetryDelayMs ?? 15_000;
+  const maxAuthRetryAttempts = Math.max(0, config.maxAuthRetryAttempts ?? 3);
 
   let closed = false;
   let lastEventId: string | null =
     config.lastEventId !== undefined ? String(config.lastEventId) : null;
   let serverRetryDelayMs: number | null = null;
+  let retryAfterMs: number | null = null;
+  let authAttempts = 0;
   let activeController: AbortController | null = null;
   let activeReader: { cancel(): Promise<unknown> } | null = null;
   let attempt = 0;
@@ -137,40 +157,61 @@ export function subscribeInkadeEvents(
             // ignore non-json error body
           }
           const apiErr = new InkadeApiError(response.status, code, message, details);
-          handlers.onError?.(apiErr);
-          if (response.status === 401 || response.status === 403) {
+          const retryAfter = parseSseRetryAfterMs(response.headers.get("retry-after"));
+          if (retryAfter !== null) {
+            retryAfterMs = Math.min(retryAfter, maxDelay);
+          }
+
+          if (response.status === 403) {
+            handlers.onError?.(apiErr);
             closed = true;
+            handlers.onFatal?.(apiErr);
             break;
           }
-          throw apiErr;
-        }
 
-        if (!response.body) {
-          throw new Error("SSE response body is empty");
-        }
-
-        attempt = 0;
-        handlers.onOpen?.();
-
-        const reader = response.body.getReader();
-        activeReader = reader;
-        const decoder = new TextDecoder();
-
-        try {
-          while (!closed) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            parser.feed(decoder.decode(value, { stream: true }));
+          if (response.status === 401) {
+            handlers.onError?.(apiErr);
+            authAttempts += 1;
+            if (authAttempts > maxAuthRetryAttempts) {
+              closed = true;
+              handlers.onFatal?.(apiErr);
+              break;
+            }
+            // transient auth failure: fall through to the backoff reconnect below
+          } else {
+            // Non-auth failures are reported once by the catch block, then retried.
+            throw apiErr;
           }
-          const tail = decoder.decode();
-          if (tail) {
-            parser.feed(tail);
+        } else {
+          if (!response.body) {
+            throw new Error("SSE response body is empty");
           }
-        } finally {
-          if (activeReader === reader) {
-            activeReader = null;
+
+          attempt = 0;
+          authAttempts = 0;
+          retryAfterMs = null;
+          handlers.onOpen?.();
+
+          const reader = response.body.getReader();
+          activeReader = reader;
+          const decoder = new TextDecoder();
+
+          try {
+            while (!closed) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              parser.feed(decoder.decode(value, { stream: true }));
+            }
+            const tail = decoder.decode();
+            if (tail) {
+              parser.feed(tail);
+            }
+          } finally {
+            if (activeReader === reader) {
+              activeReader = null;
+            }
+            reader.releaseLock();
           }
-          reader.releaseLock();
         }
       } catch (error) {
         if (!closed && !requestController.signal.aborted) {
@@ -185,8 +226,14 @@ export function subscribeInkadeEvents(
 
       if (closed) break;
 
-      const baseDelay = serverRetryDelayMs ?? initialDelay;
-      const delayMs = Math.min(baseDelay * 2 ** attempt, maxDelay);
+      let delayMs: number;
+      if (retryAfterMs !== null) {
+        delayMs = Math.min(retryAfterMs, maxDelay);
+        retryAfterMs = null;
+      } else {
+        const baseDelay = serverRetryDelayMs ?? initialDelay;
+        delayMs = Math.min(baseDelay * 2 ** attempt, maxDelay);
+      }
       attempt++;
       handlers.onReconnect?.(attempt, delayMs);
       await sleepWithAbort(delayMs, loopController.signal);

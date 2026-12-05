@@ -9,7 +9,7 @@ import type {
 import type { InkadeClient } from "./client.ts";
 import { InkadeApiError, isInkadeApiError } from "./errors.ts";
 
-export type OfflineMutationStatus = "pending" | "retry_wait" | "dead_letter";
+export type OfflineMutationStatus = "pending" | "retry_wait" | "dead_letter" | "evicted";
 
 export interface OfflineMutationLastError {
   readonly status?: number | undefined;
@@ -90,6 +90,8 @@ export interface FlushOfflineQueueResult {
 export interface FlushOfflineQueueOptions {
   readonly onConflict?: ((conflict: OfflineMutationConflict) => void) | undefined;
   readonly onDeadLetter?: ((mutation: OfflineQueuedMutation) => void) | undefined;
+  /** Fired when a dead letter beyond `maxDeadLetterItems` is retained as `evicted` (never deleted). */
+  readonly onDeadLetterEvicted?: ((mutation: OfflineQueuedMutation) => void) | undefined;
   readonly respectBackoff?: boolean | undefined;
   readonly now?: number | undefined;
   readonly maxRetryAttempts?: number | undefined;
@@ -268,25 +270,32 @@ export async function enqueueOfflineMutationWithCache(
   return mutation;
 }
 
+/**
+ * Caps the recoverable dead-letter bucket by marking the oldest overflow items `evicted`.
+ * Evicted mutations stay on the backend (never deleted) so no user content is ever lost.
+ */
 async function enforceDeadLetterLimit(
   backend: OfflineMutationQueueBackend,
   maxDeadLetterItems: number,
-): Promise<void> {
-  if (maxDeadLetterItems <= 0) return;
+): Promise<readonly OfflineQueuedMutation[]> {
+  if (maxDeadLetterItems <= 0) return [];
   const all = await backend.listMutations();
   const deadLetters = all.filter((m) => m.status === "dead_letter");
-  if (deadLetters.length <= maxDeadLetterItems) return;
+  if (deadLetters.length <= maxDeadLetterItems) return [];
 
   const sortedOldestFirst = [...deadLetters].sort((a, b) =>
     (a.lastError?.at ?? a.queuedAt).localeCompare(b.lastError?.at ?? b.queuedAt),
   );
   const excess = sortedOldestFirst.length - maxDeadLetterItems;
+  const evicted: OfflineQueuedMutation[] = [];
   for (let i = 0; i < excess; i++) {
     const oldest = sortedOldestFirst[i];
-    if (oldest) {
-      await backend.deleteMutation(oldest.id);
-    }
+    if (!oldest) continue;
+    const evictedMutation: OfflineQueuedMutation = { ...oldest, status: "evicted" };
+    await backend.putMutation(evictedMutation);
+    evicted.push(evictedMutation);
   }
+  return evicted;
 }
 
 /**
@@ -309,11 +318,21 @@ export async function flushOfflineMutationQueue(
   const nowMs = options?.now ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const maxRetryAttempts = options?.maxRetryAttempts ?? DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS;
-  const maxDeadLetterItems = options?.maxDeadLetterItems ?? DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
-  const respectBackoff = options?.respectBackoff ?? false;
+  const requestedDeadLetterCap = options?.maxDeadLetterItems ?? DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
+  // A non-positive cap must never disable the bound and let the bucket grow unboundedly.
+  const maxDeadLetterItems =
+    requestedDeadLetterCap > 0 ? requestedDeadLetterCap : DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
+  const respectBackoff = options?.respectBackoff ?? true;
+
+  const evictOverflowDeadLetters = async (): Promise<void> => {
+    const evicted = await enforceDeadLetterLimit(backend, maxDeadLetterItems);
+    for (const mutation of evicted) {
+      options?.onDeadLetterEvicted?.(mutation);
+    }
+  };
 
   for (const mutation of queue) {
-    if (mutation.status === "dead_letter") {
+    if (mutation.status === "dead_letter" || mutation.status === "evicted") {
       continue;
     }
 
@@ -375,7 +394,7 @@ export async function flushOfflineMutationQueue(
           },
         };
         await backend.putMutation(deadMutation);
-        await enforceDeadLetterLimit(backend, maxDeadLetterItems);
+        await evictOverflowDeadLetters();
 
         const conflict: OfflineMutationConflict = {
           mutation: deadMutation,
@@ -408,7 +427,7 @@ export async function flushOfflineMutationQueue(
           lastError,
         };
         await backend.putMutation(deadMutation);
-        await enforceDeadLetterLimit(backend, maxDeadLetterItems);
+        await evictOverflowDeadLetters();
         failed.push({ mutation: deadMutation, error, retryable: false });
         deadLetters.push(deadMutation);
         options?.onDeadLetter?.(deadMutation);
@@ -430,7 +449,9 @@ export async function flushOfflineMutationQueue(
 
   const allAfter = await backend.listMutations();
   const deadLetterCount = allAfter.filter((m) => m.status === "dead_letter").length;
-  const remaining = allAfter.length - deadLetterCount;
+  const remaining = allAfter.filter(
+    (m) => m.status !== "dead_letter" && m.status !== "evicted",
+  ).length;
   return { applied, conflicts, failed, deadLetters, remaining, deadLetterCount };
 }
 
@@ -445,7 +466,7 @@ export async function listActiveMutations(
   backend: OfflineMutationQueueBackend,
 ): Promise<readonly OfflineQueuedMutation[]> {
   const all = await backend.listMutations();
-  return all.filter((m) => m.status !== "dead_letter");
+  return all.filter((m) => m.status !== "dead_letter" && m.status !== "evicted");
 }
 
 export async function retryDeadLetterMutation(

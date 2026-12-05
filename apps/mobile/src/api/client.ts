@@ -82,8 +82,9 @@ export function countOfflineMutationBuckets(
   mutations: readonly OfflineQueuedMutation[],
 ): { readonly pendingCount: number; readonly deadLetterCount: number } {
   const deadLetterCount = mutations.filter((m) => m.status === "dead_letter").length;
+  const evictedCount = mutations.filter((m) => m.status === "evicted").length;
   return {
-    pendingCount: mutations.length - deadLetterCount,
+    pendingCount: mutations.length - deadLetterCount - evictedCount,
     deadLetterCount,
   };
 }
@@ -163,7 +164,9 @@ export async function flushOfflineQueueNow(silent = false): Promise<void> {
     const client = createConfiguredInkadeClient(baseUrl, authMode, token);
     useAppStore.getState().setSyncState(true, pendingCount, deadLetterCount);
     try {
-      const res = await flushOfflineMutationQueue(mobileOfflineBackend, client);
+      const res = await flushOfflineMutationQueue(mobileOfflineBackend, client, {
+        respectBackoff: true,
+      });
       useAppStore.getState().setSyncState(false, res.remaining, res.deadLetterCount);
 
       if (res.applied.length > 0) {
