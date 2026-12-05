@@ -122,6 +122,7 @@ export default [
       "inkade-arch/no-canvas-width-on-split": "error",
       "inkade-arch/no-segmented-data-checked": "error",
       "inkade-arch/no-unstable-react-table-data": "error",
+      "inkade-arch/no-unhandled-mutate-async": "error",
       "boundaries/dependencies": [
         "error",
         {

@@ -14,7 +14,7 @@ import type React from "react";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { dispatchOrOpenThreadDialog } from "../shell/embed-host-bridge.ts";
 import type { InspectorFocusSubTarget, InspectorPrimaryTab } from "../shell/route-meta.ts";
-import { buildPublicShareUrl } from "./inspector/helpers.ts";
+import { buildPublicShareUrl } from "../../lib/public-urls.ts";
 import { InspectorActivityThreadsTab } from "./inspector/InspectorActivityThreadsTab.tsx";
 import { InspectorPropertiesTab } from "./inspector/InspectorPropertiesTab.tsx";
 import { InspectorRelationsTab } from "./inspector/InspectorRelationsTab.tsx";

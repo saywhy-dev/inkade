@@ -131,7 +131,7 @@ export function TaskSchedulePopover({
   }, [open, todayStr, value.dueDate, value.scheduledDate, value.scheduledStartMin]);
 
   const applyPatch = (patch: TaskSchedulePatch, forceClose = closeOnSelect): void => {
-    void onUpdate(patch);
+    void Promise.resolve(onUpdate(patch)).catch(() => undefined);
     if (forceClose) {
       setOpen(false);
     }

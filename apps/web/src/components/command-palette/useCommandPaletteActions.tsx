@@ -471,7 +471,11 @@ export function useCommandPaletteActions({
         keywords: ["theme", "dark", "light", surfaceTheme],
         onSelect: onToggleTheme,
       },
-      ...surfaceActions.filter((item) => item.id !== `surface-${surfaceTheme}`),
+      ...surfaceActions.filter(
+        (item) =>
+          item.id !== `surface-${surfaceTheme}` &&
+          item.id !== (effectiveTheme === "dark" ? "surface-light" : "surface-dark"),
+      ),
       ...accentActions,
       {
         id: "go-settings",

@@ -143,23 +143,27 @@ export function TaskDetailDrawer({
     const parsedStartMin = startTimeDraft ? parseScheduledTimeHm(startTimeDraft) : null;
     const nextScheduledDate = scheduledDateDraft || (parsedStartMin !== null ? todayDate : null);
 
-    await onSave(item, {
-      ...(titleDraft.trim() ? { title: titleDraft.trim(), contentMarkdown: titleDraft.trim() } : {}),
-      ...(!isMarkdownEngine ? { noteMarkdown: noteDraft } : {}),
-      priority: priorityDraft,
-      scheduledDate: nextScheduledDate,
-      scheduledStartMin: nextScheduledDate === null ? null : parsedStartMin,
-      scheduledSlot:
-        parsedStartMin !== null
-          ? slotForScheduledStartMin(parsedStartMin)
-          : nextScheduledDate === null
-            ? null
-            : (item.node.scheduledSlot ?? null),
-      durationMin: durationDraft,
-      dueDate: dueDateDraft || null,
-      recurrenceRule: trimmedRule || null,
-    });
-    onOpenChange(false);
+    try {
+      await onSave(item, {
+        ...(titleDraft.trim() ? { title: titleDraft.trim(), contentMarkdown: titleDraft.trim() } : {}),
+        ...(!isMarkdownEngine ? { noteMarkdown: noteDraft } : {}),
+        priority: priorityDraft,
+        scheduledDate: nextScheduledDate,
+        scheduledStartMin: nextScheduledDate === null ? null : parsedStartMin,
+        scheduledSlot:
+          parsedStartMin !== null
+            ? slotForScheduledStartMin(parsedStartMin)
+            : nextScheduledDate === null
+              ? null
+              : (item.node.scheduledSlot ?? null),
+        durationMin: durationDraft,
+        dueDate: dueDateDraft || null,
+        recurrenceRule: trimmedRule || null,
+      });
+      onOpenChange(false);
+    } catch {
+      // Mutation onError shows feedback toast; keep drawer open so edits are preserved
+    }
   };
 
   return (

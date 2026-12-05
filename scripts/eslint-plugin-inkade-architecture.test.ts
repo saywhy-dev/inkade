@@ -134,4 +134,27 @@ describe("eslint-plugin-inkade-architecture", () => {
     );
     expect(valid).toEqual([]);
   });
+
+  it("enforces no-unhandled-mutate-async on void mutateAsync chains", async () => {
+    const unhandled = await lintSnippet(
+      "inkade-arch/no-unhandled-mutate-async",
+      `export function run(m: any) { void m.mutateAsync({ id: 1 }); }\n`,
+      "apps/web/src/features/tasks/Bad.tsx",
+    );
+    expect(unhandled.length).toBe(1);
+
+    const caught = await lintSnippet(
+      "inkade-arch/no-unhandled-mutate-async",
+      `export function run(m: any) { void m.mutateAsync({ id: 1 }).catch(() => undefined); }\n`,
+      "apps/web/src/features/tasks/Good.tsx",
+    );
+    expect(caught).toEqual([]);
+
+    const mutateCall = await lintSnippet(
+      "inkade-arch/no-unhandled-mutate-async",
+      `export function run(m: any) { m.mutate({ id: 1 }); }\n`,
+      "apps/web/src/features/tasks/GoodMutate.tsx",
+    );
+    expect(mutateCall).toEqual([]);
+  });
 });

@@ -35,6 +35,7 @@ import {
 import { isShareLinkExpired } from "../../features/docs/share/ShareLinkRow.tsx";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { getApiBaseUrl } from "../../lib/api.ts";
+import { buildPublicShareUrl } from "../../lib/public-urls.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import {
   DangerZone,
@@ -95,11 +96,6 @@ export function ShareLinksSettings(): React.ReactElement {
 
   const baseUrl = getApiBaseUrl();
 
-  const buildPublicShareUrl = (token: string): string => {
-    const path = `/api/v1/public/shares/${encodeURIComponent(token)}`;
-    return baseUrl ? `${baseUrl}${path}` : path;
-  };
-
   return (
     <div className="flex flex-col gap-6">
       <SettingsSectionHeader
@@ -117,7 +113,7 @@ export function ShareLinksSettings(): React.ReactElement {
             const revoked = link.revokedAt !== null;
             const expired = !revoked && isShareLinkExpired(link);
             const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
-            const shareUrl = buildPublicShareUrl(link.token);
+            const shareUrl = buildPublicShareUrl(baseUrl, link.token);
 
             return (
               <div

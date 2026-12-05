@@ -295,8 +295,8 @@ export function TasksVirtualList({
       onToggleSubtask={(subtaskId, nextChecked) =>
         toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
       }
-      onUpdateSchedule={async (targetItem, patch) => {
-        await updateScheduleMutation.mutateAsync({ item: targetItem, patch });
+      onUpdateSchedule={(targetItem, patch) => {
+        updateScheduleMutation.mutate({ item: targetItem, patch });
       }}
       readonly={isReadOnly}
       recentlyCompleted={recentlyCompletedIds.has(item.node.id)}

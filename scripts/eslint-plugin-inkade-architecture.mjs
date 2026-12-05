@@ -665,5 +665,66 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-unhandled-mutate-async": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow `void ...mutateAsync(...)` without a trailing `.catch(...)` handler, which bypasses no-floating-promises while leaking unhandledrejection at runtime.",
+        },
+        schema: [],
+        messages: {
+          unhandledMutateAsync:
+            "Do not discard a `.mutateAsync(...)` promise with `void` without `.catch(...)`; use `.mutate(...)` for fire-and-forget mutations or attach `.catch(...)`.",
+        },
+      },
+      create(context) {
+        const containsMutateAsyncWithoutCatch = (expr) => {
+          let curr = expr;
+          let sawCatch = false;
+          while (curr) {
+            if (
+              curr.type === "ChainExpression" ||
+              curr.type === "TSAsExpression" ||
+              curr.type === "TSNonNullExpression"
+            ) {
+              curr = curr.expression;
+              continue;
+            }
+            if (curr.type === "CallExpression") {
+              if (
+                curr.callee?.type === "MemberExpression" &&
+                curr.callee.property?.type === "Identifier"
+              ) {
+                const name = curr.callee.property.name;
+                if (name === "catch") {
+                  sawCatch = true;
+                } else if (name === "then" && (curr.arguments?.length ?? 0) >= 2) {
+                  sawCatch = true;
+                } else if (name === "mutateAsync") {
+                  return !sawCatch;
+                }
+                curr = curr.callee.object;
+                continue;
+              }
+            }
+            break;
+          }
+          return false;
+        };
+
+        return {
+          UnaryExpression(node) {
+            if (node.operator !== "void") return;
+            if (containsMutateAsyncWithoutCatch(node.argument)) {
+              context.report({
+                node,
+                messageId: "unhandledMutateAsync",
+              });
+            }
+          },
+        };
+      },
+    },
   },
 };

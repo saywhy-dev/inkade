@@ -21,6 +21,7 @@ import {
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
 import { useMemo } from "react";
+import { buildPublicShareUrl as buildCanonicalPublicShareUrl } from "../../lib/public-urls.ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { EMPTY_DOCS, EMPTY_HIGHLIGHTS, EMPTY_SPACES } from "./types.ts";
 
@@ -137,9 +138,7 @@ export function useDocumentSecondaryQueries({
   const buildPublicShareUrl = (token: string): string => {
     const base =
       environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "";
-    const trimmed = base.endsWith("/") ? base.slice(0, -1) : base;
-    const path = `/share/${encodeURIComponent(token)}`;
-    return trimmed ? `${trimmed}${path}` : path;
+    return buildCanonicalPublicShareUrl(base, token);
   };
   const revisionCount = revisionsQuery.data?.length ?? doc?.version ?? 1;
 

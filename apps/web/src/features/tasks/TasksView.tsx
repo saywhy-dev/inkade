@@ -300,8 +300,8 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
               onToggleSubtask={(subtaskId, nextChecked) =>
                 toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
               }
-              onUpdateSchedule={async (item, patch) => {
-                await updateScheduleMutation.mutateAsync({ item, patch });
+              onUpdateSchedule={(item, patch) => {
+                updateScheduleMutation.mutate({ item, patch });
               }}
               readonly={isReadOnly}
               schedulePendingNodeId={
@@ -335,8 +335,8 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
               onToggleComplete={(item, nextChecked) =>
                 toggleTodoMutation.mutate({ node: item.node, nextChecked })
               }
-              onUpdateSchedule={async (item, patch) => {
-                await updateScheduleMutation.mutateAsync({ item, patch });
+              onUpdateSchedule={(item, patch) => {
+                updateScheduleMutation.mutate({ item, patch });
               }}
               readonly={isReadOnly}
               schedulePendingNodeId={

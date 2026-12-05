@@ -46,13 +46,6 @@ export function insertWikilinkOnce(text: string, targetTitle: string): string | 
   return replaced ? next : null;
 }
 
-/** Builds a public share URL using the resolved host base URL. */
-export function buildPublicShareUrl(baseUrl: string, token: string): string {
-  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
-  const path = `/share/${encodeURIComponent(token)}`;
-  return trimmed ? `${trimmed}${path}` : path;
-}
-
 /** Builds an attachment download URL using the resolved API base URL. */
 export function buildAttachmentDownloadUrl(baseUrl: string, attachmentId: string): string {
   const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
