@@ -7,7 +7,7 @@ import {
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { type DailyOutlineResponse, OutlineBatchChunkError, inkadeQueryKeys } from "@inkade/sdk";
+import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeDailyOutline,
@@ -40,6 +40,7 @@ import { useAppNavigation } from "./navigation.ts";
 import { useOutlineMirrorActions } from "./useOutlineMirrorActions.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
+import { runDailyOutlineBatchWithRecovery } from "./daily-studio.ts";
 import { getTodayDailyDate } from "./dates.ts";
 import { useReaderTypography, useThemePreference } from "./preferences-store.ts";
 import {
@@ -135,45 +136,21 @@ export function WorkspaceSplitPane({
       readonly invalidateOnFullFailure: () => void;
     }): Promise<BatchOutlineNodesResult | void> => {
       const { targetDocId, operations, applyNodesToCache, invalidateOnFullFailure } = options;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: targetDocId,
-          operations: [...operations],
-        });
-        applyNodesToCache(result.nodes);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-        return result;
-      } catch (err) {
-        if (err instanceof OutlineBatchChunkError) {
-          if (err.partialResult.documentId !== null) {
-            applyNodesToCache(err.partialResult.nodes);
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-            void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-            notifier.error(
-              t("daily.batchPartialSaveFailed", {
-                committed: err.failedChunkIndex,
-                total: err.totalChunks,
-              }),
-              err,
-            );
-            return {
-              documentId: err.partialResult.documentId,
-              tempIdMap: err.partialResult.tempIdMap,
-              created: err.partialResult.created,
-              updated: err.partialResult.updated,
-              moved: err.partialResult.moved,
-              deletedIds: err.partialResult.deletedIds,
-              nodes: err.partialResult.nodes,
-            };
-          }
-          notifier.error(t("daily.batchSaveFailed"), err);
-          return undefined;
-        }
-        notifier.error(t("daily.batchSaveFailed"), err);
-        invalidateOnFullFailure();
-        return undefined;
-      }
+      return runDailyOutlineBatchWithRecovery({
+        execute: () =>
+          client.outlineNodes.batch({
+            documentId: targetDocId,
+            operations: [...operations],
+          }),
+        applyNodesToCache,
+        onPartialOrSuccessInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+          void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        },
+        onFullFailureInvalidate: invalidateOnFullFailure,
+        onErrorToast: (message, err) => notifier.error(message, err),
+        t,
+      });
     },
     [client.outlineNodes, notifier, queryClient, t],
   );

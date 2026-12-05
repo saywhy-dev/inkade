@@ -22,7 +22,7 @@ import {
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
 import { getInkadeLocale, type useInkadeTranslation } from "@inkade/i18n";
-import { InkadeApiError, OutlineBatchChunkError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useAddHighlightCommentMutation,
   useCreateShareLinkMutation,
@@ -42,54 +42,23 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useState } from "react";
+import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
 const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
 
-async function runOutlineBatchWithChunkRecovery(options: {
+function runDocOutlineBatch(options: {
   readonly execute: () => Promise<BatchOutlineNodesResult>;
   readonly applyNodesToCache: (nodes: readonly OutlineNode[]) => void;
   readonly onFullFailureInvalidate: () => void;
   readonly onPartialOrSuccessInvalidate?: () => void;
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
 }): Promise<BatchOutlineNodesResult | void> {
-  const { execute, applyNodesToCache, onFullFailureInvalidate, onPartialOrSuccessInvalidate, t } =
-    options;
-  try {
-    const result = await execute();
-    applyNodesToCache(result.nodes);
-    onPartialOrSuccessInvalidate?.();
-    return result;
-  } catch (err) {
-    if (err instanceof OutlineBatchChunkError) {
-      if (err.partialResult.documentId !== null) {
-        applyNodesToCache(err.partialResult.nodes);
-        onPartialOrSuccessInvalidate?.();
-        inkadeNotifier.error(
-          t("daily.batchPartialSaveFailed", {
-            committed: err.failedChunkIndex,
-            total: err.totalChunks,
-          }),
-          err,
-        );
-        return {
-          documentId: err.partialResult.documentId,
-          tempIdMap: err.partialResult.tempIdMap,
-          created: err.partialResult.created,
-          updated: err.partialResult.updated,
-          moved: err.partialResult.moved,
-          deletedIds: err.partialResult.deletedIds,
-          nodes: err.partialResult.nodes,
-        };
-      }
-      inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-      return undefined;
-    }
-    inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-    onFullFailureInvalidate();
-    return undefined;
-  }
+  return runDailyOutlineBatchWithRecovery({
+    ...options,
+    onErrorToast: (message, err) => inkadeNotifier.error(message, err),
+  });
 }
 
 export interface UseDocumentDetailMutationsOptions {
@@ -166,7 +135,7 @@ export function useDocumentDetailMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!doc) return;
-      return runOutlineBatchWithChunkRecovery({
+      return runDocOutlineBatch({
         execute: () =>
           client.outlineNodes.batch({
             documentId: doc.id,
@@ -192,7 +161,7 @@ export function useDocumentDetailMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!splitDocId) return;
-      return runOutlineBatchWithChunkRecovery({
+      return runDocOutlineBatch({
         execute: () =>
           client.outlineNodes.batch({
             documentId: splitDocId,

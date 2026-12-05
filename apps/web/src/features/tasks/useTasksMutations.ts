@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   extractInlineTags,
+  parseIsoToLocalCalendarDate,
   type OutlineNode,
   type OutlineNodeId,
   parseQuickTaskSyntax,
@@ -78,8 +79,8 @@ export function useTasksMutations({
   }, []);
 
   const parsedQuickSyntax = useMemo(
-    () => parseQuickTaskSyntax(watchedQuickAddText),
-    [watchedQuickAddText],
+    () => parseQuickTaskSyntax(watchedQuickAddText, parseIsoToLocalCalendarDate(todayStr)),
+    [todayStr, watchedQuickAddText],
   );
 
   const hasQuickTokens = Boolean(
@@ -185,12 +186,13 @@ export function useTasksMutations({
       readonly priority?: TaskPriority | undefined;
     }) => {
       if (isReadOnly) throw new Error("Read-only mode");
-      const parsed = parseQuickTaskSyntax(vars.rawText);
+      const refDate = parseIsoToLocalCalendarDate(todayStr);
+      const parsed = parseQuickTaskSyntax(vars.rawText, refDate);
       const effectiveScheduledDate =
-        parsed.scheduledDate !== undefined
-          ? parsed.scheduledDate
-          : vars.scheduledDate !== undefined
-            ? vars.scheduledDate
+        vars.scheduledDate !== undefined
+          ? vars.scheduledDate
+          : parsed.scheduledDate !== undefined
+            ? parsed.scheduledDate
             : quickAddPreset === "tomorrow"
               ? tomorrowStr
               : quickAddPreset === "anytime"
@@ -210,19 +212,21 @@ export function useTasksMutations({
         parseQuickSyntax: true,
         referenceDate: todayStr,
         ...(spaceFilter !== "__all__" ? { spaceId: spaceFilter } : {}),
-        ...(parsed.scheduledDate === undefined
-          ? { scheduledDate: effectiveScheduledDate }
-          : {}),
-        ...(parsed.scheduledSlot === undefined && effectiveSlot !== undefined
-          ? { scheduledSlot: effectiveSlot }
-          : {}),
+        ...(vars.scheduledDate !== undefined
+          ? { scheduledDate: vars.scheduledDate }
+          : parsed.scheduledDate === undefined
+            ? { scheduledDate: effectiveScheduledDate }
+            : {}),
+        ...(vars.scheduledSlot !== undefined
+          ? { scheduledSlot: vars.scheduledSlot }
+          : parsed.scheduledSlot === undefined && effectiveSlot !== undefined
+            ? { scheduledSlot: effectiveSlot }
+            : {}),
         ...(parsed.scheduledStartMin !== undefined
           ? { scheduledStartMin: parsed.scheduledStartMin }
           : {}),
         ...(parsed.dueDate !== undefined ? { dueDate: parsed.dueDate } : {}),
-        ...(parsed.priority === undefined && vars.priority !== undefined
-          ? { priority: vars.priority }
-          : {}),
+        ...(vars.priority !== undefined ? { priority: vars.priority } : {}),
       });
     },
     onSuccess: (created) => {
