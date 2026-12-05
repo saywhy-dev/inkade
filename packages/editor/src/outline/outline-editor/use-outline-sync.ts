@@ -750,9 +750,12 @@ function reconcileExternalNodesIntoDoc(params: {
     if (!movingNode || movingNode.type.name !== "outlineItem") continue;
 
     const isTopLevel = srv.parentNodeId === scopedRootId;
-    if (!isTopLevel && srv.parentNodeId) {
+    if (!isTopLevel) {
+      if (!srv.parentNodeId) continue;
       const checkParentPos = findItemPosByNodeId(tr.doc, srv.parentNodeId);
       if (checkParentPos === null) continue;
+      const checkParentNode = tr.doc.nodeAt(checkParentPos);
+      if (!checkParentNode || checkParentNode.type.name !== "outlineItem") continue;
       if (checkParentPos >= pos && checkParentPos < pos + movingNode.nodeSize) {
         continue;
       }
@@ -788,6 +791,7 @@ function reconcileExternalNodesIntoDoc(params: {
         serverChildrenMap.get(srv.parentNodeId) ?? [],
       );
     } else {
+      tr.insert(pos, movingNode);
       continue;
     }
 
