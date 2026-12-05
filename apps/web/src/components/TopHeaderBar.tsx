@@ -140,7 +140,7 @@ export function TopHeaderBar({
     <TooltipProvider closeDelay={0} delay={80}>
       <header
         className={cn(
-          "sticky top-0 z-[var(--z-sticky)] flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background/95 px-2 backdrop-blur-sm sm:px-3 lg:px-5",
+          "@container/topbar sticky top-0 z-[var(--z-sticky)] flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background/95 px-2 backdrop-blur-sm sm:px-3 @[40rem]/topbar:px-5",
           isSettingsRoute && "md:hidden",
         )}
         data-slot="app-topbar"
@@ -355,13 +355,14 @@ export function TopHeaderBar({
                   payload={t("nav.quickCaptureAria")}
                   render={
                     <Button
+                      aria-label={t("nav.quickCaptureAria")}
                       className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
                       onClick={onOpenQuickCapture}
                       size="sm"
                       variant="ghost"
                     >
                       <AddIcon />
-                      <span>{t("nav.quickCapture")}</span>
+                      <span className="hidden @[36rem]/topbar:inline">{t("nav.quickCapture")}</span>
                     </Button>
                   }
                 />

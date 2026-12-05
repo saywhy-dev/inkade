@@ -21,6 +21,7 @@ import { InkadeImageExtension } from "./image.ts";
 import { InkadeArtifactExtension } from "./inkade-artifact.ts";
 import { InkadePendingExtension } from "./inkade-pending.ts";
 import { InkadeViewExtension } from "./inkade-view.ts";
+import { InkadeMarkdownPasteExtension } from "./markdown-paste.ts";
 import { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./math.ts";
 import { InkadeNodeRangeExtension } from "./node-range.ts";
 import { InkadeSpeakerNoteExtension } from "./speaker-note.ts";
@@ -176,6 +177,7 @@ export function createArticleEditorExtensions({
         ]
       : []),
     Markdown,
+    InkadeMarkdownPasteExtension,
     InkadeCalloutExtension,
     InkadeToggleExtension,
     InkadeColumnsExtension,

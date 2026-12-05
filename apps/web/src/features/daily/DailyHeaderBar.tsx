@@ -86,6 +86,7 @@ export function DailyHeaderBar({
               <AltArrowLeftIcon />
             </Button>
             <Button
+              className="hidden @[27rem]/header:inline-flex"
               onClick={() => goDate(todayStr)}
               size="sm"
               variant={isToday ? "secondary" : "ghost"}
@@ -105,7 +106,7 @@ export function DailyHeaderBar({
           {dailyDoc && (
             <Button
               aria-pressed={Boolean(reviewedAt)}
-              className="hidden sm:inline-flex xl:min-w-[5.25rem] xl:justify-center"
+              className="hidden @[29rem]/header:inline-flex @[52rem]/header:min-w-[5.25rem] @[52rem]/header:justify-center"
               data-testid="daily-reviewed-toggle"
               disabled={toggleReviewedMutation.isPending}
               onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
@@ -122,7 +123,7 @@ export function DailyHeaderBar({
               ) : (
                 <CircleDashedIcon className="size-3.5 text-muted-foreground" />
               )}
-              <span className="hidden xl:inline">
+              <span className="hidden @[52rem]/header:inline">
                 {reviewedAt ? t("daily.headerReviewedButton") : t("daily.headerMarkReviewedButton")}
               </span>
             </Button>
@@ -132,7 +133,7 @@ export function DailyHeaderBar({
             <Button
               aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               aria-pressed={composerOpen}
-              className="hidden sm:inline-flex"
+              className="hidden @[31rem]/header:inline-flex"
               data-testid="daily-open-composer-btn"
               onClick={() => setComposerOpen((prev) => !prev)}
               size="sm"
@@ -140,7 +141,7 @@ export function DailyHeaderBar({
               variant={composerOpen ? "secondary" : "ghost"}
             >
               <SparklesIcon className="size-3.5" />
-              <span className="hidden 2xl:inline">
+              <span className="hidden @[62rem]/header:inline">
                 {composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               </span>
             </Button>
@@ -154,7 +155,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeOutline")}
             >
               <ListTreeIcon />
-              <span className="hidden xl:inline">
+              <span className="hidden @[52rem]/header:inline">
                 {t("daily.viewModeOutline")}
               </span>
             </SegmentedControlItem>
@@ -165,7 +166,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeKanban")}
             >
               <Columns3Icon />
-              <span className="hidden xl:inline">
+              <span className="hidden @[52rem]/header:inline">
                 {t("daily.viewModeKanban")}
               </span>
             </SegmentedControlItem>
@@ -176,7 +177,7 @@ export function DailyHeaderBar({
               title={t("daily.viewModeTasks")}
             >
               <CheckSquareIcon />
-              <span className="hidden xl:inline">
+              <span className="hidden @[52rem]/header:inline">
                 {t("daily.viewModeTasks")}
               </span>
             </SegmentedControlItem>
@@ -194,7 +195,7 @@ export function DailyHeaderBar({
             {focusRailOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
           </Button>
 
-          <div className="hidden sm:inline-flex">
+          <div className="hidden @[29rem]/header:inline-flex">
             <ViewDisplayPopover
               compact
               groupByOptions={
@@ -245,11 +246,14 @@ export function DailyHeaderBar({
               <MenuDotsIcon />
             </MenuTrigger>
             <MenuPopup align="end">
+              {!isToday && (
+                <MenuItem onClick={() => goDate(todayStr)}>
+                  <CalendarIcon />
+                  <span>{t("daily.todayButton")}</span>
+                </MenuItem>
+              )}
               {dailyDoc && (
-                <MenuItem
-                  className="sm:hidden"
-                  onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}
-                >
+                <MenuItem onClick={() => toggleReviewedMutation.mutate(!reviewedAt)}>
                   {reviewedAt ? (
                     <CheckCircleIcon className="text-success-text" />
                   ) : (
@@ -314,10 +318,10 @@ export function DailyHeaderBar({
               }
             >
               <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
-                <span className={focusRailOpen ? "2xl:hidden" : "sm:hidden"}>
+                <span className="@[39rem]/header:hidden">
                   {formatDailyCompactHeading(activeDate, locale)}
                 </span>
-                <span className={focusRailOpen ? "hidden 2xl:inline" : "hidden sm:inline"}>
+                <span className="hidden @[39rem]/header:inline">
                   {formatDailyHeading(activeDate, locale)}
                 </span>
               </h1>
@@ -363,7 +367,7 @@ export function DailyHeaderBar({
 
           {!isToday && relBadge && (
             <Badge
-              className="hidden xl:inline-flex"
+              className="hidden @[58rem]/header:inline-flex"
               size="sm"
               variant="secondary"
             >
@@ -371,7 +375,7 @@ export function DailyHeaderBar({
             </Badge>
           )}
           {dailyDoc && (
-            <span className="hidden text-xs text-muted-foreground tabular-nums 2xl:inline">
+            <span className="hidden text-xs text-muted-foreground tabular-nums @[62rem]/header:inline">
               {t("daily.nodeCountAndVersion", { count: activeNodes.length })}
             </span>
           )}
