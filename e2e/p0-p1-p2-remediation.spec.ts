@@ -1,0 +1,968 @@
+import {
+  apiJson,
+  expect,
+  getTodayLocalDate,
+  shiftDateString,
+  test,
+  uniqueSuffix,
+} from "./fixtures.ts";
+
+interface OutlineNodeDto {
+  readonly id: string;
+  readonly documentId: string;
+  readonly parentNodeId: string | null;
+  readonly contentMarkdown: string;
+  readonly contentText: string;
+  readonly checked: boolean | null;
+  readonly scheduledDate?: string | null;
+  readonly dueDate?: string | null;
+  readonly recurrenceRule?: string | null;
+}
+
+interface TaskListDto {
+  readonly tasks: Array<{
+    readonly node: OutlineNodeDto;
+  }>;
+}
+
+test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
+  test("1. Outline Zoom+Flush, SSE caret preservation, menu nodeId pinning & recursive paste", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("p15-outline");
+    const docTitle = `大纲回归-${suffix}`;
+    const textA = `父节点A-${suffix}`;
+    const textA1 = `子项A1-${suffix}`;
+    const textB = `兄弟B-${suffix}`;
+    const textExtAboveB = `外部插入B前-${suffix}`;
+    const textBUpdated = `兄弟B并发更新-${suffix}`;
+
+    // Seed Outline document with Parent A -> Child A-1, and Sibling B
+    const docRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "outline",
+          title: docTitle,
+        },
+      },
+    );
+    expect(docRes.status).toBe(201);
+    const docId = docRes.body.document.id;
+
+    const nodeARes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: docId,
+          parentNodeId: null,
+          contentMarkdown: textA,
+        },
+      },
+    );
+    expect(nodeARes.status).toBe(201);
+    const nodeAId = nodeARes.body.node.id;
+
+    const nodeA1Res = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: docId,
+          parentNodeId: nodeAId,
+          contentMarkdown: textA1,
+        },
+      },
+    );
+    expect(nodeA1Res.status).toBe(201);
+    const nodeA1Id = nodeA1Res.body.node.id;
+
+    const nodeBRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: docId,
+          parentNodeId: null,
+          contentMarkdown: textB,
+        },
+      },
+    );
+    expect(nodeBRes.status).toBe(201);
+    const nodeBId = nodeBRes.body.node.id;
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/docs/${docId}`);
+
+    const outliner = page.locator(".inkade-pm-outliner .ProseMirror");
+    await expect(outliner).toBeVisible();
+
+    const itemA = outliner.locator(`[data-outline-item][data-node-id="${nodeAId}"]`);
+    const itemB = outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`);
+    await expect(itemA).toBeVisible();
+    await expect(itemB).toBeVisible();
+
+    // 1a. Zoom into A via bullet dot -> edit A-1 -> immediately click root breadcrumb (Zoom+Flush)
+    await itemA.locator("button.inkade-bullet-halo").first().click();
+    const breadcrumbNav = page.locator('nav[aria-label="大纲面包屑导航"]');
+    await expect(breadcrumbNav).toContainText(textA);
+    await expect(outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`)).toHaveCount(0);
+
+    const zoomedA1Para = outliner.locator(
+      `[data-outline-item][data-node-id="${nodeA1Id}"] [data-outline-paragraph]`,
+    );
+    await zoomedA1Para.click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+    await page.keyboard.insertText("-已修订");
+
+    // Immediately click root breadcrumb before 350ms debounce completes
+    const batchFlushPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+    );
+    await breadcrumbNav.getByRole("button").first().click();
+    const batchFlushRes = await batchFlushPromise;
+    expect(batchFlushRes.status()).toBe(200);
+
+    await expect(outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`)).toHaveCount(1);
+    await page.reload();
+    await expect(
+      outliner.locator(`[data-outline-item][data-node-id="${nodeA1Id}"]`),
+    ).toContainText(`${textA1}-已修订`);
+    await expect(outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`)).toHaveCount(1);
+    await expect(outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`)).toContainText(
+      textB,
+    );
+
+    // 1b. SSE concurrent update to B must NOT steal caret/focus from A-1
+    const rootA1Para = outliner.locator(
+      `[data-outline-item][data-node-id="${nodeA1Id}"] [data-outline-paragraph]`,
+    );
+    await rootA1Para.click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+    await page.keyboard.insertText("-光标前");
+
+    const patchBRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "PATCH",
+      `/api/v1/outline-nodes/${nodeBId}`,
+      { data: { contentMarkdown: textBUpdated } },
+    );
+    expect(patchBRes.status).toBe(200);
+    await expect(outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`)).toContainText(
+      textBUpdated,
+    );
+
+    // Continue typing without re-clicking: text must stay in A-1
+    await page.keyboard.insertText("-续写");
+    await expect(
+      outliner.locator(`[data-outline-item][data-node-id="${nodeA1Id}"]`),
+    ).toContainText("-光标前-续写");
+
+    // Wait for A-1 edit flush to settle before menu test
+    await page.waitForTimeout(500);
+
+    // 1c. Node menu nodeId pinning: open menu on B, externally insert node before B, then toggle todo
+    const liveItemB = outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`);
+    await liveItemB.hover();
+    await liveItemB.locator('[data-outline-handle="true"]').click();
+    const nodeMenu = page.locator('[data-inkade-node-menu="true"]');
+    await expect(nodeMenu).toBeVisible();
+
+    const extInsertRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: docId,
+          parentNodeId: null,
+          beforeNodeId: nodeBId,
+          contentMarkdown: textExtAboveB,
+        },
+      },
+    );
+    expect(extInsertRes.status).toBe(201);
+    const extNodeId = extInsertRes.body.node.id;
+    await expect(outliner).toContainText(textExtAboveB);
+
+    const menuBatchPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+    );
+    await nodeMenu.getByRole("menuitem", { name: /切换待办/ }).click();
+    expect((await menuBatchPromise).status()).toBe(200);
+
+    await expect(liveItemB).toHaveAttribute("data-checked", "false");
+    const extItem = outliner.locator(`[data-outline-item][data-node-id="${extNodeId}"]`);
+    await expect(extItem).not.toHaveAttribute("data-checked", "false");
+
+    const nodesAfterMenu = await apiJson<{ nodes: OutlineNodeDto[] }>(
+      request,
+      "GET",
+      `/api/v1/documents/${docId}/nodes`,
+    );
+    expect(nodesAfterMenu.status).toBe(200);
+    const serverB = nodesAfterMenu.body.nodes.find((n) => n.id === nodeBId);
+    const serverExt = nodesAfterMenu.body.nodes.find((n) => n.id === extNodeId);
+    expect(serverB?.checked).toBe(false);
+    expect(serverExt?.checked).toBeNull();
+
+    // 1d. Multi-line nested outline paste persists hierarchy across reload
+    const pasteParent = `粘贴父-${suffix}`;
+    const pasteChild1 = `粘贴子1-${suffix}`;
+    const pasteGrandChild = `粘贴孙1-${suffix}`;
+    const pasteChild2 = `粘贴子2-${suffix}`;
+    const nestedMarkdown = [
+      `- ${pasteParent}`,
+      `  - ${pasteChild1}`,
+      `    - ${pasteGrandChild}`,
+      `  - ${pasteChild2}`,
+    ].join("\n");
+
+    await page.getByRole("button", { name: "新建节点" }).click();
+    await expect(outliner).toBeFocused();
+
+    const pasteBatchPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/v1/outline-nodes/batch") && res.request().method() === "POST",
+    );
+    await outliner.evaluate((el, md) => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", md);
+      const evt = new ClipboardEvent("paste", {
+        clipboardData: dt,
+        bubbles: true,
+        cancelable: true,
+      });
+      el.dispatchEvent(evt);
+    }, nestedMarkdown);
+    expect((await pasteBatchPromise).status()).toBe(200);
+
+    const pastedParentDom = outliner.locator("[data-outline-item]", { hasText: pasteParent }).first();
+    await expect(pastedParentDom).toHaveAttribute("data-node-id", /^nod_/);
+
+    await page.reload();
+    const reloadedOutliner = page.locator(".inkade-pm-outliner .ProseMirror");
+    const reloadedPasteParent = reloadedOutliner
+      .locator("[data-outline-item]", { hasText: pasteParent })
+      .first();
+    await expect(reloadedPasteParent).toBeVisible();
+    const reloadedChild1 = reloadedPasteParent
+      .locator(".inkade-pm-content > [data-outline-item]", { hasText: pasteChild1 })
+      .first();
+    await expect(reloadedChild1).toBeVisible();
+    await expect(
+      reloadedChild1.locator(".inkade-pm-content > [data-outline-item]", {
+        hasText: pasteGrandChild,
+      }),
+    ).toBeVisible();
+    await expect(
+      reloadedPasteParent.locator(".inkade-pm-content > [data-outline-item]", {
+        hasText: pasteChild2,
+      }),
+    ).toBeVisible();
+
+    const nodesAfterPaste = await apiJson<{ nodes: OutlineNodeDto[] }>(
+      request,
+      "GET",
+      `/api/v1/documents/${docId}/nodes`,
+    );
+    const pNode = nodesAfterPaste.body.nodes.find((n) => n.contentText.includes(pasteParent));
+    const c1Node = nodesAfterPaste.body.nodes.find((n) => n.contentText.includes(pasteChild1));
+    const gcNode = nodesAfterPaste.body.nodes.find((n) => n.contentText.includes(pasteGrandChild));
+    const c2Node = nodesAfterPaste.body.nodes.find((n) => n.contentText.includes(pasteChild2));
+    expect(pNode).toBeDefined();
+    expect(c1Node?.parentNodeId).toBe(pNode?.id);
+    expect(c2Node?.parentNodeId).toBe(pNode?.id);
+    expect(gcNode?.parentNodeId).toBe(c1Node?.id);
+  });
+
+  test("2. Article dirty-draft 409 conflict guard, upload failure toast, toggle </details> code mask, columns & leading --- export", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("p15-article");
+    const docTitle = `文章回归-${suffix}`;
+    const toggleTail = `折叠尾部段落-${suffix}`;
+    const leftColText = `左栏内容-${suffix}`;
+    const rightColText = `右栏内容-${suffix}`;
+    const trailingSentinel = `正文结尾段落-${suffix}`;
+
+    const initialMarkdown = [
+      "---",
+      "",
+      "<details open>",
+      "<summary>折叠标题</summary>",
+      "",
+      "折叠内部说明。",
+      "",
+      "```html",
+      "</details>",
+      "```",
+      "",
+      toggleTail,
+      "",
+      "</details>",
+      "",
+      ":::columns",
+      ":::col",
+      leftColText,
+      ":::",
+      ":::col",
+      rightColText,
+      ":::",
+      ":::",
+      "",
+      trailingSentinel,
+      "",
+    ].join("\n");
+
+    const createRes = await apiJson<{ document: { id: string; version: number } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: docTitle,
+          contentMarkdown: initialMarkdown,
+        },
+      },
+    );
+    expect(createRes.status).toBe(201);
+    const docId = createRes.body.document.id;
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/docs/${docId}`);
+
+    // Starts in Edit mode: verify editor parsed columns & toggle properly, then save canonical markdown
+    const pm = page.locator(".ProseMirror");
+    await expect(pm).toBeVisible();
+    await expect(pm.locator('[data-type="inkade-columns"]')).toHaveCount(1);
+    await expect(pm.locator('[data-type="inkade-column"]')).toHaveCount(2);
+    await expect(pm.locator('[data-type="inkade-toggle"]')).toHaveCount(1);
+
+    // Trigger a small dirty edit on trailing paragraph and save so :::columns persists as <!-- inkade:columns -->
+    const initialSavePromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/v1/documents/${docId}`) && res.request().method() === "PATCH",
+    );
+    const tailPara = pm.locator("p", { hasText: trailingSentinel });
+    await tailPara.click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+    await page.keyboard.type(" 已校验");
+    const saveBtn = page.getByRole("button", { name: "保存" });
+    if (await saveBtn.isVisible()) {
+      await saveBtn.click();
+    }
+    expect((await initialSavePromise).status()).toBe(200);
+    await expect(page.getByTestId("document-autosave-status")).toContainText(/已保存|已自动保存/);
+
+    // 2a. Switch to Reader mode -> verify .inkade-prose renders interactive <details>, code mask, columns & hr
+    await page.getByRole("button", { name: "阅读批注" }).click();
+    const prose = page.locator(".inkade-prose");
+    await expect(prose).toBeVisible();
+    await expect(prose.locator("hr").first()).toBeVisible();
+
+    const detailsEl = prose.locator('details[data-type="inkade-toggle"]');
+    await expect(detailsEl).toHaveCount(1);
+    await expect(detailsEl.locator("summary")).toContainText("折叠标题");
+    await expect(detailsEl.locator("pre code")).toContainText("</details>");
+    // Trailing paragraph inside Toggle must remain inside <details> (not prematurely closed!)
+    await expect(detailsEl).toContainText(toggleTail);
+    await expect(prose).not.toContainText("<!-- inkade:columns -->");
+    await expect(prose).not.toContainText("<details open>");
+
+    // Interactive toggle collapse/expand
+    const initiallyOpen = (await detailsEl.getAttribute("open")) !== null;
+    await detailsEl.locator("summary").click();
+    if (initiallyOpen) {
+      await expect(detailsEl).not.toHaveAttribute("open", "");
+      await detailsEl.locator("summary").click();
+      await expect(detailsEl).toHaveAttribute("open", "");
+    } else {
+      await expect(detailsEl).toHaveAttribute("open", "");
+      await detailsEl.locator("summary").click();
+      await expect(detailsEl).not.toHaveAttribute("open", "");
+    }
+
+    // Columns DOM inside Reader
+    const readerColumns = prose.locator('[data-type="inkade-columns"]');
+    await expect(readerColumns).toHaveCount(1);
+    await expect(readerColumns.locator('[data-type="inkade-column"]')).toHaveCount(2);
+    await expect(readerColumns).toContainText(leftColText);
+    await expect(readerColumns).toContainText(rightColText);
+
+    // 2b. Export Markdown preserves leading `---` thematic break in body
+    const exportRes = await request.get(`/api/v1/documents/${docId}/export?format=markdown`);
+    expect(exportRes.status()).toBe(200);
+    const exportedMd = await exportRes.text();
+    const bodyAfterFrontmatter = exportedMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n+/, "");
+    expect(bodyAfterFrontmatter.trimStart().startsWith("---")).toBe(true);
+
+    // 2c. Return to Edit mode -> make dirty draft -> simulate external Agent update -> assert 409 conflict banner & no overwrite
+    await page.getByRole("button", { name: "返回编辑" }).click();
+    await expect(pm).toBeVisible();
+
+    // Delay the next PATCH from the browser slightly so the external Agent writes first, forcing a 409 conflict
+    let agentUpdated = false;
+    const agentContent = `# ${docTitle}\n\nAgent 外部权威修订-${suffix}\n`;
+    await page.route(`**/api/v1/documents/${docId}`, async (route) => {
+      if (route.request().method() === "PATCH" && !agentUpdated) {
+        agentUpdated = true;
+        await apiJson(request, "PATCH", `/api/v1/documents/${docId}`, {
+          data: {
+            contentMarkdown: agentContent,
+            authorType: "agent",
+          },
+        });
+      }
+      await route.continue();
+    });
+
+    await pm.locator("p", { hasText: trailingSentinel }).click();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
+    await page.keyboard.type(` 本地未落盘草稿-${suffix}`);
+
+    const conflictAlert = page.locator('[role="alert"]', { hasText: /检测到 v\d+ 版本冲突/ });
+    await expect(conflictAlert).toBeVisible({ timeout: 10_000 });
+
+    const serverDocRes = await apiJson<{ document: { contentMarkdown: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/${docId}`,
+    );
+    expect(serverDocRes.status).toBe(200);
+    expect(serverDocRes.body.document.contentMarkdown).toContain(`Agent 外部权威修订-${suffix}`);
+    expect(serverDocRes.body.document.contentMarkdown).not.toContain(`本地未落盘草稿-${suffix}`);
+
+    await page.unroute(`**/api/v1/documents/${docId}`);
+
+    // 2d. Attachment upload failure (HTTP 500) displays honest error Toast
+    await page.route("**/api/v1/attachments*", (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Simulated attachment server failure" }),
+      }),
+    );
+
+    const toolbarToggle = page.getByRole("button", { name: "切换格式工具栏" });
+    await toolbarToggle.click();
+    await page.getByRole("button", { name: "图片", exact: true }).click();
+    const fileInput = page.locator('input[type="file"][accept="image/*"]');
+    await fileInput.setInputFiles({
+      name: "broken-diagram.png",
+      mimeType: "image/png",
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    });
+
+    await expect(page.getByText("上传附件「broken-diagram.png」失败")).toBeVisible();
+  });
+
+  test("3. Tasks Daily->Anytime badge, Board overdue dueDate column & recurring toggle idempotency", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("p15-tasks");
+    const today = getTodayLocalDate();
+    const tomorrow = shiftDateString(today, 1);
+    const overdueDate = shiftDateString(today, -2);
+
+    const movedAnytimeTitle = `移入随时任务-${suffix}`;
+    const overdueAnytimeTitle = `逾期随时任务-${suffix}`;
+    const recurringTitle = `每日周期任务-${suffix}`;
+
+    // 3a. Create Checkbox task under today's Daily, then patch scheduledDate: null -> Anytime
+    const dailyRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/daily/${today}`,
+    );
+    expect(dailyRes.status).toBe(200);
+
+    const dailyTaskRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: dailyRes.body.document.id,
+          parentNodeId: null,
+          contentMarkdown: movedAnytimeTitle,
+          checked: false,
+        },
+      },
+    );
+    expect(dailyTaskRes.status).toBe(201);
+    const movedNodeId = dailyTaskRes.body.node.id;
+
+    const patchAnytimeRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "PATCH",
+      `/api/v1/tasks/${movedNodeId}`,
+      { data: { scheduledDate: null } },
+    );
+    expect(patchAnytimeRes.status).toBe(200);
+    expect(patchAnytimeRes.body.node.scheduledDate ?? null).toBeNull();
+
+    // 3b. Seed an Anytime task with an overdue dueDate
+    const overdueRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          title: overdueAnytimeTitle,
+          scheduledDate: null,
+          dueDate: overdueDate,
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(overdueRes.status).toBe(201);
+
+    // 3c. Seed a daily recurring task scheduled for today
+    const recurRes = await apiJson<{ node: OutlineNodeDto }>(
+      request,
+      "POST",
+      "/api/v1/tasks",
+      {
+        data: {
+          title: recurringTitle,
+          scheduledDate: today,
+          recurrenceRule: "daily",
+          parseQuickSyntax: false,
+        },
+      },
+    );
+    expect(recurRes.status).toBe(201);
+    const recurNodeId = recurRes.body.node.id;
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/tasks");
+    await expect(page.getByRole("heading", { name: "全局待办中心" })).toBeVisible();
+
+    // Assert Daily->Anytime task displays `随时` badge and does NOT display today's date
+    const searchInput = page.getByPlaceholder("搜索待办内容、文档标题或 #标签…");
+    await searchInput.fill(movedAnytimeTitle);
+    const movedCard = page.locator('[data-slot="task-item-card"]', { hasText: movedAnytimeTitle }).first();
+    await expect(movedCard).toBeVisible();
+    await expect(movedCard).toContainText("随时");
+    await expect(movedCard).not.toContainText("今日");
+    await expect(movedCard).not.toContainText(`${today} ·`);
+
+    // Clear search and check Board mode schedule:overdue column for Anytime overdue dueDate task
+    await searchInput.fill(overdueAnytimeTitle);
+    await page.getByRole("button", { name: "看板", exact: true }).click();
+    const overdueColumn = page.locator('[data-board-column="schedule:overdue"]');
+    await expect(overdueColumn).toBeVisible();
+    await expect(overdueColumn).toContainText(overdueAnytimeTitle);
+
+    // Return to List mode and verify recurring task complete -> uncheck -> re-check spawns strictly 1 open successor
+    await page.getByRole("button", { name: "清单", exact: true }).click();
+    await searchInput.fill(recurringTitle);
+    const recurCard = page.locator('[data-slot="task-item-card"]', { hasText: recurringTitle }).first();
+    await expect(recurCard).toBeVisible();
+
+    const firstCompletePromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
+    );
+    await recurCard.getByRole("checkbox").click();
+    expect((await firstCompletePromise).status()).toBe(200);
+
+    const openAfterFirst = await apiJson<TaskListDto>(request, "GET", "/api/v1/tasks?status=open");
+    expect(openAfterFirst.status).toBe(200);
+    const successorsAfterFirst = openAfterFirst.body.tasks.filter(
+      (item) =>
+        item.node.contentText.includes(recurringTitle) &&
+        item.node.id !== recurNodeId &&
+        item.node.checked === false,
+    );
+    expect(successorsAfterFirst).toHaveLength(1);
+    expect(successorsAfterFirst[0]?.node.scheduledDate).toBe(tomorrow);
+
+    // Switch to 已完成 to uncheck original task, then switch back to 未完成 / 全部 and re-check
+    await page.getByRole("button", { name: "已完成", exact: true }).click();
+    const completedCard = page
+      .locator('[data-slot="task-item-card"]', { hasText: recurringTitle })
+      .first();
+    await expect(completedCard).toBeVisible();
+
+    const uncheckPromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
+    );
+    await completedCard.getByRole("checkbox").click();
+    expect((await uncheckPromise).status()).toBe(200);
+
+    await page.getByRole("button", { name: "未完成", exact: true }).click();
+    const reopenedOrigCard = page
+      .locator('[data-slot="task-item-card"]', { hasText: recurringTitle })
+      .filter({ hasText: today })
+      .first();
+    await expect(reopenedOrigCard).toBeVisible();
+
+    const recheckPromise = page.waitForResponse(
+      (res) => res.url().includes(`/api/v1/tasks/${recurNodeId}`) && res.request().method() === "PATCH",
+    );
+    await reopenedOrigCard.getByRole("checkbox").click();
+    expect((await recheckPromise).status()).toBe(200);
+
+    const openAfterRecheck = await apiJson<TaskListDto>(request, "GET", "/api/v1/tasks?status=open");
+    expect(openAfterRecheck.status).toBe(200);
+    const openMatching = openAfterRecheck.body.tasks.filter(
+      (item) => item.node.contentText.includes(recurringTitle) && item.node.checked === false,
+    );
+    expect(openMatching).toHaveLength(1);
+    expect(openMatching[0]?.node.scheduledDate).toBe(tomorrow);
+  });
+
+  test("4. Daily approval 500 rollback, Inbox error vs Inbox Zero, deepLink sanitization & Trash lossless pagination", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("p15-ctrl");
+    const today = getTodayLocalDate();
+
+    // 4a. Daily Focus Rail approval 500 error unlocks card instead of locking as approved
+    const dailyRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/daily/${today}`,
+    );
+    expect(dailyRes.status).toBe(200);
+    const dailyDocId = dailyRes.body.document.id;
+
+    const approvalBindingRes = await apiJson<{ binding: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/thread-bindings",
+      {
+        data: {
+          documentId: dailyDocId,
+          adeKind: "bb",
+          externalThreadId: `ext-apr500-${suffix}`,
+          title: `审批回滚验证-${suffix}`,
+          status: "waiting_input",
+          pendingApproval: {
+            id: `apr500-${suffix}`,
+            action: `执行高风险变更-${suffix}`,
+            risk: "medium",
+            expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+          },
+        },
+      },
+    );
+    expect(approvalBindingRes.status).toBe(201);
+    const approvalBindingId = approvalBindingRes.body.binding.id;
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/daily");
+      await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
+
+      const focusRail = page.getByTestId("daily-focus-rail");
+      await expect(focusRail).toBeVisible();
+      const approvalCard = focusRail
+        .locator('[data-slot="approval-card"]', { hasText: `审批回滚验证-${suffix}` })
+        .first();
+      await expect(approvalCard).toBeVisible();
+
+      await page.route(`**/api/v1/thread-bindings/*/approve`, (route) =>
+        route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Approval endpoint unavailable" }),
+        }),
+      );
+
+      await approvalCard.getByRole("button", { name: /批准/ }).click();
+
+      // Must roll back to pending state (both Approve and Deny buttons remain visible, not locked in "已批准")
+      await expect(approvalCard.getByRole("button", { name: /批准/ })).toBeVisible();
+      await expect(approvalCard.getByRole("button", { name: /拒绝/ })).toBeVisible();
+      await expect(approvalCard).not.toContainText("已批准并继续执行");
+
+      await page.unroute(`**/api/v1/thread-bindings/*/approve`);
+    } finally {
+      await apiJson(request, "PATCH", `/api/v1/thread-bindings/${approvalBindingId}`, {
+        data: { status: "archived" },
+      });
+    }
+
+    // 4b. Inbox API 500 must render error + Retry and NEVER show Inbox Zero
+    let failInboxRequests = true;
+    await page.route("**/api/v1/documents*", (route) => {
+      if (failInboxRequests) {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated docs failure" }),
+        });
+      }
+      return route.continue();
+    });
+    await page.route("**/api/v1/thread-bindings*", (route) => {
+      if (failInboxRequests) {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated bindings failure" }),
+        });
+      }
+      return route.continue();
+    });
+    await page.route("**/api/v1/briefings/runs*", (route) => {
+      if (failInboxRequests) {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated briefings failure" }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.goto("/inbox");
+    await expect(page.locator('[role="alert"]', { hasText: "加载 Inbox 失败" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
+    await expect(page.getByText(/Inbox Zero/)).toHaveCount(0);
+
+    failInboxRequests = false;
+    await page.unroute("**/api/v1/documents*");
+    await page.unroute("**/api/v1/thread-bindings*");
+    await page.unroute("**/api/v1/briefings/runs*");
+
+    // 4c. Threads deepLink protocol sanitization: block javascript: while allowing https:
+    const nowIso = new Date().toISOString();
+    await page.route("**/api/v1/thread-bindings*", (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          bindings: [
+            {
+              id: `bnd_xss_${suffix}`,
+              documentId: dailyDocId,
+              nodeId: null,
+              selectionAnchor: null,
+              adeKind: "bb",
+              externalWorkspaceId: null,
+              externalThreadId: `thr_xss_${suffix}`,
+              deepLink: "javascript:alert(1)",
+              title: `恶意链接线程-${suffix}`,
+              status: "completed",
+              lastSummary: "已拦截危险协议",
+              unreadResult: false,
+              parentBindingId: null,
+              progressSteps: [],
+              pendingApproval: null,
+              steeringQueue: [],
+              runningSince: null,
+              lastSyncedAt: nowIso,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            {
+              id: `bnd_safe_${suffix}`,
+              documentId: dailyDocId,
+              nodeId: null,
+              selectionAnchor: null,
+              adeKind: "bb",
+              externalWorkspaceId: null,
+              externalThreadId: `thr_safe_${suffix}`,
+              deepLink: "https://example.com/t/1",
+              title: `安全链接线程-${suffix}`,
+              status: "completed",
+              lastSummary: "安全外部链接",
+              unreadResult: false,
+              parentBindingId: null,
+              progressSteps: [],
+              pendingApproval: null,
+              steeringQueue: [],
+              runningSince: null,
+              lastSyncedAt: nowIso,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto("/threads");
+    await expect(page.getByText(`恶意链接线程-${suffix}`).first()).toBeVisible();
+    await expect(page.getByText(`安全链接线程-${suffix}`).first()).toBeVisible();
+    await expect(page.locator('a[href="https://example.com/t/1"]')).toHaveCount(1);
+    await expect(page.locator('a[href^="javascript:"]')).toHaveCount(0);
+
+    await page.unroute("**/api/v1/thread-bindings*");
+
+    // 4d. Trash lossless pagination across restore (4 items, pageSize 2: t1 restored -> Load More -> t2, t3, t4 all present)
+    const makeTrashedDoc = (idx: number) => ({
+      id: `doc_trash_${idx}_${suffix}`,
+      spaceId: "spc_research",
+      kind: "article",
+      title: `废纸篓文档-${idx}-${suffix}`,
+      slug: `trash-${idx}-${suffix}`,
+      excerpt: "",
+      tags: [],
+      properties: {},
+      pinned: false,
+      unreadAgentUpdate: false,
+      dailyDate: null,
+      version: 1,
+      trashedAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+    let trashedStore = [
+      makeTrashedDoc(1),
+      makeTrashedDoc(2),
+      makeTrashedDoc(3),
+      makeTrashedDoc(4),
+    ];
+
+    await page.route(/\/api\/v1\/documents(?:\/|\?|$)/, async (route) => {
+      const reqUrl = new URL(route.request().url());
+      if (route.request().method() === "GET" && reqUrl.searchParams.get("trashedOnly") === "true") {
+        const offset = Number(reqUrl.searchParams.get("offset") ?? "0");
+        const pageSlice = trashedStore.slice(offset, offset + 2);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            documents: pageSlice,
+            total: trashedStore.length,
+            hasMore: offset + pageSlice.length < trashedStore.length,
+          }),
+        });
+      }
+      if (
+        route.request().method() === "POST" &&
+        reqUrl.pathname.endsWith("/restore")
+      ) {
+        const restoredId = reqUrl.pathname.split("/").slice(-2, -1)[0] ?? "";
+        const targetDoc = trashedStore.find((d) => d.id === restoredId);
+        trashedStore = trashedStore.filter((d) => d.id !== restoredId);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            document: { ...(targetDoc ?? makeTrashedDoc(1)), trashedAt: null },
+          }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.goto("/trash");
+    const trashContainer = page.getByTestId("trash-body-container");
+    await expect(trashContainer.getByText(`废纸篓文档-1-${suffix}`)).toBeVisible();
+    await expect(trashContainer.getByText(`废纸篓文档-2-${suffix}`)).toBeVisible();
+    await expect(trashContainer.getByText(`废纸篓文档-3-${suffix}`)).toHaveCount(0);
+
+    // Restore t1
+    const t1Row = trashContainer.locator("div.rounded-lg", { hasText: `废纸篓文档-1-${suffix}` }).first();
+    await t1Row.getByRole("button", { name: "恢复" }).click();
+    await expect(trashContainer.getByText(`废纸篓文档-1-${suffix}`)).toHaveCount(0);
+
+    // Load more -> t2, t3, and t4 are all present without skipping boundary rows
+    await page.getByRole("button", { name: "加载更多" }).click();
+    await expect(trashContainer.getByText(`废纸篓文档-2-${suffix}`)).toBeVisible();
+    await expect(trashContainer.getByText(`废纸篓文档-3-${suffix}`)).toBeVisible();
+    await expect(trashContainer.getByText(`废纸篓文档-4-${suffix}`)).toBeVisible();
+
+    await page.unroute(/\/api\/v1\/documents(?:\/|\?|$)/);
+  });
+
+  test("5. ViewErrorBoundary resets when URL query parameters change on the same pathname", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("p15-eb");
+    const okTag = `oktag-${suffix}`;
+    const crashTag = `crashtag-${suffix}`;
+    const okDocTitle = `正常文档-${suffix}`;
+
+    const okDocRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: okDocTitle,
+          tags: [okTag],
+          contentMarkdown: `# ${okDocTitle}\n\n恢复后正常渲染内容。`,
+        },
+      },
+    );
+    expect(okDocRes.status).toBe(201);
+
+    // Trigger a genuine render error inside LibraryView only when querying crashTag
+    await page.route(/\/api\/v1\/documents(?:\?|$)/, (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const reqUrl = new URL(route.request().url());
+      if (reqUrl.searchParams.get("tag") === crashTag) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            documents: [
+              {
+                id: `doc_crash_${suffix}`,
+                spaceId: "spc_research",
+                kind: "article",
+                title: "MalformedDoc",
+                slug: "malformed",
+                excerpt: "",
+                tags: null,
+                properties: {},
+                pinned: false,
+                unreadAgentUpdate: false,
+                dailyDate: null,
+                version: 1,
+                trashedAt: null,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+            total: 1,
+            hasMore: false,
+          }),
+        });
+      }
+      return route.continue();
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/library?tag=${crashTag}`);
+
+    // ErrorBoundary catches the render error while keeping the outer sidebar mounted
+    const errorHeading = page.getByRole("heading", { name: "页面渲染出现异常" });
+    await expect(errorHeading).toBeVisible();
+
+    // Expand tags in the mounted sidebar if collapsed, then click okTag (client-side query change on /library)
+    const toggleTagsBtn = page.getByRole("button", { name: "展开或折叠标签列表" });
+    await expect(toggleTagsBtn).toBeVisible();
+    if ((await toggleTagsBtn.getAttribute("aria-expanded")) === "false") {
+      await toggleTagsBtn.click();
+    }
+    const okTagBtn = page.locator("aside").getByRole("button", { name: new RegExp(okTag) }).first();
+    await expect(okTagBtn).toBeVisible();
+    await okTagBtn.click();
+
+    await expect(page).toHaveURL(new RegExp(`/library\\?tag=${okTag}`));
+    await expect(errorHeading).toHaveCount(0);
+    await expect(page.getByText(okDocTitle).first()).toBeVisible();
+  });
+});
