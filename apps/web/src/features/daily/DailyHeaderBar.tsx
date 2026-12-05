@@ -75,7 +75,7 @@ export function DailyHeaderBar({
   return (
     <ViewHeaderBar
       actions={
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5 @[27rem]/header:gap-1">
           <div className="flex items-center gap-0.5">
             <Button
               aria-label={t("daily.prevDay")}

@@ -287,6 +287,36 @@ export function useDocumentDetailMutations({
     onError: (err) => inkadeNotifier.error(t("document.titleUpdateFailed"), err),
   });
 
+  const commitTitle = useCallback(
+    (payload: {
+      readonly targetDocId?: DocumentId | undefined;
+      readonly title: string;
+      readonly syncBacklinks: boolean;
+      readonly keepalive?: boolean | undefined;
+    }): void => {
+      const targetId = payload.targetDocId ?? documentId;
+      if (payload.keepalive) {
+        void client.documents
+          .update(
+            targetId,
+            {
+              title: payload.title,
+              syncBacklinks: payload.syncBacklinks,
+            },
+            { keepalive: true },
+          )
+          .catch(() => undefined);
+        return;
+      }
+      updateTitleMutation.mutate({
+        targetDocId: targetId,
+        title: payload.title,
+        syncBacklinks: payload.syncBacklinks,
+      });
+    },
+    [client.documents, documentId, updateTitleMutation],
+  );
+
   const pinMutation = useMutation({
     mutationFn: (pinned: boolean) => client.documents.update(documentId, { pinned }),
     onSuccess: (updated) => {
@@ -637,6 +667,7 @@ export function useDocumentDetailMutations({
     handleSplitOutlineBatch,
     saveMutation,
     updateTitleMutation,
+    commitTitle,
     pinMutation,
     moveSpaceMutation,
     acknowledgeSilentMutation,

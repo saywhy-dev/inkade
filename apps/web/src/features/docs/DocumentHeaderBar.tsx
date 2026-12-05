@@ -21,7 +21,11 @@ import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
 import { useRef } from "react";
-import { InlineDocumentTitle, type InlineDocumentTitleHandle } from "../shell/InlineDocumentTitle.tsx";
+import {
+  InlineDocumentTitle,
+  type InlineDocumentTitleCommitOptions,
+  type InlineDocumentTitleHandle,
+} from "../shell/InlineDocumentTitle.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
 import { getMissingRequiredSchemaFields } from "./inspector/helpers.ts";
@@ -81,7 +85,11 @@ export interface DocumentHeaderBarProps {
   readonly onExportDocx: () => void;
   readonly onPrintPdf: () => void;
   readonly onTrash: () => void;
-  readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
+  readonly onCommitTitle: (
+    nextTitle: string,
+    targetDocumentId?: string,
+    options?: InlineDocumentTitleCommitOptions,
+  ) => void;
   readonly onFocusEditorStart?: (() => void) | undefined;
   readonly onOpenInspectorProperties: () => void;
 }

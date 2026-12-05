@@ -104,7 +104,11 @@ export interface DocumentsResource {
   getDaily(date: string): Promise<DailyOutlineResponse>;
   create(input: CreateDocumentInput): Promise<DocumentRecord>;
   scaffold(input: ScaffoldDocumentInput): Promise<DocumentRecord>;
-  update(documentId: DocumentId, input: UpdateDocumentInput): Promise<DocumentRecord>;
+  update(
+    documentId: DocumentId,
+    input: UpdateDocumentInput,
+    options?: { readonly keepalive?: boolean | undefined },
+  ): Promise<DocumentRecord>;
   patchSection(documentId: DocumentId, input: PatchDocumentSectionInput): Promise<DocumentRecord>;
   trash(documentId: DocumentId): Promise<DocumentRecord>;
   restore(documentId: DocumentId): Promise<DocumentRecord>;
@@ -206,12 +210,13 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       return res.document;
     },
 
-    async update(documentId, input) {
+    async update(documentId, input, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}`,
         {
           method: "PATCH",
           body: JSON.stringify(input),
+          ...(options?.keepalive ? { keepalive: true } : {}),
         },
       );
       return res.document;

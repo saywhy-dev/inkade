@@ -577,17 +577,19 @@ export function ProseMirrorOutlineEditor({
       onMoveNode: latestRef.current.onMoveNode,
       onDeleteNode: latestRef.current.onDeleteNode,
     };
-    const handlePageHide = (): void => {
+    const handleUnloadFlush = (): void => {
       flushPendingSnapshot(view, committedSessionRef.current);
     };
     if (typeof window !== "undefined") {
-      window.addEventListener("pagehide", handlePageHide);
+      window.addEventListener("beforeunload", handleUnloadFlush);
+      window.addEventListener("pagehide", handleUnloadFlush);
     }
     requestAnimationFrame(() => syncMetaSlotsState());
 
     return () => {
       if (typeof window !== "undefined") {
-        window.removeEventListener("pagehide", handlePageHide);
+        window.removeEventListener("beforeunload", handleUnloadFlush);
+        window.removeEventListener("pagehide", handleUnloadFlush);
       }
       flushPendingSnapshot(view, committedSessionRef.current);
       resetSyncScope(latestRef.current.focusRootId);

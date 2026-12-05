@@ -33,7 +33,7 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       Event: dom.window.Event,
     });
 
-    const commits: Array<{ title: string; docId: string | undefined }> = [];
+    const commits: Array<{ title: string; docId: string | undefined; keepalive?: boolean }> = [];
     const container = dom.window.document.getElementById("root")!;
     const root = createRoot(container);
 
@@ -43,7 +43,13 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
           <InkadeI18nProvider>
             <InlineDocumentTitle
               documentId="doc_A"
-              onCommitTitle={(title, docId) => commits.push({ title, docId })}
+              onCommitTitle={(title, docId, options) =>
+                commits.push({
+                  title,
+                  docId,
+                  ...(options?.keepalive ? { keepalive: true } : {}),
+                })
+              }
               title="Original A"
             />
           </InkadeI18nProvider>,
@@ -62,7 +68,13 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
           <InkadeI18nProvider>
             <InlineDocumentTitle
               documentId="doc_B"
-              onCommitTitle={(title, docId) => commits.push({ title, docId })}
+              onCommitTitle={(title, docId, options) =>
+                commits.push({
+                  title,
+                  docId,
+                  ...(options?.keepalive ? { keepalive: true } : {}),
+                })
+              }
               title="Original B"
             />
           </InkadeI18nProvider>,
@@ -72,8 +84,19 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       expect(commits).toEqual([{ title: "Edited A Before Switch", docId: "doc_A" }]);
       expect(h1?.textContent).toBe("Original B");
 
-      // Edit B without blur and immediately unmount (simulating browser Back / popstate)
-      h1!.textContent = "Edited B Before Back";
+      // Edit B without blur and trigger beforeunload + pagehide (idempotent unload flush)
+      h1!.textContent = "Edited B Before PageHide";
+      h1!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      dom.window.dispatchEvent(new dom.window.Event("beforeunload"));
+      dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+
+      expect(commits).toEqual([
+        { title: "Edited A Before Switch", docId: "doc_A" },
+        { title: "Edited B Before PageHide", docId: "doc_B", keepalive: true },
+      ]);
+
+      // Edit B again without blur and unmount (simulating SPA navigation)
+      h1!.textContent = "Edited B Before Unmount";
       h1!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
 
       flushSync(() => {
@@ -82,7 +105,8 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
 
       expect(commits).toEqual([
         { title: "Edited A Before Switch", docId: "doc_A" },
-        { title: "Edited B Before Back", docId: "doc_B" },
+        { title: "Edited B Before PageHide", docId: "doc_B", keepalive: true },
+        { title: "Edited B Before Unmount", docId: "doc_B" },
       ]);
       await new Promise((resolve) => setTimeout(resolve, 10));
     } finally {

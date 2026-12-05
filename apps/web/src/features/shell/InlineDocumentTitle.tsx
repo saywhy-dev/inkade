@@ -10,11 +10,19 @@ export interface InlineDocumentTitleHandle {
   readonly focusEnd: () => void;
 }
 
+export interface InlineDocumentTitleCommitOptions {
+  readonly keepalive?: boolean | undefined;
+}
+
 export interface InlineDocumentTitleProps {
   readonly title: string;
   readonly documentId: string;
   readonly readOnly?: boolean | undefined;
-  readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
+  readonly onCommitTitle: (
+    nextTitle: string,
+    targetDocumentId?: string,
+    options?: InlineDocumentTitleCommitOptions,
+  ) => void;
   readonly onEnterToBody?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
@@ -44,7 +52,11 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
     const committedSessionRef = useRef<{
       readonly documentId: string;
       readonly readOnly: boolean;
-      readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
+      readonly onCommitTitle: (
+        nextTitle: string,
+        targetDocumentId?: string,
+        options?: InlineDocumentTitleCommitOptions,
+      ) => void;
     }>({ documentId, readOnly, onCommitTitle });
 
     const scheduleCommit = useDebounceCallback(() => {
@@ -80,7 +92,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         el.textContent = currentTitle;
       }
 
-      const flushSessionDraft = (): void => {
+      const flushSessionDraft = (keepalive: boolean): void => {
         scheduleCommit.cancel();
         const session = committedSessionRef.current;
         if (session.readOnly) return;
@@ -89,19 +101,29 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         draftTextRef.current = null;
         if (cleaned && cleaned !== lastCommittedRef.current) {
           lastCommittedRef.current = cleaned;
-          session.onCommitTitle(cleaned, session.documentId);
+          session.onCommitTitle(
+            cleaned,
+            session.documentId,
+            keepalive ? { keepalive: true } : undefined,
+          );
         }
       };
 
+      const handleUnloadFlush = (): void => {
+        flushSessionDraft(true);
+      };
+
       if (typeof window !== "undefined") {
-        window.addEventListener("pagehide", flushSessionDraft);
+        window.addEventListener("beforeunload", handleUnloadFlush);
+        window.addEventListener("pagehide", handleUnloadFlush);
       }
 
       return () => {
         if (typeof window !== "undefined") {
-          window.removeEventListener("pagehide", flushSessionDraft);
+          window.removeEventListener("beforeunload", handleUnloadFlush);
+          window.removeEventListener("pagehide", handleUnloadFlush);
         }
-        flushSessionDraft();
+        flushSessionDraft(false);
       };
     }, [documentId, scheduleCommit]);
 

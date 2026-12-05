@@ -95,11 +95,12 @@ export function selectDocumentHeaderBarProps(
     onExportDocx: () => void state.handleExportDocx(),
     onPrintPdf: state.handlePrintPdf,
     onTrash: () => state.trashMutation.mutate(),
-    onCommitTitle: (nextTitle, targetDocumentId) =>
-      state.updateTitleMutation.mutate({
+    onCommitTitle: (nextTitle, targetDocumentId, options) =>
+      state.commitTitle({
         targetDocId: targetDocumentId ? asDocumentId(targetDocumentId) : doc?.id,
         title: nextTitle,
         syncBacklinks: state.syncBacklinks,
+        keepalive: options?.keepalive,
       }),
     onFocusEditorStart: () => state.editorRef.current?.focusStart(),
     onOpenInspectorProperties: () => state.openInspectorTarget("properties"),

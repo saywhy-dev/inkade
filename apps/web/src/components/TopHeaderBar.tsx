@@ -140,7 +140,7 @@ export function TopHeaderBar({
     <TooltipProvider closeDelay={0} delay={80}>
       <header
         className={cn(
-          "@container/topbar sticky top-0 z-[var(--z-sticky)] flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background/95 px-2 backdrop-blur-sm sm:px-3 @[40rem]/topbar:px-5",
+          "@container/topbar sticky top-0 z-[var(--z-sticky)] flex h-[var(--inkade-header-h)] shrink-0 items-center justify-between gap-1.5 border-b border-[var(--inkade-divider)] bg-background/95 px-2 backdrop-blur-sm @[40rem]/topbar:gap-2 @[40rem]/topbar:px-5",
           isSettingsRoute && "md:hidden",
         )}
         data-slot="app-topbar"
@@ -317,7 +317,7 @@ export function TopHeaderBar({
               {(activeRunCount > 0 || !effectiveHideQuickCapture) && (
                 <span
                   aria-hidden="true"
-                  className="mx-1 hidden h-4 w-px shrink-0 bg-border md:inline-block"
+                  className="mx-1 hidden h-4 w-px shrink-0 bg-border @[36rem]/topbar:inline-block"
                 />
               )}
               {activeRunCount > 0 ? (
