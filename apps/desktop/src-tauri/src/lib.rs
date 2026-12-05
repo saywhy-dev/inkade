@@ -16,6 +16,8 @@ const TRAY_MENU_WAITING: &str = "tray_waiting_status";
 const TRAY_MENU_QUIT: &str = "tray_quit";
 
 pub struct DesktopShellState {
+    /// Accelerator string of the hotkey that is actually registered with the OS.
+    /// Empty means no global shortcut is live, so state never lies about the hotkey.
     pub active_shortcut: Mutex<String>,
     pub waiting_count: Mutex<u32>,
     pub waiting_item: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -24,7 +26,7 @@ pub struct DesktopShellState {
 impl Default for DesktopShellState {
     fn default() -> Self {
         Self {
-            active_shortcut: Mutex::new(DEFAULT_SHORTCUT.to_string()),
+            active_shortcut: Mutex::new(String::new()),
             waiting_count: Mutex::new(0),
             waiting_item: Mutex::new(None),
         }
@@ -132,26 +134,56 @@ fn send_desktop_notification(
     Ok(())
 }
 
+/// Swaps the quick-capture hotkey atomically: the new accelerator is registered
+/// before the previous one is released, and `active_shortcut` is only committed
+/// after registration succeeded. A conflicting or unsupported accelerator
+/// therefore leaves the old hotkey live and the stored state truthful.
+fn apply_quick_capture_shortcut<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &DesktopShellState,
+    accelerator: &str,
+) -> Result<(), String> {
+    let next_shortcut: Shortcut = accelerator
+        .parse()
+        .map_err(|err| format!("Invalid shortcut '{accelerator}': {err}"))?;
+
+    let mut guard = state
+        .active_shortcut
+        .lock()
+        .map_err(|_| "Shortcut state is unavailable".to_string())?;
+
+    let previous_shortcut = guard.parse::<Shortcut>().ok();
+    if previous_shortcut == Some(next_shortcut) {
+        // Already the live hotkey: re-registering would fail as a duplicate.
+        return Ok(());
+    }
+
+    app.global_shortcut()
+        .register(next_shortcut)
+        .map_err(|err| format!("Failed to register shortcut '{accelerator}': {err}"))?;
+
+    if let Some(previous_shortcut) = previous_shortcut {
+        let previous_accelerator = guard.clone();
+        if let Err(err) = app.global_shortcut().unregister(previous_shortcut) {
+            // Roll back the new hotkey so OS registration and state stay in sync.
+            let _ = app.global_shortcut().unregister(next_shortcut);
+            return Err(format!(
+                "Failed to release previous shortcut '{previous_accelerator}': {err}"
+            ));
+        }
+    }
+
+    *guard = accelerator.to_string();
+    Ok(())
+}
+
 #[tauri::command]
 fn register_quick_capture_shortcut(
     app: AppHandle,
     state: State<'_, DesktopShellState>,
     accelerator: String,
 ) -> Result<(), String> {
-    let next_shortcut: Shortcut = accelerator
-        .parse()
-        .map_err(|err| format!("Invalid shortcut '{accelerator}': {err}"))?;
-
-    if let Ok(mut guard) = state.active_shortcut.lock() {
-        if let Ok(prev) = guard.parse::<Shortcut>() {
-            let _ = app.global_shortcut().unregister(prev);
-        }
-        *guard = accelerator;
-    }
-
-    app.global_shortcut()
-        .register(next_shortcut)
-        .map_err(|err| err.to_string())
+    apply_quick_capture_shortcut(&app, state.inner(), &accelerator)
 }
 
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
@@ -236,10 +268,18 @@ pub fn run() {
         .setup(|app| {
             setup_tray(app)?;
 
-            let default_shortcut: Shortcut = DEFAULT_SHORTCUT
-                .parse()
-                .map_err(|err| format!("Failed to parse default shortcut: {err}"))?;
-            let _ = app.global_shortcut().register(default_shortcut);
+            // A taken accelerator must not abort launch; on failure the stored
+            // state stays empty instead of claiming a hotkey that is not live.
+            match app.try_state::<DesktopShellState>() {
+                Some(state) => {
+                    if let Err(err) =
+                        apply_quick_capture_shortcut(app.handle(), state.inner(), DEFAULT_SHORTCUT)
+                    {
+                        eprintln!("Inkade desktop: {err}");
+                    }
+                }
+                None => eprintln!("Inkade desktop: desktop shell state is unavailable"),
+            }
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {

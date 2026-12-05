@@ -2,6 +2,53 @@ import { adeKindSchema, isValidDailyDate, safeDecodeUriComponent, type AdeKind }
 
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
 
+const SHORTCUT_MODIFIERS = new Set([
+  "command",
+  "cmd",
+  "commandorcontrol",
+  "cmdorctrl",
+  "control",
+  "ctrl",
+  "shift",
+  "alt",
+  "option",
+  "super",
+  "meta",
+]);
+
+const SHORTCUT_NAMED_KEYS = new Set([
+  "space",
+  "tab",
+  "enter",
+  "return",
+  "escape",
+  "esc",
+  "backspace",
+  "delete",
+  "insert",
+  "up",
+  "down",
+  "left",
+  "right",
+  "home",
+  "end",
+  "pageup",
+  "pagedown",
+]);
+
+/** True for a single alphanumeric key, `F1`–`F24`, or a named key. */
+function isValidShortcutKey(token: string): boolean {
+  return (
+    /^[A-Za-z0-9]$/.test(token) ||
+    /^F([1-9]|1[0-9]|2[0-4])$/i.test(token) ||
+    SHORTCUT_NAMED_KEYS.has(token.toLowerCase())
+  );
+}
+
+function invalidShortcutAccelerator(accelerator: string, reason: string): never {
+  throw new Error(`Invalid global shortcut accelerator "${accelerator}": ${reason}`);
+}
+
 export type InkadeDeepLinkRoute =
   | {
       readonly kind: "daily";
@@ -254,18 +301,33 @@ export function resolveTrayAttentionBadge(waitingCount: number): TrayAttentionSt
 export function createGlobalQuickCaptureShortcut(
   accelerator: string = DEFAULT_QUICK_CAPTURE_SHORTCUT,
 ): GlobalShortcutRegistration {
-  const normalized = accelerator
+  const parts = accelerator
     .split("+")
     .map((part) => part.trim())
-    .filter(Boolean)
-    .join("+");
+    .filter(Boolean);
+  const key = parts.pop();
+  // A bare key or a modifier-only string would register a hotkey nobody asked for.
+  if (key === undefined || parts.length === 0) {
+    invalidShortcutAccelerator(accelerator, "expected at least one modifier followed by one key");
+  }
 
-  if (!normalized || !normalized.includes("+")) {
-    throw new Error(`Invalid global shortcut accelerator: "${accelerator}"`);
+  const seenModifiers = new Set<string>();
+  for (const modifier of parts) {
+    const normalized = modifier.toLowerCase();
+    if (!SHORTCUT_MODIFIERS.has(normalized)) {
+      invalidShortcutAccelerator(accelerator, `"${modifier}" is not a modifier`);
+    }
+    if (seenModifiers.has(normalized)) {
+      invalidShortcutAccelerator(accelerator, `duplicate modifier "${modifier}"`);
+    }
+    seenModifiers.add(normalized);
+  }
+  if (!isValidShortcutKey(key)) {
+    invalidShortcutAccelerator(accelerator, `"${key}" is not a supported key`);
   }
 
   return {
-    accelerator: normalized,
+    accelerator: [...parts, key].join("+"),
     action: "toggle-quick-capture",
     webviewWindow: "quick-capture",
   };

@@ -123,6 +123,80 @@ describe("@inkade/desktop bridge", () => {
     });
   });
 
+  test("accepts well-formed accelerators and normalizes surrounding whitespace", () => {
+    expect(createGlobalQuickCaptureShortcut()).toEqual({
+      accelerator: "CommandOrControl+Shift+Space",
+      action: "toggle-quick-capture",
+      webviewWindow: "quick-capture",
+    });
+
+    const cases: Array<readonly [input: string, accelerator: string]> = [
+      [" CommandOrControl + Shift + I ", "CommandOrControl+Shift+I"],
+      ["Cmd+Space", "Cmd+Space"],
+      ["Ctrl+Alt+Delete", "Ctrl+Alt+Delete"],
+      ["Super+F24", "Super+F24"],
+      ["Option+Shift+PageDown", "Option+Shift+PageDown"],
+      ["Meta+9", "Meta+9"],
+    ];
+    for (const [input, accelerator] of cases) {
+      expect(createGlobalQuickCaptureShortcut(input).accelerator).toBe(accelerator);
+    }
+  });
+
+  test("rejects nonsensical accelerators before they reach the OS", () => {
+    const rejected = [
+      "",
+      "   ",
+      "Space",
+      "Command",
+      "Command+Shift",
+      "foo+bar",
+      "Command+Command+A",
+      "Command+Shift+Shift+A",
+      "Command+A+B",
+      "Command+Shift+",
+      "CommandOrControl+Shift+F25",
+      "CommandOrControl+Shift+NotAKey",
+    ];
+    for (const accelerator of rejected) {
+      expect(() => createGlobalQuickCaptureShortcut(accelerator)).toThrow(
+        /Invalid global shortcut accelerator/,
+      );
+    }
+  });
+
+  test("propagates register_quick_capture_shortcut IPC failures", async () => {
+    const runtime: TauriRuntimeBridge = {
+      invoke<T>(command: string): Promise<T> {
+        expect(command).toBe("register_quick_capture_shortcut");
+        return Promise.reject(new Error("shortcut already in use"));
+      },
+    };
+
+    const rejection = await registerGlobalQuickCaptureShortcut(
+      "CommandOrControl+Shift+I",
+      runtime,
+    ).catch((error: unknown) => error);
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toBe("shortcut already in use");
+  });
+
+  test("never invokes the shortcut IPC command for an invalid accelerator", async () => {
+    let invocations = 0;
+    const runtime: TauriRuntimeBridge = {
+      invoke<T>(): Promise<T> {
+        invocations += 1;
+        return Promise.resolve(undefined as T);
+      },
+    };
+
+    const rejection = await registerGlobalQuickCaptureShortcut("foo+bar", runtime).catch(
+      (error: unknown) => error,
+    );
+    expect((rejection as Error).message).toContain("Invalid global shortcut accelerator");
+    expect(invocations).toBe(0);
+  });
+
   test("validates and invokes Tauri v2 shortcut, tray, notification, and deep-link IPC commands", async () => {
     const invoked: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
     const mockRuntime: TauriRuntimeBridge = {
