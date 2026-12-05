@@ -374,4 +374,93 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     expect(codeBlocks).toHaveLength(1);
     expect(codeBlocks[0]?.attrs?.language).toBe("markdown");
   });
+
+  it("never truncates <details> toggles when </details> appears inside fenced, blockquote-fenced, 4-marker, or inline code", () => {
+    const manager = createRoundtripManager();
+    const md = [
+      "<details>",
+      "<summary>Toggle With Code Samples</summary>",
+      "",
+      "Inline examples `</details>` and `` `<details>` `` stay inside.",
+      "",
+      "```html",
+      "<details>",
+      "</details>",
+      "```",
+      "",
+      "~~~html",
+      "</details>",
+      "~~~",
+      "",
+      "````markdown",
+      "```html",
+      "</details>",
+      "```",
+      "````",
+      "",
+      "> ```html",
+      "> </details>",
+      "> ```",
+      "",
+      "Final paragraph after all code blocks.",
+      "",
+      "</details>",
+      "",
+      "Outside paragraph.",
+    ].join("\n");
+
+    const parsed = manager.parse(md);
+    const rootNodes = parsed.content ?? [];
+    expect(rootNodes.map((n) => n.type)).toEqual(["inkadeToggle", "paragraph"]);
+    const toggleJson = JSON.stringify(rootNodes[0]);
+    expect(toggleJson).toContain("Final paragraph after all code blocks.");
+
+    const roundtripped = sanitizeSerializedMarkdown(manager.serialize(parsed));
+    expect(roundtripped).toContain("Final paragraph after all code blocks.");
+    expect(roundtripped).toContain("Outside paragraph.");
+    expect(roundtripped).toContain("`</details>`");
+  });
+
+  it("preserves &amp; inside blockquote-prefixed fences, blockquote math blocks, and indented code blocks while unescaping prose", () => {
+    const input = [
+      "# R&amp;D Overview",
+      "",
+      "> Prose Q&amp;A inside blockquote.",
+      ">",
+      "> ```html",
+      '> <div data-val="a &amp; b"></div>',
+      "> ```",
+      ">",
+      "> $$",
+      "> f(x) = a &amp; b",
+      "> $$",
+      "",
+      "Paragraph before indented code.",
+      "",
+      '    const indented = "x &amp; y";',
+      '    const second = "m &amp; n";',
+      "",
+      "\tconst tabbed = \"t &amp; u\";",
+      "",
+      "- List item A&amp;B",
+      "  - Nested item C&amp;D",
+      "    - Deep nested item E&amp;F",
+      "",
+      "Inline multi-backtick ``x ` &amp; y`` stays literal while Q&amp;A unescapes.",
+    ].join("\n");
+
+    const out = sanitizeSerializedMarkdown(input);
+    expect(out).toContain("# R&D Overview");
+    expect(out).toContain("> Prose Q&A inside blockquote.");
+    expect(out).toContain('> <div data-val="a &amp; b"></div>');
+    expect(out).toContain("> f(x) = a &amp; b");
+    expect(out).toContain('    const indented = "x &amp; y";');
+    expect(out).toContain('    const second = "m &amp; n";');
+    expect(out).toContain('\tconst tabbed = "t &amp; u";');
+    expect(out).toContain("- List item A&B");
+    expect(out).toContain("  - Nested item C&D");
+    expect(out).toContain("    - Deep nested item E&F");
+    expect(out).toContain("``x ` &amp; y``");
+    expect(out).toContain("while Q&A unescapes.");
+  });
 });

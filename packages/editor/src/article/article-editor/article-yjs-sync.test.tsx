@@ -6,7 +6,7 @@ import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { JSDOM } from "jsdom";
 import type React from "react";
-import { act, useRef, useState } from "react";
+import { act, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as Y from "yjs";
 import { ArticleEditor } from "../ArticleEditor.tsx";
@@ -398,6 +398,93 @@ describe("ArticleEditor Yjs seeding, dirty replay, and marquee 0-reflow", () => 
         root.unmount();
       });
       editor.destroy();
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("invokes onUploadError with the thrown error and File when onUploadFile rejects", async () => {
+    const env = installDomEnv();
+    const container = env.dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+    try {
+      const uploadErr = new Error("Upload quota exceeded");
+      const failedFile = new env.dom.window.File(["binary"], "diagram.png", {
+        type: "image/png",
+      });
+      const capturedErrors: Array<{ readonly error: unknown; readonly file: File }> = [];
+      let triggerFileInsert: ((files: File[], pos?: number) => void) | null = null;
+      let latestUploading = false;
+
+      function SyncHarness() {
+        const [sourceDraft, setSourceDraft] = useState("Initial");
+        const onChangeMarkdownRef = useRef<((md: string) => void) | undefined>(undefined);
+        const lastEmittedMarkdownRef = useRef("Initial");
+        const debouncedEmitRef = useRef(null);
+        const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
+        const triggerMatchRef = useRef<TriggerMatch | null>(null);
+        const [, setTriggerMatch] = useState<TriggerMatch | null>(null);
+        const [, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
+
+        const editor = useMemo(
+          () =>
+            new Editor({
+              element: env.dom.window.document.createElement("div"),
+              extensions: [StarterKit, Markdown],
+              content: "Initial",
+              contentType: "markdown",
+            }),
+          [],
+        );
+
+        const { uploading } = useArticleEditorSync({
+          docId: "doc_upload_err",
+          docVersion: 1,
+          incomingMarkdown: "Initial",
+          serverSyncToken: 1,
+          hasVersionConflict: false,
+          isDirty: false,
+          readOnly: false,
+          mode: "rich",
+          sourceDraft,
+          setSourceDraft,
+          yjsFragment: null,
+          editor,
+          onUploadFile: () => Promise.reject(uploadErr),
+          onUploadError: (error, file) => {
+            capturedErrors.push({ error, file });
+          },
+          onChangeMarkdownRef,
+          lastEmittedMarkdownRef,
+          debouncedEmitRef,
+          fileInsertRef,
+          triggerMatchRef,
+          setTriggerMatch,
+          setAiSelectionRange,
+        });
+
+        latestUploading = uploading;
+        triggerFileInsert = fileInsertRef.current;
+        return null;
+      }
+
+      act(() => {
+        root.render(<SyncHarness />);
+      });
+
+      await act(async () => {
+        triggerFileInsert?.([failedFile]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(capturedErrors).toHaveLength(1);
+      expect(capturedErrors[0]?.error).toBe(uploadErr);
+      expect(capturedErrors[0]?.file).toBe(failedFile);
+      expect(latestUploading).toBe(false);
+
+      act(() => {
+        root.unmount();
+      });
     } finally {
       env.restore();
     }

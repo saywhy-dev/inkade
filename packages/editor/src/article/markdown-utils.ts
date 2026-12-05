@@ -1,51 +1,200 @@
 import type { SlashCommandItem, TriggerMatch } from "./types.ts";
 
+function countIndentColumns(line: string): number {
+  let cols = 0;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === " ") {
+      cols += 1;
+    } else if (ch === "\t") {
+      cols += 4 - (cols % 4);
+    } else {
+      break;
+    }
+  }
+  return cols;
+}
+
+function unescapeAmpOutsideInlineCode(line: string): string {
+  if (!line.includes("&amp;")) return line;
+  if (!line.includes("`")) return line.replace(/&amp;/g, "&");
+
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let backslashes = 0;
+      for (let b = i - 1; b >= 0 && line[b] === "\\"; b -= 1) {
+        backslashes += 1;
+      }
+      let tickEnd = i + 1;
+      while (tickEnd < line.length && line[tickEnd] === "`") {
+        tickEnd += 1;
+      }
+      const tickLen = tickEnd - i;
+
+      if (backslashes % 2 === 1) {
+        out += line.slice(i, tickEnd);
+        i = tickEnd;
+        continue;
+      }
+
+      let scan = tickEnd;
+      let closeEnd = -1;
+      while (scan < line.length) {
+        if (line[scan] === "`") {
+          let runEnd = scan + 1;
+          while (runEnd < line.length && line[runEnd] === "`") {
+            runEnd += 1;
+          }
+          if (runEnd - scan === tickLen) {
+            closeEnd = runEnd;
+            break;
+          }
+          scan = runEnd;
+          continue;
+        }
+        scan += 1;
+      }
+
+      if (closeEnd >= 0) {
+        out += line.slice(i, closeEnd);
+        i = closeEnd;
+        continue;
+      }
+
+      out += line.slice(i, tickEnd);
+      i = tickEnd;
+      continue;
+    }
+
+    const nextTick = line.indexOf("`", i);
+    if (nextTick === -1) {
+      out += line.slice(i).replace(/&amp;/g, "&");
+      break;
+    }
+    out += line.slice(i, nextTick).replace(/&amp;/g, "&");
+    i = nextTick;
+  }
+
+  return out;
+}
+
 /**
  * Post-processes TipTap Markdown serialization output so stray `&amp;` HTML entities
  * emitted by the Markdown serializer in headings/paragraphs/links do not leak into
- * stored Markdown or revision diffs, while leaving fenced code blocks, display math
- * blocks, and inline code spans untouched.
+ * stored Markdown or revision diffs, while leaving fenced code blocks (including
+ * blockquote-prefixed fences), indented code blocks, display math blocks, and
+ * inline code spans untouched.
  */
 export function sanitizeSerializedMarkdown(markdown: string): string {
   if (!markdown.includes("&amp;")) return markdown;
   const lines = markdown.split("\n");
   let inFenceChar: "`" | "~" | null = null;
   let inFenceLen = 0;
+  let fenceBqDepth = 0;
   let inMathBlock = false;
+  let mathBqDepth = 0;
+  let prevBqDepth = 0;
+  let listContentIndent = 0;
+  let prevLineKind: "blank" | "paragraph" | "list" | "indentedCode" | "other" = "blank";
 
-  const processed = lines.map((line) => {
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch && fenceMatch[1]) {
-      const marker = fenceMatch[1];
-      const ch = marker[0] as "`" | "~";
-      if (inFenceChar === null) {
-        inFenceChar = ch;
-        inFenceLen = marker.length;
-      } else if (inFenceChar === ch && marker.length >= inFenceLen && /^\s*(`{3,}|~{3,})\s*$/.test(line)) {
-        inFenceChar = null;
-        inFenceLen = 0;
-      }
-      return line;
+  const processed = lines.map((rawLine) => {
+    const lineNoCr = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const bqMatch = /^((?: {0,3}> ?)*)(.*)$/.exec(lineNoCr);
+    const bqPrefix = bqMatch?.[1] ?? "";
+    const rest = bqMatch?.[2] ?? lineNoCr;
+    const bqDepth = bqPrefix ? (bqPrefix.match(/>/g)?.length ?? 0) : 0;
+
+    if (bqDepth !== prevBqDepth) {
+      listContentIndent = 0;
+      prevLineKind = "blank";
+      prevBqDepth = bqDepth;
+    }
+
+    if (inFenceChar !== null && bqDepth < fenceBqDepth) {
+      inFenceChar = null;
+      inFenceLen = 0;
+      fenceBqDepth = 0;
+    }
+    if (inMathBlock && bqDepth < mathBqDepth) {
+      inMathBlock = false;
+      mathBqDepth = 0;
     }
 
     if (inFenceChar !== null) {
-      return line;
+      if (bqDepth === fenceBqDepth) {
+        const closeMatch = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(rest);
+        if (
+          closeMatch?.[1] &&
+          closeMatch[1][0] === inFenceChar &&
+          closeMatch[1].length >= inFenceLen
+        ) {
+          inFenceChar = null;
+          inFenceLen = 0;
+          fenceBqDepth = 0;
+          prevLineKind = "other";
+        }
+      }
+      return rawLine;
     }
 
-    if (/^\s*\$\$\s*$/.test(line)) {
-      inMathBlock = !inMathBlock;
-      return line;
+    if (inMathBlock) {
+      if (bqDepth === mathBqDepth && /^[ \t]*\$\$[ \t]*$/.test(rest)) {
+        inMathBlock = false;
+        mathBqDepth = 0;
+        prevLineKind = "other";
+      }
+      return rawLine;
     }
 
-    if (inMathBlock || !line.includes("&amp;")) {
-      return line;
+    if (rest.trim().length === 0) {
+      prevLineKind = "blank";
+      return rawLine;
     }
 
-    // Preserve inline backtick code spans while unescaping &amp; in prose/headings/links
-    const parts = line.split(/(`+[^`]*`+)/g);
-    return parts
-      .map((part, idx) => (idx % 2 === 1 ? part : part.replace(/&amp;/g, "&")))
-      .join("");
+    const indent = countIndentColumns(rest);
+    if (indent < listContentIndent && prevLineKind !== "paragraph") {
+      listContentIndent = 0;
+    }
+
+    if (indent >= listContentIndent + 4 && prevLineKind !== "paragraph") {
+      prevLineKind = "indentedCode";
+      return rawLine;
+    }
+
+    const fenceMatch = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(rest);
+    if (fenceMatch?.[1]) {
+      const marker = fenceMatch[1];
+      const ch = marker[0] as "`" | "~";
+      const info = fenceMatch[2] ?? "";
+      if (ch !== "`" || !info.includes("`")) {
+        inFenceChar = ch;
+        inFenceLen = marker.length;
+        fenceBqDepth = bqDepth;
+        prevLineKind = "other";
+        return rawLine;
+      }
+    }
+
+    if (/^[ \t]*\$\$[ \t]*$/.test(rest)) {
+      inMathBlock = true;
+      mathBqDepth = bqDepth;
+      prevLineKind = "other";
+      return rawLine;
+    }
+
+    const listMatch = /^( *)((?:[-*+]|\d{1,9}[.)]) +)/.exec(rest);
+    if (listMatch && indent < listContentIndent + 4) {
+      listContentIndent = listMatch[1]!.length + listMatch[2]!.length;
+      prevLineKind = "list";
+    } else if (/^ {0,3}(?:#{1,6}(?:\s|$)|<!--|(?:[-*_] *){3,}$)/.test(rest)) {
+      prevLineKind = "other";
+    } else {
+      prevLineKind = "paragraph";
+    }
+
+    return unescapeAmpOutsideInlineCode(rawLine);
   });
 
   return processed.join("\n");

@@ -103,7 +103,7 @@ describe("remarkInkadeWikilinks", () => {
   it("shares unified remark/rehype builders and HTML compiler across reader and exporter", () => {
     const remarkPlugins = createInkadeRemarkPlugins({ includeMath: true, includeInkadeSyntax: true });
     const rehypePlugins = createInkadeRehypePlugins({ includeSlug: true, includeMath: true });
-    expect(remarkPlugins).toHaveLength(5);
+    expect(remarkPlugins).toHaveLength(6);
     expect(rehypePlugins).toHaveLength(2);
 
     const urlTransform = createInkadeMarkdownUrlTransform({ allowInkadeSchemes: true });
@@ -115,5 +115,51 @@ describe("remarkInkadeWikilinks", () => {
     );
     expect(html).toContain('data-inkade-mark="true"');
     expect(html).not.toContain("<script>");
+  });
+
+  it("transforms balanced <details>/<summary> and <!-- inkade:columns --> safely while neutralizing XSS", () => {
+    const md = [
+      '<details open onclick="alert(1)">',
+      '<summary><img src=x onerror=alert(2)>Release **Notes** &amp; Guide</summary>',
+      "",
+      "Toggle body with ==highlight== and [[Design Doc]].",
+      "",
+      "```html",
+      "</details>",
+      "```",
+      "",
+      "</details>",
+      "",
+      "<!-- inkade:columns -->",
+      "",
+      "Left pane ==mark==",
+      "",
+      "<!-- inkade:col -->",
+      "",
+      "Right pane <script>evil()</script> [bad](javascript:alert(3))",
+      "",
+      "<!-- /inkade:columns -->",
+      "",
+      "<details>",
+      "<summary>Unclosed Toggle",
+      "",
+      "Trailing paragraph remains intact.",
+    ].join("\n");
+
+    const html = String(createInkadeMarkdownHtmlProcessor().processSync(md));
+    expect(html).toContain('<details class="inkade-toggle" data-type="inkade-toggle" open>');
+    expect(html).toContain("<summary>");
+    expect(html).toContain("<strong>Notes</strong>");
+    expect(html).toContain('<div class="inkade-columns" data-type="inkade-columns">');
+    expect(html).toContain('<div class="inkade-column" data-type="inkade-column">');
+    expect(html).toContain("Left pane");
+    expect(html).toContain("Right pane");
+    expect(html).toContain("Trailing paragraph remains intact.");
+
+    // Strict XSS invariants
+    expect(html).not.toContain("onclick=");
+    expect(html).not.toContain("<script>evil()</script>");
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("javascript:");
   });
 });

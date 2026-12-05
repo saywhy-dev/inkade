@@ -134,6 +134,60 @@ export function unwrapInkadeMarks(container: HTMLElement): void {
   }
 }
 
+const BLOCK_BOUNDARY_TAGS = new Set([
+  "ADDRESS",
+  "ARTICLE",
+  "ASIDE",
+  "BLOCKQUOTE",
+  "DD",
+  "DETAILS",
+  "DIALOG",
+  "DIV",
+  "DL",
+  "DT",
+  "FIELDSET",
+  "FIGCAPTION",
+  "FIGURE",
+  "FOOTER",
+  "FORM",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "HEADER",
+  "HGROUP",
+  "HR",
+  "LI",
+  "MAIN",
+  "NAV",
+  "OL",
+  "P",
+  "PRE",
+  "SECTION",
+  "SUMMARY",
+  "TABLE",
+  "TBODY",
+  "TD",
+  "TFOOT",
+  "TH",
+  "THEAD",
+  "TR",
+  "UL",
+]);
+
+function closestBlockElement(node: Node, root: HTMLElement): HTMLElement {
+  let current = node.parentElement;
+  while (current && current !== root) {
+    if (BLOCK_BOUNDARY_TAGS.has(current.tagName)) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return root;
+}
+
 export function collectTextSegments(container: HTMLElement): {
   readonly fullText: string;
   readonly segments: readonly TextSegmentEntry[];
@@ -150,15 +204,75 @@ export function collectTextSegments(container: HTMLElement): {
 
   const segments: TextSegmentEntry[] = [];
   let fullText = "";
+  let prevBlock: HTMLElement | null = null;
   let current = walker.nextNode();
   while (current) {
     const textNode = current as Text;
-    const len = textNode.nodeValue?.length ?? 0;
-    segments.push({ node: textNode, start: fullText.length, end: fullText.length + len });
-    fullText += textNode.nodeValue ?? "";
+    const value = textNode.nodeValue ?? "";
+    const block = closestBlockElement(textNode, container);
+    if (
+      prevBlock !== null &&
+      block !== prevBlock &&
+      fullText.length > 0 &&
+      !/\s$/.test(fullText) &&
+      !/^\s/.test(value)
+    ) {
+      fullText += " ";
+    }
+    prevBlock = block;
+    segments.push({ node: textNode, start: fullText.length, end: fullText.length + value.length });
+    fullText += value;
     current = walker.nextNode();
   }
   return { fullText, segments };
+}
+
+export function resolveRangeTextOffsets(
+  segments: readonly TextSegmentEntry[],
+  range: Range,
+): { readonly start: number; readonly end: number } | null {
+  if (segments.length === 0) return null;
+  let start = -1;
+  let end = -1;
+
+  for (const seg of segments) {
+    const segLen = seg.end - seg.start;
+    if (seg.node === range.startContainer && seg.node === range.endContainer) {
+      const localStart = Math.min(Math.max(0, range.startOffset), segLen);
+      const localEnd = Math.min(Math.max(localStart, range.endOffset), segLen);
+      return { start: seg.start + localStart, end: seg.start + localEnd };
+    }
+
+    const segRange = document.createRange();
+    segRange.selectNodeContents(seg.node);
+    if (range.compareBoundaryPoints(Range.END_TO_START, segRange) >= 0 && seg.node !== range.startContainer) {
+      continue;
+    }
+    if (range.compareBoundaryPoints(Range.START_TO_END, segRange) <= 0 && seg.node !== range.endContainer) {
+      continue;
+    }
+
+    const localStart =
+      seg.node === range.startContainer
+        ? Math.min(Math.max(0, range.startOffset), segLen)
+        : range.compareBoundaryPoints(Range.START_TO_START, segRange) <= 0
+          ? 0
+          : segLen;
+    const localEnd =
+      seg.node === range.endContainer
+        ? Math.min(Math.max(0, range.endOffset), segLen)
+        : range.compareBoundaryPoints(Range.END_TO_END, segRange) >= 0
+          ? segLen
+          : 0;
+
+    if (localEnd > localStart) {
+      if (start < 0) start = seg.start + localStart;
+      end = seg.start + localEnd;
+    }
+  }
+
+  if (start < 0 || end < start) return null;
+  return { start, end };
 }
 
 export function wrapTextRangeWithMark(

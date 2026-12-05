@@ -396,12 +396,89 @@ function MarkdownAnchor({
   );
 }
 
+function MarkdownDetails({
+  children,
+  className,
+  ...rest
+}: React.ComponentPropsWithoutRef<"details"> & { readonly node?: unknown }): React.ReactElement {
+  const { node: _node, ...domProps } = rest;
+  return (
+    <details
+      className={cn(
+        "my-3 rounded-md border border-border bg-muted/35 px-3.5 py-2.5 [&[open]>summary]:mb-2 [&>*:last-child]:mb-0",
+        className,
+      )}
+      {...domProps}
+    >
+      {children}
+    </details>
+  );
+}
+
+function MarkdownSummary({
+  children,
+  className,
+  ...rest
+}: React.ComponentPropsWithoutRef<"summary"> & { readonly node?: unknown }): React.ReactElement {
+  const { node: _node, ...domProps } = rest;
+  return (
+    <summary
+      className={cn(
+        "cursor-pointer select-none text-sm font-semibold text-foreground marker:text-muted-foreground",
+        className,
+      )}
+      {...domProps}
+    >
+      {children}
+    </summary>
+  );
+}
+
+function MarkdownDiv({
+  children,
+  className,
+  ...rest
+}: React.ComponentPropsWithoutRef<"div"> & { readonly node?: unknown }): React.ReactElement {
+  const { node: _node, ...domProps } = rest;
+  const props = domProps as Record<string, unknown>;
+  const dataType = props["data-type"];
+  const tokens = typeof className === "string" ? className.split(/\s+/) : [];
+  if (dataType === "inkade-columns" || tokens.includes("inkade-columns")) {
+    return (
+      <div className={cn("my-3 grid grid-cols-1 gap-4 sm:grid-cols-2", className)} {...domProps}>
+        {children}
+      </div>
+    );
+  }
+  if (dataType === "inkade-column" || tokens.includes("inkade-column")) {
+    return (
+      <div
+        className={cn(
+          "min-w-0 rounded-md border border-dashed border-border bg-muted/30 p-3 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+          className,
+        )}
+        {...domProps}
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div className={className} {...domProps}>
+      {children}
+    </div>
+  );
+}
+
 const MARKDOWN_COMPONENTS = {
   pre: MarkdownPre,
   blockquote: MarkdownBlockquote,
   code: MarkdownCode,
   table: MarkdownTable,
   a: MarkdownAnchor,
+  details: MarkdownDetails,
+  summary: MarkdownSummary,
+  div: MarkdownDiv,
 };
 
 export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({

@@ -1,4 +1,5 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import { maskMarkdownCodeBlocksAndSpans } from "../../core/markdown-pipeline.ts";
 import { ToggleNodeView } from "../node-views/ToggleNodeView.tsx";
 
 function unescapeSummary(raw: string): string {
@@ -65,19 +66,25 @@ export const InkadeToggleExtension = Node.create({
       const isOpen = !/\bdata-open=["']false["']/i.test(attrs);
       const summary = unescapeSummary(openMatch[2] ?? "");
 
-      // Depth-count nested <details>...</details> pairs so nested toggles never prematurely close the outer block
+      // Depth-count nested <details>...</details> pairs against a code-masked copy so
+      // </details> inside fenced or inline code blocks never prematurely closes the toggle.
+      const bodyOffset = openMatch[0].length;
+      const startsAtLineBoundary = bodyOffset === 0 || src[bodyOffset - 1] === "\n";
+      const maskedBody = maskMarkdownCodeBlocksAndSpans(
+        src.slice(bodyOffset),
+        startsAtLineBoundary,
+      );
       const tagRegex = /<\/?details\b[^>]*>/gi;
-      tagRegex.lastIndex = openMatch[0].length;
       let depth = 1;
       let bodyEndIdx = -1;
       let rawEndIdx = -1;
       let tagMatch: RegExpExecArray | null;
-      while ((tagMatch = tagRegex.exec(src)) !== null) {
+      while ((tagMatch = tagRegex.exec(maskedBody)) !== null) {
         if (tagMatch[0].startsWith("</")) {
           depth -= 1;
           if (depth === 0) {
-            bodyEndIdx = tagMatch.index;
-            rawEndIdx = tagMatch.index + tagMatch[0].length;
+            bodyEndIdx = bodyOffset + tagMatch.index;
+            rawEndIdx = bodyEndIdx + tagMatch[0].length;
             break;
           }
         } else {

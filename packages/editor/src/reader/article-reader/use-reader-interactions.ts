@@ -1,6 +1,6 @@
 import {
   createNormalizedTextIndex,
-  matchHighlightAnchorWithIndex,
+  matchHighlightAnchorContextualWithIndex,
   type AdeThreadBinding,
   type DocumentHighlight,
   type HighlightColor,
@@ -17,6 +17,7 @@ import {
   findNearestHeadingSlug,
   findScrollParent,
   type FloatingSelectionState,
+  resolveRangeTextOffsets,
   scrollElementWithinScrollParent,
   unwrapInkadeMarks,
   wrapTextRangeWithMark,
@@ -168,7 +169,7 @@ export function useReaderInteractions({
 
     const wraps: PendingMarkWrap[] = [];
     for (const hl of highlights) {
-      const match = matchHighlightAnchorWithIndex(textIndex, {
+      const match = matchHighlightAnchorContextualWithIndex(textIndex, {
         quote: hl.quote,
         prefixContext: hl.prefixContext,
         suffixContext: hl.suffixContext,
@@ -189,7 +190,7 @@ export function useReaderInteractions({
 
     for (const binding of bindings) {
       if (!binding.selectionAnchor?.quote) continue;
-      const match = matchHighlightAnchorWithIndex(textIndex, {
+      const match = matchHighlightAnchorContextualWithIndex(textIndex, {
         quote: binding.selectionAnchor.quote,
       });
       if (!match) continue;
@@ -418,8 +419,8 @@ export function useReaderInteractions({
       return;
     }
 
-    const quote = selection.toString().trim();
-    if (!quote) {
+    const rawQuote = selection.toString().trim();
+    if (!rawQuote) {
       setSelectionState(null);
       return;
     }
@@ -435,31 +436,33 @@ export function useReaderInteractions({
     const containerRect = container.getBoundingClientRect();
     const headingSlug = findNearestHeadingSlug(range.startContainer, proseRoot);
     const { fullText, segments } = collectTextSegments(proseRoot);
+    const resolvedOffsets = resolveRangeTextOffsets(segments, range);
 
-    let selStart = -1;
-    let selEnd = -1;
-    const preRange = document.createRange();
-    try {
-      preRange.selectNodeContents(proseRoot);
-      preRange.setEnd(range.startContainer, range.startOffset);
-      selStart = preRange.toString().length;
-      preRange.setEnd(range.endContainer, range.endOffset);
-      selEnd = preRange.toString().length;
-    } catch {
-      const firstSeg = segments.find((s) => s.node === range.startContainer);
-      if (firstSeg) {
-        selStart = firstSeg.start + range.startOffset;
-        selEnd = selStart + quote.length;
+    let resolvedStart = resolvedOffsets?.start ?? -1;
+    let resolvedEnd = resolvedOffsets?.end ?? -1;
+    let quote = rawQuote;
+
+    if (resolvedStart >= 0 && resolvedEnd > resolvedStart) {
+      const rawSlice = fullText.slice(resolvedStart, resolvedEnd);
+      const leadingWs = rawSlice.length - rawSlice.trimStart().length;
+      const trailingWs = rawSlice.length - rawSlice.trimEnd().length;
+      resolvedStart += leadingWs;
+      resolvedEnd -= trailingWs;
+      const trimmedSlice = fullText.slice(resolvedStart, resolvedEnd);
+      if (trimmedSlice) {
+        quote = trimmedSlice;
       }
+    } else {
+      resolvedStart = fullText.indexOf(rawQuote);
+      resolvedEnd = resolvedStart >= 0 ? resolvedStart + rawQuote.length : -1;
     }
 
-    const fallbackIdx = fullText.indexOf(quote);
-    const resolvedStart = selStart >= 0 ? selStart : fallbackIdx;
-    const resolvedEnd = selEnd > resolvedStart ? selEnd : resolvedStart + quote.length;
     const prefixContext =
       resolvedStart > 0 ? fullText.slice(Math.max(0, resolvedStart - 64), resolvedStart) : "";
     const suffixContext =
-      resolvedStart >= 0 ? fullText.slice(resolvedEnd, resolvedEnd + 64) : "";
+      resolvedStart >= 0 && resolvedEnd >= resolvedStart
+        ? fullText.slice(resolvedEnd, resolvedEnd + 64)
+        : "";
     const startOffset =
       prefixContext.length > 0
         ? contentMarkdown.indexOf(quote, Math.max(0, resolvedStart - 120))

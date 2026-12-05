@@ -21,6 +21,7 @@ export interface UseArticleEditorSyncOptions {
   readonly editor: Editor | null;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
   readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;
+  readonly onUploadError?: ((error: unknown, file: File) => void) | undefined;
   readonly onChangeMarkdownRef: React.RefObject<((markdown: string) => void) | undefined>;
   readonly lastEmittedMarkdownRef: React.RefObject<string>;
   readonly debouncedEmitRef: React.RefObject<DebouncedState<(activeEditor: Editor) => void> | null>;
@@ -45,6 +46,7 @@ export function useArticleEditorSync({
   editor,
   onChangeMarkdown,
   onUploadFile,
+  onUploadError,
   onChangeMarkdownRef,
   lastEmittedMarkdownRef,
   debouncedEmitRef,
@@ -63,6 +65,8 @@ export function useArticleEditorSync({
   isDirtyRef.current = isDirty;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const onUploadErrorRef = useRef(onUploadError);
+  onUploadErrorRef.current = onUploadError;
 
   const pendingEmitRef = useRef(false);
   const handleDebouncedEmit = useCallback(
@@ -168,8 +172,8 @@ export function useArticleEditorSync({
             editor.chain().focus().setImage({ src: dataUrl, alt: file.name }).run();
           }
         }
-      } catch {
-        // Upload failure is surfaced by host upload handler if provided
+      } catch (err) {
+        onUploadErrorRef.current?.(err, file);
       } finally {
         setUploading(false);
       }

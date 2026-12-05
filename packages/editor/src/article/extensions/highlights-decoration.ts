@@ -1,9 +1,13 @@
-import type { DocumentHighlight, HighlightId } from "@inkade/core";
+import {
+  createNormalizedTextIndex,
+  matchHighlightAnchorContextualWithIndex,
+  type DocumentHighlight,
+  type HighlightId,
+} from "@inkade/core";
 import { Extension } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { matchHighlightAnchor } from "../../core/MarginaliaOverlay.tsx";
 
 export const inkadeHighlightsDecorationKey = new PluginKey("inkadeHighlightsDecoration");
 
@@ -28,15 +32,22 @@ function buildHighlightDecorations(
   const segments: TextSegment[] = [];
   let fullText = "";
   let seenTextblock = false;
+  let pendingBlockSeparator = false;
 
   doc.descendants((node, pos) => {
     if (node.isTextblock) {
-      if (seenTextblock && fullText.length > 0 && !fullText.endsWith(" ")) {
-        fullText += " ";
+      if (seenTextblock && fullText.length > 0) {
+        pendingBlockSeparator = true;
       }
       seenTextblock = true;
     }
     if (node.isText && node.text) {
+      if (pendingBlockSeparator) {
+        if (!/\s$/.test(fullText) && !/^\s/.test(node.text)) {
+          fullText += " ";
+        }
+        pendingBlockSeparator = false;
+      }
       const len = node.text.length;
       segments.push({
         pmStart: pos,
@@ -50,9 +61,10 @@ function buildHighlightDecorations(
 
   if (!fullText) return DecorationSet.empty;
 
+  const textIndex = createNormalizedTextIndex(fullText);
   const decorations: Decoration[] = [];
   for (const hl of highlights) {
-    const match = matchHighlightAnchor(fullText, {
+    const match = matchHighlightAnchorContextualWithIndex(textIndex, {
       quote: hl.quote,
       prefixContext: hl.prefixContext,
       suffixContext: hl.suffixContext,

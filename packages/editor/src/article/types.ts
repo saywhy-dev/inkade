@@ -106,6 +106,7 @@ export interface ArticleEditorProps {
   readonly onSave?: ((markdown: string, expectedVersion: number) => void) | undefined;
   readonly onResolveConflict?: (() => void) | undefined;
   readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;
+  readonly onUploadError?: ((error: unknown, file: File) => void) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
