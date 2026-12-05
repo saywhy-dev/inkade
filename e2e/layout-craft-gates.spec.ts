@@ -984,4 +984,443 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
       );
     }
   });
+
+  test("Secondary-surface geometry, native-control ban, read-mode, floating toolbar sync & viewport fill craft gates", async ({
+    page,
+    request,
+  }) => {
+    const suffix = uniqueSuffix("craft6");
+    const targetTitle = `Craft Hover Target ${suffix}`;
+    const articleTitle = `Craft Probe Article ${suffix}`;
+    const taskTitle = `Craft Probe Task ${suffix}`;
+
+    const targetRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: targetTitle,
+          contentMarkdown: `# ${targetTitle}\n`,
+        },
+      },
+    );
+    expect(targetRes.status).toBe(201);
+    const targetDocId = targetRes.body.document.id;
+
+    const fillerParagraphs = Array.from(
+      { length: 14 },
+      (_, idx) =>
+        `第 ${idx + 1} 段用于撑开文档高度，确保表格浮条与阅读态滚屏几何测量具备真实滚动余量。`,
+    ).join("\n\n");
+
+    const articleRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "article",
+          title: articleTitle,
+          contentMarkdown: [
+            `# ${articleTitle}`,
+            "",
+            `引用对象：[[${targetTitle}]]`,
+            "",
+            "| 指标 | 基线 | 目标 |",
+            "| --- | --- | --- |",
+            "| 帧率 | 60 | 120 |",
+            "| 偏差 | 0 | 2 |",
+            "",
+            "---",
+            "",
+            "## 第二页演示",
+            "",
+            fillerParagraphs,
+          ].join("\n"),
+          tags: ["craft", "probe"],
+        },
+      },
+    );
+    expect(articleRes.status).toBe(201);
+    const articleDocId = articleRes.body.document.id;
+
+    const hlRes = await apiJson<{ highlight: { id: string } }>(
+      request,
+      "POST",
+      `/api/v1/documents/${articleDocId}/highlights`,
+      {
+        data: {
+          quote: `引用对象：${targetTitle}`,
+          noteMarkdown: "验证无左彩条与二次表面几何门禁",
+          color: "amber",
+        },
+      },
+    );
+    expect(hlRes.status).toBe(201);
+    const hlId = hlRes.body.highlight.id;
+
+    const outlineRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/documents",
+      {
+        data: {
+          spaceId: "spc_research",
+          kind: "outline",
+          title: `Craft Task Host ${suffix}`,
+        },
+      },
+    );
+    expect(outlineRes.status).toBe(201);
+    const outlineDocId = outlineRes.body.document.id;
+
+    const taskNodeRes = await apiJson<{ node: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: outlineDocId,
+          parentNodeId: null,
+          contentMarkdown: `${taskTitle} !p2`,
+          checked: false,
+        },
+      },
+    );
+    expect(taskNodeRes.status).toBe(201);
+
+    const assertZeroNativeFormControls = async (surfaceLabel: string): Promise<void> => {
+      const nativeControls = await page.evaluate(() => {
+        const nodes = Array.from(
+          document.querySelectorAll(
+            'select, input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"]',
+          ),
+        );
+        return nodes.map((el) => ({
+          tag: el.tagName.toLowerCase(),
+          type: el.getAttribute("type"),
+          aria: el.getAttribute("aria-label"),
+        }));
+      });
+      expect(
+        nativeControls,
+        `browser-native form controls forbidden on ${surfaceLabel}`,
+      ).toEqual([]);
+    };
+
+    try {
+      // 1. Composer computed geometry (non-zero radius on bordered, zero double border on borderless, TipTap placeholder CSS active)
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto("/quick-capture");
+      const borderedSurface = page.locator('[data-composer-variant="bordered"]').first();
+      await expect(borderedSurface).toBeVisible();
+      const composerGeom = await borderedSurface.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const emptyP = el.querySelector("p.is-editor-empty, p.is-empty");
+        const beforeContent = emptyP ? getComputedStyle(emptyP, "::before").content : "";
+        return {
+          radius: Number.parseFloat(cs.borderTopLeftRadius),
+          borderWidth: Number.parseFloat(cs.borderTopWidth),
+          beforeContent,
+        };
+      });
+      expect(composerGeom.radius).toBeGreaterThanOrEqual(4);
+      expect(composerGeom.borderWidth).toBeGreaterThanOrEqual(1);
+      expect(composerGeom.beforeContent).not.toBe("");
+      expect(composerGeom.beforeContent).not.toBe("none");
+      await assertZeroNativeFormControls("/quick-capture");
+
+      await page.goto("/ask");
+      const borderlessSurface = page.locator('[data-composer-variant="borderless"]').first();
+      await expect(borderlessSurface).toBeVisible();
+      const borderlessWidth = await borderlessSurface.evaluate((el) =>
+        Number.parseFloat(getComputedStyle(el).borderTopWidth),
+      );
+      expect(borderlessWidth).toBe(0);
+
+      // 2. Nested secondary popovers (TaskDetailDrawer -> DatePicker & TimePicker padding symmetry + zero manual Save button)
+      await page.goto("/tasks");
+      const listSwitch = page.getByRole("button", { name: "清单" });
+      if (await listSwitch.isVisible()) {
+        await listSwitch.click();
+      }
+      const taskCard = page
+        .locator('[data-slot="task-item-card"]')
+        .filter({ hasText: taskTitle })
+        .first();
+      await expect(taskCard).toBeVisible();
+      await taskCard.hover();
+      await taskCard.getByRole("button", { name: "查看与编辑待办详情" }).click();
+
+      const propStrip = page.getByTestId("task-detail-property-strip");
+      await expect(propStrip).toBeVisible();
+      await expect(page.getByTestId("task-detail-title-composer")).toBeVisible();
+      await expect(page.getByRole("button", { name: "保存更改" })).toHaveCount(0);
+
+      // Open DatePicker inside TaskDetailDrawer and measure 4-side padding & Today button inset symmetry
+      await propStrip.getByRole("button", { name: "截止日期" }).click();
+      const datePopupInner = page.locator('[data-slot="inkade-date-picker-popup"]');
+      await expect(datePopupInner).toBeVisible();
+      const dateGeom = await datePopupInner.evaluate((inner) => {
+        const popup = inner.parentElement!;
+        const cal = inner.querySelector('[data-control-family="calendar"][data-slot="root"]')!;
+        const todayBtn = Array.from(inner.querySelectorAll("button")).find(
+          (b) => b.textContent?.trim() === "今天" || b.textContent?.trim() === "Today",
+        )!;
+        const pr = popup.getBoundingClientRect();
+        const cr = cal.getBoundingClientRect();
+        const tr = todayBtn.getBoundingClientRect();
+        const pcs = getComputedStyle(popup);
+        const ccs = getComputedStyle(cal);
+        return {
+          padTop: Number.parseFloat(pcs.paddingTop),
+          padRight: Number.parseFloat(pcs.paddingRight),
+          padBottom: Number.parseFloat(pcs.paddingBottom),
+          padLeft: Number.parseFloat(pcs.paddingLeft),
+          calPadTop: Number.parseFloat(ccs.paddingTop),
+          calLeftInset: Math.round(cr.left - pr.left),
+          todayLeftInset: Math.round(tr.left - pr.left),
+          todayBottomInset: Math.round(pr.bottom - tr.bottom),
+        };
+      });
+      expect(dateGeom.padTop).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padRight).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padBottom).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.padLeft).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.calPadTop).toBe(0);
+      expect(dateGeom.todayLeftInset).toBeGreaterThanOrEqual(10);
+      expect(dateGeom.todayBottomInset).toBeGreaterThanOrEqual(10);
+      expect(Math.abs(dateGeom.todayLeftInset - dateGeom.calLeftInset)).toBeLessThanOrEqual(2);
+      await assertZeroNativeFormControls("TaskDetailDrawer DatePicker");
+      await page.keyboard.press("Escape");
+
+      // Open Schedule popover -> nested TimePicker and measure symmetrical insets
+      await propStrip.locator("button").nth(1).click();
+      const startTimeTrigger = page.getByRole("button", { name: "开始时间" });
+      await expect(startTimeTrigger).toBeVisible();
+      await startTimeTrigger.click();
+      const timePopupInner = page.locator('[data-slot="inkade-time-picker-popup"]');
+      await expect(timePopupInner).toBeVisible();
+      const timeGeom = await timePopupInner.evaluate((inner) => {
+        const popup = inner.parentElement!;
+        const pr = popup.getBoundingClientRect();
+        const ir = inner.getBoundingClientRect();
+        const pcs = getComputedStyle(popup);
+        return {
+          padTop: Number.parseFloat(pcs.paddingTop),
+          padRight: Number.parseFloat(pcs.paddingRight),
+          padBottom: Number.parseFloat(pcs.paddingBottom),
+          padLeft: Number.parseFloat(pcs.paddingLeft),
+          leftInset: Math.round(ir.left - pr.left),
+          bottomInset: Math.round(pr.bottom - ir.bottom),
+        };
+      });
+      expect(timeGeom.padTop).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padRight).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padBottom).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.padLeft).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.leftInset).toBeGreaterThanOrEqual(8);
+      expect(timeGeom.bottomInset).toBeGreaterThanOrEqual(8);
+      await assertZeroNativeFormControls("TaskDetailDrawer Schedule/TimePicker");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+
+      // 3. Desktop Agenda viewport fill at 1440x1050 (no empty dead band below calendar)
+      await page.setViewportSize({ width: 1440, height: 1050 });
+      await page.getByTestId("tasks-header").getByRole("button", { name: "日程", exact: true }).click();
+      const agendaView = page.getByTestId("tasks-agenda-view");
+      await expect(agendaView).toBeVisible();
+      const agendaFc = agendaView.locator(".inkade-fc-container").first();
+      await expect(agendaFc).toBeVisible();
+      const agendaBottomGap = await agendaFc.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return Math.round(window.innerHeight - rect.bottom);
+      });
+      expect(agendaBottomGap).toBeLessThanOrEqual(48);
+
+      // 4. Document hover preview card alignment/dedup, menu leading icons, presentation Select, read-mode single hairline & table toolbar rAF scroll sync
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`/docs/${articleDocId}`);
+      const docHeader = page.getByTestId("document-header");
+      await expect(docHeader).toBeVisible();
+
+      // 4a. Hover wikilink PreviewCard flex-col alignment & excerpt deduplication
+      const wikilinkEl = page
+        .locator('[data-wikilink], [data-node-view-wrapper]')
+        .filter({ hasText: targetTitle })
+        .first();
+      await expect(wikilinkEl).toBeVisible();
+      await wikilinkEl.hover();
+      const hoverCard = page.locator('[data-slot="doc-hover-preview"]').first();
+      await expect(hoverCard).toBeVisible({ timeout: 5000 });
+      const hoverGeom = await hoverCard.evaluate((card, expectedTitle) => {
+        const popup = card.parentElement!;
+        const popupCs = getComputedStyle(popup);
+        const openBtn = Array.from(card.querySelectorAll("button")).find(
+          (b) => b.textContent?.includes("打开文档") || b.textContent?.includes("Open document"),
+        )!;
+        const pr = popup.getBoundingClientRect();
+        const br = openBtn.getBoundingClientRect();
+        const titleMatches = (card.textContent ?? "").split(expectedTitle).length - 1;
+        return {
+          flexDirection: popupCs.flexDirection,
+          rightGap: Math.round(pr.right - br.right),
+          titleOccurrences: titleMatches,
+        };
+      }, targetTitle);
+      expect(hoverGeom.flexDirection).toBe("column");
+      expect(hoverGeom.rightGap).toBeLessThanOrEqual(24);
+      expect(hoverGeom.titleOccurrences).toBe(1);
+      await page.mouse.move(10, 10);
+
+      // 4b. Overflow menu leading icons (zero empty icon slot on toggle items)
+      await page.getByRole("button", { name: "更多文档操作" }).click();
+      for (const label of ["切换格式工具栏", "重命名时自动同步 [[双链]]"]) {
+        const item = page.getByRole("menuitem", { name: label });
+        await expect(item).toBeVisible();
+        const leadingIconOk = await item.evaluate((el) => {
+          const svg = el.querySelector("svg");
+          if (!svg) return false;
+          const cs = getComputedStyle(svg);
+          const rect = svg.getBoundingClientRect();
+          return Number.parseFloat(cs.opacity) >= 0.9 && rect.width >= 10 && rect.height >= 10;
+        });
+        expect(leadingIconOk, `leading icon missing or invisible on menu item "${label}"`).toBe(true);
+      }
+
+      // 4c. Presentation Modal uses Control UI Select (zero native <select>)
+      await page.getByTestId("document-presentation-btn").click();
+      await expect(page.getByTestId("presentation-slide-select")).toBeVisible();
+      await assertZeroNativeFormControls("PresentationModal");
+      await page.keyboard.press("Escape");
+
+      // 4d. Floating table toolbar 60/120Hz rAF scroll sync (<= 6px drift after 2 animation frames)
+      const firstTableCell = page.locator("main table td, main table th").first();
+      await expect(firstTableCell).toBeVisible();
+      await firstTableCell.click();
+      const tableToolbar = page.getByTestId("editor-table-toolbar");
+      await expect(tableToolbar).toBeVisible();
+      const scrollDrift = await page.evaluate(async () => {
+        const table = document.querySelector("main table")!;
+        const toolbar = document.querySelector('[data-testid="editor-table-toolbar"]')!;
+        let scroller: HTMLElement | null = table.parentElement;
+        while (scroller && scroller.scrollHeight <= scroller.clientHeight + 20) {
+          scroller = scroller.parentElement;
+        }
+        if (!scroller) return { scrollable: false, tableDelta: 0, toolbarDelta: 0, drift: 0 };
+        const beforeTableTop = table.getBoundingClientRect().top;
+        const beforeBarTop = toolbar.getBoundingClientRect().top;
+        scroller.scrollTop += 160;
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        const afterTableTop = table.getBoundingClientRect().top;
+        const afterBarTop = toolbar.getBoundingClientRect().top;
+        const tableDelta = Math.round(afterTableTop - beforeTableTop);
+        const toolbarDelta = Math.round(afterBarTop - beforeBarTop);
+        return {
+          scrollable: true,
+          tableDelta,
+          toolbarDelta,
+          drift: Math.abs(toolbarDelta - tableDelta),
+        };
+      });
+      expect(scrollDrift.scrollable).toBe(true);
+      expect(Math.abs(scrollDrift.tableDelta)).toBeGreaterThanOrEqual(80);
+      expect(scrollDrift.drift).toBeLessThanOrEqual(6);
+
+      // 4e. Read mode Option A: clear exit pill, no duplicate ReaderHeader, zero double horizontal hairlines in reader chrome
+      await page.evaluate(() => {
+        for (const el of Array.from(document.querySelectorAll("main, main *"))) {
+          if (el instanceof HTMLElement && el.scrollTop > 0) {
+            el.scrollTop = 0;
+          }
+        }
+      });
+      await page.getByRole("button", { name: "阅读批注" }).click();
+      await expect(docHeader.getByRole("button", { name: "返回编辑" })).toBeVisible();
+      await expect(page.locator('[data-slot="reader-header"]')).toHaveCount(0);
+      const readerChromeLines = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        const hero = document.querySelector('[data-testid="document-hero"]');
+        if (!main || !hero) return { heroFound: false, closePairs: [] as Array<[number, number]>, progressVisibleAtTop: false };
+        const mainRect = main.getBoundingClientRect();
+        const heroRect = hero.getBoundingClientRect();
+        const chromeBottom = heroRect.bottom + 36;
+        const ys: number[] = [];
+        for (const el of Array.from(main.querySelectorAll("*"))) {
+          if (el.closest(".inkade-prose, .ProseMirror, table")) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 200 || rect.top < mainRect.top - 2 || rect.top > chromeBottom) {
+            continue;
+          }
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden" || Number.parseFloat(cs.opacity) < 0.05) {
+            continue;
+          }
+          if (Number.parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
+            ys.push(Math.round(rect.top));
+          }
+          if (Number.parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomStyle !== "none") {
+            ys.push(Math.round(rect.bottom));
+          }
+          if (rect.height > 0 && rect.height <= 4 && cs.backgroundColor !== "rgba(0, 0, 0, 0)") {
+            ys.push(Math.round(rect.top));
+          }
+        }
+        const uniqueYs = [...new Set(ys)].sort((a, b) => a - b);
+        const closePairs: Array<[number, number]> = [];
+        for (let i = 1; i < uniqueYs.length; i += 1) {
+          const prev = uniqueYs[i - 1]!;
+          const curr = uniqueYs[i]!;
+          if (curr - prev > 1 && curr - prev <= 28) {
+            closePairs.push([prev, curr]);
+          }
+        }
+        const progressEl = main.querySelector('[role="progressbar"]');
+        const progressVisibleAtTop = progressEl
+          ? Number.parseFloat(getComputedStyle(progressEl).opacity) > 0.05
+          : false;
+        return { heroFound: true, closePairs, progressVisibleAtTop };
+      });
+      expect(readerChromeLines.heroFound).toBe(true);
+      expect(readerChromeLines.progressVisibleAtTop).toBe(false);
+      expect(readerChromeLines.closePairs, "double horizontal hairlines detected in reader chrome").toEqual([]);
+
+      // 5. Highlights feed: zero thick colored border-l-* card stripes
+      await page.goto("/library");
+      await page.getByTestId("library-surface-highlights").click();
+      const hlCard = page.getByTestId(`highlight-feed-card-${hlId}`);
+      await expect(hlCard).toBeVisible();
+      const thickLeftBorders = await page.locator("main").evaluate((main) => {
+        const offenders: string[] = [];
+        for (const el of Array.from(main.querySelectorAll("*"))) {
+          if (el.tagName.toLowerCase() === "blockquote") continue;
+          const cs = getComputedStyle(el);
+          const blw = Number.parseFloat(cs.borderLeftWidth);
+          if (blw >= 3 && cs.borderLeftStyle !== "none" && cs.borderLeftColor !== "rgba(0, 0, 0, 0)") {
+            offenders.push(`${el.tagName.toLowerCase()}[data-testid=${el.getAttribute("data-testid") ?? ""}] (${blw}px)`);
+          }
+        }
+        return offenders;
+      });
+      expect(thickLeftBorders).toEqual([]);
+    } finally {
+      await apiJson(request, "DELETE", `/api/v1/highlights/${hlId}`).catch(() => undefined);
+      await apiJson(request, "DELETE", `/api/v1/documents/${outlineDocId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${articleDocId}?hard=true`).catch(
+        () => undefined,
+      );
+      await apiJson(request, "DELETE", `/api/v1/documents/${targetDocId}?hard=true`).catch(
+        () => undefined,
+      );
+    }
+  });
 });
