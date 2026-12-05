@@ -1,6 +1,10 @@
 import {
+  createId,
+  formatHighlightsReviewMarkdown,
+  ID_PREFIXES,
   InkadeError,
   type AdeThreadBinding,
+  type BatchSendHighlightsResult,
   type CreateDocumentHighlightInput,
   type DocumentHighlight,
   type DocumentId,
@@ -10,6 +14,7 @@ import {
   type HighlightId,
   type HighlightStatus,
   type HighlightWakeDeliveryTarget,
+  type ParsedBatchSendHighlightsInput,
   type ParsedCreateHighlightCommentInput,
   type ParsedSendHighlightToAgentInput,
   type SendHighlightToAgentResult,
@@ -18,8 +23,11 @@ import {
   type WakeSenderKind,
 } from "@inkade/core";
 import type { DocumentRepo, RevisionLinkRepo, SpaceRepo, ThreadBindingRepo } from "@inkade/db";
+import { createExecutionContext, type ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
+import type { AiRewriteService } from "./ai-rewrite-service.ts";
+import type { DocumentService } from "./document-service.ts";
 import {
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
@@ -37,6 +45,10 @@ export class HighlightService {
     private readonly sseHub: SseHub,
     private readonly wakeService?: WakeService,
     private readonly threadBindingRepo?: ThreadBindingRepo,
+    private readonly extraDeps?: {
+      readonly documentService?: DocumentService | undefined;
+      readonly aiRewriteService?: AiRewriteService | undefined;
+    },
   ) {}
 
   private get authDeps(): LoadAuthorizedDocumentDeps {
@@ -481,6 +493,224 @@ export class HighlightService {
     return {
       highlight: refreshedHighlight ?? existing,
       comments: updatedComments,
+      wakeEvent,
+      deliveryTarget,
+    };
+  }
+
+  async batchSendHighlights(
+    principal: Principal,
+    documentId: DocumentId,
+    input: ParsedBatchSendHighlightsInput,
+    execCtx?: ExecutionContext,
+  ): Promise<BatchSendHighlightsResult> {
+    const requiredAction = input.mode === "ai_rewrite" ? "write" : "append";
+    const { doc } = await loadAuthorizedActiveDocument(
+      this.authDeps,
+      principal,
+      documentId,
+      requiredAction,
+    );
+
+    if (input.mode === "ai_rewrite" && doc.kind === "outline") {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        "AI batch highlight revision applies to article/clip Markdown documents; outline documents mutate via node operations",
+      );
+    }
+
+    const uniqueIds = [...new Set(input.highlightIds)];
+    const allDocComments = await this.revisionLinkRepo.listDocumentHighlightComments(
+      principal.workspaceId,
+      doc.id,
+    );
+    const commentsByHighlight = new Map<HighlightId, HighlightComment[]>();
+    for (const c of allDocComments) {
+      const list = commentsByHighlight.get(c.highlightId);
+      if (list) list.push(c);
+      else commentsByHighlight.set(c.highlightId, [c]);
+    }
+
+    const matchedItems: Array<{
+      readonly highlight: DocumentHighlight;
+      readonly comments: readonly HighlightComment[];
+    }> = [];
+    for (const hlId of uniqueIds) {
+      const existing = await this.revisionLinkRepo.getDocumentHighlightById(
+        principal.workspaceId,
+        hlId,
+      );
+      if (!existing || existing.documentId !== doc.id) {
+        throw new InkadeError(
+          "NOT_FOUND",
+          `Highlight "${hlId}" not found on document "${doc.id}"`,
+        );
+      }
+      matchedItems.push({
+        highlight: existing,
+        comments: commentsByHighlight.get(existing.id) ?? [],
+      });
+    }
+
+    const markdownSummary = formatHighlightsReviewMarkdown({
+      docTitle: doc.title,
+      contentMarkdown: doc.contentMarkdown,
+      items: matchedItems,
+      instruction: input.instruction,
+      locale: /[\u4e00-\u9fff]/.test(doc.title + doc.contentMarkdown) ? "zh-CN" : "en-US",
+    });
+    const matchedHighlightIds = matchedItems.map((item) => item.highlight.id);
+
+    if (input.mode === "ai_rewrite") {
+      const aiRewrite = this.extraDeps?.aiRewriteService;
+      const documentService = this.extraDeps?.documentService;
+      if (!aiRewrite || !documentService) {
+        throw new InkadeError("INTERNAL_ERROR", "AI batch revision dependencies are unavailable");
+      }
+
+      const anchorScopedPrompt = [
+        "Apply ONLY the requested revisions listed in the numbered highlight review checklist below.",
+        "Preserve all unmarked paragraphs, headings, lists, links, and Markdown syntax verbatim.",
+        "Return ONLY the complete revised Markdown document with no preamble or commentary.",
+        ...(input.instruction?.trim() ? [`Additional instruction: ${input.instruction.trim()}`] : []),
+        "",
+        markdownSummary,
+      ].join("\n");
+
+      const prepared = await aiRewrite.prepareRewrite(principal, {
+        documentId: doc.id,
+        action: "custom",
+        docTitle: doc.title,
+        selectedText: doc.contentMarkdown,
+        prompt: anchorScopedPrompt,
+      });
+
+      let rewrittenMarkdown = "";
+      for await (const event of aiRewrite.streamPreparedRewrite(prepared)) {
+        if (event.type === "done") {
+          rewrittenMarkdown = event.fullText;
+        } else if (event.type === "error") {
+          throw new InkadeError("INTERNAL_ERROR", event.message);
+        }
+      }
+
+      const trimmedRewritten = rewrittenMarkdown.trim();
+      if (!trimmedRewritten) {
+        throw new InkadeError("INTERNAL_ERROR", "AI revision returned empty content");
+      }
+
+      const batchId = createId(ID_PREFIXES.auditBatch);
+      const updatedDocument = await documentService.updateDocument(
+        principal,
+        doc.id,
+        {
+          contentMarkdown: rewrittenMarkdown,
+          expectedVersion: doc.version,
+          changeSummary: `Batch highlight revision (${matchedHighlightIds.length})`,
+        },
+        createExecutionContext({
+          transport: execCtx?.transport ?? "rest",
+          batchId,
+          executionMode: execCtx?.executionMode,
+          bridgeContext: execCtx?.bridgeContext,
+        }),
+      );
+
+      return {
+        mode: "ai_rewrite",
+        documentId: doc.id,
+        matchedHighlightIds,
+        markdownSummary,
+        batchId,
+        updatedDocument,
+      };
+    }
+
+    if (!this.wakeService) {
+      throw new InkadeError("INTERNAL_ERROR", "WakeService is unavailable");
+    }
+
+    let targetBindingId = input.bindingId ?? null;
+    let deliveryTarget: HighlightWakeDeliveryTarget = "unowned";
+
+    if (targetBindingId) {
+      deliveryTarget = "bound_session";
+    } else if (input.bridgeSessionId) {
+      deliveryTarget = "bridge_session";
+    } else if (this.threadBindingRepo) {
+      const boundCandidate = matchedItems.find((item) => item.highlight.bindingId)?.highlight.bindingId;
+      if (boundCandidate) {
+        const existingBinding = await this.threadBindingRepo.getThreadBindingById(
+          principal.workspaceId,
+          boundCandidate,
+        );
+        if (
+          existingBinding &&
+          existingBinding.documentId === doc.id &&
+          existingBinding.status !== "archived"
+        ) {
+          targetBindingId = existingBinding.id;
+          deliveryTarget = "bound_session";
+        }
+      }
+      if (!targetBindingId) {
+        const docBindings = await this.threadBindingRepo.listThreadBindings(principal.workspaceId, {
+          documentId: doc.id,
+        });
+        const preferred =
+          docBindings.find((b) => b.status === "running") ??
+          docBindings.find((b) => b.status === "waiting_input") ??
+          docBindings.find((b) => b.status === "queued");
+        if (preferred) {
+          targetBindingId = preferred.id;
+          deliveryTarget = "bound_session";
+        }
+      }
+    }
+
+    const senderKind: WakeSenderKind =
+      input.senderType === "collaborator"
+        ? "collaborator"
+        : principal.kind === "user"
+          ? "owner"
+          : "system";
+    const senderName =
+      input.senderName?.trim() ||
+      (senderKind === "collaborator"
+        ? "Collaborator"
+        : principal.kind === "user"
+          ? "Owner"
+          : principal.tokenName || "Agent");
+
+    const wakeEvent = await this.wakeService.enqueueWake(principal, {
+      documentId: doc.id,
+      bindingId: targetBindingId,
+      bridgeSessionId: targetBindingId ? null : (input.bridgeSessionId ?? null),
+      highlightId: matchedHighlightIds[0] ?? null,
+      reason: deliveryTarget === "unowned" ? "unowned_request" : "comment_sent",
+      senderKind,
+      senderName,
+      summary: `Batch review (${matchedHighlightIds.length} highlights): ${doc.title}`.slice(0, 120),
+      messageText: markdownSummary,
+    });
+
+    const unsentCommentIds = matchedItems.flatMap((item) =>
+      item.comments.filter((c) => c.sentToAgentAt === null).map((c) => c.id),
+    );
+    if (unsentCommentIds.length > 0) {
+      await this.revisionLinkRepo.markHighlightCommentsSentToAgent(
+        principal.workspaceId,
+        unsentCommentIds,
+        wakeEvent.id,
+        wakeEvent.createdAt,
+      );
+    }
+
+    return {
+      mode: "agent_dispatch",
+      documentId: doc.id,
+      matchedHighlightIds,
+      markdownSummary,
       wakeEvent,
       deliveryTarget,
     };

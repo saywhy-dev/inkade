@@ -248,6 +248,8 @@ function DocumentDetailStage({
         isDirty={state.isDirty}
         isReadOnly={state.isReadOnly}
         onAddHighlightComment={state.handleAddHighlightComment}
+        batchSendingHighlights={state.batchSendHighlightsMutation.isPending}
+        onBatchSendHighlights={state.handleBatchSendHighlights}
         onAiRewriteStream={({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
           client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal })
         }
@@ -348,7 +350,9 @@ function DocumentDetailStage({
     <ArticleReader
       activeHighlightId={state.activeHighlightId}
       agentActions={{
+        batchSendingHighlights: state.batchSendHighlightsMutation.isPending,
         onAskAgent: (anchor) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: anchor.quote, defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) }),
+        onBatchSendHighlights: state.handleBatchSendHighlights,
         onMarkAgentUpdateRead: () => state.markAgentReadMutation.mutate(),
         onOpenBinding: (binding) => state.openBindingTarget(binding),
         onSendToAgent: state.handleSendHighlightToAgent,

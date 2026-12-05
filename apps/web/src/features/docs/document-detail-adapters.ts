@@ -168,11 +168,18 @@ export function selectDocumentReviewPanelsProps(
       onReviewModeChange: state.setReviewMode,
       onApplyResolved: (resolved) => {
         if (!doc) return;
+        const toResolve = state.pendingReviewHighlightIds;
         state.saveMutation.mutate(
           { targetDocId: doc.id, markdown: resolved, expectedVersion: doc.version },
           {
             onSuccess: () => {
               state.setShowAgentDiff(false);
+              if (toResolve.length > 0) {
+                state.setPendingReviewHighlightIds([]);
+                for (const hlId of toResolve) {
+                  state.resolveHighlightMutation.mutate({ highlightId: hlId, documentId: doc.id });
+                }
+              }
               inkadeNotifier.success(t("document.reviewApplySuccess"));
             },
           },

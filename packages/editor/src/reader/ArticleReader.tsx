@@ -90,6 +90,8 @@ export interface ArticleReaderProps {
 
 function ReaderMarginaliaSlot({
   mode,
+  docTitle,
+  docMarkdown,
   highlights,
   bindings,
   commentsByHighlightId,
@@ -108,6 +110,8 @@ function ReaderMarginaliaSlot({
   onJumpToHighlight,
 }: {
   readonly mode: "inline" | "rail";
+  readonly docTitle: string;
+  readonly docMarkdown: string;
   readonly highlights: readonly DocumentHighlight[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
@@ -129,15 +133,19 @@ function ReaderMarginaliaSlot({
     <MarginaliaOverlay
       activeHighlightId={activeHighlightId}
       anchorPositions={anchorPositions}
+      batchSending={agentActions?.batchSendingHighlights}
       bindings={bindings}
       bridgeSessions={bridgeSessions}
       commentsByHighlightId={commentsByHighlightId}
       deliveryReceipts={deliveryReceipts}
+      docMarkdown={docMarkdown}
+      docTitle={docTitle}
       highlights={highlights}
       hoveredHighlightId={hoveredHighlightId}
       mode={mode}
       onAddComment={highlightActions?.onAddComment}
       onAskFromHighlight={agentActions?.onAskAgent ? (hl) => agentActions.onAskAgent?.({ quote: hl.quote }) : undefined}
+      onBatchSendHighlights={agentActions?.onBatchSendHighlights}
       onHoverHighlight={onHoverHighlight}
       onDeleteHighlight={highlightActions?.onDelete}
       onOpenBinding={agentActions?.onOpenBinding}
@@ -310,6 +318,8 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const paperMode = ctrl.prefs.paper;
   const hasMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
   const marginaliaProps = {
+    docTitle: doc.title,
+    docMarkdown: doc.contentMarkdown,
     highlights,
     bindings,
     commentsByHighlightId,

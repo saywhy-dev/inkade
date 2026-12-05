@@ -32,12 +32,14 @@ import { FileSendIcon } from "@solar-icons/react/linear/file-send";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useRef, useState } from "react";
 import { MasterListPane } from "../shell/MasterListPane.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
@@ -150,6 +152,13 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           bulkTagPopoverOpen={bulkTagPopoverOpen}
           movePending={bulkMoveSpaceMutation.isPending}
           onBulkAddTag={(tag) => bulkAddTagMutation.mutate(tag)}
+          onBulkAsk={() =>
+            useWorkspaceShellStore.getState().openAskWithScope({
+              contextMode: "documents",
+              selectedDocIds: selectedDocs.map((d) => d.id),
+              strictGrounded: true,
+            })
+          }
           onBulkMoveSpace={(targetSpaceId) => bulkMoveSpaceMutation.mutate(targetSpaceId)}
           onBulkPin={(nextPinned) => bulkPinMutation.mutate(nextPinned)}
           onBulkTagDraftChange={setBulkTagDraft}
@@ -343,6 +352,39 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
+                <MenuItem
+                  data-testid="library-menu-ask-view"
+                  onClick={() => {
+                    const store = useWorkspaceShellStore.getState();
+                    if (activeSavedView) {
+                      store.openAskWithScope({
+                        contextMode: "savedView",
+                        savedViewId: activeSavedView.id,
+                        strictGrounded: true,
+                      });
+                    } else if (activeSpace) {
+                      store.openAskWithScope({
+                        contextMode: "space",
+                        spaceId: activeSpace.id,
+                        strictGrounded: true,
+                      });
+                    } else if (tagFilter) {
+                      store.openAskWithScope({
+                        contextMode: "tag",
+                        tag: tagFilter,
+                        strictGrounded: true,
+                      });
+                    } else {
+                      store.openAskWithScope({
+                        contextMode: "all",
+                        strictGrounded: true,
+                      });
+                    }
+                  }}
+                >
+                  <SparklesIcon />
+                  <span>{t("library.askCurrentView")}</span>
+                </MenuItem>
                 {!isReadOnly && (
                   <MenuItem
                     disabled={uploadingPdf}

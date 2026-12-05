@@ -5,6 +5,7 @@ import {
   type AuditBatchId,
   type BatchOutlineNodesResult,
   type BatchRollbackConflict,
+  type BatchSendHighlightsMode,
   type BridgeSessionId,
   type CreateOutlineNodeInput,
   type DocumentId,
@@ -99,6 +100,11 @@ export interface UseDocumentDetailMutationsOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
+  readonly onBatchRevisionReady?: ((input: {
+    readonly updatedDocument: DocumentRecord;
+    readonly matchedHighlightIds: readonly HighlightId[];
+  }) => void) | undefined;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
   readonly setUndoBatchConflict: React.Dispatch<
     React.SetStateAction<{
@@ -128,6 +134,8 @@ export function useDocumentDetailMutations({
   setIsDirty,
   setAutosaveStatus,
   setShowAgentDiff,
+  setReviewMode,
+  onBatchRevisionReady,
   onSaveSuccess,
   setUndoBatchConflict,
 }: UseDocumentDetailMutationsOptions) {
@@ -609,6 +617,63 @@ export function useDocumentDetailMutations({
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
   });
 
+  const batchSendHighlightsMutation = useMutation({
+    mutationFn: (payload: {
+      readonly targetDocId: DocumentId;
+      readonly highlightIds: readonly HighlightId[];
+      readonly mode: BatchSendHighlightsMode;
+    }) =>
+      client.highlights.batchSend(payload.targetDocId, {
+        highlightIds: [...payload.highlightIds],
+        mode: payload.mode,
+      }),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: inkadeQueryKeys.commentThreads(result.documentId),
+      });
+      if (result.mode === "ai_rewrite" && result.updatedDocument) {
+        queryClient.setQueryData(
+          inkadeQueryKeys.document(result.documentId),
+          result.updatedDocument,
+        );
+        void queryClient.invalidateQueries({
+          queryKey: inkadeQueryKeys.revisions(result.documentId),
+        });
+        onBatchRevisionReady?.({
+          updatedDocument: result.updatedDocument,
+          matchedHighlightIds: result.matchedHighlightIds,
+        });
+        setReviewMode?.("inline");
+        setShowAgentDiff(true);
+        inkadeNotifier.success(
+          t("document.batchAiReviseReadyToast", { count: result.matchedHighlightIds.length }),
+        );
+        return;
+      }
+      inkadeNotifier.success(
+        result.deliveryTarget === "unowned"
+          ? t("document.batchSentToAgentUnownedToast", { count: result.matchedHighlightIds.length })
+          : t("document.batchSentToAgentBoundToast", { count: result.matchedHighlightIds.length }),
+      );
+    },
+    onError: (err) => inkadeNotifier.error(t("document.batchSendFailedToast"), err),
+  });
+
+  const handleBatchSendHighlights = useCallback(
+    async (input: {
+      readonly highlightIds: readonly HighlightId[];
+      readonly mode: BatchSendHighlightsMode;
+    }) => {
+      if (!documentId || input.highlightIds.length === 0) return;
+      await batchSendHighlightsMutation.mutateAsync({
+        targetDocId: documentId,
+        highlightIds: input.highlightIds,
+        mode: input.mode,
+      });
+    },
+    [batchSendHighlightsMutation, documentId],
+  );
+
   const handleAddHighlightComment = useCallback(
     async (highlightId: HighlightId, bodyMarkdown: string) => {
       if (!documentId) return;
@@ -813,6 +878,8 @@ export function useDocumentDetailMutations({
     sendHighlightToAgentMutation,
     resolveHighlightMutation,
     reopenHighlightMutation,
+    batchSendHighlightsMutation,
+    handleBatchSendHighlights,
     handleAddHighlightComment,
     handleSendHighlightToAgent,
     createMissingDocMutation,

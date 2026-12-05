@@ -350,6 +350,21 @@ export interface SendHighlightToAgentResult {
   readonly deliveryTarget: HighlightWakeDeliveryTarget;
 }
 
+export const BATCH_SEND_HIGHLIGHTS_MODES = ["agent_dispatch", "ai_rewrite"] as const;
+export type BatchSendHighlightsMode = (typeof BATCH_SEND_HIGHLIGHTS_MODES)[number];
+export const batchSendHighlightsModeSchema = z.enum(BATCH_SEND_HIGHLIGHTS_MODES);
+
+export interface BatchSendHighlightsResult {
+  readonly mode: BatchSendHighlightsMode;
+  readonly documentId: DocumentId;
+  readonly matchedHighlightIds: readonly HighlightId[];
+  readonly markdownSummary: string;
+  readonly wakeEvent?: WakeEnvelope | undefined;
+  readonly deliveryTarget?: HighlightWakeDeliveryTarget | undefined;
+  readonly batchId?: AuditBatchId | undefined;
+  readonly updatedDocument?: DocumentRecord | undefined;
+}
+
 export interface ShareLink {
   readonly id: ShareLinkId;
   readonly workspaceId: WorkspaceId;
@@ -559,6 +574,18 @@ export const sendHighlightToAgentInputSchema = z.object({
 });
 export type SendHighlightToAgentInput = z.input<typeof sendHighlightToAgentInputSchema>;
 export type ParsedSendHighlightToAgentInput = z.infer<typeof sendHighlightToAgentInputSchema>;
+
+export const batchSendHighlightsInputSchema = z.object({
+  highlightIds: z.array(highlightIdSchema).min(1).max(50),
+  mode: batchSendHighlightsModeSchema.default("agent_dispatch"),
+  bindingId: threadBindingIdSchema.nullable().optional(),
+  bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
+  instruction: z.string().trim().max(4000).optional(),
+  senderType: z.enum(["owner", "collaborator"]).optional(),
+  senderName: z.string().trim().min(1).max(120).optional(),
+});
+export type BatchSendHighlightsInput = z.input<typeof batchSendHighlightsInputSchema>;
+export type ParsedBatchSendHighlightsInput = z.infer<typeof batchSendHighlightsInputSchema>;
 
 export const updateViewerContextInputSchema = z.object({
   documentId: documentIdSchema.nullable(),

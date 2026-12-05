@@ -1,5 +1,7 @@
 import type {
   ApplyDocumentTemplateInput,
+  BatchSendHighlightsInput,
+  BatchSendHighlightsResult,
   ClipLookupResult,
   CreateDocumentHighlightInput,
   CreateDocumentTemplateInput,
@@ -71,6 +73,10 @@ export interface HighlightsResource {
     highlightId: HighlightId,
     input?: SendHighlightToAgentInput,
   ): Promise<SendHighlightToAgentResult>;
+  batchSend(
+    documentId: DocumentId,
+    input: BatchSendHighlightsInput,
+  ): Promise<BatchSendHighlightsResult>;
   resolve(highlightId: HighlightId): Promise<DocumentHighlight>;
   reopen(highlightId: HighlightId): Promise<DocumentHighlight>;
 }
@@ -189,6 +195,16 @@ export function createHighlightsResource(transport: InkadeHttpTransport): Highli
     sendToAgent(highlightId, input = {}) {
       return transport.requestJson<SendHighlightToAgentResult>(
         `/api/v1/highlights/${encodeURIComponent(highlightId)}/send-to-agent`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      );
+    },
+
+    batchSend(documentId, input) {
+      return transport.requestJson<BatchSendHighlightsResult>(
+        `/api/v1/documents/${encodeURIComponent(documentId)}/highlights/batch-send`,
         {
           method: "POST",
           body: JSON.stringify(input),

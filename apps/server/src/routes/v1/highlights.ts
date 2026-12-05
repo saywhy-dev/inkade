@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import {
   asDocumentId,
   asHighlightId,
+  batchSendHighlightsInputSchema,
   createDocumentHighlightInputSchema,
   createHighlightCommentInputSchema,
   sendHighlightToAgentInputSchema,
@@ -99,6 +100,20 @@ export function registerHighlightRoutes(
         c.req.valid("json"),
       );
       return c.json(result, 201);
+    },
+  );
+
+  router.post(
+    "/documents/:id/highlights/batch-send",
+    zValidate("json", batchSendHighlightsInputSchema),
+    async (c) => {
+      const result = await services.highlight.batchSendHighlights(
+        c.get("principal"),
+        asDocumentId(c.req.param("id")),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return c.json(result);
     },
   );
 

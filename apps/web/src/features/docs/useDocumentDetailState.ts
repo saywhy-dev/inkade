@@ -271,6 +271,9 @@ export function useDocumentDetailState({
   const [selectedReaderQuote, setSelectedReaderQuote] = useState<string | null>(null);
   const [showAgentDiff, setShowAgentDiff] = useState(false);
   const [reviewMode, setReviewMode] = useState<"inline" | "diff">("inline");
+  const [pendingReviewHighlightIds, setPendingReviewHighlightIds] = useState<readonly HighlightId[]>(
+    [],
+  );
   const [undoBatchConflict, setUndoBatchConflict] = useState<{
     readonly batchId: AuditBatchId;
     readonly conflicts: readonly BatchRollbackConflict[];
@@ -967,6 +970,18 @@ export function useDocumentDetailState({
     setIsDirty,
     setAutosaveStatus,
     setShowAgentDiff,
+    setReviewMode,
+    onBatchRevisionReady: ({ updatedDocument, matchedHighlightIds }) => {
+      const nextBody = stripLeadingDuplicateTitle(
+        updatedDocument.contentMarkdown,
+        updatedDocument.title,
+      );
+      latestDraftRef.current = nextBody;
+      setDraftMarkdown(nextBody);
+      setIsDirty(false);
+      setAutosaveStatus("saved");
+      setPendingReviewHighlightIds(matchedHighlightIds);
+    },
     onSaveSuccess: (updated) => onSaveSuccessRef.current?.(updated),
     setUndoBatchConflict,
   });
@@ -1144,6 +1159,8 @@ export function useDocumentDetailState({
     setShowAgentDiff,
     reviewMode,
     setReviewMode,
+    pendingReviewHighlightIds,
+    setPendingReviewHighlightIds,
     undoBatchConflict,
     setUndoBatchConflict,
     quietSessionDocKey,

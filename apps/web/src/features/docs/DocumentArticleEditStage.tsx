@@ -1,6 +1,7 @@
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
+  BatchSendHighlightsMode,
   BridgeSessionId,
   BridgeSessionRecord,
   DocumentArtifactId,
@@ -43,6 +44,11 @@ export interface DocumentArticleEditStageProps {
   readonly highlightStatusFilter: MarginaliaStatusFilter;
   readonly replyingHighlightId: HighlightId | null;
   readonly sendingHighlightId: HighlightId | null;
+  readonly batchSendingHighlights?: boolean | undefined;
+  readonly onBatchSendHighlights?: ((input: {
+    readonly highlightIds: readonly HighlightId[];
+    readonly mode: BatchSendHighlightsMode;
+  }) => void | Promise<unknown>) | undefined;
   readonly editorAnchorPositions: readonly MarginaliaAnchorPosition[];
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
@@ -117,13 +123,17 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
   const sharedMarginaliaProps = {
     activeHighlightId: props.activeHighlightId,
     anchorPositions: props.editorAnchorPositions,
+    batchSending: props.batchSendingHighlights,
     bindings,
     bridgeSessions: props.bridgeSessions,
     commentsByHighlightId: props.commentsByHighlightId,
     deliveryReceipts: props.deliveryReceipts,
+    docMarkdown: doc.contentMarkdown,
+    docTitle: doc.title,
     highlights,
     onAddComment: props.onAddHighlightComment,
     onAskFromHighlight: props.onAskFromHighlight,
+    onBatchSendHighlights: props.onBatchSendHighlights,
     onDeleteHighlight: props.onDeleteHighlight,
     onOpenBinding: props.onOpenBinding,
     onReopenHighlight: props.onReopenHighlight,

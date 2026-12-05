@@ -1,6 +1,7 @@
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
+  BatchSendHighlightsMode,
   BridgeSessionId,
   DocumentArtifactId,
   DocumentRecord,
@@ -47,6 +48,11 @@ export interface ArticleReaderAgentActions {
       readonly bodyMarkdown?: string | undefined;
     },
   ) => void | Promise<unknown>) | undefined;
+  readonly onBatchSendHighlights?: ((input: {
+    readonly highlightIds: readonly HighlightId[];
+    readonly mode: BatchSendHighlightsMode;
+  }) => void | Promise<unknown>) | undefined;
+  readonly batchSendingHighlights?: boolean | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onMarkAgentUpdateRead?: (() => void) | undefined;
   readonly onViewDiff?: (() => void) | undefined;

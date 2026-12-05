@@ -243,6 +243,15 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     audit,
     attachment,
   );
+  const aiRewrite = new AiRewriteService(
+    {
+      aiConfigRepo: deps.repos.aiConfig,
+      documentRepo: deps.repos.document,
+      spaceRepo: deps.repos.space,
+    },
+    audit,
+    deps.aiRewriteTransport,
+  );
   const highlight = new HighlightService(
     deps.repos.revisionLink,
     deps.repos.document,
@@ -250,6 +259,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.sseHub,
     wake,
     deps.repos.threadBinding,
+    {
+      documentService: document,
+      aiRewriteService: aiRewrite,
+    },
   );
   const template = new TemplateService(
     {
@@ -318,15 +331,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     resolveDns: deps.clipperResolveDns,
     fetchFn: deps.clipperFetch,
   });
-  const aiRewrite = new AiRewriteService(
-    {
-      aiConfigRepo: deps.repos.aiConfig,
-      documentRepo: deps.repos.document,
-      spaceRepo: deps.repos.space,
-    },
-    audit,
-    deps.aiRewriteTransport,
-  );
   const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
   const task = new TaskService(
     {
@@ -360,6 +364,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
+      revisionLinkRepo: deps.repos.revisionLink,
       workspaceRepo: deps.repos.workspace,
       semanticSearch,
       viewQuery,

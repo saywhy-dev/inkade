@@ -1,7 +1,9 @@
 import type {
   AskContextMode,
+  AskSynthesisDepth,
   DocumentId,
   DocumentSummary,
+  HighlightId,
   SavedView,
   SemanticSearchMode,
   Space,
@@ -11,12 +13,16 @@ import {
   Badge,
   cn,
   Input,
+  SegmentedControl,
+  SegmentedControlItem,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
+  Switch,
 } from "@inkade/ui";
+import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 
 export interface AskScopeFilterState {
@@ -26,7 +32,10 @@ export interface AskScopeFilterState {
   readonly selectedTag: string;
   readonly docSearchQuery: string;
   readonly selectedDocIds: readonly DocumentId[];
+  readonly highlightIds: readonly HighlightId[];
   readonly searchMode: SemanticSearchMode;
+  readonly strictGrounded: boolean;
+  readonly depth: AskSynthesisDepth;
 }
 
 export const INITIAL_ASK_SCOPE_STATE: AskScopeFilterState = {
@@ -36,7 +45,10 @@ export const INITIAL_ASK_SCOPE_STATE: AskScopeFilterState = {
   selectedTag: "",
   docSearchQuery: "",
   selectedDocIds: [],
+  highlightIds: [],
   searchMode: "hybrid",
+  strictGrounded: false,
+  depth: "concise",
 };
 
 function AskModeSelectRow({
@@ -67,7 +79,12 @@ function AskModeSelectRow({
         <div className="w-40">
           <Select
             onValueChange={(val) => {
-              if (val === "all" || val === "space" || val === "tag" || val === "savedView" || val === "documents") onPatchScope({ contextMode: val });
+              if (val === "all" || val === "space" || val === "tag" || val === "savedView" || val === "documents") {
+                onPatchScope({
+                  contextMode: val,
+                  ...(val === "documents" ? { strictGrounded: true } : {}),
+                });
+              }
             }}
             value={scope.contextMode}
           >
@@ -125,6 +142,54 @@ export function AskScopeControls({
   return (
     <div className="flex flex-col gap-2.5 rounded-xl border bg-card/60 p-3">
       <AskModeSelectRow onPatchScope={onPatchScope} scope={scope} />
+
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border/50 pt-2">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+          <Switch
+            aria-label={t("ask.strictGroundedLabel")}
+            checked={scope.strictGrounded}
+            data-testid="ask-strict-grounded-switch"
+            onCheckedChange={(checked) => onPatchScope({ strictGrounded: checked })}
+          />
+          <span className="font-medium">{t("ask.strictGroundedLabel")}</span>
+        </label>
+
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {t("ask.depthLabel")}
+          </span>
+          <SegmentedControl data-testid="ask-depth-control" size="sm">
+            <SegmentedControlItem
+              onClick={() => onPatchScope({ depth: "concise" })}
+              pressed={scope.depth === "concise"}
+            >
+              {t("ask.depthConcise")}
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              onClick={() => onPatchScope({ depth: "detailed" })}
+              pressed={scope.depth === "detailed"}
+            >
+              {t("ask.depthDetailed")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+      </div>
+
+      {scope.highlightIds.length > 0 ? (
+        <div className="flex items-center gap-1.5" data-testid="ask-highlight-scope-badge">
+          <Badge className="gap-1" size="sm" variant="info">
+            <span>{t("ask.lockedHighlightsCount", { count: scope.highlightIds.length })}</span>
+            <button
+              aria-label={t("ask.clearHighlightScopeAria")}
+              className="inline-flex cursor-pointer items-center text-current/80 hover:text-current"
+              onClick={() => onPatchScope({ highlightIds: [] })}
+              type="button"
+            >
+              <CloseIcon className="size-2.5" />
+            </button>
+          </Badge>
+        </div>
+      ) : null}
 
       {scope.contextMode === "space" ? (
         <Select onValueChange={(v) => onPatchScope({ selectedSpaceId: v ?? "" })} value={scope.selectedSpaceId}>

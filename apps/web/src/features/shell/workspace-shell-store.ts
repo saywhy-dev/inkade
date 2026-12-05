@@ -1,8 +1,12 @@
 import type {
+  AskContextMode,
+  AskSynthesisDepth,
   DocumentId,
+  HighlightId,
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
   PublicSiteSourceType,
+  SavedViewId,
   SelectionAnchor,
   Space,
   SpaceId,
@@ -34,6 +38,18 @@ export interface ShellQuickCapturePrefill {
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
+}
+
+export interface ShellAskPrefill {
+  readonly contextMode: AskContextMode;
+  readonly spaceId?: SpaceId | undefined;
+  readonly savedViewId?: SavedViewId | undefined;
+  readonly tag?: string | undefined;
+  readonly selectedDocIds?: readonly DocumentId[] | undefined;
+  readonly highlightIds?: readonly HighlightId[] | undefined;
+  readonly strictGrounded?: boolean | undefined;
+  readonly depth?: AskSynthesisDepth | undefined;
+  readonly question?: string | undefined;
 }
 
 export interface ShellGardenPresetSource {
@@ -106,6 +122,7 @@ export interface WorkspaceShellState {
   readonly settingsModalSection: SettingsSectionId;
   readonly quickCaptureOpen: boolean;
   readonly quickCapturePrefill: ShellQuickCapturePrefill | null;
+  readonly askPrefill: ShellAskPrefill | null;
   readonly spaceDialog: {
     readonly open: boolean;
     readonly editingSpace?: Space | null | undefined;
@@ -148,6 +165,8 @@ export interface WorkspaceShellState {
   readonly setSettingsModalOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   readonly openQuickCapture: (prefill?: ShellQuickCapturePrefill) => void;
   readonly setQuickCaptureOpen: (open: boolean) => void;
+  readonly openAskWithScope: (prefill: ShellAskPrefill) => void;
+  readonly clearAskPrefill: () => void;
   readonly openCreateSpaceDialog: (options?: {
     readonly defaultParentId?: SpaceId | null | undefined;
   }) => void;
@@ -182,6 +201,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
   settingsModalSection: DEFAULT_SETTINGS_SECTION,
   quickCaptureOpen: false,
   quickCapturePrefill: null,
+  askPrefill: null,
   spaceDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
@@ -292,6 +312,15 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
           }
         : {}),
     })),
+
+  openAskWithScope: (prefill) =>
+    set({
+      mobileNavOpen: false,
+      askPrefill: prefill,
+      activeRightRail: "ask",
+    }),
+
+  clearAskPrefill: () => set({ askPrefill: null }),
 
   openCreateSpaceDialog: (options) =>
     set({

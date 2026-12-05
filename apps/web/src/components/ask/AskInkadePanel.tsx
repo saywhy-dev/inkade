@@ -29,6 +29,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { AskResultsPane } from "./AskResultsPane.tsx";
 import {
@@ -142,6 +143,33 @@ export function AskInkadePanel({
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const [question, setQuestion] = useState("");
   const [scope, setScope] = useState<AskScopeFilterState>(INITIAL_ASK_SCOPE_STATE);
+  const askPrefill = useWorkspaceShellStore((s) => s.askPrefill);
+  const clearAskPrefill = useWorkspaceShellStore((s) => s.clearAskPrefill);
+
+  useEffect(() => {
+    if (!askPrefill) return;
+    setScope((prev) => ({
+      ...prev,
+      contextMode: askPrefill.contextMode,
+      selectedSpaceId: askPrefill.spaceId ?? "",
+      selectedViewId: askPrefill.savedViewId ?? "",
+      selectedTag: askPrefill.tag ?? "",
+      selectedDocIds: askPrefill.selectedDocIds ? [...askPrefill.selectedDocIds] : [],
+      highlightIds: askPrefill.highlightIds ? [...askPrefill.highlightIds] : [],
+      strictGrounded:
+        askPrefill.strictGrounded ??
+        (askPrefill.contextMode === "documents" || (askPrefill.highlightIds?.length ?? 0) > 0),
+      depth: askPrefill.depth ?? prev.depth,
+    }));
+    if (askPrefill.contextMode === "documents" || (askPrefill.highlightIds?.length ?? 0) > 0) {
+      setActiveDocChipEnabled(false);
+    }
+    if (askPrefill.question) {
+      setQuestion(askPrefill.question);
+    }
+    clearAskPrefill();
+  }, [askPrefill, clearAskPrefill]);
+
   const targetLanguage: "zh-CN" | "en-US" = i18n.language === "en-US" || i18n.language.startsWith("en") ? "en-US" : "zh-CN";
   const { state: streamState, runAsk, stopStream, clearStream } = useAskStream(targetLanguage);
 
@@ -176,7 +204,7 @@ export function AskInkadePanel({
       ]),
     ].slice(0, 10);
     const effectiveScope: AskScopeFilterState =
-      mergedDocIds.length > 0 && scope.contextMode === "all"
+      mergedDocIds.length > 0 && scope.contextMode === "all" && scope.highlightIds.length === 0
         ? { ...scope, contextMode: "documents", selectedDocIds: mergedDocIds }
         : mergedDocIds.length > scope.selectedDocIds.length && scope.contextMode === "documents"
           ? { ...scope, selectedDocIds: mergedDocIds }
@@ -196,12 +224,42 @@ export function AskInkadePanel({
 
   const markdownExport = useMemo(() => {
     const lines = [`## ${t("ask.articleQuestionHeading")}`, "", streamState.submittedQuestion, "", `## ${t("ask.articleAnswerHeading")}`, "", streamState.answerText.trim()];
+    const referencedTitles = new Set<string>();
     if (streamState.citations.length > 0) {
       lines.push("", `## ${t("ask.articleCitationsHeading")}`, "");
-      for (const c of streamState.citations) lines.push(`- [${c.index}] [[${c.title}]]${c.headingPath ? ` — ${c.headingPath}` : ""}`);
+      for (const c of streamState.citations) {
+        referencedTitles.add(c.title);
+        lines.push(`- [${c.index}] [[${c.title}]]${c.headingPath ? ` — ${c.headingPath}` : ""}`);
+      }
+    }
+    const extraSourceDocs = activeDocs.filter(
+      (d) => scope.selectedDocIds.includes(d.id) && !referencedTitles.has(d.title),
+    );
+    if (extraSourceDocs.length > 0) {
+      lines.push("", `## ${t("ask.articleSourceDocsHeading")}`, "");
+      for (const doc of extraSourceDocs) {
+        lines.push(`- [[${resolveDocumentDisplayTitle(doc, t("common.untitled"))}]]`);
+      }
     }
     return lines.join("\n");
-  }, [streamState.answerText, streamState.citations, streamState.submittedQuestion, t]);
+  }, [activeDocs, scope.selectedDocIds, streamState.answerText, streamState.citations, streamState.submittedQuestion, t]);
+
+  const synthesisTemplates = useMemo(
+    () => [
+      { key: "matrix", label: t("ask.templateMatrixLabel"), prompt: t("ask.templateMatrixPrompt") },
+      { key: "consensus", label: t("ask.templateConsensusLabel"), prompt: t("ask.templateConsensusPrompt") },
+      { key: "deep", label: t("ask.templateDeepSummaryLabel"), prompt: t("ask.templateDeepSummaryPrompt") },
+      { key: "actions", label: t("ask.templateActionsLabel"), prompt: t("ask.templateActionsPrompt") },
+    ],
+    [t],
+  );
+
+  const isMultiSourceScope =
+    scope.selectedDocIds.length > 0 ||
+    scope.highlightIds.length > 0 ||
+    scope.contextMode === "space" ||
+    scope.contextMode === "savedView" ||
+    scope.contextMode === "tag";
 
   const { saveArticleMutation, sendAdeMutation } = useAskSaveActions({ streamState, scope, spaces, markdownExport, onClose });
   const isStreaming = streamState.phase === "streaming";
@@ -229,6 +287,26 @@ export function AskInkadePanel({
         suggestions={[t("ask.suggestion1"), t("ask.suggestion2"), t("ask.suggestion3")]}
       />
       <form className="flex flex-col gap-2 rounded-xl border border-border bg-card p-2.5 shadow-[var(--shadow-card)] transition-colors focus-within:border-foreground/30" onSubmit={(e) => { e.preventDefault(); void submitQuestion(question); }}>
+        {isMultiSourceScope && !isStreaming ? (
+          <div className="flex flex-wrap items-center gap-1 px-0.5" data-testid="ask-synthesis-templates">
+            {synthesisTemplates.map((tpl) => (
+              <button
+                className="cursor-pointer rounded-full border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground"
+                key={tpl.key}
+                onClick={() => {
+                  const nextScope: AskScopeFilterState =
+                    tpl.key === "deep" ? { ...scope, depth: "detailed" } : scope;
+                  if (tpl.key === "deep") setScope(nextScope);
+                  setQuestion(tpl.prompt);
+                  void runAsk(tpl.prompt, nextScope);
+                }}
+                type="button"
+              >
+                {tpl.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {attachedRouteDoc ? (
           <div className="flex flex-wrap items-center gap-1.5 px-1">
             <Badge className="gap-1" size="sm" variant="info">

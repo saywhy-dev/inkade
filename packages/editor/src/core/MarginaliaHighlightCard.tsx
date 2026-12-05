@@ -11,7 +11,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn } from "@inkade/ui";
+import { Badge, Button, Checkbox, cn } from "@inkade/ui";
 import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
 import { InkadeRichText } from "../render/InkadeRichText.tsx";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
@@ -46,6 +46,10 @@ export interface MarginaliaHighlightCardProps {
   readonly isActive: boolean;
   readonly isHovered?: boolean | undefined;
   readonly isDimmed?: boolean | undefined;
+  readonly isDrifted?: boolean | undefined;
+  readonly selectable?: boolean | undefined;
+  readonly isSelected?: boolean | undefined;
+  readonly onToggleSelected?: ((highlightId: HighlightId) => void) | undefined;
   readonly isEditing: boolean;
   readonly isExpanded: boolean;
   readonly isSending: boolean;
@@ -86,6 +90,10 @@ function HighlightCardHeader({
   highlight: hl,
   readOnly,
   isResolved,
+  isDrifted,
+  selectable,
+  isSelected,
+  onToggleSelected,
   onSelectHighlight,
   onResolveHighlight,
   onReopenHighlight,
@@ -97,6 +105,10 @@ function HighlightCardHeader({
   MarginaliaHighlightCardProps,
   | "highlight"
   | "readOnly"
+  | "isDrifted"
+  | "selectable"
+  | "isSelected"
+  | "onToggleSelected"
   | "onSelectHighlight"
   | "onResolveHighlight"
   | "onReopenHighlight"
@@ -110,11 +122,22 @@ function HighlightCardHeader({
 
   return (
     <div className="mb-1.5 flex items-center justify-between gap-1.5">
-      <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
-        <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
-        <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
-      </button>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {selectable && !readOnly && !isResolved && onToggleSelected && (
+          <Checkbox
+            aria-label={t("reader.selectHighlightForBatchAria")}
+            checked={Boolean(isSelected)}
+            data-testid={`marginalia-select-${hl.id}`}
+            onCheckedChange={() => onToggleSelected(hl.id)}
+          />
+        )}
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
+          <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
+          <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
+        </button>
+      </div>
       <div className="flex shrink-0 items-center gap-0.5">
+        {isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
         {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
         {!readOnly && !isResolved && onResolveHighlight && (
           <Button aria-label={t("reader.resolveThread")} onClick={() => onResolveHighlight(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost">

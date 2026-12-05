@@ -11,12 +11,15 @@ import {
   type AskCitation,
   type AskRequestInput,
   type AskStreamEvent,
+  type AskSynthesisDepth,
+  type DocumentHighlight,
   type DocumentId,
   type DocumentRecord,
+  type HighlightId,
   type ParsedAskRequestInput,
   type SpaceId,
 } from "@inkade/core";
-import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
+import type { AiConfigRepo, DocumentRepo, RevisionLinkRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
 import type { Principal } from "../types.ts";
 import {
@@ -59,26 +62,48 @@ export interface PreparedAskContext {
   readonly fallbackMode: boolean;
 }
 
+export interface ValidatedAskHighlight {
+  readonly highlight: DocumentHighlight;
+  readonly doc: DocumentRecord;
+}
+
 export interface ValidatedAskContext {
   readonly principal: Principal;
   readonly input: ParsedAskRequestInput;
   readonly mode: "all" | "space" | "documents" | "savedView" | "tag";
+  readonly strictGrounded: boolean;
+  readonly depth: AskSynthesisDepth;
   readonly scopeSources: readonly AgentStepSource[];
   readonly spaceIdFilter?: SpaceId | undefined;
   readonly kindFilter?: DocumentRecord["kind"] | undefined;
   readonly tagFilter?: string | undefined;
   readonly narrowedDocIds?: ReadonlySet<DocumentId> | undefined;
+  readonly explicitDocs?: readonly DocumentRecord[] | undefined;
+  readonly validatedHighlights?: readonly ValidatedAskHighlight[] | undefined;
   readonly settings: PreparedAskContext["settings"];
   readonly fallbackMode: boolean;
   readonly validationDurationMs: number;
 }
 
-function buildAskSystemPrompt(targetLanguage?: "zh-CN" | "en-US"): string {
+function buildAskSystemPrompt(
+  targetLanguage?: "zh-CN" | "en-US",
+  options?: {
+    readonly strictGrounded?: boolean | undefined;
+    readonly depth?: AskSynthesisDepth | undefined;
+  },
+): string {
+  const strictGrounded = options?.strictGrounded === true;
+  const depth = options?.depth ?? "concise";
   const lines = [
     "You are Ask Inkade, a grounded personal knowledge assistant.",
     "Answer the user's question strictly using the provided numbered context excerpts [1], [2], ... from their authorized Inkade documents.",
     "Cite supporting sources inline immediately using [1], [2], etc. matching the excerpt numbers.",
-    "If the provided excerpts do not contain enough evidence, say clearly what is missing without fabricating facts.",
+    strictGrounded
+      ? "STRICT CLOSED-BOOK MODE: Do NOT introduce outside knowledge, speculation, or unverified background facts. Every substantive claim MUST be supported by at least one inline citation [n]. If any part of the question is not supported by the selected sources, explicitly state that it is not mentioned in the selected sources."
+      : "If the provided excerpts do not contain enough evidence, say clearly what is missing without fabricating facts.",
+    depth === "detailed"
+      ? "DEPTH = DETAILED: Provide a thorough, well-structured synthesis that covers each relevant source systematically, preserving exact figures, dates, caveats, agreements, and contradictions rather than giving a brief surface-level summary."
+      : "DEPTH = CONCISE: Keep the answer crisp, scannable, and focused on the highest-signal conclusions.",
     "Respond in clean, readable Markdown.",
   ];
   if (targetLanguage === "zh-CN") {
@@ -89,24 +114,55 @@ function buildAskSystemPrompt(targetLanguage?: "zh-CN" | "en-US"): string {
   return lines.join("\n");
 }
 
+function extractHighlightWindow(doc: DocumentRecord, highlight: DocumentHighlight): string {
+  const content = doc.contentMarkdown || doc.contentText || "";
+  const parts: string[] = [];
+  if (content) {
+    const idx = content.indexOf(highlight.quote);
+    if (idx >= 0) {
+      const start = Math.max(0, idx - 320);
+      const end = Math.min(content.length, idx + highlight.quote.length + 320);
+      parts.push(content.slice(start, end).trim());
+    } else {
+      parts.push(`${highlight.prefixContext}${highlight.quote}${highlight.suffixContext}`.trim());
+    }
+  } else {
+    parts.push(`${highlight.prefixContext}${highlight.quote}${highlight.suffixContext}`.trim());
+  }
+  if (highlight.noteMarkdown.trim()) {
+    parts.push(`Highlight note: ${highlight.noteMarkdown.trim()}`);
+  }
+  return parts.join("\n\n");
+}
+
 function buildOfflineEvidenceAnswer(
   question: string,
   citations: readonly AskCitation[],
   targetLanguage?: "zh-CN" | "en-US",
+  strictGrounded = false,
 ): string {
   const isZh =
     targetLanguage === "zh-CN" ||
     (targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(question));
 
   if (citations.length === 0) {
+    if (strictGrounded) {
+      return isZh
+        ? "【严格闭卷模式】所选源文档或划线中未提及与该问题直接相关的依据。请补充相关资料或换个问法。"
+        : "[Strict Grounded Mode] The selected sources do not mention evidence directly answering this question.";
+    }
     return isZh
       ? "当前授权范围内未检索到与该问题直接相关的笔记分块。请尝试换个关键词或扩大范围。"
       : "No matching knowledge chunks were found within your current scope. Try broadening the query or context scope.";
   }
 
-  const header = isZh
-    ? `已在当前授权范围内匹配到 ${citations.length} 条最相关的知识依据：\n\n`
-    : `Matched ${citations.length} grounded source ${citations.length === 1 ? "excerpt" : "excerpts"} within your current scope:\n\n`;
+  const header = strictGrounded
+    ? isZh
+      ? `【严格闭卷 · 仅基于所选资料】已匹配到 ${citations.length} 条可核验依据：\n\n`
+      : `[Strict Grounded · Selected Sources Only] Matched ${citations.length} verifiable ${citations.length === 1 ? "excerpt" : "excerpts"}:\n\n`
+    : isZh
+      ? `已在当前授权范围内匹配到 ${citations.length} 条最相关的知识依据：\n\n`
+      : `Matched ${citations.length} grounded source ${citations.length === 1 ? "excerpt" : "excerpts"} within your current scope:\n\n`;
 
   const bullets = citations.map((cite) => {
     const rawHeading = cite.headingPath?.trim() ?? "";
@@ -139,6 +195,7 @@ export class AskService {
       readonly aiConfigRepo: AiConfigRepo;
       readonly documentRepo: DocumentRepo;
       readonly spaceRepo: SpaceRepo;
+      readonly revisionLinkRepo?: RevisionLinkRepo | undefined;
       readonly workspaceRepo: {
         getSavedViewById(workspaceId: string, viewId: string): Promise<{ readonly id: string; readonly filter: unknown } | null>;
       };
@@ -185,6 +242,8 @@ export class AskService {
           : [...allowedSpaces];
 
     let narrowedDocIds: Set<DocumentId> | undefined;
+    const explicitDocs: DocumentRecord[] = [];
+    const validatedHighlights: ValidatedAskHighlight[] = [];
     const scopeSources: AgentStepSource[] = [];
 
     if (mode === "space" && context?.spaceId) {
@@ -205,6 +264,7 @@ export class AskService {
           { allSpaces, excludeSystemInternal: true },
         );
         narrowedDocIds.add(docId);
+        explicitDocs.push(doc);
         if (scopeSources.length < 6 && doc.title.trim()) {
           scopeSources.push({ label: doc.title.trim(), kind: "doc" });
         }
@@ -266,7 +326,52 @@ export class AskService {
       narrowedDocIds = new Set(taggedDocs.map((d) => d.id));
     }
 
-    const limit = Math.min(Math.max(rawInput.limit ?? 8, 1), 20);
+    const requestedHighlightIds: readonly HighlightId[] = [
+      ...new Set([...(rawInput.highlightIds ?? []), ...(context?.highlightIds ?? [])]),
+    ].slice(0, 50);
+
+    if (requestedHighlightIds.length > 0 && this.deps.revisionLinkRepo) {
+      const docCache = new Map<DocumentId, DocumentRecord>();
+      for (const doc of explicitDocs) {
+        docCache.set(doc.id, doc);
+      }
+      for (const hlId of requestedHighlightIds) {
+        const hl = await this.deps.revisionLinkRepo.getDocumentHighlightById(
+          principal.workspaceId,
+          hlId,
+        );
+        if (!hl) {
+          throw new InkadeError("NOT_FOUND", `Highlight "${hlId}" not found`);
+        }
+        let doc = docCache.get(hl.documentId);
+        if (!doc) {
+          const loaded = await loadAuthorizedActiveDocument(
+            { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+            principal,
+            hl.documentId,
+            "read",
+            { allSpaces, excludeSystemInternal: true },
+          );
+          doc = loaded.doc;
+          docCache.set(doc.id, doc);
+        }
+        validatedHighlights.push({ highlight: hl, doc });
+        if (scopeSources.length < 6 && doc.title.trim() && !scopeSources.some((s) => s.label === doc.title.trim())) {
+          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
+        }
+      }
+      if (!narrowedDocIds) {
+        narrowedDocIds = new Set(validatedHighlights.map((item) => item.doc.id));
+      } else {
+        for (const item of validatedHighlights) {
+          narrowedDocIds.add(item.doc.id);
+        }
+      }
+    }
+
+    const strictGrounded = rawInput.strictGrounded ?? false;
+    const depth: AskSynthesisDepth = rawInput.depth ?? "concise";
+    const limit = Math.min(Math.max(rawInput.limit ?? (depth === "detailed" ? 12 : 8), 1), 20);
     const searchMode = rawInput.mode ?? "hybrid";
 
     const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
@@ -290,15 +395,22 @@ export class AskService {
         question: rawInput.question,
         limit,
         mode: searchMode,
+        strictGrounded,
+        depth,
+        ...(requestedHighlightIds.length > 0 ? { highlightIds: [...requestedHighlightIds] } : {}),
         ...(rawInput.context ? { context: { ...rawInput.context, mode } } : {}),
         ...(rawInput.targetLanguage ? { targetLanguage: rawInput.targetLanguage } : {}),
       },
       mode,
+      strictGrounded,
+      depth,
       scopeSources,
       ...(mode === "space" && context?.spaceId ? { spaceIdFilter: context.spaceId } : {}),
       ...(context?.kind ? { kindFilter: context.kind } : {}),
       ...(mode === "tag" && context?.tag ? { tagFilter: context.tag } : {}),
       ...(narrowedDocIds ? { narrowedDocIds } : {}),
+      ...(explicitDocs.length > 0 ? { explicitDocs } : {}),
+      ...(validatedHighlights.length > 0 ? { validatedHighlights } : {}),
       settings: {
         enabled: settings.enabled,
         provider: settings.provider,
@@ -316,15 +428,22 @@ export class AskService {
     readonly citations: readonly AskCitation[];
     readonly evidencePrompt: string;
   }> {
-    const limit = validated.input.limit;
+    const depth = validated.depth;
+    const limit = depth === "detailed" ? Math.min(20, Math.max(validated.input.limit, 12)) : validated.input.limit;
     const searchMode = validated.input.mode;
+    const validatedHighlights = validated.validatedHighlights ?? [];
+    const highlightOnlyMode =
+      validatedHighlights.length > 0 &&
+      validated.mode === "documents" &&
+      (validated.explicitDocs?.length ?? 0) === 0;
+
     const rawChunkHits =
-      validated.narrowedDocIds && validated.narrowedDocIds.size === 0
+      highlightOnlyMode || (validated.narrowedDocIds && validated.narrowedDocIds.size === 0)
         ? []
         : await this.deps.semanticSearch.searchChunks(validated.principal, {
             q: validated.input.question,
             mode: searchMode,
-            limit: Math.min(36, limit * 3),
+            limit: Math.min(48, limit * 3),
             ...(validated.spaceIdFilter ? { spaceId: validated.spaceIdFilter } : {}),
             ...(validated.kindFilter ? { kind: validated.kindFilter } : {}),
             ...(validated.tagFilter ? { tag: validated.tagFilter } : {}),
@@ -339,19 +458,22 @@ export class AskService {
     });
     const candidateHits = substantiveHits.length > 0 ? substantiveHits : rawChunkHits;
 
+    const highlightCitationSlots = Math.min(validatedHighlights.length, Math.min(limit, 12));
+    const chunkBudget = Math.max(0, limit - highlightCitationSlots);
+
     const selectedHits: typeof candidateHits[number][] = [];
     const perDocCount = new Map<string, number>();
     for (const hit of candidateHits) {
-      if (selectedHits.length >= limit) break;
+      if (selectedHits.length >= chunkBudget) break;
       if ((perDocCount.get(hit.docId) ?? 0) === 0) {
         selectedHits.push(hit);
         perDocCount.set(hit.docId, 1);
       }
     }
-    if (selectedHits.length < limit) {
-      const maxPerDoc = selectedHits.length < Math.min(limit, 4) ? 2 : 1;
+    if (selectedHits.length < chunkBudget) {
+      const maxPerDoc = depth === "detailed" ? 3 : selectedHits.length < Math.min(chunkBudget, 4) ? 2 : 1;
       for (const hit of candidateHits) {
-        if (selectedHits.length >= limit) break;
+        if (selectedHits.length >= chunkBudget) break;
         if (selectedHits.some((s) => s.chunkId === hit.chunkId)) continue;
         const count = perDocCount.get(hit.docId) ?? 0;
         if (count < maxPerDoc) {
@@ -361,36 +483,107 @@ export class AskService {
       }
     }
 
-    const chunkHits = selectedHits;
+    interface GroundedEvidenceItem {
+      readonly docId: DocumentId;
+      readonly title: string;
+      readonly kind: DocumentRecord["kind"];
+      readonly spaceId: SpaceId;
+      readonly headingPath: string | null;
+      readonly nodeId: AskCitation["nodeId"];
+      readonly excerpt: string;
+      readonly fullBody: string;
+      readonly score: number;
+    }
 
-    const citations: AskCitation[] = chunkHits.map((hit, idx) => ({
+    const evidenceItems: GroundedEvidenceItem[] = [];
+    const coveredDocIds = new Set<DocumentId>();
+
+    // 1. User-selected highlights (injected first with surrounding paragraph context & note)
+    for (const item of validatedHighlights.slice(0, highlightCitationSlots)) {
+      const fullBody = extractHighlightWindow(item.doc, item.highlight);
+      coveredDocIds.add(item.doc.id);
+      evidenceItems.push({
+        docId: item.doc.id,
+        title: item.doc.title,
+        kind: item.doc.kind,
+        spaceId: item.doc.spaceId,
+        headingPath: item.highlight.noteMarkdown.trim()
+          ? `Highlight · ${item.highlight.noteMarkdown.trim().slice(0, 48)}`
+          : "Highlight",
+        nodeId: null,
+        excerpt: item.highlight.quote.slice(0, 220),
+        fullBody,
+        score: 1,
+      });
+    }
+
+    // 2. Semantic/FTS retrieved chunks
+    for (const hit of selectedHits) {
+      coveredDocIds.add(hit.docId);
+      evidenceItems.push({
+        docId: hit.docId,
+        title: hit.title,
+        kind: hit.kind,
+        spaceId: hit.spaceId,
+        headingPath: hit.headingPath,
+        nodeId: hit.nodeId,
+        excerpt: hit.snippet || truncateToTokenBudget(hit.contentText, 120),
+        fullBody: hit.contentText,
+        score: hit.score,
+      });
+    }
+
+    // 3. Guarantee every explicitly picked document contributes grounded evidence even for broad synthesis prompts
+    if (validated.explicitDocs && validated.explicitDocs.length > 0) {
+      for (const doc of validated.explicitDocs) {
+        if (evidenceItems.length >= limit) break;
+        if (coveredDocIds.has(doc.id)) continue;
+        const rawBody = (doc.contentMarkdown || doc.contentText || doc.excerpt || "").trim();
+        if (!rawBody) continue;
+        coveredDocIds.add(doc.id);
+        evidenceItems.push({
+          docId: doc.id,
+          title: doc.title,
+          kind: doc.kind,
+          spaceId: doc.spaceId,
+          headingPath: null,
+          nodeId: null,
+          excerpt: truncateToTokenBudget(rawBody, 120),
+          fullBody: rawBody,
+          score: 0.5,
+        });
+      }
+    }
+
+    const citations: AskCitation[] = evidenceItems.map((item, idx) => ({
       index: idx + 1,
-      docId: hit.docId,
-      title: hit.title,
-      kind: hit.kind,
-      spaceId: hit.spaceId,
-      headingPath: hit.headingPath,
-      nodeId: hit.nodeId,
-      excerpt: hit.snippet || truncateToTokenBudget(hit.contentText, 120),
-      score: hit.score,
+      docId: item.docId,
+      title: item.title,
+      kind: item.kind,
+      spaceId: item.spaceId,
+      headingPath: item.headingPath,
+      nodeId: item.nodeId,
+      excerpt: item.excerpt,
+      score: item.score,
     }));
 
     const contextBlocks: string[] = [];
     let runningTokens = 0;
-    const maxContextTokens = 6000;
-    for (let i = 0; i < chunkHits.length; i++) {
-      const hit = chunkHits[i]!;
+    const maxContextTokens = depth === "detailed" ? 10_000 : 6000;
+    const perBlockCap = depth === "detailed" ? 1100 : 750;
+    for (let i = 0; i < evidenceItems.length; i++) {
+      const item = evidenceItems[i]!;
       const citeNum = i + 1;
       const meta = [
-        `[${citeNum}] ${hit.title} (${hit.docId})`,
-        hit.headingPath ? `Section: ${hit.headingPath}` : null,
-        hit.nodeId ? `Node: ${hit.nodeId}` : null,
+        `[${citeNum}] ${item.title} (${item.docId})`,
+        item.headingPath ? `Section: ${item.headingPath}` : null,
+        item.nodeId ? `Node: ${item.nodeId}` : null,
       ]
         .filter(Boolean)
         .join(" | ");
       const remaining = maxContextTokens - runningTokens;
       if (remaining <= 64) break;
-      const body = truncateToTokenBudget(hit.contentText, Math.min(750, remaining - 32));
+      const body = truncateToTokenBudget(item.fullBody, Math.min(perBlockCap, remaining - 32));
       const block = `${meta}\n${body}`;
       runningTokens += countBpeTokens(block);
       contextBlocks.push(block);
@@ -543,6 +736,7 @@ export class AskService {
         prepared.input.question,
         prepared.citations,
         prepared.input.targetLanguage,
+        prepared.input.strictGrounded === true,
       );
       const chunks = answer.match(/.{1,48}/gs) ?? [answer];
       for (const chunk of chunks) {
@@ -579,7 +773,10 @@ export class AskService {
 
       const result = streamText({
         model,
-        system: buildAskSystemPrompt(prepared.input.targetLanguage),
+        system: buildAskSystemPrompt(prepared.input.targetLanguage, {
+          strictGrounded: prepared.input.strictGrounded,
+          depth: prepared.input.depth,
+        }),
         prompt: prepared.evidencePrompt,
         temperature: prepared.settings.temperature,
         maxRetries: 0,

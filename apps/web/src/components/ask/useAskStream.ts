@@ -2,7 +2,9 @@ import type {
   AgentStepItem,
   AskCitation,
   AskContextMode,
+  AskSynthesisDepth,
   DocumentId,
+  HighlightId,
   SavedViewId,
   SemanticSearchMode,
   SpaceId,
@@ -157,7 +159,10 @@ export interface AskScopeInput {
   readonly selectedViewId: string;
   readonly selectedTag: string;
   readonly selectedDocIds: readonly DocumentId[];
+  readonly highlightIds?: readonly HighlightId[] | undefined;
   readonly searchMode: SemanticSearchMode;
+  readonly strictGrounded?: boolean | undefined;
+  readonly depth?: AskSynthesisDepth | undefined;
 }
 
 export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
@@ -203,19 +208,29 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
           ? [...scope.selectedDocIds]
           : undefined;
 
+      const resolvedHighlightIds =
+        scope.highlightIds && scope.highlightIds.length > 0
+          ? [...scope.highlightIds]
+          : undefined;
+      const depth = scope.depth ?? "concise";
+
       try {
         const result = await client.ai.askStream(
           {
             question: clean,
-            limit: 8,
+            limit: depth === "detailed" ? 12 : 8,
             mode: scope.searchMode,
             targetLanguage,
+            strictGrounded: scope.strictGrounded ?? false,
+            depth,
+            ...(resolvedHighlightIds ? { highlightIds: resolvedHighlightIds } : {}),
             context: {
               mode: scope.contextMode,
               ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
               ...(resolvedViewId ? { savedViewId: resolvedViewId } : {}),
               ...(resolvedTag ? { tag: resolvedTag } : {}),
               ...(resolvedDocs ? { documentIds: resolvedDocs } : {}),
+              ...(resolvedHighlightIds ? { highlightIds: resolvedHighlightIds } : {}),
             },
           },
           {
