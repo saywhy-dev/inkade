@@ -15,11 +15,9 @@
     "gpt-tokenizer": "^4.1.2",
     "mdast-util-to-string": "^4.0.0",
     "nanoid": "^6.0.0",
-    "picomatch": "^4.0.7",
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "remark-stringify": "^11.0.0",
     "rrule-temporal": "^2.3.0",
     "temporal-polyfill": "^1.0.8",
     "unified": "^11.0.5",
@@ -27,8 +25,7 @@
     "zod": "^4.6.0"
   },
   "devDependencies": {
-    "@types/mdast": "^4.0.4",
-    "@types/picomatch": "^4.0.3"
+    "@types/mdast": "^4.0.4"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

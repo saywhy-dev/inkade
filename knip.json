@@ -1,0 +1,81 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "rules": {
+    "files": "warn",
+    "dependencies": "warn",
+    "devDependencies": "warn",
+    "optionalPeerDependencies": "warn",
+    "unlisted": "error",
+    "unresolved": "error",
+    "binaries": "error"
+  },
+  "ignoreBinaries": ["scutil"],
+  "ignoreDependencies": [
+    "expo-updates"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/check-*.ts",
+        "scripts/seed-showcase.ts",
+        "e2e/**/*.ts"
+      ],
+      "project": [
+        "scripts/**/*.{ts,mjs}",
+        "e2e/**/*.ts"
+      ]
+    },
+    "apps/clipper": {
+      "entry": [
+        "src/background/index.ts",
+        "src/content/loader.ts",
+        "src/content/extractor-entry.ts",
+        "src/content/page-ui-entry.tsx",
+        "src/ui/popup.tsx",
+        "src/ui/sidepanel.tsx",
+        "src/ui/options.tsx",
+        "src/ui/styles.css",
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}",
+        "scripts/**/*.ts"
+      ]
+    },
+    "apps/desktop": {
+      "entry": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "apps/mobile": {
+      "entry": [
+        "app/**/*.{ts,tsx}",
+        "plugins/**/*.js",
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "app/**/*.{ts,tsx}",
+        "src/**/*.{ts,tsx}"
+      ]
+    },
+    "apps/server": {
+      "entry": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.ts"]
+    },
+    "apps/web": {
+      "entry": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx,css}"]
+    },
+    "packages/*": {
+      "entry": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "project": ["src/**/*.{ts,tsx}"]
+    }
+  }
+}

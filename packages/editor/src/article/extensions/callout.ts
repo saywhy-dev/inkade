@@ -2,14 +2,6 @@ import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
 import type { GfmCalloutKind } from "../../core/markdown-pipeline.ts";
 import { CalloutNodeView } from "../node-views/CalloutNodeView.tsx";
 
-export const CALLOUT_KINDS: readonly GfmCalloutKind[] = [
-  "note",
-  "tip",
-  "important",
-  "warning",
-  "caution",
-];
-
 function normalizeCalloutKind(raw: unknown): GfmCalloutKind {
   const lower = (typeof raw === "string" ? raw : "note").toLowerCase();
   if (lower === "tip" || lower === "important" || lower === "warning" || lower === "caution") {

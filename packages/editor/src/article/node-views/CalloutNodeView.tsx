@@ -14,7 +14,14 @@ import { useState } from "react";
 import { cn, GlideHighlight, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import type { GfmCalloutKind } from "../../core/markdown-pipeline.ts";
 import { useEditorSurface } from "../context.tsx";
-import { CALLOUT_KINDS } from "../extensions/callout.ts";
+
+export const CALLOUT_KINDS: readonly GfmCalloutKind[] = [
+  "note",
+  "tip",
+  "important",
+  "warning",
+  "caution",
+];
 
 export function CalloutNodeView({
   node,

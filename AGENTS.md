@@ -66,6 +66,8 @@ Never import `apps/*` from `packages/*`.
 | `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
 | Single responsive breakpoint & `<1440px` split-pane / right-rail exclusivity | `INKADE_BREAKPOINTS` (`packages/ui/src/lib/breakpoints.ts`) + `WorkspaceLayout.tsx` | E2E `layout-craft-gates.spec.ts` |
 | Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
+| Zero unresolved/unlisted deps, runtime cycles, or cross-layer dependency leaks; unused files/deps stay observable (`warn`, non-blocking) | `knip.json` + `.dependency-cruiser.cjs` | `bun run check:knip` (`unlisted`/`unresolved`/`binaries` `[FAIL]`, `files`/`dependencies`/`devDependencies` `[WARN]`) + `bun run check:deps` (CI blocking) |
+| WCAG 2.1 AA contrast & ARIA anti-rot gates across core routes and Control UI skins | `e2e/a11y-contrast-gates.spec.ts` (`@axe-core/playwright`, E2E-only) | `bun run test:e2e:a11y` (part of `bun run test:e2e` CI) |
 
 ## Commands
 
@@ -75,9 +77,12 @@ bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage
 bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
+bun run check:knip      # Tiered Knip gate: error on unlisted/unresolved/binaries; warn (exit 0) on unused files/deps
+bun run check:deps      # Enforce zero runtime cycles, layer boundaries, and MPL-2.0 isolation
 bun run lint            # Enforce ESLint architecture boundaries, i18n, and UI rules
 bun run typecheck       # Typecheck all TypeScript packages
 bun test                # Run unit and integration tests
+bun run test:e2e:a11y   # Run @axe-core/playwright WCAG AA contrast & ARIA gates
 bun run build:plugins   # Build multi-ADE plugin bundles (dist/ade-plugins)
 bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 ```

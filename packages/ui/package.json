@@ -17,7 +17,6 @@
     "@base-ui/react": "^1.9.0",
     "@ctrl-ui/react": "^0.15.0",
     "@inkade/i18n": "workspace:*",
-    "@lobehub/icons-static-svg": "^1.107.0",
     "@solar-icons/react": "^2.8.0",
     "@tanstack/react-virtual": "^3.14.28",
     "class-variance-authority": "^0.7.1",

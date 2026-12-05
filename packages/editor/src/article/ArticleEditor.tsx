@@ -370,6 +370,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         },
         editorProps: {
           attributes: {
+            "aria-label": t("editor.richText"),
             class: "inkade-prose min-h-[380px] outline-none focus:outline-none",
           },
           handleKeyDown: (view, event) => {

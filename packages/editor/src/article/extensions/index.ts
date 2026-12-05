@@ -1,4 +1,5 @@
-export { CALLOUT_KINDS, InkadeCalloutExtension } from "./callout.ts";
+export { InkadeCalloutExtension } from "./callout.ts";
+export { CALLOUT_KINDS } from "../node-views/CalloutNodeView.tsx";
 export { InkadeCodeBlockExtension } from "./code-block.ts";
 export { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
 export { createArticleEditorExtensions, type CreateEditorExtensionsOptions } from "./create-extensions.ts";

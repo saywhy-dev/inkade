@@ -352,6 +352,7 @@ export function SpaceTreeView({
               <span
                 aria-label={t("nav.dragSpaceReorderAria", { name: item.space.name })}
                 className="inline-flex w-4 shrink-0 cursor-grab items-center justify-center text-muted-foreground/0 transition-colors group-hover:text-muted-foreground/70 active:cursor-grabbing"
+                role="img"
               >
                 <GripVerticalIcon className="size-3" />
               </span>

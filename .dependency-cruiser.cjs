@@ -1,0 +1,177 @@
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: "no-circular",
+      severity: "error",
+      comment:
+        "Prevent circular dependency graphs across packages and apps (keeps layering deterministic and avoids init-order bugs).",
+      from: {
+        path: "^(packages|apps)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx|js|mjs|cjs)$",
+      },
+      to: {
+        circular: true,
+        viaOnly: {
+          dependencyTypesNot: ["type-only"],
+        },
+      },
+    },
+    {
+      name: "no-packages-import-apps",
+      severity: "error",
+      comment:
+        "AGENTS.md Package Dependency Direction: packages/* must never import from apps/*.",
+      from: {
+        path: "^packages/",
+      },
+      to: {
+        path: "^apps/",
+      },
+    },
+    {
+      name: "core-and-i18n-zero-internal-deps",
+      severity: "error",
+      comment:
+        "AGENTS.md: packages/core and packages/i18n must have zero internal workspace dependencies and zero Node/Bun IO in production source.",
+      from: {
+        path: "^packages/(core|i18n)/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^(packages/(?!core/|i18n/)|apps/)",
+      },
+    },
+    {
+      name: "core-zero-cross-package-i18n",
+      severity: "error",
+      comment: "packages/core must not depend on packages/i18n and vice versa.",
+      from: {
+        path: "^packages/core/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/i18n/",
+      },
+    },
+    {
+      name: "i18n-zero-cross-package-core",
+      severity: "error",
+      comment: "packages/i18n must not depend on packages/core.",
+      from: {
+        path: "^packages/i18n/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/core/",
+      },
+    },
+    {
+      name: "ui-pure-of-domain-and-router",
+      severity: "error",
+      comment:
+        "AGENTS.md: @inkade/ui must stay pure (only @inkade/i18n internally; never import core, db, sdk, editor, ade-kit, or @tanstack/react-router).",
+      from: {
+        path: "^packages/ui/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/(core|db|sdk|editor|ade-kit|cli|clipper-core)/",
+          "^apps/",
+          "^@tanstack/react-router(/|$)",
+          "node_modules/@tanstack/react-router",
+        ],
+      },
+    },
+    {
+      name: "ui-primitives-stay-lean",
+      severity: "error",
+      comment:
+        "AGENTS.md Control UI Layer: packages/ui/src/primitives must stay lightweight for clipper/thin hosts and never import heavy adapters (CodeDiff, Resizable, Timeline).",
+      from: {
+        path: "^packages/ui/src/primitives/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/ui/src/control-ui/adapters/inkade-(code-diff|resizable|timeline)",
+      },
+    },
+    {
+      name: "server-routes-and-services-no-drizzle",
+      severity: "error",
+      comment:
+        "AGENTS.md Rule #4: apps/server/src/routes/** and apps/server/src/services/** must never import drizzle-orm directly.",
+      from: {
+        path: "^apps/server/src/(routes|services)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^drizzle-orm(/|$)",
+          "node_modules/drizzle-orm",
+        ],
+      },
+    },
+    {
+      name: "no-cross-app-imports",
+      severity: "error",
+      comment:
+        "Apps must stay decoupled (only apps/web may consume apps/desktop bridge).",
+      from: {
+        path: "^apps/(server|clipper|desktop|mobile)/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^apps/(?!$1/)",
+      },
+    },
+    {
+      name: "no-runtime-axe-import",
+      severity: "error",
+      comment:
+        "MPL-2.0 isolation guardrail: axe-core and @axe-core/playwright are E2E-only tools and must never be imported from packages/* or apps/*.",
+      from: {
+        path: "^(packages|apps)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^@axe-core/playwright(/|$)",
+          "^axe-core(/|$)",
+          "node_modules/@axe-core/playwright",
+          "node_modules/axe-core",
+        ],
+      },
+    },
+  ],
+  options: {
+    doNotFollow: {
+      path: [
+        "node_modules",
+        "\\.expo",
+        "src-tauri",
+      ],
+    },
+    exclude: {
+      path: [
+        "^(packages|apps)/[^/]+/(dist|build|\\.expo|\\.expo-export|src-tauri|drizzle)(/|$)",
+        "^dist(/|$)",
+      ],
+    },
+    tsPreCompilationDeps: "specify",
+    tsConfig: {
+      fileName: "tsconfig.base.json",
+    },
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default", "types"],
+      mainFields: ["module", "main", "types", "typings"],
+    },
+    reporterOptions: {
+      text: {
+        highlightFocused: true,
+      },
+    },
+  },
+};

@@ -32,13 +32,18 @@ const FORBIDDEN_PATTERNS = [
 ];
 
 /**
- * Explicit human-approved build-tool-only MPL-2.0 exceptions per AGENTS.md rule #1
+ * Explicit human-approved dev/build/test-only MPL-2.0 exceptions per AGENTS.md rule #1
  * ("file-level MPL-2.0 requires explicit human approval").
- * `lightningcss` is a direct transitive dependency of `@expo/metro-config` / `@expo/cli`
- * used strictly at Metro bundler/CLI time and is never bundled into mobile runtime binaries.
+ * - `lightningcss`: direct transitive dependency of `@expo/metro-config` / `@expo/cli`
+ *   used strictly at Metro bundler/CLI time and never bundled into mobile runtime binaries.
+ * - `axe-core` / `@axe-core/playwright`: explicit human-approved E2E accessibility gate tools
+ *   used strictly inside `e2e/` Playwright specs and forbidden from production imports via
+ *   `.dependency-cruiser.cjs`.
  */
 const APPROVED_MPL_BUILD_ONLY_PACKAGES: readonly RegExp[] = [
   /^lightningcss(?:-[a-z0-9-]+)?$/,
+  /^axe-core$/,
+  /^@axe-core\/playwright$/,
 ];
 
 function isApprovedBuildOnlyMplPackage(
