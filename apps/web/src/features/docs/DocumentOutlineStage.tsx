@@ -19,6 +19,8 @@ export interface DocumentOutlineStageProps {
   readonly nodes: OutlineEditorProps["nodes"];
   readonly bindings: OutlineEditorProps["bindings"];
   readonly highlightedNodeId: OutlineNodeId | null;
+  readonly findOpen: boolean;
+  readonly onFindOpenChange: (open: boolean) => void;
   readonly isReadOnly: boolean;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly pdfAsset: { readonly id: PdfViewerProps["assetId"]; readonly annotations: PdfViewerProps["annotations"] } | null;
@@ -49,6 +51,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
     <ProseMirrorOutlineEditor
       bindings={props.bindings}
       documentId={props.doc.id}
+      findOpen={props.findOpen}
       hideRootBreadcrumbTitle
       highlightedNodeId={props.highlightedNodeId}
       nodes={props.nodes}
@@ -57,6 +60,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
       onCopyBlockLink={props.onCopyBlockLink}
       onCreateMirror={props.onCreateMirror}
       onDispatchToAde={props.onDispatchNode}
+      onFindOpenChange={props.onFindOpenChange}
       onOpenBlockDeepLink={props.onOpenBlockDeepLink}
       onOpenDocument={props.onOpenDocument}
       onOpenMirroredSource={props.onOpenMirroredSource}

@@ -128,11 +128,13 @@ function DocumentDetailStage({
         distillingPdfPage={state.distillingPdfPage}
         doc={doc}
         fetchPdfBytes={state.fetchPdfBytes}
+        findOpen={state.findOpen}
         highlightedNodeId={state.highlightedNodeId}
         isPending={state.primaryOutlineNodesQuery.isPending}
         isReadOnly={state.isReadOnly}
         nodes={state.primaryOutlineNodesQuery.data ?? []}
         onBatchMutate={state.handlePrimaryOutlineBatch}
+        onFindOpenChange={state.setFindOpen}
         onClickTag={(tag) => navigation.openLibrary({ tag })}
         onCopyBlockLink={(nodeId, deepLink) => state.handleCopyBlockLink(nodeId, deepLink)}
         onCreateMirror={state.handleCreateOutlineMirror}
@@ -372,7 +374,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                   <DocumentReviewPanels {...selectDocumentReviewPanelsProps(state)} />
                   <div className="relative flex min-w-0 max-w-full items-start gap-4">
                     <div className="min-w-0 max-w-full flex-1" data-reader-font={state.typographyPrefs.fontFamily} data-reader-measure={state.typographyPrefs.measure} ref={state.primaryContentRef} style={{ fontFamily: state.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : state.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}>
-                      {(doc.kind === "outline" || !state.editing) && <DocumentFindBar canReplace={false} containerRef={state.primaryContentRef} onClose={() => state.setFindOpen(false)} open={state.findOpen} />}
+                      {doc.kind !== "outline" && !state.editing && <DocumentFindBar canReplace={false} containerRef={state.primaryContentRef} onClose={() => state.setFindOpen(false)} open={state.findOpen} />}
                       <DocumentDetailStage doc={doc} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} state={state} />
                     </div>
                   </div>

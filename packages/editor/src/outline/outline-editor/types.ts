@@ -88,6 +88,8 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onOpenPdfCitation?: ((uri: string) => void) | undefined;
   readonly onOpenBlockDeepLink?: ((uri: string) => void) | undefined;
   readonly readOnly?: boolean | undefined;
+  readonly findOpen?: boolean | undefined;
+  readonly onFindOpenChange?: ((open: boolean) => void) | undefined;
   readonly collaborativeDoc?: Y.Doc | undefined;
   readonly syncFragmentName?: string | undefined;
   readonly className?: string | undefined;

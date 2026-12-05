@@ -16,6 +16,7 @@ import {
   useInkadeOutlineNodes,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
+import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
@@ -35,9 +36,14 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
 import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
 import type React from "react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppNavigation } from "./navigation.ts";
 import { useOutlineMirrorActions } from "./useOutlineMirrorActions.ts";
+import {
+  NESTED_FIND_SCOPE_ATTR,
+  NESTED_FIND_SCOPE_VALUE,
+  useScopedFindShortcut,
+} from "./useScopedFindShortcut.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
 import { runDailyOutlineBatchWithRecovery } from "./daily-studio.ts";
@@ -230,10 +236,27 @@ export function WorkspaceSplitPane({
   const activeSwapTargetDocId =
     splitMode === "doc" ? splitDocQuery.data?.id : splitDailyQuery.data?.document.id;
 
+  const paneRef = useRef<HTMLElement>(null);
+  const readerContentRef = useRef<HTMLDivElement>(null);
+  const [findOpen, setFindOpen] = useState(false);
+
+  useEffect(() => {
+    setFindOpen(false);
+  }, [splitDocId, splitMode]);
+
+  useScopedFindShortcut({
+    scope: "nested",
+    containerRef: paneRef,
+    onOpen: () => setFindOpen(true),
+  });
+
   return (
     <aside
       aria-label={t("document.splitPaneHeader")}
-      className="flex h-full min-h-0 w-full flex-col bg-background print:hidden"
+      className="flex h-full min-h-0 w-full flex-col bg-background outline-none print:hidden"
+      {...{ [NESTED_FIND_SCOPE_ATTR]: NESTED_FIND_SCOPE_VALUE }}
+      ref={paneRef}
+      tabIndex={-1}
     >
       <div className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/30 px-3">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -337,10 +360,12 @@ export function WorkspaceSplitPane({
               <div className="flex flex-col gap-3">
                 <ProseMirrorOutlineEditor
                   documentId={splitDailyQuery.data.document.id}
+                  findOpen={findOpen}
                   nodes={splitDailyQuery.data.nodes}
                   onBatchMutate={handleSplitDailyBatch}
                   onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
                   onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
+                  onFindOpenChange={setFindOpen}
                   onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
                   onOpenDocument={handleOpenWikilink}
                   onOpenMirroredSource={(mirrorId) =>
@@ -368,10 +393,12 @@ export function WorkspaceSplitPane({
                   <div className="flex flex-col gap-3">
                     <ProseMirrorOutlineEditor
                       documentId={splitDocQuery.data.id}
+                      findOpen={findOpen}
                       nodes={splitDocNodesQuery.data ?? []}
                       onBatchMutate={handleSplitOutlineBatch}
                       onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
                       onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
+                      onFindOpenChange={setFindOpen}
                       onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
                       onOpenDocument={handleOpenWikilink}
                       onOpenMirroredSource={(mirrorId) =>
@@ -384,24 +411,32 @@ export function WorkspaceSplitPane({
                   </div>
                 )
               ) : (
-                <ArticleReader
-                  artifactActions={{
-                    onIssueArtifactTicket: handleIssueArtifactTicket,
-                    onSubmitArtifactComment: handleSubmitArtifactComment,
-                  }}
-                  document={splitDocQuery.data}
-                  enableKeyboardNav={false}
-                  navigationActions={{
-                    onOpenSecuritySettings: handleOpenSecuritySettings,
-                    onOpenWikilink: handleOpenWikilink,
-                  }}
-                  readerFont={readerFont}
-                  readerMeasure={readerMeasure}
-                  showToc={false}
-                  spaces={spaces}
-                  theme={effectiveTheme}
-                  workspaceDocs={workspaceDocs}
-                />
+                <div className="relative" ref={readerContentRef}>
+                  <DocumentFindBar
+                    canReplace={false}
+                    containerRef={readerContentRef}
+                    onClose={() => setFindOpen(false)}
+                    open={findOpen}
+                  />
+                  <ArticleReader
+                    artifactActions={{
+                      onIssueArtifactTicket: handleIssueArtifactTicket,
+                      onSubmitArtifactComment: handleSubmitArtifactComment,
+                    }}
+                    document={splitDocQuery.data}
+                    enableKeyboardNav={false}
+                    navigationActions={{
+                      onOpenSecuritySettings: handleOpenSecuritySettings,
+                      onOpenWikilink: handleOpenWikilink,
+                    }}
+                    readerFont={readerFont}
+                    readerMeasure={readerMeasure}
+                    showToc={false}
+                    spaces={spaces}
+                    theme={effectiveTheme}
+                    workspaceDocs={workspaceDocs}
+                  />
+                </div>
               )
             ) : null
           ) : (

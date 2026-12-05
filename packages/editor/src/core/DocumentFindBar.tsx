@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowUpIcon } from "@solar-icons/react/linear/alt-arrow-up";
@@ -18,21 +19,81 @@ import {
   dispatchSetSearchTerm,
   getSearchReplaceState,
 } from "../article/extensions/search-replace.ts";
+import {
+  dispatchViewClearSearch,
+  dispatchViewFindNextMatch,
+  dispatchViewFindPreviousMatch,
+  dispatchViewSetSearchTerm,
+} from "./prosemirror-search.ts";
 
 export interface DocumentFindBarProps {
   readonly open: boolean;
   readonly onClose: () => void;
-  /** Live TipTap editor instance when editing articles/clips. */
+  /** Live TipTap editor instance when editing articles/clips in rich mode. */
   readonly editor?: Editor | null | undefined;
-  /** DOM fallback container when searching Read mode or Outline DOM without TipTap search extension. */
+  /** Raw ProseMirror EditorView instance (OutlineEditor) using DecorationSet search. */
+  readonly prosemirrorView?: EditorView | null | undefined;
+  /** Monotonic transaction counter from a raw ProseMirror view to keep counts synced after edits. */
+  readonly prosemirrorTxSeq?: number | undefined;
+  /** Live Markdown source textarea target when editing in source mode. */
+  readonly textareaRef?: React.RefObject<HTMLTextAreaElement | null> | undefined;
+  readonly textareaValue?: string | undefined;
+  readonly onTextareaValueChange?: ((next: string) => void) | undefined;
+  /** Static DOM container when searching read-only ArticleReader views (never mutates .ProseMirror). */
   readonly containerRef?: React.RefObject<HTMLElement | null> | undefined;
   readonly canReplace?: boolean | undefined;
   readonly initialShowReplace?: boolean | undefined;
   readonly className?: string | undefined;
 }
 
+interface TextareaMatchRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 const DOM_MARK_ATTR = "data-inkade-dom-search";
 const DOM_ACTIVE_ATTR = "data-inkade-dom-search-active";
+
+export function findTextareaMatches(
+  text: string,
+  query: string,
+  caseSensitive: boolean,
+): TextareaMatchRange[] {
+  if (!query || !text) return [];
+  const needle = caseSensitive ? query : query.toLowerCase();
+  const hay = caseSensitive ? text : text.toLowerCase();
+  const matches: TextareaMatchRange[] = [];
+  let start = 0;
+  while (start <= hay.length - needle.length) {
+    const idx = hay.indexOf(needle, start);
+    if (idx === -1) break;
+    matches.push({ start: idx, end: idx + needle.length });
+    start = idx + Math.max(1, needle.length);
+  }
+  return matches;
+}
+
+function selectTextareaMatch(
+  textarea: HTMLTextAreaElement | null,
+  match: TextareaMatchRange | undefined,
+  restoreFocusTo: HTMLInputElement | null,
+): void {
+  if (!textarea || !match) return;
+  try {
+    textarea.setSelectionRange(match.start, match.end);
+    const before = textarea.value.slice(0, match.start);
+    const lineCount = before.split("\n").length;
+    const lineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight) || 20;
+    const targetTop = Math.max(0, (lineCount - 3) * lineHeight);
+    textarea.scrollTop = targetTop;
+  } catch {
+    // Ignore selection errors in detached/non-browser environments
+  } finally {
+    if (restoreFocusTo && document.activeElement !== restoreFocusTo) {
+      restoreFocusTo.focus();
+    }
+  }
+}
 
 function clearDomHighlights(root: HTMLElement | null): void {
   if (!root) return;
@@ -46,7 +107,7 @@ function clearDomHighlights(root: HTMLElement | null): void {
   }
 }
 
-function applyDomHighlights(
+export function applyDomHighlights(
   root: HTMLElement | null,
   query: string,
   caseSensitive: boolean,
@@ -61,7 +122,12 @@ function applyDomHighlights(
     acceptNode(node) {
       const parentEl = node.parentElement;
       if (!parentEl) return NodeFilter.FILTER_REJECT;
-      if (parentEl.closest("[data-inkade-ui-overlay]") || parentEl.closest('[data-testid="document-find-bar"]')) {
+      // Invariant: NEVER mutate live ProseMirror-owned DOM; use prosemirrorView/editor targets instead.
+      if (
+        parentEl.closest(".ProseMirror") ||
+        parentEl.closest("[data-inkade-ui-overlay]") ||
+        parentEl.closest('[data-testid="document-find-bar"]')
+      ) {
         return NodeFilter.FILTER_REJECT;
       }
       const tag = parentEl.tagName;
@@ -121,6 +187,11 @@ export function DocumentFindBar({
   open,
   onClose,
   editor,
+  prosemirrorView,
+  prosemirrorTxSeq = 0,
+  textareaRef,
+  textareaValue,
+  onTextareaValueChange,
   containerRef,
   canReplace = false,
   initialShowReplace = false,
@@ -135,8 +206,10 @@ export function DocumentFindBar({
   const [activeIndex, setActiveIndex] = useState(-1);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   const domMarksRef = useRef<HTMLElement[]>([]);
+  const textareaMatchesRef = useRef<TextareaMatchRange[]>([]);
 
-  const usesEditorEngine = Boolean(editor);
+  const usesTextareaEngine = !editor && !prosemirrorView && Boolean(textareaRef);
+  const supportsReplace = Boolean(editor) || (usesTextareaEngine && Boolean(onTextareaValueChange));
 
   useLayoutEffect(() => {
     if (!open) return undefined;
@@ -157,20 +230,24 @@ export function DocumentFindBar({
     return () => window.cancelAnimationFrame(id);
   }, [open, initialShowReplace]);
 
-  // Sync query & case sensitivity to TipTap SearchReplace extension
+  // Sync query & case sensitivity to active search engine
   useEffect(() => {
     if (!open) {
-      if (editor) {
+      if (editor && !editor.isDestroyed) {
         dispatchClearSearch(editor);
+      }
+      if (prosemirrorView && !prosemirrorView.isDestroyed) {
+        dispatchViewClearSearch(prosemirrorView);
       }
       clearDomHighlights(containerRef?.current ?? null);
       domMarksRef.current = [];
+      textareaMatchesRef.current = [];
       setMatchCount(0);
       setActiveIndex(-1);
       return;
     }
 
-    if (editor) {
+    if (editor && !editor.isDestroyed) {
       dispatchSetSearchTerm(editor, query, caseSensitive);
       const state = getSearchReplaceState(editor.state);
       setMatchCount(state.matches.length);
@@ -178,7 +255,29 @@ export function DocumentFindBar({
       return;
     }
 
-    // DOM fallback search (read-only / outliner)
+    if (prosemirrorView && !prosemirrorView.isDestroyed) {
+      dispatchViewSetSearchTerm(prosemirrorView, query, caseSensitive);
+      const state = getSearchReplaceState(prosemirrorView.state);
+      setMatchCount(state.matches.length);
+      setActiveIndex(state.activeIndex);
+      return;
+    }
+
+    if (textareaRef) {
+      const text = textareaValue ?? textareaRef.current?.value ?? "";
+      const matches = findTextareaMatches(text, query, caseSensitive);
+      textareaMatchesRef.current = matches;
+      setMatchCount(matches.length);
+      if (matches.length > 0) {
+        setActiveIndex(0);
+        selectTextareaMatch(textareaRef.current, matches[0], queryInputRef.current);
+      } else {
+        setActiveIndex(-1);
+      }
+      return;
+    }
+
+    // Static DOM search (read-only ArticleReader views)
     const container = containerRef?.current ?? null;
     const marks = applyDomHighlights(container, query, caseSensitive);
     domMarksRef.current = marks;
@@ -196,11 +295,11 @@ export function DocumentFindBar({
       clearDomHighlights(container);
       domMarksRef.current = [];
     };
-  }, [open, query, caseSensitive, editor, containerRef]);
+  }, [open, query, caseSensitive, editor, prosemirrorView, textareaRef, textareaValue, containerRef]);
 
   // Subscribe to TipTap transactions so match counter stays exact after edits or replacements
   useEffect(() => {
-    if (!open || !editor) return;
+    if (!open || !editor || editor.isDestroyed) return;
     const syncState = (): void => {
       const st = getSearchReplaceState(editor.state);
       setMatchCount(st.matches.length);
@@ -211,6 +310,14 @@ export function DocumentFindBar({
       editor.off("transaction", syncState);
     };
   }, [open, editor]);
+
+  // Sync raw ProseMirror EditorView search state when transactions advance
+  useEffect(() => {
+    if (!open || !prosemirrorView || prosemirrorView.isDestroyed) return;
+    const st = getSearchReplaceState(prosemirrorView.state);
+    setMatchCount(st.matches.length);
+    setActiveIndex(st.activeIndex);
+  }, [open, prosemirrorView, prosemirrorTxSeq]);
 
   const highlightDomIndex = useCallback((nextIdx: number) => {
     const marks = domMarksRef.current;
@@ -230,34 +337,105 @@ export function DocumentFindBar({
     setActiveIndex(normalized);
   }, []);
 
+  const stepTextareaIndex = useCallback(
+    (nextIdx: number) => {
+      const matches = textareaMatchesRef.current;
+      if (matches.length === 0 || !textareaRef) return;
+      const normalized = ((nextIdx % matches.length) + matches.length) % matches.length;
+      setActiveIndex(normalized);
+      selectTextareaMatch(textareaRef.current, matches[normalized], queryInputRef.current);
+    },
+    [textareaRef],
+  );
+
   const handleNext = useCallback(() => {
-    if (editor) {
+    if (editor && !editor.isDestroyed) {
       dispatchFindNextMatch(editor);
+      return;
+    }
+    if (prosemirrorView && !prosemirrorView.isDestroyed) {
+      dispatchViewFindNextMatch(prosemirrorView);
+      const st = getSearchReplaceState(prosemirrorView.state);
+      setMatchCount(st.matches.length);
+      setActiveIndex(st.activeIndex);
+      return;
+    }
+    if (usesTextareaEngine) {
+      stepTextareaIndex((activeIndex < 0 ? 0 : activeIndex) + 1);
       return;
     }
     if (domMarksRef.current.length > 0) {
       highlightDomIndex((activeIndex < 0 ? 0 : activeIndex) + 1);
     }
-  }, [editor, activeIndex, highlightDomIndex]);
+  }, [editor, prosemirrorView, usesTextareaEngine, activeIndex, stepTextareaIndex, highlightDomIndex]);
 
   const handlePrevious = useCallback(() => {
-    if (editor) {
+    if (editor && !editor.isDestroyed) {
       dispatchFindPreviousMatch(editor);
+      return;
+    }
+    if (prosemirrorView && !prosemirrorView.isDestroyed) {
+      dispatchViewFindPreviousMatch(prosemirrorView);
+      const st = getSearchReplaceState(prosemirrorView.state);
+      setMatchCount(st.matches.length);
+      setActiveIndex(st.activeIndex);
+      return;
+    }
+    if (usesTextareaEngine) {
+      stepTextareaIndex((activeIndex <= 0 ? 0 : activeIndex) - 1);
       return;
     }
     if (domMarksRef.current.length > 0) {
       highlightDomIndex((activeIndex <= 0 ? 0 : activeIndex) - 1);
     }
-  }, [editor, activeIndex, highlightDomIndex]);
+  }, [editor, prosemirrorView, usesTextareaEngine, activeIndex, stepTextareaIndex, highlightDomIndex]);
+
+  const handleReplaceCurrent = useCallback(() => {
+    if (editor && !editor.isDestroyed) {
+      dispatchReplaceCurrentMatch(editor, replaceText);
+      return;
+    }
+    if (usesTextareaEngine && onTextareaValueChange) {
+      const matches = textareaMatchesRef.current;
+      const text = textareaValue ?? textareaRef?.current?.value ?? "";
+      const idx = activeIndex >= 0 ? activeIndex : 0;
+      const match = matches[idx];
+      if (!match) return;
+      const next = text.slice(0, match.start) + replaceText + text.slice(match.end);
+      onTextareaValueChange(next);
+    }
+  }, [editor, usesTextareaEngine, onTextareaValueChange, textareaValue, textareaRef, activeIndex, replaceText]);
+
+  const handleReplaceAll = useCallback(() => {
+    if (editor && !editor.isDestroyed) {
+      dispatchReplaceAllMatches(editor, replaceText);
+      return;
+    }
+    if (usesTextareaEngine && onTextareaValueChange) {
+      const matches = textareaMatchesRef.current;
+      const text = textareaValue ?? textareaRef?.current?.value ?? "";
+      if (matches.length === 0) return;
+      let next = text;
+      for (let i = matches.length - 1; i >= 0; i -= 1) {
+        const m = matches[i]!;
+        next = next.slice(0, m.start) + replaceText + next.slice(m.end);
+      }
+      onTextareaValueChange(next);
+    }
+  }, [editor, usesTextareaEngine, onTextareaValueChange, textareaValue, textareaRef, replaceText]);
 
   const handleClose = useCallback(() => {
-    if (editor) {
+    if (editor && !editor.isDestroyed) {
       dispatchClearSearch(editor);
+    }
+    if (prosemirrorView && !prosemirrorView.isDestroyed) {
+      dispatchViewClearSearch(prosemirrorView);
     }
     clearDomHighlights(containerRef?.current ?? null);
     domMarksRef.current = [];
+    textareaMatchesRef.current = [];
     onClose();
-  }, [editor, containerRef, onClose]);
+  }, [editor, prosemirrorView, containerRef, onClose]);
 
   if (!open) {
     return null;
@@ -349,7 +527,7 @@ export function DocumentFindBar({
           <AltArrowDownIcon className="size-3.5" />
         </Button>
 
-        {canReplace && usesEditorEngine && (
+        {canReplace && supportsReplace && (
           <Button
             aria-label={t("editor.findToggleReplaceAria")}
             aria-pressed={showReplace}
@@ -374,7 +552,7 @@ export function DocumentFindBar({
         </Button>
       </div>
 
-      {canReplace && usesEditorEngine && showReplace && (
+      {canReplace && supportsReplace && showReplace && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-1.5">
           <div className="flex min-w-44 flex-1 items-center sm:min-w-56">
             <Input
@@ -384,9 +562,9 @@ export function DocumentFindBar({
                 if (e.key === "Escape") {
                   e.preventDefault();
                   handleClose();
-                } else if (e.key === "Enter" && editor) {
+                } else if (e.key === "Enter") {
                   e.preventDefault();
-                  dispatchReplaceCurrentMatch(editor, replaceText);
+                  handleReplaceCurrent();
                 }
               }}
               placeholder={t("editor.replacePlaceholder")}
@@ -396,7 +574,7 @@ export function DocumentFindBar({
           </div>
           <Button
             disabled={matchCount === 0}
-            onClick={() => editor && dispatchReplaceCurrentMatch(editor, replaceText)}
+            onClick={handleReplaceCurrent}
             size="xs"
             type="button"
             variant="outline"
@@ -406,7 +584,7 @@ export function DocumentFindBar({
           </Button>
           <Button
             disabled={matchCount === 0}
-            onClick={() => editor && dispatchReplaceAllMatches(editor, replaceText)}
+            onClick={handleReplaceAll}
             size="xs"
             type="button"
             variant="outline"

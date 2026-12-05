@@ -67,6 +67,11 @@ import { useOutlineSync } from "./outline-editor/use-outline-sync.ts";
 import { useOutlineTriggers } from "./outline-editor/use-outline-triggers.ts";
 import { getOutlineBreadcrumbs } from "./outline-helpers.ts";
 import { outlineSchema } from "./outline-schema.ts";
+import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
+import {
+  createSearchReplacePlugin,
+  searchReplacePluginKey,
+} from "../core/prosemirror-search.ts";
 import {
   createInkadeYjsProseMirrorPlugins,
   prosemirrorToYXmlFragment,
@@ -114,6 +119,8 @@ export function ProseMirrorOutlineEditor({
   onOpenPdfCitation,
   onOpenBlockDeepLink,
   readOnly = false,
+  findOpen = false,
+  onFindOpenChange,
   collaborativeDoc,
   syncFragmentName = "outline",
   className,
@@ -138,6 +145,8 @@ export function ProseMirrorOutlineEditor({
   const [isComposingIme, setIsComposingIme] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [searchView, setSearchView] = useState<EditorView | null>(null);
+  const [searchTxSeq, setSearchTxSeq] = useState(0);
 
   const editorHostRef = useRef<HTMLDivElement>(null);
   const nodeMenuFloatingRef = useRef<HTMLDivElement>(null);
@@ -492,6 +501,7 @@ export function ProseMirrorOutlineEditor({
         }),
         keymap(baseKeymap),
         decoPlugin,
+        createSearchReplacePlugin(),
       ],
     });
 
@@ -507,6 +517,9 @@ export function ProseMirrorOutlineEditor({
         view.updateState(nextState);
         setCanUndo(undoHandler(nextState));
         setCanRedo(redoHandler(nextState));
+        if (tr.docChanged || Boolean(tr.getMeta(searchReplacePluginKey))) {
+          setSearchTxSeq((prev) => prev + 1);
+        }
 
         const isRemoteYjs = Boolean(tr.getMeta(ySyncPluginKey));
         if (!isApplyingExternalRef.current && !isRemoteYjs && tr.docChanged) {
@@ -554,6 +567,7 @@ export function ProseMirrorOutlineEditor({
 
     const metaSlotsMap = metaSlotsMapRef.current;
     viewRef.current = view;
+    setSearchView(view);
     committedSessionRef.current = {
       documentId,
       readOnly: latestRef.current.readOnly,
@@ -577,6 +591,7 @@ export function ProseMirrorOutlineEditor({
       }
       flushPendingSnapshot(view, committedSessionRef.current);
       resetSyncScope(latestRef.current.focusRootId);
+      setSearchView((prev) => (prev === view ? null : prev));
       view.destroy();
       viewRef.current = null;
       metaSlotsMap.clear();
@@ -702,7 +717,15 @@ export function ProseMirrorOutlineEditor({
   };
 
   return (
-    <div className={cn("flex w-full flex-col gap-3", className)}>
+    <div className={cn("relative flex w-full flex-col gap-3", className)}>
+      <DocumentFindBar
+        canReplace={false}
+        onClose={() => onFindOpenChange?.(false)}
+        open={findOpen}
+        prosemirrorTxSeq={searchTxSeq}
+        prosemirrorView={searchView}
+      />
+
       <OutlineRolloverBanner
         onDismissRollover={onDismissRollover}
         onOpenSelectDialog={

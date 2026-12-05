@@ -12,7 +12,7 @@ import type { ArticleEditorHandle, MarginaliaStatusFilter } from "@inkade/editor
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEventListener, useMediaQuery } from "usehooks-ts";
+import { useMediaQuery } from "usehooks-ts";
 import { tinykeys } from "tinykeys";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { InlineDocumentTitleHandle } from "../shell/InlineDocumentTitle.tsx";
@@ -33,6 +33,7 @@ import {
   useUserPreferences,
 } from "../shell/preferences-store.ts";
 import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
 import { createActiveHeadingStore, type DocumentDetailViewProps } from "./types.ts";
 import { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
 import { useDocumentDraftAndAutosave } from "./useDocumentDraftAndAutosave.ts";
@@ -204,11 +205,10 @@ export function useDocumentDetailState({
     return () => window.clearTimeout(timer);
   }, [doc, hasConflict, isDirty, isReadOnly, showAgentDiff, silentAckMutate]);
 
-  useEventListener("keydown", (event: KeyboardEvent) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
-      event.preventDefault();
-      setFindOpen(true);
-    }
+  useScopedFindShortcut({
+    scope: "primary",
+    enabled: Boolean(doc && !(doc.kind === "outline" && doc.dailyDate)),
+    onOpen: () => setFindOpen(true),
   });
 
   useEffect(() => {

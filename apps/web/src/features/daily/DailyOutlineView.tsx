@@ -1,3 +1,4 @@
+import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
@@ -14,12 +15,14 @@ import {
 import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import type React from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { PromoteNodeDialog } from "../shell/PromoteNodeDialog.tsx";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
+import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { DailyAgentAndStreamSection } from "./DailyAgentAndStreamSection.tsx";
@@ -97,6 +100,19 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
   const mirrorActions = useOutlineMirrorActions({
     documentId: dailyDoc?.id,
     onHighlightLocalNode: setHighlightedNodeId,
+  });
+
+  const [findOpen, setFindOpen] = useState(false);
+  const dailyFindContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setFindOpen(false);
+  }, [activeDate]);
+
+  useScopedFindShortcut({
+    scope: "primary",
+    enabled: !embedded,
+    onOpen: () => setFindOpen(true),
   });
 
   const body = (
@@ -194,10 +210,17 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
             ) : viewMode === "kanban" ? (
               <div
                 className={cn(
-                  "flex min-h-0 flex-1 flex-col gap-3 overflow-hidden transition-opacity duration-[var(--duration-quick)]",
+                  "relative flex min-h-0 flex-1 flex-col gap-3 overflow-hidden transition-opacity duration-[var(--duration-quick)]",
                   dailyQuery.isPlaceholderData && "pointer-events-none opacity-70",
                 )}
+                ref={dailyFindContainerRef}
               >
+                <DocumentFindBar
+                  canReplace={false}
+                  containerRef={dailyFindContainerRef}
+                  onClose={() => setFindOpen(false)}
+                  open={findOpen}
+                />
                 <OutlineKanbanBoard
                   bindings={bindingsQuery.data ?? []}
                   className="min-h-0 flex-1 pb-3"
@@ -264,17 +287,27 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
               <ScrollArea className="min-h-0 flex-1" opticalFade>
                 <div
                   className={cn(
-                    "flex flex-col gap-4 pb-8 transition-opacity duration-[var(--duration-quick)]",
+                    "relative flex flex-col gap-4 pb-8 transition-opacity duration-[var(--duration-quick)]",
                     dailyQuery.isPlaceholderData && "pointer-events-none opacity-70",
                   )}
+                  ref={dailyFindContainerRef}
                 >
                   {viewMode === "tasks" ? (
-                    <DailyFocusTasksList state={state} />
+                    <>
+                      <DocumentFindBar
+                        canReplace={false}
+                        containerRef={dailyFindContainerRef}
+                        onClose={() => setFindOpen(false)}
+                        open={findOpen}
+                      />
+                      <DailyFocusTasksList state={state} />
+                    </>
                   ) : (
                     <ProseMirrorOutlineEditor
                       bindings={bindingsQuery.data ?? []}
                       deferBaseDate={activeDate}
                       documentId={dailyDoc.id}
+                      findOpen={findOpen}
                       hideRootBreadcrumbTitle={!focusRootId}
                       highlightedNodeId={highlightedNodeId}
                       initialFocusRootId={focusRootId}
@@ -300,6 +333,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                           excerpt: node.contentText || node.contentMarkdown,
                         })
                       }
+                      onFindOpenChange={setFindOpen}
                       onFocusRootChange={setFocusRootId}
                       onMarkBindingRead={(binding) => markBindingReadMutation.mutate(binding.id)}
                       onMoveNode={(nodeId, move) => moveNodeMutation.mutate({ nodeId, move })}

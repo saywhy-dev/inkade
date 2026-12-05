@@ -747,6 +747,16 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         )}
 
         <div className={cn("min-w-0 max-w-full", borderless ? "px-0 pt-0 pb-8" : "p-4 sm:p-6")}>
+          <DocumentFindBar
+            canReplace={!readOnly}
+            editor={mode === "rich" ? editor : null}
+            onClose={() => setFindOpen(false)}
+            onTextareaValueChange={mode === "source" ? handleSourceChange : undefined}
+            open={effectiveFindOpen}
+            textareaRef={mode === "source" ? sourceTextareaRef : undefined}
+            textareaValue={mode === "source" ? sourceDraft : undefined}
+          />
+
           {mode === "rich" ? (
             <div
               className={cn("relative w-full min-w-0 max-w-full", !readOnly && !borderless && "sm:pl-8")}
@@ -813,13 +823,6 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                 </>
               )}
 
-              <DocumentFindBar
-                canReplace={!readOnly}
-                editor={editor}
-                onClose={() => setFindOpen(false)}
-                open={effectiveFindOpen}
-              />
-
               <EditorSurfaceContext.Provider value={surfaceContextValue}>
                 <div
                   className={cn("inkade-prose-host w-full min-w-0 max-w-full", measureMaxWidthClass)}
@@ -843,6 +846,9 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                 if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && onSaveRef.current) {
                   e.preventDefault();
                   onSaveRef.current(sourceDraft, docVersionRef.current);
+                } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+                  e.preventDefault();
+                  setFindOpen(true);
                 }
               }}
               readOnly={readOnly}
