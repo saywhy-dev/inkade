@@ -237,13 +237,17 @@ export default defineConfig({
           ) {
             return "vendor-tiptap";
           }
-          if (normalized.includes("node_modules/katex/")) {
+          if (
+            normalized.includes("node_modules/katex/") ||
+            normalized.includes("node_modules/rehype-katex/") ||
+            normalized.includes("node_modules/remark-math/") ||
+            normalized.includes("node_modules/micromark-extension-math/") ||
+            normalized.includes("node_modules/mdast-util-math/")
+          ) {
             return "vendor-katex";
           }
           if (
             normalized.includes("node_modules/react-markdown/") ||
-            normalized.includes("node_modules/rehype-katex/") ||
-            normalized.includes("node_modules/remark-math/") ||
             normalized.includes("node_modules/unified/") ||
             normalized.includes("node_modules/remark-") ||
             normalized.includes("node_modules/rehype-") ||

@@ -479,18 +479,33 @@ export function registerIngestAndPdfRoutes(
         (fileEntry instanceof File && fileEntry.name ? fileEntry.name : "voice-memo.webm");
       const spaceIdRaw = fd.get("spaceId");
       const docIdRaw = fd.get("documentId");
+      const targetDocIdRaw = fd.get("targetDocumentId");
+      const modeRaw = fd.get("mode");
+      const langHintRaw = fd.get("languageHint");
+      const userNotesRaw = fd.get("userNotesMarkdown");
       const targetRaw = fd.get("target");
       const target =
         targetRaw === "daily" || targetRaw === "document" || targetRaw === "clip"
           ? targetRaw
-          : "clip";
+          : undefined;
+      const mode = modeRaw === "merge_notes" || modeRaw === "raw_only" ? modeRaw : "raw_only";
+      const languageHint =
+        langHintRaw === "auto" ||
+        langHintRaw === "zh-en" ||
+        langHintRaw === "zh" ||
+        langHintRaw === "en"
+          ? langHintRaw
+          : undefined;
       const result = await services.ingest.transcribeAudioAndSave(
         principal,
         {
           filename,
           mimeType: fileEntry.type || "audio/webm",
           bytes,
-          target,
+          mode,
+          ...(target ? { target } : {}),
+          ...(languageHint ? { languageHint } : {}),
+          ...(typeof userNotesRaw === "string" ? { userNotesMarkdown: userNotesRaw } : {}),
           ...(typeof fd.get("language") === "string" ? { language: fd.get("language") as string } : {}),
           ...(typeof fd.get("title") === "string" ? { title: fd.get("title") as string } : {}),
           ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
@@ -498,6 +513,9 @@ export function registerIngestAndPdfRoutes(
             : {}),
           ...(typeof docIdRaw === "string" && docIdRaw.trim()
             ? { documentId: asDocumentId(docIdRaw.trim()) }
+            : {}),
+          ...(typeof targetDocIdRaw === "string" && targetDocIdRaw.trim()
+            ? { targetDocumentId: asDocumentId(targetDocIdRaw.trim()) }
             : {}),
           ...(typeof fd.get("dailyDate") === "string"
             ? { dailyDate: fd.get("dailyDate") as string }

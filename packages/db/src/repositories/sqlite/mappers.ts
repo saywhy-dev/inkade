@@ -339,6 +339,11 @@ export function mapProjectRuleRow(row: typeof projectScopeRules.$inferSelect): P
 }
 
 export function mapAttachmentRow(row: typeof attachments.$inferSelect): AttachmentRecord {
+  const status = row.extractionStatus;
+  const extractionStatus =
+    status === "pending" || status === "ready" || status === "failed" || status === "none"
+      ? status
+      : "none";
   return {
     id: asAttachmentId(row.id),
     workspaceId: asWorkspaceId(row.workspaceId),
@@ -348,6 +353,8 @@ export function mapAttachmentRow(row: typeof attachments.$inferSelect): Attachme
     sha256: row.sha256,
     storageKey: row.storageKey,
     filename: row.filename,
+    extractedText: row.extractedText ?? null,
+    extractionStatus,
     createdAt: row.createdAt,
   };
 }

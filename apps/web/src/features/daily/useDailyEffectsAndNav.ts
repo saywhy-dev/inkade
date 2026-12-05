@@ -6,7 +6,7 @@ import { useEventListener } from "usehooks-ts";
 import { shiftDailyDate } from "../shell/dates.ts";
 import type { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DailyViewMode } from "./types.ts";
 
@@ -17,7 +17,7 @@ function useDailyKeyboardShortcuts(params: {
   readonly setViewMode: (updater: DailyViewMode | ((prev: DailyViewMode) => DailyViewMode)) => void;
 }) {
   useEventListener("keydown", (event: KeyboardEvent) => {
-    if (isImeEvent(event)) return;
+    if (event.defaultPrevented || hasActiveOverlayInDom() || isImeEvent(event)) return;
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
       event.preventDefault();
       params.setFocusRailOpen((prev) => !prev);

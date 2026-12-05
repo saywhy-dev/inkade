@@ -5,7 +5,9 @@ import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import { NotebookIcon } from "@solar-icons/react/linear/notebook";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { Button, Textarea } from "@inkade/ui";
+import { Button } from "@inkade/ui";
+import { RichMarkdownComposer } from "../../composer/RichMarkdownComposer.tsx";
+import { InkadeRichText } from "../../render/InkadeRichText.tsx";
 import { useEditorSurface } from "../context.tsx";
 
 export function InkadeSpeakerNoteNodeView({
@@ -15,7 +17,7 @@ export function InkadeSpeakerNoteNodeView({
   updateAttributes,
 }: ReactNodeViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { readOnly } = useEditorSurface();
+  const { onOpenDocument, onOpenWikilink, readOnly, spaces, workspaceDocs } = useEditorSurface();
   const note = String(node.attrs?.note ?? "");
 
   return (
@@ -48,21 +50,32 @@ export function InkadeSpeakerNoteNodeView({
         )}
       </div>
       {readOnly ? (
-        <p className="whitespace-pre-wrap leading-relaxed text-foreground/85 [overflow-wrap:anywhere]">
-          {note}
-        </p>
+        <InkadeRichText
+          className="text-foreground/85"
+          compact
+          markdown={note}
+          onOpenDocument={onOpenDocument ? (id) => onOpenDocument(id) : undefined}
+          onOpenWikilink={onOpenWikilink}
+        />
       ) : (
-        <Textarea
-          aria-label={t("editor.speakerNoteLabel")}
-          className="min-h-10 resize-y border-border/60 bg-background/80 px-2.5 py-1.5 text-xs leading-relaxed"
-          onChange={(event) => updateAttributes({ note: event.target.value })}
+        <div
           onKeyDown={(event) => {
             event.stopPropagation();
           }}
-          placeholder={t("editor.speakerNotePlaceholder")}
-          rows={Math.min(5, Math.max(1, note.split("\n").length))}
-          value={note}
-        />
+        >
+          <RichMarkdownComposer
+            ariaLabel={t("editor.speakerNoteLabel")}
+            minRows={2}
+            onChange={(next) => updateAttributes({ note: next })}
+            onOpenDocument={onOpenDocument ? (id) => onOpenDocument(id) : undefined}
+            onOpenWikilink={onOpenWikilink}
+            placeholder={t("editor.speakerNotePlaceholder")}
+            preset="composer"
+            spaces={spaces}
+            value={note}
+            workspaceDocs={workspaceDocs}
+          />
+        </div>
       )}
     </NodeViewWrapper>
   );

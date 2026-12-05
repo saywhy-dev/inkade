@@ -1,31 +1,25 @@
 "use client";
 
-import type { DocumentKind } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import type React from "react";
 import { useMemo } from "react";
 import {
-  Badge,
-  Button,
   cn,
-  DocumentKindIcon,
   PreviewCard,
   PreviewCardPopup,
   PreviewCardTrigger,
-  SpaceIcon,
-  TagPill,
 } from "@inkade/ui";
-import { parseWikilinkInner } from "../../core/markdown-pipeline.ts";
+import { parseWikilinkInner } from "../../markdown/syntax.ts";
+import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import { useEditorSurface } from "../context.tsx";
 
 export function WikilinkNodeView({
   node,
   selected,
 }: ReactNodeViewProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { onCreateMissingDoc, onOpenWikilink, spaces, workspaceDocs } = useEditorSurface();
+  const { onCreateMissingDoc, onOpenDocument, onOpenWikilink, spaces, workspaceDocs } =
+    useEditorSurface();
   const target = String(node.attrs?.target ?? "");
   const parsed = parseWikilinkInner(target);
   const cleanTarget = parsed?.target ?? (target.split("|")[0]?.split("#")[0]?.trim() ?? target);
@@ -38,7 +32,7 @@ export function WikilinkNodeView({
         (d) =>
           d.id.toLowerCase() === normalized ||
           d.slug.toLowerCase() === normalized ||
-          d.title.toLowerCase() === normalized,
+          resolveDocumentDisplayTitle(d, "").toLowerCase() === normalized,
       ),
     [normalized, workspaceDocs],
   );
@@ -47,12 +41,6 @@ export function WikilinkNodeView({
     () => (matchedDoc?.spaceId ? spaces.find((s) => s.id === matchedDoc.spaceId) : undefined),
     [matchedDoc?.spaceId, spaces],
   );
-
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
 
   return (
     <NodeViewWrapper
@@ -96,52 +84,16 @@ export function WikilinkNodeView({
           {displayText}
         </PreviewCardTrigger>
         <PreviewCardPopup align="start" className="not-typeset w-76">
-          {matchedDoc ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <Badge size="sm" variant="secondary">
-                  <DocumentKindIcon kind={matchedDoc.kind} size="xs" />
-                  {kindLabels[matchedDoc.kind]}
-                </Badge>
-                {matchedSpace && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <SpaceIcon color={matchedSpace.color} icon={matchedSpace.icon} size="xs" />
-                    <span className="truncate">{matchedSpace.name}</span>
-                  </span>
-                )}
-              </div>
-              <p className="text-sm font-semibold text-foreground">{matchedDoc.title}</p>
-              {matchedDoc.excerpt && (
-                <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                  {matchedDoc.excerpt}
-                </p>
-              )}
-              {matchedDoc.tags && matchedDoc.tags.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-0.5">
-                  {matchedDoc.tags.slice(0, 4).map((tag) => (
-                    <TagPill key={tag} size="sm" tag={tag} />
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {t("reader.missingDocHint", { title: cleanTarget })}
-              </p>
-              {onCreateMissingDoc && (
-                <Button
-                  onClick={() => onCreateMissingDoc(cleanTarget)}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  <FileAddIcon className="size-3.5" />
-                  {t("reader.createMissingDoc")}
-                </Button>
-              )}
-            </div>
-          )}
+          <DocumentHoverPreviewCard
+            compact
+            doc={matchedDoc}
+            missingTargetTitle={cleanTarget}
+            onCreateMissingDoc={onCreateMissingDoc}
+            onOpenDocument={
+              onOpenDocument ? (docId) => onOpenDocument(asDocumentId(docId)) : undefined
+            }
+            space={matchedSpace}
+          />
         </PreviewCardPopup>
       </PreviewCard>
     </NodeViewWrapper>

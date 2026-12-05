@@ -12,6 +12,8 @@ export interface SelectionAnchorRect {
 /**
  * Anchors a floating bar beneath (or above) a text selection's bounding box relative to its host container,
  * horizontally centered against the complete selection while vertically attached to the anchor line rect.
+ * When `viewportHeight` is supplied, automatically flips placement to avoid covering top chrome or
+ * overflowing the bottom viewport edge.
  */
 export function computeSelectionAnchorRect(
   selectionBounds: Pick<DOMRect, "left" | "width" | "top" | "bottom">,
@@ -21,24 +23,47 @@ export function computeSelectionAnchorRect(
     readonly placement?: "below" | "above" | undefined;
     readonly offsetPx?: number | undefined;
     readonly minEdgePx?: number | undefined;
+    readonly viewportHeight?: number | undefined;
+    readonly barHeight?: number | undefined;
+    readonly topChromeClearancePx?: number | undefined;
   },
 ): SelectionAnchorRect {
-  const placement = options?.placement ?? "below";
+  const initialPlacement = options?.placement ?? "below";
   const offsetPx = options?.offsetPx ?? 8;
   const minEdgePx = options?.minEdgePx ?? 12;
+  const barHeight = options?.barHeight ?? 44;
+  const topChromeClearancePx = options?.topChromeClearancePx ?? 56;
   const rawX = selectionBounds.left - hostBounds.left + selectionBounds.width / 2;
   const clampedX =
     hostBounds.width > minEdgePx * 2
       ? Math.min(Math.max(rawX, minEdgePx), hostBounds.width - minEdgePx)
       : rawX;
+
+  let resolvedPlacement = initialPlacement;
+  if (options?.viewportHeight !== undefined) {
+    if (
+      initialPlacement === "above" &&
+      anchorLineRect.top - offsetPx - barHeight < topChromeClearancePx
+    ) {
+      resolvedPlacement = "below";
+    } else if (
+      initialPlacement === "below" &&
+      anchorLineRect.bottom + offsetPx + barHeight > options.viewportHeight - minEdgePx
+    ) {
+      resolvedPlacement = "above";
+    }
+  }
+
   const rawY =
-    placement === "above"
-      ? anchorLineRect.top - hostBounds.top - offsetPx
+    resolvedPlacement === "above"
+      ? options?.viewportHeight !== undefined
+        ? anchorLineRect.top - hostBounds.top - offsetPx - barHeight
+        : anchorLineRect.top - hostBounds.top - offsetPx
       : anchorLineRect.bottom - hostBounds.top + offsetPx;
 
   return {
     x: Math.round(clampedX),
-    y: Math.round(rawY),
+    y: Math.round(options?.viewportHeight !== undefined ? Math.max(8, rawY) : rawY),
   };
 }
 

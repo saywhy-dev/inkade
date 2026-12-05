@@ -240,3 +240,9 @@
   flex: 1 1 auto;
   gap: calc(var(--spacing) * 3);
 }
+
+/* Release backdrop pointer interception immediately on closing transitions. */
+[data-control-family="popup"][data-popup-part="backdrop"]:is([data-ending-style], [data-closed]),
+[data-control-family="popup"][data-slot="backdrop"]:is([data-ending-style], [data-closed]) {
+  pointer-events: none;
+}

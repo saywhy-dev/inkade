@@ -73,11 +73,23 @@ describe("SettingRow family", () => {
     expect(groupHtml).toContain('data-control-ui="item"');
 
     const verticalHtml = renderToStaticMarkup(
-      <SettingRow layout="vertical" title="Vertical">
+      <SettingRow highlighted layout="vertical" settingId="ai-model" title="Vertical">
         <span>child</span>
       </SettingRow>,
     );
     expect(verticalHtml).toContain("child");
+    expect(verticalHtml).toContain('id="setting-ai-model"');
+    expect(verticalHtml).toContain('data-setting-id="ai-model"');
+    expect(verticalHtml).toContain('data-highlighted="true"');
+
+    const horizontalHighlightHtml = renderToStaticMarkup(
+      <SettingRow highlighted settingId="appearance-skin" title="Skin">
+        <span>btn</span>
+      </SettingRow>,
+    );
+    expect(horizontalHighlightHtml).toContain('id="setting-appearance-skin"');
+    expect(horizontalHighlightHtml).toContain('data-setting-id="appearance-skin"');
+    expect(horizontalHighlightHtml).toContain('data-highlighted="true"');
 
     const dangerHtml = renderToStaticMarkup(
       <DangerZone>

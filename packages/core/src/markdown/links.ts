@@ -1,4 +1,5 @@
 import type { Nodes } from "mdast";
+import { resolveDocumentDisplayTitle } from "../types/document.ts";
 import type { ExtractedWikilink } from "../types/index.ts";
 import { parseAst, walkNonCodeTextNodes } from "./ast.ts";
 
@@ -181,4 +182,35 @@ export function rewriteWikilinksTitle(
     output = `${output.slice(0, edit.start)}${edit.replacement}${output.slice(edit.end)}`;
   }
   return { markdown: output, changed: output !== markdown };
+}
+
+export interface DocumentWikilinkTargetInput {
+  readonly title?: string | null | undefined;
+  readonly slug: string;
+  readonly excerpt?: string | null | undefined;
+  readonly contentText?: string | null | undefined;
+}
+
+/**
+ * Builds a canonical `[[...]]` wikilink reference for any document,
+ * emitting `[[Title]]` when titled and `[[slug|Display Title]]` when untitled
+ * so empty-title drafts stay uniquely addressable across the knowledge graph.
+ */
+export function formatDocumentWikilinkTarget(
+  doc: DocumentWikilinkTargetInput,
+  fallbackUntitled = "Untitled",
+): string {
+  const safeTitle = (doc.title?.trim() ?? "").replace(/\]\]/g, "] ]");
+  if (safeTitle.length > 0 && !safeTitle.includes("|")) {
+    return `[[${safeTitle}]]`;
+  }
+  const safeSlug = doc.slug.trim().replace(/[|\]]+/g, "-");
+  const display =
+    resolveDocumentDisplayTitle(doc, fallbackUntitled).replace(/[|\]]+/g, " ").trim() ||
+    fallbackUntitled;
+  const target = safeSlug.length > 0 ? safeSlug : display;
+  if (safeTitle.length > 0) {
+    return `[[${target}|${safeTitle}]]`;
+  }
+  return `[[${target}|${display}]]`;
 }

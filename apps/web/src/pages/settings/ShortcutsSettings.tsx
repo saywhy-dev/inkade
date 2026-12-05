@@ -6,6 +6,7 @@ import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import type { SettingsTranslationKey } from "./types.ts";
 
 type ShortcutLabelKey =
@@ -180,6 +181,7 @@ const CATEGORY_TITLE_KEYS: Readonly<
 
 export function ShortcutsSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const { hoverPeek, setHoverPeek } = useHoverPeekPreference();
   const { motionProfile, setMotionProfile } = useMotionProfile();
   const [search, setSearch] = useState("");
@@ -225,15 +227,17 @@ export function ShortcutsSettings(): React.ReactElement {
             </Badge>
           }
           description={t("settings.motionProfileSettingDesc")}
+          highlighted={highlightedSettingId === "shortcuts-motion"}
+          settingId="shortcuts-motion"
           title={t("settings.motionProfileSettingTitle")}
         >
           <SegmentedControl size="sm">
             {MOTION_PROFILES.map((profile) => (
               <SegmentedControlItem
                 data-motion-profile-option={profile}
-                data-pressed={motionProfile === profile ? "" : undefined}
                 key={profile}
                 onClick={() => setMotionProfile(profile)}
+                pressed={motionProfile === profile}
               >
                 {motionLabels[profile]}
               </SegmentedControlItem>
@@ -243,6 +247,8 @@ export function ShortcutsSettings(): React.ReactElement {
 
         <SettingRow
           description={t("settings.hoverPeekDesc")}
+          highlighted={highlightedSettingId === "hover-peek"}
+          settingId="hover-peek"
           title={t("settings.hoverPeekTitle")}
         >
           <Switch

@@ -1,6 +1,7 @@
 import type {
   AdeThreadBinding,
   ArtifactSandboxTicket,
+  BatchSendHighlightsMode,
   BridgeSessionId,
   BridgeSessionRecord,
   DocumentArtifactId,
@@ -30,6 +31,7 @@ import type React from "react";
 
 export interface DocumentArticleEditStageProps {
   readonly doc: DocumentRecord;
+  readonly editorSessionKey?: string | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
   readonly activeHighlightId: HighlightId | null;
@@ -42,6 +44,11 @@ export interface DocumentArticleEditStageProps {
   readonly highlightStatusFilter: MarginaliaStatusFilter;
   readonly replyingHighlightId: HighlightId | null;
   readonly sendingHighlightId: HighlightId | null;
+  readonly batchSendingHighlights?: boolean | undefined;
+  readonly onBatchSendHighlights?: ((input: {
+    readonly highlightIds: readonly HighlightId[];
+    readonly mode: BatchSendHighlightsMode;
+  }) => void | Promise<unknown>) | undefined;
   readonly editorAnchorPositions: readonly MarginaliaAnchorPosition[];
   readonly findOpen: boolean;
   readonly hasConflict: boolean;
@@ -68,6 +75,7 @@ export interface DocumentArticleEditStageProps {
   readonly onCreateMissingDoc: (title: string) => void;
   readonly onDeleteHighlight: (id: HighlightId) => void;
   readonly onDispatchAde: (input: { readonly anchor: SelectionAnchor; readonly instruction?: string | undefined }) => void;
+  readonly onExtractBlockToDocument?: React.ComponentProps<typeof ArticleEditor>["onExtractBlockToDocument"];
   readonly onFindOpenChange: (open: boolean) => void;
   readonly onFocusTitle: () => void;
   readonly onHighlightSelection: (input: { readonly quote: string; readonly color: HighlightColor }) => void;
@@ -115,13 +123,17 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
   const sharedMarginaliaProps = {
     activeHighlightId: props.activeHighlightId,
     anchorPositions: props.editorAnchorPositions,
+    batchSending: props.batchSendingHighlights,
     bindings,
     bridgeSessions: props.bridgeSessions,
     commentsByHighlightId: props.commentsByHighlightId,
     deliveryReceipts: props.deliveryReceipts,
+    docMarkdown: doc.contentMarkdown,
+    docTitle: doc.title,
     highlights,
     onAddComment: props.onAddHighlightComment,
     onAskFromHighlight: props.onAskFromHighlight,
+    onBatchSendHighlights: props.onBatchSendHighlights,
     onDeleteHighlight: props.onDeleteHighlight,
     onOpenBinding: props.onOpenBinding,
     onReopenHighlight: props.onReopenHighlight,
@@ -146,6 +158,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           borderless
           defaultShowToolbar={false}
           document={doc}
+          editorSessionKey={props.editorSessionKey}
           findOpen={props.findOpen}
           fontSize={props.typographyPrefs.fontSize}
           hasVersionConflict={props.hasConflict}
@@ -163,6 +176,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           onCreateLinkedDocument={props.onCreateLinkedDocument}
           onCreateMissingDoc={props.onCreateMissingDoc}
           onDispatchAde={props.onDispatchAde}
+          onExtractBlockToDocument={props.onExtractBlockToDocument}
           onFindOpenChange={props.onFindOpenChange}
           onFocusTitle={props.onFocusTitle}
           onHighlightSelection={props.onHighlightSelection}

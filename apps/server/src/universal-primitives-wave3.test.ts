@@ -1,0 +1,153 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { asSpaceId } from "@inkade/core";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
+import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+
+afterAll(cleanupAllTestServers);
+
+describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachment FTS)", () => {
+  test("G3 merge_notes preserves user shorthand skeleton, folds raw transcript in <details>, extracts action items, and rolls back via batchId", async () => {
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-wave3-g3-" });
+    const sdk = createInkadeClient({ baseUrl });
+
+    instance.services.ingest.setTestTransport({
+      allowLocalForTest: true,
+      resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      fetchFn: (input: RequestInfo | URL) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url.includes("whisper.local")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                text: "会议结论：我们需要推进 Q3 知识库体验优化。TODO: 完成语音融合测试验证。Action: 下周前同步接口规范给客户端。",
+                language: "zh",
+                duration: 18.4,
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response("Not found", { status: 404 }));
+      },
+    });
+
+    await instance.repos.aiConfig.upsertAiSettings(DEFAULT_WORKSPACE_ID, {
+      baseUrl: "https://whisper.local/v1",
+      apiKey: "sk-wave3-whisper-test",
+    });
+
+    const targetDoc = await sdk.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "Q3 同步纪要",
+      contentMarkdown: "# 原始纪要\n\n- 原始手记要点 A",
+    });
+
+    const fakeWav = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x00, 0x00])], {
+      type: "audio/wav",
+    });
+
+    const res = await sdk.ingestAudio.transcribe({
+      file: fakeWav,
+      filename: "q3-sync.wav",
+      target: "document",
+      targetDocumentId: targetDoc.id,
+      mode: "merge_notes",
+      languageHint: "zh-en",
+      userNotesMarkdown: "- 原始手记要点 A\n- 补充手记要点 B",
+    });
+
+    expect(res.mode).toBe("merge_notes");
+    expect(res.document?.id).toBe(targetDoc.id);
+    expect(res.batchId).toBeDefined();
+    expect(res.suggestedActionItems?.length).toBeGreaterThanOrEqual(2);
+    expect(
+      res.suggestedActionItems?.some((item) => item.includes("完成语音融合测试验证")),
+    ).toBe(true);
+
+    const updated = await sdk.documents.get(targetDoc.id);
+    expect(updated.contentMarkdown).toContain("原始手记要点 A");
+    expect(updated.contentMarkdown).toContain("补充手记要点 B");
+    expect(updated.contentMarkdown).toContain("<details>");
+    expect(updated.contentMarkdown).toContain("</details>");
+    expect(updated.contentMarkdown).toContain("/api/v1/attachments/");
+
+    // Roll back the voice merge cleanly via batchId
+    const rollback = await sdk.auditLogs.rollbackBatch(res.batchId!);
+    expect(rollback.rolledBackCount).toBeGreaterThanOrEqual(1);
+
+    const reverted = await sdk.documents.get(targetDoc.id);
+    expect(reverted.contentMarkdown).toBe("# 原始纪要\n\n- 原始手记要点 A");
+  });
+
+  test("G6A attachment extractedText indexes into FTS without polluting document Markdown and enforces write scope", async () => {
+    const { baseUrl } = await startTestServer({ prefix: "inkade-wave3-g6a-" });
+    const sdk = createInkadeClient({ baseUrl });
+
+    const doc = await sdk.documents.create({
+      spaceId: asSpaceId(DEFAULT_SPACE_IDS.research),
+      kind: "article",
+      title: "白板架构草图",
+      contentMarkdown: "# 白板架构草图\n\n这里只有一句话说明。",
+    });
+
+    const pngStub = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const uploaded = await sdk.attachments.upload({
+      documentId: doc.id,
+      filename: "whiteboard.png",
+      mimeType: "image/png",
+      data: pngStub,
+      extractedText: "QuantumCacheRouter sharding protocol v7",
+    });
+
+    expect(uploaded.attachment.extractionStatus).toBe("ready");
+    expect(uploaded.attachment.extractedText).toContain("QuantumCacheRouter");
+
+    const hits1 = await sdk.search.query({ q: "QuantumCacheRouter", limit: 10 });
+    expect(hits1.some((h) => h.documentId === doc.id)).toBe(true);
+
+    // Update extracted text via dedicated endpoint
+    const updatedAtt = await sdk.attachments.setExtractedText(
+      uploaded.attachment.id,
+      "NebulaIndexCoordinator pipeline stage",
+    );
+    expect(updatedAtt.extractionStatus).toBe("ready");
+    expect(updatedAtt.extractedText).toContain("NebulaIndexCoordinator");
+
+    const hits2 = await sdk.search.query({ q: "NebulaIndexCoordinator", limit: 10 });
+    expect(hits2.some((h) => h.documentId === doc.id)).toBe(true);
+
+    // Parent document Markdown remains completely clean
+    const docAfter = await sdk.documents.get(doc.id);
+    expect(docAfter.contentMarkdown).toBe("# 白板架构草图\n\n这里只有一句话说明。");
+
+    // Read-only token must fail closed on setExtractedText
+    const readTokenRes = await sdk.tokens.create({
+      name: "wave3-readonly",
+      scope: {
+        permission: "read",
+        spaceIds: [asSpaceId(DEFAULT_SPACE_IDS.research)],
+      },
+    });
+    const readSdk = createInkadeClient({
+      baseUrl,
+      token: readTokenRes.rawToken,
+    });
+
+    let deniedStatus = 0;
+    try {
+      await readSdk.attachments.setExtractedText(uploaded.attachment.id, "Unauthorized write");
+    } catch (err) {
+      if (err instanceof InkadeApiError) {
+        deniedStatus = err.status;
+      }
+    }
+    expect(deniedStatus).toBe(403);
+  });
+});

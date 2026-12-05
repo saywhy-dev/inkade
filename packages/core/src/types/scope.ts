@@ -80,6 +80,9 @@ export interface ProjectScopeRule {
   readonly updatedAt: string;
 }
 
+export const ATTACHMENT_EXTRACTION_STATUSES = ["none", "pending", "ready", "failed"] as const;
+export type AttachmentExtractionStatus = (typeof ATTACHMENT_EXTRACTION_STATUSES)[number];
+
 export interface AttachmentRecord {
   readonly id: AttachmentId;
   readonly workspaceId: WorkspaceId;
@@ -89,6 +92,8 @@ export interface AttachmentRecord {
   readonly sha256: string;
   readonly storageKey: string;
   readonly filename: string;
+  readonly extractedText?: string | null | undefined;
+  readonly extractionStatus?: AttachmentExtractionStatus | undefined;
   readonly createdAt: string;
 }
 

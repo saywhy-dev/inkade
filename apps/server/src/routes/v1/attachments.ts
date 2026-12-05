@@ -3,7 +3,11 @@ import { asAttachmentId, asDocumentId, InkadeError } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import { attachmentJsonBodySchema, listAttachmentsQuerySchema } from "./schemas.ts";
+import {
+  attachmentExtractTextBodySchema,
+  attachmentJsonBodySchema,
+  listAttachmentsQuerySchema,
+} from "./schemas.ts";
 
 const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "image/png",
@@ -23,6 +27,7 @@ async function parseMultipartAttachmentUpload(formData: FormData) {
   const docIdRaw = formData.get("documentId");
   const filenameRaw = formData.get("filename");
   const mimeTypeRaw = formData.get("mimeType");
+  const extractedTextRaw = formData.get("extractedText");
   const filename =
     typeof filenameRaw === "string" && filenameRaw.trim()
       ? filenameRaw
@@ -40,6 +45,9 @@ async function parseMultipartAttachmentUpload(formData: FormData) {
     filename,
     mimeType,
     bytes,
+    ...(typeof extractedTextRaw === "string" && extractedTextRaw.trim()
+      ? { extractedText: extractedTextRaw.trim() }
+      : {}),
   };
 }
 
@@ -57,6 +65,7 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
     filename: parsed.data.filename,
     mimeType: parsed.data.mimeType,
     bytes,
+    ...(parsed.data.extractedText ? { extractedText: parsed.data.extractedText } : {}),
   };
 }
 
@@ -94,6 +103,19 @@ export function registerAttachmentRoutes(
     );
     return c.json({ attachment });
   });
+
+  router.post(
+    "/attachments/:id/extract-text",
+    zValidate("json", attachmentExtractTextBodySchema),
+    async (c) => {
+      const attachment = await services.attachment.setAttachmentExtractedText(
+        c.get("principal"),
+        asAttachmentId(c.req.param("id")),
+        c.req.valid("json").extractedText,
+      );
+      return c.json({ attachment });
+    },
+  );
 
   router.get("/attachments/:id/download", async (c) => {
     const { attachment, bytes } = await services.attachment.downloadAttachment(

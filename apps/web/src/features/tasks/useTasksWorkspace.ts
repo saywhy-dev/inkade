@@ -1,8 +1,12 @@
 import {
   classifyTaskBucket,
   extractInlineTags,
+  isTaskSavedView,
   type OutlineNode,
   type OutlineNodeId,
+  type SavedView,
+  type SavedViewId,
+  type SavedViewTaskFilter,
   type SpaceId,
   type TaskBucket,
   type TaskPriority,
@@ -11,11 +15,18 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
-import { keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useDeleteSavedViewMutation,
+  useInkadeClient,
+  useInkadeDocuments,
+  useInkadeSavedViews,
+  useInkadeSpaces,
+} from "@inkade/sdk/react";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
+import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { resolveItemScheduledDate } from "./TaskItemCard.tsx";
 import {
@@ -26,7 +37,7 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
-import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import type { TasksBoardGroupMode } from "./TasksBoardView.tsx";
 import type {
   QuickAddPreset,
@@ -73,10 +84,12 @@ export function useTasksWorkspace({
     prefStatusFilter === "done" ? "completed" : prefStatusFilter;
   const quickAddPreset: QuickAddPreset = preferences.tasks.quickAddPreset;
   const showCompletedInAll = preferences.tasks.showCompletedInAll;
+  const showCardDetails = preferences.tasks.showCardDetails;
 
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [quickAddExpanded, setQuickAddExpanded] = useState(false);
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [activeSavedViewId, setActiveSavedViewId] = useState<SavedViewId | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<OutlineNodeId | null>(null);
   const [detailNodeId, setDetailNodeId] = useState<OutlineNodeId | null>(null);
   const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(
@@ -150,6 +163,15 @@ export function useTasksWorkspace({
       updatePreferences({ tasks: { showCompletedInAll: next } });
     },
     [preferences.tasks.showCompletedInAll, updatePreferences],
+  );
+
+  const setShowCardDetails = useCallback(
+    (updater: boolean | ((prev: boolean) => boolean)) => {
+      const next =
+        typeof updater === "function" ? updater(preferences.tasks.showCardDetails) : updater;
+      updatePreferences({ tasks: { showCardDetails: next } });
+    },
+    [preferences.tasks.showCardDetails, updatePreferences],
   );
 
   const setPriorityFilter = useCallback(
@@ -231,6 +253,23 @@ export function useTasksWorkspace({
     [groupFilter, setGroupFilter, setStatusFilter, statusFilter, todayStr],
   );
 
+  const spacesQuery = useInkadeSpaces();
+  const savedViewsQuery = useInkadeSavedViews();
+  const taskSavedViews = useMemo(
+    () => (savedViewsQuery.data ?? []).filter(isTaskSavedView),
+    [savedViewsQuery.data],
+  );
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const spaceById = useMemo(
+    () => new Map(spaces.map((s) => [s.id, s])),
+    [spaces],
+  );
+  const docsQuery = useInkadeDocuments({ limit: 150 });
+  const workspaceDocs = useMemo(
+    () => (docsQuery.data ?? []).filter((d) => d.trashedAt === null),
+    [docsQuery.data],
+  );
+
   const mutations = useTasksMutations({
     t,
     isReadOnly,
@@ -238,6 +277,8 @@ export function useTasksWorkspace({
     tomorrowStr,
     quickAddPreset,
     spaceFilter,
+    spaces,
+    navigation,
     onCreatedNode: handleCreatedNode,
     onClearBatchSelection: clearBatchSelection,
   });
@@ -273,12 +314,6 @@ export function useTasksWorkspace({
   const usingLegacySeededTasks =
     !tasksQuery.data && spaceFilter === "__all__" && !tagFilter && Boolean(legacySeededTasks);
 
-  const spacesQuery = useInkadeSpaces();
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const spaceById = useMemo(
-    () => new Map(spaces.map((s) => [s.id, s])),
-    [spaces],
-  );
   const allTasks = useMemo(() => {
     if (usingLegacySeededTasks && legacySeededTasks) {
       return legacySeededTasks;
@@ -537,6 +572,8 @@ export function useTasksWorkspace({
 
   useEventListener("keydown", (event: KeyboardEvent) => {
       if (
+        event.defaultPrevented ||
+        hasActiveOverlayInDom() ||
         isImeEvent(event) ||
         isEditableEventTarget(event.target) ||
         event.metaKey ||
@@ -668,8 +705,128 @@ export function useTasksWorkspace({
     (tagFilter ? 1 : 0);
   const showQuickAddRow = !isReadOnly && (quickAddExpanded || mutations.hasQuickTokens);
 
+  const applyTaskSavedView = useCallback(
+    (view: SavedView | null) => {
+      if (!view) {
+        setActiveSavedViewId(null);
+        setLocalPriorityFilter("__all__");
+        setLocalSourceEngineFilter("all");
+        setLocalSpaceFilter("__all__");
+        setLocalTagFilter("");
+        setLocalSearchQuery("");
+        updatePreferences({
+          tasks: {
+            viewMode: "list",
+            boardGroupBy: "schedule",
+            groupFilter: "today",
+            statusFilter: "open",
+          },
+        });
+        onUrlStateChange?.({
+          view: "list",
+          boardGroup: "schedule",
+          group: "today",
+          status: "open",
+          priority: undefined,
+          engine: undefined,
+          space: undefined,
+          tag: undefined,
+          q: undefined,
+        });
+        return;
+      }
+      const tf = view.filter.taskFilter ?? {};
+      const resolvedStatus = tf.status === "completed" ? "done" : (tf.status ?? "all");
+      setActiveSavedViewId(view.id);
+      setLocalPriorityFilter(tf.priority ?? "__all__");
+      setLocalSourceEngineFilter(tf.sourceEngine ?? "all");
+      setLocalSpaceFilter(tf.spaceId ?? "__all__");
+      setLocalTagFilter(tf.tag ?? "");
+      setLocalSearchQuery(tf.query ?? "");
+      updatePreferences({
+        tasks: {
+          viewMode: tf.viewMode ?? "list",
+          boardGroupBy: tf.boardGroup ?? "schedule",
+          groupFilter: tf.group ?? "all",
+          statusFilter: resolvedStatus,
+        },
+      });
+      onUrlStateChange?.({
+        view: tf.viewMode ?? "list",
+        boardGroup: tf.boardGroup ?? "schedule",
+        group: tf.group ?? "all",
+        status: resolvedStatus,
+        priority: tf.priority,
+        engine: tf.sourceEngine && tf.sourceEngine !== "all" ? tf.sourceEngine : undefined,
+        space: tf.spaceId,
+        tag: tf.tag,
+        q: tf.query?.trim() ? tf.query.trim() : undefined,
+      });
+    },
+    [onUrlStateChange, updatePreferences],
+  );
+
+  const clearAllTaskFilters = useCallback(() => {
+    setActiveSavedViewId(null);
+    setLocalPriorityFilter("__all__");
+    setLocalSourceEngineFilter("all");
+    setLocalSpaceFilter("__all__");
+    setLocalTagFilter("");
+    setLocalSearchQuery("");
+    updatePreferences({ tasks: { groupFilter: "all", statusFilter: "all" } });
+    onUrlStateChange?.({
+      group: "all",
+      status: "all",
+      priority: undefined,
+      engine: undefined,
+      space: undefined,
+      tag: undefined,
+      q: undefined,
+    });
+  }, [onUrlStateChange, updatePreferences]);
+
+  const createTaskSavedViewMutation = useMutation({
+    mutationFn: async (name: string) => {
+      const taskFilterPayload: SavedViewTaskFilter = {
+        viewMode,
+        boardGroup: boardGroupBy,
+        group: groupFilter,
+        status: statusFilter,
+        ...(priorityFilter !== "__all__" ? { priority: priorityFilter as TaskPriority } : {}),
+        ...(sourceEngineFilter !== "all" ? { sourceEngine: sourceEngineFilter } : {}),
+        ...(spaceFilter !== "__all__" ? { spaceId: spaceFilter } : {}),
+        ...(tagFilter ? { tag: tagFilter } : {}),
+        ...(searchQuery.trim() ? { query: searchQuery.trim() } : {}),
+      };
+      return client.savedViews.create({
+        name: name.trim(),
+        filter: {
+          target: "tasks",
+          taskFilter: taskFilterPayload,
+        },
+      });
+    },
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
+      setActiveSavedViewId(created.id);
+      showSuccessToast(t("tasks.savedViewCreated", { name: created.name }));
+    },
+    onError: (err) => showErrorToast(t("tasks.savedViewActionFailed"), err),
+  });
+
+  const deleteTaskSavedViewMutation = useDeleteSavedViewMutation({
+    onSuccess: (_, deletedId) => {
+      if (activeSavedViewId === deletedId) {
+        setActiveSavedViewId(null);
+      }
+      showSuccessToast(t("tasks.savedViewDeleted"));
+    },
+    onError: (err) => showErrorToast(t("tasks.savedViewActionFailed"), err),
+  });
+
   return {
     t,
+    navigation,
     isReadOnly,
     updatePreferences,
     canvasWidth,
@@ -687,6 +844,8 @@ export function useTasksWorkspace({
     setQuickAddPreset,
     showCompletedInAll,
     setShowCompletedInAll,
+    showCardDetails,
+    setShowCardDetails,
     priorityFilter,
     setPriorityFilter,
     sourceEngineFilter,
@@ -703,6 +862,12 @@ export function useTasksWorkspace({
     setQuickAddExpanded,
     filterPopoverOpen,
     setFilterPopoverOpen,
+    activeSavedViewId,
+    taskSavedViews,
+    applyTaskSavedView,
+    clearAllTaskFilters,
+    createTaskSavedViewMutation,
+    deleteTaskSavedViewMutation,
     selectedNodeId,
     setSelectedNodeId,
     detailNodeId,
@@ -720,6 +885,7 @@ export function useTasksWorkspace({
     hasMoreTasks,
     spaces,
     spaceById,
+    workspaceDocs,
     stats,
     kpiGroups,
     availableTags,

@@ -349,8 +349,8 @@ export function stripMarkdownSyntax(raw: string): string {
     .replace(/<\/?[^>]+>/g, " ")
     .replace(/\$\$([\s\S]*?)\$\$/g, " $1 ")
     .replace(/\$([^$\n]+)\$/g, "$1")
-    .replace(/(\*\*|__|~~|==)/g, "")
-    .replace(/[*_]/g, "")
+    .replace(/(\*\*|~~|==|\*)/g, "")
+    .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, "")
     .replace(/\s+/g, " ")
     .trim();
 }

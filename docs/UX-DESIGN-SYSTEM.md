@@ -21,10 +21,10 @@
 ### 2.1 桌面端：克制的三段 / 四段自适应骨架（V8.2）
 
 1. **左栏：全局导航与空间树（可折叠，默认 `228px`，`4` 段结构）**
-   - 顶部紧凑工作区切换与新建文档/`⌘K` 命令入口；
+   - 顶部紧凑工作区切换与 Split Button（`+ 新建` / 下拉直选空白文章、大纲、模板、链接剪藏或导入）/`⌘K` 命令入口；点击新建直接跳转零弹窗 `/docs/new` 惰性空白画布；
    - 第一/二段核心导航与 Space 树：
-     - **Inbox（收件箱）**：统一承接异常阻塞（红点角标由单一数据源 `WorkspaceSummary` / `useUnifiedWorkspaceBadges` 驱动）、静默变更与剪藏；
-     - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces（`tone="tinted"` 轻量柔和图标） / Views / Tags** 目录树；
+     - **Inbox（收件箱）**：统一承接异常阻塞（红点角标由单一数据源 `WorkspaceSummary` / `useUnifiedWorkspaceBadges` 驱动）、静默变更与剪藏，详情支持 `M` + `1–6` 快速归档 Space、行内「快速编辑」及富文本「私人分拣备注（`triage.noteMarkdown`）」；
+     - **Today · 今日（`Daily`）**、**待办中心（`Tasks`）**、**Library（知识库）**、**Threads（会话总览）** 与 **Pinned / Spaces（`tone="tinted"` 轻量柔和图标） / Views（按 `isDocumentSavedView` 严格过滤文档视图） / Tags** 目录树；
    - 底部常驻实用工具条（`SidebarFooterUtilities`：实时同步状态、主题切换、废纸篓、快捷键速查、设置弹窗；常驻大型引导卡不再长期占据侧栏）。
 2. **中栏：单层 `44px` 顶栏 + 等高 `40px` (`--inkade-subheader-h`) 栏头对齐与 `WidthScope` 宽度契约**
    - 桌面端统一以 `INKADE_BREAKPOINTS`（`md = 768px`、`lg = 1024px`、`xl = 1280px`、`2xl = 1536px`）作为单一响应式断点源，消除 `768–799px` 双层顶栏空窗；顶部统一收敛为单层 `44px`（`--inkade-header-h`）无缝顶栏，`< md` 窄屏或 `embed=1&hide=topbar` 时通过 `ViewHeaderVariantProvider` 退化为行内头部；
@@ -36,8 +36,8 @@
    - **`MasterListPane` 统一槽位与圆角卡片范式**：`Inbox` / `Library(list)` / `Threads` 共享 `MasterListPane`、`MasterListBody`、`MasterListGroupHeader`、`MasterListRow`；采用 `40px` 等高栏头 + `p-2` 留白圆角卡片行（无组头浮动 `border-b`、无多余左侧 `border-l`）；
    - **分屏与右轨互斥守卫**：在 `< 1440px` 视口下，`WorkspaceSplitPane` 与桌面端右轨严格互斥，打开任一方自动收起另一方；
    - 视图展示偏好通过统一 `ViewDisplayPopover`（`⇧V`，判别联合 `ViewDisplayWidthControl`）收口，文档阅读排版配置以锚定 `Popover` 挂在操作组下方不遮挡顶栏；
-   - `Daily`：沉浸居中的每日大纲画布（支持完整 4 档 `readerMeasure`），按需展开 `AgentComposerPanel` 与 `DailyFocusRail`；
-   - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），行内前置多选复选框（桌面与触屏可达，无负偏移裁切），看板泳道与 `Library` 看板共享 `BoardTrack`/`BoardLane`；
+   - `Daily`：沉浸居中的每日大纲画布（支持完整 4 档 `readerMeasure`），纸面正文顶头嵌入轻量 `7 日快切条（DailyInlineWeekStrip）` 以严守 V8 `<= 48px` 单层顶栏不变式，按需展开 `AgentComposerPanel`（`RichMarkdownComposer`）与默认收起、分组可折叠的 `DailyFocusRail`；
+   - `Tasks`：默认 List 模式折叠快捷新建栏（按 `N` 立即聚焦展开），行内前置多选复选框（桌面与触屏可达，无负偏移裁切），顶部集成 `SavedView.filter.target = "tasks"` 独立保存视图栏与可逐项清除的活跃筛选 Chip，任务文本经 `InkadeInlineMarkdown` 渲染（保留 `snake_case` 下划线），看板泳道与 `Library` 看板共享 `BoardTrack`/`BoardLane`；
    - `Library`：默认进入文章沉浸阅读态（`72ch` 黄金正文区），按 `E` 或点击工具栏图标进入编辑态；
    - `Threads`：`340px` 精简列表栏配无框绑定详情与静态审计摘要。
 3. **右栏：互斥单轨上下文容器与三标签统一可编辑 Inspector（`DocumentInspectorPanel`，默认 `340px`）**
@@ -79,13 +79,13 @@
   - 节点行尾按需渲染紧凑胶囊（如 `[Codex · Running · 2m]` / `[Claude Code · Waiting Input]` / `[Codex · Done]`）；
   - 悬停触发 `cosscom/ui` `PreviewCard` 展示最近一条 `lastSummary`、关联 ADE 信息与源工作区；
   - 点击胶囊展开动作菜单或直接跳转 Deep Link（在嵌入宿主内则通知宿主切换到对应 Thread）。
-- **节点升格为文章**：选中一个主干及其若干子节点，一键执行「升格为独立文章」，系统在目标 Space（默认 `Research` 或 `Projects`）新建 `article` 并保留原位置的一句带 `[[新文章]]` 链接的大纲记录。
+- **节点无弹窗瞬时升维文章**：选中一个主干及其若干子节点（支持 `Daily` 与独立大纲页 `DocumentOutlineStage`），一键瞬时执行「升格为独立文章」，系统直接生成 `article` 并在原位置保留带 `[[新文章]]` 链接的大纲记录，同时通过 Toast 提供快捷「打开 / 改 Space / 撤销」。
 - **批量拖拽与多选**：基于 `@atlaskit/pragmatic-drag-and-drop` 支持跨层级精准放置指示线（同级前 / 同级后 / 作为子级），并支持 `Shift+Click` / `Cmd+Click` 多选后批量缩进、移动、归档或删除。
 
 ### 3.2 `Library` 纯净阅读画布与可编辑正文流（`ArticleReader` & `ArticleEditor`）
 
-- **纯净 Hero 画布（V8.2）**：文档正文顶部（`[data-testid="document-hero"]`）仅保留可原地编辑 H1 标题与 `1px` 细分隔线，不堆叠内联 Space/Kind/时间戳元数据、Tag 条或展开式属性表（统一由右侧 `DocumentInspectorPanel` 承接）；仅当存在缺失 `requiredByAgent` 属性时，按 Tier 2 异常显现原则渲染单行琥珀色提醒并支持一键跳转右栏填写；正文区顶部工具栏统一采用右对齐 `28×28`（`size="icon-sm"`）纯单色图标。
-- **默认阅读态，按需编辑**：剪藏与只读视图默认以沉浸阅读器打开；文章支持流畅编辑，按 `E` 或点击工具栏锁定/编辑图标无感切换阅读批注与编辑态；桌面非只读非嵌入正文右下角提供克制的上下文 AI 图标菜单（`向 AI 提问` / `派发给 ADE 线程`）。
+- **V9 克制 Hero 元信息条与零弹窗惰性建档**：`/docs/new` 空白画布直接就绪，标题下方提供可退场的 `NewDocStarterStrip`（`空白文章 | 大纲文档 | 从模板开始 | 粘贴链接剪藏 | 导入 Markdown/PDF`），首笔输入或建块时无闪烁静默落库并切换 URL（未输入离开零空壳文档，允许空标题配合动态摘要展示）；文档顶部（`[data-testid="document-hero"]`）在可编辑 H1 标题下方嵌有一行静止高度 `<= 36px` 的轻量 `InlineDocumentMetaStrip`（就地切 Space、内联 `#Tag` 增删与按需折叠展开 Schema 属性），同时保留右栏 `DocumentInspectorPanel` 作为完整属性与动态面板；仅当存在缺失 `requiredByAgent` 属性时，按 Tier 2 异常显现原则渲染单行琥珀色提醒；正文区顶部工具栏统一采用右对齐 `28×28`（`size="icon-sm"`）纯单色图标。
+- **默认阅读态，按需编辑与内嵌反向链接**：剪藏与只读视图默认以沉浸阅读器打开；文章支持流畅编辑，按 `E` 或点击工具栏锁定/编辑图标无感切换阅读批注与编辑态；桌面非只读非嵌入正文右下角提供克制的上下文 AI 图标菜单（`向 AI 提问` / `派发给 ADE 线程`），正文末尾按需直接嵌入 `EmbeddedDocumentBacklinks`。
 - **出版级长文排版**：
   - 正文容器 `.inkade-prose` 锁定 `max-w-[70ch]`、正文字号 `16px`、行高 `1.75`，段落与标题间距克制清晰；
   - 代码块接入 `shiki`（自动随亮/暗主题切换）+ 一键复制 + 语言标签；
@@ -100,7 +100,7 @@
 
 ### 3.3 全局 `⌘K` 命令面板与 Scoped Token 后台
 
-- **`⌘K` 命令面板**：基于 `cosscom/ui` `Command`，统一承接全文 FTS5 检索（直接高亮命中文档与大纲片段，受前端已登录态或服务端 Scope 保护）、快速跳往今日/某天大纲、跳往 Space、切换暗色模式与快速新建文章/Token。
+- **`⌘K` 命令面板与设置中心条目级检索**：基于 `cosscom/ui` `Command`，统一承接全文 FTS5 检索（直接高亮命中文档与大纲片段，受前端已登录态或服务端 Scope 保护）、`/` 纯命令过滤模式（`command-slash-mode-badge`）、Space/Tag 快捷筛选 Chip 条、桌面双栏右侧 `DocumentHoverPreviewCard` 实时详情预览、快速跳往今日/某天大纲、直达 `/docs/new` 新建草稿及运行暗色/视图命令；设置中心（`SettingsLayout`）支持跨分组 29 项设置条目即时搜索并平滑滚动高亮落点（`[data-highlighted="true"]`）。
 - **Scoped Token 可视化权限面板**：
   - 支持多选勾选 Space 树（直观预览「开启继承子空间后实际覆盖的目录树」）；
   - 单选权限级别（`read` / `append` / `write` / `admin`）+ 强制 `denyHardDelete` 保护开关；

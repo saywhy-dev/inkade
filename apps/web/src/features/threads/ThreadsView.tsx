@@ -16,6 +16,9 @@ import {
   EmptyTitle,
   HostBrandIcon,
   Input,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
@@ -27,6 +30,7 @@ import type { AdeThreadBinding, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { FilterIcon } from "@solar-icons/react/linear/filter";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { formatTimestamp } from "../shell/dates.ts";
@@ -70,12 +74,15 @@ type VirtualThreadRow =
       readonly binding: AdeThreadBinding;
     };
 
-const ASK_VIEWS: readonly ThreadsAskView[] = [
+const PRIMARY_ASK_VIEWS: readonly ThreadsAskView[] = [
   "needs_me",
   "running",
+  "all",
+];
+
+const SECONDARY_ASK_VIEWS: readonly ThreadsAskView[] = [
   "stalled",
   "failed",
-  "all",
 ];
 
 function hasLiveAsk(binding: AdeThreadBinding): boolean {
@@ -326,14 +333,125 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
               defaultWidth={340}
               desktopBreakpoint="md"
               header={
-                <Input
-                  className="min-w-0 flex-1"
-                  onChange={(e) => setSearchText(e.target.value)}
-                  placeholder={t("threads.searchPlaceholder")}
-                  size="xs"
-                  startAddon={<MagnifierIcon />}
-                  value={searchText}
-                />
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Input
+                    className="min-w-0 flex-1"
+                    onChange={(e) => setSearchText(e.target.value)}
+                    placeholder={t("threads.searchPlaceholder")}
+                    size="xs"
+                    startAddon={<MagnifierIcon />}
+                    value={searchText}
+                  />
+                  {(() => {
+                    const activePopoverFilters =
+                      (kindFilter !== "all" ? 1 : 0) +
+                      (askView === "stalled" || askView === "failed" ? 1 : 0);
+                    return (
+                      <Popover>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              aria-label={t("threads.filterPopoverAria")}
+                              className="shrink-0"
+                              data-testid="threads-filter-trigger"
+                              size="icon-xs"
+                              title={t("threads.filterPopoverAria")}
+                              variant={activePopoverFilters > 0 ? "secondary" : "ghost"}
+                            />
+                          }
+                        >
+                          <FilterIcon className="size-3.5" />
+                          {activePopoverFilters > 0 ? (
+                            <span className="ml-0.5 font-mono text-[10px] tabular-nums">
+                              {activePopoverFilters}
+                            </span>
+                          ) : null}
+                        </PopoverTrigger>
+                        <PopoverPopup align="end" className="w-60" viewportClassName="p-3">
+                          <div
+                            className="flex flex-col gap-3"
+                            data-testid="threads-filter-popover"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-foreground">
+                                {t("threads.filterPopoverTitle")}
+                              </span>
+                              {activePopoverFilters > 0 ? (
+                                <button
+                                  className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                                  onClick={() => {
+                                    setKindFilter("all");
+                                    if (askView === "stalled" || askView === "failed") {
+                                      setAskView("all");
+                                    }
+                                  }}
+                                  type="button"
+                                >
+                                  {t("common.clear")}
+                                </button>
+                              ) : null}
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {t("threads.filterAlertStatusLabel")}
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {SECONDARY_ASK_VIEWS.map((view) => (
+                                  <Button
+                                    key={view}
+                                    onClick={() =>
+                                      setAskView((prev) => (prev === view ? "all" : view))
+                                    }
+                                    size="xs"
+                                    type="button"
+                                    variant={askView === view ? "secondary" : "outline"}
+                                  >
+                                    <span>{askViewLabel[view]}</span>
+                                    {askCounts[view] > 0 ? (
+                                      <span className="ml-1 font-mono text-[10px] tabular-nums opacity-70">
+                                        {askCounts[view]}
+                                      </span>
+                                    ) : null}
+                                  </Button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {availableHostKinds.length > 0 ? (
+                              <div className="flex flex-col gap-1.5">
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  {t("threads.filterHostLabel")}
+                                </span>
+                                <div className="flex flex-wrap gap-1">
+                                  <Button
+                                    onClick={() => setKindFilter("all")}
+                                    size="xs"
+                                    type="button"
+                                    variant={kindFilter === "all" ? "secondary" : "outline"}
+                                  >
+                                    {t("common.all")}
+                                  </Button>
+                                  {availableHostKinds.map((kind) => (
+                                    <Button
+                                      key={kind}
+                                      onClick={() => setKindFilter(kind)}
+                                      size="xs"
+                                      type="button"
+                                      variant={kindFilter === kind ? "secondary" : "outline"}
+                                    >
+                                      {formatAdeKindLabel(kind, t)}
+                                    </Button>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                        </PopoverPopup>
+                      </Popover>
+                    );
+                  })()}
+                </div>
               }
               hideOnMobileWhenSelected={Boolean(selectedId)}
               maxWidth={480}
@@ -341,47 +459,24 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
               pane="threadsList"
               resizeAriaLabel={t("threads.resizeListAria")}
               secondaryFilters={
-                <>
-                  <SegmentedControl className="w-full" size="sm">
-                    {ASK_VIEWS.map((view) => (
-                      <SegmentedControlItem
-                        className="min-w-0 flex-1 justify-center gap-1 px-1"
-                        key={view}
-                        onClick={() => setAskView(view)}
-                        pressed={askView === view}
-                        title={askViewLabel[view]}
-                      >
-                        <span className="truncate">{askViewLabel[view]}</span>
-                        {askCounts[view] > 0 ? (
-                          <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
-                            {askCounts[view]}
-                          </span>
-                        ) : null}
-                      </SegmentedControlItem>
-                    ))}
-                  </SegmentedControl>
-                  {availableHostKinds.length > 1 ? (
-                    <SegmentedControl className="w-full" size="sm">
-                      <SegmentedControlItem
-                        className="min-w-0 flex-1 justify-center px-1.5"
-                        onClick={() => setKindFilter("all")}
-                        pressed={kindFilter === "all"}
-                      >
-                        <span className="truncate">{t("common.all")}</span>
-                      </SegmentedControlItem>
-                      {availableHostKinds.map((kind) => (
-                        <SegmentedControlItem
-                          className="min-w-0 flex-1 justify-center px-1.5"
-                          key={kind}
-                          onClick={() => setKindFilter(kind)}
-                          pressed={kindFilter === kind}
-                        >
-                          <span className="truncate">{formatAdeKindLabel(kind, t)}</span>
-                        </SegmentedControlItem>
-                      ))}
-                    </SegmentedControl>
-                  ) : null}
-                </>
+                <SegmentedControl className="w-full" size="sm">
+                  {PRIMARY_ASK_VIEWS.map((view) => (
+                    <SegmentedControlItem
+                      className="min-w-0 flex-1 justify-center gap-1 px-1.5"
+                      key={view}
+                      onClick={() => setAskView(view)}
+                      pressed={askView === view}
+                      title={askViewLabel[view]}
+                    >
+                      <span className="truncate">{askViewLabel[view]}</span>
+                      {askCounts[view] > 0 ? (
+                        <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                          {askCounts[view]}
+                        </span>
+                      ) : null}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
               }
               testId="threads-list-pane"
             >

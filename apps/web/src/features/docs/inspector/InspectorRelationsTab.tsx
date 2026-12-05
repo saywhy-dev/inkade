@@ -19,6 +19,7 @@ import {
   Skeleton,
   TabsPanel,
 } from "@inkade/ui";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { BacklinksPanel } from "../BacklinksPanel.tsx";
 import { LocalGraphPanel } from "../LocalGraphPanel.tsx";
 import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
@@ -150,16 +151,16 @@ export function InspectorRelationsTab({
       <SegmentedControl className="w-full" size="sm">
         <SegmentedControlItem
           className="flex-1"
-          data-pressed={backlinksView === "links" ? "" : undefined}
           onClick={() => onChangeBacklinksView("links")}
+          pressed={backlinksView === "links"}
         >
           <LinkMinimalistic2Icon />
           {t("reader.graphLinksTab")}
         </SegmentedControlItem>
         <SegmentedControlItem
           className="flex-1"
-          data-pressed={backlinksView === "graph" ? "" : undefined}
           onClick={() => onChangeBacklinksView("graph")}
+          pressed={backlinksView === "graph"}
         >
           <StructureIcon />
           {t("reader.graphViewTab")}
@@ -193,7 +194,9 @@ export function InspectorRelationsTab({
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1.5">
                       <DocumentKindIcon kind={item.kind} size="xs" />
-                      <span className="truncate font-medium text-foreground">{item.title}</span>
+                      <span className="truncate font-medium text-foreground">
+                        {item.title.trim() || t("common.untitled")}
+                      </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
                       {item.label && (
@@ -252,6 +255,7 @@ export function InspectorRelationsTab({
                   onNavigateDoc(sourceDocId, sourceNodeId)
                 }
                 sourceDocuments={allDocs}
+                spaces={spaces}
                 unlinkedMentions={unlinkedMentions}
               />
             )}
@@ -308,7 +312,7 @@ export function InspectorRelationsTab({
                         <div className="flex min-w-0 items-center gap-1.5">
                           <DocumentKindIcon kind={item.kind} size="xs" />
                           <span className="truncate text-xs font-semibold text-foreground">
-                            {item.title}
+                            {item.title.trim() || t("common.untitled")}
                           </span>
                         </div>
                         <Badge className="shrink-0 tabular-nums" size="sm" variant="info">
@@ -317,7 +321,7 @@ export function InspectorRelationsTab({
                       </div>
                       {item.excerpt && (
                         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                          {item.excerpt}
+                          <InkadeInlineMarkdown interactive={false} text={item.excerpt} />
                         </p>
                       )}
                     </button>

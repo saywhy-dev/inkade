@@ -1,6 +1,6 @@
 import type { DocumentRecord, DocumentSummary, OutlineNodeId, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ProseMirrorOutlineEditor, type ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";
 import { lazy, Suspense } from "react";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -15,6 +15,8 @@ type PdfViewerProps = React.ComponentProps<typeof PdfStudyViewer>;
 
 export interface DocumentOutlineStageProps {
   readonly doc: DocumentRecord;
+  readonly editorSessionKey?: string | undefined;
+  readonly outlineEditorRef?: React.RefObject<ProseMirrorOutlineEditorHandle | null> | undefined;
   readonly isPending: boolean;
   readonly nodes: OutlineEditorProps["nodes"];
   readonly bindings: OutlineEditorProps["bindings"];
@@ -36,6 +38,7 @@ export interface DocumentOutlineStageProps {
   readonly onCopyBlockLink: OutlineEditorProps["onCopyBlockLink"];
   readonly onCreateMirror: OutlineEditorProps["onCreateMirror"];
   readonly onDispatchNode: OutlineEditorProps["onDispatchToAde"];
+  readonly onPromoteToArticle?: OutlineEditorProps["onPromoteToArticle"];
   readonly onOpenBlockDeepLink: OutlineEditorProps["onOpenBlockDeepLink"];
   readonly onOpenDocument: OutlineEditorProps["onOpenDocument"];
   readonly onOpenMirroredSource: OutlineEditorProps["onOpenMirroredSource"];
@@ -51,6 +54,7 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
     <ProseMirrorOutlineEditor
       bindings={props.bindings}
       documentId={props.doc.id}
+      editorSessionKey={props.editorSessionKey}
       findOpen={props.findOpen}
       hideRootBreadcrumbTitle
       highlightedNodeId={props.highlightedNodeId}
@@ -65,8 +69,10 @@ export function DocumentOutlineStage(props: DocumentOutlineStageProps): React.Re
       onOpenDocument={props.onOpenDocument}
       onOpenMirroredSource={props.onOpenMirroredSource}
       onOpenPdfCitation={props.onOpenPdfCitation}
+      onPromoteToArticle={props.onPromoteToArticle}
       onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
       readOnly={props.isReadOnly}
+      ref={props.outlineEditorRef}
       rootTitle={props.doc.title}
       workspaceDocs={props.workspaceDocs}
     />

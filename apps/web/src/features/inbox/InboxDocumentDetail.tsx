@@ -1,27 +1,33 @@
-import type {
-  ArtifactSandboxTicket,
-  AuditBatchId,
-  BatchRollbackConflict,
-  DocumentArtifactId,
-  DocumentId,
-  DocumentRecord,
-  DocumentRevision,
-  DocumentSummary,
-  SendHighlightToAgentResult,
-  Space,
-  SpaceId,
-  SubmitArtifactCommentInput,
+import {
+  resolveDocumentDisplayTitle,
+  type ArtifactSandboxTicket,
+  type AuditBatchId,
+  type BatchRollbackConflict,
+  type DocumentArtifactId,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentRevision,
+  type DocumentSummary,
+  type SendHighlightToAgentResult,
+  type Space,
+  type SpaceId,
+  type SubmitArtifactCommentInput,
 } from "@inkade/core";
 import { isInboxArchivedDoc } from "./inbox-engine.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
 import { InlineTrackChangesViewer } from "@inkade/editor/core";
+import {
+  RichMarkdownComposer,
+  type RichMarkdownComposerHandle,
+} from "@inkade/editor/composer";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
 import {
   Badge,
   Button,
   DocumentKindIcon,
+  Input,
   Kbd,
   Menu,
   MenuItem,
@@ -34,6 +40,7 @@ import { ArchiveIcon } from "@solar-icons/react/linear/archive";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
@@ -41,6 +48,7 @@ import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticl
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -67,6 +75,8 @@ export interface InboxDocumentDetailProps {
   readonly archiveOutPending: boolean;
   readonly convertPending: boolean;
   readonly trashPending: boolean;
+  readonly quickUpdatePending?: boolean | undefined;
+  readonly triageNotePending?: boolean | undefined;
   readonly undoBatchPending?: boolean | undefined;
   readonly rollbackConflictPrompt?:
     | {
@@ -86,6 +96,15 @@ export interface InboxDocumentDetailProps {
   readonly onArchiveOut: (doc: DocumentSummary) => void;
   readonly onMoveToSpace: (doc: DocumentSummary, spaceId: SpaceId) => void;
   readonly onConvertToArticle: (doc: DocumentSummary) => void;
+  readonly onSaveQuickEdit?:
+    | ((
+        doc: DocumentRecord,
+        patch: { readonly title: string; readonly contentMarkdown: string },
+      ) => Promise<void>)
+    | undefined;
+  readonly onSaveTriageNote?:
+    | ((doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>)
+    | undefined;
   readonly onTrash: (docId: DocumentId) => void;
   readonly onIssueArtifactTicket?:
     | ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>)
@@ -97,6 +116,200 @@ export interface InboxDocumentDetailProps {
       ) => Promise<SendHighlightToAgentResult>)
     | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
+}
+
+function InboxMoveToSpaceMenu({
+  doc,
+  targetSpaces,
+  moveMenuOpen,
+  onMoveMenuOpenChange,
+  onMoveToSpace,
+}: {
+  readonly doc: DocumentSummary;
+  readonly targetSpaces: readonly Space[];
+  readonly moveMenuOpen: boolean;
+  readonly onMoveMenuOpenChange: (open: boolean) => void;
+  readonly onMoveToSpace: (doc: DocumentSummary, spaceId: SpaceId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Menu onOpenChange={onMoveMenuOpenChange} open={moveMenuOpen}>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("inbox.moveToSpace")}
+            size="xs"
+            title={t("inbox.moveToSpace")}
+            variant="ghost"
+          />
+        }
+      >
+        <MoveToFolderIcon />
+        <span className="hidden 2xl:inline">{t("inbox.moveToSpace")}</span>
+        <Kbd className="hidden 2xl:inline-flex">M</Kbd>
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {targetSpaces.map((s, idx) => (
+          <MenuItem key={s.id} onClick={() => onMoveToSpace(doc, s.id)}>
+            <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
+            <span>{s.name}</span>
+            {idx < 6 && <Kbd className="ml-auto font-mono text-[10px]">{idx + 1}</Kbd>}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function InboxTriageQuickNoteSection({
+  doc,
+  fullDoc,
+  spaces,
+  allDocs,
+  pending,
+  onSaveTriageNote,
+}: {
+  readonly doc: DocumentSummary;
+  readonly fullDoc: DocumentRecord | null;
+  readonly spaces: readonly Space[];
+  readonly allDocs: readonly DocumentSummary[];
+  readonly pending: boolean;
+  readonly onSaveTriageNote?:
+    | ((doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>)
+    | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const savedNote = fullDoc?.triage?.noteMarkdown ?? doc.triage?.noteMarkdown ?? "";
+  const [draft, setDraft] = useState(savedNote);
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+
+  useEffect(() => {
+    setDraft(savedNote);
+  }, [doc.id, savedNote]);
+
+  if (!onSaveTriageNote && !savedNote.trim()) {
+    return null;
+  }
+
+  const trimmedDraft = draft.trim();
+  const isDirty = trimmedDraft !== savedNote.trim();
+
+  const submitNote = (): void => {
+    if (!onSaveTriageNote || pending) return;
+    const latest = (composerRef.current?.flushMarkdown() ?? draft).trim();
+    void onSaveTriageNote(doc, latest || null);
+  };
+
+  return (
+    <section
+      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 p-3"
+      data-testid="inbox-triage-note-card"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          {t("inbox.triageNoteTitle")}
+        </span>
+        {onSaveTriageNote && (
+          <Button
+            disabled={!isDirty || pending}
+            loading={pending}
+            onClick={submitNote}
+            size="xs"
+            type="button"
+            variant="secondary"
+          >
+            {t("inbox.triageNoteSave")}
+          </Button>
+        )}
+      </div>
+      <RichMarkdownComposer
+        ariaLabel={t("inbox.triageNoteTitle")}
+        className="bg-background"
+        minRows={2}
+        onChange={setDraft}
+        onSubmit={submitNote}
+        placeholder={t("inbox.triageNotePlaceholder")}
+        preset="inline"
+        readOnly={!onSaveTriageNote}
+        ref={composerRef}
+        showFooterHint={false}
+        spaces={spaces}
+        testId="inbox-triage-note-composer"
+        value={draft}
+        workspaceDocs={allDocs}
+      />
+    </section>
+  );
+}
+
+function InboxInlineQuickEditPanel({
+  fullDoc,
+  spaces,
+  allDocs,
+  pending,
+  onSave,
+  onCancel,
+}: {
+  readonly fullDoc: DocumentRecord;
+  readonly spaces: readonly Space[];
+  readonly allDocs: readonly DocumentSummary[];
+  readonly pending: boolean;
+  readonly onSave: (patch: { readonly title: string; readonly contentMarkdown: string }) => void;
+  readonly onCancel: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [titleDraft, setTitleDraft] = useState(fullDoc.title);
+  const [bodyDraft, setBodyDraft] = useState(fullDoc.contentMarkdown);
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5"
+      data-testid="inbox-inline-quick-edit"
+    >
+      <Input
+        aria-label={t("inbox.quickEditTitlePlaceholder")}
+        onChange={(e) => setTitleDraft(e.target.value)}
+        placeholder={t("inbox.quickEditTitlePlaceholder")}
+        size="sm"
+        value={titleDraft}
+      />
+      <RichMarkdownComposer
+        ariaLabel={t("inbox.quickEdit")}
+        minRows={6}
+        onCancel={onCancel}
+        onChange={setBodyDraft}
+        onSubmit={() => {
+          const latestBody = composerRef.current?.flushMarkdown() ?? bodyDraft;
+          onSave({ title: titleDraft.trim(), contentMarkdown: latestBody });
+        }}
+        preset="composer"
+        ref={composerRef}
+        spaces={spaces}
+        testId="inbox-inline-quick-edit-composer"
+        value={bodyDraft}
+        workspaceDocs={allDocs}
+      />
+      <div className="flex items-center justify-end gap-1.5">
+        <Button onClick={onCancel} size="xs" type="button" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={pending}
+          loading={pending}
+          onClick={() => {
+            const latestBody = composerRef.current?.flushMarkdown() ?? bodyDraft;
+            onSave({ title: titleDraft.trim(), contentMarkdown: latestBody });
+          }}
+          size="xs"
+          type="button"
+          variant="default"
+        >
+          {t("common.save")}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function InboxDocumentDetail({
@@ -121,6 +334,8 @@ export function InboxDocumentDetail({
   archiveOutPending,
   convertPending,
   trashPending,
+  quickUpdatePending = false,
+  triageNotePending = false,
   undoBatchPending,
   rollbackConflictPrompt,
   onBackToQueue,
@@ -134,6 +349,8 @@ export function InboxDocumentDetail({
   onArchiveOut,
   onMoveToSpace,
   onConvertToArticle,
+  onSaveQuickEdit,
+  onSaveTriageNote,
   onTrash,
   onIssueArtifactTicket,
   onSubmitArtifactComment,
@@ -141,6 +358,11 @@ export function InboxDocumentDetail({
 }: InboxDocumentDetailProps): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
+  const [inlineEditing, setInlineEditing] = useState(false);
+
+  useEffect(() => {
+    setInlineEditing(false);
+  }, [item.doc.id]);
 
   if (item.kind === "digest") {
     const doc = item.doc;
@@ -161,7 +383,9 @@ export function InboxDocumentDetail({
               {t("inbox.backToQueue")}
             </Button>
             <DocumentKindIcon kind={doc.kind} size="xs" />
-            <span className="truncate text-sm font-medium text-foreground">{doc.title}</span>
+            <span className="truncate text-sm font-medium text-foreground">
+              {resolveDocumentDisplayTitle(doc, t("common.untitled"))}
+            </span>
             <Badge className="font-mono" size="sm" variant="outline">
               {t("common.version", { version: doc.version })}
             </Badge>
@@ -171,6 +395,26 @@ export function InboxDocumentDetail({
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {metaControls}
+            <InboxMoveToSpaceMenu
+              doc={doc}
+              moveMenuOpen={moveMenuOpen}
+              onMoveMenuOpenChange={onMoveMenuOpenChange}
+              onMoveToSpace={onMoveToSpace}
+              targetSpaces={targetSpaces}
+            />
+            {fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit && (
+              <Button
+                aria-label={t("inbox.quickEdit")}
+                aria-pressed={inlineEditing}
+                onClick={() => setInlineEditing((prev) => !prev)}
+                size="xs"
+                title={t("inbox.quickEdit")}
+                variant={inlineEditing ? "secondary" : "ghost"}
+              >
+                <DocumentTextIcon />
+                <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
+              </Button>
+            )}
             {item.batchId && onUndoBatch && (
               <Button
                 aria-label={t("inbox.undoBatch")}
@@ -299,7 +543,27 @@ export function InboxDocumentDetail({
               </div>
             )}
 
-            {fullDoc ? (
+            <InboxTriageQuickNoteSection
+              allDocs={allDocs}
+              doc={doc}
+              fullDoc={fullDoc}
+              onSaveTriageNote={onSaveTriageNote}
+              pending={triageNotePending}
+              spaces={spaces}
+            />
+
+            {inlineEditing && fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit ? (
+              <InboxInlineQuickEditPanel
+                allDocs={allDocs}
+                fullDoc={fullDoc}
+                onCancel={() => setInlineEditing(false)}
+                onSave={(patch) => {
+                  void onSaveQuickEdit(fullDoc, patch).then(() => setInlineEditing(false));
+                }}
+                pending={quickUpdatePending}
+                spaces={spaces}
+              />
+            ) : fullDoc ? (
               <ArticleReader
                 agentActions={{
                   onAskAgent: (anchor) =>
@@ -348,30 +612,26 @@ export function InboxDocumentDetail({
             {t("inbox.backToQueue")}
           </Button>
 
-          <Menu onOpenChange={onMoveMenuOpenChange} open={moveMenuOpen}>
-            <MenuTrigger
-              render={
-                <Button
-                  aria-label={t("inbox.moveToSpace")}
-                  size="xs"
-                  title={t("inbox.moveToSpace")}
-                  variant="ghost"
-                />
-              }
+          <InboxMoveToSpaceMenu
+            doc={clipDoc}
+            moveMenuOpen={moveMenuOpen}
+            onMoveMenuOpenChange={onMoveMenuOpenChange}
+            onMoveToSpace={onMoveToSpace}
+            targetSpaces={targetSpaces}
+          />
+          {fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit && (
+            <Button
+              aria-label={t("inbox.quickEdit")}
+              aria-pressed={inlineEditing}
+              onClick={() => setInlineEditing((prev) => !prev)}
+              size="xs"
+              title={t("inbox.quickEdit")}
+              variant={inlineEditing ? "secondary" : "ghost"}
             >
-              <MoveToFolderIcon />
-              <span className="hidden 2xl:inline">{t("inbox.moveToSpace")}</span>
-              <Kbd className="hidden 2xl:inline-flex">M</Kbd>
-            </MenuTrigger>
-            <MenuPopup align="start">
-              {targetSpaces.map((s) => (
-                <MenuItem key={s.id} onClick={() => onMoveToSpace(clipDoc, s.id)}>
-                  <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" />
-                  <span>{s.name}</span>
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
+              <DocumentTextIcon />
+              <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
+            </Button>
+          )}
 
           <Button
             aria-label={t("inbox.convertToArticle")}
@@ -457,8 +717,27 @@ export function InboxDocumentDetail({
       </div>
 
       <ScrollArea className="min-h-0 flex-1" scrollFade>
-        <div className="mx-auto w-full max-w-[72ch] px-4 py-6 lg:px-8">
-          {fullDoc ? (
+        <div className="mx-auto flex w-full max-w-[72ch] flex-col gap-4 px-4 py-6 lg:px-8">
+          <InboxTriageQuickNoteSection
+            allDocs={allDocs}
+            doc={clipDoc}
+            fullDoc={fullDoc}
+            onSaveTriageNote={onSaveTriageNote}
+            pending={triageNotePending}
+            spaces={spaces}
+          />
+          {inlineEditing && fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit ? (
+            <InboxInlineQuickEditPanel
+              allDocs={allDocs}
+              fullDoc={fullDoc}
+              onCancel={() => setInlineEditing(false)}
+              onSave={(patch) => {
+                void onSaveQuickEdit(fullDoc, patch).then(() => setInlineEditing(false));
+              }}
+              pending={quickUpdatePending}
+              spaces={spaces}
+            />
+          ) : fullDoc ? (
             <ArticleReader
               agentActions={{
                 onAskAgent: (anchor) =>

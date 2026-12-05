@@ -61,6 +61,7 @@ export interface FloatingTriggerMenuProps {
   readonly role?: React.AriaRole | undefined;
   readonly className?: string | undefined;
   readonly listClassName?: string | undefined;
+  readonly preview?: React.ReactNode | undefined;
   readonly children: React.ReactNode;
 }
 
@@ -86,6 +87,7 @@ export function FloatingTriggerMenu({
   role,
   className,
   listClassName,
+  preview,
   children,
 }: FloatingTriggerMenuProps): React.ReactElement | null {
   const floatingRef = useRef<HTMLDivElement>(null);
@@ -135,7 +137,7 @@ export function FloatingTriggerMenu({
 
   const content = (
     <EditorPopoverSurface
-      className={cn("fixed w-80", className)}
+      className={cn("fixed", preview ? "w-[min(36rem,calc(100vw-1.5rem))]" : "w-80", className)}
       data-slot={dataSlot}
       data-testid={testId}
       density="flush"
@@ -149,9 +151,20 @@ export function FloatingTriggerMenu({
       surfaceRef={floatingRef}
     >
       {header}
-      <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
-        {isEmpty && emptyState ? emptyState : children}
-      </div>
+      {preview ? (
+        <div className="grid min-w-0 md:grid-cols-[minmax(0,1fr)_16.5rem]">
+          <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
+            {isEmpty && emptyState ? emptyState : children}
+          </div>
+          <div className="hidden max-h-60 overflow-y-auto border-l border-border/60 bg-muted/20 p-3 md:block">
+            {preview}
+          </div>
+        </div>
+      ) : (
+        <div className={cn("max-h-60 overflow-y-auto p-1 [scrollbar-gutter:stable]", listClassName)}>
+          {isEmpty && emptyState ? emptyState : children}
+        </div>
+      )}
       {footer}
     </EditorPopoverSurface>
   );

@@ -18,6 +18,9 @@ export function selectDocumentHeaderBarProps(
     spaceName: state.spaceName,
     activeSpaces: state.activeSpaces,
     spaceSchemaFields: state.spaceSchemaFields,
+    workspaceDocs: state.workspaceDocs,
+    editorSessionKey: state.editorSessionKey,
+    isDraftUnmaterialized: Boolean(state.isDraftRoute && !state.isMaterializedDraft),
     isReadOnly: state.isReadOnly,
     embeddedInList: state.embeddedInList,
     listPaneHidden: state.listPaneHidden,
@@ -90,11 +93,15 @@ export function selectDocumentHeaderBarProps(
     },
     onOpenShare: () => state.setShareOpen(true),
     onMoveSpace: (spaceId) => state.moveSpaceMutation.mutate(spaceId),
+    onUpdateTags: (tags) => state.updateTagsMutation.mutate(tags),
+    onUpdateProps: (nextProps) => state.updatePropsMutation.mutate(nextProps),
+    onNavigateDocument: (targetDocId) => state.navigation.openDocument(targetDocId),
     onExportMd: () => void state.handleExportMd(),
     onExportHtml: () => void state.handleExportHtml(),
     onExportDocx: () => void state.handleExportDocx(),
     onPrintPdf: state.handlePrintPdf,
     onTrash: () => state.trashMutation.mutate(),
+    onDraftTitleChange: state.handleDraftTitleChange,
     onCommitTitle: (nextTitle, targetDocumentId, options) =>
       state.commitTitle({
         targetDocId: targetDocumentId ? asDocumentId(targetDocumentId) : doc?.id,
@@ -102,7 +109,13 @@ export function selectDocumentHeaderBarProps(
         syncBacklinks: state.syncBacklinks,
         keepalive: options?.keepalive,
       }),
-    onFocusEditorStart: () => state.editorRef.current?.focusStart(),
+    onFocusEditorStart: () => {
+      if (doc?.kind === "outline") {
+        state.outlineEditorRef.current?.focusStart();
+      } else {
+        state.editorRef.current?.focusStart();
+      }
+    },
     onOpenInspectorProperties: () => state.openInspectorTarget("properties"),
   };
 }
@@ -132,7 +145,7 @@ export function selectDocumentReviewPanelsProps(
           state.conflictServerDoc.title,
         );
         state.queryClient.setQueryData(
-          inkadeQueryKeys.document(state.documentId),
+          inkadeQueryKeys.document(state.conflictServerDoc.id),
           state.conflictServerDoc,
         );
         state.latestDraftRef.current = nextBody;
@@ -155,11 +168,18 @@ export function selectDocumentReviewPanelsProps(
       onReviewModeChange: state.setReviewMode,
       onApplyResolved: (resolved) => {
         if (!doc) return;
+        const toResolve = state.pendingReviewHighlightIds;
         state.saveMutation.mutate(
           { targetDocId: doc.id, markdown: resolved, expectedVersion: doc.version },
           {
             onSuccess: () => {
               state.setShowAgentDiff(false);
+              if (toResolve.length > 0) {
+                state.setPendingReviewHighlightIds([]);
+                for (const hlId of toResolve) {
+                  state.resolveHighlightMutation.mutate({ highlightId: hlId, documentId: doc.id });
+                }
+              }
               inkadeNotifier.success(t("document.reviewApplySuccess"));
             },
           },

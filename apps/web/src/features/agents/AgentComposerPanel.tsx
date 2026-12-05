@@ -2,6 +2,7 @@
 
 import {
   DEFAULT_HOST_KIND,
+  asDocumentId,
   type AdeKind,
   type DocumentId,
   type DocumentKind,
@@ -19,6 +20,10 @@ import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import {
+  RichMarkdownComposer,
+  type RichMarkdownComposerHandle,
+} from "@inkade/editor/composer";
+import {
   Button,
   cn,
   getHostToneStyle,
@@ -27,7 +32,6 @@ import {
   Popover,
   PopoverPopup,
   PopoverTrigger,
-  Textarea,
 } from "@inkade/ui";
 import { AtSignIcon, SlashIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -38,6 +42,8 @@ export interface ComposerDocumentOption {
   readonly title: string;
   readonly kind: DocumentKind;
   readonly spaceId?: SpaceId | undefined;
+  readonly slug?: string | undefined;
+  readonly excerpt?: string | undefined;
 }
 
 export interface ComposerTemplateOption {
@@ -194,12 +200,12 @@ export function AgentComposerPanel({
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
   const [activeMenuIndex, setActiveMenuIndex] = useState(0);
-  const [triggerMatch, setTriggerMatch] = useState<ComposerTriggerMatch | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [inlineMentionIds, setInlineMentionIds] = useState<readonly string[]>([]);
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
 
   useEffect(() => {
     setActiveMenuIndex(0);
-  }, [mentionMenuOpen, templateMenuOpen, triggerMatch?.query, triggerMatch?.type]);
+  }, [mentionMenuOpen, templateMenuOpen]);
 
   const initialMentionKey = initialMentionedDocs.map((doc) => doc.id).join("\u0000");
   const prevInitialMentionKeyRef = useRef(initialMentionKey);
@@ -285,56 +291,71 @@ export function AgentComposerPanel({
   );
 
   const filteredDocs = useMemo(() => {
-    const q = (triggerMatch?.type === "@" ? triggerMatch.query : "").trim().toLowerCase();
     const mentionedSet = new Set(mentionedDocs.map((d) => d.id));
     return documents
       .filter((doc) => !mentionedSet.has(doc.id))
-      .filter((doc) => (!q ? true : doc.title.toLowerCase().includes(q)))
       .slice(0, 8);
-  }, [documents, mentionedDocs, triggerMatch]);
+  }, [documents, mentionedDocs]);
 
-  const filteredTemplates = useMemo(() => {
-    const q = (triggerMatch?.type === "/" ? triggerMatch.query : "").trim().toLowerCase();
-    return templates.filter((tpl) => (!q ? true : tpl.label.toLowerCase().includes(q)));
-  }, [templates, triggerMatch]);
+  const filteredTemplates = templates;
 
-  const stripTriggerFromPrompt = (match: ComposerTriggerMatch | null, rawPrompt: string): string => {
-    if (!match) return rawPrompt;
-    const before = rawPrompt.slice(0, match.startIndex);
-    const after = rawPrompt.slice(match.startIndex + 1 + match.query.length);
-    return `${before}${after}`.replace(/\s{2,}/g, " ").trimStart();
-  };
+  const composerPrompts = useMemo(
+    () =>
+      templates.map((tpl) => ({
+        id: tpl.id,
+        label: tpl.label,
+        description: tpl.promptPrefix,
+        contentMarkdown: tpl.promptPrefix,
+      })),
+    [templates],
+  );
+
+  const composerDocs = useMemo(
+    () =>
+      documents.map((d) => ({
+        id: d.id,
+        title: d.title,
+        kind: d.kind,
+        spaceId: d.spaceId ?? ("" as SpaceId),
+        slug: d.slug ?? "",
+        excerpt: d.excerpt ?? "",
+      })),
+    [documents],
+  );
 
   const handleSelectMention = (doc: ComposerDocumentOption): void => {
     setMentionedDocs((prev) => (prev.some((d) => d.id === doc.id) ? prev : [...prev, doc]));
-    if (triggerMatch?.type === "@") {
-      setPrompt((prev) => stripTriggerFromPrompt(triggerMatch, prev));
-    }
-    setTriggerMatch(null);
     setMentionMenuOpen(false);
-    textareaRef.current?.focus();
+    composerRef.current?.focus();
   };
 
   const handleSelectTemplate = (tpl: ComposerTemplateOption): void => {
     setActiveTemplateId(tpl.id);
-    setPrompt((prev) => {
-      const cleaned =
-        triggerMatch?.type === "/" ? stripTriggerFromPrompt(triggerMatch, prev) : prev;
-      return cleaned.trim() ? `${tpl.promptPrefix} ${cleaned}` : `${tpl.promptPrefix} `;
-    });
-    setTriggerMatch(null);
+    if (composerRef.current) {
+      const cur = composerRef.current.flushMarkdown().trim();
+      const next = cur ? `${tpl.promptPrefix} ${cur}` : `${tpl.promptPrefix} `;
+      composerRef.current.setContent(next);
+      setPrompt(next);
+    } else {
+      setPrompt((prev) => (prev.trim() ? `${tpl.promptPrefix} ${prev.trim()}` : `${tpl.promptPrefix} `));
+    }
     setTemplateMenuOpen(false);
-    textareaRef.current?.focus();
+    composerRef.current?.focus();
   };
 
   const canSubmit = !submitting && prompt.trim().length > 0;
 
   const triggerSubmit = (): void => {
-    if (!canSubmit) return;
+    const livePrompt = composerRef.current?.flushMarkdown() ?? prompt;
+    if (submitting || !livePrompt.trim()) return;
+    const composerDocIds = (composerRef.current?.getMentionedDocIds() ?? inlineMentionIds).map(
+      (id) => asDocumentId(id),
+    );
+    const allMentioned = [...new Set([...mentionedDocs.map((d) => d.id), ...composerDocIds])];
     void Promise.resolve(
       onSubmit({
-        prompt: prompt.trim(),
-        mentionedDocIds: mentionedDocs.map((d) => d.id),
+        prompt: livePrompt.trim(),
+        mentionedDocIds: allMentioned,
         templateId: activeTemplateId,
         suggestionMode,
         adeKind,
@@ -342,8 +363,9 @@ export function AgentComposerPanel({
     )
       .then(() => {
         setPrompt("");
+        setInlineMentionIds([]);
         setActiveTemplateId(null);
-        setTriggerMatch(null);
+        composerRef.current?.clear();
       })
       .catch(() => {
         // Keep user input intact when submission fails
@@ -523,86 +545,23 @@ export function AgentComposerPanel({
       ) : null}
 
       {/* Prompt Input Area */}
-      <div className="px-2.5 pt-2">
-        <Textarea
-          className="min-h-14 resize-none border-0 bg-transparent text-sm shadow-none ring-0 before:hidden"
-          onChange={(e) => {
-            const val = e.target.value;
-            setPrompt(val);
-            const cursor = e.target.selectionStart ?? val.length;
-            const match = detectComposerTrigger(val, cursor);
-            setTriggerMatch(match);
-            if (match?.type === "@") {
-              setMentionMenuOpen(true);
-              setTemplateMenuOpen(false);
-            } else if (match?.type === "/") {
-              setTemplateMenuOpen(true);
-              setMentionMenuOpen(false);
-            } else {
-              setMentionMenuOpen(false);
-              setTemplateMenuOpen(false);
-            }
-          }}
-          onKeyDown={(e) => {
-            const activeItemsCount = mentionMenuOpen
-              ? filteredDocs.length
-              : templateMenuOpen
-                ? filteredTemplates.length
-                : 0;
-            if ((mentionMenuOpen || templateMenuOpen) && activeItemsCount > 0) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                setActiveMenuIndex((prev) =>
-                  stepMenuIndex(prev, e.key === "ArrowDown" ? 1 : -1, activeItemsCount),
-                );
-                return;
-              }
-              if (
-                ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                const clamped = Math.min(activeMenuIndex, activeItemsCount - 1);
-                if (mentionMenuOpen) {
-                  const chosenDoc = filteredDocs[clamped];
-                  if (chosenDoc) handleSelectMention(chosenDoc);
-                } else {
-                  const chosenTpl = filteredTemplates[clamped];
-                  if (chosenTpl) handleSelectTemplate(chosenTpl);
-                }
-                return;
-              }
-            }
-            if (e.key === "Escape" && (mentionMenuOpen || templateMenuOpen)) {
-              e.preventDefault();
-              setMentionMenuOpen(false);
-              setTemplateMenuOpen(false);
-              setTriggerMatch(null);
-              return;
-            }
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              triggerSubmit();
-              return;
-            }
-            if (e.key === "Backspace") {
-              const target = e.currentTarget;
-              const { removed, nextMentionedDocs } = removeLastMentionOnBackspace(
-                target.selectionStart ?? 0,
-                target.selectionEnd ?? 0,
-                mentionedDocs,
-              );
-              if (removed) {
-                e.preventDefault();
-                setMentionedDocs(nextMentionedDocs);
-              }
-            }
-          }}
+      <div className="px-1.5 py-1">
+        <RichMarkdownComposer
+          ariaLabel={placeholder ?? t("agentControl.composerPlaceholder")}
+          className="border-0 bg-transparent shadow-none focus-within:ring-0"
+          minRows={2}
+          onChange={(md) => setPrompt(md)}
+          onMentionedDocsChange={setInlineMentionIds}
+          onSubmit={() => triggerSubmit()}
           placeholder={placeholder ?? t("agentControl.composerPlaceholder")}
-          ref={textareaRef}
-          size="sm"
-          unstyled
+          preset="composer"
+          prompts={composerPrompts}
+          ref={composerRef}
+          showFooterHint={false}
+          spaces={spaces}
+          testId="agent-composer-rich-input"
           value={prompt}
+          workspaceDocs={composerDocs}
         />
       </div>
 

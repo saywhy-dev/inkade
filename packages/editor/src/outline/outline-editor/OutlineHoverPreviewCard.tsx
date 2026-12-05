@@ -2,9 +2,11 @@
 
 import { asOutlineNodeId, type OutlineNode, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import type { Space } from "@inkade/core";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import type React from "react";
-import { Badge, EditorPopoverSurface } from "@inkade/ui";
+import { EditorPopoverSurface } from "@inkade/ui";
+import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type {
   HoverPreviewState,
   OutlineKindLabels,
@@ -16,6 +18,7 @@ export interface OutlineHoverPreviewCardProps {
   readonly floatingRef: React.RefObject<HTMLDivElement | null>;
   readonly coords: { readonly x: number; readonly y: number } | null;
   readonly docsByKey: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary>;
+  readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
   readonly activeById: ReadonlyMap<OutlineNodeId, OutlineNode>;
   readonly kindLabels: OutlineKindLabels;
 }
@@ -25,8 +28,8 @@ export function OutlineHoverPreviewCard({
   floatingRef,
   coords,
   docsByKey,
+  spaces = [],
   activeById,
-  kindLabels,
 }: OutlineHoverPreviewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -55,19 +58,10 @@ export function OutlineHoverPreviewCard({
               </p>
             );
           }
-          return (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm font-semibold">{doc.title}</span>
-                <Badge size="sm" variant="secondary">
-                  {kindLabels[doc.kind]}
-                </Badge>
-              </div>
-              <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
-                {doc.excerpt || t("outline.noExcerpt")}
-              </p>
-            </div>
-          );
+          const matchedSpace = doc.spaceId
+            ? spaces.find((s) => s.id === doc.spaceId)
+            : undefined;
+          return <DocumentHoverPreviewCard compact doc={doc} space={matchedSpace} />;
         })()
       ) : (
         (() => {

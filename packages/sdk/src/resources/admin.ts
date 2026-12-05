@@ -36,6 +36,7 @@ export interface UploadAttachmentInput {
   readonly filename: string;
   readonly mimeType?: string | undefined;
   readonly data: Blob | Uint8Array;
+  readonly extractedText?: string | undefined;
 }
 
 export interface UploadAttachmentResponse {
@@ -76,6 +77,7 @@ export interface AttachmentsResource {
   }): Promise<readonly AttachmentRecord[]>;
   cleanupOrphans(): Promise<CleanupOrphanAttachmentsResponse>;
   upload(input: UploadAttachmentInput): Promise<UploadAttachmentResponse>;
+  setExtractedText(attachmentId: AttachmentId, extractedText: string): Promise<AttachmentRecord>;
   get(attachmentId: AttachmentId): Promise<AttachmentRecord>;
   download(attachmentId: AttachmentId): Promise<Uint8Array>;
 }
@@ -223,10 +225,24 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
       if (input.documentId) {
         form.set("documentId", input.documentId);
       }
+      if (input.extractedText) {
+        form.set("extractedText", input.extractedText);
+      }
       return transport.requestJson<UploadAttachmentResponse>("/api/v1/attachments", {
         method: "POST",
         body: form,
       });
+    },
+
+    async setExtractedText(attachmentId, extractedText) {
+      const res = await transport.requestJson<{ readonly attachment: AttachmentRecord }>(
+        `/api/v1/attachments/${encodeURIComponent(attachmentId)}/extract-text`,
+        {
+          method: "POST",
+          body: JSON.stringify({ extractedText }),
+        },
+      );
+      return res.attachment;
     },
 
     async get(attachmentId) {

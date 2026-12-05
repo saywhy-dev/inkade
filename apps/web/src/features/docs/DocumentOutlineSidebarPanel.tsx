@@ -6,6 +6,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ADE_STATUS_META } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { memo, useSyncExternalStore } from "react";
@@ -100,7 +101,7 @@ export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarP
                 <span className="line-clamp-2 text-sidebar-foreground/90">{hl.quote}</span>
                 {hl.noteMarkdown && (
                   <span className="truncate text-[11px] text-muted-foreground">
-                    {hl.noteMarkdown}
+                    <InkadeInlineMarkdown interactive={false} text={hl.noteMarkdown} />
                   </span>
                 )}
                 {(hl.status === "resolved" || (hl.commentCount ?? 0) > 0) && (

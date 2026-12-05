@@ -1,18 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildOutlineBatchOpsFromMarkdown,
   buildScaffoldMarkdown,
+  createDocumentInputSchema,
   extractExcerpt,
   extractInlineTags,
   extractPendingBlocks,
   extractToc,
   extractWikilinks,
+  formatDocumentWikilinkTarget,
+  getSavedViewTarget,
   InkadeError,
+  isDocumentSavedView,
+  isTaskSavedView,
   isValidDailyDate,
   markdownToPlainText,
   parseDocumentOnce,
   parseInkadePendingPayload,
   patchMarkdownSection,
   replacePendingBlock,
+  resolveDocumentDisplayTitle,
+  savedViewFilterSchema,
   slugifyTitle,
   splitMarkdownIntoSlides,
   stripMarkdownSpeakerNotes,
@@ -452,5 +460,49 @@ describe("markdown AST utilities", () => {
     expect(parsedNested.sections).toEqual(extractToc(nestedHeadings));
     expect(parsedNested.plainText).toBe(markdownToPlainText(nestedHeadings));
     expect(parsedNested.excerpt).toBe(extractExcerpt(nestedHeadings));
+  });
+
+  test("supports empty-title lazy drafts, display title fallback, wikilink targets, outline batch builder, and SavedView targets", () => {
+    const parsedCreate = createDocumentInputSchema.parse({
+      spaceId: "spc_inbox",
+      kind: "article",
+      contentMarkdown: "# First body heading",
+    });
+    expect(parsedCreate.title).toBe("");
+
+    expect(
+      resolveDocumentDisplayTitle({ title: "", excerpt: "- [ ] Buy milk\nSecond line" }, "未命名"),
+    ).toBe("Buy milk");
+    expect(resolveDocumentDisplayTitle({ title: "  ", excerpt: "" }, "未命名")).toBe("未命名");
+
+    expect(
+      formatDocumentWikilinkTarget({ title: "Architecture", slug: "architecture" }),
+    ).toBe("[[Architecture]]");
+    expect(
+      formatDocumentWikilinkTarget({
+        title: "",
+        slug: "draft-12ab34cd",
+        excerpt: "Meeting notes with Alice",
+      }),
+    ).toBe("[[draft-12ab34cd|Meeting notes with Alice]]");
+
+    const ops = buildOutlineBatchOpsFromMarkdown(
+      "- Parent\n  - [ ] Child task\n- Second root",
+      { tempIdPrefix: "t_" },
+    );
+    expect(ops).toEqual([
+      { op: "create", tempId: "t_0", parentNodeId: null, contentMarkdown: "Parent" },
+      { op: "create", tempId: "t_1", parentNodeId: "t_0", contentMarkdown: "Child task", checked: false },
+      { op: "create", tempId: "t_2", parentNodeId: null, afterNodeId: "t_0", contentMarkdown: "Second root" },
+    ]);
+
+    const taskFilterParsed = savedViewFilterSchema.parse({
+      target: "tasks",
+      taskFilter: { viewMode: "board", boardGroup: "priority", group: "today", priority: "p1" },
+    });
+    expect(getSavedViewTarget({ filter: taskFilterParsed })).toBe("tasks");
+    expect(isTaskSavedView({ filter: taskFilterParsed })).toBe(true);
+    expect(isDocumentSavedView({ filter: taskFilterParsed })).toBe(false);
+    expect(isDocumentSavedView({ filter: {} })).toBe(true);
   });
 });

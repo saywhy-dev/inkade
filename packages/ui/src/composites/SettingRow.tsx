@@ -78,6 +78,8 @@ export function SettingsGroup({
 }
 
 export interface SettingRowProps {
+  readonly settingId?: string | undefined;
+  readonly highlighted?: boolean | undefined;
   readonly title: React.ReactNode;
   readonly description?: React.ReactNode | undefined;
   readonly badge?: React.ReactNode | undefined;
@@ -87,6 +89,8 @@ export interface SettingRowProps {
 }
 
 export function SettingRow({
+  settingId,
+  highlighted = false,
   title,
   description,
   badge,
@@ -94,13 +98,23 @@ export function SettingRow({
   layout = "horizontal",
   className,
 }: SettingRowProps): React.ReactElement {
+  const rowId = settingId ? `setting-${settingId}` : undefined;
+  const highlightClasses = cn(
+    "transition-colors duration-[var(--duration-fast)]",
+    highlighted && "bg-primary/[0.05] ring-1 ring-inset ring-primary/40",
+  );
+
   if (layout === "vertical") {
     return (
       <Item
         className={cn(
           "flex-col flex-nowrap items-stretch gap-3.5 rounded-none border-0 bg-transparent px-4 py-4 shadow-none hover:bg-transparent sm:px-5",
+          highlightClasses,
           className,
         )}
+        data-highlighted={highlighted ? "true" : undefined}
+        data-setting-id={settingId}
+        id={rowId}
         variant="default"
       >
         <ItemContent className="w-full gap-0">
@@ -129,8 +143,12 @@ export function SettingRow({
     <Item
       className={cn(
         "flex-col flex-nowrap items-stretch gap-3 rounded-none border-0 bg-transparent px-4 py-3.5 shadow-none hover:bg-transparent sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
+        highlightClasses,
         className,
       )}
+      data-highlighted={highlighted ? "true" : undefined}
+      data-setting-id={settingId}
+      id={rowId}
       variant="default"
     >
       <ItemContent className="w-full min-w-0 flex-1 gap-0 sm:w-auto">

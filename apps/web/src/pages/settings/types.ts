@@ -3,6 +3,13 @@ import type { InkadeTranslationSchema } from "@inkade/i18n";
 export type SettingsTranslationKey =
   `settings.${keyof InkadeTranslationSchema["settings"]}`;
 
+export type SettingsCatalogTextKey =
+  | SettingsTranslationKey
+  | "tabs.enableLabel"
+  | "tabs.enableDesc"
+  | "scope.permissionLevel"
+  | "scope.tagAllowlistOptional";
+
 export const SETTINGS_GROUPS = [
   "personal",
   "workspace",
@@ -370,6 +377,61 @@ export function filterSettingsSections(
       const text = getLocalizedText(meta).toLowerCase();
       if (text.includes(normalized)) return true;
     }
+    return false;
+  });
+}
+
+export interface SettingsItemMeta {
+  readonly id: string;
+  readonly sectionId: SettingsSectionId;
+  readonly labelKey: SettingsCatalogTextKey;
+  readonly descriptionKey?: SettingsCatalogTextKey | undefined;
+  readonly keywords: readonly string[];
+}
+
+export const SETTINGS_ITEM_CATALOG: readonly SettingsItemMeta[] = [
+  { id: "shell-style", sectionId: "appearance", labelKey: "settings.appearanceShellTitle", descriptionKey: "settings.appearanceShellDesc", keywords: ["shell", "inset", "flush", "悬浮", "边框"] },
+  { id: "surface-theme", sectionId: "appearance", labelKey: "settings.appearanceSurfaceTitle", descriptionKey: "settings.appearanceSurfaceDesc", keywords: ["theme", "dark", "light", "dimmed", "表面", "主题"] },
+  { id: "follow-system", sectionId: "appearance", labelKey: "settings.followSystemTitle", descriptionKey: "settings.followSystemDesc", keywords: ["system", "os", "dark mode", "系统"] },
+  { id: "accent-preset", sectionId: "appearance", labelKey: "settings.appearanceAccentTitle", descriptionKey: "settings.appearanceAccentDesc", keywords: ["accent", "color", "indigo", "sage", "强调色"] },
+  { id: "ui-skin", sectionId: "appearance", labelKey: "settings.uiSkinTitle", descriptionKey: "settings.uiSkinDesc", keywords: ["skin", "control ui", "linear", "sketch", "cuicui", "xp", "皮肤"] },
+  { id: "stream-rhythm", sectionId: "appearance", labelKey: "settings.appearanceStreamRhythmTitle", descriptionKey: "settings.appearanceStreamRhythmDesc", keywords: ["typeset", "motion", "rhythm", "排版", "动效"] },
+  { id: "language", sectionId: "appearance", labelKey: "settings.appearanceLanguageTitle", descriptionKey: "settings.appearanceLanguageDesc", keywords: ["language", "locale", "english", "chinese", "语言"] },
+  { id: "paper-mode", sectionId: "appearance", labelKey: "settings.appearancePaperTitle", descriptionKey: "settings.appearancePaperDesc", keywords: ["sepia", "paper", "warm", "暖纸", "阅读"] },
+  { id: "reader-font", sectionId: "appearance", labelKey: "settings.appearanceReaderFontTitle", descriptionKey: "settings.appearanceReaderFontDesc", keywords: ["font", "serif", "sans", "mono", "字体"] },
+  { id: "reader-font-size", sectionId: "appearance", labelKey: "settings.appearanceReaderFontSizeTitle", descriptionKey: "settings.appearanceReaderFontSizeDesc", keywords: ["font size", "text size", "字号"] },
+  { id: "reader-measure", sectionId: "appearance", labelKey: "settings.appearanceReaderMeasureTitle", descriptionKey: "settings.appearanceReaderMeasureDesc", keywords: ["measure", "width", "columns", "栏宽"] },
+  { id: "canvas-width", sectionId: "appearance", labelKey: "settings.workspaceWidthTitle", descriptionKey: "settings.workspaceWidthDesc", keywords: ["fluid", "centered", "width", "画布宽度"] },
+  { id: "workspace-tabs", sectionId: "appearance", labelKey: "tabs.enableLabel", descriptionKey: "tabs.enableDesc", keywords: ["tabs", "multi-tab", "标签页"] },
+  { id: "shortcuts-motion", sectionId: "shortcuts", labelKey: "settings.motionProfileSettingTitle", descriptionKey: "settings.motionProfileSettingDesc", keywords: ["motion", "reduced", "animation", "减弱动效"] },
+  { id: "hover-peek", sectionId: "shortcuts", labelKey: "settings.hoverPeekTitle", descriptionKey: "settings.hoverPeekDesc", keywords: ["hover", "peek", "sidebar", "悬停", "侧栏"] },
+  { id: "account-permission", sectionId: "account", labelKey: "scope.permissionLevel", keywords: ["permission", "admin", "write", "read", "权限"] },
+  { id: "account-sign-out", sectionId: "account", labelKey: "settings.signOut", descriptionKey: "settings.signOutDesc", keywords: ["sign out", "logout", "token", "退出"] },
+  { id: "archive-space", sectionId: "spaces", labelKey: "settings.archiveSpaceRowTitle", descriptionKey: "settings.archiveSpaceRowDesc", keywords: ["archive", "space", "归档", "空间"] },
+  { id: "delete-template", sectionId: "templates", labelKey: "settings.deleteTemplateTitle", descriptionKey: "settings.deleteTemplateDesc", keywords: ["template", "delete", "daily", "模板"] },
+  { id: "cleanup-orphans", sectionId: "storage", labelKey: "settings.cleanupOrphansTitle", keywords: ["orphan", "cleanup", "attachments", "孤儿", "附件"] },
+  { id: "export-zip", sectionId: "backup", labelKey: "settings.exportZipRowTitle", descriptionKey: "settings.exportZipRowDesc", keywords: ["export", "zip", "backup", "导出", "备份"] },
+  { id: "ai-api-key", sectionId: "rag", labelKey: "settings.aiApiKeyTitle", descriptionKey: "settings.aiApiKeyDesc", keywords: ["api key", "openai", "llm", "gateway", "模型"] },
+  { id: "ai-provider", sectionId: "rag", labelKey: "settings.aiProviderTitle", descriptionKey: "settings.aiProviderDesc", keywords: ["provider", "ollama", "gateway", "模型服务"] },
+  { id: "embedding-provider", sectionId: "rag", labelKey: "settings.embProviderLabel", descriptionKey: "settings.embProviderDesc", keywords: ["embedding", "vector", "向量"] },
+  { id: "rag-reindex", sectionId: "rag", labelKey: "settings.ragDocCountTitle", descriptionKey: "settings.ragDocCountDesc", keywords: ["rag", "reindex", "search", "索引"] },
+  { id: "sync-quota", sectionId: "sync", labelKey: "settings.syncQuotaTitle", descriptionKey: "settings.syncQuotaDesc", keywords: ["quota", "storage", "indexeddb", "配额"] },
+  { id: "sync-clear-cache", sectionId: "sync", labelKey: "settings.syncClearTitle", descriptionKey: "settings.syncClearDesc", keywords: ["cache", "offline", "clear", "离线", "缓存"] },
+  { id: "scope-autonomy", sectionId: "scope-rules", labelKey: "settings.scopePolicyPreviewTitle", descriptionKey: "settings.scopePolicyPreviewDesc", keywords: ["autonomy", "scope", "policy", "自治", "作用域"] },
+  { id: "security-mode", sectionId: "security", labelKey: "settings.securityChecklistHeading", keywords: ["security", "csp", "sandbox", "安全", "沙箱"] },
+];
+
+export function filterSettingsItems(
+  query: string,
+  getLocalizedText?: (item: SettingsItemMeta) => string,
+): readonly SettingsItemMeta[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [];
+
+  return SETTINGS_ITEM_CATALOG.filter((item) => {
+    if (item.id.toLowerCase().includes(normalized)) return true;
+    if (item.keywords.some((kw) => kw.toLowerCase().includes(normalized))) return true;
+    if (getLocalizedText && getLocalizedText(item).toLowerCase().includes(normalized)) return true;
     return false;
   });
 }

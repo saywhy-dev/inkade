@@ -1,9 +1,11 @@
 import {
   asSpaceId,
+  resolveDocumentDisplayTitle,
   stripLeadingDuplicateTitle,
   type AuditBatchId,
   type BatchOutlineNodesResult,
   type BatchRollbackConflict,
+  type BatchSendHighlightsMode,
   type BridgeSessionId,
   type CreateOutlineNodeInput,
   type DocumentId,
@@ -63,8 +65,27 @@ function runDocOutlineBatch(options: {
 
 export interface UseDocumentDetailMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
+  readonly ensureMaterializedDoc?:
+    | ((overrides?: {
+        readonly kind?: "article" | "outline" | undefined;
+        readonly title?: string | undefined;
+        readonly contentMarkdown?: string | undefined;
+      }) => Promise<DocumentRecord | null>)
+    | undefined;
+  readonly onUpdateDraftMeta?:
+    | ((patch: {
+        readonly title?: string | undefined;
+        readonly spaceId?: SpaceId | undefined;
+        readonly tags?: readonly string[] | undefined;
+        readonly properties?: Record<string, unknown> | null | undefined;
+      }) => void)
+    | undefined;
+  readonly onOutlineDraftSnapshot?:
+    | ((operations: readonly OutlineBatchOperation[]) => void)
+    | undefined;
+  readonly onKeepaliveCreateDraft?: ((title: string) => void) | undefined;
   readonly today: string;
   readonly spaces: readonly Space[];
   readonly splitDocId: DocumentId | null;
@@ -79,6 +100,11 @@ export interface UseDocumentDetailMutationsOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
+  readonly onBatchRevisionReady?: ((input: {
+    readonly updatedDocument: DocumentRecord;
+    readonly matchedHighlightIds: readonly HighlightId[];
+  }) => void) | undefined;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
   readonly setUndoBatchConflict: React.Dispatch<
     React.SetStateAction<{
@@ -92,6 +118,10 @@ export function useDocumentDetailMutations({
   t,
   documentId,
   doc,
+  ensureMaterializedDoc,
+  onUpdateDraftMeta,
+  onOutlineDraftSnapshot,
+  onKeepaliveCreateDraft,
   today,
   spaces,
   splitDocId,
@@ -104,6 +134,8 @@ export function useDocumentDetailMutations({
   setIsDirty,
   setAutosaveStatus,
   setShowAgentDiff,
+  setReviewMode,
+  onBatchRevisionReady,
   onSaveSuccess,
   setUndoBatchConflict,
 }: UseDocumentDetailMutationsOptions) {
@@ -119,8 +151,14 @@ export function useDocumentDetailMutations({
   });
   const quickShareMutation = {
     ...createShareLinkMutation,
-    mutate: () => createShareLinkMutation.mutate({ documentId }),
-    mutateAsync: () => createShareLinkMutation.mutateAsync({ documentId }),
+    mutate: () => {
+      if (!documentId) return;
+      createShareLinkMutation.mutate({ documentId });
+    },
+    mutateAsync: () => {
+      if (!documentId) return Promise.reject(new Error("Draft document not yet created"));
+      return createShareLinkMutation.mutateAsync({ documentId });
+    },
   };
 
   const revokeShareLinkMutation = useRevokeShareLinkMutation({
@@ -135,25 +173,31 @@ export function useDocumentDetailMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!doc) return;
+      if (!documentId) {
+        onOutlineDraftSnapshot?.(operations);
+      }
+      const resolvedDocId =
+        documentId ?? (await ensureMaterializedDoc?.({ kind: "outline" }))?.id;
+      if (!resolvedDocId) return;
       return runDocOutlineBatch({
         execute: () =>
           client.outlineNodes.batch({
-            documentId: doc.id,
+            documentId: resolvedDocId,
             operations: [...operations],
           }),
         applyNodesToCache: (nodes) => {
-          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(doc.id), nodes);
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes);
         },
         onPartialOrSuccessInvalidate: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(doc.id) });
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) });
         },
         onFullFailureInvalidate: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(doc.id) });
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) });
         },
         t,
       });
     },
-    [client.outlineNodes, doc, queryClient, t],
+    [client.outlineNodes, doc, documentId, ensureMaterializedDoc, onOutlineDraftSnapshot, queryClient, t],
   );
 
   const handleSplitOutlineBatch = useCallback(
@@ -270,6 +314,7 @@ export function useDocumentDetailMutations({
       readonly syncBacklinks: boolean;
     }) => {
       const targetId = payload.targetDocId ?? documentId;
+      if (!targetId) throw new Error("Missing targetDocId");
       return client.documents.update(targetId, {
         title: payload.title,
         syncBacklinks: payload.syncBacklinks,
@@ -277,6 +322,7 @@ export function useDocumentDetailMutations({
     },
     onSuccess: (updated, vars) => {
       const targetId = vars.targetDocId ?? documentId;
+      if (!targetId) return;
       queryClient.setQueryData(inkadeQueryKeys.document(targetId), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(targetId) });
@@ -294,7 +340,22 @@ export function useDocumentDetailMutations({
       readonly syncBacklinks: boolean;
       readonly keepalive?: boolean | undefined;
     }): void => {
-      const targetId = payload.targetDocId ?? documentId;
+      const candidateTarget =
+        payload.targetDocId && !payload.targetDocId.startsWith("doc_draft_")
+          ? payload.targetDocId
+          : undefined;
+      const targetId = candidateTarget ?? documentId;
+      if (!targetId) {
+        onUpdateDraftMeta?.({ title: payload.title });
+        if (payload.keepalive) {
+          onKeepaliveCreateDraft?.(payload.title);
+          return;
+        }
+        if (payload.title.trim().length > 0) {
+          void ensureMaterializedDoc?.({ title: payload.title });
+        }
+        return;
+      }
       if (payload.keepalive) {
         void client.documents
           .update(
@@ -314,13 +375,24 @@ export function useDocumentDetailMutations({
         syncBacklinks: payload.syncBacklinks,
       });
     },
-    [client.documents, documentId, updateTitleMutation],
+    [
+      client.documents,
+      documentId,
+      ensureMaterializedDoc,
+      onKeepaliveCreateDraft,
+      onUpdateDraftMeta,
+      updateTitleMutation,
+    ],
   );
 
   const pinMutation = useMutation({
-    mutationFn: (pinned: boolean) => client.documents.update(documentId, { pinned }),
+    mutationFn: async (pinned: boolean) => {
+      const targetDocId = documentId ?? (await ensureMaterializedDoc?.())?.id;
+      if (!targetDocId) throw new Error("Draft not created");
+      return client.documents.update(targetDocId, { pinned });
+    },
     onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       inkadeNotifier.success(updated.pinned ? t("document.pinnedToast") : t("document.unpinnedToast"));
     },
@@ -328,28 +400,76 @@ export function useDocumentDetailMutations({
   });
 
   const moveSpaceMutation = useMutation({
-    mutationFn: (spaceId: SpaceId) => client.documents.update(documentId, { spaceId }),
+    mutationFn: async (spaceId: SpaceId) => {
+      if (!documentId) {
+        onUpdateDraftMeta?.({ spaceId });
+        return null;
+      }
+      return client.documents.update(documentId, { spaceId });
+    },
     onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
+      if (!updated) return;
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       inkadeNotifier.success(t("document.movedSpace"));
     },
     onError: (err) => inkadeNotifier.error(t("document.moveSpaceFailed"), err),
   });
 
-  const acknowledgeSilentMutation = useMutation({
-    mutationFn: () => client.documents.acknowledgeSilent(documentId),
+  const updateTagsMutation = useMutation({
+    mutationFn: async (tags: readonly string[]) => {
+      if (!documentId) {
+        onUpdateDraftMeta?.({ tags: [...tags] });
+        return null;
+      }
+      return client.documents.update(documentId, { tags: [...tags] });
+    },
     onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
+      if (!updated) return;
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      inkadeNotifier.success(t("document.tagsUpdated"));
+    },
+    onError: (err) => inkadeNotifier.error(t("document.tagsUpdateFailed"), err),
+  });
+
+  const updatePropsMutation = useMutation({
+    mutationFn: async (properties: Record<string, unknown> | null) => {
+      if (!documentId) {
+        onUpdateDraftMeta?.({ properties });
+        return null;
+      }
+      return client.documents.update(documentId, { properties });
+    },
+    onSuccess: (updated) => {
+      if (!updated) return;
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    },
+    onError: (err) => inkadeNotifier.error(t("document.saveFailed"), err),
+  });
+
+  const acknowledgeSilentMutation = useMutation({
+    mutationFn: () => {
+      if (!documentId) return Promise.reject(new Error("Missing documentId"));
+      return client.documents.acknowledgeSilent(documentId);
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
     },
   });
 
   const markAgentReadMutation = useMutation({
-    mutationFn: () => client.documents.acknowledgeSilent(documentId),
+    mutationFn: () => {
+      if (!documentId) return Promise.reject(new Error("Missing documentId"));
+      return client.documents.acknowledgeSilent(documentId);
+    },
     onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
+      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
       setShowAgentDiff(false);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
@@ -370,8 +490,10 @@ export function useDocumentDetailMutations({
       if (result.rolledBackCount > 0 || result.conflicts.length === 0) {
         setShowAgentDiff(false);
       }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) });
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) });
+      }
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
@@ -381,16 +503,20 @@ export function useDocumentDetailMutations({
   });
 
   const trashMutation = useMutation({
-    mutationFn: () => client.documents.trash(documentId),
+    mutationFn: () => {
+      if (!documentId) return Promise.reject(new Error("Missing documentId"));
+      return client.documents.trash(documentId);
+    },
     onSuccess: (trashed) => {
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      const displayTitle = resolveDocumentDisplayTitle(trashed, t("common.untitled"));
       inkadeNotifier.withUndo?.({
-        title: t("document.trashedToast", { title: trashed.title }),
+        title: t("document.trashedToast", { title: displayTitle }),
         onUndo: async () => {
           await client.documents.restore(trashed.id);
           void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });
-          inkadeNotifier.success(t("document.restoredToast"), trashed.title);
+          inkadeNotifier.success(t("document.restoredToast"), displayTitle);
         },
       });
       navigation.openLibrary();
@@ -405,9 +531,14 @@ export function useDocumentDetailMutations({
       readonly suffixContext: string;
       readonly color: HighlightColor;
       readonly noteMarkdown?: string;
-    }) => client.highlights.create(documentId, input),
+    }) => {
+      if (!documentId) return Promise.reject(new Error("Missing documentId"));
+      return client.highlights.create(documentId, input);
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
+      }
       inkadeNotifier.success(t("document.highlightCreated"));
     },
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
@@ -419,7 +550,9 @@ export function useDocumentDetailMutations({
       readonly patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string };
     }) => client.highlights.update(payload.highlightId, payload.patch),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
+      }
       inkadeNotifier.success(t("document.highlightUpdated"));
     },
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
@@ -428,10 +561,12 @@ export function useDocumentDetailMutations({
   const deleteHighlightMutation = useMutation({
     mutationFn: (highlightId: HighlightId) => client.highlights.delete(highlightId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
-      void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "comment-threads", documentId],
-      });
+      if (documentId) {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.highlights(documentId) });
+        void queryClient.invalidateQueries({
+          queryKey: [...inkadeQueryKeys.all, "comment-threads", documentId],
+        });
+      }
       inkadeNotifier.success(t("document.highlightDeleted"));
     },
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
@@ -482,8 +617,66 @@ export function useDocumentDetailMutations({
     onError: (err) => inkadeNotifier.error(t("document.highlightFailed"), err),
   });
 
+  const batchSendHighlightsMutation = useMutation({
+    mutationFn: (payload: {
+      readonly targetDocId: DocumentId;
+      readonly highlightIds: readonly HighlightId[];
+      readonly mode: BatchSendHighlightsMode;
+    }) =>
+      client.highlights.batchSend(payload.targetDocId, {
+        highlightIds: [...payload.highlightIds],
+        mode: payload.mode,
+      }),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({
+        queryKey: inkadeQueryKeys.commentThreads(result.documentId),
+      });
+      if (result.mode === "ai_rewrite" && result.updatedDocument) {
+        queryClient.setQueryData(
+          inkadeQueryKeys.document(result.documentId),
+          result.updatedDocument,
+        );
+        void queryClient.invalidateQueries({
+          queryKey: inkadeQueryKeys.revisions(result.documentId),
+        });
+        onBatchRevisionReady?.({
+          updatedDocument: result.updatedDocument,
+          matchedHighlightIds: result.matchedHighlightIds,
+        });
+        setReviewMode?.("inline");
+        setShowAgentDiff(true);
+        inkadeNotifier.success(
+          t("document.batchAiReviseReadyToast", { count: result.matchedHighlightIds.length }),
+        );
+        return;
+      }
+      inkadeNotifier.success(
+        result.deliveryTarget === "unowned"
+          ? t("document.batchSentToAgentUnownedToast", { count: result.matchedHighlightIds.length })
+          : t("document.batchSentToAgentBoundToast", { count: result.matchedHighlightIds.length }),
+      );
+    },
+    onError: (err) => inkadeNotifier.error(t("document.batchSendFailedToast"), err),
+  });
+
+  const handleBatchSendHighlights = useCallback(
+    async (input: {
+      readonly highlightIds: readonly HighlightId[];
+      readonly mode: BatchSendHighlightsMode;
+    }) => {
+      if (!documentId || input.highlightIds.length === 0) return;
+      await batchSendHighlightsMutation.mutateAsync({
+        targetDocId: documentId,
+        highlightIds: input.highlightIds,
+        mode: input.mode,
+      });
+    },
+    [batchSendHighlightsMutation, documentId],
+  );
+
   const handleAddHighlightComment = useCallback(
     async (highlightId: HighlightId, bodyMarkdown: string) => {
+      if (!documentId) return;
       await addCommentMutation.mutateAsync({
         highlightId,
         documentId,
@@ -502,6 +695,7 @@ export function useDocumentDetailMutations({
         readonly bodyMarkdown?: string | undefined;
       },
     ) => {
+      if (!documentId) return;
       await sendHighlightToAgentMutation.mutateAsync({
         highlightId,
         documentId,
@@ -670,6 +864,8 @@ export function useDocumentDetailMutations({
     commitTitle,
     pinMutation,
     moveSpaceMutation,
+    updateTagsMutation,
+    updatePropsMutation,
     acknowledgeSilentMutation,
     markAgentReadMutation,
     undoBatchMutation,
@@ -682,6 +878,8 @@ export function useDocumentDetailMutations({
     sendHighlightToAgentMutation,
     resolveHighlightMutation,
     reopenHighlightMutation,
+    batchSendHighlightsMutation,
+    handleBatchSendHighlights,
     handleAddHighlightComment,
     handleSendHighlightToAgent,
     createMissingDocMutation,

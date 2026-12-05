@@ -8,7 +8,7 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
 export interface UseDocumentPdfStudyOptions {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
   readonly focusPage?: number | undefined;
   readonly focusAnnotationId?: string | undefined;
 }
@@ -24,8 +24,9 @@ export function useDocumentPdfStudy({
   const queryClient = useQueryClient();
 
   const pdfAssetQuery = useQuery({
-    queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId),
+    queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId ?? ("__none__" as DocumentId)),
     queryFn: async () => {
+      if (!documentId) return null;
       const res = await client.pdf.getByDocument(documentId);
       return res.asset;
     },
@@ -54,7 +55,7 @@ export function useDocumentPdfStudy({
 
   const handleCreatePdfAnnotation = useCallback(
     async (input: CreatePdfAnnotationInput) => {
-      if (!pdfAsset) return;
+      if (!pdfAsset || !documentId) return;
       try {
         const res = await client.pdf.createAnnotation(pdfAsset.id, input);
         await Promise.all([
@@ -73,7 +74,7 @@ export function useDocumentPdfStudy({
 
   const handleDeletePdfAnnotation = useCallback(
     async (annotationId: string) => {
-      if (!pdfAsset) return;
+      if (!pdfAsset || !documentId) return;
       try {
         await client.pdf.deleteAnnotation(pdfAsset.id, annotationId);
         await queryClient.invalidateQueries({
@@ -89,7 +90,7 @@ export function useDocumentPdfStudy({
 
   const handleDistillPdfPage = useCallback(
     async (page: number) => {
-      if (!pdfAsset) return;
+      if (!pdfAsset || !documentId) return;
       setDistillingPdfPage(page);
       try {
         await client.pdf.distillPage(pdfAsset.id, { page });

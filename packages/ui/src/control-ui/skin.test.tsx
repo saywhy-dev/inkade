@@ -133,6 +133,13 @@ describe("Control UI closed stylesheets", () => {
       expect(webCss).toContain(`../vendor/skins/${skin}/theme.css`);
       expect(clipperCss).not.toContain(`vendor/skins/${skin}`);
     }
+    for (const css of [webCss, clipperCss]) {
+      expect(css).toContain('pointer-events: none');
+      expect(css).toContain('[data-ending-style]');
+    }
+    expect(webCss).toContain('[data-skin="cuicui"][data-skin]');
+    expect(webCss).toContain('[data-skin="modern-apple"][data-skin]');
+    expect(clipperCss).not.toContain('[data-skin="cuicui"][data-skin]');
   });
 });
 

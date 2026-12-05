@@ -24,16 +24,19 @@ import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import { isEditableEventTarget, isImeEvent } from "../../features/shell/shortcuts.ts";
+import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import {
+  filterSettingsItems,
   filterSettingsSections,
   formatByteSize,
   getSettingsSectionMeta,
   groupSettingsSections,
   type SettingsGroupId,
+  type SettingsItemMeta,
   type SettingsSectionId,
   type SettingsTranslationKey,
 } from "./types.ts";
+import { SettingsHighlightContext } from "./settings-search-context.tsx";
 
 const SECTION_ICONS: Readonly<Record<SettingsSectionId, React.ReactNode>> = {
   appearance: <PaletteIcon className="size-4 shrink-0" />,
@@ -59,15 +62,6 @@ const GROUP_LABEL_KEYS: Readonly<Record<SettingsGroupId, SettingsTranslationKey>
   agentSecurity: "settings.groupAgentSecurity",
 };
 
-function hasActiveOverlayInDom(): boolean {
-  if (typeof document === "undefined") return false;
-  return Boolean(
-    document.querySelector(
-      '[role="dialog"], [role="alertdialog"], [role="menu"][data-open], [role="listbox"][data-open]',
-    ),
-  );
-}
-
 export interface SettingsLayoutProps {
   readonly activeSection: SettingsSectionId;
   readonly children: React.ReactNode;
@@ -89,14 +83,36 @@ export function SettingsLayout({
   const client = useInkadeClient();
   const navigate = useNavigate();
   const [filterQuery, setFilterQuery] = useState("");
+  const [highlightedSettingId, setHighlightedSettingId] = useState<string | null>(null);
   const isModal = mode === "modal";
   const contentViewportRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (contentViewportRef.current) {
+    if (contentViewportRef.current && !highlightedSettingId) {
       contentViewportRef.current.scrollTop = 0;
     }
-  }, [activeSection, isModal]);
+  }, [activeSection, isModal, highlightedSettingId]);
+
+  useEffect(() => {
+    if (!highlightedSettingId) return;
+    let rafId = 0;
+    rafId = window.requestAnimationFrame(() => {
+      const root = contentViewportRef.current ?? document;
+      const targetEl = root.querySelector<HTMLElement>(
+        `[data-setting-id="${highlightedSettingId}"]`,
+      );
+      if (targetEl && typeof targetEl.scrollIntoView === "function") {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    const timer = window.setTimeout(() => {
+      setHighlightedSettingId(null);
+    }, 4500);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timer);
+    };
+  }, [activeSection, highlightedSettingId]);
 
   const railSummaryQuery = useQuery({
     ...inkadeQueries.workspaceSummary(client),
@@ -143,23 +159,65 @@ export function SettingsLayout({
 
   useEventListener("keydown", onEscapeKeyDown);
 
+  const matchedItems = useMemo(
+    () =>
+      filterSettingsItems(
+        filterQuery,
+        (item) =>
+          `${t(item.labelKey)} ${item.descriptionKey ? t(item.descriptionKey) : ""}`,
+      ),
+    [filterQuery, t],
+  );
+
+  const matchedSectionIds = useMemo(
+    () => new Set(matchedItems.map((item) => item.sectionId)),
+    [matchedItems],
+  );
+
   const filteredSections = useMemo(
     () =>
       filterSettingsSections(
         filterQuery,
         (meta) => `${t(meta.labelKey)} ${t(meta.descriptionKey)}`,
-      ),
-    [filterQuery, t],
+      ).filter((meta, idx, arr) => {
+        if (!filterQuery.trim()) return true;
+        return arr.indexOf(meta) === idx || matchedSectionIds.has(meta.id);
+      }),
+    [filterQuery, matchedSectionIds, t],
   );
 
+  const mergedFilteredSections = useMemo(() => {
+    if (!filterQuery.trim()) return filteredSections;
+    const directIds = new Set(filteredSections.map((s) => s.id));
+    const missing = [...matchedSectionIds]
+      .filter((id) => !directIds.has(id))
+      .map((id) => getSettingsSectionMeta(id));
+    return [...filteredSections, ...missing];
+  }, [filterQuery, filteredSections, matchedSectionIds]);
+
   const groupedSections = useMemo(
-    () => groupSettingsSections(filteredSections),
-    [filteredSections],
+    () => groupSettingsSections(mergedFilteredSections),
+    [mergedFilteredSections],
+  );
+
+  const handleSelectMatchedItem = useCallback(
+    (item: SettingsItemMeta) => {
+      setHighlightedSettingId(item.id);
+      if (item.sectionId !== activeSection) {
+        if (isModal) {
+          onSelectSection?.(item.sectionId);
+        } else {
+          void navigate({ to: "/settings/$section", params: { section: item.sectionId } });
+        }
+      }
+    },
+    [activeSection, isModal, navigate, onSelectSection],
   );
 
   const activeMeta = getSettingsSectionMeta(activeSection);
 
   return (
+    <SettingsHighlightContext.Provider value={highlightedSettingId}>
     <div
       className={cn(
         "flex flex-col md:flex-row",
@@ -223,6 +281,36 @@ export function SettingsLayout({
 
         <ScrollArea className="min-h-0 flex-1" scrollFade>
           <nav aria-label={t("settings.settingsNavAria")} className="flex flex-col gap-2.5 px-2.5 py-2">
+            {matchedItems.length > 0 && (
+              <div className="flex flex-col gap-0.5 border-b border-border/60 pb-2" data-testid="settings-matched-items">
+                <div className="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {t("settings.matchedSettingsTitle")}
+                </div>
+                {matchedItems.slice(0, 8).map((item) => {
+                  const isMatchHighlighted = highlightedSettingId === item.id;
+                  const sectionMeta = getSettingsSectionMeta(item.sectionId);
+                  return (
+                    <button
+                      className={cn(
+                        "flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors hover:bg-sidebar-accent",
+                        isMatchHighlighted && "bg-primary/10 text-primary",
+                      )}
+                      data-testid={`settings-search-hit-${item.id}`}
+                      key={item.id}
+                      onClick={() => handleSelectMatchedItem(item)}
+                      type="button"
+                    >
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {t(item.labelKey)}
+                      </span>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {t(sectionMeta.labelKey)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {groupedSections.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs text-muted-foreground">
                 {t("settings.noMatchingSections")}
@@ -436,5 +524,6 @@ export function SettingsLayout({
         </div>
       )}
     </div>
+    </SettingsHighlightContext.Provider>
   );
 }

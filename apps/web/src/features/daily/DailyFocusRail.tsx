@@ -1,10 +1,14 @@
-import type { TaskPriority, TaskScheduleSlot } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type TaskPriority, type TaskScheduleSlot } from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import {
   Badge,
   Button,
   Checkbox,
   cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   CopyButton,
   DocumentKindIcon,
   Input,
@@ -20,6 +24,7 @@ import {
   TASK_PRIORITY_STYLES,
 } from "../kanban/task-styles.ts";
 import { DailyReviewCard } from "./DailyReviewCard.tsx";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
@@ -102,11 +107,13 @@ export function DailyFocusRail({
       <ScrollArea className="min-h-0 flex-1" scrollFade>
         <div className="flex flex-col divide-y divide-border/60 p-3.5">
       {/* Section 1: Today's Focus & Pending ADE */}
-      <section className="flex flex-col gap-3 pb-3.5">
-
+      <Collapsible className="flex flex-col gap-3 pb-3.5" defaultOpen>
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
-            <span>{t("daily.focusOpenTasksLabel")}</span>
+          <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 text-xs font-medium text-foreground">
+            <span className="inline-flex items-center gap-1">
+              <AltArrowDownIcon className="size-3.5 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0 -rotate-90" />
+              <span>{t("daily.focusOpenTasksLabel")}</span>
+            </span>
             <div className="flex items-center gap-1.5">
               {totalPlannedMinutes > 0 && (
                 <Badge className="font-mono tabular-nums" size="sm" variant="secondary">
@@ -117,7 +124,8 @@ export function DailyFocusRail({
                 {focusRailTasks.length}
               </span>
             </div>
-          </div>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-2">
 
           {dailyQuery.isPending ? (
             <div className="flex flex-col gap-1.5">
@@ -195,7 +203,10 @@ export function DailyFocusRail({
                             )}
                             <span className="min-w-0 flex-1">
                               <span className="line-clamp-2">
-                                {task.contentText || task.contentMarkdown}
+                                <InkadeInlineMarkdown
+                                  interactive={false}
+                                  text={task.contentMarkdown || task.contentText}
+                                />
                               </span>
                             {(railEntry.isExternal || task.recurrenceRule) && (
                               <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -206,7 +217,9 @@ export function DailyFocusRail({
                                   </span>
                                 )}
                                 {railEntry.isExternal && (
-                                  <span className="truncate">{railEntry.documentTitle}</span>
+                                  <span className="truncate">
+                                    {railEntry.documentTitle.trim() || t("common.untitled")}
+                                  </span>
                                 )}
                               </span>
                             )}
@@ -267,16 +280,22 @@ export function DailyFocusRail({
               })}
             </div>
           )}
+          </CollapsibleContent>
         </div>
+      </Collapsible>
 
         {/* Pending / Active ADE Threads */}
-        <div className="flex flex-col gap-1.5 border-t pt-3">
-          <div className="flex items-center justify-between text-xs font-medium text-foreground">
-            <span>{t("daily.focusPendingAdeLabel")}</span>
+      <Collapsible className="flex flex-col gap-1.5 py-3.5" defaultOpen>
+          <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between text-xs font-medium text-foreground">
+            <span className="inline-flex items-center gap-1">
+              <AltArrowDownIcon className="size-3.5 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0 -rotate-90" />
+              <span>{t("daily.focusPendingAdeLabel")}</span>
+            </span>
             <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {pendingAdeBindings.length}
             </span>
-          </div>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
           {allBindingsQuery.isPending ? (
             <div className="flex flex-col divide-y divide-border/60">
               {[0, 1].map((idx) => (
@@ -346,7 +365,10 @@ export function DailyFocusRail({
                             className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)}
                           />
                           <span className="truncate">
-                            {binding.title || targetDoc?.title || binding.externalThreadId}
+                            {binding.title ||
+                              (targetDoc
+                                ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))
+                                : binding.externalThreadId)}
                           </span>
                         </span>
                         <Badge size="sm" variant={meta.badgeVariant}>
@@ -355,7 +377,7 @@ export function DailyFocusRail({
                       </div>
                       {targetDoc && (
                         <span className="truncate text-[11px] text-muted-foreground">
-                          {targetDoc.title}
+                          {resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}
                         </span>
                       )}
                     </button>
@@ -469,8 +491,8 @@ export function DailyFocusRail({
               })}
             </div>
           )}
-        </div>
-      </section>
+          </CollapsibleContent>
+      </Collapsible>
 
       {unreadAgentDocsCount > 0 && (
         <section className="flex flex-col gap-2 py-3.5">
@@ -499,15 +521,17 @@ export function DailyFocusRail({
       )}
 
       {/* Section 2: Created Today */}
-      <section className="flex flex-col gap-2.5 py-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("daily.createdTodayTitle")}
-          </h2>
+      <Collapsible className="flex flex-col gap-2.5 py-3.5" defaultOpen>
+        <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <AltArrowDownIcon className="size-3.5 transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0 -rotate-90" />
+            <span>{t("daily.createdTodayTitle")}</span>
+          </span>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {createdTodayDocs.length}
           </span>
-        </div>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
 
         {allDocsQuery.isPending ? (
           <div className="flex flex-col gap-1.5">
@@ -553,7 +577,7 @@ export function DailyFocusRail({
                     <div className="flex items-center gap-2">
                       <DocumentKindIcon kind={item.kind} size="xs" />
                       <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                        {item.title}
+                        {resolveDocumentDisplayTitle(item, t("common.untitled"))}
                       </span>
                     </div>
                     {(space || item.tags.length > 0) && (
@@ -580,7 +604,8 @@ export function DailyFocusRail({
             })}
           </div>
         )}
-      </section>
+        </CollapsibleContent>
+      </Collapsible>
 
       <div className="pt-3.5" ref={serendipitySectionRef}>
         <DailyReviewCard

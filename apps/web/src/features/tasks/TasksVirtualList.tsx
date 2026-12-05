@@ -59,6 +59,7 @@ export function TasksVirtualList({
     statusFilter,
     showCompletedInAll,
     setShowCompletedInAll,
+    showCardDetails,
     tagFilter,
     setTagFilter,
     selectedNodeId,
@@ -259,6 +260,7 @@ export function TasksVirtualList({
       }}
       checkedForBatch={selectedBatchIds.has(item.node.id)}
       item={item}
+      showDetails={showCardDetails}
       onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
       onDispatchAde={(targetItem) =>
         dispatchOrOpenThreadDialog(

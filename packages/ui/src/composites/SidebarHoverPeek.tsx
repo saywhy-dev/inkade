@@ -14,6 +14,20 @@ export interface SidebarHoverPeekProps {
   readonly className?: string | undefined;
 }
 
+const ACTIVE_PORTALED_POPUP_SELECTOR = [
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="dialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[role="alertdialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[data-control-family="popup"][data-open]:not([data-ending-style]):is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"], [data-popup-kind="drawer"], [data-popup-kind="sheet"], [data-popup-kind="popover"], [data-popup-kind="select"], [data-popup-kind="combobox"], [data-popup-kind="menu"], [data-popup-kind="dropdown-menu"], [data-popup-kind="context-menu"], [data-popup-kind="trigger-menu"], [data-popup-kind="autocomplete"], [data-popup-kind="color-picker"], [data-popup-kind="command"])',
+  '[data-inkade-ui-overlay="true"]',
+].join(", ");
+
+function hasActivePortaledPopup(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.querySelector(ACTIVE_PORTALED_POPUP_SELECTOR));
+}
+
 /** 120ms edge-hover peek shell with inert offscreen content (0 store, 0 router). */
 export function SidebarHoverPeek({
   enabled,
@@ -38,6 +52,9 @@ export function SidebarHoverPeek({
       clearTimer();
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
+        if (!openNext && hasActivePortaledPopup()) {
+          return;
+        }
         onOpenChange(openNext);
       }, delayMs);
     },
@@ -51,6 +68,19 @@ export function SidebarHoverPeek({
       onOpenChange(false);
     }
   }, [enabled, onOpenChange]);
+
+  useEffect(() => {
+    if (!enabled || !open || typeof window === "undefined") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (hasActivePortaledPopup()) return;
+      event.preventDefault();
+      clearTimer();
+      onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearTimer, enabled, onOpenChange, open]);
 
   if (!enabled) return null;
 
@@ -77,8 +107,23 @@ export function SidebarHoverPeek({
         data-open={open ? "true" : "false"}
         data-slot="sidebar-hover-peek"
         inert={!open ? true : undefined}
+        onBlurCapture={(event) => {
+          const nextTarget = event.relatedTarget as Node | null;
+          if (nextTarget && event.currentTarget.contains(nextTarget)) return;
+          if (!hasActivePortaledPopup()) {
+            schedulePeek(false, closeDelayMs);
+          }
+        }}
+        onFocusCapture={() => {
+          clearTimer();
+          if (!open) onOpenChange(true);
+        }}
         onMouseEnter={clearTimer}
-        onMouseLeave={() => schedulePeek(false, closeDelayMs)}
+        onMouseLeave={() => {
+          if (!hasActivePortaledPopup()) {
+            schedulePeek(false, closeDelayMs);
+          }
+        }}
       >
         {children}
       </aside>

@@ -384,6 +384,7 @@ export class GraphService {
         ...(query.tag !== undefined ? { tag: query.tag } : {}),
         includeTrashed: false,
         includeSystem: false,
+        batchSize: 500,
       },
     );
 
@@ -399,7 +400,16 @@ export class GraphService {
       return { nodes: [], edges: [] };
     }
 
-    const visibleIds = new Set(visibleDocs.map((d) => d.id));
+    const visibleIds = new Set<DocumentId>();
+    let maxUpdatedAt = "";
+    let docsDigest = 0x811c9dc5;
+    for (const doc of visibleDocs) {
+      visibleIds.add(doc.id);
+      if (doc.updatedAt > maxUpdatedAt) {
+        maxUpdatedAt = doc.updatedAt;
+      }
+      docsDigest = (docsDigest ^ fnv1a32(doc.id)) >>> 0;
+    }
     const includeSemantic = query.includeSemantic !== false;
 
     const [rawLinks, rawMirrors] = await Promise.all([
@@ -414,6 +424,7 @@ export class GraphService {
     const makeUndirectedKey = (a: DocumentId, b: DocumentId): string =>
       a < b ? `${a}|${b}` : `${b}|${a}`;
 
+    let explicitDigest = 0x811c9dc5;
     for (const link of rawLinks) {
       if (
         !visibleIds.has(link.sourceDocumentId) ||
@@ -422,7 +433,11 @@ export class GraphService {
       ) {
         continue;
       }
-      explicitPairs.add(makeUndirectedKey(link.sourceDocumentId, link.targetDocumentId));
+      const pairKey = makeUndirectedKey(link.sourceDocumentId, link.targetDocumentId);
+      if (!explicitPairs.has(pairKey)) {
+        explicitPairs.add(pairKey);
+        explicitDigest = (explicitDigest ^ fnv1a32(pairKey)) >>> 0;
+      }
       edges.push({
         id: `explicit:${link.sourceDocumentId}:${link.targetDocumentId}`,
         source: link.sourceDocumentId,
@@ -454,18 +469,6 @@ export class GraphService {
 
     if (includeSemantic && visibleDocs.length >= 2) {
       const semanticThreshold = query.semanticThreshold ?? 0.45;
-      let maxUpdatedAt = "";
-      let docsDigest = 0x811c9dc5;
-      for (const doc of visibleDocs) {
-        if (doc.updatedAt > maxUpdatedAt) {
-          maxUpdatedAt = doc.updatedAt;
-        }
-        docsDigest = (docsDigest ^ fnv1a32(doc.id)) >>> 0;
-      }
-      let explicitDigest = 0x811c9dc5;
-      for (const pairKey of explicitPairs) {
-        explicitDigest = (explicitDigest ^ fnv1a32(pairKey)) >>> 0;
-      }
 
       const cacheKey = [
         principal.workspaceId,

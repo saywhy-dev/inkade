@@ -28,6 +28,7 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export interface EmbeddingConfigSectionProps {
   readonly form: UseFormReturn<AiFormValues>;
@@ -158,6 +159,7 @@ function EmbeddingEndpointFields(
 
 export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const { form, canReindex, embProvider, testEmbPending, lastEmbTest, onEmbeddingProviderChange, onTestEmbedding } = props;
   const embeddingProviderLabels: Readonly<Record<EmbeddingProviderPreset, string>> = {
     local: t("settings.embProviderLocal"),
@@ -168,7 +170,12 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
 
   return (
     <SettingsGroup description={t("settings.embConfigDesc")} title={t("settings.embConfigTitle")}>
-      <SettingRow description={t("settings.embProviderDesc")} title={t("settings.embProviderLabel")}>
+      <SettingRow
+        description={t("settings.embProviderDesc")}
+        highlighted={highlightedSettingId === "embedding-provider"}
+        settingId="embedding-provider"
+        title={t("settings.embProviderLabel")}
+      >
         <FormField
           control={form.control}
           name="embeddingProvider"

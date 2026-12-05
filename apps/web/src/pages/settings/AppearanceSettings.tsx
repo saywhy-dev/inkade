@@ -59,6 +59,7 @@ import { useEffect, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { runWithThemeRipple } from "../../lib/theme.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import type { SettingsSectionId, SettingsTranslationKey } from "./types.ts";
 
 const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
@@ -255,6 +256,7 @@ export function AppearanceSettings({
   onNavigateSection,
 }: AppearanceSettingsProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const { locale, setLocale } = useInkadeLocale();
   const { preference, effectiveTheme, setPreference } = useThemePreference();
   const { shellStyle, setShellStyle } = useShellStyle();
@@ -417,7 +419,9 @@ export function AppearanceSettings({
       >
         <SettingRow
           description={t("settings.appearanceShellDesc")}
+          highlighted={highlightedSettingId === "shell-style"}
           layout="vertical"
+          settingId="shell-style"
           title={t("settings.appearanceShellTitle")}
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup">
@@ -459,7 +463,9 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.appearanceSurfaceDesc")}
+          highlighted={highlightedSettingId === "surface-theme"}
           layout="vertical"
+          settingId="surface-theme"
           title={t("settings.appearanceSurfaceTitle")}
         >
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="radiogroup">
@@ -501,6 +507,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.followSystemDesc")}
+          highlighted={highlightedSettingId === "follow-system"}
+          settingId="follow-system"
           title={t("settings.followSystemTitle")}
         >
           <Switch
@@ -513,7 +521,9 @@ export function AppearanceSettings({
         {/* Brand Accent Swatches */}
         <SettingRow
           description={t("settings.appearanceAccentDesc")}
+          highlighted={highlightedSettingId === "accent-preset"}
           layout="vertical"
+          settingId="accent-preset"
           title={t("settings.appearanceAccentTitle")}
         >
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
@@ -562,6 +572,8 @@ export function AppearanceSettings({
             ) : null
           }
           description={t("settings.uiSkinDesc")}
+          highlighted={highlightedSettingId === "ui-skin"}
+          settingId="ui-skin"
           title={t("settings.uiSkinTitle")}
         >
           <Select<InkadeSkinId>
@@ -625,7 +637,9 @@ export function AppearanceSettings({
             </Badge>
           }
           description={t("settings.appearanceStreamRhythmDesc")}
+          highlighted={highlightedSettingId === "stream-rhythm"}
           layout="vertical"
+          settingId="stream-rhythm"
           title={t("settings.appearanceStreamRhythmTitle")}
         >
           <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -678,6 +692,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.appearanceLanguageDesc")}
+          highlighted={highlightedSettingId === "language"}
+          settingId="language"
           title={t("settings.appearanceLanguageTitle")}
         >
           <SegmentedControl size="sm">
@@ -701,7 +717,9 @@ export function AppearanceSettings({
       >
         <SettingRow
           description={t("settings.appearancePaperDesc")}
+          highlighted={highlightedSettingId === "paper-mode"}
           layout="vertical"
+          settingId="paper-mode"
           title={t("settings.appearancePaperTitle")}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -737,6 +755,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.appearanceReaderFontDesc")}
+          highlighted={highlightedSettingId === "reader-font"}
+          settingId="reader-font"
           title={t("settings.appearanceReaderFontTitle")}
         >
           <SegmentedControl size="sm">
@@ -754,6 +774,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.appearanceReaderFontSizeDesc")}
+          highlighted={highlightedSettingId === "reader-font-size"}
+          settingId="reader-font-size"
           title={t("settings.appearanceReaderFontSizeTitle")}
         >
           <SegmentedControl size="sm">
@@ -771,6 +793,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.appearanceReaderMeasureDesc")}
+          highlighted={highlightedSettingId === "reader-measure"}
+          settingId="reader-measure"
           title={t("settings.appearanceReaderMeasureTitle")}
         >
           <SegmentedControl size="sm">
@@ -788,6 +812,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("settings.workspaceWidthDesc")}
+          highlighted={highlightedSettingId === "canvas-width"}
+          settingId="canvas-width"
           title={t("settings.workspaceWidthTitle")}
         >
           <SegmentedControl size="sm">
@@ -808,6 +834,8 @@ export function AppearanceSettings({
 
         <SettingRow
           description={t("tabs.enableDesc")}
+          highlighted={highlightedSettingId === "workspace-tabs"}
+          settingId="workspace-tabs"
           title={t("tabs.enableLabel")}
         >
           <Switch

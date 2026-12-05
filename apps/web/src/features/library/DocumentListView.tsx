@@ -4,7 +4,6 @@ import { useInkadeClient, useInkadeDocument } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import {
   Button,
   cn,
@@ -33,12 +32,15 @@ import { FileSendIcon } from "@solar-icons/react/linear/file-send";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { StructureIcon } from "@solar-icons/react/linear/structure";
 import type React from "react";
 import { useRef, useState } from "react";
 import { MasterListPane } from "../shell/MasterListPane.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
+import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { SpaceSchemaDialog } from "../shell/SpaceSchemaEditor.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
@@ -52,6 +54,8 @@ import { DocumentDetailView } from "../docs/DocumentDetailView.tsx";
 import { LibraryBoardMode } from "./LibraryBoardMode.tsx";
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
 import { LibraryGridMode } from "./LibraryGridMode.tsx";
+import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
+import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
 import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
 import {
@@ -71,7 +75,10 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const studioScrollRef = useRef<HTMLDivElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const [healthAuditOpen, setHealthAuditOpen] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [surfaceTab, setSurfaceTab] = useState<"documents" | "highlights">("documents");
+  const [savingPack, setSavingPack] = useState(false);
   const client = useInkadeClient();
   const queryClient = useQueryClient();
   const notifier = inkadeNotifier;
@@ -151,6 +158,46 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           bulkTagPopoverOpen={bulkTagPopoverOpen}
           movePending={bulkMoveSpaceMutation.isPending}
           onBulkAddTag={(tag) => bulkAddTagMutation.mutate(tag)}
+          onBulkAsk={() =>
+            useWorkspaceShellStore.getState().openAskWithScope({
+              contextMode: "documents",
+              selectedDocIds: selectedDocs.map((d) => d.id),
+              strictGrounded: true,
+            })
+          }
+          onBulkSaveContextPack={
+            !isReadOnly
+              ? () => {
+                  setSavingPack(true);
+                  const packName = activeSpace
+                    ? `${activeSpace.name} (${selectedDocs.length})`
+                    : `${t("library.title")} (${selectedDocs.length})`;
+                  void client.contextPacks
+                    .create({
+                      name: packName,
+                      description: t("library.bulkSaveContextPackDesc", {
+                        count: selectedDocs.length,
+                      }),
+                      rules: {
+                        pinnedDocIds: selectedDocs.map((d) => d.id),
+                        excludeSystem: true,
+                      },
+                    })
+                    .then((created) => {
+                      void queryClient.invalidateQueries({
+                        queryKey: inkadeQueryKeys.contextPacks(),
+                      });
+                      notifier.success(
+                        t("library.bulkSavedContextPackToast", { slug: created.slug }),
+                      );
+                      setSelectedDocIds(new Set());
+                    })
+                    .catch((err) => notifier.error(t("connect.packSaveFailedToast"), err))
+                    .finally(() => setSavingPack(false));
+                }
+              : undefined
+          }
+          savePackPending={savingPack}
           onBulkMoveSpace={(targetSpaceId) => bulkMoveSpaceMutation.mutate(targetSpaceId)}
           onBulkPin={(nextPinned) => bulkPinMutation.mutate(nextPinned)}
           onBulkTagDraftChange={setBulkTagDraft}
@@ -258,6 +305,27 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
         {t("library.colCountStat", { count: filteredDocs.length })}
       </span>
+      <SegmentedControl
+        aria-label={t("library.surfaceSwitchAria")}
+        className="ml-1 shrink-0"
+        data-testid="library-surface-toggle"
+        size="sm"
+      >
+        <SegmentedControlItem
+          data-testid="library-surface-documents"
+          onClick={() => setSurfaceTab("documents")}
+          pressed={surfaceTab === "documents"}
+        >
+          {t("library.surfaceDocumentsTab")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          data-testid="library-surface-highlights"
+          onClick={() => setSurfaceTab("highlights")}
+          pressed={surfaceTab === "highlights"}
+        >
+          {t("library.surfaceHighlightsTab")}
+        </SegmentedControlItem>
+      </SegmentedControl>
     </div>
   );
 
@@ -344,6 +412,48 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
+                <MenuItem
+                  data-testid="library-menu-ask-view"
+                  onClick={() => {
+                    const store = useWorkspaceShellStore.getState();
+                    if (activeSavedView) {
+                      store.openAskWithScope({
+                        contextMode: "savedView",
+                        savedViewId: activeSavedView.id,
+                        strictGrounded: true,
+                      });
+                    } else if (activeSpace) {
+                      store.openAskWithScope({
+                        contextMode: "space",
+                        spaceId: activeSpace.id,
+                        strictGrounded: true,
+                      });
+                    } else if (tagFilter) {
+                      store.openAskWithScope({
+                        contextMode: "tag",
+                        tag: tagFilter,
+                        strictGrounded: true,
+                      });
+                    } else {
+                      store.openAskWithScope({
+                        contextMode: "all",
+                        strictGrounded: true,
+                      });
+                    }
+                  }}
+                >
+                  <SparklesIcon />
+                  <span>{t("library.askCurrentView")}</span>
+                </MenuItem>
+                {!isReadOnly && (
+                  <MenuItem
+                    data-testid="library-menu-health-audit"
+                    onClick={() => setHealthAuditOpen(true)}
+                  >
+                    <ShieldCheckIcon />
+                    <span>{t("library.healthAuditMenu")}</span>
+                  </MenuItem>
+                )}
                 {!isReadOnly && (
                   <MenuItem
                     disabled={uploadingPdf}
@@ -383,9 +493,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             aria-label={t("library.newDoc")}
             className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
             onClick={() =>
-              useWorkspaceShellStore.getState().openNewDocumentDialog({
+              navigation.openNewDocument?.({
                 spaceId: activeSpace?.id,
-                kind: activeSpace?.defaultKind ?? "article",
+                kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
               })
             }
             size="sm"
@@ -446,7 +556,17 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         />
       )}
 
-      {viewMode !== "list" ? (
+      {surfaceTab === "highlights" ? (
+        <LibraryHighlightsMode
+          activeSpaceId={activeSpace?.id}
+          isReadOnly={isReadOnly}
+          onOpenDocument={(docId, opts) =>
+            navigation.openDocument(docId, opts?.highlightId ? { highlight: opts.highlightId } : undefined)
+          }
+          spaces={spaces}
+          tagFilter={tagFilter}
+        />
+      ) : viewMode !== "list" ? (
         <>
           <div className="shrink-0 border-b border-border/60 bg-background/95 px-4 py-2 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -551,9 +671,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               ) : filteredDocs.length === 0 ? (
                 <LibraryEmptyState
                   onCreateArticle={() =>
-                    useWorkspaceShellStore.getState().openNewDocumentDialog({
+                    navigation.openNewDocument?.({
                       spaceId: activeSpace?.id,
-                      kind: activeSpace?.defaultKind ?? "article",
+                      kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
                     })
                   }
                 />
@@ -601,9 +721,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 ) : filteredDocs.length === 0 ? (
                   <LibraryEmptyState
                     onCreateArticle={() =>
-                      useWorkspaceShellStore.getState().openNewDocumentDialog({
+                      navigation.openNewDocument?.({
                         spaceId: activeSpace?.id,
-                        kind: activeSpace?.defaultKind ?? "article",
+                        kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
                       })
                     }
                   />
@@ -802,6 +922,16 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           readOnly={isReadOnly}
           spaceId={activeSpace.id}
           spaceName={activeSpace.name}
+        />
+      )}
+
+      {!isReadOnly && (
+        <LibraryHealthAuditDrawer
+          onOpenChange={setHealthAuditOpen}
+          onOpenDocument={(docId) => navigation.openDocument(docId)}
+          open={healthAuditOpen}
+          spaceId={activeSpace?.id}
+          spaceName={activeSpace?.name}
         />
       )}
 

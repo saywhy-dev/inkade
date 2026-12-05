@@ -218,6 +218,19 @@ export class PdfService {
     });
 
     const extracted = await this.extractPdfPages(input.bytes);
+    const mergedPdfText = extracted.pages
+      .map((p) => p.text.trim())
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, 200_000);
+    if (mergedPdfText) {
+      await this.deps.attachmentRepo.updateAttachmentExtraction(
+        principal.workspaceId,
+        uploaded.attachment.id,
+        mergedPdfText,
+        "ready",
+      );
+    }
     const asset = await this.deps.attachmentRepo.createDocumentAsset(principal.workspaceId, {
       attachmentId: uploaded.attachment.id,
       companionDocumentId: companionDoc.id,

@@ -27,7 +27,7 @@ import {
   Heading3Icon,
   SigmaIcon,
 } from "@inkade/ui";
-import type { GfmCalloutKind } from "../../core/markdown-pipeline.ts";
+import type { GfmCalloutKind } from "../../markdown/syntax.ts";
 import {
   computeMentionDateCandidates,
   sanitizeSerializedMarkdown,

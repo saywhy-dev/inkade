@@ -1,5 +1,5 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
-import { maskMarkdownCodeBlocksAndSpans } from "../../core/markdown-pipeline.ts";
+import { maskMarkdownCodeBlocksAndSpans } from "../../markdown/syntax.ts";
 import { ToggleNodeView } from "../node-views/ToggleNodeView.tsx";
 
 function unescapeSummary(raw: string): string {

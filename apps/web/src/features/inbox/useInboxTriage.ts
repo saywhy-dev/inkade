@@ -313,6 +313,8 @@ export function useInboxTriage({
     isReadOnly,
     dispatchTarget: popovers.dispatchTarget,
     moveMenuOpen: popovers.moveMenuOpen,
+    targetSpaces: sources.targetSpaces,
+    onMoveToSpace: (doc, spaceId) => mutations.moveToSpaceMutation.mutate({ doc, spaceId }),
     snoozePopoverOpen: popovers.snoozePopoverOpen,
     filteredItems,
     selectedItem,

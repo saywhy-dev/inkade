@@ -4,9 +4,12 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "sideEffects": ["**/*.css"],
   "exports": {
     ".": "./src/index.ts",
     "./core": "./src/core/index.ts",
+    "./render": "./src/render/index.ts",
+    "./composer": "./src/composer/index.ts",
     "./article": "./src/article/index.ts",
     "./outline": "./src/outline/index.ts",
     "./reader": "./src/reader/index.ts",

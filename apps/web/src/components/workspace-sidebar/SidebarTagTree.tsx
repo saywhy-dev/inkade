@@ -14,9 +14,11 @@ export interface SidebarViewsAndTagsSectionProps {
   readonly savedViews: readonly SavedView[];
   readonly activeSavedViewId: string | null;
   readonly nestedTagTree: readonly NestedTagTreeNode[];
+  readonly viewsExpanded: boolean;
   readonly tagsExpanded: boolean;
   readonly expandedTagPaths: ReadonlySet<string>;
   readonly activeLibraryTag: string | null;
+  readonly onToggleViewsExpanded: () => void;
   readonly onToggleTagsExpanded: () => void;
   readonly onToggleTagExpand: (tagPath: string) => void;
   readonly onOpenSavedView: (view: SavedView) => void;
@@ -30,9 +32,11 @@ export function SidebarViewsAndTagsSection({
   savedViews,
   activeSavedViewId,
   nestedTagTree,
+  viewsExpanded,
   tagsExpanded,
   expandedTagPaths,
   activeLibraryTag,
+  onToggleViewsExpanded,
   onToggleTagsExpanded,
   onToggleTagExpand,
   onOpenSavedView,
@@ -102,9 +106,20 @@ export function SidebarViewsAndTagsSection({
     <>
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between px-2.5">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            {t("nav.savedViews")}
-          </span>
+          <button
+            aria-expanded={viewsExpanded}
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
+            onClick={onToggleViewsExpanded}
+            type="button"
+          >
+            <AltArrowRightIcon
+              className={cn(
+                "size-3 shrink-0 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
+                viewsExpanded && "rotate-90",
+              )}
+            />
+            <span className="truncate">{t("nav.savedViews")}</span>
+          </button>
           <button
             aria-label={t("nav.newSavedView")}
             className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -115,61 +130,63 @@ export function SidebarViewsAndTagsSection({
           </button>
         </div>
         {savedViews.length > 0 ? (
-          <GlideHighlight
-            className="flex flex-col gap-0.5"
-            highlightClassName="rounded-md bg-sidebar-accent/75"
-            mode="pointer"
-          >
-            {savedViews.map((view) => {
-              const isActiveView = activeSavedViewId === view.id;
-              return (
-                <div
-                  className={cn(
-                    "group relative z-10 flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
-                    isActiveView
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",
-                  )}
-                  data-glide-item
-                  key={view.id}
-                >
-                  <button
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-left"
-                    data-kubai-trigger=""
-                    onClick={() => onOpenSavedView(view)}
-                    type="button"
+          <GridDisclosure open={viewsExpanded}>
+            <GlideHighlight
+              className="flex flex-col gap-0.5"
+              highlightClassName="rounded-md bg-sidebar-accent/75"
+              mode="pointer"
+            >
+              {savedViews.map((view) => {
+                const isActiveView = activeSavedViewId === view.id;
+                return (
+                  <div
+                    className={cn(
+                      "group relative z-10 flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors duration-[var(--duration-micro)]",
+                      isActiveView
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                        : "text-sidebar-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-sidebar-accent-foreground",
+                    )}
+                    data-glide-item
+                    key={view.id}
                   >
-                    <SpaceIcon
-                      color={view.color ?? "slate"}
-                      icon={view.icon ?? "Bookmark"}
-                      size="xs"
-                      tone="mono"
-                    />
-                    <span className="truncate">{view.name}</span>
-                  </button>
-                  {onPublishSavedView ? (
                     <button
-                      aria-label={t("garden.publishAction")}
-                      className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
-                      onClick={() => onPublishSavedView(view)}
-                      title={t("garden.publishAction")}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-left"
+                      data-kubai-trigger=""
+                      onClick={() => onOpenSavedView(view)}
                       type="button"
                     >
-                      <GlobeIcon className="size-3" />
+                      <SpaceIcon
+                        color={view.color ?? "slate"}
+                        icon={view.icon ?? "Bookmark"}
+                        size="xs"
+                        tone="mono"
+                      />
+                      <span className="truncate">{view.name}</span>
                     </button>
-                  ) : null}
-                  <button
-                    aria-label={t("nav.deleteSavedViewAria", { name: view.name })}
-                    className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-destructive-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
-                    onClick={() => onDeleteSavedView(view.id)}
-                    type="button"
-                  >
-                    <TrashBinMinimalisticIcon className="size-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </GlideHighlight>
+                    {onPublishSavedView ? (
+                      <button
+                        aria-label={t("garden.publishAction")}
+                        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                        onClick={() => onPublishSavedView(view)}
+                        title={t("garden.publishAction")}
+                        type="button"
+                      >
+                        <GlobeIcon className="size-3" />
+                      </button>
+                    ) : null}
+                    <button
+                      aria-label={t("nav.deleteSavedViewAria", { name: view.name })}
+                      className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-destructive-text focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                      onClick={() => onDeleteSavedView(view.id)}
+                      type="button"
+                    >
+                      <TrashBinMinimalisticIcon className="size-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </GlideHighlight>
+          </GridDisclosure>
         ) : null}
       </div>
 

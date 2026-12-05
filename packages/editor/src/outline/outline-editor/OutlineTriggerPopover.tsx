@@ -7,10 +7,12 @@ import { Badge, cn } from "@inkade/ui";
 import { AtSignIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
+import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import type {
   ActiveTrigger,
   OutlineKindLabels,
   OutlineTriggerItem,
+  ProseMirrorWorkspaceDocSummary,
 } from "./types.ts";
 
 export interface OutlineTriggerPopoverProps {
@@ -18,6 +20,8 @@ export interface OutlineTriggerPopoverProps {
   readonly filteredTriggerItems: readonly OutlineTriggerItem[];
   readonly triggerIndex: number;
   readonly kindLabels: OutlineKindLabels;
+  readonly docsByKey?: ReadonlyMap<string, ProseMirrorWorkspaceDocSummary> | undefined;
+  readonly onHoverIndex?: ((index: number) => void) | undefined;
   readonly onSelectIndex: (index: number) => void;
 }
 
@@ -26,14 +30,22 @@ export function OutlineTriggerPopover({
   filteredTriggerItems,
   triggerIndex,
   kindLabels,
+  docsByKey,
+  onHoverIndex,
   onSelectIndex,
 }: OutlineTriggerPopoverProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const clampedIdx = Math.min(triggerIndex, Math.max(0, filteredTriggerItems.length - 1));
+  const hoveredItem = filteredTriggerItems[clampedIdx];
+  const hoveredDoc =
+    hoveredItem && (hoveredItem.type === "at-doc" || hoveredItem.type === "wikilink")
+      ? docsByKey?.get(hoveredItem.doc.id.toLowerCase()) ?? hoveredItem.doc
+      : undefined;
 
   return (
     <FloatingTriggerMenu
       anchorRect={toDomRect(activeTrigger.coords)}
-      className="w-72"
+      className={hoveredDoc ? undefined : "w-72"}
       dataSlot="outline-trigger-menu"
       emptyState={
         <div className="px-2.5 py-2 text-xs text-muted-foreground">
@@ -48,6 +60,7 @@ export function OutlineTriggerPopover({
       }
       isEmpty={filteredTriggerItems.length === 0}
       listClassName="max-h-72 p-1.5"
+      preview={hoveredDoc ? <DocumentHoverPreviewCard compact doc={hoveredDoc} /> : undefined}
       role="listbox"
       selectedIndex={triggerIndex}
     >
@@ -111,6 +124,7 @@ export function OutlineTriggerPopover({
                   e.preventDefault();
                   onSelectIndex(idx);
                 }}
+                onMouseEnter={() => onHoverIndex?.(idx)}
                 type="button"
               >
                 <span className="truncate font-medium text-foreground">{item.doc.title}</span>
@@ -158,6 +172,7 @@ export function OutlineTriggerPopover({
                   e.preventDefault();
                   onSelectIndex(idx);
                 }}
+                onMouseEnter={() => onHoverIndex?.(idx)}
                 type="button"
               >
                 <span className="truncate font-medium text-foreground">{item.doc.title}</span>

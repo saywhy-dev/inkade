@@ -105,4 +105,28 @@ describe("CitedAnswerCard", () => {
     expect(html).toContain("Section · Storage &gt; Vectors");
     expect(html).toContain("Node #nod_vec_1");
   });
+
+  it("renders rich Markdown headings, lists, and code blocks cleanly alongside [1] citations", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(InkadeI18nProvider, {
+        locale: "en-US",
+        children: React.createElement(CitedAnswerCard, {
+          answer: "Key finding [1]:\n\n- Use `snake_case_var`\n- Preserve [[Guide]]",
+          citations: [
+            {
+              id: "c1",
+              index: 1,
+              documentId: asDocumentId("doc_arch"),
+              documentTitle: "Architecture Spec",
+              excerpt: "Details",
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<code>snake_case_var</code>");
+    expect(html).toContain("Jump to citation [1]: Architecture Spec");
+  });
 });

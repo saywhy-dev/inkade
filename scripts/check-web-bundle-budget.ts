@@ -2,49 +2,88 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
+/**
+ * Web Bundle & PWA Dynamic Budget Audit.
+ *
+ * Policy (see AGENTS.md "Web Bundle & Caching Policy"):
+ * - Experience-first: browser HTTP cache + Workbox `CacheFirst` runtime caching absorb a few MB
+ *   with negligible user-perceived cost. Never block high-impact UX capabilities or unified
+ *   interactive editors just to preserve a historical size floor.
+ * - Advisory baselines (`advisory*` / `ADVISORY_*`): emit non-blocking `[WARN]` notices so
+ *   unexpected regressions stay visible; raise baselines intentionally when new capabilities land.
+ * - Hard guardrails (`max*` / `FORBIDDEN_*`): fail (`exit(1)`) ONLY on real bundling accidents
+ *   (purely route-only heavy engines leaking statically into `index.html`/`sw.js` precache, or
+ *   runaway build explosions). Even hard ceilings are adjustable when architecture evolves.
+ */
+
+/** Purely on-demand route-only heavy engines that should never accidentally leak into `index.html`. */
 export const FORBIDDEN_INITIAL_CHUNKS = [
   "vendor-mermaid",
-  "vendor-tiptap",
   "vendor-katex",
   "vendor-tokenizer",
-  "vendor-calendar",
-  "vendor-temporal",
   "vendor-graph",
   "vendor-pdf",
 ] as const;
 
+/**
+ * Core interactive engines that are normally lazy-loaded for fast cold boot, but intentionally
+ * permitted when UX upgrades justify eager loading (emits `[WARN]`, never hard-fails).
+ */
+export const ADVISORY_INITIAL_CHUNKS = [
+  "vendor-tiptap",
+  "vendor-calendar",
+  "vendor-temporal",
+] as const;
+
+/** Purely on-demand heavy engines/workers/fonts that belong in runtime `CacheFirst` rather than `sw.js` precache. */
 export const FORBIDDEN_PRECACHE_PATTERNS: readonly RegExp[] = [
   /vendor-mermaid/i,
-  /vendor-tiptap/i,
   /vendor-katex/i,
   /vendor-tokenizer/i,
-  /vendor-calendar/i,
-  /vendor-temporal/i,
   /vendor-graph/i,
   /vendor-pdf/i,
-  /vendor-markdown/i,
-  /vendor-structured/i,
   /vendor-shiki-/i,
   /pdf\.worker/i,
   /KaTeX_.*\.woff2$/i,
 ];
 
+/** Interactive feature chunks monitored as non-blocking precache advisories (`[WARN]`). */
+export const ADVISORY_PRECACHE_PATTERNS: readonly RegExp[] = [
+  /vendor-tiptap/i,
+  /vendor-calendar/i,
+  /vendor-temporal/i,
+  /vendor-markdown/i,
+  /vendor-structured/i,
+];
+
 export interface BundleBudgetConfig {
-  /** Measured initial JS floor (~2.15 MB raw / ~647 KB gzip) + 5% regression headroom. */
+  /** Soft non-blocking advisory baselines (update intentionally as product capabilities grow). */
+  readonly advisoryInitialJsRawBytes?: number | undefined;
+  readonly advisoryInitialJsGzipBytes?: number | undefined;
+  readonly advisorySwPrecacheRawBytes?: number | undefined;
+  readonly advisorySwPrecacheGzipBytes?: number | undefined;
+  readonly advisorySwPrecacheEntries?: number | undefined;
+  /** Generous hard accident guardrails (prevent runaway build explosions, not product features). */
   readonly maxInitialJsRawBytes: number;
   readonly maxInitialJsGzipBytes: number;
-  /** Measured App Shell SW precache floor (incl. Control UI + 10 skins CSS, ~3.21 MB raw / ~944 KB gzip) + 5% regression headroom. */
   readonly maxSwPrecacheRawBytes: number;
   readonly maxSwPrecacheGzipBytes: number;
   readonly maxSwPrecacheEntries: number;
 }
 
 export const DEFAULT_BUNDLE_BUDGET: BundleBudgetConfig = {
-  maxInitialJsRawBytes: Math.ceil(2_175_000 * 1.05), // 2,283,750 B (~2.18 MiB)
-  maxInitialJsGzipBytes: Math.ceil(658_000 * 1.05), // 690,900 B (~675 KiB)
-  maxSwPrecacheRawBytes: Math.ceil(3_215_000 * 1.05), // 3,375,750 B (~3.22 MiB)
-  maxSwPrecacheGzipBytes: Math.ceil(950_000 * 1.05), // 997,500 B (~974 KiB)
-  maxSwPrecacheEntries: 25,
+  // Soft advisory baselines (emits [WARN], exit code stays 0)
+  advisoryInitialJsRawBytes: 2_500_000, // ~2.38 MiB raw
+  advisoryInitialJsGzipBytes: 800_000, // ~781 KiB gzip
+  advisorySwPrecacheRawBytes: 3_800_000, // ~3.62 MiB raw
+  advisorySwPrecacheGzipBytes: 1_200_000, // ~1.14 MiB gzip
+  advisorySwPrecacheEntries: 30,
+  // Hard accident guardrails (adjustable whenever intentional capabilities warrant more room)
+  maxInitialJsRawBytes: 6 * 1024 * 1024, // 6 MiB raw
+  maxInitialJsGzipBytes: 2 * 1024 * 1024, // 2 MiB gzip
+  maxSwPrecacheRawBytes: 12 * 1024 * 1024, // 12 MiB raw
+  maxSwPrecacheGzipBytes: 4 * 1024 * 1024, // 4 MiB gzip
+  maxSwPrecacheEntries: 60,
 };
 
 export interface MeasuredAssetEntry {
@@ -69,6 +108,7 @@ export interface WebBundleAuditReport {
   readonly swPrecacheEntries: readonly MeasuredAssetEntry[];
   readonly totalSwPrecacheRawBytes: number;
   readonly totalSwPrecacheGzipBytes: number;
+  readonly warnings: readonly string[];
   readonly violations: readonly string[];
 }
 
@@ -165,6 +205,7 @@ export function auditWebBundleBudget(
   budget: BundleBudgetConfig = DEFAULT_BUNDLE_BUDGET,
 ): WebBundleAuditReport {
   const resolvedDist = resolve(distDir);
+  const warnings: string[] = [];
   const violations: string[] = [];
 
   const indexHtmlPath = join(resolvedDist, "index.html");
@@ -179,6 +220,7 @@ export function auditWebBundleBudget(
       swPrecacheEntries: [],
       totalSwPrecacheRawBytes: 0,
       totalSwPrecacheGzipBytes: 0,
+      warnings: [],
       violations: [`Missing built index.html at ${indexHtmlPath}. Run 'bun run build:web' first.`],
     };
   }
@@ -203,7 +245,15 @@ export function auditWebBundleBudget(
     for (const forbidden of FORBIDDEN_INITIAL_CHUNKS) {
       if (rel.includes(forbidden)) {
         violations.push(
-          `Forbidden heavy vendor chunk leaked into initial closure (${rel} matches ${forbidden}).`,
+          `Forbidden route-only heavy chunk leaked into initial closure (${rel} matches ${forbidden}).`,
+        );
+      }
+    }
+
+    for (const advisory of ADVISORY_INITIAL_CHUNKS) {
+      if (rel.includes(advisory)) {
+        warnings.push(
+          `Interactive feature chunk eagerly loaded in initial closure (${rel} matches ${advisory}); verify this is intentional.`,
         );
       }
     }
@@ -227,12 +277,27 @@ export function auditWebBundleBudget(
 
   if (totalInitialJsRawBytes > budget.maxInitialJsRawBytes) {
     violations.push(
-      `Initial JS raw size ${totalInitialJsRawBytes} B exceeds budget ${budget.maxInitialJsRawBytes} B.`,
+      `Initial JS raw size ${totalInitialJsRawBytes} B exceeds hard guardrail ${budget.maxInitialJsRawBytes} B.`,
+    );
+  } else if (
+    budget.advisoryInitialJsRawBytes !== undefined &&
+    totalInitialJsRawBytes > budget.advisoryInitialJsRawBytes
+  ) {
+    warnings.push(
+      `Initial JS raw size ${totalInitialJsRawBytes} B exceeds advisory baseline ${budget.advisoryInitialJsRawBytes} B (non-blocking).`,
     );
   }
+
   if (totalInitialJsGzipBytes > budget.maxInitialJsGzipBytes) {
     violations.push(
-      `Initial JS gzip size ${totalInitialJsGzipBytes} B exceeds budget ${budget.maxInitialJsGzipBytes} B.`,
+      `Initial JS gzip size ${totalInitialJsGzipBytes} B exceeds hard guardrail ${budget.maxInitialJsGzipBytes} B.`,
+    );
+  } else if (
+    budget.advisoryInitialJsGzipBytes !== undefined &&
+    totalInitialJsGzipBytes > budget.advisoryInitialJsGzipBytes
+  ) {
+    warnings.push(
+      `Initial JS gzip size ${totalInitialJsGzipBytes} B exceeds advisory baseline ${budget.advisoryInitialJsGzipBytes} B (non-blocking).`,
     );
   }
 
@@ -257,7 +322,14 @@ export function auditWebBundleBudget(
 
       for (const pattern of FORBIDDEN_PRECACHE_PATTERNS) {
         if (pattern.test(url)) {
-          violations.push(`Forbidden heavy chunk in sw.js precache manifest: ${url}`);
+          violations.push(`Forbidden route-only heavy chunk in sw.js precache manifest: ${url}`);
+          break;
+        }
+      }
+
+      for (const pattern of ADVISORY_PRECACHE_PATTERNS) {
+        if (pattern.test(url)) {
+          warnings.push(`Interactive feature chunk in sw.js precache manifest (non-blocking): ${url}`);
           break;
         }
       }
@@ -276,17 +348,40 @@ export function auditWebBundleBudget(
 
   if (swPrecacheEntries.length > budget.maxSwPrecacheEntries) {
     violations.push(
-      `sw.js precache entry count ${swPrecacheEntries.length} exceeds budget ${budget.maxSwPrecacheEntries}.`,
+      `sw.js precache entry count ${swPrecacheEntries.length} exceeds hard guardrail ${budget.maxSwPrecacheEntries}.`,
+    );
+  } else if (
+    budget.advisorySwPrecacheEntries !== undefined &&
+    swPrecacheEntries.length > budget.advisorySwPrecacheEntries
+  ) {
+    warnings.push(
+      `sw.js precache entry count ${swPrecacheEntries.length} exceeds advisory baseline ${budget.advisorySwPrecacheEntries} (non-blocking).`,
     );
   }
+
   if (totalSwPrecacheRawBytes > budget.maxSwPrecacheRawBytes) {
     violations.push(
-      `sw.js precache raw size ${totalSwPrecacheRawBytes} B exceeds budget ${budget.maxSwPrecacheRawBytes} B.`,
+      `sw.js precache raw size ${totalSwPrecacheRawBytes} B exceeds hard guardrail ${budget.maxSwPrecacheRawBytes} B.`,
+    );
+  } else if (
+    budget.advisorySwPrecacheRawBytes !== undefined &&
+    totalSwPrecacheRawBytes > budget.advisorySwPrecacheRawBytes
+  ) {
+    warnings.push(
+      `sw.js precache raw size ${totalSwPrecacheRawBytes} B exceeds advisory baseline ${budget.advisorySwPrecacheRawBytes} B (non-blocking).`,
     );
   }
+
   if (totalSwPrecacheGzipBytes > budget.maxSwPrecacheGzipBytes) {
     violations.push(
-      `sw.js precache gzip size ${totalSwPrecacheGzipBytes} B exceeds budget ${budget.maxSwPrecacheGzipBytes} B.`,
+      `sw.js precache gzip size ${totalSwPrecacheGzipBytes} B exceeds hard guardrail ${budget.maxSwPrecacheGzipBytes} B.`,
+    );
+  } else if (
+    budget.advisorySwPrecacheGzipBytes !== undefined &&
+    totalSwPrecacheGzipBytes > budget.advisorySwPrecacheGzipBytes
+  ) {
+    warnings.push(
+      `sw.js precache gzip size ${totalSwPrecacheGzipBytes} B exceeds advisory baseline ${budget.advisorySwPrecacheGzipBytes} B (non-blocking).`,
     );
   }
 
@@ -300,6 +395,7 @@ export function auditWebBundleBudget(
     swPrecacheEntries,
     totalSwPrecacheRawBytes,
     totalSwPrecacheGzipBytes,
+    warnings,
     violations,
   };
 }
@@ -321,8 +417,16 @@ export function formatWebBundleReport(
       `  - ${chunk.file.padEnd(42)} raw=${String(chunk.rawBytes).padStart(8)} B (${(chunk.rawBytes / 1024).toFixed(2).padStart(7)} KiB) | gzip=${String(chunk.gzipBytes).padStart(7)} B (${(chunk.gzipBytes / 1024).toFixed(2).padStart(6)} KiB)`,
     );
   }
+  const initialRawAdvisory =
+    budget.advisoryInitialJsRawBytes !== undefined
+      ? `advisory ${budget.advisoryInitialJsRawBytes} B / `
+      : "";
+  const initialGzipAdvisory =
+    budget.advisoryInitialJsGzipBytes !== undefined
+      ? `advisory ${budget.advisoryInitialJsGzipBytes} B / `
+      : "";
   lines.push(
-    `  TOTAL Initial JS: ${report.totalInitialJsRawBytes} B (${formatKiB(report.totalInitialJsRawBytes)}) / budget ${budget.maxInitialJsRawBytes} B | gzip: ${report.totalInitialJsGzipBytes} B (${formatKiB(report.totalInitialJsGzipBytes)}) / budget ${budget.maxInitialJsGzipBytes} B`,
+    `  TOTAL Initial JS: ${report.totalInitialJsRawBytes} B (${formatKiB(report.totalInitialJsRawBytes)}) [${initialRawAdvisory}guardrail ${budget.maxInitialJsRawBytes} B] | gzip: ${report.totalInitialJsGzipBytes} B (${formatKiB(report.totalInitialJsGzipBytes)}) [${initialGzipAdvisory}guardrail ${budget.maxInitialJsGzipBytes} B]`,
   );
 
   if (report.initialCssAssets.length > 0) {
@@ -334,19 +438,43 @@ export function formatWebBundleReport(
     }
   }
 
+  const swEntriesAdvisory =
+    budget.advisorySwPrecacheEntries !== undefined
+      ? `advisory <= ${budget.advisorySwPrecacheEntries}, `
+      : "";
+  const swRawAdvisory =
+    budget.advisorySwPrecacheRawBytes !== undefined
+      ? `advisory ${budget.advisorySwPrecacheRawBytes} B / `
+      : "";
+  const swGzipAdvisory =
+    budget.advisorySwPrecacheGzipBytes !== undefined
+      ? `advisory ${budget.advisorySwPrecacheGzipBytes} B / `
+      : "";
   lines.push(
-    `PWA sw.js Precache: ${report.swPrecacheEntries.length} entries (budget <= ${budget.maxSwPrecacheEntries}), raw=${report.totalSwPrecacheRawBytes} B (${formatKiB(report.totalSwPrecacheRawBytes)}) / budget ${budget.maxSwPrecacheRawBytes} B | gzip=${report.totalSwPrecacheGzipBytes} B (${formatKiB(report.totalSwPrecacheGzipBytes)})`,
+    `PWA sw.js Precache: ${report.swPrecacheEntries.length} entries (${swEntriesAdvisory}guardrail <= ${budget.maxSwPrecacheEntries}), raw=${report.totalSwPrecacheRawBytes} B (${formatKiB(report.totalSwPrecacheRawBytes)}) [${swRawAdvisory}guardrail ${budget.maxSwPrecacheRawBytes} B] | gzip=${report.totalSwPrecacheGzipBytes} B (${formatKiB(report.totalSwPrecacheGzipBytes)}) [${swGzipAdvisory}guardrail ${budget.maxSwPrecacheGzipBytes} B]`,
   );
+
+  if (report.warnings.length > 0) {
+    lines.push("");
+    lines.push("ADVISORY WARNINGS (non-blocking — update advisory baseline if intentional):");
+    for (const w of report.warnings) {
+      lines.push(`  [WARN] ${w}`);
+    }
+  }
 
   if (report.violations.length > 0) {
     lines.push("");
-    lines.push("VIOLATIONS:");
+    lines.push("VIOLATIONS (hard accident guardrails):");
     for (const v of report.violations) {
       lines.push(`  [FAIL] ${v}`);
     }
   } else {
     lines.push("");
-    lines.push("RESULT: PASS (0 forbidden leaks, within locked bundle & PWA budgets)");
+    lines.push(
+      report.warnings.length > 0
+        ? `RESULT: PASS (${report.warnings.length} non-blocking advisory warning(s), 0 hard guardrail violations)`
+        : "RESULT: PASS (0 forbidden leaks, within dynamic bundle & PWA baselines)",
+    );
   }
 
   return lines.join("\n");

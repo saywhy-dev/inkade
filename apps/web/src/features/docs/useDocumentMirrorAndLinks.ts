@@ -14,7 +14,7 @@ import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import type { SplitMode } from "./types.ts";
 
 export interface UseDocumentMirrorAndLinksOptions {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly isLgUp: boolean;
   readonly setHighlightedNodeId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;

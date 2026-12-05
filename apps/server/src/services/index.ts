@@ -47,6 +47,7 @@ import {
   resolveSandboxRuntimeConfig,
   type SandboxRuntimeConfig,
 } from "./artifact-service.ts";
+import { WorkspaceHealthService } from "./workspace-health-service.ts";
 import { WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 export interface InkadeServices {
@@ -86,6 +87,7 @@ export interface InkadeServices {
   readonly ingest: IngestService;
   readonly briefing: BriefingService;
   readonly publicSite: PublicSiteService;
+  readonly workspaceHealth: WorkspaceHealthService;
 }
 
 export interface CreateInkadeServicesDeps {
@@ -172,6 +174,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.space,
     deps.dataDir,
+    {
+      searchFtsRepo: deps.repos.searchFts,
+      onDocumentChanged: notifyDocumentChanged,
+    },
   );
   const document = new DocumentService(
     {
@@ -243,6 +249,15 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     audit,
     attachment,
   );
+  const aiRewrite = new AiRewriteService(
+    {
+      aiConfigRepo: deps.repos.aiConfig,
+      documentRepo: deps.repos.document,
+      spaceRepo: deps.repos.space,
+    },
+    audit,
+    deps.aiRewriteTransport,
+  );
   const highlight = new HighlightService(
     deps.repos.revisionLink,
     deps.repos.document,
@@ -250,6 +265,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.sseHub,
     wake,
     deps.repos.threadBinding,
+    {
+      documentService: document,
+      aiRewriteService: aiRewrite,
+    },
   );
   const template = new TemplateService(
     {
@@ -318,15 +337,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     resolveDns: deps.clipperResolveDns,
     fetchFn: deps.clipperFetch,
   });
-  const aiRewrite = new AiRewriteService(
-    {
-      aiConfigRepo: deps.repos.aiConfig,
-      documentRepo: deps.repos.document,
-      spaceRepo: deps.repos.space,
-    },
-    audit,
-    deps.aiRewriteTransport,
-  );
   const preferences = new PreferencesService(deps.repos.preferences, deps.sseHub);
   const task = new TaskService(
     {
@@ -360,6 +370,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       aiConfigRepo: deps.repos.aiConfig,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,
+      revisionLinkRepo: deps.repos.revisionLink,
       workspaceRepo: deps.repos.workspace,
       semanticSearch,
       viewQuery,
@@ -372,6 +383,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       contextPackRepo: deps.repos.contextPack,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
+      revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
       workspaceRepo: deps.repos.workspace,
       tokenRuleRepo: deps.repos.tokenRule,
@@ -419,6 +431,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentService: document,
       outlineService: outline,
       attachmentService: attachment,
+      aiRewriteService: aiRewrite,
       auditService: audit,
       sseHub: deps.sseHub,
       onDocumentChanged: notifyDocumentChanged,
@@ -470,6 +483,12 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     },
   );
 
+  const workspaceHealth = new WorkspaceHealthService({
+    documentService: document,
+    revisionLinkRepo: deps.repos.revisionLink,
+    auditService: audit,
+  });
+
   return {
     artifact,
     space,
@@ -507,6 +526,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     ingest,
     briefing,
     publicSite,
+    workspaceHealth,
   };
 }
 
@@ -547,6 +567,7 @@ export {
   ViewQueryService,
   ViewerContextStore,
   WakeService,
+  WorkspaceHealthService,
   WorkspaceStatsService,
 };
 export type { BriefingServiceTransport } from "./briefing-service.ts";

@@ -186,10 +186,12 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(composer.locator('[data-slot="composer-mention-pills"]')).toContainText(
       `架构上下文-${suffix}`,
     );
-    const textarea = composer.locator("textarea");
-    await textarea.fill(`梳理本次控制面板结构-${suffix}`);
+    const composerInput = composer.locator('[data-testid="agent-composer-rich-input"] .ProseMirror');
+    await expect(composerInput).toBeVisible();
+    await composerInput.click();
+    await page.keyboard.insertText(`梳理本次控制面板结构-${suffix}`);
     await composer.getByRole("button", { name: /派发线程/ }).click();
-    await expect(composer.locator("textarea")).toHaveValue("");
+    await expect(composerInput).toHaveText(/^\s*$/);
 
     // 5) Toggle Focus Rail -> Agent Steering queued submission on running binding
     await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();

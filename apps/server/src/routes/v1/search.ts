@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import { semanticSearchInputSchema } from "@inkade/core";
+import { contextualRelatedInputSchema, semanticSearchInputSchema } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -30,6 +30,18 @@ export function registerSearchRoutes(
     });
     return c.json(result);
   });
+
+  router.post(
+    "/search/contextual-related",
+    zValidate("json", contextualRelatedInputSchema),
+    async (c) => {
+      const result = await services.semanticSearch.findContextualRelated(
+        c.get("principal"),
+        c.req.valid("json"),
+      );
+      return c.json(result);
+    },
+  );
 
   router.get("/search/index-status", async (c) => {
     const status = await services.semanticSearch.getIndexStatus(c.get("principal"));

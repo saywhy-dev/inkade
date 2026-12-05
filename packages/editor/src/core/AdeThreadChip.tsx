@@ -166,6 +166,17 @@ export function AdeThreadChip({
         <span className="shrink-0 font-semibold">{kindLabel}</span>
         <span className="opacity-50">·</span>
         <span className="shrink-0">{statusLabel}</span>
+        {binding.status === "running" && binding.progressSteps && binding.progressSteps.length > 0 && (
+          <>
+            <span className="opacity-50">·</span>
+            <span className="shrink-0 font-mono text-[10.5px] opacity-85">
+              {t("editor.adeProgressStepsCount", {
+                done: binding.progressSteps.filter((s) => s.status === "completed").length,
+                total: binding.progressSteps.length,
+              })}
+            </span>
+          </>
+        )}
         {!compact && (
           <>
             <span className="opacity-50">·</span>
@@ -208,6 +219,41 @@ export function AdeThreadChip({
           </p>
         ) : (
           <p className="text-xs italic text-muted-foreground">{t("adeChip.noSummaryYet")}</p>
+        )}
+
+        {binding.progressSteps && binding.progressSteps.length > 0 && (
+          <ul
+            className="flex flex-col gap-1 rounded-md border border-border/60 bg-muted/25 px-2.5 py-2"
+            data-slot="ade-chip-progress-steps"
+          >
+            {binding.progressSteps.slice(0, 5).map((step) => (
+              <li className="flex items-center gap-1.5 text-[11px] leading-snug" key={step.id}>
+                <span className="shrink-0">
+                  {step.status === "completed" ? (
+                    <CheckCircleIcon className="size-3 text-success-text" />
+                  ) : step.status === "running" ? (
+                    <RestartIcon className="size-3 animate-spin text-info-text" />
+                  ) : step.status === "failed" ? (
+                    <DangerCircleIcon className="size-3 text-destructive-text" />
+                  ) : (
+                    <ClockCircleIcon className="size-3 text-muted-foreground" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    step.status === "completed"
+                      ? "text-muted-foreground"
+                      : step.status === "running"
+                        ? "font-medium text-foreground"
+                        : "text-foreground/85",
+                  )}
+                >
+                  {step.label}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">

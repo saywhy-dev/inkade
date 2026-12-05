@@ -1,11 +1,17 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   extractInlineTags,
+  formatDocumentWikilinkTarget,
   parseIsoToLocalCalendarDate,
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
   type OutlineNode,
   type OutlineNodeId,
   parseQuickTaskSyntax,
   slotForScheduledStartMin,
+  type Space,
   type SpaceId,
   type BatchUpdateTasksInput,
   type TaskPriority,
@@ -16,12 +22,15 @@ import {
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
+import { toastManager } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { stripTrailingHashTags } from "./TaskItemCard.tsx";
 import type { TaskSchedulePatch } from "./TaskSchedulePopover.tsx";
+import type { AppNavigationAdapter } from "../shell/navigation.ts";
+import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import type { QuickAddPreset } from "./types.ts";
 
@@ -32,6 +41,8 @@ export interface UseTasksMutationsOptions {
   readonly tomorrowStr: string;
   readonly quickAddPreset: QuickAddPreset;
   readonly spaceFilter: SpaceId | "__all__";
+  readonly spaces: readonly Space[];
+  readonly navigation: AppNavigationAdapter;
   readonly onCreatedNode: (node: OutlineNode) => void;
   readonly onClearBatchSelection: () => void;
 }
@@ -43,6 +54,8 @@ export function useTasksMutations({
   tomorrowStr,
   quickAddPreset,
   spaceFilter,
+  spaces,
+  navigation,
   onCreatedNode,
   onClearBatchSelection,
 }: UseTasksMutationsOptions) {
@@ -62,6 +75,9 @@ export function useTasksMutations({
     defaultValues: { text: "" },
   });
   const watchedQuickAddText = useWatch({ control: quickAddForm.control, name: "text" });
+  const [quickAddNote, setQuickAddNote] = useState("");
+  const [quickAddNoteExpanded, setQuickAddNoteExpanded] = useState(false);
+  const [quickAddLinkDoc, setQuickAddLinkDoc] = useState<DocumentSummary | null>(null);
   const [whenOpenNodeId, setWhenOpenNodeId] = useState<OutlineNodeId | null>(null);
   const [recentlyCompletedIds, setRecentlyCompletedIds] = useState<ReadonlySet<OutlineNodeId>>(
     () => new Set(),
@@ -181,6 +197,8 @@ export function useTasksMutations({
   const quickAddMutation = useMutation({
     mutationFn: async (vars: {
       readonly rawText: string;
+      readonly noteMarkdown?: string | undefined;
+      readonly documentId?: DocumentId | undefined;
       readonly scheduledDate?: string | null | undefined;
       readonly scheduledSlot?: "today" | "morning" | "afternoon" | "evening" | null | undefined;
       readonly priority?: TaskPriority | undefined;
@@ -211,7 +229,9 @@ export function useTasksMutations({
         title: vars.rawText,
         parseQuickSyntax: true,
         referenceDate: todayStr,
-        ...(spaceFilter !== "__all__" ? { spaceId: spaceFilter } : {}),
+        ...(vars.noteMarkdown?.trim() ? { noteMarkdown: vars.noteMarkdown.trim() } : {}),
+        ...(vars.documentId ? { documentId: vars.documentId } : {}),
+        ...(spaceFilter !== "__all__" && !vars.documentId ? { spaceId: spaceFilter } : {}),
         ...(vars.scheduledDate !== undefined
           ? { scheduledDate: vars.scheduledDate }
           : parsed.scheduledDate === undefined
@@ -231,6 +251,9 @@ export function useTasksMutations({
     },
     onSuccess: (created) => {
       quickAddForm.reset({ text: "" });
+      setQuickAddNote("");
+      setQuickAddNoteExpanded(false);
+      setQuickAddLinkDoc(null);
       onCreatedNode(created.node);
       invalidateTasksQueries();
       const scheduledDate = created.node.scheduledDate ?? null;
@@ -359,15 +382,119 @@ export function useTasksMutations({
     onError: (err) => notifier.error(t("tasks.deleteFailedToast"), err),
   });
 
+  const convertNoteToDocMutation = useMutation({
+    mutationFn: async (vars: {
+      readonly item: WorkspaceTaskItem;
+      readonly noteMarkdown: string;
+    }): Promise<{
+      readonly article: DocumentRecord;
+      readonly nextNote: string;
+      readonly beforeNote: string;
+      readonly wikilinkSnippet: string;
+      readonly item: WorkspaceTaskItem;
+    }> => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      const trimmedNote = vars.noteMarkdown.trim();
+      if (!trimmedNote) throw new Error(t("validation.required"));
+      const targetSpaceId = resolveDefaultWritableSpaceId(
+        spaces,
+        undefined,
+        vars.item.document.dailyDate ? undefined : vars.item.document.spaceId,
+      );
+      const rawTitle = (
+        vars.item.node.contentText ||
+        vars.item.node.contentMarkdown ||
+        trimmedNote.split("\n")[0]?.replace(/^#+\s*/, "") ||
+        ""
+      )
+        .trim()
+        .slice(0, 120);
+      const article = await client.documents.create({
+        spaceId: targetSpaceId,
+        kind: "article",
+        title: rawTitle || t("common.untitled"),
+        contentMarkdown: trimmedNote,
+      });
+      const wikilinkSnippet = formatDocumentWikilinkTarget(article, t("common.untitled"));
+      const nextNote = wikilinkSnippet;
+      await client.tasks.update(vars.item.taskId ?? vars.item.node.id, {
+        noteMarkdown: nextNote,
+      });
+      return {
+        article,
+        nextNote,
+        beforeNote: vars.noteMarkdown,
+        wikilinkSnippet,
+        item: vars.item,
+      };
+    },
+    onSuccess: ({ article, nextNote, beforeNote, wikilinkSnippet, item }) => {
+      invalidateTasksQueries();
+      const articleTitle = resolveDocumentDisplayTitle(article, t("common.untitled"));
+      let toastId = "";
+      toastId = toastManager.add({
+        title: t("tasks.convertNoteSuccessTitle", { title: articleTitle }),
+        description: React.createElement(
+          "button",
+          {
+            className: "mt-0.5 cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline",
+            onClick: () => {
+              if (toastId) toastManager.close(toastId);
+              navigation.openDocument(article.id);
+            },
+            type: "button",
+          },
+          t("tasks.convertNoteOpenDoc"),
+        ),
+        type: "info",
+        timeout: 6500,
+        actionProps: {
+          children: t("tasks.convertNoteUndo"),
+          onClick: () => {
+            if (toastId) toastManager.close(toastId);
+            void (async () => {
+              try {
+                const targetId = item.taskId ?? item.node.id;
+                const liveNodes = await client.outlineNodes.list(item.document.id);
+                const liveNode = liveNodes.find((n) => n.id === item.node.id);
+                const currentNote = liveNode?.noteMarkdown ?? nextNote;
+                const revertedNote =
+                  currentNote === nextNote
+                    ? beforeNote
+                    : currentNote.replace(wikilinkSnippet, beforeNote).trim();
+                await client.tasks.update(targetId, { noteMarkdown: revertedNote });
+                await client.documents.trash(article.id);
+                invalidateTasksQueries();
+              } catch (err) {
+                notifier.error(t("tasks.convertNoteFailed"), err);
+              }
+            })();
+          },
+        },
+      });
+    },
+    onError: (err) => notifier.error(t("tasks.convertNoteFailed"), err),
+  });
+
   const handleQuickAddSubmit = quickAddForm.handleSubmit((values) => {
     const trimmed = values.text.trim();
     if (!trimmed || quickAddMutation.isPending) return;
-    quickAddMutation.mutate({ rawText: trimmed });
+    quickAddMutation.mutate({
+      rawText: trimmed,
+      noteMarkdown: quickAddNote,
+      documentId: quickAddLinkDoc?.id,
+    });
   });
 
   return {
     quickAddForm,
     watchedQuickAddText,
+    quickAddNote,
+    setQuickAddNote,
+    quickAddNoteExpanded,
+    setQuickAddNoteExpanded,
+    quickAddLinkDoc,
+    setQuickAddLinkDoc,
     parsedQuickSyntax,
     hasQuickTokens,
     whenOpenNodeId,
@@ -381,6 +508,7 @@ export function useTasksMutations({
     batchUpdateMutation,
     markBindingReadMutation,
     deleteTaskMutation,
+    convertNoteToDocMutation,
     handleQuickAddSubmit,
   };
 }

@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 const INKADE_YJS_DB_PREFIX = "inkade-yjs:";
 
@@ -78,6 +79,7 @@ function deleteIndexedDbByName(name: string): Promise<void> {
 
 export function OfflineSyncSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const client = useInkadeClient();
   const [snapshot, setSnapshot] = useState<StorageSnapshot>({
     supported: false,
@@ -191,7 +193,9 @@ export function OfflineSyncSettings(): React.ReactElement {
       <SettingsGroup>
         <SettingRow
           description={t("settings.syncQuotaDesc")}
+          highlighted={highlightedSettingId === "sync-quota"}
           layout="vertical"
+          settingId="sync-quota"
           title={t("settings.syncQuotaTitle")}
         >
           {loadingSnapshot ? (
@@ -279,6 +283,8 @@ export function OfflineSyncSettings(): React.ReactElement {
       <DangerZone>
         <SettingRow
           description={t("settings.syncClearDesc")}
+          highlighted={highlightedSettingId === "sync-clear-cache"}
+          settingId="sync-clear-cache"
           title={t("settings.syncClearTitle")}
         >
           <HoldConfirmButton

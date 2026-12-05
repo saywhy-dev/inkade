@@ -43,6 +43,11 @@ export function GlobalCommandPalette({
     dispatchTarget,
     setDispatchTarget,
     lockedSpace,
+    lockedSpaceId,
+    setLockedSpaceId,
+    quickTagFilter,
+    setQuickTagFilter,
+    availableQuickTags,
     todoQuickAddText,
     activeSpaces,
     parsedLive,
@@ -93,7 +98,7 @@ export function GlobalCommandPalette({
 
   const recentDocuments: readonly Pick<
     DocumentSummary,
-    "id" | "title" | "kind" | "spaceId" | "updatedAt"
+    "id" | "title" | "slug" | "kind" | "spaceId" | "tags" | "excerpt" | "updatedAt"
   >[] = filteredRecentDocs;
 
   return (
@@ -101,8 +106,10 @@ export function GlobalCommandPalette({
       <CommandPalette
         actions={actions}
         activeFilters={activeFilters}
+        availableTags={availableQuickTags}
         bypassDocumentFilter={
           Boolean(lockedSpace) ||
+          Boolean(quickTagFilter) ||
           parsedLive.hasStructuredFilters ||
           parsedLive.textQuery.length > 0
         }
@@ -119,12 +126,19 @@ export function GlobalCommandPalette({
         onSelectDocument={handleSelectDoc}
         onSelectHit={(hit) => void handleSelectHit(hit)}
         onTabAction={handleTabAction}
+        onToggleSpace={(spaceId) =>
+          setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))
+        }
+        onToggleTag={(tag) => setQuickTagFilter((prev) => (prev === tag ? null : tag))}
         open={open}
         query={query}
         recentDocuments={recentDocuments}
         scopeLockChip={scopeLockChip}
         searchHits={filteredSearchHits}
         searchMode={searchMode}
+        selectedSpaceId={lockedSpaceId}
+        selectedTag={quickTagFilter}
+        spaces={activeSpaces}
         urlClipAction={urlClipAction}
       />
       {dispatchTarget ? (

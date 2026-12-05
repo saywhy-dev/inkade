@@ -8,11 +8,12 @@ import type {
   SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { InkadeRichText } from "@inkade/editor/render";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { cn, GridDisclosure, StreamText } from "@inkade/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cn, GridDisclosure } from "@inkade/ui";
 
 export interface CitedSourceItem {
   readonly id?: string | undefined;
@@ -25,61 +26,6 @@ export interface CitedSourceItem {
   readonly excerpt: string;
   readonly highlightTerms?: readonly string[] | undefined;
   readonly kind?: DocumentKind | undefined;
-}
-
-interface AnswerTextPart {
-  readonly type: "text" | "cite";
-  readonly value: string;
-  readonly bold?: boolean | undefined;
-  readonly citeIndex?: number | undefined;
-  readonly num?: number | undefined;
-}
-
-function pushCitationAwareParts(
-  chunk: string,
-  bold: boolean,
-  indexByNum: ReadonlyMap<number, number>,
-  out: AnswerTextPart[],
-): void {
-  if (!chunk) return;
-  const parts = chunk.split(/(\[\d+\])/g);
-  for (const part of parts) {
-    if (!part) continue;
-    const match = /^\[(\d+)\]$/.exec(part);
-    if (match) {
-      const num = Number.parseInt(match[1] ?? "0", 10);
-      const citeIndex = indexByNum.get(num);
-      if (citeIndex !== undefined) {
-        out.push({ type: "cite", value: part, bold, citeIndex, num });
-        continue;
-      }
-    }
-    out.push({ type: "text", value: part, ...(bold ? { bold: true } : {}) });
-  }
-}
-
-function splitInlineCitationTokens(
-  text: string,
-  citations: readonly CitedSourceItem[],
-): readonly AnswerTextPart[] {
-  if (!text) {
-    return [{ type: "text", value: text }];
-  }
-  const indexByNum = new Map<number, number>();
-  citations.forEach((cite, idx) => {
-    indexByNum.set(cite.index ?? idx + 1, idx);
-  });
-
-  const out: AnswerTextPart[] = [];
-  const boldSegments = text.split(/(\*\*[^*\n]+\*\*)/g);
-  for (const segment of boldSegments) {
-    if (!segment) continue;
-    const isBold =
-      segment.length > 4 && segment.startsWith("**") && segment.endsWith("**");
-    const inner = isBold ? segment.slice(2, -2) : segment;
-    pushCitationAwareParts(inner, isBold, indexByNum, out);
-  }
-  return out;
 }
 
 export interface ExcerptHighlightSegment {
@@ -212,9 +158,41 @@ export function CitedAnswerCard({
     [renderedCitation],
   );
 
-  const answerParts = useMemo(
-    () => (answer && !streaming ? splitInlineCitationTokens(answer, citations) : []),
-    [answer, citations, streaming],
+  const citationIndexByNum = useMemo(() => {
+    const map = new Map<number, number>();
+    citations.forEach((cite, idx) => {
+      map.set(cite.index ?? idx + 1, idx);
+    });
+    return map;
+  }, [citations]);
+
+  const renderInlineCitation = useCallback(
+    (num: number): React.ReactNode => {
+      const citeIndex = citationIndexByNum.get(num);
+      if (citeIndex === undefined) {
+        return <span className="mx-0.5 font-mono text-[11px] text-muted-foreground">[{num}]</span>;
+      }
+      const displayTitle = citations[citeIndex]?.documentTitle.trim() || t("common.untitled");
+      return (
+        <button
+          aria-label={t("agentControl.citationJumpMarkerAria", {
+            index: num,
+            title: displayTitle,
+          })}
+          className={cn(
+            "mx-0.5 inline-flex cursor-pointer items-center rounded px-1 py-0.2 font-mono text-[11px] font-semibold tabular-nums transition-colors duration-[var(--duration-micro)]",
+            expandedIndex === citeIndex
+              ? "bg-foreground text-background"
+              : "bg-muted text-foreground hover:bg-foreground/15",
+          )}
+          onClick={() => setExpandedIndex(expandedIndex === citeIndex ? null : citeIndex)}
+          type="button"
+        >
+          [{num}]
+        </button>
+      );
+    },
+    [citationIndexByNum, citations, expandedIndex, t],
   );
 
   if (citations.length === 0 && !answer) {
@@ -227,71 +205,46 @@ export function CitedAnswerCard({
       data-slot="cited-answer-card"
     >
       {answer || citations.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/80 bg-card/70 px-3.5 py-3 text-xs leading-relaxed text-foreground/95 shadow-[var(--shadow-card)]">
+        <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/70 px-3.5 py-3 text-xs leading-relaxed text-foreground/95 shadow-[var(--shadow-card)]">
           {answer ? (
-            streaming ? (
-              <StreamText streaming text={answer} />
-            ) : (
-              <span className="whitespace-pre-wrap">
-                {answerParts.map((part, idx) =>
-                  part.type === "cite" && part.citeIndex !== undefined ? (
-                    <button
-                      aria-label={t("agentControl.citationJumpMarkerAria", {
-                        index: part.num ?? part.citeIndex + 1,
-                        title: citations[part.citeIndex]?.documentTitle ?? "",
-                      })}
-                      className={cn(
-                        "mx-0.5 inline-flex items-center rounded px-1 py-0.2 font-mono text-[11px] font-semibold tabular-nums transition-colors duration-[var(--duration-micro)]",
-                        expandedIndex === part.citeIndex
-                          ? "bg-foreground text-background"
-                          : "bg-muted text-foreground hover:bg-foreground/15",
-                      )}
-                      key={`inline-cite-${idx}`}
-                      onClick={() =>
-                        setExpandedIndex(
-                          expandedIndex === part.citeIndex ? null : (part.citeIndex ?? 0),
-                        )
-                      }
-                      type="button"
-                    >
-                      {part.value}
-                    </button>
-                  ) : part.bold ? (
-                    <strong className="font-semibold text-foreground" key={`inline-text-${idx}`}>
-                      {part.value}
-                    </strong>
-                  ) : (
-                    <span key={`inline-text-${idx}`}>{part.value}</span>
-                  ),
-                )}
-              </span>
-            )
+            <InkadeRichText
+              className="w-full text-xs leading-relaxed"
+              compact
+              markdown={answer}
+              renderCitation={renderInlineCitation}
+              streaming={streaming}
+            />
           ) : null}
-          {citations.map((cite, idx) => {
-            const num = cite.index ?? idx + 1;
-            const isActive = expandedIndex === idx;
-            return (
-              <button
-                aria-expanded={isActive}
-                aria-label={t("agentControl.toggleCitationAria", {
-                  index: num,
-                  title: cite.documentTitle,
-                })}
-                className={cn(
-                  "inline-flex size-5 cursor-pointer items-center justify-center rounded-full border font-mono text-[10px] font-semibold tabular-nums transition-[transform,colors,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)] active:scale-[0.94]",
-                  isActive
-                    ? "border-foreground bg-foreground text-background"
-                    : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                )}
-                data-citation-index={num}
-                key={cite.id ?? `${cite.documentTitle}-${idx}`}
-                onClick={() => setExpandedIndex(isActive ? null : idx)}
-                type="button"
-              >
-                {num}
-              </button>
-            );
-          })}
+          {citations.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {citations.map((cite, idx) => {
+                const num = cite.index ?? idx + 1;
+                const isActive = expandedIndex === idx;
+                const citeTitle = cite.documentTitle.trim() || t("common.untitled");
+                return (
+                  <button
+                    aria-expanded={isActive}
+                    aria-label={t("agentControl.toggleCitationAria", {
+                      index: num,
+                      title: citeTitle,
+                    })}
+                    className={cn(
+                      "inline-flex size-5 cursor-pointer items-center justify-center rounded-full border font-mono text-[10px] font-semibold tabular-nums transition-[transform,colors,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)] active:scale-[0.94]",
+                      isActive
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+                    )}
+                    data-citation-index={num}
+                    key={cite.id ?? `${cite.documentTitle}-${idx}`}
+                    onClick={() => setExpandedIndex(isActive ? null : idx)}
+                    type="button"
+                  >
+                    {num}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -310,7 +263,7 @@ export function CitedAnswerCard({
                   <FileTextIcon className="size-3.5" />
                 </span>
                 <span className="truncate text-xs font-semibold text-foreground">
-                  {renderedCitation.documentTitle}
+                  {renderedCitation.documentTitle.trim() || t("common.untitled")}
                 </span>
                 {renderedCitation.headingPath &&
                 renderedCitation.headingPath.trim().toLowerCase() !==

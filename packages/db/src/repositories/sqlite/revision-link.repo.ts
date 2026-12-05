@@ -1,6 +1,7 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import {
   asDocumentId,
+  asSpaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -11,6 +12,7 @@ import {
   type CreateDocumentHighlightInput,
   type DocumentHighlight,
   type DocumentId,
+  type DocumentKind,
   type DocumentLink,
   type DocumentRevision,
   type HighlightComment,
@@ -20,6 +22,8 @@ import {
   type RevisionId,
   type UpdateDocumentHighlightInput,
   type WakeEventId,
+  type WorkspaceHighlightItem,
+  type WorkspaceHighlightsPageResponse,
 } from "@inkade/core";
 import {
   adeThreadBindings,
@@ -32,12 +36,14 @@ import {
 import type {
   CreateHighlightCommentRecordInput,
   CreateRevisionRecordInput,
+  ListWorkspaceHighlightsRepoOptions,
   RecordOutlinePostMutationRevisionInput,
   RevisionLinkRepo,
   RevisionWithOutlineSnapshot,
   WorkspaceDocumentLinkEdge,
 } from "../ports/revision-link.port.ts";
 import {
+  loadTagsForDocumentsSync,
   nowIso,
   syncOutgoingLinksSync,
   syncToPromise,
@@ -294,6 +300,131 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
         .all();
       const countMap = new Map(counts.map((c) => [c.highlightId, Number(c.count)]));
       return rows.map((row) => mapHighlightRow(row, countMap.get(row.id) ?? 0));
+    });
+  }
+
+  listWorkspaceHighlights(
+    workspaceId: string,
+    options?: ListWorkspaceHighlightsRepoOptions,
+  ): Promise<WorkspaceHighlightsPageResponse> {
+    return syncToPromise(() => {
+      if (options?.spaceIds !== undefined && options.spaceIds.length === 0) {
+        return { highlights: [], total: 0, hasMore: false };
+      }
+      if (options?.allowedKinds !== undefined && options.allowedKinds.length === 0) {
+        return { highlights: [], total: 0, hasMore: false };
+      }
+
+      const conditions: SQL[] = [
+        eq(documentHighlights.workspaceId, workspaceId),
+        eq(documents.workspaceId, workspaceId),
+        isNull(documents.trashedAt),
+        eq(documents.visibility, "user"),
+      ];
+
+      if (options?.spaceId) {
+        conditions.push(eq(documents.spaceId, options.spaceId));
+      }
+      if (options?.spaceIds && options.spaceIds.length > 0) {
+        conditions.push(inArray(documents.spaceId, [...options.spaceIds]));
+      }
+      if (options?.kind) {
+        conditions.push(eq(documents.kind, options.kind));
+      }
+      if (options?.allowedKinds && options.allowedKinds.length > 0) {
+        conditions.push(inArray(documents.kind, [...options.allowedKinds]));
+      }
+      if (options?.color) {
+        conditions.push(eq(documentHighlights.color, options.color));
+      }
+      if (options?.status && options.status !== "all") {
+        conditions.push(eq(documentHighlights.status, options.status));
+      }
+      if (options?.tag) {
+        conditions.push(
+          sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag = ${options.tag})`,
+        );
+      }
+      if (options?.tagAllowlist && options.tagAllowlist.length > 0) {
+        const allowedList = sql.join(
+          options.tagAllowlist.map((tagVal) => sql`${tagVal}`),
+          sql`, `,
+        );
+        conditions.push(
+          sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag IN (${allowedList}))`,
+        );
+      }
+      if (options?.query?.trim()) {
+        const pattern = `%${options.query.trim().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+        conditions.push(
+          sql`(${documentHighlights.quote} LIKE ${pattern} ESCAPE '\\' OR ${documentHighlights.noteMarkdown} LIKE ${pattern} ESCAPE '\\' OR ${documents.title} LIKE ${pattern} ESCAPE '\\')`,
+        );
+      }
+
+      const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+      const offset = Math.max(options?.offset ?? 0, 0);
+
+      const countRow = this.ctx.db
+        .select({ count: sql<number>`count(*)` })
+        .from(documentHighlights)
+        .innerJoin(documents, eq(documentHighlights.documentId, documents.id))
+        .where(and(...conditions))
+        .get();
+      const total = Number(countRow?.count ?? 0);
+      if (total === 0) {
+        return { highlights: [], total: 0, hasMore: false };
+      }
+
+      const rows = this.ctx.db
+        .select({
+          highlight: documentHighlights,
+          documentTitle: documents.title,
+          documentKind: documents.kind,
+          spaceId: documents.spaceId,
+        })
+        .from(documentHighlights)
+        .innerJoin(documents, eq(documentHighlights.documentId, documents.id))
+        .where(and(...conditions))
+        .orderBy(desc(documentHighlights.updatedAt), desc(documentHighlights.id))
+        .limit(limit)
+        .offset(offset)
+        .all();
+
+      const highlightIds = rows.map((r) => r.highlight.id);
+      const docIds = [...new Set(rows.map((r) => r.highlight.documentId))];
+      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
+      const counts =
+        highlightIds.length > 0
+          ? this.ctx.db
+              .select({
+                highlightId: highlightComments.highlightId,
+                count: sql<number>`count(*)`,
+              })
+              .from(highlightComments)
+              .where(
+                and(
+                  eq(highlightComments.workspaceId, workspaceId),
+                  inArray(highlightComments.highlightId, highlightIds),
+                ),
+              )
+              .groupBy(highlightComments.highlightId)
+              .all()
+          : [];
+      const countMap = new Map(counts.map((c) => [c.highlightId, Number(c.count)]));
+
+      const highlights: WorkspaceHighlightItem[] = rows.map((r) => ({
+        ...mapHighlightRow(r.highlight, countMap.get(r.highlight.id) ?? 0),
+        documentTitle: r.documentTitle,
+        documentKind: r.documentKind as DocumentKind,
+        spaceId: asSpaceId(r.spaceId),
+        documentTags: tagsMap.get(r.highlight.documentId) ?? [],
+      }));
+
+      return {
+        highlights,
+        total,
+        hasMore: offset + highlights.length < total,
+      };
     });
   }
 

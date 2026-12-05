@@ -13,6 +13,7 @@ import {
   useUpsertSpaceSchemaMutation,
 } from "@inkade/sdk/react";
 import { SpaceSchemaEditor } from "../../features/shell/SpaceSchemaEditor.tsx";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import {
   Badge,
   Button,
@@ -32,6 +33,8 @@ import {
   FormLabel,
   FormMessage,
   Input,
+  SegmentedControl,
+  SegmentedControlItem,
   Select,
   SelectItem,
   SelectPopup,
@@ -60,9 +63,11 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function TemplatesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
 
   const templatesQuery = useInkadeTemplates();
@@ -70,6 +75,7 @@ export function TemplatesSettings(): React.ReactElement {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<DocumentTemplate | null>(null);
+  const [contentEditorMode, setContentEditorMode] = useState<"visual" | "source">("visual");
   const anchorSpaceId = spacesQuery.data?.[0]?.id;
   const templateSchemaQuery = useInkadeSpaceSchema(
     editingTemplate ? anchorSpaceId : undefined,
@@ -118,6 +124,7 @@ export function TemplatesSettings(): React.ReactElement {
 
   const openCreateDialog = (): void => {
     setEditingTemplate(null);
+    setContentEditorMode("visual");
     form.reset({
       name: "",
       kind: "article",
@@ -130,6 +137,7 @@ export function TemplatesSettings(): React.ReactElement {
 
   const openEditDialog = (tpl: DocumentTemplate): void => {
     setEditingTemplate(tpl);
+    setContentEditorMode("visual");
     form.reset({
       name: tpl.name,
       kind: tpl.kind,
@@ -268,6 +276,8 @@ export function TemplatesSettings(): React.ReactElement {
         <DangerZone>
           <SettingRow
             description={t("settings.deleteTemplateDesc")}
+            highlighted={highlightedSettingId === "delete-template"}
+            settingId="delete-template"
             title={t("settings.deleteTemplateTitle")}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -418,13 +428,43 @@ export function TemplatesSettings(): React.ReactElement {
                   name="contentMarkdown"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t("settings.templateContentLabel")}</FormLabel>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <FormLabel>{t("settings.templateContentLabel")}</FormLabel>
+                        <SegmentedControl size="sm">
+                          <SegmentedControlItem
+                            onClick={() => setContentEditorMode("visual")}
+                            pressed={contentEditorMode === "visual"}
+                          >
+                            {t("settings.templateEditorVisual")}
+                          </SegmentedControlItem>
+                          <SegmentedControlItem
+                            onClick={() => setContentEditorMode("source")}
+                            pressed={contentEditorMode === "source"}
+                          >
+                            {t("settings.templateEditorSource")}
+                          </SegmentedControlItem>
+                        </SegmentedControl>
+                      </div>
                       <FormControl>
-                        <Textarea
-                          {...field}
-                          className="min-h-40 font-mono text-xs"
-                          placeholder={t("settings.templateContentPlaceholder")}
-                        />
+                        {contentEditorMode === "source" ? (
+                          <Textarea
+                            {...field}
+                            className="min-h-40 font-mono text-xs"
+                            placeholder={t("settings.templateContentPlaceholder")}
+                          />
+                        ) : (
+                          <RichMarkdownComposer
+                            ariaLabel={t("settings.templateContentLabel")}
+                            minRows={6}
+                            onChange={field.onChange}
+                            placeholder={t("settings.templateContentPlaceholder")}
+                            preserveTemplateMustaches
+                            preset="composer"
+                            spaces={spacesQuery.data ?? []}
+                            testId="template-visual-composer"
+                            value={field.value}
+                          />
+                        )}
                       </FormControl>
                       <p className="text-[11px] text-muted-foreground">
                         {t("settings.templateVariablesHint", {

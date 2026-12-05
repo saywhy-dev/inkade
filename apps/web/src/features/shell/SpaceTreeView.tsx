@@ -221,9 +221,9 @@ export function SpaceTreeView({
       onQuickCreateDoc(space);
       return;
     }
-    useWorkspaceShellStore.getState().openNewDocumentDialog({
+    navigation.openNewDocument?.({
       spaceId: space.id,
-      kind: space.defaultKind ?? "article",
+      kind: space.defaultKind === "outline" ? "outline" : "article",
     });
   };
 

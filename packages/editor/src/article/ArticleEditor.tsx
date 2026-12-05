@@ -48,6 +48,7 @@ import {
   type AdeInlineActionSelection,
 } from "./menus/AdeInlineActionMenu.tsx";
 import { EditorBubbleMenu } from "./menus/EditorBubbleMenu.tsx";
+import { EditorContextMenu, type EditorContextMenuState } from "./menus/EditorContextMenu.tsx";
 import { EditorDragHandle } from "./menus/EditorDragHandle.tsx";
 import { LinkBubblePopover } from "./menus/LinkBubblePopover.tsx";
 import { TableFloatingToolbar } from "./menus/TableFloatingToolbar.tsx";
@@ -72,6 +73,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
   function ArticleEditor(
     {
       document: doc,
+      editorSessionKey,
       bindings = [],
       workspaceDocs = [],
       spaces = [],
@@ -102,6 +104,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       onSelectHighlight,
       onCreateHighlight,
       onAskAgent,
+      onExtractBlockToDocument,
       onDispatchAde,
       onCreateLinkedDocument,
       onBindAdeThread,
@@ -178,6 +181,8 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
     );
 
     const [sourceDraft, setSourceDraft] = useState<string>(incomingMarkdown);
+    const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
+    const [contextMenuState, setContextMenuState] = useState<EditorContextMenuState | null>(null);
     const [wikilinkOpen, setWikilinkOpen] = useState(false);
     const [wikilinkFilter, setWikilinkFilter] = useState("");
     const [chipPopoverOpen, setChipPopoverOpen] = useState(false);
@@ -247,6 +252,8 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
     highlightsRef.current = highlights;
     const activeHighlightIdRef = useRef<HighlightId | null>(activeHighlightId);
     activeHighlightIdRef.current = activeHighlightId;
+    const hoveredHighlightIdRef = useRef<HighlightId | null>(hoveredHighlightId);
+    hoveredHighlightIdRef.current = hoveredHighlightId;
 
     const yjsFragment = useMemo(
       () => (collaborativeDoc ? collaborativeDoc.getXmlFragment(syncFragmentName) : null),
@@ -339,6 +346,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
             getBindingById: (id) => bindingMapRef.current.get(id),
             getHighlights: () => highlightsRef.current,
             getActiveHighlightId: () => activeHighlightIdRef.current,
+            getHoveredHighlightId: () => hoveredHighlightIdRef.current,
             onOpenBinding: (binding) => onOpenBindingRef.current?.(binding),
             onOpenWikilink: (target, event) => onOpenWikilinkRef.current?.(target, event),
             onFilesDroppedOrPasted: (files, pos) => fileInsertRef.current(files, pos),
@@ -500,15 +508,15 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       }
     }, [editor, readOnly]);
 
-    // Refresh ProseMirror decorations whenever highlights or activeHighlightId change
+    // Refresh ProseMirror decorations whenever highlights, activeHighlightId, or hover state changes
     useEffect(() => {
       if (!editor || editor.isDestroyed) return;
       editor.view.dispatch(editor.state.tr.setMeta(inkadeHighlightsDecorationKey, true));
-    }, [activeHighlightId, editor, highlights]);
+    }, [activeHighlightId, editor, highlights, hoveredHighlightId]);
 
     const { uploading, flushMarkdown, handleFileInsert, handleSourceChange } =
       useArticleEditorSync({
-        docId: doc.id,
+        docId: editorSessionKey ?? doc.id,
         docVersion: doc.version,
         incomingMarkdown,
         serverSyncToken,
@@ -591,6 +599,30 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         toggleToolbar: () => {
           setShowToolbar((prev) => !prev);
           editor?.chain().focus().run();
+        },
+        replaceRangeWithWikilink: (range, target) => {
+          if (mode === "rich" && editor && !editor.isDestroyed) {
+            const docSize = editor.state.doc.content.size;
+            const from = Math.max(0, Math.min(range.from, docSize));
+            const to = Math.max(from, Math.min(range.to, docSize));
+            const resolvedFrom = editor.state.doc.resolve(from);
+            const resolvedTo = editor.state.doc.resolve(to);
+            const sameTextblock =
+              resolvedFrom.parent.isTextblock && resolvedFrom.sameParent(resolvedTo);
+            editor
+              .chain()
+              .focus()
+              .insertContentAt(
+                { from, to },
+                sameTextblock
+                  ? { type: "inkadeWikilink", attrs: { target } }
+                  : {
+                      type: "paragraph",
+                      content: [{ type: "inkadeWikilink", attrs: { target } }],
+                    },
+              )
+              .run();
+          }
         },
       }),
       [editor, flushMarkdown, handleSwitchMode, mode, setShowToolbar],
@@ -772,59 +804,98 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
                   }
                 }
               }}
+              onContextMenu={(e) => {
+                if (readOnly || !editor) return;
+                const el = e.target as HTMLElement | null;
+                const linkEl = el?.closest<HTMLAnchorElement>("a[href]");
+                const wikiEl = el?.closest<HTMLElement>('[data-type="inkade-wikilink"]');
+                const hasSelection = !editor.state.selection.empty;
+                if (!linkEl && !wikiEl && !hasSelection) return;
+                e.preventDefault();
+                setContextMenuState({
+                  x: e.clientX,
+                  y: e.clientY,
+                  href: linkEl?.getAttribute("href") ?? null,
+                  wikilinkTarget: wikiEl?.getAttribute("data-target") ?? null,
+                });
+              }}
+              onMouseLeave={() => {
+                setHoveredHighlightId((prev) => (prev === null ? prev : null));
+              }}
+              onMouseOver={(e) => {
+                const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+                  "mark[data-highlight-id]",
+                );
+                const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
+                const nextId = hlId ? asHighlightId(hlId) : null;
+                setHoveredHighlightId((prev) => (prev === nextId ? prev : nextId));
+              }}
               onMouseUp={() =>
                 syncDomMouseSelectionToProseMirror(editor, readOnly, isMarqueeDraggingRef.current)
               }
               ref={editorSurfaceRef}
             >
-              {editor && !readOnly && (
-                <>
-                  <EditorMarqueeSelection
-                    editor={editor}
-                    onDraggingChange={handleMarqueeDraggingChange}
-                    surfaceRef={editorSurfaceRef}
-                  />
-                  <EditorDragHandle editor={editor} />
-                  <EditorBubbleMenu
-                    disabled={aiSelectionRange !== null || isMarqueeDragging}
-                    editor={editor}
-                    onAskAgent={onAskAgent}
-                    onCreateHighlight={onCreateHighlight}
-                    onHighlightSelection={onHighlightSelection}
-                    onOpenAiMenu={() => openAiMenuAtSelection(editor)}
-                  />
-                  <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
-                  <TableFloatingToolbar disabled={aiSelectionRange !== null} editor={editor} />
-
-                  {triggerMatch && (
-                    <TriggerCommandMenu
-                      creatingMentionDoc={creatingMentionDoc}
-                      editor={editor}
-                      items={activeTriggerItems}
-                      kindLabels={kindLabels}
-                      onHoverIndex={setTriggerSelectedIdx}
-                      onSelectIndex={handleSelectTriggerItem}
-                      selectedIdx={triggerSelectedIdx}
-                      triggerMatch={triggerMatch}
-                    />
-                  )}
-
-                  {aiSelectionRange && (
-                    <AdeInlineActionMenu
-                      docTitle={doc.title}
-                      editor={editor}
-                      onAiRewrite={onAiRewrite}
-                      onAiRewriteStream={onAiRewriteStream}
-                      onClose={() => setAiSelectionRange(null)}
-                      onDispatchAde={onDispatchAde}
-                      onOpenAiSettings={onOpenAiSettings}
-                      selectionRange={aiSelectionRange}
-                    />
-                  )}
-                </>
-              )}
-
               <EditorSurfaceContext.Provider value={surfaceContextValue}>
+                {editor && !readOnly && (
+                  <>
+                    <EditorMarqueeSelection
+                      editor={editor}
+                      onDraggingChange={handleMarqueeDraggingChange}
+                      surfaceRef={editorSurfaceRef}
+                    />
+                    <EditorDragHandle
+                      editor={editor}
+                      onExtractBlockToDocument={onExtractBlockToDocument}
+                    />
+                    <EditorBubbleMenu
+                      disabled={aiSelectionRange !== null || isMarqueeDragging}
+                      editor={editor}
+                      onAskAgent={onAskAgent}
+                      onCreateHighlight={onCreateHighlight}
+                      onExtractBlockToDocument={onExtractBlockToDocument}
+                      onHighlightSelection={onHighlightSelection}
+                      onOpenAiMenu={() => openAiMenuAtSelection(editor)}
+                    />
+                    <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
+                    <TableFloatingToolbar disabled={aiSelectionRange !== null} editor={editor} />
+
+                    {triggerMatch && (
+                      <TriggerCommandMenu
+                        creatingMentionDoc={creatingMentionDoc}
+                        editor={editor}
+                        items={activeTriggerItems}
+                        kindLabels={kindLabels}
+                        onHoverIndex={setTriggerSelectedIdx}
+                        onSelectIndex={handleSelectTriggerItem}
+                        selectedIdx={triggerSelectedIdx}
+                        triggerMatch={triggerMatch}
+                      />
+                    )}
+
+                    {aiSelectionRange && (
+                      <AdeInlineActionMenu
+                        docTitle={doc.title}
+                        editor={editor}
+                        onAiRewrite={onAiRewrite}
+                        onAiRewriteStream={onAiRewriteStream}
+                        onClose={() => setAiSelectionRange(null)}
+                        onDispatchAde={onDispatchAde}
+                        onOpenAiSettings={onOpenAiSettings}
+                        selectionRange={aiSelectionRange}
+                      />
+                    )}
+
+                    <EditorContextMenu
+                      editor={editor}
+                      menuState={contextMenuState}
+                      onClose={() => setContextMenuState(null)}
+                      onExtractBlockToDocument={onExtractBlockToDocument}
+                      onOpenDocument={onOpenDocument}
+                      onOpenWikilink={onOpenWikilink}
+                    />
+                  </>
+                )}
+
                 <div
                   className={cn("inkade-prose-host w-full min-w-0 max-w-full", measureMaxWidthClass)}
                   data-font={readerFont}

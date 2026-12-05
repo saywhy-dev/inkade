@@ -1,9 +1,12 @@
 import type {
+  AskContextMode,
+  AskSynthesisDepth,
   DocumentId,
-  DocumentKind,
+  HighlightId,
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
   PublicSiteSourceType,
+  SavedViewId,
   SelectionAnchor,
   Space,
   SpaceId,
@@ -35,6 +38,18 @@ export interface ShellQuickCapturePrefill {
   readonly title?: string | undefined;
   readonly text?: string | undefined;
   readonly sourceUrl?: string | undefined;
+}
+
+export interface ShellAskPrefill {
+  readonly contextMode: AskContextMode;
+  readonly spaceId?: SpaceId | undefined;
+  readonly savedViewId?: SavedViewId | undefined;
+  readonly tag?: string | undefined;
+  readonly selectedDocIds?: readonly DocumentId[] | undefined;
+  readonly highlightIds?: readonly HighlightId[] | undefined;
+  readonly strictGrounded?: boolean | undefined;
+  readonly depth?: AskSynthesisDepth | undefined;
+  readonly question?: string | undefined;
 }
 
 export interface ShellGardenPresetSource {
@@ -73,6 +88,20 @@ export function getUnsavedNavigationBlocker(): UnsavedBlockerRegistration {
   return activeUnsavedBlocker;
 }
 
+let pendingDraftMaterializePath: string | null = null;
+
+export function allowNextDraftMaterializationNavigation(docId: DocumentId): void {
+  pendingDraftMaterializePath = `/docs/${docId}`;
+}
+
+export function consumeDraftMaterializationBypass(nextPathname: string): boolean {
+  if (pendingDraftMaterializePath && nextPathname === pendingDraftMaterializePath) {
+    pendingDraftMaterializePath = null;
+    return true;
+  }
+  return false;
+}
+
 export interface WorkspaceShellState {
   readonly activeRightRail: WorkspaceRightRailKind | null;
   readonly inspectorTab: InspectorPrimaryTab;
@@ -93,11 +122,7 @@ export interface WorkspaceShellState {
   readonly settingsModalSection: SettingsSectionId;
   readonly quickCaptureOpen: boolean;
   readonly quickCapturePrefill: ShellQuickCapturePrefill | null;
-  readonly newDocDialog: {
-    readonly open: boolean;
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  };
+  readonly askPrefill: ShellAskPrefill | null;
   readonly spaceDialog: {
     readonly open: boolean;
     readonly editingSpace?: Space | null | undefined;
@@ -140,11 +165,8 @@ export interface WorkspaceShellState {
   readonly setSettingsModalOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   readonly openQuickCapture: (prefill?: ShellQuickCapturePrefill) => void;
   readonly setQuickCaptureOpen: (open: boolean) => void;
-  readonly openNewDocumentDialog: (options?: {
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  }) => void;
-  readonly setNewDocDialogOpen: (open: boolean) => void;
+  readonly openAskWithScope: (prefill: ShellAskPrefill) => void;
+  readonly clearAskPrefill: () => void;
   readonly openCreateSpaceDialog: (options?: {
     readonly defaultParentId?: SpaceId | null | undefined;
   }) => void;
@@ -179,7 +201,7 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
   settingsModalSection: DEFAULT_SETTINGS_SECTION,
   quickCaptureOpen: false,
   quickCapturePrefill: null,
-  newDocDialog: { open: false },
+  askPrefill: null,
   spaceDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
@@ -291,19 +313,14 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
         : {}),
     })),
 
-  openNewDocumentDialog: (options) =>
+  openAskWithScope: (prefill) =>
     set({
-      newDocDialog: {
-        open: true,
-        spaceId: options?.spaceId,
-        kind: options?.kind,
-      },
+      mobileNavOpen: false,
+      askPrefill: prefill,
+      activeRightRail: "ask",
     }),
 
-  setNewDocDialogOpen: (open) =>
-    set((state) => ({
-      newDocDialog: { ...state.newDocDialog, open },
-    })),
+  clearAskPrefill: () => set({ askPrefill: null }),
 
   openCreateSpaceDialog: (options) =>
     set({

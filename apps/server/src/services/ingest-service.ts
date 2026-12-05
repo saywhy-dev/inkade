@@ -6,6 +6,8 @@ import {
   ID_PREFIXES,
   InkadeError,
   todayLocalDateString,
+  type AudioLanguageHint,
+  type AudioTranscribeMode,
   type AudioTranscribeTarget,
   type AudioTranscribeResult,
   type AuditBatchId,
@@ -41,6 +43,7 @@ import { sha256Hex } from "../auth/tokens.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { validateAiEndpointUrl } from "./ai-provider-factory.ts";
+import type { AiRewriteService } from "./ai-rewrite-service.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import { parseClipHtml } from "../lib/clip-html-parser.ts";
@@ -202,6 +205,7 @@ export class IngestService {
       readonly documentService: DocumentService;
       readonly outlineService: OutlineService;
       readonly attachmentService: AttachmentService;
+      readonly aiRewriteService?: AiRewriteService | undefined;
       readonly auditService: AuditService;
       readonly sseHub: SseHub;
       readonly onDocumentChanged?: (workspaceId: Principal["workspaceId"], docId: DocumentId) => void;
@@ -796,6 +800,60 @@ export class IngestService {
   // Voice Memo Transcription (OpenAI Whisper / whisper.cpp compatible)
   // -------------------------------------------------------------------------
 
+  private extractSuggestedActionItems(transcript: string): readonly string[] {
+    const candidates = transcript
+      .split(/[\r\n。！？.!?]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6 && s.length <= 160);
+    const cueRegex =
+      /(todo|action item|follow[- ]?up|next step|need to|should|待办|行动项|下一步|需要|记得|下周|明天|负责|安排)/i;
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const sentence of candidates) {
+      if (!cueRegex.test(sentence)) continue;
+      const key = sentence.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(sentence);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  private buildTransparentVoiceMarkdown(options: {
+    readonly mode: AudioTranscribeMode;
+    readonly userNotesMarkdown: string;
+    readonly transcript: string;
+    readonly audioLinkMd: string;
+    readonly mergedNotesMarkdown?: string | undefined;
+    readonly isZh: boolean;
+  }): string {
+    const toggleTitle = options.isZh ? "原始录音与逐字稿" : "Original Audio & Transcript";
+    const foldedTranscript = [
+      "<details>",
+      `<summary>${toggleTitle}</summary>`,
+      "",
+      options.audioLinkMd,
+      "",
+      options.transcript,
+      "</details>",
+    ].join("\n");
+
+    if (options.mode === "merge_notes") {
+      const userSkeleton = options.userNotesMarkdown.trim();
+      if (options.mergedNotesMarkdown?.trim()) {
+        return `${options.mergedNotesMarkdown.trim()}\n\n${foldedTranscript}`;
+      }
+      const supplementHeading = options.isZh ? "### 录音补充摘录" : "### Voice Supplement";
+      if (userSkeleton) {
+        return `${userSkeleton}\n\n${supplementHeading}\n\n${options.transcript}\n\n${foldedTranscript}`;
+      }
+      return `${options.transcript}\n\n${foldedTranscript}`;
+    }
+
+    return `${options.transcript}\n\n${foldedTranscript}`;
+  }
+
   async transcribeAudioAndSave(
     principal: Principal,
     input: {
@@ -803,10 +861,14 @@ export class IngestService {
       readonly mimeType: string;
       readonly bytes: Uint8Array;
       readonly language?: string | undefined;
+      readonly languageHint?: AudioLanguageHint | undefined;
+      readonly mode?: AudioTranscribeMode | undefined;
+      readonly userNotesMarkdown?: string | undefined;
       readonly title?: string | undefined;
       readonly spaceId?: SpaceId | undefined;
       readonly target?: AudioTranscribeTarget | undefined;
       readonly documentId?: DocumentId | undefined;
+      readonly targetDocumentId?: DocumentId | undefined;
       readonly dailyDate?: string | undefined;
       readonly tags?: readonly string[] | undefined;
       readonly transcriptionModel?: string | undefined;
@@ -819,6 +881,12 @@ export class IngestService {
     if (input.bytes.byteLength > MAX_AUDIO_BYTES) {
       throw new InkadeError("VALIDATION_ERROR", `Audio exceeds maximum ${MAX_AUDIO_BYTES} bytes`);
     }
+
+    const effectiveDocumentId = input.targetDocumentId ?? input.documentId;
+    const effectiveMode: AudioTranscribeMode = input.mode ?? "raw_only";
+    const resolvedLanguage =
+      input.language?.trim() ||
+      (input.languageHint === "zh" ? "zh" : input.languageHint === "en" ? "en" : undefined);
 
     const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
     // The gateway address is server-owned config only: a client-supplied endpoint would let
@@ -840,7 +908,7 @@ export class IngestService {
 
     const cleanFilename = basename(input.filename.trim() || "voice-memo.webm");
     const uploadRes = await this.deps.attachmentService.uploadAttachment(principal, {
-      documentId: input.documentId ?? null,
+      documentId: effectiveDocumentId ?? null,
       filename: cleanFilename,
       mimeType: input.mimeType || "audio/webm",
       bytes: input.bytes,
@@ -848,7 +916,7 @@ export class IngestService {
 
     const asset = await this.deps.attachmentRepo.createDocumentAsset(principal.workspaceId, {
       attachmentId: uploadRes.attachment.id,
-      companionDocumentId: input.documentId ?? null,
+      companionDocumentId: effectiveDocumentId ?? null,
       assetKind: "audio",
       pageCount: 0,
     });
@@ -862,8 +930,11 @@ export class IngestService {
       cleanFilename,
     );
     formData.append("model", input.transcriptionModel?.trim() || "whisper-1");
-    if (input.language?.trim()) {
-      formData.append("language", input.language.trim());
+    if (resolvedLanguage) {
+      formData.append("language", resolvedLanguage);
+    }
+    if (input.languageHint === "zh-en") {
+      formData.append("prompt", "中英文混合记录，请保留专有名词与英文术语原文。");
     }
 
     const headers: Record<string, string> = {};
@@ -910,10 +981,60 @@ export class IngestService {
       throw new InkadeError("VALIDATION_ERROR", "Transcription response did not include text");
     }
 
-    const target = input.target ?? "clip";
+    const userNotes = (input.userNotesMarkdown ?? "").trim();
+    const isZh =
+      input.languageHint === "zh" ||
+      input.languageHint === "zh-en" ||
+      /[\u4e00-\u9fff]/.test(`${transcript} ${userNotes}`);
+    const suggestedActionItems = this.extractSuggestedActionItems(transcript);
+
+    let mergedNotesMarkdown: string | undefined;
+    if (effectiveMode === "merge_notes" && this.deps.aiRewriteService && settings.enabled) {
+      try {
+        const mergePrompt = [
+          "Merge the voice transcript into clean, structured Markdown notes.",
+          userNotes
+            ? "CRITICAL: Preserve the user's shorthand skeleton, section order, and personal phrasing intact. Only expand and enrich points with concrete details from the transcript without fabricating facts."
+            : "Organize the transcript into clear headings and bullet points strictly grounded in what was spoken.",
+          "Do NOT include the raw full transcript (it will be appended inside a collapsible block automatically).",
+          "Return ONLY the merged Markdown body.",
+          "",
+          `Voice transcript:\n${transcript}`,
+        ].join("\n");
+        const prepared = await this.deps.aiRewriteService.prepareRewrite(principal, {
+          ...(effectiveDocumentId ? { documentId: effectiveDocumentId } : {}),
+          action: "custom",
+          docTitle: input.title,
+          selectedText: userNotes || transcript,
+          prompt: mergePrompt,
+          targetLanguage: isZh ? "zh-CN" : "en-US",
+        });
+        let collected = "";
+        for await (const evt of this.deps.aiRewriteService.streamPreparedRewrite(prepared)) {
+          if (evt.type === "done") collected = evt.fullText;
+        }
+        if (collected.trim()) {
+          mergedNotesMarkdown = collected.trim();
+        }
+      } catch {
+        // Fallback gracefully to transparent lossless skeleton + transcript merge
+      }
+    }
+
+    const target: AudioTranscribeTarget =
+      input.target ?? (effectiveDocumentId ? "document" : "clip");
     const audioLinkMd = `[${cleanFilename}](${uploadRes.downloadUrl})`;
+    const formattedBody = this.buildTransparentVoiceMarkdown({
+      mode: effectiveMode,
+      userNotesMarkdown: userNotes,
+      transcript,
+      audioLinkMd,
+      mergedNotesMarkdown,
+      isZh,
+    });
     let savedDoc: DocumentRecord | null = null;
     let createdNode: OutlineNode | null = null;
+    let batchId: AuditBatchId | undefined;
 
     if (target === "daily") {
       const dateStr = input.dailyDate ?? todayLocalDateString();
@@ -923,20 +1044,20 @@ export class IngestService {
         {
           documentId: daily.document.id,
           parentNodeId: null,
-          contentMarkdown: `${transcript} (${audioLinkMd})`,
+          contentMarkdown: `${mergedNotesMarkdown || transcript} (${audioLinkMd})`,
           checked: null,
           collapsed: false,
         },
         ctx,
       );
       savedDoc = daily.document;
-    } else if (target === "document" && input.documentId) {
+    } else if (target === "document" && effectiveDocumentId) {
       const doc = await this.deps.documentRepo.getDocumentById(
         principal.workspaceId,
-        input.documentId,
+        effectiveDocumentId,
       );
       if (!doc || doc.trashedAt !== null) {
-        throw new InkadeError("NOT_FOUND", `Document "${input.documentId}" not found`);
+        throw new InkadeError("NOT_FOUND", `Document "${effectiveDocumentId}" not found`);
       }
       if (doc.kind === "outline") {
         createdNode = await this.deps.outlineService.createNode(
@@ -944,7 +1065,7 @@ export class IngestService {
           {
             documentId: doc.id,
             parentNodeId: null,
-            contentMarkdown: `${transcript} (${audioLinkMd})`,
+            contentMarkdown: `${mergedNotesMarkdown || transcript} (${audioLinkMd})`,
             checked: null,
             collapsed: false,
           },
@@ -952,15 +1073,30 @@ export class IngestService {
         );
         savedDoc = doc;
       } else {
-        const nextMd = `${doc.contentMarkdown.trimEnd()}\n\n${transcript}\n\n${audioLinkMd}`.trim();
+        batchId = createId(ID_PREFIXES.auditBatch);
+        const existingBody = doc.contentMarkdown.trimEnd();
+        const nextMd =
+          effectiveMode === "merge_notes" && userNotes
+            ? formattedBody
+            : existingBody
+              ? `${existingBody}\n\n${formattedBody}`
+              : formattedBody;
         savedDoc = await this.deps.documentService.updateDocument(
           principal,
           doc.id,
           {
             contentMarkdown: nextMd,
-            changeSummary: "Appended voice transcription",
+            changeSummary:
+              effectiveMode === "merge_notes"
+                ? "Merged voice recording with shorthand notes"
+                : "Appended voice transcription",
           },
-          ctx,
+          createExecutionContext({
+            transport: ctx?.transport ?? "rest",
+            batchId,
+            executionMode: ctx?.executionMode,
+            bridgeContext: ctx?.bridgeContext,
+          }),
         );
       }
     } else {
@@ -973,15 +1109,16 @@ export class IngestService {
         principal,
         {
           spaceId: targetSpaceId,
-          kind: "clip",
+          kind: effectiveMode === "merge_notes" ? "article" : "clip",
           title: docTitle,
-          contentMarkdown: `${transcript}\n\n---\n${audioLinkMd}`,
+          contentMarkdown: formattedBody,
           tags: [...new Set(["voice", ...(input.tags ?? [])])],
           sourceMeta: {
             ingestChannel: "audio",
             attachmentId: uploadRes.attachment.id,
             assetId: asset.id,
-            language: typeof json.language === "string" ? json.language : (input.language ?? null),
+            mode: effectiveMode,
+            language: typeof json.language === "string" ? json.language : (resolvedLanguage ?? null),
           },
         },
         ctx,
@@ -996,10 +1133,13 @@ export class IngestService {
 
     return {
       text: transcript,
-      language: typeof json.language === "string" ? json.language : (input.language ?? null),
+      language: typeof json.language === "string" ? json.language : (resolvedLanguage ?? null),
       durationSec: typeof json.duration === "number" ? json.duration : null,
       attachmentId: uploadRes.attachment.id,
       assetId: asset.id,
+      mode: effectiveMode,
+      ...(suggestedActionItems.length > 0 ? { suggestedActionItems } : {}),
+      ...(batchId ? { batchId } : {}),
       document: savedDoc,
       node: createdNode,
     };

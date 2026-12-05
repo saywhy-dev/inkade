@@ -80,6 +80,7 @@ export function loadTriageForDocumentsSync(
       archived: Boolean(row.archived),
       snoozedUntil: row.snoozedUntil,
       markedUnread: Boolean(row.markedUnread),
+      noteMarkdown: row.noteMarkdown ?? null,
     });
   }
   return map;
@@ -233,15 +234,32 @@ export function resolvePendingIncomingLinksSync(
   workspaceId: string,
   targetDoc: { readonly id: string; readonly slug: string; readonly title: string },
 ): void {
+  const normalizedSlug = targetDoc.slug.trim().toLowerCase();
+  const normalizedTitle = targetDoc.title.trim().toLowerCase();
+  if (!normalizedSlug && !normalizedTitle) return;
+
+  if (normalizedSlug && normalizedTitle) {
+    sqlite
+      .query(
+        `UPDATE document_links
+         SET target_document_id = ?
+         WHERE workspace_id = ?
+           AND target_document_id IS NULL
+           AND (lower(target_slug_or_title) = ? OR lower(target_slug_or_title) = ?)`,
+      )
+      .run(targetDoc.id, workspaceId, normalizedSlug, normalizedTitle);
+    return;
+  }
+
   sqlite
     .query(
       `UPDATE document_links
        SET target_document_id = ?
        WHERE workspace_id = ?
          AND target_document_id IS NULL
-         AND (lower(target_slug_or_title) = ? OR lower(target_slug_or_title) = ?)`,
+         AND lower(target_slug_or_title) = ?`,
     )
-    .run(targetDoc.id, workspaceId, targetDoc.slug.toLowerCase(), targetDoc.title.toLowerCase());
+    .run(targetDoc.id, workspaceId, normalizedSlug || normalizedTitle);
 }
 
 export function computeUniqueDocumentSlugSync(

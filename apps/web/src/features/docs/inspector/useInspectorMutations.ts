@@ -5,7 +5,6 @@ import type {
   ShareLinkId,
   SpaceId,
   ThreadBindingId,
-  UnlinkedMentionItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -13,7 +12,8 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
-import { computeExpiryIso, insertWikilinkOnce, type ShareExpiryPreset } from "./helpers.ts";
+import { useLinkMentionMutation } from "../useLinkMentionMutation.ts";
+import { computeExpiryIso, type ShareExpiryPreset } from "./helpers.ts";
 
 export interface UseInspectorMutationsOptions {
   readonly doc: DocumentRecord | null;
@@ -123,41 +123,11 @@ export function useInspectorMutations({
     onError: (err) => inkadeNotifier.error(t("inspector.restoreRevisionFailed"), err),
   });
 
-  const linkMentionMutation = useMutation({
-    mutationFn: async (mention: UnlinkedMentionItem) => {
-      if (!doc) return;
-      if (mention.nodeId) {
-        const nodes = await client.outlineNodes.list(mention.documentId);
-        const targetNode = nodes.find((n) => n.id === mention.nodeId);
-        if (!targetNode) throw new Error(t("inspector.mentionSourceMissing"));
-        const updatedText = insertWikilinkOnce(targetNode.contentMarkdown, doc.title);
-        if (!updatedText) throw new Error(t("inspector.mentionTextMissing"));
-        await client.outlineNodes.update(targetNode.id, { contentMarkdown: updatedText });
-      } else {
-        const sourceDoc = await client.documents.get(mention.documentId);
-        const updatedMd = insertWikilinkOnce(sourceDoc.contentMarkdown, doc.title);
-        if (!updatedMd) throw new Error(t("inspector.mentionTextMissing"));
-        await client.documents.update(sourceDoc.id, {
-          contentMarkdown: updatedMd,
-          expectedVersion: sourceDoc.version,
-        });
-      }
-    },
-    onSuccess: () => {
-      setLinkingMentionKey(null);
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(docId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.unlinkedMentions(docId) });
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.documentGraph(docId, graphDepth),
-        });
-      }
-      inkadeNotifier.success(t("reader.linkedMentionToast"));
-    },
-    onError: (err) => {
-      setLinkingMentionKey(null);
-      inkadeNotifier.error(t("reader.linkMentionFailed"), err);
-    },
+  const { linkMentionMutation } = useLinkMentionMutation({
+    doc,
+    docId,
+    graphDepth,
+    setLinkingMentionKey,
   });
 
   const createShareMutation = useMutation({

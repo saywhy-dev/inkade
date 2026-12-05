@@ -9,34 +9,15 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger, Textarea } from "@inkade/ui";
+import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { BotIcon } from "@solar-icons/react/linear/bot";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { UserIcon } from "@solar-icons/react/linear/user";
 import { UsersGroupRoundedIcon } from "@solar-icons/react/linear/users-group-rounded";
 import type React from "react";
+import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
+import { InkadeRichText } from "../render/InkadeRichText.tsx";
 import { formatCompactWorkspacePath, type MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
-
-export function renderInlineCommentMarkdown(text: string): React.ReactNode {
-  const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
-      return (
-        <code className="break-all rounded bg-muted/85 px-1 py-0.5 font-mono text-[10.5px] text-foreground" key={idx}>
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
-      return (
-        <strong className="font-semibold text-foreground" key={idx}>
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <span key={idx}>{part}</span>;
-  });
-}
 
 export function HighlightCommentThread({
   comments,
@@ -80,9 +61,10 @@ export function HighlightCommentThread({
               </span>
               <span className="tabular-nums">{comment.createdAt.slice(11, 16)}</span>
             </div>
-            <p className="min-w-0 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">
-              {renderInlineCommentMarkdown(comment.bodyMarkdown)}
-            </p>
+            <InkadeRichText
+              compact
+              markdown={comment.bodyMarkdown}
+            />
           </div>
         );
       })}
@@ -193,16 +175,16 @@ export function MarginaliaReplyComposer({
 
   return (
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2">
-      <Textarea
-        className="min-h-12 text-xs"
-        onChange={(e) => onReplyDraftChange(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-            e.preventDefault();
+      <RichMarkdownComposer
+        minRows={1}
+        onChange={onReplyDraftChange}
+        onSubmit={() => {
+          if (replyDraft.trim() && canAddComment) {
             void onSubmitReply();
           }
         }}
         placeholder={t("reader.commentReplyPlaceholder")}
+        preset="inline"
         value={replyDraft}
       />
       <div className="flex flex-wrap items-center justify-between gap-1">

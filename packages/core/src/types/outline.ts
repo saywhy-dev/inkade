@@ -47,6 +47,7 @@ export interface OutlineNode {
   readonly authorId: UserId | ApiTokenId | null;
   readonly sourceBindingId: ThreadBindingId | null;
   readonly mirrorOfNodeId?: OutlineNodeId | null | undefined;
+  readonly mirrorCount?: number | undefined;
   readonly rolledOverToDocId?: DocumentId | null | undefined;
   readonly priority?: TaskPriority | null | undefined;
   readonly scheduledDate?: string | null | undefined;

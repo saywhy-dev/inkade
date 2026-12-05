@@ -1,5 +1,7 @@
 import type {
   ApplyDocumentTemplateInput,
+  BatchSendHighlightsInput,
+  BatchSendHighlightsResult,
   ClipLookupResult,
   CreateDocumentHighlightInput,
   CreateDocumentTemplateInput,
@@ -17,6 +19,7 @@ import type {
   HighlightStatus,
   IngestClipUrlInput,
   OutlineNode,
+  ParsedListWorkspaceHighlightsQuery,
   PublicSharedDocument,
   SavedView,
   SavedViewId,
@@ -30,6 +33,7 @@ import type {
   UpdateSavedViewInput,
   ViewQueryRequestInput,
   ViewQueryResponse,
+  WorkspaceHighlightsPageResponse,
 } from "@inkade/core";
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 
@@ -55,6 +59,7 @@ export interface HighlightCommentsResponse {
 
 export interface HighlightsResource {
   list(documentId: DocumentId): Promise<readonly DocumentHighlight[]>;
+  listAll(params?: ParsedListWorkspaceHighlightsQuery): Promise<WorkspaceHighlightsPageResponse>;
   create(documentId: DocumentId, input: CreateDocumentHighlightInput): Promise<DocumentHighlight>;
   update(highlightId: HighlightId, input: UpdateDocumentHighlightInput): Promise<DocumentHighlight>;
   delete(highlightId: HighlightId): Promise<void>;
@@ -71,6 +76,10 @@ export interface HighlightsResource {
     highlightId: HighlightId,
     input?: SendHighlightToAgentInput,
   ): Promise<SendHighlightToAgentResult>;
+  batchSend(
+    documentId: DocumentId,
+    input: BatchSendHighlightsInput,
+  ): Promise<BatchSendHighlightsResult>;
   resolve(highlightId: HighlightId): Promise<DocumentHighlight>;
   reopen(highlightId: HighlightId): Promise<DocumentHighlight>;
 }
@@ -125,6 +134,20 @@ export function createHighlightsResource(transport: InkadeHttpTransport): Highli
         `/api/v1/documents/${encodeURIComponent(documentId)}/highlights`,
       );
       return res.highlights;
+    },
+
+    listAll(params = {}) {
+      const query = buildQuery({
+        spaceId: params.spaceId,
+        tag: params.tag,
+        color: params.color,
+        status: params.status,
+        kind: params.kind,
+        query: params.query,
+        limit: params.limit,
+        offset: params.offset,
+      });
+      return transport.requestJson<WorkspaceHighlightsPageResponse>(`/api/v1/highlights${query}`);
     },
 
     async create(documentId, input) {
@@ -189,6 +212,16 @@ export function createHighlightsResource(transport: InkadeHttpTransport): Highli
     sendToAgent(highlightId, input = {}) {
       return transport.requestJson<SendHighlightToAgentResult>(
         `/api/v1/highlights/${encodeURIComponent(highlightId)}/send-to-agent`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      );
+    },
+
+    batchSend(documentId, input) {
+      return transport.requestJson<BatchSendHighlightsResult>(
+        `/api/v1/documents/${encodeURIComponent(documentId)}/highlights/batch-send`,
         {
           method: "POST",
           body: JSON.stringify(input),

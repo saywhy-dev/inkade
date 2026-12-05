@@ -2,6 +2,7 @@ import {
   analyzeTaskTiming,
   extractInlineTags,
   formatScheduledStartMin,
+  resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type OutlineNodeId,
   type Space,
@@ -10,6 +11,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AdeThreadChip } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Button, Checkbox, cn, SpaceIcon, TagList } from "@inkade/ui";
 import {
   formatTaskDurationLabel,
@@ -72,6 +74,7 @@ export interface TaskItemCardProps {
   readonly onSchedulePopoverOpenChange?: ((open: boolean) => void) | undefined;
   readonly schedulePending?: boolean | undefined;
   readonly compact?: boolean | undefined;
+  readonly showDetails?: boolean | undefined;
   readonly draggable?: boolean | undefined;
   readonly isDragging?: boolean | undefined;
   readonly cardRef?: ((el: HTMLDivElement | null) => void) | undefined;
@@ -105,6 +108,7 @@ export function TaskItemCard({
   onSchedulePopoverOpenChange,
   schedulePending = false,
   compact = false,
+  showDetails = true,
   draggable = false,
   isDragging = false,
   cardRef,
@@ -162,6 +166,9 @@ export function TaskItemCard({
   const rawTitle =
     item.node.contentText || item.node.contentMarkdown || t("common.untitled");
   const cleanTitle = stripTrailingHashTags(rawTitle, mergedTags);
+  const rawMarkdownTitle =
+    item.node.contentMarkdown || item.node.contentText || "";
+  const cleanMarkdownTitle = stripTrailingHashTags(rawMarkdownTitle, mergedTags);
 
   const subtasks = item.subtasks ?? [];
   const subtasksDone = subtasks.filter((sub) => sub.checked).length;
@@ -296,35 +303,37 @@ export function TaskItemCard({
         </button>
       )}
 
-      {space && !compact && !isDailyDoc && (
+      {showDetails && space && !compact && !isDailyDoc && (
         <span className="inline-flex items-center gap-1 text-foreground/75">
           <SpaceIcon color={space.color} icon={space.icon} size="xs" />
           <span className="max-w-28 truncate">{space.name}</span>
         </span>
       )}
 
-      <button
-        className={cn(
-          "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
-          !compact && "sm:max-w-56",
-        )}
-        onClick={(e) => {
-          e.stopPropagation();
-          onJumpToContext?.(item);
-        }}
-        title={t("tasks.jumpToContext")}
-        type="button"
-      >
-        <FileTextIcon className="size-3 shrink-0 opacity-75" />
-        {!isDailyDoc && (
-          <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
-            {t(sourceBadgeKey)} ·
+      {showDetails && (
+        <button
+          className={cn(
+            "inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground",
+            !compact && "sm:max-w-56",
+          )}
+          onClick={(e) => {
+            e.stopPropagation();
+            onJumpToContext?.(item);
+          }}
+          title={t("tasks.jumpToContext")}
+          type="button"
+        >
+          <FileTextIcon className="size-3 shrink-0 opacity-75" />
+          {!isDailyDoc && (
+            <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">
+              {t(sourceBadgeKey)} ·
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate">
+            {resolveDocumentDisplayTitle(item.document, t("common.untitled"))}
           </span>
-        )}
-        <span className="min-w-0 flex-1 truncate">
-          {item.document.title}
-        </span>
-      </button>
+        </button>
+      )}
 
       {item.node.rolledOverToDocId && (
         <span className="text-[11px] text-muted-foreground">
@@ -332,7 +341,7 @@ export function TaskItemCard({
         </span>
       )}
 
-      {mergedTags.length > 0 && (
+      {showDetails && mergedTags.length > 0 && (
         <span
           className="min-w-12 max-w-full"
           onClick={(e) => e.stopPropagation()}
@@ -392,7 +401,14 @@ export function TaskItemCard({
                 sub.checked ? "text-muted-foreground line-through" : "text-foreground/90",
               )}
             >
-              {sub.contentText || sub.contentMarkdown || t("common.untitled")}
+              {sub.contentMarkdown || sub.contentText ? (
+                <InkadeInlineMarkdown
+                  interactive={false}
+                  text={sub.contentMarkdown || sub.contentText}
+                />
+              ) : (
+                t("common.untitled")
+              )}
             </span>
           </button>
         ))}
@@ -488,11 +504,15 @@ export function TaskItemCard({
                 : "font-medium text-foreground",
             )}
           >
-            {cleanTitle}
+            {cleanMarkdownTitle ? (
+              <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />
+            ) : (
+              cleanTitle
+            )}
           </p>
           {item.node.noteMarkdown && (
             <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-              {item.node.noteText || item.node.noteMarkdown}
+              <InkadeInlineMarkdown text={item.node.noteMarkdown} />
             </p>
           )}
 

@@ -10,6 +10,7 @@ import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { formatByteSize } from "./types.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export interface RagIndexStatusSectionProps {
   readonly bucketsData: StorageBucketsResponse | undefined;
@@ -134,6 +135,7 @@ function ReindexActionRow({
 
 export function RagIndexStatusSection(props: RagIndexStatusSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const {
     bucketsData,
     bucketSegments,
@@ -196,7 +198,12 @@ export function RagIndexStatusSection(props: RagIndexStatusSectionProps): React.
           </span>
         </SettingRow>
 
-        <SettingRow description={t("settings.ragDocCountDesc")} title={t("settings.ragDocCountTitle")}>
+        <SettingRow
+          description={t("settings.ragDocCountDesc")}
+          highlighted={highlightedSettingId === "rag-reindex"}
+          settingId="rag-reindex"
+          title={t("settings.ragDocCountTitle")}
+        >
           {summaryPending ? (
             <Skeleton className="h-5 w-40" />
           ) : (

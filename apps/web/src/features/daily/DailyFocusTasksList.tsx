@@ -1,5 +1,6 @@
-import type { TaskPriority } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type TaskPriority } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import {
   Badge,
   Button,
@@ -80,13 +81,13 @@ export function DailyFocusTasksList({
           taskNode,
           nodeBindings: bindingsByNode.get(taskNode.id) ?? [],
           isExternal: false as const,
-          sourceDocTitle: dailyDoc.title,
+          sourceDocTitle: resolveDocumentDisplayTitle(dailyDoc, t("common.untitled")),
         })),
         ...externalScheduledTasks.map((ext) => ({
           taskNode: ext.node,
           nodeBindings: ext.bindings,
           isExternal: true as const,
-          sourceDocTitle: ext.document.title,
+          sourceDocTitle: resolveDocumentDisplayTitle(ext.document, t("common.untitled")),
         })),
       ].map(({ taskNode, nodeBindings, isExternal, sourceDocTitle }) => {
         const priority: TaskPriority = taskNode.priority ?? "none";
@@ -122,11 +123,17 @@ export function DailyFocusTasksList({
                     : "font-medium text-foreground",
                 )}
               >
-                {taskNode.contentText || taskNode.contentMarkdown}
+                {taskNode.contentMarkdown || taskNode.contentText ? (
+                  <InkadeInlineMarkdown
+                    text={taskNode.contentMarkdown || taskNode.contentText}
+                  />
+                ) : (
+                  t("common.untitled")
+                )}
               </p>
               {taskNode.noteMarkdown && (
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {taskNode.noteText || taskNode.noteMarkdown}
+                  <InkadeInlineMarkdown text={taskNode.noteMarkdown} />
                 </p>
               )}
               {(priority !== "none" ||

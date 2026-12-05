@@ -23,6 +23,34 @@ describe("SelectionActionBar", () => {
       { placement: "above", offsetPx: 10, minEdgePx: 16 },
     );
     expect(aboveClamped).toEqual({ x: 16, y: 30 });
+
+    const flippedDownNearChrome = computeSelectionAnchorRect(
+      { left: 200, width: 80, top: 64, bottom: 84 },
+      { top: 64, bottom: 84 },
+      { left: 100, top: 40, width: 500, height: 600 },
+      {
+        placement: "above",
+        offsetPx: 8,
+        barHeight: 40,
+        topChromeClearancePx: 56,
+        viewportHeight: 800,
+      },
+    );
+    expect(flippedDownNearChrome).toEqual({ x: 140, y: 52 });
+
+    const flippedUpNearBottom = computeSelectionAnchorRect(
+      { left: 200, width: 80, top: 750, bottom: 770 },
+      { top: 750, bottom: 770 },
+      { left: 100, top: 40, width: 500, height: 800 },
+      {
+        placement: "below",
+        offsetPx: 8,
+        barHeight: 40,
+        minEdgePx: 12,
+        viewportHeight: 800,
+      },
+    );
+    expect(flippedUpNearBottom).toEqual({ x: 140, y: 662 });
   });
 
   it("renders morphing pill container and GridDisclosure drawer", () => {

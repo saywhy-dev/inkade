@@ -15,6 +15,7 @@ import type {
   AttachmentRepo,
   DocumentRepo,
   ListAttachmentsOptions,
+  SearchFtsRepo,
   SpaceRepo,
 } from "@inkade/db";
 import { sha256Hex } from "../auth/tokens.ts";
@@ -30,6 +31,7 @@ export interface UploadAttachmentInput {
   readonly filename: string;
   readonly mimeType: string;
   readonly bytes: Uint8Array;
+  readonly extractedText?: string | undefined;
 }
 
 export interface UploadAttachmentResult {
@@ -54,8 +56,35 @@ export class AttachmentService {
     private readonly documentRepo: DocumentRepo,
     private readonly spaceRepo: SpaceRepo,
     dataDir: string,
+    private readonly extraDeps?: {
+      readonly searchFtsRepo?: SearchFtsRepo | undefined;
+      readonly onDocumentChanged?: ((workspaceId: Principal["workspaceId"], docId: DocumentId) => void) | undefined;
+    },
   ) {
     this.attachmentsRoot = resolve(dataDir, "attachments");
+  }
+
+  private async indexAttachmentExtractedText(
+    principal: Principal,
+    attachment: AttachmentRecord,
+    extractedText: string,
+  ): Promise<void> {
+    const cleanText = extractedText.trim();
+    if (!cleanText || !attachment.documentId || !this.extraDeps?.searchFtsRepo) return;
+    const doc = await this.documentRepo.getDocumentById(principal.workspaceId, attachment.documentId);
+    if (!doc || doc.trashedAt !== null) return;
+    await this.extraDeps.searchFtsRepo.upsertFtsEntry({
+      entityKey: `att:${attachment.id}`,
+      workspaceId: principal.workspaceId,
+      entityType: "document",
+      documentId: doc.id,
+      nodeId: null,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      title: `${doc.title} (${attachment.filename})`,
+      body: cleanText,
+    });
+    this.extraDeps.onDocumentChanged?.(principal.workspaceId, doc.id);
   }
 
   private resolveSafeBlobPath(storageKey: string): string {
@@ -124,7 +153,7 @@ export class AttachmentService {
     await mkdir(dirname(blobPath), { recursive: true });
     await writeFile(blobPath, input.bytes);
 
-    const attachment = await this.attachmentRepo.createAttachment(principal.workspaceId, {
+    let attachment = await this.attachmentRepo.createAttachment(principal.workspaceId, {
       id: attachmentId,
       documentId: input.documentId ?? null,
       mimeType,
@@ -134,10 +163,55 @@ export class AttachmentService {
       filename: safeFilename,
     });
 
+    if (input.extractedText?.trim()) {
+      const updated = await this.attachmentRepo.updateAttachmentExtraction(
+        principal.workspaceId,
+        attachment.id,
+        input.extractedText.trim(),
+        "ready",
+      );
+      if (updated) {
+        attachment = updated;
+        await this.indexAttachmentExtractedText(principal, attachment, input.extractedText);
+      }
+    }
+
     return {
       attachment,
       downloadUrl: `/api/v1/attachments/${attachment.id}/download`,
     };
+  }
+
+  async setAttachmentExtractedText(
+    principal: Principal,
+    attachmentId: AttachmentId,
+    extractedText: string,
+  ): Promise<AttachmentRecord> {
+    const existing = await this.getAttachment(principal, attachmentId);
+    if (existing.documentId) {
+      await loadAuthorizedActiveDocument(
+        { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo },
+        principal,
+        existing.documentId,
+        "append",
+      );
+    } else if (principal.scope.permission === "read") {
+      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot update attachments');
+    }
+    const clean = extractedText.trim();
+    const updated = await this.attachmentRepo.updateAttachmentExtraction(
+      principal.workspaceId,
+      attachmentId,
+      clean || null,
+      clean ? "ready" : "none",
+    );
+    if (!updated) {
+      throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+    }
+    if (clean) {
+      await this.indexAttachmentExtractedText(principal, updated, clean);
+    }
+    return updated;
   }
 
   async getAttachment(principal: Principal, attachmentId: AttachmentId): Promise<AttachmentRecord> {

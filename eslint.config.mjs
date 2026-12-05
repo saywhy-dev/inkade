@@ -489,7 +489,7 @@ export default [
               name: "@inkade/editor",
               allowTypeImports: true,
               message:
-                "Do not import runtime values from the @inkade/editor barrel in apps/web/src; use @inkade/editor/core, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+                "Do not import runtime values from the @inkade/editor barrel in apps/web/src; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
             },
           ],
         },

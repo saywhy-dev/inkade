@@ -7,11 +7,9 @@ import type {
 import type React from "react";
 import { useCallback, useState } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
-import type { PromoteNodeTarget } from "../shell/PromoteNodeDialog.tsx";
 
 interface DailyDialogTargetsState {
   readonly dispatchTarget: DispatchAdeTarget | null;
-  readonly promoteTarget: PromoteNodeTarget | null;
   readonly quotingDocId: DocumentId | null;
   readonly schedulePopoverTaskId: OutlineNodeId | null;
 }
@@ -35,7 +33,6 @@ function applyUpdater<T>(updater: React.SetStateAction<T>, prev: T): T {
 export function useDailyInteractionState() {
   const [dialogs, setDialogs] = useState<DailyDialogTargetsState>({
     dispatchTarget: null,
-    promoteTarget: null,
     quotingDocId: null,
     schedulePopoverTaskId: null,
   });
@@ -57,11 +54,6 @@ export function useDailyInteractionState() {
   const setDispatchTarget = useCallback(
     (u: React.SetStateAction<DispatchAdeTarget | null>) =>
       setDialogs((p) => ({ ...p, dispatchTarget: applyUpdater(u, p.dispatchTarget) })),
-    [],
-  );
-  const setPromoteTarget = useCallback(
-    (u: React.SetStateAction<PromoteNodeTarget | null>) =>
-      setDialogs((p) => ({ ...p, promoteTarget: applyUpdater(u, p.promoteTarget) })),
     [],
   );
   const setQuotingDocId = useCallback(
@@ -110,8 +102,6 @@ export function useDailyInteractionState() {
   return {
     dispatchTarget: dialogs.dispatchTarget,
     setDispatchTarget,
-    promoteTarget: dialogs.promoteTarget,
-    setPromoteTarget,
     quotingDocId: dialogs.quotingDocId,
     setQuotingDocId,
     schedulePopoverTaskId: dialogs.schedulePopoverTaskId,

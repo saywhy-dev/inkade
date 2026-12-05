@@ -53,7 +53,7 @@
                                    ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  apps/server (Hono 分层：Transport -> Auth/Cache -> Services -> Ports)   │
-│  • 18 域 REST (/api/v1/*) + /mcp     • pino 结构化日志 + X-Request-Id   │
+│  • 19 域 REST (/api/v1/*) + /mcp     • pino 结构化日志 + X-Request-Id   │
 │  • 默认端口 :3456                    • YjsSyncHub (y-protocols + 落盘)  │
 │  • Better Auth + TokenScopeCache     • WorkspaceSpacesCache + SQL Pushdown│
 └──────────────────────────────────┬──────────────────────────────────────┘
@@ -62,7 +62,7 @@
 ┌─────────────────────────────────────────────────────────────────────────┐
 │  packages/db (Drizzle ORM + 23 窄接口 Ports) + packages/core             │
 │  • Single-source Migrations: drizzle/0000_init.sql (42 tables)          │
-│                              + drizzle/0001_fts5.sql (search_fts)       │
+│                              + 0001_fts5.sql .. 0004_universal_primitives│
 │  • Storage: SQLite (WAL + FTS5) [v1.0] ─▶ PostgreSQL + pgvector [SaaS]  │
 │  • Blobs:   Local FS [v1.0]            ─▶ S3 / Cloudflare R2   [SaaS]   │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -71,7 +71,7 @@
 ### 2.1 服务端四层架构（杜绝 REST 与 `/mcp` 逻辑分叉）
 
 1. **Transport 层**：
-   - REST `/api/v1/*`（按业务域拆分为 `routes/v1/*.ts` 18 个域模块，由 `routes/api-v1.ts` 总装；Hono + `@hono/zod-validator`，默认监听端口 `3456`）；
+   - REST `/api/v1/*`（按业务域拆分为 `routes/v1/*.ts` 19 个域模块，含按需可回滚知识库体检 `maintenance.ts`，由 `routes/api-v1.ts` 总装；Hono + `@hono/zod-validator`，默认监听端口 `3456`）；
    - 原生 Streamable HTTP `/mcp`（`@modelcontextprotocol/sdk`）；
    - SSE `/api/v1/events`（支持断线 `Last-Event-ID` 补推）；
    - WebSocket `/api/v1/sync/:docId`（基于 `y-protocols/sync` 与 `y-protocols/awareness`，支持 500ms 防抖 / 3s maxWait 持久化、最后一连接退出及停机同步 flush、房间清理时销毁 `ydoc`/`awareness`）；
@@ -86,7 +86,7 @@
    - 列表检索（`GET /api/v1/documents`、`searchFts`、`WorkspaceService`）将空间子孙展开、`allowedKinds`、`tagAllowlist` 与真 `LIMIT/OFFSET` 直接下推至 SQL，并默认返回剔除 `contentMarkdown` / `contentJson` / `contentText` 的轻量 `DocumentSummary`。
 4. **Repository 层 (`@inkade/db`)**：
    - 将原单体仓储拆分为 `StorageDialect`、`TransactionRunner` 与 23 个细粒度窄接口（`InkadeRepositories`：`WorkspaceRepo`、`SpaceRepo`、`ShareRepo`、`PublicSiteRepo`、`PropertySchemaRepo`、`DocumentRepo`、`OutlineRepo`、`RevisionLinkRepo`、`ThreadBindingRepo`、`BriefingRepo`、`WakeRepo`、`TokenRuleRepo`、`AuditRepo`、`StorageStatsRepo`、`AttachmentRepo`、`SearchFtsRepo`、`RagIndexRepo`、`YjsStateRepo`、`AiConfigRepo`、`PreferencesRepo`、`CalendarRepo`、`ContextPackRepo`、`IngestRepo`），由 `createSqliteRepositories` 组装，JSON 列解析统一通过 `@inkade/core` Zod `parseJsonWithSchema` 校验；
-   - 数据库结构由单仓折叠基线迁移文件 `drizzle/0000_init.sql`（42 张 SQLite 表）与 `drizzle/0001_fts5.sql`（`search_fts` FTS5 虚表）驱动，服务端启动与 root 脚本 `bun run db:reset` 复用同一 baseline 流程。
+   - 数据库结构由单仓迁移序列 `drizzle/0000_init.sql`（42 张 SQLite 表）、`0001_fts5.sql`（`search_fts` FTS5 虚表）至 `0004_universal_primitives.sql`（全局划线复合索引、透明上下文包分层裁剪列、`attachments.extracted_text` 静默索引列）驱动，服务端启动与 root 脚本 `bun run db:reset` 复用同一 baseline 流程。
 
 ### 2.2 前端状态、表单、交互基础设施与按需分包
 
@@ -95,11 +95,11 @@
    - `apps/web/index.html` 首屏防闪烁脚本直接读取 `inkade:preferences:v1` 预注入类名与排版 CSS 变量；跨标签 `storage` 监听、`PreferencesServerSyncBridge` 与受控 `ArticleReader` 保持多端及宿主双向同步，彻底淘汰零散 `localStorage` 多键与 `CustomEvent` 总线。
 2. **声明式表单校验与浏览器 Hook 收口**：
    - `@inkade/ui`（纯粹设计原语包，仅依赖 `@inkade/i18n` 与基础 React/Base UI 生态，零 `@inkade/core`/`@inkade/sdk` 依赖）提供 `<Form>` / `<FormField>` / `<FormItem>` / `<FormLabel>` / `<FormControl>` / `<FormDescription>` / `<FormMessage>` 适配层，配合 `react-hook-form` + `@hookform/resolvers/zod` 与 `@inkade/i18n` `validation.*` 双语提示统一 Web 与 Clipper 表单验证（保证 `<form>` 仍作为 `DialogPopup` / `DrawerPopup` 直接子元素以维持弹性滚动约束）；
-   - 响应断点与通用浏览器监听统一经由 `packages/ui/src/lib/breakpoints.ts`（`INKADE_BREAKPOINTS` / `INKADE_MEDIA_QUERIES`）和 `usehooks-ts` 收口；所有 TipTap / ProseMirror 编辑器、Outliner、Shiki、Mermaid 与 `ArticleReader`（含 `@inkade/editor/katex.css`）收敛于独立 `@inkade/editor` 包。
-3. **强类型路由搜索、Shell 页头与工艺守卫门禁**：
-   - `apps/web/src/router.tsx` 将 `apps/web/src/features/shell/route-search.ts` 的 Zod Schema 直接传入 TanStack Router `validateSearch`（经 `schema.parse` 保持严格类型推导），配合按域组织的 `apps/web/src/features/*`（`daily`、`tasks`、`library`、`docs`、`threads`、`inbox`、`agents`、`shell`）与 `Vite` 分包（React 框架、TanStack、UI 原语、表单/Zod、Tiptap/Yjs、Highlight、KaTeX、Markdown AST、Mermaid 与 FullCalendar `vendor-calendar`，保留 Shiki 按语言动态分片）按需懒加载。
-   - **V8 单层页头、互斥右轨与 V8.2 自适应 3/4 栏布局**：所有工作台视图统一复用 `apps/web/src/features/shell/ViewHeaderBar.tsx` 纯展示三槽页头、`MasterListPane` + `MasterListRow`（列表容器态与纯表现行双层分离）以及 `RightRailManager`，保证桌面端 `Focus / TOC / Inspector / Ask` 严格单一右轨互斥并统一消费 `WorkspaceSummary` 角标；统一三标签可编辑 `DocumentInspectorPanel`（`属性` · `关联` · `动态`）同时驱动桌面右栏与无宿主 Mode B 嵌入场景右滑 `Drawer` 兜底；`Library` 列表视图结合 `2xl`（`1536px`）断点在四栏与三栏间自动让位。
-   - **自动化工艺门禁**：`scripts/eslint-plugin-inkade-architecture.mjs` 通过 `inkade-arch/no-reexport-shim`、`inkade-arch/no-service-cycle` 与 `inkade-arch/no-feature-cycle` 守护模块封装与无环依赖；`e2e/layout-craft-gates.spec.ts` 在 `1600×900` / `1440×900` / `1280×800` / `390×844` 及 Embed 模式下验证单层页头、侧栏宽度、右轨互斥、纯净 Hero 画布、可编辑 3-Tab Inspector 持久化、自适应 3/4 栏布局与零横向溢出。
+   - 响应断点与通用浏览器监听统一经由 `packages/ui/src/lib/breakpoints.ts`（`INKADE_BREAKPOINTS` / `INKADE_MEDIA_QUERIES`）和 `usehooks-ts` 收口；所有 TipTap / ProseMirror 编辑器、Outliner、Shiki、Mermaid 与 `ArticleReader`（含 `@inkade/editor/katex.css`）收敛于独立 `@inkade/editor` 包，并细分导出 `@inkade/editor/core`、`@inkade/editor/article`、`@inkade/editor/outline`、`@inkade/editor/reader`、共享轻量子入口 `@inkade/editor/composer`（`RichMarkdownComposer`，统一承接 QuickCapture / AgentComposerPanel / Inbox 分拣备注等全站富文本输入）与统一富文本渲染子入口 `@inkade/editor/render`（`InkadeRichText` 在检测到 `$` 时联动动态加载 `remark-math` + `rehype-katex`，隔离 `vendor-katex` 防止首屏静态泄漏；`InkadeInlineMarkdown` 显式复用 `@inkade/core` 安全 URL 白名单并支持 `interactive={false}` 避免交互祖先嵌套）。
+3. **强类型路由搜索、零弹窗惰性建档、Shell 页头与工艺守卫门禁**：
+   - `apps/web/src/router.tsx` 将 `apps/web/src/features/shell/route-search.ts` 的 Zod Schema 直接传入 TanStack Router `validateSearch`（经 `schema.parse` 保持严格类型推导），在 `/docs` 父路由挂载 `DocumentWorkspaceHost` 维持 `/docs/new` → `/docs/$docId` 无闪烁编辑态与 IME/光标/撤销栈连续性（覆盖 `article` 与 `outline` 两种引擎，并配 `materializeDraft` 单飞锁、`offlineQueue` 及 `beforeunload` 防丢稿兜底），配合按域组织的 `apps/web/src/features/*`（`daily`、`tasks`、`library`、`docs`、`threads`、`inbox`、`agents`、`shell`）与 `Vite` 分包（React 框架、TanStack、UI 原语、表单/Zod、Tiptap/Yjs、Highlight、KaTeX、Markdown AST、Mermaid 与 FullCalendar `vendor-calendar`，保留 Shiki 按语言动态分片）按需懒加载。
+   - **V9 克制 Hero 元信息条、V8 单层页头、互斥右轨与 V8.2 自适应 3/4 栏布局**：所有工作台视图统一复用 `apps/web/src/features/shell/ViewHeaderBar.tsx` 纯展示三槽页头、`MasterListPane` + `MasterListRow`（列表容器态与纯表现行双层分离）以及 `RightRailManager`，保证桌面端 `Focus / TOC / Inspector / Ask` 严格单一右轨互斥并统一消费 `WorkspaceSummary` 角标；文档标题下方提供静止高度 `<= 36px` 的就地元数据轻条 `InlineDocumentMetaStrip`，同时保留右栏三标签可编辑 `DocumentInspectorPanel`（`属性` · `关联` · `动态`）驱动桌面右栏与无宿主 Mode B 嵌入场景右滑 `Drawer` 兜底；`Library` 列表视图结合 `2xl`（`1536px`）断点在四栏与三栏间自动让位。
+   - **自动化工艺门禁**：`scripts/eslint-plugin-inkade-architecture.mjs` 通过 `inkade-arch/no-reexport-shim`、`inkade-arch/no-service-cycle` 与 `inkade-arch/no-feature-cycle` 守护模块封装与无环依赖；`e2e/layout-craft-gates.spec.ts`、`e2e/unified-ux-overhaul.spec.ts` 与 `e2e/universal-primitives.spec.ts` 在 `1600×900` / `1440×900` / `1280×800` / `390×844` 及 Embed 模式下验证单层页头、侧栏宽度与自定义持久化、右轨互斥、V9 Hero 元信息条高度门禁、`/docs/new` 惰性建档、Tasks 保存视图隔离、全站渲染一致性、可编辑 3-Tab Inspector 持久化、自适应 3/4 栏布局、G1–G6 通用知识原语闭环与零横向溢出。
 
 ---
 
@@ -111,7 +111,8 @@
 | :--- | :--- | :--- |
 | `workspaces` | `id`, `slug`, `name`, `ownerUserId`, `createdAt`, `updatedAt` | 多租户隔离边界；单机模式下默认初始化个人 workspace |
 | `spaces` | `id`, `workspaceId`, `parentId`, `slug`, `name`, `icon`, `color`, `defaultKind`, `sortOrder`, `archivedAt`, `createdAt`, `updatedAt` | 多级目录树（如 `Daily` / `Inbox` / `Research` / `Projects/inkade`），同时作为 Scoped Token 的核心授权单元 |
-| `documents` | `id`, `workspaceId`, `spaceId`, `kind` (`outline` \| `article` \| `clip`), `title`, `slug`, `dailyDate` (`YYYY-MM-DD`, 部分唯一索引), `contentMarkdown`, `contentJson`, `contentText`, `excerpt`, `sourceUrl`, `sourceMetaJson`, `propertiesJson`, `version`, `pinned`, `unreadAgentUpdate`, `lastEditedByType`, `trashedAt`, `createdAt`, `updatedAt` | 统一承载每日大纲、长文调研报告与网页剪藏；`dailyDate` 确保多端同时打开今日大纲幂等不分裂；系统内部承载文档（`isSystemInternalDocument`，如 `Tasks Inbox`）默认从通用列表、搜索与 Inbox 隔离；`unreadAgentUpdate` 精准驱动静默动态与变更对比提示 |
+| `documents` | `id`, `workspaceId`, `spaceId`, `kind` (`outline` \| `article` \| `clip`), `title`, `slug`, `dailyDate` (`YYYY-MM-DD`, 部分唯一索引), `contentMarkdown`, `contentJson`, `contentText`, `excerpt`, `sourceUrl`, `sourceMetaJson`, `propertiesJson`, `version`, `pinned`, `unreadAgentUpdate`, `lastEditedByType`, `trashedAt`, `createdAt`, `updatedAt` | 统一承载每日大纲、长文调研报告与网页剪藏；允许空标题 `""` 配合 `resolveDocumentDisplayTitle` 动态展示（空标题自动生成唯一 `slug`）；`dailyDate` 确保多端同时打开今日大纲幂等不分裂；分拣元数据模型 `DocumentTriageState` 新增可选 `noteMarkdown` 承接私人分拣备注；系统内部承载文档（`isSystemInternalDocument`，如 `Tasks Inbox`）默认从通用列表、搜索与 Inbox 隔离；`unreadAgentUpdate` 精准驱动静默动态与变更对比提示 |
+| `saved_views` | `id`, `workspaceId`, `name`, `filter` (`target`: `"documents"` \| `"tasks"`, `taskFilter`, 文档筛选字段) | 统一持久化文档库与待办中心保存视图；经 `@inkade/core` `isDocumentSavedView` / `isTaskSavedView` 严格区分，保证 Task 保存视图零破坏性迁入且不污染文档侧栏 |
 | `outline_nodes` | `id` (稳定 ID), `documentId`, `parentNodeId`, `orderKey` (Fractional Indexing), `contentMarkdown`, `contentText`, `checked`, `collapsed`, `priority`, `scheduledDate`, `scheduledSlot`, `scheduledStartMin`, `durationMin`, `dueDate`, `recurrenceRule`, `authorType` (`human` \| `agent`), `authorId`, `sourceBindingId`, `createdAt`, `updatedAt`, `deletedAt` | 每日大纲的原子条目表；支持任意层级缩进拖拽、精确分钟排期（Schedule vs Deadline 分离）与 Agent 精准追加子结论，绝不破坏行内会话绑定 |
 | `document_tasks` | `id` (`tsk_*`), `workspaceId`, `documentId`, `text`, `checked`, `priority`, `scheduledDate`, `scheduledStartMin`, `scheduledSlot`, `dueDate`, `durationMin`, `recurrenceRule`, `lineNumber`, `updatedAt` | Phase 41 跨引擎文章/剪藏任务索引表：基于 `remark` AST 从 `article`/`clip` Markdown 抽取并回写 `- [ ]` 行，保留稳定任务 ID 并支持 SQL 级 Scope 下推 |
 | `calendar_subscriptions` | `id` (`csub_*`), `workspaceId`, `name`, `url`, `color`, `enabled`, `etag`, `lastModified`, `lastSyncedAt`, `lastError`, `createdAt`, `updatedAt` | Phase 41 外部 ICS 只读日历订阅源与条件同步元数据（SSRF 校验、`ETag`/`Last-Modified`） |
@@ -123,7 +124,7 @@
 | `api_tokens` | `id`, `workspaceId`, `name`, `tokenHash`, `tokenPrefix`, `scopeJson`, `expiresAt`, `revokedAt`, `lastUsedAt`, `createdAt`, `updatedAt` | 细粒度权限凭证（支持随时热修改 Scope 与 Quiet Autonomy 执行档位联动，`denyHardDelete` 服务端硬锁定） |
 | `audit_logs` | `id`, `workspaceId`, `principalKind`, `tokenId`, `transport`, `action`, `resource`, `spaceId`, `documentId`, `decision`, `before_revision_id`, `after_revision_id`, `diff_preview_json`, `batch_id`, `execution_mode`, `reversed_by_audit_id`, `reversible`, `irreversible_reason`, `createdAt` | **可逆操作账本**：完整记录 Agent 与人类写入前后修订指纹、批次归组（`batchId`）与执行模式，支撑下游级联影响分析、单步与整批（`rollbackBatch`）安全回滚 |
 | `project_scope_rules` | `id`, `workspaceId`, `matchType` (`git_remote` \| `repo_name` \| `path_glob`), `pattern`, `writableSpaceIdsJson`, `readonlySpaceIdsJson`, `defaultInboxSpaceId`, `defaultResearchSpaceId`, `extraInstructions`, `priority`, `createdAt`, `updatedAt` | ADE 插件进入某代码库时按优先级自动切换对应笔记作用域与 Agent 上下文提示 |
-| `attachments` | `id`, `workspaceId`, `documentId?`, `mimeType`, `byteSize`, `sha256`, `storageKey`, `filename`, `createdAt` | 统一本地/S3/R2 附件管理，支持 Agent 分步上传与内容去重 |
+| `attachments` | `id`, `workspaceId`, `documentId?`, `mimeType`, `byteSize`, `sha256`, `storageKey`, `filename`, `extractedText`, `extractionStatus`, `createdAt` | 统一本地/S3/R2 附件管理，支持 Agent 分步上传、内容去重与静默 OCR/PDF 文本抽取直入 `search_fts`（零污染正文 Markdown） |
 | `search_fts` (SQLite FTS5) | `entity_key`, `workspace_id`, `entity_type`, `document_id`, `node_id`, `space_id`, `kind`, `title`, `body` | 使用 `unicode61` 分词器的全文检索虚表；查询结果返回前强过 Scope 引擎过滤 |
 | Better Auth 认证表 | `users`, `sessions`, `accounts`, `verifications` | 由 Better Auth + Drizzle 管理单机与多租户账号、会话、Passkey/OAuth 扩展底座 |
 
@@ -144,7 +145,9 @@
 - 调研 Agent 每天产出或迭代报告时：
   - 新报告：`create_document(kind: 'article', spaceId: 'Research/...', title, contentMarkdown, tags)`；
   - 增量更新：`patch_document_section(documentId, headingPath, mode: 'replace' | 'append' | 'prepend', markdown, expectedVersion)`（基于 `remark` AST 仅替换目标标题片段、乐观锁防并发覆盖、自动落库 `document_revisions` 并标记 `unreadAgentUpdate = true`）。
-- 阅读体验：Web、PWA 与嵌入面板均提供**默认沉浸式文章阅读视图**（右侧/抽屉同步 TOC、宽表横向滚动、Shiki 代码高亮、Mermaid 渲染与灯箱、Agent 修订 Diff 审阅条、划词追问 Agent / 摘录回今日大纲、以及反向链接列表）。
+- 阅读、输入与渲染对称性：
+  - Web、PWA 与嵌入面板均提供**默认沉浸式文章阅读视图**（右侧/抽屉同步 TOC、宽表横向滚动、Shiki 代码高亮、Mermaid 渲染与灯箱、Agent 修订 Diff 审阅条、划词追问 Agent / 摘录回今日大纲、以及正文底部的 `EmbeddedDocumentBacklinks` 与块级就地拆出子文档）；
+  - Ask AI 回答（`CitedAnswerCard`）、Inbox 动态摘要与时间轴、待办任务条、看板卡片、Inspector 关联与公开花园页面统一由 `@inkade/editor/render` 渲染（保留标识符内 `snake_case` 字面下划线），QuickCapture / AgentComposerPanel / Inbox 分拣备注统一经 `@inkade/editor/composer` 驱动。
 
 ---
 

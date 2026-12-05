@@ -1,4 +1,8 @@
-import { asOutlineNodeId, parseOutlineBlockDeepLink } from "@inkade/core";
+import {
+  asOutlineNodeId,
+  parseIndentedMarkdownToOutlineEntries,
+  parseOutlineBlockDeepLink,
+} from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { keymap } from "@tiptap/pm/keymap";
 import { Fragment } from "@tiptap/pm/model";
@@ -34,7 +38,6 @@ import {
   createClientTempNodeId,
   isMultiLineOutlinePaste,
   isNodeBindingProtected,
-  parseIndentedMarkdownToOutlineEntries,
   parsedEntriesToProseMirrorItems,
 } from "../outline-diff-ops.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
@@ -780,6 +783,11 @@ export function handleOutlineClick(
       latestRef.current.setFocusRootId(refId);
       return true;
     }
+    if (refId && latestRef.current.onOpenMirroredSource) {
+      event.preventDefault();
+      latestRef.current.onOpenMirroredSource(refId);
+      return true;
+    }
   }
 
   const pdfCiteEl = target.closest("[data-inkade-pdf-citation]");
@@ -812,10 +820,19 @@ export function handleOutlineClick(
   const urlEl = target.closest("[data-external-url]");
   if (urlEl) {
     const url = urlEl.getAttribute("data-external-url");
-    if (url && (event.metaKey || event.ctrlKey || latestRef.current.readOnly)) {
-      event.preventDefault();
-      window.open(url, "_blank", "noopener,noreferrer");
-      return true;
+    if (url) {
+      const internalMatch = /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(url);
+      const matchedDocId = internalMatch ? (internalMatch[1] ?? internalMatch[2] ?? "") : "";
+      if (matchedDocId && matchedDocId !== "new" && latestRef.current.onOpenDocument) {
+        event.preventDefault();
+        latestRef.current.onOpenDocument(matchedDocId);
+        return true;
+      }
+      if (event.metaKey || event.ctrlKey || latestRef.current.readOnly) {
+        event.preventDefault();
+        window.open(url, "_blank", "noopener,noreferrer");
+        return true;
+      }
     }
   }
 

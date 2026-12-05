@@ -8,6 +8,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useKatexStylesheet } from "../lib/katex-css.ts";
 import {
   Badge,
@@ -443,11 +444,11 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
                         to="/site/$slug/$docSlug"
                       >
                         <span className="truncate text-xs font-medium text-foreground">
-                          {backlink.title}
+                          {backlink.title.trim() || t("common.untitled")}
                         </span>
                         {backlink.excerpt ? (
                           <span className="line-clamp-2 text-[11px] text-muted-foreground">
-                            {backlink.excerpt}
+                            <InkadeInlineMarkdown interactive={false} text={backlink.excerpt} />
                           </span>
                         ) : null}
                       </Link>

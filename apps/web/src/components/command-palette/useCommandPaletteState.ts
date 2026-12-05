@@ -62,13 +62,19 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const [searchMode, setSearchMode] = useState<CommandSearchMode>("hybrid");
   const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [lockedSpaceId, setLockedSpaceId] = useState<SpaceId | null>(null);
+  const [quickTagFilter, setQuickTagFilter] = useState<string | null>(null);
   const [recentVisitsVersion, setRecentVisitsVersion] = useState(0);
-  const todoQuickAddText = useMemo(() => parseTodoQuickAddQuery(query), [query]);
+  const isCommandMode = query.trimStart().startsWith("/");
+  const todoQuickAddText = useMemo(
+    () => (isCommandMode ? null : parseTodoQuickAddQuery(query)),
+    [isCommandMode, query],
+  );
 
   useEffect(() => {
     if (!open) {
       setQuery("");
       setLockedSpaceId(null);
+      setQuickTagFilter(null);
     }
   }, [open]);
 
@@ -151,20 +157,20 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
             "hybrid",
             effectiveDebouncedSpace?.id,
             parsedDebounced.kind ?? undefined,
-            parsedDebounced.tags[0],
+            parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
           )
         : inkadeQueryKeys.search(
             parsedDebounced.textQuery,
             effectiveDebouncedSpace?.id,
             parsedDebounced.kind ?? undefined,
-            parsedDebounced.tags[0],
+            parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
           ),
     queryFn: async (): Promise<readonly CommandPaletteSearchHit[]> => {
       const commonInput = {
         q: parsedDebounced.textQuery,
         spaceId: effectiveDebouncedSpace?.id,
         kind: parsedDebounced.kind ?? undefined,
-        tag: parsedDebounced.tags[0],
+        tag: parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
         limit: 20,
       };
       if (searchMode === "hybrid") {
@@ -194,7 +200,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
       const hits = await client.search.query(commonInput);
       return hits.map((hit) => ({ ...hit, matchSource: "keyword" as const }));
     },
-    enabled: open && parsedDebounced.textQuery.length > 0,
+    enabled: open && !isCommandMode && parsedDebounced.textQuery.length > 0,
   });
 
   const ingestUrlMutation = useMutation({
@@ -285,6 +291,19 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const { exportZip: handleExportZip } = useExportWorkspaceZip();
 
   const docs = useMemo(() => recentDocsQuery.data ?? [], [recentDocsQuery.data]);
+  const availableQuickTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of docs) {
+      if (d.trashedAt !== null) continue;
+      for (const tag of d.tags) {
+        counts.set(tag, (counts.get(tag) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 6)
+      .map(([tag]) => tag);
+  }, [docs]);
   const docById = useMemo(() => new Map(docs.map((d) => [d.id, d])), [docs]);
   const spaceNameById = useMemo(
     () => new Map(activeSpaces.map((s) => [s.id, s.name])),
@@ -324,6 +343,9 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     if (effectiveScopeSpace) {
       active = active.filter((d) => d.spaceId === effectiveScopeSpace.id);
     }
+    if (quickTagFilter) {
+      active = active.filter((d) => d.tags.some((tag) => tagMatchesFilter(tag, quickTagFilter)));
+    }
     if (!parsedLive.hasStructuredFilters && !parsedLive.textQuery) {
       const filtered =
         lockedSpace?.slug === "daily" ? active : active.filter((d) => !isBlankDailyDoc(d));
@@ -338,6 +360,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   }, [
     docs,
     effectiveScopeSpace,
+    quickTagFilter,
     filterContext,
     lockedSpace?.slug,
     parsedLive,
@@ -345,11 +368,14 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   ]);
 
   const filteredSearchHits = useMemo(() => {
-    if (parsedDebounced.textQuery.length === 0) return [];
+    if (isCommandMode || parsedDebounced.textQuery.length === 0) return [];
     const hits = searchQuery.data ?? [];
     return hits.filter((hit) => {
       const doc = docById.get(hit.documentId);
       if (effectiveScopeSpace && hit.spaceId !== effectiveScopeSpace.id) {
+        return false;
+      }
+      if (quickTagFilter && !hit.tags.some((tag) => tagMatchesFilter(tag, quickTagFilter))) {
         return false;
       }
       if (parsedLive.unreadOnly && !doc?.unreadAgentUpdate) {
@@ -374,11 +400,13 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   }, [
     docById,
     effectiveScopeSpace,
+    isCommandMode,
     parsedDebounced.textQuery.length,
     parsedLive.spaceQuery,
     parsedLive.tags,
     parsedLive.unreadOnly,
     parsedLive.waitingOnly,
+    quickTagFilter,
     searchQuery.data,
     spaceNameById,
     spaceSlugById,
@@ -389,6 +417,15 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     const chips: CommandPaletteFilterChip[] = [];
     for (const tag of parsedLive.tags) {
       chips.push({ key: `tag:${tag}`, label: t("command.filterChipTag", { tag }) });
+    }
+    if (
+      quickTagFilter &&
+      !parsedLive.tags.some((tag) => tagMatchesFilter(tag, quickTagFilter))
+    ) {
+      chips.push({
+        key: `quick-tag:${quickTagFilter}`,
+        label: t("command.filterChipTag", { tag: quickTagFilter }),
+      });
     }
     if (parsedLive.spaceQuery) {
       chips.push({
@@ -409,7 +446,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
       chips.push({ key: "@waiting", label: t("command.filterChipWaiting") });
     }
     return chips;
-  }, [parsedLive, resolvedSpace, t]);
+  }, [parsedLive, quickTagFilter, resolvedSpace, t]);
 
   const handleSelectHit = async (hit: CommandPaletteSearchHit): Promise<void> => {
     recordRecentDocVisit(hit.documentId);
@@ -540,10 +577,14 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   );
 
   const handleBackspaceEmpty = useCallback((): boolean => {
+    if (quickTagFilter) {
+      setQuickTagFilter(null);
+      return true;
+    }
     if (!lockedSpaceId) return false;
     setLockedSpaceId(null);
     return true;
-  }, [lockedSpaceId]);
+  }, [lockedSpaceId, quickTagFilter]);
 
   return {
     t,
@@ -557,6 +598,11 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     dispatchTarget,
     setDispatchTarget,
     lockedSpace,
+    lockedSpaceId,
+    setLockedSpaceId,
+    quickTagFilter,
+    setQuickTagFilter,
+    availableQuickTags,
     todoQuickAddText,
     activeSpaces,
     parsedLive,

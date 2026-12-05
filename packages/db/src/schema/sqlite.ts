@@ -113,6 +113,7 @@ export const documentTriage = sqliteTable(
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
     snoozedUntil: text("snoozed_until"),
     markedUnread: integer("marked_unread", { mode: "boolean" }).notNull().default(false),
+    noteMarkdown: text("note_markdown"),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [
@@ -324,6 +325,8 @@ export const attachments = sqliteTable(
     sha256: text("sha256").notNull(),
     storageKey: text("storage_key").notNull(),
     filename: text("filename").notNull(),
+    extractedText: text("extracted_text"),
+    extractionStatus: text("extraction_status").notNull().default("none"),
     createdAt: text("created_at").notNull(),
   },
   (table) => [index("idx_attachments_workspace_doc").on(table.workspaceId, table.documentId)],
@@ -359,6 +362,16 @@ export const documentHighlights = sqliteTable(
       table.workspaceId,
       table.documentId,
       table.status,
+    ),
+    index("idx_document_highlights_workspace_status_updated").on(
+      table.workspaceId,
+      table.status,
+      table.updatedAt,
+    ),
+    index("idx_document_highlights_workspace_color_updated").on(
+      table.workspaceId,
+      table.color,
+      table.updatedAt,
     ),
   ],
 );
@@ -718,6 +731,8 @@ export const contextPacks = sqliteTable(
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
     rulesJson: text("rules_json").notNull().default("{}"),
+    summaryOnlyDocIdsJson: text("summary_only_doc_ids_json").notNull().default("[]"),
+    excludedDocIdsJson: text("excluded_doc_ids_json").notNull().default("[]"),
     maxTokens: integer("max_tokens").notNull().default(12000),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),

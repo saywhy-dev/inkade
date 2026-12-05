@@ -455,9 +455,19 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
     upsert_task: async (principal, args, ctx) => ({
       ...(await services.task.upsertTask(principal, args, ctx)),
     }),
-    list_highlights: async (principal, args) => ({
-      highlights: await services.highlight.listHighlights(principal, args.documentId),
-    }),
+    list_highlights: async (principal, args) => {
+      if (args.documentId) {
+        return {
+          highlights: await services.highlight.listHighlights(principal, args.documentId),
+        };
+      }
+      const res = await services.highlight.listWorkspaceHighlights(principal, args);
+      return {
+        highlights: res.highlights,
+        total: res.total,
+        hasMore: res.hasMore,
+      };
+    },
     create_highlight: async (principal, args) => {
       const { documentId, ...input } = args;
       return {

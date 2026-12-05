@@ -1,10 +1,15 @@
 import { describe, expect, it } from "bun:test";
-import { asDocumentId, asOutlineNodeId, asThreadBindingId, type OutlineNode } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asThreadBindingId,
+  parseIndentedMarkdownToOutlineEntries,
+  type OutlineNode,
+} from "@inkade/core";
 import {
   isNodeBindingProtected,
   outlineToProseMirrorDoc,
   parsedEntriesToProseMirrorItems,
-  parseIndentedMarkdownToOutlineEntries,
   prosemirrorToOutlineBatchOps,
 } from "./outline-diff-ops.ts";
 import { getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";

@@ -602,9 +602,10 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     // /ask grounded question -> [1] citation -> jump to source document
     await page.goto("/ask");
-    await page
-      .getByPlaceholder("向知识库提问，例如：上周会议决定的发布节奏是什么？")
-      .fill(`OramaRetrievalAnchor${suffix}`);
+    const askComposer = page.locator('[data-testid="ask-inkade-composer"] .ProseMirror');
+    await expect(askComposer).toBeVisible();
+    await askComposer.click();
+    await page.keyboard.insertText(`OramaRetrievalAnchor${suffix}`);
     const askResp = page.waitForResponse(
       (res) => res.url().includes("/api/v1/ask") && res.status() === 200,
     );

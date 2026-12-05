@@ -20,6 +20,7 @@ export interface SidebarNavLinkProps {
   readonly icon: React.ReactNode;
   readonly active: boolean;
   readonly badge?: string | undefined;
+  readonly badgeDot?: boolean | undefined;
   readonly badgeVariant?: "secondary" | "warning" | undefined;
   readonly shortcut?: string | undefined;
   readonly onNavigate?: (() => void) | undefined;
@@ -31,6 +32,7 @@ export function SidebarNavLink({
   icon,
   active,
   badge,
+  badgeDot = false,
   badgeVariant = "secondary",
   shortcut,
   onNavigate,
@@ -62,6 +64,14 @@ export function SidebarNavLink({
           <Badge size="sm" variant={badgeVariant}>
             {badge}
           </Badge>
+        ) : badgeDot ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              badgeVariant === "warning" ? "bg-warning" : "bg-primary",
+            )}
+          />
         ) : null}
       </span>
     </Link>

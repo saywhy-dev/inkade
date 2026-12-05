@@ -2,8 +2,10 @@ import type { Hono } from "hono";
 import {
   asDocumentId,
   asHighlightId,
+  batchSendHighlightsInputSchema,
   createDocumentHighlightInputSchema,
   createHighlightCommentInputSchema,
+  listWorkspaceHighlightsQuerySchema,
   sendHighlightToAgentInputSchema,
   updateDocumentHighlightInputSchema,
 } from "@inkade/core";
@@ -18,6 +20,18 @@ export function registerHighlightRoutes(
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
 ): void {
+  router.get(
+    "/highlights",
+    zValidate("query", listWorkspaceHighlightsQuerySchema),
+    async (c) => {
+      const result = await services.highlight.listWorkspaceHighlights(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return c.json(result);
+    },
+  );
+
   router.get("/documents/:id/highlights", async (c) => {
     const result = await dispatcher.dispatch({
       op: "list_highlights",
@@ -99,6 +113,20 @@ export function registerHighlightRoutes(
         c.req.valid("json"),
       );
       return c.json(result, 201);
+    },
+  );
+
+  router.post(
+    "/documents/:id/highlights/batch-send",
+    zValidate("json", batchSendHighlightsInputSchema),
+    async (c) => {
+      const result = await services.highlight.batchSendHighlights(
+        c.get("principal"),
+        asDocumentId(c.req.param("id")),
+        c.req.valid("json"),
+        c.get("execCtx"),
+      );
+      return c.json(result);
     },
   );
 

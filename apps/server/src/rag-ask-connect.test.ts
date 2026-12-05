@@ -215,9 +215,10 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     });
     const researchSdk = createInkadeClient({ baseUrl, token: researchToken.rawToken });
 
-    // 1) Offline fallback mode streams citations & grounded summary cleanly without configured LLM
+    // 1) Offline fallback mode streams stage events + citations & grounded summary cleanly without configured LLM
     let metaFallback = false;
     const offlineDeltas: string[] = [];
+    const offlineStages: Array<{ readonly id: string; readonly status: string }> = [];
     const offlineRes = await researchSdk.ai.askStream(
       {
         question: "How does Orama hybrid scoring work?",
@@ -225,6 +226,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
         mode: "hybrid",
       },
       {
+        onStage: (step) => offlineStages.push({ id: step.id, status: step.status }),
         onMeta: (m) => {
           metaFallback = m.fallbackMode;
         },
@@ -237,6 +239,33 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     expect(offlineRes.citations.some((c) => c.docId === docPrivate.id)).toBe(false);
     expect(offlineRes.fullText).toContain("[1]");
     expect(offlineDeltas.length).toBeGreaterThan(0);
+    expect(offlineStages.map((s) => `${s.id}:${s.status}`)).toEqual([
+      "scope:completed",
+      "retrieve:running",
+      "retrieve:completed",
+      "synthesize:running",
+      "synthesize:completed",
+    ]);
+
+    // 1b) Passing a task-target SavedView into Ask is rejected cleanly
+    const taskSavedView = await adminSdk.savedViews.create({
+      name: "Today Tasks Only",
+      filter: {
+        target: "tasks",
+        taskFilter: { group: "today", status: "open" },
+      },
+    });
+    let taskViewErr: unknown = null;
+    try {
+      await researchSdk.ai.askStream({
+        question: "Summarize these tasks?",
+        context: { mode: "savedView", savedViewId: taskSavedView.id },
+      });
+    } catch (err) {
+      taskViewErr = err;
+    }
+    expect(taskViewErr).toBeInstanceOf(InkadeApiError);
+    expect((taskViewErr as InkadeApiError).status).toBe(400);
 
     // 2) Cross-space Ask context request is rejected with 403 FORBIDDEN
     let forbiddenErr: unknown = null;

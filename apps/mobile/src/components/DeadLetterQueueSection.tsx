@@ -19,7 +19,7 @@ export interface DeadLetterQueueSectionProps {
 function summarizeMutationTitle(mutation: OfflineQueuedMutation): string {
   switch (mutation.kind) {
     case "create_document":
-      return mutation.input.title;
+      return mutation.input.title?.trim() || mutation.id;
     case "update_document":
       return mutation.input.title ?? mutation.documentId;
     case "daily_append":

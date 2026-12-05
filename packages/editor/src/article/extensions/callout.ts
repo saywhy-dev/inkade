@@ -1,5 +1,5 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
-import type { GfmCalloutKind } from "../../core/markdown-pipeline.ts";
+import type { GfmCalloutKind } from "../../markdown/syntax.ts";
 import { CalloutNodeView } from "../node-views/CalloutNodeView.tsx";
 
 function normalizeCalloutKind(raw: unknown): GfmCalloutKind {

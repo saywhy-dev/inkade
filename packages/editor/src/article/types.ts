@@ -71,10 +71,15 @@ export interface ArticleEditorHandle {
   readonly getMode: () => "rich" | "source";
   readonly setMode: (mode: "rich" | "source") => void;
   readonly toggleToolbar: () => void;
+  readonly replaceRangeWithWikilink?: (
+    range: { readonly from: number; readonly to: number },
+    target: string,
+  ) => void;
 }
 
 export interface ArticleEditorProps {
   readonly document: Pick<DocumentRecord, "id" | "title" | "version" | "contentMarkdown" | "kind">;
+  readonly editorSessionKey?: string | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly workspaceDocs?: readonly (Pick<
     DocumentRecord,
@@ -117,6 +122,11 @@ export interface ArticleEditorProps {
   readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
+  readonly onExtractBlockToDocument?: ((payload: {
+    readonly markdown: string;
+    readonly titleHint: string;
+    readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
+  }) => void) | undefined;
   readonly onDispatchAde?: ((payload: {
     readonly anchor: SelectionAnchor;
     readonly instruction?: string | undefined;

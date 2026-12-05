@@ -271,6 +271,21 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
       contentMarkdown: "Points back to [[Local First Garden Essay]]",
     });
 
+    // Private triage.noteMarkdown & untitled documents: noteMarkdown must NEVER leak publicly,
+    // and untitled documents must resolve a non-empty fallback title in Garden/RSS/Share payloads.
+    await adminSdk.documents.update(publicArticle.id, {
+      triage: { noteMarkdown: "PRIVATE_TRIAGE_SECRET_NOTE" },
+    });
+    const untitledPublicDoc = await adminSdk.documents.create({
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "",
+      contentMarkdown: "First line fallback for untitled garden note",
+    });
+    const sharedUntitled = await adminSdk.shareLinks.create({
+      documentId: untitledPublicDoc.id,
+    });
+
     // Private Inbox note referencing publicArticle + trashed & system docs must NEVER leak to guests
     const privateInboxDoc = await adminSdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.inbox,
@@ -347,16 +362,28 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     expect(publicPayloadText).not.toContain("SYSTEM_ROLE_SHOULD_NOT_APPEAR");
     expect(publicPayloadText).not.toContain("Deleted Garden Draft");
     expect(publicPayloadText).not.toContain("System Backing Doc");
+    expect(publicPayloadText).not.toContain("PRIVATE_TRIAGE_SECRET_NOTE");
 
     const guestSdk = createInkadeClient({ baseUrl: baseUrl });
     const siteData = await guestSdk.publicSites.getPublic("research-notes");
     const publishedIds = new Set(siteData.documents.map((d) => d.id));
     expect(publishedIds.has(publicArticle.id)).toBe(true);
     expect(publishedIds.has(publicSubOutline.id)).toBe(true);
+    expect(publishedIds.has(untitledPublicDoc.id)).toBe(true);
     expect(publishedIds.has(privateInboxDoc.id)).toBe(false);
     expect(publishedIds.has(trashedResearch.id)).toBe(false);
     expect(publishedIds.has(systemDoc.id)).toBe(false);
     expect(siteData.spaces.some((s) => s.id === subSpace.id)).toBe(true);
+    expect(siteData.documents.find((d) => d.id === untitledPublicDoc.id)?.title).toBe(
+      "First line fallback for untitled garden note",
+    );
+
+    const shareRes = await fetch(`${baseUrl}/api/v1/public/shares/${sharedUntitled.token}`);
+    expect(shareRes.status).toBe(200);
+    const shareText = await shareRes.text();
+    expect(shareText).not.toContain("PRIVATE_TRIAGE_SECRET_NOTE");
+    const shareJson = JSON.parse(shareText) as { document: { title: string } };
+    expect(shareJson.document.title).toBe("First line fallback for untitled garden note");
 
     const docDetailPayload = await guestSdk.publicSites.getPublicDoc(
       "research-notes",
@@ -376,6 +403,8 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     expect(snapshotIds.has(privateInboxDoc.id)).toBe(false);
     expect(snapshotIds.has(trashedResearch.id)).toBe(false);
     expect(snapshotIds.has(systemDoc.id)).toBe(false);
+
+    expect(JSON.stringify(docDetailPayload)).not.toContain("PRIVATE_TRIAGE_SECRET_NOTE");
 
     // RSS 2.0 and Atom feeds work unauthenticated via `feed`
     const rssRes = await fetch(`${baseUrl}/site/research-notes/feed.xml`);

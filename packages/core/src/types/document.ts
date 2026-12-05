@@ -47,12 +47,14 @@ export interface DocumentTriageState {
   readonly archived: boolean;
   readonly snoozedUntil: string | null;
   readonly markedUnread: boolean;
+  readonly noteMarkdown?: string | null | undefined;
 }
 
 export const documentTriagePatchSchema = z.object({
   archived: z.boolean().optional(),
   snoozedUntil: isoTimestampSchema.nullable().optional(),
   markedUnread: z.boolean().optional(),
+  noteMarkdown: z.string().max(10000).nullable().optional(),
 });
 export type DocumentTriagePatch = z.infer<typeof documentTriagePatchSchema>;
 
@@ -156,6 +158,67 @@ export function isSystemInternalDocument(doc: {
   );
 }
 
+export interface DocumentDisplayTitleInput {
+  readonly title?: string | null | undefined;
+  readonly excerpt?: string | null | undefined;
+  readonly contentText?: string | null | undefined;
+}
+
+/**
+ * Resolves a human-friendly display title when a document has an empty stored title:
+ * 1. Explicit non-empty `title`
+ * 2. Cleaned first non-empty line of `excerpt` or `contentText` (up to 60 chars)
+ * 3. Localized fallback label (`untitledLabel`, default `"Untitled"`)
+ */
+export function resolveDocumentDisplayTitle(
+  doc: DocumentDisplayTitleInput,
+  fallbackUntitled = "Untitled",
+): string {
+  const trimmedTitle = doc.title?.trim() ?? "";
+  if (trimmedTitle.length > 0) {
+    return trimmedTitle;
+  }
+
+  const candidateSource = doc.excerpt ?? doc.contentText ?? "";
+  for (const rawLine of candidateSource.replace(/\r\n?/g, "\n").split("\n")) {
+    const cleaned = rawLine
+      .trim()
+      .replace(/^(?:#{1,6}\s+|>\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?)/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned.length > 0) {
+      return cleaned.length > 60 ? `${cleaned.slice(0, 59)}…` : cleaned;
+    }
+  }
+
+  return fallbackUntitled;
+}
+
+/**
+ * Strips a leading `# Title` heading from Markdown when it matches the document's
+ * canonical title, preventing duplicated H1s when the page renders an inline title.
+ */
+export function stripLeadingDuplicateTitle(markdown: string, title: string): string {
+  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeTitle = typeof title === "string" ? title : "";
+  if (!safeTitle.trim()) return safeMarkdown;
+  const lines = safeMarkdown.split("\n");
+  let idx = 0;
+  while (idx < lines.length && lines[idx]?.trim() === "") {
+    idx += 1;
+  }
+  const first = lines[idx]?.trim() ?? "";
+  const match = /^#\s+(.+?)\s*#*\s*$/.exec(first);
+  if (match && match[1]?.trim().toLowerCase() === safeTitle.trim().toLowerCase()) {
+    const rest = lines.slice(idx + 1);
+    while (rest.length > 0 && rest[0]?.trim() === "") {
+      rest.shift();
+    }
+    return rest.join("\n");
+  }
+  return safeMarkdown;
+}
+
 export interface DocumentLink {
   readonly id: LinkId;
   readonly workspaceId: WorkspaceId;
@@ -251,6 +314,32 @@ export interface HighlightCommentThread {
   readonly comments: readonly HighlightComment[];
 }
 
+export interface WorkspaceHighlightItem extends DocumentHighlight {
+  readonly documentTitle: string;
+  readonly documentKind: DocumentKind;
+  readonly spaceId: SpaceId;
+  readonly documentTags: readonly string[];
+}
+
+export interface WorkspaceHighlightsPageResponse {
+  readonly highlights: readonly WorkspaceHighlightItem[];
+  readonly total: number;
+  readonly hasMore: boolean;
+}
+
+export const listWorkspaceHighlightsQuerySchema = z.object({
+  spaceId: spaceIdSchema.optional(),
+  tag: z.string().trim().min(1).max(120).optional(),
+  color: highlightColorSchema.optional(),
+  status: z.enum(["all", "open", "resolved"]).optional(),
+  kind: documentKindSchema.optional(),
+  query: z.string().trim().max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).max(50_000).optional(),
+});
+export type ListWorkspaceHighlightsQuery = z.input<typeof listWorkspaceHighlightsQuerySchema>;
+export type ParsedListWorkspaceHighlightsQuery = z.infer<typeof listWorkspaceHighlightsQuerySchema>;
+
 export const VIEWER_CONTEXT_VIEW_MODES = ["reader", "editor", "outline", "diff"] as const;
 export type ViewerContextViewMode = (typeof VIEWER_CONTEXT_VIEW_MODES)[number];
 export const viewerContextViewModeSchema = z.enum(VIEWER_CONTEXT_VIEW_MODES);
@@ -285,6 +374,21 @@ export interface SendHighlightToAgentResult {
   readonly comments: readonly HighlightComment[];
   readonly wakeEvent: WakeEnvelope;
   readonly deliveryTarget: HighlightWakeDeliveryTarget;
+}
+
+export const BATCH_SEND_HIGHLIGHTS_MODES = ["agent_dispatch", "ai_rewrite"] as const;
+export type BatchSendHighlightsMode = (typeof BATCH_SEND_HIGHLIGHTS_MODES)[number];
+export const batchSendHighlightsModeSchema = z.enum(BATCH_SEND_HIGHLIGHTS_MODES);
+
+export interface BatchSendHighlightsResult {
+  readonly mode: BatchSendHighlightsMode;
+  readonly documentId: DocumentId;
+  readonly matchedHighlightIds: readonly HighlightId[];
+  readonly markdownSummary: string;
+  readonly wakeEvent?: WakeEnvelope | undefined;
+  readonly deliveryTarget?: HighlightWakeDeliveryTarget | undefined;
+  readonly batchId?: AuditBatchId | undefined;
+  readonly updatedDocument?: DocumentRecord | undefined;
 }
 
 export interface ShareLink {
@@ -369,7 +473,7 @@ export interface DocumentGraph {
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
-  title: z.string().trim().min(1).max(300),
+  title: z.string().trim().max(300).default(""),
   slug: z.string().trim().min(1).max(160).optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().default(""),
@@ -384,7 +488,7 @@ export type ParsedCreateDocumentInput = z.infer<typeof createDocumentInputSchema
 
 export const updateDocumentInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
-  title: z.string().trim().min(1).max(300).optional(),
+  title: z.string().trim().max(300).optional(),
   slug: z.string().trim().min(1).max(160).optional(),
   contentMarkdown: z.string().optional(),
   tags: z.array(z.string().trim().min(1)).optional(),
@@ -496,6 +600,18 @@ export const sendHighlightToAgentInputSchema = z.object({
 });
 export type SendHighlightToAgentInput = z.input<typeof sendHighlightToAgentInputSchema>;
 export type ParsedSendHighlightToAgentInput = z.infer<typeof sendHighlightToAgentInputSchema>;
+
+export const batchSendHighlightsInputSchema = z.object({
+  highlightIds: z.array(highlightIdSchema).min(1).max(50),
+  mode: batchSendHighlightsModeSchema.default("agent_dispatch"),
+  bindingId: threadBindingIdSchema.nullable().optional(),
+  bridgeSessionId: bridgeSessionIdSchema.nullable().optional(),
+  instruction: z.string().trim().max(4000).optional(),
+  senderType: z.enum(["owner", "collaborator"]).optional(),
+  senderName: z.string().trim().min(1).max(120).optional(),
+});
+export type BatchSendHighlightsInput = z.input<typeof batchSendHighlightsInputSchema>;
+export type ParsedBatchSendHighlightsInput = z.infer<typeof batchSendHighlightsInputSchema>;
 
 export const updateViewerContextInputSchema = z.object({
   documentId: documentIdSchema.nullable(),

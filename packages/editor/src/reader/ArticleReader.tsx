@@ -90,12 +90,16 @@ export interface ArticleReaderProps {
 
 function ReaderMarginaliaSlot({
   mode,
+  docTitle,
+  docMarkdown,
   highlights,
   bindings,
   commentsByHighlightId,
   bridgeSessions,
   anchorPositions,
   activeHighlightId,
+  hoveredHighlightId,
+  onHoverHighlight,
   statusFilter,
   sendingHighlightId,
   replyingHighlightId,
@@ -106,12 +110,16 @@ function ReaderMarginaliaSlot({
   onJumpToHighlight,
 }: {
   readonly mode: "inline" | "rail";
+  readonly docTitle: string;
+  readonly docMarkdown: string;
   readonly highlights: readonly DocumentHighlight[];
   readonly bindings: readonly AdeThreadBinding[];
   readonly commentsByHighlightId: Readonly<Record<string, readonly HighlightComment[]>> | undefined;
   readonly bridgeSessions: readonly BridgeSessionRecord[] | undefined;
   readonly anchorPositions: ReturnType<typeof useReaderInteractions>["anchorPositions"];
   readonly activeHighlightId: HighlightId | null;
+  readonly hoveredHighlightId: HighlightId | null;
+  readonly onHoverHighlight: (hlId: HighlightId | null) => void;
   readonly statusFilter: MarginaliaStatusFilter | undefined;
   readonly sendingHighlightId: HighlightId | null | undefined;
   readonly replyingHighlightId: HighlightId | null | undefined;
@@ -125,14 +133,20 @@ function ReaderMarginaliaSlot({
     <MarginaliaOverlay
       activeHighlightId={activeHighlightId}
       anchorPositions={anchorPositions}
+      batchSending={agentActions?.batchSendingHighlights}
       bindings={bindings}
       bridgeSessions={bridgeSessions}
       commentsByHighlightId={commentsByHighlightId}
       deliveryReceipts={deliveryReceipts}
+      docMarkdown={docMarkdown}
+      docTitle={docTitle}
       highlights={highlights}
+      hoveredHighlightId={hoveredHighlightId}
       mode={mode}
       onAddComment={highlightActions?.onAddComment}
       onAskFromHighlight={agentActions?.onAskAgent ? (hl) => agentActions.onAskAgent?.({ quote: hl.quote }) : undefined}
+      onBatchSendHighlights={agentActions?.onBatchSendHighlights}
+      onHoverHighlight={onHoverHighlight}
       onDeleteHighlight={highlightActions?.onDelete}
       onOpenBinding={agentActions?.onOpenBinding}
       onReopenHighlight={highlightActions?.onReopen}
@@ -304,12 +318,16 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const paperMode = ctrl.prefs.paper;
   const hasMarginalia = highlights.length > 0 || bindings.some((b) => Boolean(b.selectionAnchor?.quote));
   const marginaliaProps = {
+    docTitle: doc.title,
+    docMarkdown: doc.contentMarkdown,
     highlights,
     bindings,
     commentsByHighlightId,
     bridgeSessions,
     anchorPositions: interactions.anchorPositions,
     activeHighlightId: interactions.activeHighlightId,
+    hoveredHighlightId: interactions.hoveredHighlightId,
+    onHoverHighlight: interactions.setHoveredHighlightId,
     statusFilter,
     sendingHighlightId,
     replyingHighlightId,
@@ -350,6 +368,15 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
               }
             }}
             onKeyUp={interactions.updateSelectionToolbar}
+            onMouseLeave={() => interactions.setHoveredHighlightId(null)}
+            onMouseOver={(e) => {
+              const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+                "mark[data-highlight-id]",
+              );
+              const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
+              const nextId = hlId ? asHighlightId(hlId) : null;
+              interactions.setHoveredHighlightId((prev) => (prev === nextId ? prev : nextId));
+            }}
             onMouseUp={interactions.updateSelectionToolbar}
             ref={ctrl.proseRef}
           >
@@ -361,7 +388,11 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
               <MemoizedMarkdownProse bindings={bindings} docsByKey={ctrl.docsByKey} embeddedViewSnapshots={embeddedViewSnapshots} onCreateMissingDoc={navigationActions?.onCreateMissingDoc} onIssueArtifactTicket={artifactActions?.onIssueArtifactTicket} onOpenBinding={agentActions?.onOpenBinding} onOpenBindingById={ctrl.handleOpenBindingById} onOpenDocument={navigationActions?.onOpenDocument} onOpenSecuritySettings={navigationActions?.onOpenSecuritySettings} onOpenWikilink={navigationActions?.onOpenWikilink} onQueryInkadeView={artifactActions?.onQueryInkadeView} onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment} paperMode={paperMode} renderedMarkdown={ctrl.renderedMarkdown} spaceById={ctrl.spaceById} spaces={spaces} theme={theme} workspaceDocs={workspaceDocs} />
             </div>
           </div>
-          {!showMarginaliaRail && hasMarginalia && <ReaderMarginaliaSlot mode="inline" {...marginaliaProps} />}
+          {hasMarginalia && (
+            <div className={showMarginaliaRail ? "xl:hidden" : undefined}>
+              <ReaderMarginaliaSlot mode="inline" {...marginaliaProps} />
+            </div>
+          )}
         </article>
         {showMarginaliaRail && hasMarginalia ? (
           <div className="hidden flex-col gap-6 xl:flex"><ReaderMarginaliaSlot mode="rail" {...marginaliaProps} /></div>

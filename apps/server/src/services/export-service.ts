@@ -5,6 +5,7 @@ import {
   formatUtcIsoDate,
   parseMarkdownWithFrontmatter,
   renderOutlineNodesToMarkdown,
+  resolveDocumentDisplayTitle,
   serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes,
   type DocxExportMediaAsset,
@@ -145,8 +146,9 @@ export class ExportService {
       }
     }
 
+    const displayTitle = resolveDocumentDisplayTitle(doc);
     const { bytes } = await buildDocxBytesFromMarkdown({
-      title: doc.title,
+      title: displayTitle,
       markdown: docxMarkdown,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
@@ -163,7 +165,7 @@ export class ExportService {
           documentId: doc.id,
           reversible: false,
           irreversibleReason: "Exported DOCX artifacts leave server control",
-          summary: `Exported "${doc.title}" as DOCX`,
+          summary: `Exported "${displayTitle}" as DOCX`,
         },
         ctx,
       )
@@ -204,7 +206,7 @@ export class ExportService {
           documentId: doc.id,
           reversible: false,
           irreversibleReason: "Exported Markdown artifacts leave server control",
-          summary: `Exported "${doc.title}" as Markdown`,
+          summary: `Exported "${resolveDocumentDisplayTitle(doc)}" as Markdown`,
         },
         ctx,
       )

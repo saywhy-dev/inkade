@@ -1,4 +1,10 @@
-export { ProseMirrorOutlineEditor } from "./ProseMirrorOutlineEditor.tsx";
+export {
+  parseIndentedMarkdownToOutlineEntries,
+  type ParsedMarkdownOutlineEntry,
+} from "@inkade/core";
+export {
+  ProseMirrorOutlineEditor,
+} from "./ProseMirrorOutlineEditor.tsx";
 export {
   countOutlineHiddenDescendants,
   createClientTempNodeId,
@@ -7,10 +13,8 @@ export {
   isMultiLineOutlinePaste,
   isNodeBindingProtected,
   outlineToProseMirrorDoc,
-  parseIndentedMarkdownToOutlineEntries,
   parsedEntriesToProseMirrorItems,
   prosemirrorToOutlineBatchOps,
-  type ParsedMarkdownOutlineEntry,
 } from "./outline-diff-ops.ts";
 export type {
   ActiveTrigger,
@@ -24,6 +28,7 @@ export type {
   OutlineLatestState,
   OutlineTriggerItem,
   PendingDeleteGuard,
+  ProseMirrorOutlineEditorHandle,
   ProseMirrorOutlineEditorProps,
   ProseMirrorWorkspaceDocSummary,
   SlashCommandId,

@@ -1,4 +1,6 @@
 import type {
+  ContextualRelatedInput,
+  ContextualRelatedResponse,
   ReindexSearchResult,
   SearchHit,
   SearchIndexStatus,
@@ -11,6 +13,7 @@ import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 export interface SearchResource {
   query(input: SearchQueryInput): Promise<readonly SearchHit[]>;
   semantic(input: SemanticSearchRequestInput): Promise<SemanticSearchResult>;
+  contextualRelated(input: ContextualRelatedInput): Promise<ContextualRelatedResponse>;
   indexStatus(): Promise<SearchIndexStatus>;
   reindex(): Promise<ReindexSearchResult>;
 }
@@ -33,6 +36,13 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
 
     semantic(input) {
       return transport.requestJson<SemanticSearchResult>("/api/v1/search/semantic", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+
+    contextualRelated(input) {
+      return transport.requestJson<ContextualRelatedResponse>("/api/v1/search/contextual-related", {
         method: "POST",
         body: JSON.stringify(input),
       });

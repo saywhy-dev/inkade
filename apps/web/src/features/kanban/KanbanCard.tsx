@@ -20,6 +20,7 @@ import { TargetIcon } from "@solar-icons/react/linear/target";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdeThreadChip } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Badge, Button, Checkbox, cn, TagPill } from "@inkade/ui";
 import { bindPragmaticDraggable } from "./pragmatic-dnd.ts";
 import {
@@ -119,11 +120,18 @@ export function KanbanCard({
                 node.checked === true && "text-muted-foreground line-through",
               )}
             >
-              {node.contentText || node.contentMarkdown || t("common.untitled")}
+              {node.contentMarkdown || node.contentText ? (
+                <InkadeInlineMarkdown
+                  hideTags
+                  text={node.contentMarkdown || node.contentText}
+                />
+              ) : (
+                t("common.untitled")
+              )}
             </p>
             {node.noteMarkdown && (
               <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                {node.noteText || node.noteMarkdown}
+                <InkadeInlineMarkdown text={node.noteMarkdown} />
               </p>
             )}
           </div>

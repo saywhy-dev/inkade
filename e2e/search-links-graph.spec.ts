@@ -81,7 +81,7 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
 
     // Natural date jump
     await cmdInput.fill("today");
-    await expect(page.getByText(/跳转每日大纲：/)).toBeVisible();
+    await expect(page.getByRole("listbox").getByText(/跳转每日大纲：/)).toBeVisible();
     await page.keyboard.press("Escape");
 
     // 2. Navigate to source article, verify wikilink Hover PreviewCard & click navigation

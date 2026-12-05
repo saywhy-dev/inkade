@@ -14,6 +14,7 @@ export const inkadeHighlightsDecorationKey = new PluginKey("inkadeHighlightsDeco
 export interface HighlightsDecorationOptions {
   readonly getHighlights: () => readonly DocumentHighlight[];
   readonly getActiveHighlightId: () => HighlightId | null;
+  readonly getHoveredHighlightId?: (() => HighlightId | null) | undefined;
 }
 
 interface TextSegment {
@@ -26,8 +27,10 @@ function buildHighlightDecorations(
   doc: PMNode,
   highlights: readonly DocumentHighlight[],
   activeHighlightId: HighlightId | null,
+  hoveredHighlightId: HighlightId | null = null,
 ): DecorationSet {
   if (highlights.length === 0) return DecorationSet.empty;
+  const focusedHighlightId = hoveredHighlightId ?? activeHighlightId;
 
   const segments: TextSegment[] = [];
   let fullText = "";
@@ -83,7 +86,8 @@ function buildHighlightDecorations(
           "data-inkade-mark": "true",
           "data-highlight-id": hl.id,
           "data-color": hl.color,
-          ...(activeHighlightId === hl.id ? { "data-active": "true" } : {}),
+          ...(focusedHighlightId === hl.id ? { "data-active": "true" } : {}),
+          ...(focusedHighlightId && focusedHighlightId !== hl.id ? { "data-dimmed": "true" } : {}),
         }),
       );
     }
@@ -99,14 +103,16 @@ export const InkadeHighlightsDecorationExtension = Extension.create<HighlightsDe
     return {
       getHighlights: () => [],
       getActiveHighlightId: () => null,
+      getHoveredHighlightId: () => null,
     };
   },
 
   addProseMirrorPlugins() {
-    const { getHighlights, getActiveHighlightId } = this.options;
+    const { getHighlights, getActiveHighlightId, getHoveredHighlightId } = this.options;
     let cachedDoc: PMNode | null = null;
     let cachedHighlights: readonly DocumentHighlight[] | null = null;
     let cachedActiveId: string | null = null;
+    let cachedHoveredId: string | null = null;
     let cachedDecos = DecorationSet.empty;
 
     return [
@@ -116,17 +122,20 @@ export const InkadeHighlightsDecorationExtension = Extension.create<HighlightsDe
           decorations(state) {
             const highlights = getHighlights();
             const activeId = getActiveHighlightId();
+            const hoveredId = getHoveredHighlightId?.() ?? null;
             if (
               cachedDoc === state.doc &&
               cachedHighlights === highlights &&
-              cachedActiveId === activeId
+              cachedActiveId === activeId &&
+              cachedHoveredId === hoveredId
             ) {
               return cachedDecos;
             }
             cachedDoc = state.doc;
             cachedHighlights = highlights;
             cachedActiveId = activeId;
-            cachedDecos = buildHighlightDecorations(state.doc, highlights, activeId);
+            cachedHoveredId = hoveredId;
+            cachedDecos = buildHighlightDecorations(state.doc, highlights, activeId, hoveredId);
             return cachedDecos;
           },
         },

@@ -12,7 +12,7 @@ import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
 import { useState } from "react";
 import { cn, GlideHighlight, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import type { GfmCalloutKind } from "../../core/markdown-pipeline.ts";
+import type { GfmCalloutKind } from "../../markdown/syntax.ts";
 import { useEditorSurface } from "../context.tsx";
 
 export const CALLOUT_KINDS: readonly GfmCalloutKind[] = [

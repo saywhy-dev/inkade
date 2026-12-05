@@ -1,6 +1,15 @@
 "use client";
 
-import type { DocumentId, DocumentKind, DocumentRecord, SearchHit } from "@inkade/core";
+import {
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentSummary,
+  type SearchHit,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import { DocumentHoverPreviewCard } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { CommandIcon } from "@solar-icons/react/linear/command";
@@ -82,7 +91,10 @@ export type CommandPaletteEntry =
       readonly id: string;
       readonly entryType: "document";
       readonly label: string;
-      readonly document: Pick<DocumentRecord, "id" | "title" | "kind" | "spaceId" | "updatedAt">;
+      readonly document: Pick<
+        DocumentSummary,
+        "id" | "title" | "slug" | "kind" | "spaceId" | "tags" | "excerpt" | "updatedAt"
+      >;
     }
   | {
       readonly id: string;
@@ -128,9 +140,15 @@ export interface CommandPaletteProps {
   readonly onBackspaceEmpty?: (() => boolean) | undefined;
   readonly searchHits?: readonly CommandPaletteSearchHit[] | undefined;
   readonly recentDocuments?: readonly Pick<
-    DocumentRecord,
-    "id" | "title" | "kind" | "spaceId" | "updatedAt"
+    DocumentSummary,
+    "id" | "title" | "slug" | "kind" | "spaceId" | "tags" | "excerpt" | "updatedAt"
   >[] | undefined;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly selectedSpaceId?: SpaceId | null | undefined;
+  readonly onToggleSpace?: ((spaceId: SpaceId) => void) | undefined;
+  readonly availableTags?: readonly string[] | undefined;
+  readonly selectedTag?: string | null | undefined;
+  readonly onToggleTag?: ((tag: string) => void) | undefined;
   readonly bypassDocumentFilter?: boolean | undefined;
   readonly actions?: readonly CommandPaletteAction[] | undefined;
   readonly extraGroups?: readonly CommandPaletteGroup[] | undefined;
@@ -157,21 +175,31 @@ function extractHighlightedEntryId(value: unknown): string | null {
 
 function getEntryDocumentTarget(
   entry: InternalCommandPaletteEntry | null,
+  untitledFallback: string,
 ): { readonly documentId: DocumentId; readonly title: string } | null {
   if (!entry) return null;
   if (entry.entryType === "hit") {
-    return { documentId: entry.hit.documentId, title: entry.hit.title };
+    return { documentId: entry.hit.documentId, title: entry.hit.title.trim() || untitledFallback };
   }
   if (entry.entryType === "document") {
-    return { documentId: entry.document.id, title: entry.document.title };
+    return {
+      documentId: entry.document.id,
+      title: resolveDocumentDisplayTitle(entry.document, untitledFallback),
+    };
   }
   return null;
 }
 
-function HighlightedSnippet({ snippet }: { snippet: string }): React.ReactElement {
+function HighlightedSnippet({
+  snippet,
+  className,
+}: {
+  snippet: string;
+  className?: string | undefined;
+}): React.ReactElement {
   const segments = useMemo(() => parseHighlightSegments(snippet), [snippet]);
   return (
-    <span className="line-clamp-1 text-xs text-muted-foreground">
+    <span className={cn("line-clamp-1 text-xs text-muted-foreground", className)}>
       {segments.map((seg, idx) =>
         seg.highlighted ? (
           <mark className="inkade-highlight" key={idx}>
@@ -197,6 +225,12 @@ export function CommandPalette({
   onBackspaceEmpty,
   searchHits = [],
   recentDocuments = [],
+  spaces = [],
+  selectedSpaceId = null,
+  onToggleSpace,
+  availableTags = [],
+  selectedTag = null,
+  onToggleTag,
   bypassDocumentFilter = false,
   actions = [],
   extraGroups = [],
@@ -214,8 +248,21 @@ export function CommandPalette({
 }: CommandPaletteProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [highlightedEntryId, setHighlightedEntryId] = useState<string | null>(null);
-  const normalizedFilter = (filterText ?? query).trim().toLowerCase();
+  const trimmedStart = query.trimStart();
+  const isCommandMode = trimmedStart.startsWith("/");
+  const normalizedFilter = isCommandMode
+    ? trimmedStart.slice(1).trim().toLowerCase()
+    : (filterText ?? query).trim().toLowerCase();
   const resolvedPlaceholder = placeholder ?? t("command.placeholder");
+
+  const docById = useMemo(
+    () => new Map(recentDocuments.map((d) => [d.id, d])),
+    [recentDocuments],
+  );
+  const spaceById = useMemo(
+    () => new Map(spaces.map((s) => [s.id, s])),
+    [spaces],
+  );
 
   useEffect(() => {
     if (!open) {
@@ -232,61 +279,67 @@ export function CommandPalette({
   const groups = useMemo<InternalCommandPaletteGroup[]>(() => {
     const result: InternalCommandPaletteGroup[] = [];
 
-    if (urlClipAction) {
-      result.push({
-        value: t("command.groupUrlClip"),
-        items: [
-          {
-            id: `url-clip:${urlClipAction.url}`,
-            entryType: "url-clip",
-            label: urlClipAction.label,
-            urlClip: urlClipAction,
-          },
-        ],
-      });
-    }
+    if (!isCommandMode) {
+      if (urlClipAction) {
+        result.push({
+          value: t("command.groupUrlClip"),
+          items: [
+            {
+              id: `url-clip:${urlClipAction.url}`,
+              entryType: "url-clip",
+              label: urlClipAction.label,
+              urlClip: urlClipAction,
+            },
+          ],
+        });
+      }
 
-    for (const extra of extraGroups) {
-      if (extra.items.length > 0) {
-        result.push(extra);
+      for (const extra of extraGroups) {
+        if (extra.items.length > 0) {
+          result.push(extra);
+        }
+      }
+
+      if (searchHits.length > 0) {
+        result.push({
+          value: t("command.groupSearchResults"),
+          items: searchHits.map((hit) => ({
+            id: `hit:${hit.entityType}:${hit.documentId}:${hit.nodeId ?? "doc"}`,
+            entryType: "hit",
+            label: hit.title.trim() || t("common.untitled"),
+            hit,
+            matchSource: hit.matchSource,
+          })),
+        });
+      }
+
+      const filteredRecent = (
+        bypassDocumentFilter
+          ? recentDocuments
+          : recentDocuments.filter(
+              (doc) =>
+                !normalizedFilter ||
+                resolveDocumentDisplayTitle(doc, t("common.untitled"))
+                  .toLowerCase()
+                  .includes(normalizedFilter),
+            )
+      ).slice(0, 8);
+
+      if (filteredRecent.length > 0) {
+        result.push({
+          value: t("command.groupRecentDocs"),
+          items: filteredRecent.map((doc) => ({
+            id: `doc:${doc.id}`,
+            entryType: "document",
+            label: resolveDocumentDisplayTitle(doc, t("common.untitled")),
+            document: doc,
+          })),
+        });
       }
     }
 
-    if (searchHits.length > 0) {
-      result.push({
-        value: t("command.groupSearchResults"),
-        items: searchHits.map((hit) => ({
-          id: `hit:${hit.entityType}:${hit.documentId}:${hit.nodeId ?? "doc"}`,
-          entryType: "hit",
-          label: hit.title,
-          hit,
-          matchSource: hit.matchSource,
-        })),
-      });
-    }
-
-    const filteredRecent = (
-      bypassDocumentFilter
-        ? recentDocuments
-        : recentDocuments.filter(
-            (doc) => !normalizedFilter || doc.title.toLowerCase().includes(normalizedFilter),
-          )
-    ).slice(0, 8);
-
-    if (filteredRecent.length > 0) {
-      result.push({
-        value: t("command.groupRecentDocs"),
-        items: filteredRecent.map((doc) => ({
-          id: `doc:${doc.id}`,
-          entryType: "document",
-          label: doc.title,
-          document: doc,
-        })),
-      });
-    }
-
     const filteredActions = actions.filter((action) => {
-      if (action.alwaysShow) return true;
+      if (!isCommandMode && action.alwaysShow) return true;
       if (!normalizedFilter) return true;
       if (action.label.toLowerCase().includes(normalizedFilter)) return true;
       if (action.description?.toLowerCase().includes(normalizedFilter)) return true;
@@ -307,6 +360,7 @@ export function CommandPalette({
 
     return result;
   }, [
+    isCommandMode,
     urlClipAction,
     extraGroups,
     searchHits,
@@ -395,7 +449,7 @@ export function CommandPalette({
 
     if (event.key !== "Enter") return;
 
-    const targetDoc = getEntryDocumentTarget(activeEntry);
+    const targetDoc = getEntryDocumentTarget(activeEntry, t("common.untitled"));
     if (!targetDoc) return;
 
     if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && onOpenInSplit) {
@@ -416,7 +470,7 @@ export function CommandPalette({
 
   return (
     <CommandDialog
-      className={cn("max-w-2xl", className)}
+      className={cn("max-w-3xl", className)}
       commandProps={{
         onKeyDownCapture: handlePopupKeyDownCapture,
         shouldFilter: false,
@@ -456,6 +510,11 @@ export function CommandPalette({
                 value={query}
               />
             </div>
+            {isCommandMode && (
+              <Badge data-testid="command-slash-mode-badge" size="sm" variant="info">
+                {t("command.slashModeBadge")}
+              </Badge>
+            )}
             {(onSearchModeChange || searchMode === "hybrid") && (
               <button
                 aria-label={t("command.toggleSearchModeAria")}
@@ -488,8 +547,58 @@ export function CommandPalette({
               </button>
             )}
           </div>
+          {!isCommandMode &&
+            ((onToggleSpace && spaces.length > 0) ||
+              (onToggleTag && availableTags.length > 0)) && (
+              <div
+                className="flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                data-testid="command-quick-filter-chips"
+              >
+                {onToggleSpace &&
+                  spaces.slice(0, 6).map((space) => {
+                    const active = selectedSpaceId === space.id;
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={cn(
+                          "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                          active
+                            ? "border-primary/45 bg-primary/12 text-primary"
+                            : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                        key={space.id}
+                        onClick={() => onToggleSpace(space.id)}
+                        type="button"
+                      >
+                        <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+                        <span className="max-w-24 truncate">{space.name}</span>
+                      </button>
+                    );
+                  })}
+                {onToggleTag &&
+                  availableTags.slice(0, 5).map((tag) => {
+                    const active = selectedTag?.toLowerCase() === tag.toLowerCase();
+                    return (
+                      <button
+                        aria-pressed={active}
+                        className={cn(
+                          "inline-flex shrink-0 cursor-pointer items-center rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                          active
+                            ? "border-primary/45 bg-primary/12 text-primary"
+                            : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                        key={`qtag:${tag}`}
+                        onClick={() => onToggleTag(tag)}
+                        type="button"
+                      >
+                        #{tag}
+                      </button>
+                    );
+                  })}
+              </div>
+            )}
           {activeFilters.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 px-3.5 pb-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-1.5 pb-1">
               {activeFilters.map((chip) => (
                 <Badge key={chip.key} size="sm" variant="info">
                   {chip.label}
@@ -498,8 +607,9 @@ export function CommandPalette({
             </div>
           )}
           <CommandPanel>
+            <div className="flex min-h-0 flex-1 overflow-hidden">
             <CommandList
-              className="pb-2"
+              className="min-w-0 flex-1 pb-2"
               getResultsLabel={(count: number) => t("command.resultsCount", { count })}
             >
               {loading && (
@@ -582,7 +692,7 @@ export function CommandPalette({
                                   </span>
                                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <span className="truncate font-medium text-foreground">
-                                      {entry.hit.title}
+                                      {entry.hit.title.trim() || t("common.untitled")}
                                     </span>
                                     {entry.hit.snippet && (
                                       <HighlightedSnippet snippet={entry.hit.snippet} />
@@ -616,7 +726,7 @@ export function CommandPalette({
                                 <div className="flex min-w-0 items-center gap-2.5">
                                   {KIND_ICONS[entry.document.kind]}
                                   <span className="truncate font-medium text-foreground">
-                                    {entry.document.title}
+                                    {resolveDocumentDisplayTitle(entry.document, t("common.untitled"))}
                                   </span>
                                 </div>
                                 <span className="shrink-0 text-[11px] text-muted-foreground/80">
@@ -654,6 +764,92 @@ export function CommandPalette({
                 </div>
               ))}
             </CommandList>
+            <div
+              className="hidden w-72 shrink-0 flex-col justify-between gap-3 border-l border-border/70 bg-muted/20 p-3.5 md:flex"
+              data-slot="command-preview-pane"
+            >
+              {activeEntry?.entryType === "document" ? (
+                <DocumentHoverPreviewCard
+                  compact
+                  doc={activeEntry.document}
+                  onOpenDocument={() => handleSelectEntry(activeEntry)}
+                  space={
+                    activeEntry.document.spaceId
+                      ? spaceById.get(activeEntry.document.spaceId)
+                      : undefined
+                  }
+                />
+              ) : activeEntry?.entryType === "hit" ? (
+                <div className="flex flex-col gap-2.5">
+                  <DocumentHoverPreviewCard
+                    compact
+                    doc={
+                      docById.get(activeEntry.hit.documentId) ?? {
+                        id: activeEntry.hit.documentId,
+                        kind: activeEntry.hit.kind,
+                        title: activeEntry.hit.title,
+                        spaceId: activeEntry.hit.spaceId,
+                        tags: activeEntry.hit.tags,
+                        updatedAt: activeEntry.hit.updatedAt,
+                      }
+                    }
+                    onOpenDocument={() => handleSelectEntry(activeEntry)}
+                    space={spaceById.get(activeEntry.hit.spaceId)}
+                  />
+                  {activeEntry.hit.snippet && (
+                    <div className="rounded-md border border-border/60 bg-background/70 p-2">
+                      <HighlightedSnippet
+                        className="line-clamp-4 leading-relaxed"
+                        snippet={activeEntry.hit.snippet}
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : activeEntry?.entryType === "action" ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <span className="shrink-0 text-muted-foreground">
+                      {activeEntry.action.icon ?? <SparklesIcon className="size-4" />}
+                    </span>
+                    <span className="min-w-0 flex-1 break-words">{activeEntry.action.label}</span>
+                  </div>
+                  {activeEntry.action.description && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      {activeEntry.action.description}
+                    </p>
+                  )}
+                  {activeEntry.action.shortcut && (
+                    <div className="pt-1">
+                      <Kbd>{activeEntry.action.shortcut}</Kbd>
+                    </div>
+                  )}
+                </div>
+              ) : activeEntry?.entryType === "url-clip" ? (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-foreground">
+                    {activeEntry.urlClip.label}
+                  </span>
+                  <span className="break-all font-mono text-[11px] text-muted-foreground">
+                    {activeEntry.urlClip.url}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("command.previewEmptyHint")}</p>
+              )}
+              {(activeEntry?.entryType === "document" || activeEntry?.entryType === "hit") && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <Kbd>⇧⏎</Kbd>
+                    <span>{t("command.splitHint")}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Kbd>⌘⏎</Kbd>
+                    <span>{t("command.previewAdeHint")}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+            </div>
           </CommandPanel>
 
           <CommandFooter className="flex-nowrap gap-3">

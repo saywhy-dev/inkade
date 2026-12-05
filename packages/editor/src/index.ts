@@ -182,6 +182,10 @@ export {
   type TriggerMatch,
 } from "./article/index.ts";
 export {
+  parseIndentedMarkdownToOutlineEntries,
+  type ParsedMarkdownOutlineEntry,
+} from "@inkade/core";
+export {
   buildOutlineChildrenMap,
   compareOrderKeys,
   computeDropMoveTarget,
@@ -201,7 +205,6 @@ export {
   isNodeBindingProtected,
   outlineSchema,
   outlineToProseMirrorDoc,
-  parseIndentedMarkdownToOutlineEntries,
   parsedEntriesToProseMirrorItems,
   ProseMirrorOutlineEditor,
   prosemirrorToOutlineBatchOps,
@@ -221,8 +224,8 @@ export {
   type OutlineKindLabels,
   type OutlineLatestState,
   type OutlineTriggerItem,
-  type ParsedMarkdownOutlineEntry,
   type PendingDeleteGuard,
+  type ProseMirrorOutlineEditorHandle,
   type ProseMirrorOutlineEditorProps,
   type ProseMirrorWorkspaceDocSummary,
   type SlashCommandId,

@@ -19,7 +19,7 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { type ActiveHeadingStore, scrollContainerToElement } from "./types.ts";
 
 export interface UseDocumentTocAndScrollOptions {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
   readonly doc: DocumentRecord | null;
   readonly editing: boolean;
   readonly isReadOnly: boolean;
@@ -157,7 +157,7 @@ export function useDocumentTocAndScroll({
   }, [documentId, focusHighlightId, setActiveHighlightId]);
 
   useEffect(() => {
-    if (!focusHighlightId || activeHighlights.length === 0) return;
+    if (!focusHighlightId || !documentId || activeHighlights.length === 0) return;
     const key = `${documentId}:${focusHighlightId}`;
     if (appliedFocusHighlightRef.current === key) return;
     const exists = activeHighlights.some((h) => h.id === focusHighlightId);

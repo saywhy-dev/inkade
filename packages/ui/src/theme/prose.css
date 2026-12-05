@@ -534,6 +534,11 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent);
 }
 
+.inkade-prose mark[data-inkade-mark][data-dimmed="true"] {
+  opacity: 0.42;
+  transition: opacity var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+}
+
 /* Readwise-style paragraph keyboard cursor */
 .inkade-prose [data-reader-cursor="true"] {
   position: relative;

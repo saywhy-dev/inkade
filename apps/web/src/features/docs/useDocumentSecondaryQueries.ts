@@ -1,5 +1,6 @@
 import type {
   DocumentId,
+  DocumentRecord,
   DocumentSummary,
   HighlightComment,
   Space,
@@ -26,7 +27,8 @@ import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { EMPTY_DOCS, EMPTY_HIGHLIGHTS, EMPTY_SPACES } from "./types.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
+  readonly draftDoc?: DocumentRecord | null | undefined;
   readonly today: string;
   readonly isReadOnly: boolean;
   readonly viewModeOverride: "edit" | "read" | null;
@@ -38,6 +40,7 @@ export interface UseDocumentSecondaryQueriesOptions {
 
 export function useDocumentSecondaryQueries({
   documentId,
+  draftDoc,
   today,
   isReadOnly,
   viewModeOverride,
@@ -59,10 +62,13 @@ export function useDocumentSecondaryQueries({
   const workspaceDocs = workspaceDocsProp ?? allDocsQuery.data ?? EMPTY_DOCS;
 
   const docQuery = useInkadeDocument(documentId);
-  const bindingsQuery = useInkadeThreadBindings({ documentId });
+  const bindingsQuery = useInkadeThreadBindings(
+    documentId ? { documentId } : {},
+    { enabled: Boolean(documentId) },
+  );
   const highlightsQuery = useInkadeHighlights(documentId);
 
-  const doc = docQuery.data ?? null;
+  const doc = documentId ? (docQuery.data ?? draftDoc ?? null) : (draftDoc ?? null);
   const spaceSchemaQuery = useInkadeSpaceSchema(doc?.spaceId);
   const spaceSchemaFields = useMemo(
     () => spaceSchemaQuery.data?.fields ?? [],
@@ -76,7 +82,7 @@ export function useDocumentSecondaryQueries({
         : doc.kind === "article";
 
   const activeHighlights = highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
-  const commentThreadsQuery = useInkadeCommentThreads(doc ? documentId : undefined, "all");
+  const commentThreadsQuery = useInkadeCommentThreads(documentId, "all");
   const bridgeSessionsQuery = useInkadeBridgeSessions(
     { status: "online" },
     { enabled: !isReadOnly },
@@ -95,19 +101,26 @@ export function useDocumentSecondaryQueries({
   );
   const onlineBridgeSessions = bridgeSessionsQuery.data ?? [];
 
-  const templatesQuery = useInkadeTemplates("article", { enabled: editing });
-  const primaryOutlineNodesQuery = useInkadeOutlineNodes(
-    doc && doc.kind === "outline" ? documentId : undefined,
+  const allTemplatesQuery = useInkadeTemplates(undefined, { enabled: !isReadOnly });
+  const templatesQuery = useMemo(
+    () => ({
+      ...allTemplatesQuery,
+      data: (allTemplatesQuery.data ?? []).filter((tpl) => tpl.kind === "article"),
+    }),
+    [allTemplatesQuery],
   );
-  const revisionsQuery = useInkadeRevisions(doc ? documentId : undefined);
-  const shareLinksQuery = useInkadeShareLinks(documentId, {
-    enabled: Boolean(doc && shareOpen),
+  const primaryOutlineNodesQuery = useInkadeOutlineNodes(
+    documentId && doc?.kind === "outline" ? documentId : undefined,
+  );
+  const revisionsQuery = useInkadeRevisions(documentId);
+  const shareLinksQuery = useInkadeShareLinks(documentId ?? ("" as DocumentId), {
+    enabled: Boolean(documentId && shareOpen),
   });
   const agentDiffQuery = useInkadeRevisionDiff(
     documentId,
     Math.max(1, (doc?.version ?? 1) - 1),
     doc?.version ?? 1,
-    { enabled: Boolean(doc && showAgentDiff && doc.version > 1) },
+    { enabled: Boolean(documentId && doc && showAgentDiff && doc.version > 1) },
   );
 
   const latestRevision = useMemo(() => {
@@ -154,6 +167,7 @@ export function useDocumentSecondaryQueries({
     activeHighlights,
     commentsByHighlightId,
     onlineBridgeSessions,
+    allTemplatesQuery,
     templatesQuery,
     primaryOutlineNodesQuery,
     revisionsQuery,

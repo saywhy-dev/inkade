@@ -3,6 +3,7 @@ import {
   countBpeTokens,
   truncateToTokenBudget,
   type ContextPack,
+  type ContextPackDocBreakdownItem,
   type ContextPackDocItem,
   type DocumentRecord,
   type RenderedContextPack,
@@ -13,11 +14,14 @@ export interface AssembleContextPackCandidate {
   readonly doc: DocumentRecord;
   readonly bodyText: string;
   readonly explicitPinned?: boolean | undefined;
+  readonly summaryOnly?: boolean | undefined;
+  readonly excluded?: boolean | undefined;
 }
 
 /**
  * Prioritizes pinned documents first, then most recently updated, and packs them
- * strictly within `maxTokens` BPE tokens using `gpt-tokenizer`.
+ * strictly within `maxTokens` BPE tokens using `gpt-tokenizer`, returning a full
+ * per-document transparent breakdown (included / summary_only / truncated / excluded).
  */
 export function assembleContextPack(options: {
   readonly pack: ContextPack;
@@ -30,6 +34,8 @@ export function assembleContextPack(options: {
     200_000,
   );
   const pinnedIdSet = new Set(options.pack.rules.pinnedDocIds ?? []);
+  const summaryOnlySet = new Set(options.pack.rules.summaryOnlyDocIds ?? []);
+  const excludedSet = new Set(options.pack.rules.excludedDocIds ?? []);
 
   const sorted = [...options.candidates].sort((a, b) => {
     const aPinned = Boolean(a.explicitPinned || pinnedIdSet.has(a.doc.id) || a.doc.pinned);
@@ -48,6 +54,7 @@ export function assembleContextPack(options: {
   let usedTokens = countBpeTokens(headerText);
 
   const items: ContextPackDocItem[] = [];
+  const breakdown: ContextPackDocBreakdownItem[] = [];
   const markdownBlocks: string[] = [headerText];
   let truncated = false;
   let omittedCount = 0;
@@ -55,9 +62,27 @@ export function assembleContextPack(options: {
   for (const candidate of sorted) {
     const { doc, bodyText } = candidate;
     const isPinned = Boolean(candidate.explicitPinned || pinnedIdSet.has(doc.id) || doc.pinned);
+    const isExcluded = Boolean(candidate.excluded || excludedSet.has(doc.id));
+    const isSummaryOnly = Boolean(candidate.summaryOnly || summaryOnlySet.has(doc.id));
     const trustTier = deriveDocumentTrustTier(doc);
+
+    if (isExcluded) {
+      breakdown.push({
+        docId: doc.id,
+        title: doc.title,
+        kind: doc.kind,
+        spaceId: doc.spaceId,
+        tokens: 0,
+        trustTier,
+        inclusionReason: "excluded",
+        status: "excluded",
+      });
+      continue;
+    }
+
     const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
-    const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}`;
+    const modeTag = isSummaryOnly ? " | Mode: summary_only" : "";
+    const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}${modeTag}`;
     const sectionHeader = [
       `## ${doc.title} (${doc.id})`,
       trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
@@ -70,6 +95,16 @@ export function assembleContextPack(options: {
     if (remaining <= sectionHeaderTokens + 24) {
       omittedCount += 1;
       truncated = true;
+      breakdown.push({
+        docId: doc.id,
+        title: doc.title,
+        kind: doc.kind,
+        spaceId: doc.spaceId,
+        tokens: 0,
+        trustTier,
+        inclusionReason: "truncated_budget",
+        status: "truncated",
+      });
       continue;
     }
 
@@ -98,6 +133,16 @@ export function assembleContextPack(options: {
       if (!tighter) {
         omittedCount += 1;
         truncated = true;
+        breakdown.push({
+          docId: doc.id,
+          title: doc.title,
+          kind: doc.kind,
+          spaceId: doc.spaceId,
+          tokens: 0,
+          trustTier,
+          inclusionReason: "truncated_budget",
+          status: "truncated",
+        });
         continue;
       }
       const safeBlock = `${sectionHeader}${tighter}\n`;
@@ -105,6 +150,16 @@ export function assembleContextPack(options: {
       if (usedTokens + safeTokens > budgetTokens) {
         omittedCount += 1;
         truncated = true;
+        breakdown.push({
+          docId: doc.id,
+          title: doc.title,
+          kind: doc.kind,
+          spaceId: doc.spaceId,
+          tokens: 0,
+          trustTier,
+          inclusionReason: "truncated_budget",
+          status: "truncated",
+        });
         continue;
       }
       usedTokens += safeTokens;
@@ -120,6 +175,16 @@ export function assembleContextPack(options: {
         tokens: safeTokens,
         content: tighter,
         trustTier,
+      });
+      breakdown.push({
+        docId: doc.id,
+        title: doc.title,
+        kind: doc.kind,
+        spaceId: doc.spaceId,
+        tokens: safeTokens,
+        trustTier,
+        inclusionReason: isSummaryOnly ? "summary_only" : isPinned ? "pinned" : "rule",
+        status: "truncated",
       });
       truncated = true;
       continue;
@@ -139,10 +204,21 @@ export function assembleContextPack(options: {
       content: finalBody,
       trustTier,
     });
+    breakdown.push({
+      docId: doc.id,
+      title: doc.title,
+      kind: doc.kind,
+      spaceId: doc.spaceId,
+      tokens: blockTokens,
+      trustTier,
+      inclusionReason: isSummaryOnly ? "summary_only" : isPinned ? "pinned" : "rule",
+      status: docTruncated ? "truncated" : isSummaryOnly ? "summary_only" : "included",
+    });
   }
 
   const renderedMarkdown = markdownBlocks.join("");
   const totalTokens = countBpeTokens(renderedMarkdown);
+  const truncatedCount = breakdown.filter((b) => b.status === "truncated").length;
 
   return {
     pack: options.pack,
@@ -151,6 +227,8 @@ export function assembleContextPack(options: {
     budgetTokens,
     truncated,
     omittedCount,
+    truncatedCount,
+    breakdown,
     items,
     renderedMarkdown,
   };

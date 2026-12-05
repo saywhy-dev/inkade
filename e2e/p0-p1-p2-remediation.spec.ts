@@ -453,8 +453,8 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       }),
     );
 
-    const toolbarToggle = page.getByRole("button", { name: "切换格式工具栏" });
-    await toolbarToggle.click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "切换格式工具栏" }).click();
     await page.getByRole("button", { name: "图片", exact: true }).click();
     const fileInput = page.locator('input[type="file"][accept="image/*"]');
     await fileInput.setInputFiles({

@@ -18,7 +18,7 @@ export type SerendipityDocCandidate = Pick<
   readonly contentText?: string | undefined;
 };
 
-export type SerendipityReason = "aged" | "pinned" | "tagged" | "random";
+export type SerendipityReason = "thematic" | "aged" | "pinned" | "tagged" | "random";
 
 export interface SerendipityPick<
   TDoc extends SerendipityDocCandidate = SerendipityDocCandidate,
@@ -33,6 +33,7 @@ export interface PickDailySerendipityOptions {
   readonly seedOffset?: number | undefined;
   readonly limit?: number | undefined;
   readonly excludeIds?: ReadonlySet<DocumentId | string> | undefined;
+  readonly themeHints?: readonly string[] | undefined;
   readonly nowMs?: number | undefined;
 }
 
@@ -66,6 +67,10 @@ export function pickDailySerendipityDocs<TDoc extends SerendipityDocCandidate>(
 
   const refMs = resolveReferenceMs(options.dateKey, options.nowMs);
   const seedOffset = options.seedOffset ?? 0;
+  const normalizedHints = (options.themeHints ?? [])
+    .map((h) => h.trim().toLowerCase())
+    .filter((h) => h.length >= 2)
+    .slice(0, 20);
 
   const scored = docs
     .filter((doc) => {
@@ -80,15 +85,25 @@ export function pickDailySerendipityDocs<TDoc extends SerendipityDocCandidate>(
         ? Math.max(0, Math.floor((refMs - updatedMs) / MS_PER_DAY))
         : 0;
 
-      const reason: SerendipityReason = doc.pinned
-        ? "pinned"
-        : ageDays >= 3
-          ? "aged"
-          : doc.tags.length > 0
-            ? "tagged"
-            : "random";
+      const haystack = `${doc.title} ${doc.tags.join(" ")} ${doc.excerpt}`.toLowerCase();
+      const thematicMatches =
+        normalizedHints.length > 0
+          ? normalizedHints.filter((hint) => haystack.includes(hint)).length
+          : 0;
+
+      const reason: SerendipityReason =
+        thematicMatches > 0
+          ? "thematic"
+          : doc.pinned
+            ? "pinned"
+            : ageDays >= 3
+              ? "aged"
+              : doc.tags.length > 0
+                ? "tagged"
+                : "random";
 
       const affinityBoost =
+        (thematicMatches > 0 ? Math.min(0.6, 0.35 + thematicMatches * 0.1) : 0) +
         (ageDays >= 3 ? 0.25 : 0) +
         (doc.pinned ? 0.15 : 0) +
         (doc.tags.length > 0 ? 0.1 : 0);

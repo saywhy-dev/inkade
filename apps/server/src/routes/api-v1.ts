@@ -25,6 +25,7 @@ import {
   registerIngestAndPdfRoutes,
   registerPublicIngestRoutes,
 } from "./v1/ingest-pdf.ts";
+import { registerMaintenanceRoutes } from "./v1/maintenance.ts";
 import { registerOutlineRoutes } from "./v1/outline.ts";
 import { registerPreferencesRoutes } from "./v1/preferences.ts";
 import { registerRealtimeRoutes } from "./v1/realtime.ts";
@@ -138,6 +139,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerBriefingRoutes(router, services);
   registerPreferencesRoutes(router, services);
   registerIngestAndPdfRoutes(router, services);
+  registerMaintenanceRoutes(router, services);
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,

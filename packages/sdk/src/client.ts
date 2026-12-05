@@ -98,6 +98,10 @@ import {
   createWebhooksResource,
 } from "./resources/ingest-pdf.ts";
 import {
+  type MaintenanceResource,
+  createMaintenanceResource,
+} from "./resources/maintenance.ts";
+import {
   type CreateMirrorNodeResponse,
   type OutlineNodesResource,
   type PromoteOutlineNodeInput,
@@ -180,6 +184,7 @@ export type {
   ListDocumentsParams,
   ListTasksParams,
   ListThreadBindingsParams,
+  MaintenanceResource,
   OutlineNodesResource,
   PdfResource,
   PreferencesResource,
@@ -256,6 +261,7 @@ export class InkadeClient {
   readonly ingestAudio: IngestAudioResource;
   readonly publicSites: PublicSitesResource;
   readonly briefings: BriefingsResource;
+  readonly maintenance: MaintenanceResource;
   readonly realtime: RealtimeResource;
 
   constructor(config: InkadeClientConfig) {
@@ -292,6 +298,7 @@ export class InkadeClient {
     this.ingestAudio = createIngestAudioResource(this.transport);
     this.publicSites = createPublicSitesResource(this.transport);
     this.briefings = createBriefingsResource(this.transport);
+    this.maintenance = createMaintenanceResource(this.transport);
     this.realtime = createRealtimeResource(this.transport);
   }
 

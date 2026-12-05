@@ -11,7 +11,9 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Textarea } from "@inkade/ui";
+import { Badge, Button, Checkbox, cn } from "@inkade/ui";
+import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
+import { InkadeRichText } from "../render/InkadeRichText.tsx";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
@@ -33,7 +35,6 @@ import {
 import {
   HighlightCommentThread,
   MarginaliaReplyComposer,
-  renderInlineCommentMarkdown,
 } from "./MarginaliaReplyComposer.tsx";
 
 export interface MarginaliaHighlightCardProps {
@@ -43,6 +44,12 @@ export interface MarginaliaHighlightCardProps {
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly deliveryReceipt?: MarginaliaDeliveryReceipt | undefined;
   readonly isActive: boolean;
+  readonly isHovered?: boolean | undefined;
+  readonly isDimmed?: boolean | undefined;
+  readonly isDrifted?: boolean | undefined;
+  readonly selectable?: boolean | undefined;
+  readonly isSelected?: boolean | undefined;
+  readonly onToggleSelected?: ((highlightId: HighlightId) => void) | undefined;
   readonly isEditing: boolean;
   readonly isExpanded: boolean;
   readonly isSending: boolean;
@@ -54,6 +61,7 @@ export interface MarginaliaHighlightCardProps {
   readonly style?: React.CSSProperties | undefined;
   readonly cardRef?: ((node: HTMLDivElement | null) => void) | undefined;
   readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onHoverChange?: ((hovered: boolean) => void) | undefined;
   readonly onToggleEdit: () => void;
   readonly onNoteDraftChange: (next: string) => void;
   readonly onCancelEdit: () => void;
@@ -82,6 +90,10 @@ function HighlightCardHeader({
   highlight: hl,
   readOnly,
   isResolved,
+  isDrifted,
+  selectable,
+  isSelected,
+  onToggleSelected,
   onSelectHighlight,
   onResolveHighlight,
   onReopenHighlight,
@@ -93,6 +105,10 @@ function HighlightCardHeader({
   MarginaliaHighlightCardProps,
   | "highlight"
   | "readOnly"
+  | "isDrifted"
+  | "selectable"
+  | "isSelected"
+  | "onToggleSelected"
   | "onSelectHighlight"
   | "onResolveHighlight"
   | "onReopenHighlight"
@@ -106,11 +122,22 @@ function HighlightCardHeader({
 
   return (
     <div className="mb-1.5 flex items-center justify-between gap-1.5">
-      <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
-        <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
-        <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
-      </button>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {selectable && !readOnly && !isResolved && onToggleSelected && (
+          <Checkbox
+            aria-label={t("reader.selectHighlightForBatchAria")}
+            checked={Boolean(isSelected)}
+            data-testid={`marginalia-select-${hl.id}`}
+            onCheckedChange={() => onToggleSelected(hl.id)}
+          />
+        )}
+        <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
+          <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
+          <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
+        </button>
+      </div>
       <div className="flex shrink-0 items-center gap-0.5">
+        {isDrifted && <Badge size="sm" variant="warning">{t("reader.anchorDriftedBadge")}</Badge>}
         {isResolved && <Badge size="sm" variant="secondary">{t("reader.commentResolvedBadge")}</Badge>}
         {!readOnly && !isResolved && onResolveHighlight && (
           <Button aria-label={t("reader.resolveThread")} onClick={() => onResolveHighlight(hl.id)} size="icon-xs" title={t("reader.resolveThread")} variant="ghost">
@@ -171,7 +198,16 @@ function HighlightNoteBody({
             ))}
           </div>
         )}
-        <Textarea autoFocus className="min-h-16 text-xs" onChange={(e) => onNoteDraftChange(e.target.value)} placeholder={t("reader.notePlaceholder")} value={noteDraft} />
+        <RichMarkdownComposer
+          autoFocus
+          minRows={2}
+          onCancel={onCancelEdit}
+          onChange={onNoteDraftChange}
+          onSubmit={onSaveEdit}
+          placeholder={t("reader.notePlaceholder")}
+          preset="inline"
+          value={noteDraft}
+        />
         <div className="flex justify-end gap-1">
           <Button onClick={onCancelEdit} size="xs" variant="ghost"><CloseIcon className="size-3" />{t("common.cancel")}</Button>
           <Button onClick={onSaveEdit} size="xs" variant="default"><CheckIcon className="size-3" />{t("reader.saveNote")}</Button>
@@ -180,7 +216,13 @@ function HighlightNoteBody({
     );
   }
   if (showNoteText) {
-    return <p className="min-w-0 whitespace-pre-wrap text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">{renderInlineCommentMarkdown(hl.noteMarkdown)}</p>;
+    return (
+      <InkadeRichText
+        className="text-foreground"
+        compact
+        markdown={hl.noteMarkdown}
+      />
+    );
   }
   if (!readOnly && onUpdateHighlight && !hasComments) {
     return (
@@ -194,7 +236,20 @@ function HighlightNoteBody({
 
 export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { highlight: hl, comments, bindings, deliveryReceipt, isActive, isExpanded, readOnly, style, cardRef } = props;
+  const {
+    highlight: hl,
+    comments,
+    bindings,
+    deliveryReceipt,
+    isActive,
+    isHovered = false,
+    isDimmed = false,
+    isExpanded,
+    readOnly,
+    style,
+    cardRef,
+    onHoverChange,
+  } = props;
   const isResolved = hl.status === "resolved";
   const boundThread = resolveHighlightBinding(hl, bindings);
   const receiptSummary = formatThreadReceiptInfo({ highlight: hl, comments, receipt: deliveryReceipt, bindings });
@@ -204,14 +259,18 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-colors [overflow-wrap:anywhere]",
+        "min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-[opacity,border-color,box-shadow] [overflow-wrap:anywhere]",
         isResolved && "opacity-80",
+        isDimmed && !isActive && !isHovered && "opacity-55",
+        isHovered && !isActive && "border-primary/45",
         isActive && "ring-2 ring-primary/40",
         style ? "absolute right-0 left-0" : "relative",
       )}
       data-highlight-status={hl.status}
       data-marginalia-card-key={style ? cardKey : undefined}
       data-marginalia-highlight-id={hl.id}
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
       ref={style ? cardRef : undefined}
       style={style}
     >

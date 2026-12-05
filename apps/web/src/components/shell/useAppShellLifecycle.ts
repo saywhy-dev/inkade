@@ -12,17 +12,24 @@ import {
   syncTrayWaitingInputCount,
 } from "@inkade/desktop/bridge";
 import {
+  useInkadeClient,
   useInkadeRealtimeSync,
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCopyToClipboard } from "usehooks-ts";
+import {
+  flushPendingNewDocOfflineQueue,
+  resolveNewDocWorkspaceScope,
+} from "../../features/shell/new-doc-draft.ts";
 import { registerEmbedHostBridge } from "../../features/shell/embed-host-bridge.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData } from "../../features/shell/route-meta.ts";
 import {
+  consumeDraftMaterializationBypass,
   getUnsavedNavigationBlocker,
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
@@ -33,6 +40,8 @@ import type { EmbedConfig } from "../../lib/embed-config.ts";
 
 export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const client = useInkadeClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const matches = useRouterState({ select: (s) => s.matches });
   const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
@@ -44,8 +53,12 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const [leavingSavePending, setLeavingSavePending] = useState(false);
 
   const blocker = useBlocker({
-    shouldBlockFn: () =>
-      getUnsavedNavigationBlocker().shouldBlock && !bypassNavBlockerRef.current,
+    shouldBlockFn: ({ next }) => {
+      if (consumeDraftMaterializationBypass(next.pathname)) {
+        return false;
+      }
+      return getUnsavedNavigationBlocker().shouldBlock && !bypassNavBlockerRef.current;
+    },
     withResolver: true,
     enableBeforeUnload: false,
   });
@@ -104,7 +117,6 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     }
   }, [embedConfig.themeOverride, setThemePreference]);
 
-  const queryClient = useQueryClient();
   const realtimeToken = getStoredBearerToken();
   const shellEventHandlerRef = useRef<
     ((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null
@@ -211,7 +223,55 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const setReportedPlace = useWorkspaceShellStore((s) => s.setReportedPlace);
 
   useEffect(() => {
-    if (routeMeta.tabKind !== "doc") {
+    if (embedConfig.embed || typeof window === "undefined") return;
+    let cancelled = false;
+    const prewarm = (): void => {
+      if (cancelled) return;
+      void import("../../features/docs/DocumentDetailView.tsx").catch(() => undefined);
+      void import("@inkade/editor/composer").catch(() => undefined);
+      void import("@inkade/editor/article").catch(() => undefined);
+    };
+    const win = window as Window & {
+      readonly requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number;
+      readonly cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function" && typeof win.cancelIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(prewarm, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(prewarm, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [embedConfig.embed]);
+
+  useEffect(() => {
+    if (embedConfig.embed || embedConfig.readonly || typeof window === "undefined") return;
+    const scope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+    const runFlush = (): void => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      void flushPendingNewDocOfflineQueue(scope, client)
+        .then((applied) => {
+          if (applied > 0) {
+            void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+          }
+        })
+        .catch(() => undefined);
+    };
+    runFlush();
+    window.addEventListener("online", runFlush);
+    return () => {
+      window.removeEventListener("online", runFlush);
+    };
+  }, [client, embedConfig.embed, embedConfig.readonly, queryClient]);
+
+  useEffect(() => {
+    if (routeMeta.tabKind !== "doc" && routeMeta.tabKind !== "doc-new") {
       setReportedSaveState({ state: "saved", leaveLosesWork: false });
       setReportedPlace(null);
     }

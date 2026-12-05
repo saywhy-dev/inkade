@@ -6,6 +6,7 @@ import {
   isValidDailyDate,
   normalizeClipUrl,
   parseDocumentOnceCached,
+  resolveDocumentDisplayTitle,
   type ActorType,
   type CreateDocumentInput,
   type DocumentId,
@@ -303,7 +304,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         }
       }
       const docId = options?.id ?? createId(ID_PREFIXES.document);
-      const slug = computeUniqueDocumentSlugSync(this.ctx.sqlite, workspaceId, input.slug ?? input.title);
+      const normalizedTitle = input.title ?? "";
       const contentMarkdown = input.contentMarkdown ?? "";
       const actorType: ActorType = options?.actorType ?? "human";
       const ts = nowIso();
@@ -314,8 +315,15 @@ export class SqliteDocumentRepo implements DocumentRepo {
           : "user");
       const trustTier = options?.trustTier ?? "owner_authored";
       const parsed = parseDocumentOnceCached(contentMarkdown);
+      const slugSeed =
+        (input.slug ?? normalizedTitle).trim() ||
+        resolveDocumentDisplayTitle(
+          { title: normalizedTitle, excerpt: parsed.excerpt, contentText: parsed.plainText },
+          `draft-${docId.slice(-8)}`,
+        );
+      const slug = computeUniqueDocumentSlugSync(this.ctx.sqlite, workspaceId, slugSeed);
       const row: typeof documents.$inferSelect = {
-        id: docId, workspaceId, spaceId: input.spaceId, kind: input.kind, title: input.title, slug,
+        id: docId, workspaceId, spaceId: input.spaceId, kind: input.kind, title: normalizedTitle, slug,
         dailyDate: input.dailyDate ?? null, visibility, trustTier, contentMarkdown,
         contentText: parsed.plainText, excerpt: parsed.excerpt,
         sourceUrl: input.sourceUrl ?? null,
@@ -410,6 +418,10 @@ export class SqliteDocumentRepo implements DocumentRepo {
             : (prevTriage?.snoozedUntil ?? null);
         const nextMarkedUnread =
           input.triage.markedUnread ?? Boolean(prevTriage?.markedUnread ?? false);
+        const nextNoteMarkdown =
+          input.triage.noteMarkdown !== undefined
+            ? input.triage.noteMarkdown
+            : (prevTriage?.noteMarkdown ?? null);
         this.ctx.db
           .insert(documentTriage)
           .values({
@@ -418,6 +430,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
             archived: nextArchived,
             snoozedUntil: nextSnoozedUntil,
             markedUnread: nextMarkedUnread,
+            noteMarkdown: nextNoteMarkdown,
             updatedAt: ts,
           })
           .onConflictDoUpdate({
@@ -426,6 +439,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
               archived: nextArchived,
               snoozedUntil: nextSnoozedUntil,
               markedUnread: nextMarkedUnread,
+              noteMarkdown: nextNoteMarkdown,
               updatedAt: ts,
             },
           })

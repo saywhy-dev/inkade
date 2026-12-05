@@ -1,8 +1,11 @@
-import type {
-  DocumentRecord,
-  PropertyFieldDefinition,
-  Space,
-  SpaceId,
+import {
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -17,7 +20,6 @@ import { ListIcon } from "@solar-icons/react/linear/list";
 import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
 import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
 import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
 import { useRef } from "react";
@@ -28,6 +30,7 @@ import {
 } from "../shell/InlineDocumentTitle.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
+import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
 import { getMissingRequiredSchemaFields } from "./inspector/helpers.ts";
 import type { SplitMode } from "./types.ts";
 
@@ -38,6 +41,9 @@ export interface DocumentHeaderBarProps {
   readonly spaceName: string;
   readonly activeSpaces: readonly Space[];
   readonly spaceSchemaFields: readonly PropertyFieldDefinition[];
+  readonly workspaceDocs: readonly DocumentSummary[];
+  readonly editorSessionKey?: string | undefined;
+  readonly isDraftUnmaterialized?: boolean | undefined;
   readonly isReadOnly: boolean;
   readonly embeddedInList: boolean;
   readonly listPaneHidden: boolean;
@@ -80,11 +86,15 @@ export interface DocumentHeaderBarProps {
   readonly onToggleSplitPane: () => void;
   readonly onOpenShare: () => void;
   readonly onMoveSpace: (spaceId: SpaceId) => void;
+  readonly onUpdateTags: (nextTags: readonly string[]) => void;
+  readonly onUpdateProps: (next: Record<string, unknown> | null) => void;
+  readonly onNavigateDocument: (docId: DocumentId) => void;
   readonly onExportMd: () => void;
   readonly onExportHtml: () => void;
   readonly onExportDocx: () => void;
   readonly onPrintPdf: () => void;
   readonly onTrash: () => void;
+  readonly onDraftTitleChange?: ((nextTitle: string) => void) | undefined;
   readonly onCommitTitle: (
     nextTitle: string,
     targetDocumentId?: string,
@@ -173,7 +183,7 @@ function DocumentHeaderTitle({
       </button>
       <span aria-hidden="true" className="hidden text-muted-foreground/50 md:inline">/</span>
       <span className="hidden min-w-0 truncate font-medium text-foreground md:inline">
-        {doc.title || t("document.untitledPlaceholder")}
+        {resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
       </span>
       {editing && autosaveStatus !== "idle" && (
         <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" data-testid="document-autosave-status">
@@ -207,6 +217,7 @@ function DocumentHeaderActionRow(
     isReadOnly,
     editing,
     editorMode,
+    showFormatBar,
     isLgUp: props.isLgUp,
     splitMode: props.splitMode,
     syncBacklinks: props.syncBacklinks,
@@ -217,6 +228,7 @@ function DocumentHeaderActionRow(
     onToggleAgentDiff: props.onToggleAgentDiff,
     onOpenPresentation: props.onOpenPresentation,
     onToggleShareViewerContext: props.onToggleShareViewerContext,
+    onToggleFormatBar: props.onToggleFormatBar,
     onToggleEditorMode: () => props.onSetEditorMode(editorMode === "rich" ? "source" : "rich"),
     onToggleSyncBacklinks: props.onToggleSyncBacklinks,
     onToggleSplitPane: props.onToggleSplitPane,
@@ -246,21 +258,17 @@ function DocumentHeaderActionRow(
           <ListIcon />
         </Button>
       )}
-      {doc.kind !== "outline" && !isReadOnly && editing && (editorMode === "source" ? (
+      {doc.kind !== "outline" && !isReadOnly && editing && editorMode === "source" && (
         <Button aria-label={t("editor.richModeToggle")} className="text-foreground" onClick={() => props.onSetEditorMode("rich")} size="icon-sm" title={t("editor.richModeToggle")} type="button" variant="secondary">
           <Code2Icon />
         </Button>
-      ) : (
-        <Button aria-label={t("editor.toggleFormatToolbar")} aria-pressed={showFormatBar} className="text-muted-foreground hover:text-foreground" onClick={props.onToggleFormatBar} onMouseDown={(e) => e.preventDefault()} size="icon-sm" title={t("editor.toggleFormatToolbar")} type="button" variant={showFormatBar ? "secondary" : "ghost"}>
-          <span className="font-serif text-xs font-semibold leading-none">{t("editor.formatToolbarBadge")}</span>
-        </Button>
-      ))}
-      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && (
+      )}
+      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && !props.isDraftUnmaterialized && (
         <Button aria-label={t("common.save")} className="text-foreground" disabled={hasConflict} loading={savePending} onClick={props.onImmediateSave} size="icon-sm" title={t("common.save")} type="button" variant="secondary">
           <DisketteIcon />
         </Button>
       )}
-      {doc.kind !== "outline" && !isReadOnly && editing && (
+      {doc.kind !== "outline" && !isReadOnly && editing && !props.isDraftUnmaterialized && (
         <Button aria-label={t("editor.readingLockMode")} className="text-muted-foreground hover:text-foreground" onClick={props.onLockReadMode} size="icon-sm" title={t("editor.readingLockMode")} type="button" variant="ghost">
           <Book2Icon />
         </Button>
@@ -270,17 +278,13 @@ function DocumentHeaderActionRow(
           <Pen2Icon />
         </Button>
       )}
-      {!isReadOnly && (
-        <>
-          <Button aria-label={doc.pinned ? t("document.unpin") : t("document.pin")} aria-pressed={doc.pinned} className={cn("text-muted-foreground hover:text-foreground", doc.pinned && "text-foreground")} onClick={props.onTogglePin} size="icon-sm" title={doc.pinned ? t("document.unpin") : t("document.pin")} type="button" variant={doc.pinned ? "secondary" : "ghost"}>
-            <PinIcon />
-          </Button>
-          <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={props.onOpenDispatch} size="icon-sm" title={t("document.dispatchAde")} type="button" variant="ghost">
-            <PlaneIcon />
-          </Button>
-        </>
+      {!isReadOnly && !props.isDraftUnmaterialized && (
+        <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={props.onOpenDispatch} size="sm" title={t("document.dispatchAde")} type="button" variant="ghost">
+          <PlaneIcon className="size-3.5" />
+          <span className="hidden @[44rem]/header:inline">{t("document.dispatchAde")}</span>
+        </Button>
       )}
-      <DocumentHeaderMenu {...menuProps} />
+      {!props.isDraftUnmaterialized && <DocumentHeaderMenu {...menuProps} />}
     </div>
   );
 }
@@ -327,13 +331,32 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
   if (part === "bar") return barAndDialogSection;
 
   const heroSection = (
-    <header className="flex flex-col gap-2.5 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
+    <header className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
       <InlineDocumentTitle
+        allowEmpty={!doc.dailyDate}
         documentId={doc.id}
         onCommitTitle={props.onCommitTitle}
-        onEnterToBody={doc.kind !== "outline" && props.editing ? props.onFocusEditorStart : undefined}
+        onDraftChange={props.onDraftTitleChange}
+        onEnterToBody={
+          !props.isReadOnly && (props.editing || doc.kind === "outline")
+            ? props.onFocusEditorStart
+            : undefined
+        }
+        readOnly={props.isReadOnly}
         ref={props.titleRef}
+        sessionKey={props.editorSessionKey}
         title={doc.title}
+      />
+      <InlineDocumentMetaStrip
+        activeSpaces={props.activeSpaces}
+        doc={doc}
+        isReadOnly={props.isReadOnly}
+        onChangeSpace={props.onMoveSpace}
+        onOpenDocument={props.onNavigateDocument}
+        onUpdateProps={props.onUpdateProps}
+        onUpdateTags={props.onUpdateTags}
+        spaceSchemaFields={props.spaceSchemaFields}
+        workspaceDocs={props.workspaceDocs}
       />
       {missingRequiredFields.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text" data-testid="hero-required-props-banner">

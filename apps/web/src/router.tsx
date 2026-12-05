@@ -1,5 +1,4 @@
 import {
-  asDocumentId,
   asSpaceId,
   type OutlineNodeId,
   type SavedViewId,
@@ -12,6 +11,8 @@ import {
   type DailySearchParams,
   docDetailSearchSchema,
   type DocDetailSearchParams,
+  docNewSearchSchema,
+  type DocNewSearchParams,
   inboxSearchSchema,
   type InboxSearchParams,
   librarySearchSchema,
@@ -84,9 +85,9 @@ const LazyDocumentListView = lazyNamed(
   () => import("./features/library/DocumentListView.tsx"),
   "DocumentListView",
 );
-const LazyDocumentDetailView = lazyNamed(
-  () => import("./features/docs/DocumentDetailView.tsx"),
-  "DocumentDetailView",
+const LazyDocumentWorkspaceHost = lazyNamed(
+  () => import("./features/docs/DocumentWorkspaceHost.tsx"),
+  "DocumentWorkspaceHost",
 );
 const LazyThreadsView = lazyNamed(
   () => import("./features/threads/ThreadsView.tsx"),
@@ -585,9 +586,37 @@ const spaceRoute = createRoute({
   },
 });
 
-const docRoute = createRoute({
+const docsLayoutRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: "/docs/$docId",
+  path: "/docs",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["toc", "inspector", "ask"],
+  },
+  component: function DocsLayoutRouteComponent() {
+    return <LazyDocumentWorkspaceHost />;
+  },
+});
+
+const docNewRoute = createRoute({
+  getParentRoute: () => docsLayoutRoute,
+  path: "new",
+  staticData: {
+    hasViewHeader: true,
+    paneManaged: true,
+    rightRailCapabilities: ["toc", "inspector", "ask"],
+    tabKind: "doc-new",
+    tabTitleKey: "tabs.newDraft",
+  },
+  validateSearch: (search: Record<string, unknown>): DocNewSearchParams =>
+    docNewSearchSchema.parse(search),
+  component: () => null,
+});
+
+const docRoute = createRoute({
+  getParentRoute: () => docsLayoutRoute,
+  path: "$docId",
   staticData: {
     hasViewHeader: true,
     paneManaged: true,
@@ -597,20 +626,7 @@ const docRoute = createRoute({
   },
   validateSearch: (search: Record<string, unknown>): DocDetailSearchParams =>
     docDetailSearchSchema.parse(search),
-  component: function DocRouteComponent() {
-    const { docId } = docRoute.useParams();
-    const { nodeId, heading, highlight, page, annotation } = docRoute.useSearch();
-    return (
-      <LazyDocumentDetailView
-        documentId={asDocumentId(docId)}
-        focusAnnotationId={annotation}
-        focusHeading={heading}
-        focusHighlightId={highlight}
-        focusNodeId={nodeId}
-        focusPage={page}
-      />
-    );
-  },
+  component: () => null,
 });
 
 const askRoute = createRoute({
@@ -816,7 +832,7 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   libraryRoute,
   spaceRoute,
-  docRoute,
+  docsLayoutRoute.addChildren([docNewRoute, docRoute]),
   threadsRoute,
   askRoute,
   graphRoute,

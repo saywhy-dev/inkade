@@ -7,7 +7,7 @@ export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./scope.ts";
 export * from "./ordering.ts";
-export { slugifyTitle, stripLeadingDuplicateTitle } from "./markdown/ast.ts";
+export { slugifyTitle } from "./markdown/ast.ts";
 export {
   extractArtifactBlocks,
   formatInkadeArtifactFence,
@@ -21,8 +21,16 @@ export {
 export {
   extractInlineTags,
   extractWikilinks,
+  formatDocumentWikilinkTarget,
   rewriteWikilinksTitle,
+  type DocumentWikilinkTargetInput,
 } from "./markdown/links.ts";
+export {
+  buildOutlineBatchOpsFromMarkdown,
+  parseIndentedMarkdownToOutlineEntries,
+  type BuildOutlineBatchOpsOptions,
+  type ParsedMarkdownOutlineEntry,
+} from "./markdown/outline-parse.ts";
 export {
   extractExcerpt,
   markdownToPlainText,
@@ -66,6 +74,7 @@ export * from "./mobile-bridge.ts";
 export * from "./clipper.ts";
 export * from "./agent-control.ts";
 export * from "./ai.ts";
+export * from "./highlights.ts";
 export * from "./schedule.ts";
 export * from "./task-schemas.ts";
 export * from "./tasks.ts";

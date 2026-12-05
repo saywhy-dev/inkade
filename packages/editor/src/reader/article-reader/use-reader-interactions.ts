@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useCopyToClipboard, useEventListener } from "usehooks-ts";
 import type { MarginaliaAnchorPosition } from "../../core/MarginaliaOverlay.tsx";
+import { computeSelectionAnchorRect } from "../../core/SelectionActionBar.tsx";
 import {
   collectTextSegments,
   findNearestHeadingSlug,
@@ -73,6 +74,7 @@ export function useReaderInteractions({
   const [noteColor, setNoteColor] = useState<HighlightColor>("amber");
   const [anchorPositions, setAnchorPositions] = useState<readonly MarginaliaAnchorPosition[]>([]);
   const [activeHighlightId, setActiveHighlightId] = useState<HighlightId | null>(null);
+  const [hoveredHighlightId, setHoveredHighlightId] = useState<HighlightId | null>(null);
   const [cursorIndex, setCursorIndex] = useState<number>(-1);
 
   const [, copyReaderQuoteToClipboard] = useCopyToClipboard();
@@ -183,7 +185,6 @@ export function useReaderInteractions({
         attrs: {
           "data-highlight-id": hl.id,
           "data-color": hl.color,
-          ...(activeHighlightId === hl.id ? { "data-active": "true" } : {}),
         },
       });
     }
@@ -256,13 +257,33 @@ export function useReaderInteractions({
     highlights,
     bindings,
     renderedMarkdown,
-    activeHighlightId,
     prefs.fontFamily,
     prefs.fontSize,
     prefs.measure,
     prefs.paper,
     proseRef,
   ]);
+
+  useEffect(() => {
+    const container = proseRef.current;
+    if (!container) return;
+    const focusedId = hoveredHighlightId ?? activeHighlightId;
+    const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
+    for (const mark of marks) {
+      const hlId = mark.getAttribute("data-highlight-id");
+      if (!hlId) continue;
+      if (focusedId === hlId) {
+        mark.setAttribute("data-active", "true");
+        mark.removeAttribute("data-dimmed");
+      } else if (focusedId) {
+        mark.removeAttribute("data-active");
+        mark.setAttribute("data-dimmed", "true");
+      } else {
+        mark.removeAttribute("data-active");
+        mark.removeAttribute("data-dimmed");
+      }
+    }
+  }, [activeHighlightId, bindings, highlights, hoveredHighlightId, proseRef, renderedMarkdown]);
 
   // Apply Readwise-style paragraph keyboard cursor attribute
   useEffect(() => {
@@ -476,16 +497,18 @@ export function useReaderInteractions({
 
     setNoteComposerOpen(false);
     setNoteInput("");
-    const aboveTop = rect.top - containerRect.top - 52;
-    const resolvedTop =
-      aboveTop < 8
-        ? Math.max(8, rect.bottom - containerRect.top + 10)
-        : aboveTop;
+    const anchored = computeSelectionAnchorRect(rect, rect, containerRect, {
+      placement: "above",
+      offsetPx: 10,
+      barHeight: 44,
+      topChromeClearancePx: 56,
+      viewportHeight: window.innerHeight,
+    });
     setSelectionState({
       anchor,
       prefixContext,
       suffixContext,
-      top: resolvedTop,
+      top: anchored.y,
       left: Math.max(0, Math.min(rect.left - containerRect.left, Math.max(40, containerRect.width - 340))),
     });
   }, [contentMarkdown, noteComposerOpen, proseRef]);
@@ -567,6 +590,8 @@ export function useReaderInteractions({
     anchorPositions,
     activeHighlightId,
     setActiveHighlightId,
+    hoveredHighlightId,
+    setHoveredHighlightId,
     updateSelectionToolbar,
     handleCopyQuote,
     handleJumpToHighlight,

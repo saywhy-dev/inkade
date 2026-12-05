@@ -74,14 +74,14 @@ export function registerAiRoutes(
   });
 
   router.post("/ask", zValidate("json", askRequestInputSchema), async (c) => {
-    const prepared = await services.ask.prepareAsk(c.get("principal"), c.req.valid("json"));
+    const validated = await services.ask.validateAsk(c.get("principal"), c.req.valid("json"));
 
     return streamSSE(c, async (stream) => {
       const controller = new AbortController();
       const abortHandler = () => controller.abort();
       c.req.raw.signal.addEventListener("abort", abortHandler, { once: true });
       try {
-        for await (const event of services.ask.streamPreparedAsk(prepared, controller.signal)) {
+        for await (const event of services.ask.streamValidatedAsk(validated, controller.signal)) {
           if (controller.signal.aborted) {
             break;
           }

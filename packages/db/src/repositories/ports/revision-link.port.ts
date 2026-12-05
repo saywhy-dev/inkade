@@ -6,9 +6,11 @@ import type {
   CreateDocumentHighlightInput,
   DocumentHighlight,
   DocumentId,
+  DocumentKind,
   DocumentLink,
   DocumentRevision,
   ExecutionMode,
+  HighlightColor,
   HighlightComment,
   HighlightCommentAuthorType,
   HighlightCommentId,
@@ -16,10 +18,26 @@ import type {
   HighlightStatus,
   OutlineNode,
   RevisionId,
+  SpaceId,
   UpdateDocumentHighlightInput,
   UserId,
   WakeEventId,
+  WorkspaceHighlightsPageResponse,
 } from "@inkade/core";
+
+export interface ListWorkspaceHighlightsRepoOptions {
+  readonly spaceId?: SpaceId | string | undefined;
+  readonly spaceIds?: readonly (SpaceId | string)[] | undefined;
+  readonly kind?: DocumentKind | undefined;
+  readonly allowedKinds?: readonly DocumentKind[] | undefined;
+  readonly tag?: string | undefined;
+  readonly tagAllowlist?: readonly string[] | undefined;
+  readonly color?: HighlightColor | undefined;
+  readonly status?: HighlightStatus | "all" | undefined;
+  readonly query?: string | undefined;
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+}
 
 export interface RevisionWithOutlineSnapshot extends DocumentRevision {
   readonly outlineSnapshot: readonly OutlineNode[] | null;
@@ -107,6 +125,10 @@ export interface RevisionLinkRepo {
     workspaceId: string,
     documentId: string,
   ): Promise<readonly DocumentHighlight[]>;
+  listWorkspaceHighlights(
+    workspaceId: string,
+    options?: ListWorkspaceHighlightsRepoOptions,
+  ): Promise<WorkspaceHighlightsPageResponse>;
   getDocumentHighlightById(
     workspaceId: string,
     highlightId: HighlightId | string,

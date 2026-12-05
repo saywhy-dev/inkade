@@ -19,6 +19,7 @@ import { BubbleMenu } from "@tiptap/react/menus";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
 import { EraserIcon } from "@solar-icons/react/linear/eraser";
+import { ExportIcon } from "@solar-icons/react/linear/export";
 import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
 import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import { ListIcon } from "@solar-icons/react/linear/list";
@@ -56,6 +57,11 @@ export interface EditorBubbleMenuProps {
     readonly noteMarkdown?: string | undefined;
   }) => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
+  readonly onExtractBlockToDocument?: ((payload: {
+    readonly markdown: string;
+    readonly titleHint: string;
+    readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
+  }) => void) | undefined;
   readonly onOpenAiMenu: () => void;
 }
 
@@ -65,6 +71,7 @@ export function EditorBubbleMenu({
   onHighlightSelection,
   onCreateHighlight,
   onAskAgent,
+  onExtractBlockToDocument,
   onOpenAiMenu,
 }: EditorBubbleMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -174,9 +181,11 @@ export function EditorBubbleMenu({
     () => ({
       strategy: "fixed" as const,
       placement: "top" as const,
-      offset: typeof window !== "undefined" && window.innerWidth < 640 ? 12 : 8,
-      flip: true,
-      shift: { padding: 12 },
+      offset: typeof window !== "undefined" && window.innerWidth < 640 ? 12 : 10,
+      flip: {
+        fallbackPlacements: ["bottom", "top-start", "bottom-start"] as ("bottom" | "top-start" | "bottom-start")[],
+      },
+      shift: { padding: 14 },
       ...(scrollTarget ? { scrollTarget } : {}),
       onHide: handleBubbleHide,
     }),
@@ -629,6 +638,28 @@ export function EditorBubbleMenu({
             >
               <SparklesIcon />
               {t("editor.bubbleAskAde")}
+            </Button>
+          )}
+
+          {onExtractBlockToDocument && (
+            <Button
+              onClick={() => {
+                const { from, to } = editor.state.selection;
+                const quote = editor.state.doc.textBetween(from, to, "\n").trim();
+                if (!quote) return;
+                const firstLine = (quote.split("\n")[0] ?? "").trim().replace(/^#+\s*/, "");
+                onExtractBlockToDocument({
+                  markdown: quote,
+                  titleHint: firstLine.slice(0, 80),
+                  replaceRange: { from, to },
+                });
+              }}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              <ExportIcon />
+              {t("editor.contextExtractSelection")}
             </Button>
           )}
 

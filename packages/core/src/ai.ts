@@ -1,14 +1,17 @@
 import { z } from "zod";
 import {
   documentIdSchema,
+  highlightIdSchema,
   savedViewIdSchema,
   spaceIdSchema,
   type DocumentId,
+  type HighlightId,
   type OutlineNodeId,
   type SpaceId,
   type WorkspaceId,
 } from "./ids.ts";
 import { documentKindSchema, semanticSearchModeSchema, type DocumentKind } from "./types/common.ts";
+import type { AgentStepItem } from "./types/thread.ts";
 
 export const AI_PROVIDER_PRESETS = [
   "openai",
@@ -204,10 +207,15 @@ export const ASK_CONTEXT_MODES = [
 ] as const;
 export type AskContextMode = (typeof ASK_CONTEXT_MODES)[number];
 
+export const ASK_SYNTHESIS_DEPTHS = ["concise", "detailed"] as const;
+export type AskSynthesisDepth = (typeof ASK_SYNTHESIS_DEPTHS)[number];
+export const askSynthesisDepthSchema = z.enum(ASK_SYNTHESIS_DEPTHS);
+
 export const askContextScopeSchema = z.object({
   mode: z.enum(ASK_CONTEXT_MODES).default("all"),
   spaceId: spaceIdSchema.optional(),
   documentIds: z.array(documentIdSchema).max(50).optional(),
+  highlightIds: z.array(highlightIdSchema).max(50).optional(),
   savedViewId: savedViewIdSchema.optional(),
   tag: z.string().trim().min(1).max(120).optional(),
   kind: documentKindSchema.optional(),
@@ -221,9 +229,17 @@ export const askRequestInputSchema = z.object({
   limit: z.number().int().min(1).max(20).default(8),
   mode: semanticSearchModeSchema.default("hybrid"),
   targetLanguage: z.enum(["zh-CN", "en-US"]).optional(),
+  strictGrounded: z.boolean().optional(),
+  depth: askSynthesisDepthSchema.optional(),
+  highlightIds: z.array(highlightIdSchema).max(50).optional(),
 });
 export type AskRequestInput = z.input<typeof askRequestInputSchema>;
 export type ParsedAskRequestInput = z.infer<typeof askRequestInputSchema>;
+
+export interface AskHighlightEvidence {
+  readonly highlightId: HighlightId;
+  readonly documentId: DocumentId;
+}
 
 export interface AskCitation {
   readonly index: number;
@@ -238,6 +254,10 @@ export interface AskCitation {
 }
 
 export type AskStreamEvent =
+  | {
+      readonly type: "stage";
+      readonly step: AgentStepItem;
+    }
   | {
       readonly type: "meta";
       readonly retrievalCount: number;

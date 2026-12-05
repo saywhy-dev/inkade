@@ -380,7 +380,44 @@ function useInboxReviewAndBatchMutations(ctx: InboxTriageMutationsOptions, helpe
   );
   const undoBatchMutation = useBoundItemMutation(undoBatchBase, resolveUndoBatch);
 
-  return { trashMutation, applyReviewMutation, markReadMutation, undoBatchMutation };
+  const saveQuickEditMutation = useMutation({
+    mutationFn: (v: {
+      readonly doc: DocumentRecord;
+      readonly title: string;
+      readonly contentMarkdown: string;
+    }) =>
+      client.documents.update(v.doc.id, {
+        title: v.title,
+        contentMarkdown: v.contentMarkdown,
+        expectedVersion: v.doc.version,
+      }),
+    onSuccess: (updated) => {
+      invalidateAllTriageQueries(updated.id);
+      inkadeNotifier.success(t("inbox.quickEditSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("inbox.quickEditFailed"), err),
+  });
+
+  const saveTriageNoteMutation = useMutation({
+    mutationFn: (v: { readonly docId: DocumentId; readonly noteMarkdown: string | null }) =>
+      client.documents.update(v.docId, {
+        triage: { noteMarkdown: v.noteMarkdown },
+      }),
+    onSuccess: (updated) => {
+      invalidateAllTriageQueries(updated.id);
+      inkadeNotifier.success(t("inbox.triageNoteSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("inbox.triageNoteFailed"), err),
+  });
+
+  return {
+    trashMutation,
+    applyReviewMutation,
+    markReadMutation,
+    undoBatchMutation,
+    saveQuickEditMutation,
+    saveTriageNoteMutation,
+  };
 }
 
 /** Provides document triage mutations and selection-advance helpers with eager itemId binding. */

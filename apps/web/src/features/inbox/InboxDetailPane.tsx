@@ -168,10 +168,17 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       onOpenDocument={(docId) => triage.navigation.openDocument(docId)}
       onOpenSecuritySettings={handleOpenSecuritySettings}
       onOpenWikilink={triage.handleOpenWikilink}
+      onSaveQuickEdit={(doc, patch) =>
+        triage.saveQuickEditMutation.mutateAsync({ doc, ...patch }).then(() => undefined)
+      }
+      onSaveTriageNote={(doc, noteMarkdown) =>
+        triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown }).then(() => undefined)
+      }
       onSubmitArtifactComment={handleSubmitArtifactComment}
       onTrash={(docId) => triage.trashMutation.mutate(docId)}
       onUndoBatch={(batchId, force) => triage.undoBatchMutation.mutate({ batchId, force })}
       previousReviewRevision={triage.previousReviewRevision}
+      quickUpdatePending={triage.saveQuickEditMutation.isPending}
       reviewRevisionsPending={triage.reviewRevisionsQuery.isPending}
       rollbackConflictPrompt={triage.rollbackConflictPrompt}
       shortcutsAllowed={
@@ -180,6 +187,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       spaces={triage.spaces}
       targetSpaces={triage.targetSpaces}
       trashPending={triage.trashMutation.isPending}
+      triageNotePending={triage.saveTriageNoteMutation.isPending}
       undoBatchPending={triage.undoBatchMutation.isPending}
     />
   );
