@@ -49,8 +49,14 @@ export function countClipperQueueBuckets(items: readonly ClipperOfflineQueueItem
   };
 }
 
+/**
+ * Caps the queue by bucket. Dead letters are trimmed oldest-first only once they exceed
+ * `maxDeadLetterItems`, and the active queue is capped independently: an overflow in one bucket
+ * never evicts items from the other, so pending user work is not lost to a dead-letter pile-up.
+ */
 function capClipperQueueItems(
   items: readonly ClipperOfflineQueueItem[],
+  maxDeadLetterItems: number = MAX_DEAD_LETTER_ITEMS,
 ): ClipperOfflineQueueItem[] {
   const active = items.filter((item) => item.status !== "dead_letter");
   const dead = items.filter((item) => item.status === "dead_letter");
@@ -62,11 +68,11 @@ function capClipperQueueItems(
       if (oldest) dropIds.add(oldest.id);
     }
   }
-  if (dead.length > MAX_DEAD_LETTER_ITEMS) {
+  if (dead.length > maxDeadLetterItems) {
     const sortedDead = [...dead].sort((a, b) =>
       (a.lastErrorDetail?.at ?? a.createdAt).localeCompare(b.lastErrorDetail?.at ?? b.createdAt),
     );
-    for (let i = 0; i < sortedDead.length - MAX_DEAD_LETTER_ITEMS; i++) {
+    for (let i = 0; i < sortedDead.length - maxDeadLetterItems; i++) {
       const oldest = sortedDead[i];
       if (oldest) dropIds.add(oldest.id);
     }
@@ -688,7 +694,11 @@ async function executeOfflineQueueItem(
 
 export async function flushOfflineQueue(
   client: InkadeClient,
-  options?: { readonly respectBackoff?: boolean | undefined; readonly now?: number | undefined },
+  options?: {
+    readonly respectBackoff?: boolean | undefined;
+    readonly maxDeadLetterItems?: number | undefined;
+    readonly now?: number | undefined;
+  },
 ): Promise<OfflineFlushResult> {
   const items = await loadOfflineQueueItems();
   if (items.length === 0) {
@@ -697,7 +707,10 @@ export async function flushOfflineQueue(
   }
 
   const nowMs = options?.now ?? Date.now();
-  const respectBackoff = options?.respectBackoff ?? false;
+  // Background/interval flushes must not hammer a throttled server; per-item retry
+  // (`retryOfflineQueueItem`) remains the explicit way to bypass backoff.
+  const respectBackoff = options?.respectBackoff ?? true;
+  const maxDeadLetterItems = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
   let synced = 0;
   let lastError: string | undefined;
   const remaining: ClipperOfflineQueueItem[] = [];
@@ -734,7 +747,7 @@ export async function flushOfflineQueue(
     }
   }
 
-  const capped = capClipperQueueItems(remaining);
+  const capped = capClipperQueueItems(remaining, maxDeadLetterItems);
   const saveRes = await saveOfflineQueueItems(capped);
   if (!saveRes.ok) {
     const storageMsg = new OfflineQueueStorageError(saveRes.error).message;

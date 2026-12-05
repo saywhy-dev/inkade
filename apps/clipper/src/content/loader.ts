@@ -50,8 +50,9 @@ function bootstrapLoader(): void {
     } | null;
     if (!data || typeof data !== "object") return;
     if (data.type !== "INKADE_CLIPPER_PAIRING_RESPONSE") return;
+    // Generated nonces are UUIDs/32-hex strings; a short one is a forged/replayed handshake.
+    if (typeof data.nonce !== "string" || data.nonce.length < 16) return;
     if (
-      typeof data.nonce !== "string" ||
       typeof data.serverUrl !== "string" ||
       typeof data.token !== "string"
     ) {
@@ -59,8 +60,9 @@ function bootstrapLoader(): void {
     }
     if (!ext?.runtime?.sendMessage) return;
 
-    const targetOrigin =
-      window.location.origin && window.location.origin !== "null" ? window.location.origin : "*";
+    // The ACK carries the token name and space count: never post it to an unverifiable origin.
+    const targetOrigin = window.location.origin;
+    if (!targetOrigin || targetOrigin === "null") return;
 
     void Promise.resolve(
       ext.runtime.sendMessage<{

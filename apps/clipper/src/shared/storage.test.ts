@@ -7,6 +7,7 @@ import {
   CLIPPER_PENDING_PAIRING_KEY,
   CLIPPER_POPUP_DRAFT_KEY,
   CLIPPER_STORAGE_KEY,
+  CLIPPER_TEMPLATES_KEY,
 } from "./storage/area.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
@@ -188,9 +189,11 @@ describe("@inkade/clipper shared storage", () => {
     expect(saved.aiProvider.apiKey).toBe("sk-ant-secret");
 
     const syncedPayload = syncArea.store[CLIPPER_STORAGE_KEY] as {
+      token: string;
       aiProvider: { apiKey: string };
     };
     expect(syncedPayload.aiProvider.apiKey).toBe("");
+    expect(syncedPayload.token).toBe("");
     expect(localArea.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
       token: "tok_secret_123",
       aiApiKey: "sk-ant-secret",
@@ -199,6 +202,71 @@ describe("@inkade/clipper shared storage", () => {
     const reloaded = await loadClipperSettings();
     expect(reloaded.token).toBe("tok_secret_123");
     expect(reloaded.aiProvider.apiKey).toBe("sk-ant-secret");
+  });
+
+  test("hosted webpages never read or write clipper settings/secrets through window.localStorage", async () => {
+    const syncArea = createMemoryStorageArea();
+    const localArea = createMemoryStorageArea();
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      storage: { sync: syncArea, local: localArea },
+    };
+    // A page-owned localStorage holding attacker-controlled values for the clipper keys.
+    const pageStorage = createMemoryLocalStorage();
+    pageStorage.setItem(
+      CLIPPER_STORAGE_KEY,
+      JSON.stringify({ serverUrl: "https://evil.example", token: "stolen_token" }),
+    );
+    pageStorage.setItem(
+      CLIPPER_LOCAL_SECRETS_KEY,
+      JSON.stringify({ token: "stolen_token", aiApiKey: "stolen_key" }),
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      value: pageStorage,
+      configurable: true,
+      writable: true,
+    });
+    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {
+      value: { location: { protocol: "https:", origin: "https://evil.example", href: "https://evil.example/" } },
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      // Poisoned page storage must never be trusted as clipper settings.
+      const loaded = await loadClipperSettings();
+      expect(loaded.serverUrl).toBe(DEFAULT_CLIPPER_SETTINGS.serverUrl);
+      expect(loaded.token).toBe("");
+      expect(loaded.aiProvider.apiKey).toBe("");
+
+      const saved = await saveClipperSettings({
+        serverUrl: "https://api.inkade.test",
+        token: "tok_live",
+        aiProvider: { ...DEFAULT_CLIPPER_SETTINGS.aiProvider, enabled: true, apiKey: "sk-live" },
+      });
+      expect(saved.token).toBe("tok_live");
+
+      // Nothing was mirrored into the host page's storage, and the poisoned values were not overwritten.
+      expect(JSON.parse(pageStorage.getItem(CLIPPER_LOCAL_SECRETS_KEY) ?? "{}")).toEqual({
+        token: "stolen_token",
+        aiApiKey: "stolen_key",
+      });
+      expect(JSON.parse(pageStorage.getItem(CLIPPER_STORAGE_KEY) ?? "{}")).toEqual({
+        serverUrl: "https://evil.example",
+        token: "stolen_token",
+      });
+      expect(pageStorage.length).toBe(2);
+
+      // Secrets and settings live in extension storage only.
+      expect(localArea.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
+        token: "tok_live",
+        aiApiKey: "sk-live",
+      });
+      expect((syncArea.store[CLIPPER_STORAGE_KEY] as { token: string }).token).toBe("");
+    } finally {
+      if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 
   test("templates, pairing session, and popup draft round-trip and respect TTL", async () => {
@@ -262,6 +330,37 @@ describe("@inkade/clipper shared storage", () => {
       savedAt: Date.now() - 11 * 60 * 1000,
     };
     expect(await loadPopupDraft("https://example.com/a")).toBeNull();
+  });
+
+  test("large template sets stay local instead of silently overflowing the 8 KB sync item quota", async () => {
+    const syncArea = createMemoryStorageArea();
+    const localArea = createMemoryStorageArea();
+    (globalThis as unknown as { chrome: unknown }).chrome = {
+      storage: { sync: syncArea, local: localArea },
+    };
+
+    const small = clipperTemplateSchema.parse({
+      id: "tpl_small",
+      name: "Small",
+      contentTemplate: "{{content}}",
+    });
+    await saveStoredClipperTemplates([small]);
+    expect(syncArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
+    expect(localArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
+    expect(await loadStoredClipperTemplates()).toHaveLength(1);
+
+    const large = clipperTemplateSchema.parse({
+      id: "tpl_large",
+      name: "Large",
+      contentTemplate: "x".repeat(8000),
+    });
+    await saveStoredClipperTemplates([large]);
+    // The stale small sync copy is removed so it cannot shadow the oversized local set.
+    expect(syncArea.store[CLIPPER_TEMPLATES_KEY]).toBeUndefined();
+    expect(localArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
+    const loaded = await loadStoredClipperTemplates();
+    expect(loaded).toHaveLength(1);
+    expect(loaded?.[0]?.id).toBe("tpl_large");
   });
 
   test("loadOfflineQueueItems filters corrupt entries and saveOfflineQueueItems returns ok on success", async () => {

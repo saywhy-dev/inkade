@@ -204,4 +204,78 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
     expect(quotaFlush.lastError).toContain("quota exceeded");
     expect(quotaFlush.remaining).toBe(1);
   });
+
+  test("backoff is respected by default so a throttled server is not hammered", async () => {
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Throttled",
+      payload: { url: "https://example.com/throttled" },
+    });
+    const throttledClient = {
+      clips: {
+        ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
+      },
+    } as unknown as InkadeClient;
+    const first = await flushOfflineQueue(throttledClient);
+    expect(first.remaining).toBe(1);
+    expect((await loadOfflineQueueItems())[0]?.status).toBe("retry_wait");
+
+    let calls = 0;
+    const countingClient = {
+      clips: {
+        ingestUrl: () => {
+          calls += 1;
+          return Promise.resolve({ document: { id: "doc_ok" } });
+        },
+      },
+    } as unknown as InkadeClient;
+    const paused = await flushOfflineQueue(countingClient);
+    expect(calls).toBe(0);
+    expect(paused.synced).toBe(0);
+    expect(paused.remaining).toBe(1);
+
+    const resumed = await flushOfflineQueue(countingClient, { now: Date.now() + 10 * 60 * 1000 });
+    expect(resumed.synced).toBe(1);
+    expect(calls).toBe(1);
+  });
+
+  test("dead-letter capacity is configurable and trimming never evicts active work", async () => {
+    const deadLetterClient = {
+      clips: {
+        ingestUrl: () => Promise.reject(new InkadeApiError(400, "BAD_REQUEST", "invalid")),
+      },
+    } as unknown as InkadeClient;
+    for (let i = 1; i <= 3; i++) {
+      await enqueueOfflineAction({
+        kind: "ingest-url",
+        label: `Dead ${i}`,
+        payload: { url: `https://example.com/dead-${i}` },
+      });
+      await flushOfflineQueue(deadLetterClient, { now: 1_800_000_000_000 + i * 1000 });
+    }
+    expect((await listClipperDeadLetterItems()).map((item) => item.label)).toEqual([
+      "Dead 1",
+      "Dead 2",
+      "Dead 3",
+    ]);
+
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Active",
+      payload: { url: "https://example.com/active" },
+    });
+    const throttledClient = {
+      clips: {
+        ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
+      },
+    } as unknown as InkadeClient;
+    const res = await flushOfflineQueue(throttledClient, { maxDeadLetterItems: 1 });
+    expect(res.synced).toBe(0);
+
+    const stored = await loadOfflineQueueItems();
+    expect(
+      stored.filter((item) => item.status === "dead_letter").map((item) => item.label),
+    ).toEqual(["Dead 3"]);
+    expect(stored.find((item) => item.label === "Active")?.status).toBe("retry_wait");
+  });
 });

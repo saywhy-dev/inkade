@@ -241,6 +241,7 @@ export async function loadClipperSettings(): Promise<ClipperSettings> {
     getLocalOnlyArea(),
     CLIPPER_LOCAL_SECRETS_KEY,
     asRecord,
+    { mirrorToLocalStorage: false },
   );
   const raw = await readStored<Partial<ClipperSettings>>(
     getSyncOrLocalArea(),
@@ -259,19 +260,25 @@ export async function saveClipperSettings(
     : current.aiProvider;
   const merged = sanitizeSettings({ ...current, ...next, aiProvider: mergedAi });
 
-  // Secrets never leave local-only storage; sync area receives the scrubbed settings.
+  // Secrets never leave local-only storage; the sync area receives a fully scrubbed settings copy.
   const syncSafeSettings: ClipperSettings = {
     ...merged,
+    token: "",
     aiProvider: {
       ...merged.aiProvider,
       apiKey: "",
     },
   };
   await writeStored(getSyncOrLocalArea(), CLIPPER_STORAGE_KEY, syncSafeSettings);
-  await writeStored(getLocalOnlyArea(), CLIPPER_LOCAL_SECRETS_KEY, {
-    token: merged.token,
-    aiApiKey: merged.aiProvider.apiKey,
-  });
+  await writeStored(
+    getLocalOnlyArea(),
+    CLIPPER_LOCAL_SECRETS_KEY,
+    {
+      token: merged.token,
+      aiApiKey: merged.aiProvider.apiKey,
+    },
+    { mirrorToLocalStorage: false },
+  );
 
   return merged;
 }

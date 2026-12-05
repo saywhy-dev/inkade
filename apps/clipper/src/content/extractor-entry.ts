@@ -35,6 +35,7 @@ function createBackgroundProxyFetch(): ClipperFetchLike {
         readonly statusText: string;
         readonly contentType: string;
         readonly bodyText: string;
+        readonly blocked?: boolean;
       }>({
         type: CLIPPER_EXTRACTOR_MESSAGES.proxyFetch,
         url,
@@ -42,6 +43,11 @@ function createBackgroundProxyFetch(): ClipperFetchLike {
       });
 
       if (result && typeof result.status === "number") {
+        if (result.blocked === true) {
+          // Background explicitly refused the URL (SSRF/redirect/size guard): never retry it
+          // from the page context, which would bypass every background check.
+          return new Response("", { status: result.status, statusText: result.statusText });
+        }
         return new Response(result.bodyText, {
           status: result.status,
           statusText: result.statusText,

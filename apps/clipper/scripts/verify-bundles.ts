@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const rootDir = resolve(import.meta.dir, "..");
@@ -22,6 +22,7 @@ const CLASSIC_CONTENT_SCRIPTS = [
   "content-extractor.js",
   "content-page-ui.js",
 ] as const;
+const FULL_CONTROL_UI_STYLESHEET_REF = ["styles", "index.css"].join("/");
 
 interface ManifestShape {
   manifest_version?: number;
@@ -118,6 +119,36 @@ function extractHtmlScriptAndLinkRefs(htmlPath: string): string[] {
     }
   }
   return refs;
+}
+
+function collectFiles(dir: string, predicate: (filename: string) => boolean): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...collectFiles(abs, predicate));
+    } else if (entry.isFile() && predicate(entry.name)) {
+      found.push(abs);
+    }
+  }
+  return found;
+}
+
+function assertNoForbiddenMarker(
+  targetName: string,
+  label: string,
+  code: string,
+): void {
+  for (const marker of FORBIDDEN_BUNDLE_MARKERS) {
+    assertCondition(
+      !code.includes(marker),
+      `${targetName}/${label} contains forbidden heavy dependency marker "${marker}"`,
+    );
+  }
+  assertCondition(
+    !code.includes(FULL_CONTROL_UI_STYLESHEET_REF),
+    `${targetName}/${label} references the full Control UI stylesheet`,
+  );
 }
 
 function verifyTargetBundle(targetName: string, targetDir: string): void {
@@ -221,30 +252,19 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
 
   const stylesPath = join(targetDir, "styles.css");
   assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
+  const stylesCode = readFileSync(stylesPath, "utf8");
   sizes["styles.css"] = statSync(stylesPath).size;
   assertCondition(
     sizes["styles.css"] <= MAX_STYLES_CSS_BYTES,
     `${targetName}: styles.css (${(sizes["styles.css"] / 1024).toFixed(1)} KB) exceeds ${(MAX_STYLES_CSS_BYTES / 1024).toFixed(0)} KB budget — ensure expressive skins and full Control UI index.css stay out of control-ui-clipper.css`,
   );
+  assertNoForbiddenMarker(targetName, "styles.css", stylesCode);
 
-  for (const entry of readdirSync(targetDir)) {
-    if (!entry.endsWith(".js")) continue;
-    const code = readFileSync(join(targetDir, entry), "utf8");
-    for (const marker of FORBIDDEN_BUNDLE_MARKERS) {
-      assertCondition(
-        !code.includes(marker),
-        `${targetName}/${entry} contains forbidden heavy dependency marker "${marker}"`,
-      );
-    }
-    assertCondition(
-      !code.includes(["styles", "index.css"].join("/")),
-      `${targetName}/${entry} references the full Control UI stylesheet`,
-    );
-  }
-
-  for (const entry of readdirSync(targetDir)) {
-    if (!entry.endsWith(".js")) continue;
-    assertChromeSafeUtf8Script(targetName, entry, join(targetDir, entry));
+  // Recurse: service-worker chunks and nested bundles must satisfy the same marker/UTF-8 rules.
+  for (const abs of collectFiles(targetDir, (filename) => filename.endsWith(".js"))) {
+    const rel = relative(targetDir, abs);
+    assertNoForbiddenMarker(targetName, rel, readFileSync(abs, "utf8"));
+    assertChromeSafeUtf8Script(targetName, rel, abs);
   }
 
   console.log(

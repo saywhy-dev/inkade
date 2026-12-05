@@ -28,6 +28,27 @@ export function asRecord<T>(raw: unknown): T | null {
   return raw && typeof raw === "object" ? (raw as T) : null;
 }
 
+/**
+ * True inside an arbitrary host page (content scripts): `window.localStorage` is that page's
+ * storage, readable and writable by the page itself, so the clipper must never use it there.
+ */
+export function isHostedWebpageContext(): boolean {
+  if (typeof window === "undefined") return false;
+  return /^https?:$/i.test(window.location?.protocol ?? "");
+}
+
+function shouldMirrorToLocalStorage(
+  area: WebExtStorageArea | null,
+  key: string,
+  override: boolean | undefined,
+): boolean {
+  if (typeof globalThis.localStorage === "undefined") return false;
+  if (isHostedWebpageContext()) return false;
+  // Secrets stay in extension storage; the localStorage mirror is plaintext and page-shared.
+  if (area && key === CLIPPER_LOCAL_SECRETS_KEY) return false;
+  return override ?? true;
+}
+
 function classifyStorageError(err: unknown): "quota_exceeded" | "storage_error" {
   if (
     typeof err === "object" &&
@@ -46,11 +67,13 @@ function classifyStorageError(err: unknown): "quota_exceeded" | "storage_error" 
 /**
  * Reads `key` from the extension storage area when available, falling back to
  * `localStorage` (UI pages without extension APIs). `parse` returns null to reject a value.
+ * The `localStorage` mirror is skipped inside host pages and for the secrets key.
  */
 export async function readStored<T>(
   area: WebExtStorageArea | null,
   key: string,
   parse: (raw: unknown) => T | null,
+  options?: { readonly mirrorToLocalStorage?: boolean | undefined },
 ): Promise<T | null> {
   if (area) {
     try {
@@ -61,7 +84,7 @@ export async function readStored<T>(
       // fall through to localStorage
     }
   }
-  if (typeof globalThis.localStorage !== "undefined") {
+  if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       const raw = globalThis.localStorage.getItem(key);
       if (raw) return parse(JSON.parse(raw) as unknown);
@@ -80,6 +103,7 @@ export async function writeStored<T>(
   area: WebExtStorageArea | null,
   key: string,
   value: T,
+  options?: { readonly mirrorToLocalStorage?: boolean | undefined },
 ): Promise<"quota_exceeded" | "storage_error" | null> {
   let error: "quota_exceeded" | "storage_error" | null = null;
   const record = (err: unknown): void => {
@@ -96,7 +120,7 @@ export async function writeStored<T>(
       record(err);
     }
   }
-  if (typeof globalThis.localStorage !== "undefined") {
+  if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       globalThis.localStorage.setItem(key, JSON.stringify(value));
     } catch (err) {
@@ -106,7 +130,11 @@ export async function writeStored<T>(
   return error;
 }
 
-export async function removeStored(area: WebExtStorageArea | null, key: string): Promise<void> {
+export async function removeStored(
+  area: WebExtStorageArea | null,
+  key: string,
+  options?: { readonly mirrorToLocalStorage?: boolean | undefined },
+): Promise<void> {
   if (area?.remove) {
     try {
       await area.remove(key);
@@ -120,7 +148,7 @@ export async function removeStored(area: WebExtStorageArea | null, key: string):
       // ignore
     }
   }
-  if (typeof globalThis.localStorage !== "undefined") {
+  if (shouldMirrorToLocalStorage(area, key, options?.mirrorToLocalStorage)) {
     try {
       globalThis.localStorage.removeItem(key);
     } catch {

@@ -404,7 +404,8 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
     expect(remainingBeforeRetry[0]?.id).toBe(item2.id);
     expect(remainingBeforeRetry[0]?.attempts).toBe(1);
 
-    const secondFlush = await flushOfflineQueue(mockClient);
+    // Backoff is respected by default: the retry happens only after nextRetryAt passes.
+    const secondFlush = await flushOfflineQueue(mockClient, { now: Date.now() + 120_000 });
     expect(secondFlush.synced).toBe(1);
     expect(secondFlush.remaining).toBe(0);
     expect(badgeState.text).toBe("");

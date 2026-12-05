@@ -5,11 +5,22 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   computeHighlightGeometries,
   type HighlightOverlayGeometry,
+  type ViewportRect,
 } from "./highlight-renderer.ts";
+
+function translateRect(rect: ViewportRect, dx: number, dy: number): ViewportRect {
+  return { left: rect.left + dx, top: rect.top + dy, width: rect.width, height: rect.height };
+}
+
+interface PageSpaceGeometry {
+  readonly highlight: HighlightOverlayGeometry["highlight"];
+  readonly rects: readonly ViewportRect[];
+  readonly anchorRect: ViewportRect;
+}
 
 export interface HighlightOverlayProps {
   readonly highlights: readonly DocumentHighlight[];
@@ -36,7 +47,9 @@ export function HighlightOverlay({
   onOpenInInkade,
 }: HighlightOverlayProps) {
   const { t } = useInkadeTranslation();
-  const [geometries, setGeometries] = useState<readonly HighlightOverlayGeometry[]>([]);
+  const [measured, setMeasured] = useState<readonly PageSpaceGeometry[]>([]);
+  const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
+  const scrollOffsetRef = useRef({ x: 0, y: 0 });
   const [activeId, setActiveId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -45,31 +58,64 @@ export function HighlightOverlay({
     if (typeof document === "undefined" || typeof window === "undefined") return;
     let rafId = 0;
     let mutationTimer = 0;
-    const recalc = () => {
-      rafId = 0;
-      setGeometries(computeHighlightGeometries(document, highlights, rootNode ?? document.body));
+
+    // Full pass: walks the DOM text index, re-matches anchors and measures client rects.
+    // Runs only when highlights/root change or the DOM mutates/resizes.
+    const measure = () => {
+      const raw = computeHighlightGeometries(document, highlights, rootNode ?? document.body);
+      const sx = window.scrollX;
+      const sy = window.scrollY;
+      scrollOffsetRef.current = { x: sx, y: sy };
+      setScrollOffset({ x: sx, y: sy });
+      setMeasured(
+        raw.map((item) => ({
+          highlight: item.highlight,
+          rects: item.rects.map((rect) => translateRect(rect, sx, sy)),
+          anchorRect: translateRect(item.anchorRect, sx, sy),
+        })),
+      );
     };
-    const schedule = () => {
+
+    // Window scroll only shifts the cached page-space rects: no DOM walk, no layout read.
+    const syncScroll = () => {
+      const sx = window.scrollX;
+      const sy = window.scrollY;
+      if (sx === scrollOffsetRef.current.x && sy === scrollOffsetRef.current.y) {
+        // An inner scroll container (e.g. the reader pane) moved: rects must be re-measured.
+        measure();
+        return;
+      }
+      scrollOffsetRef.current = { x: sx, y: sy };
+      setScrollOffset({ x: sx, y: sy });
+    };
+
+    const schedule = (run: () => void) => {
       if (rafId !== 0) return;
-      rafId = window.requestAnimationFrame(recalc);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        run();
+      });
     };
+    const scheduleMeasure = () => schedule(measure);
     const scheduleDebouncedMutation = () => {
       if (mutationTimer !== 0) window.clearTimeout(mutationTimer);
       mutationTimer = window.setTimeout(() => {
         mutationTimer = 0;
-        schedule();
+        scheduleMeasure();
       }, 120);
     };
 
-    recalc();
+    measure();
 
-    window.addEventListener("scroll", schedule, { passive: true, capture: true });
-    window.addEventListener("resize", schedule, { passive: true });
+    const onScroll = () => schedule(syncScroll);
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
     const observerTarget = rootNode ?? document.body;
     const observer = new MutationObserver((mutations) => {
-      const onlyOwnShadow = mutations.every((m) =>
-        (m.target as Element)?.id === "inkade-clipper-root" ||
-        Boolean((m.target as Element)?.closest?.("[data-inkade-ui-chrome='true']")),
+      const onlyOwnShadow = mutations.every(
+        (m) =>
+          (m.target as Element)?.id === "inkade-clipper-root" ||
+          Boolean((m.target as Element)?.closest?.("[data-inkade-ui-chrome='true']")),
       );
       if (!onlyOwnShadow) scheduleDebouncedMutation();
     });
@@ -84,11 +130,25 @@ export function HighlightOverlay({
     return () => {
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
       if (mutationTimer !== 0) window.clearTimeout(mutationTimer);
-      window.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", scheduleMeasure);
       observer.disconnect();
     };
   }, [highlights, rootNode]);
+
+  const geometries = useMemo<readonly HighlightOverlayGeometry[]>(
+    () =>
+      measured.map((item) => ({
+        highlight: item.highlight,
+        rects: item.rects.map((rect) =>
+          translateRect(rect, -scrollOffset.x, -scrollOffset.y),
+        ),
+        anchorRect: translateRect(item.anchorRect, -scrollOffset.x, -scrollOffset.y),
+      })),
+    [measured, scrollOffset],
+  );
+  const geometriesRef = useRef<readonly HighlightOverlayGeometry[]>(geometries);
+  geometriesRef.current = geometries;
 
   // Also allow clicking directly on highlighted host or reader text (when selection is empty)
   useEffect(() => {
@@ -110,7 +170,7 @@ export function HighlightOverlay({
 
       const x = mouseEvent.clientX;
       const y = mouseEvent.clientY;
-      for (const item of geometries) {
+      for (const item of geometriesRef.current) {
         const hit = item.rects.some(
           (r) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height,
         );
@@ -135,7 +195,7 @@ export function HighlightOverlay({
       clickRoot.removeEventListener("click", onDocClick);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [geometries, rootNode]);
+  }, [rootNode]);
 
   const activeGeom = geometries.find((g) => g.highlight.id === activeId) ?? null;
 

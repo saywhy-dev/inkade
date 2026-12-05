@@ -155,6 +155,52 @@ describe("@inkade/clipper declarative templates & filters", () => {
     expect(plan.dailyLine).toBe("- Read [[Inkade Engine]]");
   });
 
+  test("meta: lookups are injection-safe and selector: matches are capped", () => {
+    const manyTags = Array.from({ length: 150 }, (_, i) => `<span class="tag">tag-${i}</span>`).join("");
+    const { document } = parseHTML(`
+      <html>
+        <head>
+          <meta name="description" content="Meta description wins" />
+          <meta property="og:title" content="OG title" />
+        </head>
+        <body>${manyTags}</body>
+      </html>
+    `);
+
+    const article = {
+      url: "https://example.com/meta",
+      title: "Meta Safety",
+      markdown: "Body",
+      excerpt: "Summary",
+      htmlSnapshot: "",
+      cleanHtml: "",
+      imageUrls: [],
+      meta: { domain: "example.com" },
+      variables: {},
+      extractor: "defuddle-full",
+    };
+
+    const metaTpl = clipperTemplateSchema.parse({
+      id: "tpl_meta_safety",
+      name: "Meta Safety",
+      // A `]` in the key used to be interpolated into the selector, throwing on the invalid CSS.
+      tagsTemplate: "{{meta:description}}, {{meta:og:title}}, {{meta:a]}}",
+    });
+    const metaPlan = renderClipTemplate(metaTpl, { doc: document, article });
+    expect(metaPlan.tags).toEqual(["Meta description wins", "OG title"]);
+
+    const selectorTpl = clipperTemplateSchema.parse({
+      id: "tpl_selector_cap",
+      name: "Selector Cap",
+      properties: [{ key: "tags", valueTemplate: "{{selector:.tag}}", type: "list" }],
+    });
+    const selectorPlan = renderClipTemplate(selectorTpl, { doc: document, article });
+    const tags = selectorPlan.properties.tags as string[];
+    expect(tags).toHaveLength(100);
+    expect(tags[0]).toBe("tag-0");
+    expect(tags[99]).toBe("tag-99");
+  });
+
   test("pushTemplatesToInkade and pullTemplatesFromInkade round-trip ClipperTemplates through /api/v1/templates", async () => {
     const cloudStore: DocumentTemplate[] = [];
     const tplFetch: FetchLike = (input, init) => {

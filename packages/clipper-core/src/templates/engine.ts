@@ -155,16 +155,40 @@ export function buildBaseVariableMap(ctx: TemplateRenderContext): Record<string,
   };
 }
 
+const MAX_DYNAMIC_MATCHES = 100;
+const MAX_DYNAMIC_TEXT_CHARS = 4000;
+const MAX_DYNAMIC_HTML_CHARS = 20_000;
+
+function readMetaContent(doc: Document, metaKey: string): string {
+  if (!metaKey) return "";
+  try {
+    // Attribute comparison instead of an interpolated selector: no escaping bugs, no selector injection.
+    const metas = Array.from(doc.querySelectorAll("meta[name], meta[property]"));
+    for (const el of metas) {
+      if (el.getAttribute("name") === metaKey || el.getAttribute("property") === metaKey) {
+        return el.getAttribute("content")?.trim().slice(0, MAX_DYNAMIC_TEXT_CHARS) ?? "";
+      }
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
 function resolveDynamicLookup(expr: string, ctx?: TemplateRenderContext): unknown {
   if (!ctx) return "";
   const trimmed = expr.trim();
 
   if (trimmed.startsWith("selector:") && ctx.doc) {
     const css = trimmed.slice("selector:".length).trim();
+    if (!css) return "";
     try {
-      const matches = Array.from(ctx.doc.querySelectorAll(css));
-      if (matches.length <= 1) return matches[0]?.textContent?.trim() ?? "";
-      return matches.map((el) => el.textContent?.trim() ?? "").filter(Boolean);
+      const matches = Array.from(ctx.doc.querySelectorAll(css)).slice(0, MAX_DYNAMIC_MATCHES);
+      const texts = matches.map((el) =>
+        (el.textContent ?? "").trim().slice(0, MAX_DYNAMIC_TEXT_CHARS),
+      );
+      if (texts.length <= 1) return texts[0] ?? "";
+      return texts.filter(Boolean);
     } catch {
       return "";
     }
@@ -172,20 +196,18 @@ function resolveDynamicLookup(expr: string, ctx?: TemplateRenderContext): unknow
 
   if (trimmed.startsWith("selectorHtml:") && ctx.doc) {
     const css = trimmed.slice("selectorHtml:".length).trim();
+    if (!css) return "";
     try {
-      return ctx.doc.querySelector(css)?.innerHTML?.trim() ?? "";
+      return (
+        ctx.doc.querySelector(css)?.innerHTML?.trim().slice(0, MAX_DYNAMIC_HTML_CHARS) ?? ""
+      );
     } catch {
       return "";
     }
   }
 
   if (trimmed.startsWith("meta:") && ctx.doc) {
-    const metaKey = trimmed.slice("meta:".length).trim();
-    const safeKey = metaKey.replace(/"/g, '\\"');
-    const el =
-      ctx.doc.querySelector(`meta[name="${safeKey}"]`) ??
-      ctx.doc.querySelector(`meta[property="${safeKey}"]`);
-    return el?.getAttribute("content")?.trim() ?? "";
+    return readMetaContent(ctx.doc, trimmed.slice("meta:".length).trim());
   }
 
   if (trimmed.startsWith("schema:")) {

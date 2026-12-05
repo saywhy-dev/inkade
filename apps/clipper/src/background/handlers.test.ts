@@ -206,6 +206,110 @@ describe("@inkade/clipper background message handlers", () => {
     });
   });
 
+  test("INKADE_PROXY_FETCH fails closed on unsafe URLs, redirects, methods, and oversized bodies", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = (() => {
+      fetchCalls += 1;
+      return Promise.resolve(new Response("should not be fetched", { status: 200 }));
+    }) as unknown as typeof globalThis.fetch;
+
+    const blockedTargets = [
+      "http://127.0.0.1:3456/api",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.5/feed",
+      "http://[::1]/feed",
+      "http://printer.local/feed",
+      "http://service.internal/feed",
+      "file:///etc/passwd",
+    ];
+    for (const url of blockedTargets) {
+      const deferred = createDeferredResponse();
+      expect(
+        handlePageAndPairingMessage(
+          { type: "INKADE_PROXY_FETCH", url },
+          7,
+          undefined,
+          deferred.sendResponse,
+        ),
+      ).toBe(true);
+      expect(await deferred.promise).toMatchObject({ ok: false, status: 403, blocked: true });
+    }
+
+    const postDeferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        { type: "INKADE_PROXY_FETCH", url: "https://example.com/feed", method: "POST" },
+        7,
+        undefined,
+        postDeferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await postDeferred.promise).toMatchObject({ ok: false, status: 403, blocked: true });
+    expect(fetchCalls).toBe(0);
+
+    // 3xx redirects are never followed: a Location header must not smuggle an unvalidated hop.
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(null, { status: 302, headers: { location: "http://127.0.0.1/" } }),
+      )) as unknown as typeof globalThis.fetch;
+    const redirectDeferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        { type: "INKADE_PROXY_FETCH", url: "https://example.com/redirect" },
+        7,
+        undefined,
+        redirectDeferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await redirectDeferred.promise).toMatchObject({
+      ok: false,
+      status: 403,
+      statusText: "REDIRECT_BLOCKED",
+      blocked: true,
+    });
+
+    // Bodies over 2 MB are aborted while streaming instead of buffered into memory.
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response("x".repeat(2 * 1024 * 1024 + 1), { status: 200 }),
+      )) as unknown as typeof globalThis.fetch;
+    const oversizedDeferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        { type: "INKADE_PROXY_FETCH", url: "https://example.com/huge" },
+        7,
+        undefined,
+        oversizedDeferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await oversizedDeferred.promise).toMatchObject({ ok: false, status: 413, blocked: true });
+  });
+
+  test("INKADE_COMPLETE_PAIRING fails closed when the pinned origin has no sender tab URL", async () => {
+    await savePendingPairingSession({
+      nonce: "nonce_missing_sender",
+      expectedOrigin: "https://app.inkade.test",
+      createdAt: Date.now(),
+    });
+
+    const deferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        {
+          type: "INKADE_COMPLETE_PAIRING",
+          nonce: "nonce_missing_sender",
+          serverUrl: "https://api.inkade.test",
+          token: "tok_abc",
+        },
+        1,
+        undefined,
+        deferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await deferred.promise).toMatchObject({ ok: false });
+    expect(await loadPendingPairingSession()).not.toBeNull();
+  });
+
   test("enforces nonce and origin validation in INKADE_COMPLETE_PAIRING", async () => {
     await savePendingPairingSession({
       nonce: "nonce_expected",
