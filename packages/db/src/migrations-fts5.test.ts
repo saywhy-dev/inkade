@@ -21,7 +21,13 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      expect(migrations1).toHaveLength(3);
+      expect(migrations1).toHaveLength(4);
+
+      const triageColumns = bundle1.sqlite
+        .query<{ name: string }, []>("PRAGMA table_info(document_triage)")
+        .all()
+        .map((c) => c.name);
+      expect(triageColumns).toContain("note_markdown");
 
       const tables = bundle1.sqlite
         .query<{ name: string }, []>(
@@ -186,6 +192,75 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
         includeSystem: true,
       });
       expect(sysIncludedDocs.some((d) => d.id === sysDoc.id)).toBe(true);
+
+      // Empty-title drafts generate distinct slugs, guard incoming link resolution, persist triage.noteMarkdown
+      const draftA = await repos.document.createDocument(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "article",
+        title: "",
+        contentMarkdown: "",
+      });
+      const draftB = await repos.document.createDocument(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "article",
+        title: "",
+        contentMarkdown: "Body summary slug seed",
+      });
+      expect(draftA.title).toBe("");
+      expect(draftA.slug).toContain("draft-");
+      expect(draftB.slug).not.toBe(draftA.slug);
+
+      const triaged = await repos.document.updateDocument(workspace.id, draftA.id, {
+        triage: { archived: false, markedUnread: true, noteMarkdown: "Follow up **Monday**" },
+      });
+      expect(triaged.triage?.noteMarkdown).toBe("Follow up **Monday**");
+
+      const clearedTriage = await repos.document.updateDocument(workspace.id, draftA.id, {
+        triage: { noteMarkdown: null },
+      });
+      expect(clearedTriage.triage?.noteMarkdown).toBeNull();
+
+      // Mirror count aggregation excludes trashed doc mirrors
+      const mirrorDoc = await repos.document.createDocument(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "outline",
+        title: "Mirror Target Host",
+        contentMarkdown: "",
+      });
+      const canonical = await repos.outline.createOutlineNode(workspace.id, {
+        documentId: mirrorDoc.id,
+        parentNodeId: null,
+        contentMarkdown: "Canonical root",
+        collapsed: false,
+        authorType: "human",
+      });
+      const mirrorHostB = await repos.document.createDocument(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.inbox,
+        kind: "outline",
+        title: "Mirror Host Trashed",
+        contentMarkdown: "",
+      });
+      await repos.outline.createOutlineNode(workspace.id, {
+        documentId: mirrorDoc.id,
+        parentNodeId: null,
+        mirrorOfNodeId: canonical.id,
+        contentMarkdown: "Canonical root",
+        collapsed: false,
+        authorType: "human",
+      });
+      await repos.outline.createOutlineNode(workspace.id, {
+        documentId: mirrorHostB.id,
+        parentNodeId: null,
+        mirrorOfNodeId: canonical.id,
+        contentMarkdown: "Canonical root",
+        collapsed: false,
+        authorType: "human",
+      });
+      await repos.document.trashDocument(workspace.id, mirrorHostB.id);
+
+      const mirrorNodes = await repos.outline.listOutlineNodes(mirrorDoc.id);
+      const canonicalLoaded = mirrorNodes.find((n) => n.id === canonical.id);
+      expect(canonicalLoaded?.mirrorCount).toBe(1);
     } finally {
       sqlite.close();
     }

@@ -1,3 +1,7 @@
+export {
+  parseIndentedMarkdownToOutlineEntries,
+  type ParsedMarkdownOutlineEntry,
+} from "@inkade/core";
 export { ProseMirrorOutlineEditor } from "./ProseMirrorOutlineEditor.tsx";
 export {
   countOutlineHiddenDescendants,
@@ -7,10 +11,8 @@ export {
   isMultiLineOutlinePaste,
   isNodeBindingProtected,
   outlineToProseMirrorDoc,
-  parseIndentedMarkdownToOutlineEntries,
   parsedEntriesToProseMirrorItems,
   prosemirrorToOutlineBatchOps,
-  type ParsedMarkdownOutlineEntry,
 } from "./outline-diff-ops.ts";
 export type {
   ActiveTrigger,

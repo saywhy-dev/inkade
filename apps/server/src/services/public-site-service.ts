@@ -9,6 +9,7 @@ import {
   fnv1a32,
   InkadeError,
   INTERNAL_HIDDEN_PROPERTY_KEYS,
+  isDocumentSavedView,
   isSystemInternalDocument,
   parseMarkdownWithFrontmatter,
   publicSiteSlugSchema,
@@ -285,6 +286,12 @@ export class PublicSiteService {
     if (!view) {
       throw new InkadeError("NOT_FOUND", `Saved view "${sourceId}" not found`);
     }
+    if (!isDocumentSavedView(view)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Saved view "${sourceId}" targets tasks and cannot be published as a document site`,
+      );
+    }
   }
 
   async listPublicSites(principal: Principal): Promise<readonly PublicSite[]> {
@@ -407,7 +414,7 @@ export class PublicSiteService {
         this.repos.workspaceRepo.getSavedViewById(site.workspaceId, site.sourceId),
       ]);
       schemas = loadedSchemas;
-      if (savedView) {
+      if (savedView && isDocumentSavedView(savedView)) {
         const allSchemaFields = loadedSchemas.flatMap((s) => s.fields);
         matchingDocs = workspaceDocs.filter(
           (doc) =>

@@ -9,6 +9,7 @@ import {
   type WorkspaceId,
 } from "./ids.ts";
 import { documentKindSchema, semanticSearchModeSchema, type DocumentKind } from "./types/common.ts";
+import type { AgentStepItem } from "./types/thread.ts";
 
 export const AI_PROVIDER_PRESETS = [
   "openai",
@@ -238,6 +239,10 @@ export interface AskCitation {
 }
 
 export type AskStreamEvent =
+  | {
+      readonly type: "stage";
+      readonly step: AgentStepItem;
+    }
   | {
       readonly type: "meta";
       readonly retrievalCount: number;

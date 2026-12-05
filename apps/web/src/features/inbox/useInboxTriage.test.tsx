@@ -839,7 +839,7 @@ describe("PR-14 Inbox & Briefings remediation regressions", () => {
           id: asDocumentId("doc_orphan_article"),
           kind: "article",
           spaceId: input.spaceId,
-          title: input.title,
+          title: input.title ?? "",
         });
       client.documents.trash = (id) => {
         trashCalls.push(id);

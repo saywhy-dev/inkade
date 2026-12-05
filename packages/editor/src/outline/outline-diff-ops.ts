@@ -5,6 +5,7 @@ import {
   type OutlineBatchOperation,
   type OutlineNode,
   type OutlineNodeId,
+  type ParsedMarkdownOutlineEntry,
   type ThreadBindingId,
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
@@ -436,101 +437,6 @@ export function prosemirrorToOutlineBatchOps(
   }
 
   return [...createOps, ...moveOps, ...updateOps, ...deleteOps];
-}
-
-export interface ParsedMarkdownOutlineEntry {
-  readonly contentMarkdown: string;
-  readonly checked: boolean | null;
-  readonly children: readonly ParsedMarkdownOutlineEntry[];
-}
-
-function measureIndentWidth(leadingWhitespace: string): number {
-  let width = 0;
-  for (const ch of leadingWhitespace) {
-    if (ch === "\t") width += 2;
-    else width += 1;
-  }
-  return width;
-}
-
-function stripListAndTodoPrefix(rawLine: string): {
-  readonly contentMarkdown: string;
-  readonly checked: boolean | null;
-} {
-  let text = rawLine.trim();
-  // Strip bullet or ordered list prefix: "- ", "* ", "+ ", "1. ", "1) "
-  const listMatch = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(text);
-  if (listMatch) {
-    text = (listMatch[1] ?? "").trim();
-  }
-
-  // Strip todo prefix: "[ ] ", "[x] ", "[X] "
-  const todoMatch = /^\[([ xX])\]\s*(.*)$/.exec(text);
-  if (todoMatch) {
-    const marker = todoMatch[1];
-    return {
-      checked: marker === "x" || marker === "X",
-      contentMarkdown: (todoMatch[2] ?? "").trim(),
-    };
-  }
-
-  return {
-    checked: null,
-    contentMarkdown: text,
-  };
-}
-
-/**
- * Parses pasted multi-line indented Markdown (`- item`, `- [ ] todo`, nested tabs/2-space/4-space indent)
- * into a hierarchical tree of outline entries.
- */
-export function parseIndentedMarkdownToOutlineEntries(
-  markdown: string,
-): ParsedMarkdownOutlineEntry[] {
-  const rawLines = markdown.replace(/\r\n?/g, "\n").split("\n");
-  const roots: Array<{
-    contentMarkdown: string;
-    checked: boolean | null;
-    children: ParsedMarkdownOutlineEntry[];
-  }> = [];
-
-  interface StackFrame {
-    readonly indent: number;
-    readonly children: Array<{
-      contentMarkdown: string;
-      checked: boolean | null;
-      children: ParsedMarkdownOutlineEntry[];
-    }>;
-  }
-
-  const stack: StackFrame[] = [{ indent: -1, children: roots }];
-
-  for (const rawLine of rawLines) {
-    if (!rawLine.trim()) continue;
-    const indentMatch = /^([ \t]*)/.exec(rawLine);
-    const indent = measureIndentWidth(indentMatch?.[1] ?? "");
-    const { contentMarkdown, checked } = stripListAndTodoPrefix(rawLine);
-    if (!contentMarkdown && checked === null) continue;
-
-    while (stack.length > 1 && indent <= stack[stack.length - 1]!.indent) {
-      stack.pop();
-    }
-
-    const entry = {
-      contentMarkdown,
-      checked,
-      children: [] as Array<{
-        contentMarkdown: string;
-        checked: boolean | null;
-        children: ParsedMarkdownOutlineEntry[];
-      }>,
-    };
-
-    stack[stack.length - 1]!.children.push(entry);
-    stack.push({ indent, children: entry.children });
-  }
-
-  return roots;
 }
 
 /**

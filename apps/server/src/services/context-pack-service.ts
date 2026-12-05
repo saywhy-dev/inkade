@@ -4,6 +4,7 @@ import {
   countBpeTokens,
   evaluateScopeAccess,
   InkadeError,
+  isDocumentSavedView,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
   slugifyContextPackName,
@@ -233,7 +234,7 @@ export class ContextPackService {
         principal.workspaceId,
         pack.rules.savedViewId,
       );
-      if (view) {
+      if (view && isDocumentSavedView(view)) {
         const viewRes = await this.deps.viewQuery.queryView(principal, {
           ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
           ...(view.filter.kind ? { kind: view.filter.kind } : {}),

@@ -4,12 +4,14 @@ import {
   computeRevisionDiff,
   evaluateScopeAccess,
   extractPendingBlocks,
+  formatDocumentWikilinkTarget,
   InkadeError,
   isSystemInternalDocument,
   parseDocumentOnceCached,
   patchMarkdownSection,
   replacePendingBlock,
   resolveAllowedSpaceIds,
+  resolveDocumentDisplayTitle,
   rewriteWikilinksTitle,
   scaffoldDocumentInputSchema,
   stripControlPlaneProperties,
@@ -320,7 +322,9 @@ export class DocumentService {
         diffPreview: buildCompactDiffPreview("", created.contentMarkdown),
         reversible: false,
         irreversibleReason: "Initial document creation has no prior revision",
-        summary: auditMeta?.auditSummary ?? `Created ${created.kind} "${created.title}"`,
+        summary:
+          auditMeta?.auditSummary ??
+          `Created ${created.kind} "${resolveDocumentDisplayTitle(created)}"`,
         fallbackAction: auditMeta?.fallbackAction ?? "document.create",
         fallbackResource: `document:${created.id}`,
       },
@@ -667,7 +671,7 @@ export class DocumentService {
           reversible: Boolean(beforeRev && afterRev),
           irreversibleReason:
             beforeRev && afterRev ? null : "Missing before/after revision snapshot",
-          summary: changeSummary ?? `Updated "${updated.title}" (v${updated.version})`,
+          summary: changeSummary ?? `Updated "${resolveDocumentDisplayTitle(updated)}" (v${updated.version})`,
           fallbackAction: "document.update",
           fallbackResource: `document:${updated.id}`,
         },
@@ -686,7 +690,7 @@ export class DocumentService {
         diffPreview: null,
         reversible: false,
         irreversibleReason: "Metadata update did not create a content revision",
-        summary: `Updated metadata on "${updated.title}"`,
+        summary: `Updated metadata on "${resolveDocumentDisplayTitle(updated)}"`,
         fallbackAction: "document.update",
         fallbackResource: `document:${updated.id}`,
       },
@@ -1334,7 +1338,7 @@ export class DocumentService {
 
     let updatedNode: OutlineNode | null = null;
     if (keepLink) {
-      const wikilink = `[[${article.title}]]`;
+      const wikilink = formatDocumentWikilinkTarget(article);
       const nextNodeMarkdown = rootNode.contentMarkdown.includes(wikilink)
         ? rootNode.contentMarkdown
         : rootNode.contentMarkdown.trim().length > 0
@@ -1451,7 +1455,7 @@ export class DocumentService {
       return { document: sourceDoc, linked: true, alreadyLinked: true, createdNodeId: null };
     }
 
-    const wikilink = `[[${targetDoc.title}]]`;
+    const wikilink = formatDocumentWikilinkTarget(targetDoc);
     if (sourceDoc.kind === "outline") {
       return this.linkWikilinkToOutline(principal, sourceDoc, wikilink, ctx);
     }
@@ -1464,7 +1468,7 @@ export class DocumentService {
       {
         contentMarkdown: nextMarkdown,
         expectedVersion: sourceDoc.version,
-        changeSummary: `Link [[${targetDoc.title}]]`,
+        changeSummary: `Link ${wikilink}`,
       },
       ctx,
     );

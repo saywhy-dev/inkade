@@ -6,6 +6,24 @@ import {
   libraryViewModeSchema,
   sortDirectionSchema,
 } from "./common.ts";
+import { taskPrioritySchema } from "../task-schemas.ts";
+
+export const SAVED_VIEW_TARGETS = ["documents", "tasks"] as const;
+export type SavedViewTarget = (typeof SAVED_VIEW_TARGETS)[number];
+export const savedViewTargetSchema = z.enum(SAVED_VIEW_TARGETS);
+
+export const savedViewTaskFilterSchema = z.object({
+  viewMode: z.enum(["list", "board", "agenda"]).optional(),
+  boardGroup: z.enum(["schedule", "priority"]).optional(),
+  group: z.enum(["all", "today", "overdue", "anytime", "ade"]).optional(),
+  status: z.enum(["all", "open", "completed"]).optional(),
+  priority: taskPrioritySchema.optional(),
+  sourceEngine: z.enum(["all", "outline", "markdown"]).optional(),
+  spaceId: spaceIdSchema.optional(),
+  tag: z.string().min(1).optional(),
+  query: z.string().optional(),
+});
+export type SavedViewTaskFilter = z.infer<typeof savedViewTaskFilterSchema>;
 
 export const SAVED_VIEW_DISPLAY_MODES = ["grid", "table", "board"] as const;
 export type SavedViewDisplayMode = (typeof SAVED_VIEW_DISPLAY_MODES)[number];
@@ -18,6 +36,7 @@ export const savedViewSortRuleSchema = z.object({
 export type SavedViewSortRule = z.infer<typeof savedViewSortRuleSchema>;
 
 export const savedViewFilterSchema = z.object({
+  target: savedViewTargetSchema.optional(),
   spaceId: spaceIdSchema.optional(),
   kind: documentKindSchema.optional(),
   tag: z.string().min(1).optional(),
@@ -28,8 +47,27 @@ export const savedViewFilterSchema = z.object({
   sortBy: librarySortFieldSchema.optional(),
   sortDir: sortDirectionSchema.optional(),
   propertyFilter: z.record(z.string(), z.unknown()).optional(),
+  taskFilter: savedViewTaskFilterSchema.optional(),
 });
 export type SavedViewFilter = z.infer<typeof savedViewFilterSchema>;
+
+export function getSavedViewTarget(
+  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
+): SavedViewTarget {
+  return view.filter?.target === "tasks" ? "tasks" : "documents";
+}
+
+export function isDocumentSavedView(
+  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
+): boolean {
+  return getSavedViewTarget(view) === "documents";
+}
+
+export function isTaskSavedView(
+  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
+): boolean {
+  return getSavedViewTarget(view) === "tasks";
+}
 
 export interface SavedView {
   readonly id: SavedViewId;

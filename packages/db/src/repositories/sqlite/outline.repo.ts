@@ -94,13 +94,54 @@ export class SqliteOutlineRepo implements OutlineRepo {
     return syncToPromise(() => {
       const conds = [eq(outlineNodes.documentId, documentId)];
       if (!options?.includeDeleted) conds.push(isNull(outlineNodes.deletedAt));
-      return this.ctx.db
+      const rows = this.ctx.db
         .select()
         .from(outlineNodes)
         .where(and(...conds))
         .orderBy(asc(outlineNodes.orderKey), asc(outlineNodes.id))
-        .all()
-        .map(mapOutlineNodeRow);
+        .all();
+
+      if (rows.length === 0) return [];
+
+      const targetIds = new Set<string>();
+      for (const row of rows) {
+        targetIds.add(row.id);
+        if (row.mirrorOfNodeId) {
+          targetIds.add(row.mirrorOfNodeId);
+        }
+      }
+
+      const mirrorCountByCanonicalId = new Map<string, number>();
+      for (const chunk of chunkIdsForInArray([...targetIds])) {
+        const counts = this.ctx.db
+          .select({
+            targetId: outlineNodes.mirrorOfNodeId,
+            cnt: sql<number>`count(*)`,
+          })
+          .from(outlineNodes)
+          .innerJoin(documents, eq(documents.id, outlineNodes.documentId))
+          .where(
+            and(
+              isNull(outlineNodes.deletedAt),
+              isNull(documents.trashedAt),
+              inArray(outlineNodes.mirrorOfNodeId, chunk),
+            ),
+          )
+          .groupBy(outlineNodes.mirrorOfNodeId)
+          .all();
+        for (const entry of counts) {
+          if (entry.targetId) {
+            mirrorCountByCanonicalId.set(entry.targetId, Number(entry.cnt));
+          }
+        }
+      }
+
+      return rows.map((row) => {
+        const mapped = mapOutlineNodeRow(row);
+        const canonicalId = row.mirrorOfNodeId ?? row.id;
+        const mirrorCount = mirrorCountByCanonicalId.get(canonicalId) ?? 0;
+        return mirrorCount > 0 ? { ...mapped, mirrorCount } : mapped;
+      });
     });
   }
 

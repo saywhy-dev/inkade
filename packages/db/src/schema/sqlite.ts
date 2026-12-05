@@ -113,6 +113,7 @@ export const documentTriage = sqliteTable(
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
     snoozedUntil: text("snoozed_until"),
     markedUnread: integer("marked_unread", { mode: "boolean" }).notNull().default(false),
+    noteMarkdown: text("note_markdown"),
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [

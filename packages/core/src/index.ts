@@ -21,8 +21,16 @@ export {
 export {
   extractInlineTags,
   extractWikilinks,
+  formatDocumentWikilinkTarget,
   rewriteWikilinksTitle,
+  type DocumentWikilinkTargetInput,
 } from "./markdown/links.ts";
+export {
+  buildOutlineBatchOpsFromMarkdown,
+  parseIndentedMarkdownToOutlineEntries,
+  type BuildOutlineBatchOpsOptions,
+  type ParsedMarkdownOutlineEntry,
+} from "./markdown/outline-parse.ts";
 export {
   extractExcerpt,
   markdownToPlainText,

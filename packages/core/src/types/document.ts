@@ -47,12 +47,14 @@ export interface DocumentTriageState {
   readonly archived: boolean;
   readonly snoozedUntil: string | null;
   readonly markedUnread: boolean;
+  readonly noteMarkdown?: string | null | undefined;
 }
 
 export const documentTriagePatchSchema = z.object({
   archived: z.boolean().optional(),
   snoozedUntil: isoTimestampSchema.nullable().optional(),
   markedUnread: z.boolean().optional(),
+  noteMarkdown: z.string().max(10000).nullable().optional(),
 });
 export type DocumentTriagePatch = z.infer<typeof documentTriagePatchSchema>;
 
@@ -154,6 +156,42 @@ export function isSystemInternalDocument(doc: {
     typeof spaceId === "string" &&
     (spaceId === "_system" || spaceId.startsWith("spc__system"))
   );
+}
+
+export interface DocumentDisplayTitleInput {
+  readonly title?: string | null | undefined;
+  readonly excerpt?: string | null | undefined;
+  readonly contentText?: string | null | undefined;
+}
+
+/**
+ * Resolves a human-friendly display title when a document has an empty stored title:
+ * 1. Explicit non-empty `title`
+ * 2. Cleaned first non-empty line of `excerpt` or `contentText` (up to 60 chars)
+ * 3. Localized fallback label (`untitledLabel`, default `"Untitled"`)
+ */
+export function resolveDocumentDisplayTitle(
+  doc: DocumentDisplayTitleInput,
+  fallbackUntitled = "Untitled",
+): string {
+  const trimmedTitle = doc.title?.trim() ?? "";
+  if (trimmedTitle.length > 0) {
+    return trimmedTitle;
+  }
+
+  const candidateSource = doc.excerpt ?? doc.contentText ?? "";
+  for (const rawLine of candidateSource.replace(/\r\n?/g, "\n").split("\n")) {
+    const cleaned = rawLine
+      .trim()
+      .replace(/^(?:#{1,6}\s+|>\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?)/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleaned.length > 0) {
+      return cleaned.length > 60 ? `${cleaned.slice(0, 59)}…` : cleaned;
+    }
+  }
+
+  return fallbackUntitled;
 }
 
 export interface DocumentLink {
@@ -369,7 +407,7 @@ export interface DocumentGraph {
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
-  title: z.string().trim().min(1).max(300),
+  title: z.string().trim().max(300).default(""),
   slug: z.string().trim().min(1).max(160).optional(),
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().default(""),
@@ -384,7 +422,7 @@ export type ParsedCreateDocumentInput = z.infer<typeof createDocumentInputSchema
 
 export const updateDocumentInputSchema = z.object({
   spaceId: spaceIdSchema.optional(),
-  title: z.string().trim().min(1).max(300).optional(),
+  title: z.string().trim().max(300).optional(),
   slug: z.string().trim().min(1).max(160).optional(),
   contentMarkdown: z.string().optional(),
   tags: z.array(z.string().trim().min(1)).optional(),

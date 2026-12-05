@@ -184,7 +184,7 @@ export const INKADE_TOOL_DEFINITIONS_BY_NAME = {
     inputShape: {
       spaceId: spaceIdSchema,
       kind: documentKindSchema,
-      title: z.string().trim().min(1).max(300),
+      title: z.string().trim().max(300).default(""),
       slug: z.string().trim().min(1).max(160).optional(),
       dailyDate: dailyDateSchema.nullable().optional(),
       contentMarkdown: z.string().default(""),
@@ -251,7 +251,7 @@ export const INKADE_TOOL_DEFINITIONS_BY_NAME = {
     inputShape: {
       documentId: documentIdSchema,
       spaceId: spaceIdSchema.optional(),
-      title: z.string().trim().min(1).max(300).optional(),
+      title: z.string().trim().max(300).optional(),
       slug: z.string().trim().min(1).max(160).optional(),
       contentMarkdown: z.string().optional(),
       tags: z.array(z.string().trim().min(1)).optional(),

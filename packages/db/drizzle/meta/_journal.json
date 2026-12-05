@@ -22,6 +22,13 @@
       "when": 1796377347435,
       "tag": "0002_audit_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796377400000,
+      "tag": "0003_document_triage_note",
+      "breakpoints": true
     }
   ]
 }

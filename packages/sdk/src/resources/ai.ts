@@ -1,4 +1,5 @@
 import type {
+  AgentStepItem,
   AiRewriteStreamEvent,
   AiRewriteStreamInput,
   AiSettingsRecord,
@@ -27,6 +28,7 @@ export interface AskStreamMetaEvent {
 }
 
 export interface AskStreamOptions {
+  readonly onStage?: ((step: AgentStepItem) => void) | undefined;
   readonly onMeta?: ((meta: AskStreamMetaEvent) => void) | undefined;
   readonly onDelta?: ((chunk: string, accumulated: string) => void) | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -184,7 +186,9 @@ export function createAiResource(transport: InkadeHttpTransport): AiResource {
         response,
         "Ask stream returned no body",
         (event) => {
-          if (event.type === "meta") {
+          if (event.type === "stage") {
+            options?.onStage?.(event.step);
+          } else if (event.type === "meta") {
             streamState.meta = {
               retrievalCount: event.retrievalCount,
               provider: event.provider,

@@ -1,15 +1,20 @@
 import {
+  asAgentStepId,
   cleanDisplaySnippet,
   countBpeTokens,
   InkadeError,
+  isDocumentSavedView,
   resolveAllowedSpaceIds,
   truncateToTokenBudget,
+  type AgentStepItem,
+  type AgentStepSource,
   type AskCitation,
   type AskRequestInput,
   type AskStreamEvent,
   type DocumentId,
   type DocumentRecord,
   type ParsedAskRequestInput,
+  type SpaceId,
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
 import { streamText } from "ai";
@@ -42,6 +47,7 @@ export interface PreparedAskContext {
   readonly input: ParsedAskRequestInput;
   readonly citations: readonly AskCitation[];
   readonly evidencePrompt: string;
+  readonly scopeSources?: readonly AgentStepSource[] | undefined;
   readonly settings: {
     readonly enabled: boolean;
     readonly provider: "openai" | "anthropic" | "deepseek" | "ollama" | "custom";
@@ -51,6 +57,20 @@ export interface PreparedAskContext {
     readonly temperature: number;
   };
   readonly fallbackMode: boolean;
+}
+
+export interface ValidatedAskContext {
+  readonly principal: Principal;
+  readonly input: ParsedAskRequestInput;
+  readonly mode: "all" | "space" | "documents" | "savedView" | "tag";
+  readonly scopeSources: readonly AgentStepSource[];
+  readonly spaceIdFilter?: SpaceId | undefined;
+  readonly kindFilter?: DocumentRecord["kind"] | undefined;
+  readonly tagFilter?: string | undefined;
+  readonly narrowedDocIds?: ReadonlySet<DocumentId> | undefined;
+  readonly settings: PreparedAskContext["settings"];
+  readonly fallbackMode: boolean;
+  readonly validationDurationMs: number;
 }
 
 function buildAskSystemPrompt(targetLanguage?: "zh-CN" | "en-US"): string {
@@ -135,10 +155,11 @@ export class AskService {
     applySafeFetchTransport(this.transport, transport);
   }
 
-  async prepareAsk(
+  async validateAsk(
     principal: Principal,
     rawInput: AskRequestInput,
-  ): Promise<PreparedAskContext> {
+  ): Promise<ValidatedAskContext> {
+    const startMs = Date.now();
     const context = rawInput.context;
     const mode = context?.mode ?? "all";
     const allSpaces = await getAllWorkspaceSpaces(
@@ -164,11 +185,19 @@ export class AskService {
           : [...allowedSpaces];
 
     let narrowedDocIds: Set<DocumentId> | undefined;
+    const scopeSources: AgentStepSource[] = [];
+
+    if (mode === "space" && context?.spaceId) {
+      const targetSpace = allSpaces.find((s) => s.id === context.spaceId);
+      if (targetSpace) {
+        scopeSources.push({ label: targetSpace.name, kind: "space" });
+      }
+    }
 
     if (mode === "documents" && context?.documentIds && context.documentIds.length > 0) {
       narrowedDocIds = new Set<DocumentId>();
       for (const docId of context.documentIds) {
-        await loadAuthorizedActiveDocument(
+        const { doc } = await loadAuthorizedActiveDocument(
           { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
           principal,
           docId,
@@ -176,6 +205,9 @@ export class AskService {
           { allSpaces, excludeSystemInternal: true },
         );
         narrowedDocIds.add(docId);
+        if (scopeSources.length < 6 && doc.title.trim()) {
+          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
+        }
       }
     } else if (mode === "savedView" && context?.savedViewId) {
       const view = await this.deps.workspaceRepo.getSavedViewById(
@@ -184,6 +216,12 @@ export class AskService {
       );
       if (!view) {
         throw new InkadeError("NOT_FOUND", `Saved view "${context.savedViewId}" not found`);
+      }
+      if (!isDocumentSavedView(view as { readonly filter?: { readonly target?: "documents" | "tasks" } })) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Saved view "${context.savedViewId}" targets tasks, not documents`,
+        );
       }
       const filterObj = (view.filter ?? {}) as {
         spaceId?: string;
@@ -208,10 +246,10 @@ export class AskService {
       narrowedDocIds = new Set(queryResult.documents.map((d) => d.id));
     }
 
-    // Filter final authorized candidate set for double safety when narrowedDocIds isn't already resolved
     if (!narrowedDocIds && spaceFilterIds !== undefined && spaceFilterIds.length === 0) {
       narrowedDocIds = new Set<DocumentId>();
     } else if (!narrowedDocIds && mode === "tag" && context?.tag) {
+      scopeSources.push({ label: `#${context.tag}`, kind: "tag" });
       const { documents: taggedDocs } = await listAuthorizedSummaries(
         {
           documentRepo: this.deps.documentRepo,
@@ -231,15 +269,67 @@ export class AskService {
     const limit = Math.min(Math.max(rawInput.limit ?? 8, 1), 20);
     const searchMode = rawInput.mode ?? "hybrid";
 
-    const rawChunkHits = await this.deps.semanticSearch.searchChunks(principal, {
-      q: rawInput.question,
-      mode: searchMode,
-      limit: Math.min(36, limit * 3),
-      ...(mode === "space" && context?.spaceId ? { spaceId: context.spaceId } : {}),
-      ...(context?.kind ? { kind: context.kind } : {}),
-      ...(mode === "tag" && context?.tag ? { tag: context.tag } : {}),
-      ...(narrowedDocIds ? { documentIds: [...narrowedDocIds] } : {}),
-    });
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const hasConfiguredLlm =
+      settings.enabled &&
+      Boolean(settings.model.trim()) &&
+      Boolean(settings.baseUrl.trim()) &&
+      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
+
+    if (hasConfiguredLlm) {
+      await validateAiEndpointUrl(settings.baseUrl, {
+        allowPrivateLoopback: settings.provider === "ollama",
+        resolveDns: this.transport.resolveDns,
+        allowLocalForTest: this.transport.allowLocalForTest,
+      });
+    }
+
+    return {
+      principal,
+      input: {
+        question: rawInput.question,
+        limit,
+        mode: searchMode,
+        ...(rawInput.context ? { context: { ...rawInput.context, mode } } : {}),
+        ...(rawInput.targetLanguage ? { targetLanguage: rawInput.targetLanguage } : {}),
+      },
+      mode,
+      scopeSources,
+      ...(mode === "space" && context?.spaceId ? { spaceIdFilter: context.spaceId } : {}),
+      ...(context?.kind ? { kindFilter: context.kind } : {}),
+      ...(mode === "tag" && context?.tag ? { tagFilter: context.tag } : {}),
+      ...(narrowedDocIds ? { narrowedDocIds } : {}),
+      settings: {
+        enabled: settings.enabled,
+        provider: settings.provider,
+        baseUrl: settings.baseUrl,
+        model: settings.model,
+        apiKey: settings.apiKey,
+        temperature: settings.temperature,
+      },
+      fallbackMode: !hasConfiguredLlm,
+      validationDurationMs: Math.max(0, Date.now() - startMs),
+    };
+  }
+
+  private async retrieveAskEvidence(validated: ValidatedAskContext): Promise<{
+    readonly citations: readonly AskCitation[];
+    readonly evidencePrompt: string;
+  }> {
+    const limit = validated.input.limit;
+    const searchMode = validated.input.mode;
+    const rawChunkHits =
+      validated.narrowedDocIds && validated.narrowedDocIds.size === 0
+        ? []
+        : await this.deps.semanticSearch.searchChunks(validated.principal, {
+            q: validated.input.question,
+            mode: searchMode,
+            limit: Math.min(36, limit * 3),
+            ...(validated.spaceIdFilter ? { spaceId: validated.spaceIdFilter } : {}),
+            ...(validated.kindFilter ? { kind: validated.kindFilter } : {}),
+            ...(validated.tagFilter ? { tag: validated.tagFilter } : {}),
+            ...(validated.narrowedDocIds ? { documentIds: [...validated.narrowedDocIds] } : {}),
+          });
 
     // Drop bare PDF attachment-stub bullets (`- *.pdf (2p)`) when substantive hits exist,
     // and diversify citations so one document never monopolizes multiple slots prematurely.
@@ -307,60 +397,112 @@ export class AskService {
     }
 
     const evidencePrompt = [
-      `Question: ${rawInput.question}`,
+      `Question: ${validated.input.question}`,
       "",
       "Authorized Knowledge Excerpts:",
       contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(No relevant excerpts found)",
     ].join("\n");
 
-    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
-    const hasConfiguredLlm =
-      settings.enabled &&
-      Boolean(settings.model.trim()) &&
-      Boolean(settings.baseUrl.trim()) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
-
-    if (hasConfiguredLlm) {
-      await validateAiEndpointUrl(settings.baseUrl, {
-        allowPrivateLoopback: settings.provider === "ollama",
-        resolveDns: this.transport.resolveDns,
-        allowLocalForTest: this.transport.allowLocalForTest,
-      });
-    }
-
-    if (principal.kind === "token" && this.audit) {
+    if (validated.principal.kind === "token" && this.audit) {
       await this.audit
-        .recordPrincipalEvent(principal, {
+        .recordPrincipalEvent(validated.principal, {
           transport: "rest",
           action: "ask_inkade",
-          resource: `ask:${mode}`,
-          spaceId: context?.spaceId ?? null,
+          resource: `ask:${validated.mode}`,
+          spaceId: validated.spaceIdFilter ?? null,
           decision: "allowed",
-          summary: `Ask Inkade (${citations.length} citations): ${rawInput.question.slice(0, 80)}`,
+          summary: `Ask Inkade (${citations.length} citations): ${validated.input.question.slice(0, 80)}`,
         })
         .catch(() => {});
     }
 
+    return { citations, evidencePrompt };
+  }
+
+  async prepareAsk(
+    principal: Principal,
+    rawInput: AskRequestInput,
+  ): Promise<PreparedAskContext> {
+    const validated = await this.validateAsk(principal, rawInput);
+    const { citations, evidencePrompt } = await this.retrieveAskEvidence(validated);
     return {
-      input: {
-        question: rawInput.question,
-        limit,
-        mode: searchMode,
-        ...(rawInput.context ? { context: { ...rawInput.context, mode } } : {}),
-        ...(rawInput.targetLanguage ? { targetLanguage: rawInput.targetLanguage } : {}),
-      },
+      input: validated.input,
       citations,
       evidencePrompt,
-      settings: {
-        enabled: settings.enabled,
-        provider: settings.provider,
-        baseUrl: settings.baseUrl,
-        model: settings.model,
-        apiKey: settings.apiKey,
-        temperature: settings.temperature,
-      },
-      fallbackMode: !hasConfiguredLlm,
+      scopeSources: validated.scopeSources,
+      settings: validated.settings,
+      fallbackMode: validated.fallbackMode,
     };
+  }
+
+  async *streamValidatedAsk(
+    validated: ValidatedAskContext,
+    signal?: AbortSignal,
+  ): AsyncGenerator<AskStreamEvent, void, void> {
+    const isZh =
+      validated.input.targetLanguage === "zh-CN" ||
+      (validated.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(validated.input.question));
+
+    yield {
+      type: "stage",
+      step: {
+        id: asAgentStepId("scope"),
+        label: isZh ? "锁定授权上下文范围" : "Locking authorized scope",
+        status: "completed",
+        durationMs: validated.validationDurationMs,
+        ...(validated.scopeSources.length > 0 ? { sources: [...validated.scopeSources] } : {}),
+      },
+    };
+    if (signal?.aborted) return;
+
+    yield {
+      type: "stage",
+      step: {
+        id: asAgentStepId("retrieve"),
+        label: isZh ? "检索并重排相关知识分块" : "Retrieving & ranking knowledge excerpts",
+        status: "running",
+      },
+    };
+
+    const retrieveStart = Date.now();
+    const { citations, evidencePrompt } = await this.retrieveAskEvidence(validated);
+    if (signal?.aborted) return;
+
+    const uniqueCitationSources: AgentStepSource[] = [];
+    const seenDocIds = new Set<string>();
+    for (const cite of citations) {
+      if (seenDocIds.has(cite.docId)) continue;
+      seenDocIds.add(cite.docId);
+      const label = cite.title.trim();
+      if (label) {
+        uniqueCitationSources.push({ label, kind: "doc" });
+      }
+      if (uniqueCitationSources.length >= 6) break;
+    }
+
+    yield {
+      type: "stage",
+      step: {
+        id: asAgentStepId("retrieve"),
+        label: isZh
+          ? `已匹配 ${citations.length} 条引用片段`
+          : `Matched ${citations.length} grounded excerpts`,
+        status: "completed",
+        durationMs: Math.max(0, Date.now() - retrieveStart),
+        ...(uniqueCitationSources.length > 0 ? { sources: uniqueCitationSources } : {}),
+      },
+    };
+
+    const prepared: PreparedAskContext = {
+      input: validated.input,
+      citations,
+      evidencePrompt,
+      scopeSources: validated.scopeSources,
+      settings: validated.settings,
+      fallbackMode: validated.fallbackMode,
+    };
+
+    yield* this.streamPreparedAsk(prepared, signal);
   }
 
   async *streamPreparedAsk(
@@ -369,6 +511,9 @@ export class AskService {
   ): AsyncGenerator<AskStreamEvent, void, void> {
     const activeProvider = prepared.fallbackMode ? "local-rag" : prepared.settings.provider;
     const activeModel = prepared.fallbackMode ? "evidence-summary" : prepared.settings.model;
+    const isZh =
+      prepared.input.targetLanguage === "zh-CN" ||
+      (prepared.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(prepared.input.question));
 
     yield {
       type: "meta",
@@ -378,6 +523,20 @@ export class AskService {
       fallbackMode: prepared.fallbackMode,
       citations: prepared.citations,
     };
+
+    const synthesizeStart = Date.now();
+    const synthesizeRunningStep: AgentStepItem = {
+      id: asAgentStepId("synthesize"),
+      label: prepared.fallbackMode
+        ? isZh
+          ? "离线整理证据摘要"
+          : "Summarizing evidence offline"
+        : isZh
+          ? "生成带引用的综合回答"
+          : "Synthesizing grounded answer",
+      status: "running",
+    };
+    yield { type: "stage", step: synthesizeRunningStep };
 
     if (prepared.fallbackMode) {
       const answer = buildOfflineEvidenceAnswer(
@@ -390,6 +549,14 @@ export class AskService {
         if (signal?.aborted) return;
         yield { type: "delta", text: chunk };
       }
+      yield {
+        type: "stage",
+        step: {
+          ...synthesizeRunningStep,
+          status: "completed",
+          durationMs: Math.max(0, Date.now() - synthesizeStart),
+        },
+      };
       yield {
         type: "done",
         fullText: answer,
@@ -430,11 +597,27 @@ export class AskService {
             break;
           }
           const message = extractUpstreamErrorMessage(part.error, "AI provider stream error");
+          yield {
+            type: "stage",
+            step: {
+              ...synthesizeRunningStep,
+              status: "failed",
+              durationMs: Math.max(0, Date.now() - synthesizeStart),
+            },
+          };
           yield { type: "error", message, code: "UPSTREAM_ERROR" };
           return;
         }
       }
 
+      yield {
+        type: "stage",
+        step: {
+          ...synthesizeRunningStep,
+          status: "completed",
+          durationMs: Math.max(0, Date.now() - synthesizeStart),
+        },
+      };
       yield {
         type: "done",
         fullText,
@@ -446,6 +629,14 @@ export class AskService {
     } catch (err) {
       if (signal?.aborted) return;
       const msg = extractUpstreamErrorMessage(err, "Failed to stream Ask response");
+      yield {
+        type: "stage",
+        step: {
+          ...synthesizeRunningStep,
+          status: "failed",
+          durationMs: Math.max(0, Date.now() - synthesizeStart),
+        },
+      };
       yield { type: "error", message: msg, code: "UPSTREAM_FETCH_ERROR" };
     }
   }
