@@ -221,8 +221,12 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     if (!embedConfig.embed) return;
     const effectiveSaveState: InkadeSaveStateChangedPayload = embedConfig.readonly
       ? { state: "readonly", leaveLosesWork: false }
-      : realtime.state === "reconnecting"
-        ? { state: "reconnecting", leaveLosesWork: reportedSaveState.leaveLosesWork }
+      : realtime.state === "reconnecting" || realtime.state === "fatal"
+        ? {
+            state: "reconnecting",
+            leaveLosesWork:
+              realtime.state === "fatal" ? true : reportedSaveState.leaveLosesWork,
+          }
         : reportedSaveState;
     emitSaveStateChanged(effectiveSaveState);
   }, [

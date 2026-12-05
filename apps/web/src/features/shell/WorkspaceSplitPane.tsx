@@ -3,10 +3,11 @@ import {
   type BatchOutlineNodesResult,
   type DocumentId,
   type OutlineBatchOperation,
+  type OutlineNode,
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
+import { type DailyOutlineResponse, OutlineBatchChunkError, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeDailyOutline,
@@ -126,27 +127,74 @@ export function WorkspaceSplitPane({
     enabled: splitMode === "daily",
   });
 
+  const runSplitBatch = useCallback(
+    async (options: {
+      readonly targetDocId: DocumentId;
+      readonly operations: readonly OutlineBatchOperation[];
+      readonly applyNodesToCache: (nodes: readonly OutlineNode[]) => void;
+      readonly invalidateOnFullFailure: () => void;
+    }): Promise<BatchOutlineNodesResult | void> => {
+      const { targetDocId, operations, applyNodesToCache, invalidateOnFullFailure } = options;
+      try {
+        const result = await client.outlineNodes.batch({
+          documentId: targetDocId,
+          operations: [...operations],
+        });
+        applyNodesToCache(result.nodes);
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        return result;
+      } catch (err) {
+        if (err instanceof OutlineBatchChunkError) {
+          if (err.partialResult.documentId !== null) {
+            applyNodesToCache(err.partialResult.nodes);
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+            void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+            notifier.error(
+              t("daily.batchPartialSaveFailed", {
+                committed: err.failedChunkIndex,
+                total: err.totalChunks,
+              }),
+              err,
+            );
+            return {
+              documentId: err.partialResult.documentId,
+              tempIdMap: err.partialResult.tempIdMap,
+              created: err.partialResult.created,
+              updated: err.partialResult.updated,
+              moved: err.partialResult.moved,
+              deletedIds: err.partialResult.deletedIds,
+              nodes: err.partialResult.nodes,
+            };
+          }
+          notifier.error(t("daily.batchSaveFailed"), err);
+          return undefined;
+        }
+        notifier.error(t("daily.batchSaveFailed"), err);
+        invalidateOnFullFailure();
+        return undefined;
+      }
+    },
+    [client.outlineNodes, notifier, queryClient, t],
+  );
+
   const handleSplitOutlineBatch = useCallback(
     async (
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!splitDocId) return;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: splitDocId,
-          operations: [...operations],
-        });
-        queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), result.nodes);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-        return result;
-      } catch (err) {
-        notifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) });
-        return undefined;
-      }
+      return runSplitBatch({
+        targetDocId: splitDocId,
+        operations,
+        applyNodesToCache: (nodes) => {
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes);
+        },
+        invalidateOnFullFailure: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) });
+        },
+      });
     },
-    [client.outlineNodes, notifier, queryClient, splitDocId, t],
+    [queryClient, runSplitBatch, splitDocId],
   );
 
   const handleSplitDailyBatch = useCallback(
@@ -155,24 +203,20 @@ export function WorkspaceSplitPane({
     ): Promise<BatchOutlineNodesResult | void> => {
       const targetDocId = splitDailyQuery.data?.document.id;
       if (!targetDocId) return;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: targetDocId,
-          operations: [...operations],
-        });
-        queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(today), (prev) =>
-          prev ? { ...prev, nodes: result.nodes } : prev,
-        );
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-        return result;
-      } catch (err) {
-        notifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
-        return undefined;
-      }
+      return runSplitBatch({
+        targetDocId,
+        operations,
+        applyNodesToCache: (nodes) => {
+          queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(today), (prev) =>
+            prev ? { ...prev, nodes } : prev,
+          );
+        },
+        invalidateOnFullFailure: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+        },
+      });
     },
-    [client.outlineNodes, notifier, queryClient, splitDailyQuery.data?.document.id, t, today],
+    [queryClient, runSplitBatch, splitDailyQuery.data?.document.id, today],
   );
 
   const splitMirrorDocumentId =

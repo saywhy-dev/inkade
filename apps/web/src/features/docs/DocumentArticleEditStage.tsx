@@ -103,6 +103,7 @@ export interface DocumentArticleEditStageProps {
     highlightId: HighlightId,
     patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
   ) => void;
+  readonly onUploadError?: React.ComponentProps<typeof ArticleEditor>["onUploadError"];
   readonly onUploadFile: NonNullable<React.ComponentProps<typeof ArticleEditor>["onUploadFile"]>;
 }
 
@@ -176,6 +177,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           onSelectHighlight={props.onSelectHighlight}
           onShowToolbarChange={props.onShowToolbarChange}
           onSubmitArtifactComment={props.onSubmitArtifactComment}
+          onUploadError={props.onUploadError}
           onUploadFile={props.onUploadFile}
           paperMode={props.typographyPrefs.paper}
           readerFont={props.typographyPrefs.fontFamily}

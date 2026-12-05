@@ -22,6 +22,9 @@ import {
   applyInkadeEventToQueryCache,
   pruneStaleAgentTools,
   reduceActiveAgentTools,
+  startInkadeRealtimeSyncSubscription,
+  type ActiveAgentToolCall,
+  type RealtimeConnectionState,
 } from "./realtime.ts";
 
 function makeEventBase(
@@ -348,5 +351,62 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect([...inkadeQueries.aiSettings(client).queryKey]).toEqual([
       ...inkadeQueryKeys.aiSettings(),
     ]);
+  });
+
+  test("startInkadeRealtimeSyncSubscription transitions state to fatal and clears activeTools on 403", async () => {
+    const queryClient = new QueryClient();
+    let state = "idle" as RealtimeConnectionState;
+    let reconnectAttempt = 3;
+    let lastEventSeq: number | null = null;
+    let activeTools = [
+      {
+        invocationId: "inv_stale",
+        toolName: "get_document",
+        tokenName: "Agent",
+        startedAtMs: Date.now(),
+      },
+    ] as readonly ActiveAgentToolCall[];
+    const observedStates: RealtimeConnectionState[] = [];
+    let fetchCalls = 0;
+
+    const applyUpdate = <T,>(current: T, next: React.SetStateAction<T>): T =>
+      typeof next === "function" ? (next as (prev: T) => T)(current) : next;
+
+    const sub = startInkadeRealtimeSyncSubscription({
+      queryClient,
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        fetchCalls += 1;
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Forbidden" } }), {
+            status: 403,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+      setState: (next) => {
+        state = applyUpdate(state, next);
+        observedStates.push(state);
+      },
+      setReconnectAttempt: (next) => {
+        reconnectAttempt = applyUpdate(reconnectAttempt, next);
+      },
+      setLastEventSeq: (next) => {
+        lastEventSeq = applyUpdate(lastEventSeq, next);
+      },
+      setActiveTools: (next) => {
+        activeTools = applyUpdate(activeTools, next);
+      },
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    sub.unsubscribe();
+
+    expect(fetchCalls).toBe(1);
+    expect(observedStates[0]).toBe("connecting");
+    expect(state).toBe("fatal");
+    expect(reconnectAttempt).toBe(0);
+    expect(activeTools).toHaveLength(0);
+    expect(lastEventSeq).toBeNull();
   });
 });

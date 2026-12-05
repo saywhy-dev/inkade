@@ -53,6 +53,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly tocJumpLockUntilRef: React.MutableRefObject<number>;
   readonly activeHeadingStore: ActiveHeadingStore;
   readonly saveMutation: ReturnType<typeof useDocumentDetailMutations>["saveMutation"];
+  readonly onSaveAckRef?: React.MutableRefObject<((updated: DocumentRecord) => void) | null> | undefined;
 }
 
 export function useDocumentDraftAndAutosave({
@@ -85,6 +86,7 @@ export function useDocumentDraftAndAutosave({
   tocJumpLockUntilRef,
   activeHeadingStore,
   saveMutation,
+  onSaveAckRef,
 }: UseDocumentDraftAndAutosaveOptions) {
   const { t } = useInkadeTranslation();
   const [editorAnchorPositions, setEditorAnchorPositions] = useState<MarginaliaAnchorPosition[]>(
@@ -195,11 +197,28 @@ export function useDocumentDraftAndAutosave({
     [doc],
   );
 
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+  const hasConflictRef = useRef(hasConflict);
+  hasConflictRef.current = hasConflict;
+  const conflictServerDocRef = useRef(conflictServerDoc);
+  conflictServerDocRef.current = conflictServerDoc;
+  const lastCleanServerBodyRef = useRef<string | null>(
+    doc?.id === documentId ? canonicalEditorBody : null,
+  );
+
   useEffect(() => {
-    if (doc && !isDirty && !hasConflict) {
-      latestDraftRef.current = canonicalEditorBody;
-      setDraftMarkdown(canonicalEditorBody);
-    }
+    if (!doc || isDirty || hasConflict) return;
+    const divergedBeforeDirtyFlag =
+      lastCleanServerBodyRef.current !== null &&
+      latestDraftRef.current !== lastCleanServerBodyRef.current &&
+      latestDraftRef.current !== canonicalEditorBody;
+    if (divergedBeforeDirtyFlag) return;
+    lastCleanServerBodyRef.current = canonicalEditorBody;
+    latestDraftRef.current = canonicalEditorBody;
+    setDraftMarkdown(canonicalEditorBody);
   }, [canonicalEditorBody, doc, hasConflict, isDirty, latestDraftRef, setDraftMarkdown]);
 
   useEventListener("beforeunload", (event: BeforeUnloadEvent) => {
@@ -230,6 +249,38 @@ export function useDocumentDraftAndAutosave({
     disposed: false,
   });
 
+  if (onSaveAckRef) {
+    onSaveAckRef.current = (updated) => {
+      if (flightRef.current.docId !== updated.id) return;
+      flightRef.current.state.latestAckVersion = Math.max(
+        flightRef.current.state.latestAckVersion,
+        updated.version,
+      );
+      lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(
+        updated.contentMarkdown,
+        updated.title,
+      );
+    };
+  }
+
+  const lastSeenSaveDataRef = useRef<DocumentRecord | undefined>(saveMutation.data);
+  if (
+    saveMutation.data &&
+    saveMutation.data !== lastSeenSaveDataRef.current &&
+    saveMutation.data.id === documentId &&
+    flightRef.current.docId === documentId
+  ) {
+    lastSeenSaveDataRef.current = saveMutation.data;
+    flightRef.current.state.latestAckVersion = Math.max(
+      flightRef.current.state.latestAckVersion,
+      saveMutation.data.version,
+    );
+    lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(
+      saveMutation.data.contentMarkdown,
+      saveMutation.data.title,
+    );
+  }
+
   useEffect(() => {
     const flight = flightRef.current;
     flight.disposed = false;
@@ -249,12 +300,56 @@ export function useDocumentDraftAndAutosave({
       };
       flight.pendingSilent = true;
       flight.activePromise = null;
+      lastCleanServerBodyRef.current = doc?.id === documentId ? canonicalEditorBody : null;
+      lastSeenSaveDataRef.current = saveMutation.data;
       return;
     }
     if (doc && doc.id === documentId && doc.version > flight.state.latestAckVersion) {
-      flight.state.latestAckVersion = doc.version;
+      const draftDiverged =
+        lastCleanServerBodyRef.current !== null &&
+        latestDraftRef.current !== lastCleanServerBodyRef.current &&
+        latestDraftRef.current !== canonicalEditorBody;
+      const isCleanSynced =
+        !isDirtyRef.current &&
+        !hasConflictRef.current &&
+        !flight.state.inFlight &&
+        flight.state.pendingMarkdown === null &&
+        !draftDiverged;
+
+      if (isCleanSynced) {
+        flight.state.latestAckVersion = doc.version;
+        lastCleanServerBodyRef.current = canonicalEditorBody;
+      } else if (
+        !flight.state.inFlight &&
+        (isDirtyRef.current || draftDiverged || flight.state.pendingMarkdown !== null)
+      ) {
+        setHasConflict(true);
+        setConflictServerDoc(doc);
+        setAutosaveStatus("unsaved");
+      }
+    } else if (
+      doc &&
+      doc.id === documentId &&
+      !isDirtyRef.current &&
+      !hasConflictRef.current &&
+      !flight.state.inFlight &&
+      flight.state.pendingMarkdown === null &&
+      latestDraftRef.current === canonicalEditorBody
+    ) {
+      lastCleanServerBodyRef.current = canonicalEditorBody;
     }
-  }, [doc, documentId]);
+  }, [
+    canonicalEditorBody,
+    doc,
+    documentId,
+    hasConflict,
+    isDirty,
+    latestDraftRef,
+    saveMutation.data,
+    setAutosaveStatus,
+    setConflictServerDoc,
+    setHasConflict,
+  ]);
 
   const enqueueSingleFlightSave = useCallback(
     (payload: {
@@ -267,7 +362,19 @@ export function useDocumentDraftAndAutosave({
       if (flight.disposed || payload.targetDocId !== flight.docId) {
         return Promise.resolve(false);
       }
-      if (payload.expectedVersion > flight.state.latestAckVersion) {
+      const isConflictKeepMine =
+        hasConflictRef.current &&
+        payload.silent === false &&
+        conflictServerDocRef.current?.version === payload.expectedVersion;
+
+      if (hasConflictRef.current && !isConflictKeepMine) {
+        return Promise.resolve(false);
+      }
+
+      if (
+        payload.expectedVersion > flight.state.latestAckVersion &&
+        (flight.state.latestAckVersion === 0 || isConflictKeepMine)
+      ) {
         flight.state.latestAckVersion = payload.expectedVersion;
       }
       if (flight.state.inFlight) {
@@ -300,6 +407,10 @@ export function useDocumentDraftAndAutosave({
               flight.state.latestAckVersion,
               updated.version,
             );
+            lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(
+              updated.contentMarkdown,
+              updated.title,
+            );
             if (flight.disposed || payload.targetDocId !== flight.docId) {
               return false;
             }
@@ -325,6 +436,19 @@ export function useDocumentDraftAndAutosave({
           if (flight.docId === payload.targetDocId) {
             flight.state.inFlight = false;
             flight.activePromise = null;
+            const currentDoc = docRef.current;
+            if (
+              !flight.disposed &&
+              currentDoc &&
+              currentDoc.id === payload.targetDocId &&
+              currentDoc.version > flight.state.latestAckVersion &&
+              isDirtyRef.current &&
+              !hasConflictRef.current
+            ) {
+              setHasConflict(true);
+              setConflictServerDoc(currentDoc);
+              setAutosaveStatus("unsaved");
+            }
           }
         }
       };
@@ -333,7 +457,7 @@ export function useDocumentDraftAndAutosave({
       flight.activePromise = promise;
       return promise;
     },
-    [setAutosaveStatus],
+    [setAutosaveStatus, setConflictServerDoc, setHasConflict],
   );
 
   const autosaveDocId = doc?.id ?? null;
@@ -351,7 +475,19 @@ export function useDocumentDraftAndAutosave({
   const debouncedAutosave = useDebounceCallback(runDebouncedAutosave, 1500);
 
   useEffect(() => {
-    if (!editing || !isDirty || hasConflict || !autosaveDocId || autosaveDocVersion === null) {
+    const staleServerAhead =
+      autosaveDocVersion !== null &&
+      flightRef.current.state.latestAckVersion > 0 &&
+      autosaveDocVersion > flightRef.current.state.latestAckVersion &&
+      !flightRef.current.state.inFlight;
+    if (
+      !editing ||
+      !isDirty ||
+      hasConflict ||
+      !autosaveDocId ||
+      autosaveDocVersion === null ||
+      staleServerAhead
+    ) {
       debouncedAutosave.cancel();
       return;
     }
@@ -359,7 +495,7 @@ export function useDocumentDraftAndAutosave({
     debouncedAutosave({
       targetDocId: autosaveDocId,
       markdown: draftMarkdown,
-      expectedVersion: autosaveDocVersion,
+      expectedVersion: flightRef.current.state.latestAckVersion || autosaveDocVersion,
     });
   }, [
     autosaveDocId,
@@ -395,13 +531,20 @@ export function useDocumentDraftAndAutosave({
 
   const handleSaveForLeave = useCallback(async (): Promise<boolean> => {
     if (!doc || isReadOnly) return true;
+    if (
+      hasConflictRef.current ||
+      (flightRef.current.state.latestAckVersion > 0 &&
+        doc.version > flightRef.current.state.latestAckVersion)
+    ) {
+      return false;
+    }
     debouncedAutosave.cancel();
     const markdown = editorRef.current?.flushMarkdown() ?? latestDraftRef.current;
     latestDraftRef.current = markdown;
     return enqueueSingleFlightSave({
       targetDocId: documentId,
       markdown,
-      expectedVersion: doc.version,
+      expectedVersion: flightRef.current.state.latestAckVersion || doc.version,
       silent: true,
     });
   }, [debouncedAutosave, doc, documentId, editorRef, enqueueSingleFlightSave, isReadOnly, latestDraftRef]);

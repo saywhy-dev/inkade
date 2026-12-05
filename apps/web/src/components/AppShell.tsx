@@ -208,7 +208,10 @@ function AppShellInner(): React.ReactElement {
   );
 
   const outletContent = (
-    <ViewErrorBoundary onGoToday={() => void navigate({ to: "/daily" })} resetKey={pathname}>
+    <ViewErrorBoundary
+      onGoToday={() => void navigate({ to: "/daily" })}
+      resetKey={`${pathname}${searchStr}`}
+    >
       <Suspense fallback={<RouteContentFallback />}>
         <Outlet />
       </Suspense>
@@ -287,7 +290,15 @@ function AppShellInner(): React.ReactElement {
             isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background",
           )}
         >
-          {realtime.state === "reconnecting" ? (
+          {realtime.state === "fatal" ? (
+            <div
+              className="flex items-center justify-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-xs text-destructive-text"
+              role="alert"
+            >
+              <WiFiOffIcon className="size-3.5 shrink-0" />
+              <span>{t("nav.realtimeFatalBanner")}</span>
+            </div>
+          ) : realtime.state === "reconnecting" ? (
             <div
               className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"

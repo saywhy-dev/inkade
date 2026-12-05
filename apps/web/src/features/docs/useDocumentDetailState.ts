@@ -168,6 +168,8 @@ export function useDocumentDetailState({
     openBindingInHostOrTab(binding);
   }, []);
 
+  const onSaveSuccessRef = useRef<((updated: DocumentRecord) => void) | null>(null);
+
   const mutations = useDocumentDetailMutations({
     t,
     documentId,
@@ -184,6 +186,7 @@ export function useDocumentDetailState({
     setIsDirty,
     setAutosaveStatus,
     setShowAgentDiff,
+    onSaveSuccess: (updated) => onSaveSuccessRef.current?.(updated),
     setUndoBatchConflict,
   });
 
@@ -192,14 +195,14 @@ export function useDocumentDetailState({
     if (!doc || !doc.unreadAgentUpdate) return;
     const versionKey = `${doc.id}:${doc.version}`;
     setQuietSessionDocKey((prev) => (prev === versionKey ? prev : versionKey));
-    if (isReadOnly || showAgentDiff) return;
+    if (isReadOnly || showAgentDiff || isDirty || hasConflict) return;
     if (quietAutoAckKeyRef.current === versionKey) return;
     const timer = window.setTimeout(() => {
       quietAutoAckKeyRef.current = versionKey;
       silentAckMutate();
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [doc, isReadOnly, showAgentDiff, silentAckMutate]);
+  }, [doc, hasConflict, isDirty, isReadOnly, showAgentDiff, silentAckMutate]);
 
   useEventListener("keydown", (event: KeyboardEvent) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
@@ -259,6 +262,7 @@ export function useDocumentDetailState({
     tocJumpLockUntilRef,
     activeHeadingStore,
     saveMutation: mutations.saveMutation,
+    onSaveAckRef: onSaveSuccessRef,
   });
 
   const tocAndScroll = useDocumentTocAndScroll({

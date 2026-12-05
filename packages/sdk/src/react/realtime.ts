@@ -8,10 +8,15 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
 import { inkadeInvalidations } from "../query-keys.ts";
-import { subscribeInkadeEvents } from "../sse.ts";
+import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
 
-export type RealtimeConnectionState = "idle" | "connecting" | "connected" | "reconnecting";
+export type RealtimeConnectionState =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "fatal";
 
 export interface ActiveAgentToolCall {
   readonly invocationId: string;
@@ -274,6 +279,81 @@ export function pruneStaleAgentTools(
   return filtered.length === current.length ? current : filtered;
 }
 
+export interface StartInkadeRealtimeSyncOptions {
+  readonly queryClient: Pick<QueryClient, "invalidateQueries">;
+  readonly baseUrl: string;
+  readonly token?: string | undefined;
+  readonly credentials?: FetchCredentials | undefined;
+  readonly fetch?: FetchLike | undefined;
+  readonly initialRetryDelayMs?: number | undefined;
+  readonly maxRetryDelayMs?: number | undefined;
+  readonly setState: React.Dispatch<React.SetStateAction<RealtimeConnectionState>>;
+  readonly setReconnectAttempt: React.Dispatch<React.SetStateAction<number>>;
+  readonly setLastEventSeq: React.Dispatch<React.SetStateAction<number | null>>;
+  readonly setActiveTools: React.Dispatch<React.SetStateAction<readonly ActiveAgentToolCall[]>>;
+  readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
+}
+
+/**
+ * Starts the underlying SSE subscription and bridges lifecycle events into React state setters.
+ * Exported for zero-DOM unit testing alongside `useInkadeRealtimeSync`.
+ */
+export function startInkadeRealtimeSyncSubscription({
+  queryClient,
+  baseUrl,
+  token,
+  credentials,
+  fetch: fetchImpl,
+  initialRetryDelayMs,
+  maxRetryDelayMs,
+  setState,
+  setReconnectAttempt,
+  setLastEventSeq,
+  setActiveTools,
+  onEvent,
+}: StartInkadeRealtimeSyncOptions): InkadeSseSubscription {
+  setState("connecting");
+  setReconnectAttempt(0);
+
+  return subscribeInkadeEvents(
+    {
+      baseUrl,
+      ...(token ? { token } : {}),
+      ...(credentials !== undefined ? { credentials } : {}),
+      ...(fetchImpl ? { fetch: fetchImpl } : {}),
+      ...(initialRetryDelayMs !== undefined ? { initialRetryDelayMs } : {}),
+      ...(maxRetryDelayMs !== undefined ? { maxRetryDelayMs } : {}),
+    },
+    {
+      onOpen: () => {
+        setState("connected");
+        setReconnectAttempt(0);
+      },
+      onReconnect: (attempt) => {
+        setState("reconnecting");
+        setReconnectAttempt(attempt);
+      },
+      onError: () => {
+        setState((prev) => (prev === "connected" ? "reconnecting" : prev));
+      },
+      onFatal: () => {
+        setState("fatal");
+        setReconnectAttempt(0);
+        setActiveTools([]);
+      },
+      onEvent: (event: InkadeEvent) => {
+        onEvent?.(event);
+        if (event.type === "agent.tool.started" || event.type === "agent.tool.finished") {
+          setActiveTools((prev) => reduceActiveAgentTools(prev, event));
+          return;
+        }
+        setLastEventSeq(event.seq);
+        applyInkadeEventToQueryCache(queryClient, event);
+      },
+    },
+  );
+}
+
 /**
  * Headless zero-DOM React hook subscribing to Inkade SSE events, updating TanStack Query caches,
  * tracking reconnection attempts, and surfacing active MCP tool calls.
@@ -311,47 +391,25 @@ export function useInkadeRealtimeSync(
   useEffect(() => {
     if (!enabled) {
       setState("idle");
+      setReconnectAttempt(0);
       setActiveTools([]);
       return;
     }
 
-    setState("connecting");
-    const sub = subscribeInkadeEvents(
-      {
-        baseUrl,
-        ...(token ? { token } : {}),
-        ...(credentials !== undefined ? { credentials } : {}),
-        ...(fetchImpl ? { fetch: fetchImpl } : {}),
-        ...(defaults?.initialRetryDelayMs !== undefined
-          ? { initialRetryDelayMs: defaults.initialRetryDelayMs }
-          : {}),
-        ...(defaults?.maxRetryDelayMs !== undefined
-          ? { maxRetryDelayMs: defaults.maxRetryDelayMs }
-          : {}),
-      },
-      {
-        onOpen: () => {
-          setState("connected");
-          setReconnectAttempt(0);
-        },
-        onReconnect: (attempt) => {
-          setState("reconnecting");
-          setReconnectAttempt(attempt);
-        },
-        onError: () => {
-          setState((prev) => (prev === "connected" ? "reconnecting" : prev));
-        },
-        onEvent: (event: InkadeEvent) => {
-          onEventRef.current?.(event);
-          if (event.type === "agent.tool.started" || event.type === "agent.tool.finished") {
-            setActiveTools((prev) => reduceActiveAgentTools(prev, event));
-            return;
-          }
-          setLastEventSeq(event.seq);
-          applyInkadeEventToQueryCache(queryClient, event);
-        },
-      },
-    );
+    const sub = startInkadeRealtimeSyncSubscription({
+      queryClient,
+      baseUrl,
+      token,
+      credentials,
+      fetch: fetchImpl,
+      initialRetryDelayMs: defaults?.initialRetryDelayMs,
+      maxRetryDelayMs: defaults?.maxRetryDelayMs,
+      setState,
+      setReconnectAttempt,
+      setLastEventSeq,
+      setActiveTools,
+      onEvent: (event) => onEventRef.current?.(event),
+    });
 
     return () => {
       sub.unsubscribe();

@@ -126,7 +126,9 @@ export function TopHeaderBar({
       ? t("nav.realtimeConnected")
       : realtimeState === "reconnecting"
         ? t("nav.realtimeReconnecting", { attempt: reconnectAttempt })
-        : t("nav.realtimeConnecting");
+        : realtimeState === "fatal"
+          ? t("nav.realtimeFatal")
+          : t("nav.realtimeConnecting");
 
   const resolvedScrollOpacity =
     scrollProgress !== undefined

@@ -12,6 +12,7 @@ import {
   type HighlightId,
   type MoveOutlineNodeInput,
   type OutlineBatchOperation,
+  type OutlineNode,
   type OutlineNodeId,
   type ReaderTypographyPrefs,
   type SelectionAnchor,
@@ -21,7 +22,7 @@ import {
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
 import { getInkadeLocale, type useInkadeTranslation } from "@inkade/i18n";
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, OutlineBatchChunkError, inkadeQueryKeys } from "@inkade/sdk";
 import {
   useAddHighlightCommentMutation,
   useCreateShareLinkMutation,
@@ -46,6 +47,51 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 
 const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
 
+async function runOutlineBatchWithChunkRecovery(options: {
+  readonly execute: () => Promise<BatchOutlineNodesResult>;
+  readonly applyNodesToCache: (nodes: readonly OutlineNode[]) => void;
+  readonly onFullFailureInvalidate: () => void;
+  readonly onPartialOrSuccessInvalidate?: () => void;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}): Promise<BatchOutlineNodesResult | void> {
+  const { execute, applyNodesToCache, onFullFailureInvalidate, onPartialOrSuccessInvalidate, t } =
+    options;
+  try {
+    const result = await execute();
+    applyNodesToCache(result.nodes);
+    onPartialOrSuccessInvalidate?.();
+    return result;
+  } catch (err) {
+    if (err instanceof OutlineBatchChunkError) {
+      if (err.partialResult.documentId !== null) {
+        applyNodesToCache(err.partialResult.nodes);
+        onPartialOrSuccessInvalidate?.();
+        inkadeNotifier.error(
+          t("daily.batchPartialSaveFailed", {
+            committed: err.failedChunkIndex,
+            total: err.totalChunks,
+          }),
+          err,
+        );
+        return {
+          documentId: err.partialResult.documentId,
+          tempIdMap: err.partialResult.tempIdMap,
+          created: err.partialResult.created,
+          updated: err.partialResult.updated,
+          moved: err.partialResult.moved,
+          deletedIds: err.partialResult.deletedIds,
+          nodes: err.partialResult.nodes,
+        };
+      }
+      inkadeNotifier.error(t("daily.batchSaveFailed"), err);
+      return undefined;
+    }
+    inkadeNotifier.error(t("daily.batchSaveFailed"), err);
+    onFullFailureInvalidate();
+    return undefined;
+  }
+}
+
 export interface UseDocumentDetailMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
   readonly documentId: DocumentId;
@@ -64,6 +110,7 @@ export interface UseDocumentDetailMutationsOptions {
     React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
   readonly setUndoBatchConflict: React.Dispatch<
     React.SetStateAction<{
       readonly batchId: AuditBatchId;
@@ -88,6 +135,7 @@ export function useDocumentDetailMutations({
   setIsDirty,
   setAutosaveStatus,
   setShowAgentDiff,
+  onSaveSuccess,
   setUndoBatchConflict,
 }: UseDocumentDetailMutationsOptions) {
   const client = useInkadeClient();
@@ -118,19 +166,23 @@ export function useDocumentDetailMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!doc) return;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: doc.id,
-          operations: [...operations],
-        });
-        queryClient.setQueryData(inkadeQueryKeys.outlineNodes(doc.id), result.nodes);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(doc.id) });
-        return result;
-      } catch (err) {
-        inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(doc.id) });
-        return undefined;
-      }
+      return runOutlineBatchWithChunkRecovery({
+        execute: () =>
+          client.outlineNodes.batch({
+            documentId: doc.id,
+            operations: [...operations],
+          }),
+        applyNodesToCache: (nodes) => {
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(doc.id), nodes);
+        },
+        onPartialOrSuccessInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(doc.id) });
+        },
+        onFullFailureInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(doc.id) });
+        },
+        t,
+      });
     },
     [client.outlineNodes, doc, queryClient, t],
   );
@@ -140,18 +192,20 @@ export function useDocumentDetailMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       if (!splitDocId) return;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: splitDocId,
-          operations: [...operations],
-        });
-        queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), result.nodes);
-        return result;
-      } catch (err) {
-        inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) });
-        return undefined;
-      }
+      return runOutlineBatchWithChunkRecovery({
+        execute: () =>
+          client.outlineNodes.batch({
+            documentId: splitDocId,
+            operations: [...operations],
+          }),
+        applyNodesToCache: (nodes) => {
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes);
+        },
+        onFullFailureInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) });
+        },
+        t,
+      });
     },
     [client.outlineNodes, queryClient, splitDocId, t],
   );
@@ -194,6 +248,9 @@ export function useDocumentDetailMutations({
       }
     },
     onSuccess: (updated, vars) => {
+      if (vars.targetDocId === documentId) {
+        onSaveSuccess?.(updated);
+      }
       queryClient.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(vars.targetDocId) });

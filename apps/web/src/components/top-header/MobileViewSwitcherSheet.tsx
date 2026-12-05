@@ -170,7 +170,9 @@ export function MobileViewSwitcherSheet({
                       ? "bg-success"
                       : realtimeState === "reconnecting"
                         ? "bg-warning animate-pulse"
-                        : "bg-muted-foreground/50",
+                        : realtimeState === "fatal"
+                          ? "bg-destructive"
+                          : "bg-muted-foreground/50",
                   )}
                   data-motion-essential={
                     realtimeState === "reconnecting" ? "pulse" : undefined

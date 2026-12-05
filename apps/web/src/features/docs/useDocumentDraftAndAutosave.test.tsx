@@ -16,6 +16,7 @@ import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { ToastProvider } from "@inkade/ui";
 import { createActiveHeadingStore } from "./types.ts";
 import { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+import { useDocumentDetailState } from "./useDocumentDetailState.ts";
 import { useDocumentDraftAndAutosave } from "./useDocumentDraftAndAutosave.ts";
 
 beforeAll(() => {
@@ -30,6 +31,22 @@ function setupDom() {
   const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     url: "http://localhost/",
   });
+  const win = dom.window;
+  const matchMediaStub = (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  });
+  Object.defineProperty(win, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: matchMediaStub,
+  });
   const keys = [
     "window",
     "document",
@@ -39,6 +56,7 @@ function setupDom() {
     "HTMLElement",
     "KeyboardEvent",
     "Event",
+    "matchMedia",
     "requestAnimationFrame",
     "cancelAnimationFrame",
     "IS_REACT_ACT_ENVIRONMENT",
@@ -48,14 +66,15 @@ function setupDom() {
     prev[k] = (globalThis as Record<string, unknown>)[k];
   }
   Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    navigator: dom.window.navigator,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    KeyboardEvent: dom.window.KeyboardEvent,
-    Event: dom.window.Event,
+    window: win,
+    document: win.document,
+    navigator: win.navigator,
+    Node: win.Node,
+    Element: win.Element,
+    HTMLElement: win.HTMLElement,
+    KeyboardEvent: win.KeyboardEvent,
+    Event: win.Event,
+    matchMedia: matchMediaStub,
     requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
     cancelAnimationFrame: (id: number) => clearTimeout(id),
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -401,6 +420,318 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       expect(
         queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(doc.id))?.version,
       ).toBe(5);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it("never advances latestAckVersion or overwrites agent edits when external version bumps while dirty", async () => {
+    const { dom, cleanup } = setupDom();
+    const container = dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+
+    try {
+      const docV1 = makeDoc({ version: 1, contentMarkdown: "initial" });
+      const docV2Agent = makeDoc({
+        version: 2,
+        contentMarkdown: "agent edit",
+        unreadAgentUpdate: true,
+        lastEditedByType: "agent",
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+      });
+      queryClient.setQueryData(inkadeQueryKeys.document(docV1.id), docV1);
+
+      const updateCalls: Array<{ expectedVersion: number | undefined; markdown: string | undefined }> =
+        [];
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:0",
+        fetch: () => Promise.resolve(new Response("{}", { status: 200 })),
+      });
+      client.documents.update = (_id, payload) => {
+        updateCalls.push({
+          expectedVersion: payload.expectedVersion,
+          markdown: payload.contentMarkdown,
+        });
+        return Promise.resolve(
+          makeDoc({
+            version: (payload.expectedVersion ?? 2) + 1,
+            contentMarkdown: payload.contentMarkdown ?? "",
+          }),
+        );
+      };
+
+      let api: {
+        setDoc: (next: DocumentRecord) => void;
+        setDraft: (md: string) => void;
+        handleImmediateSave: (md: string, ver: number) => void;
+        getState: () => {
+          hasConflict: boolean;
+          conflictVersion: number | null;
+          isDirty: boolean;
+          draftMarkdown: string;
+          status: string;
+        };
+      } | null = null;
+
+      function Harness() {
+        const { t } = useInkadeTranslation();
+        const [currentDoc, setCurrentDoc] = useState<DocumentRecord>(docV1);
+        const [draftMarkdown, setDraftMarkdown] = useState("initial");
+        const latestDraftRef = useRef("initial");
+        const [isDirty, setIsDirty] = useState(false);
+        const [autosaveStatus, setAutosaveStatus] = useState<
+          "idle" | "saving" | "saved" | "unsaved"
+        >("idle");
+        const [hasConflict, setHasConflict] = useState(false);
+        const [conflictServerDoc, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+        const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
+        const [, setEditorMode] = useState<"rich" | "source">("rich");
+        const [, setFindOpen] = useState(false);
+        const [, setSelectedReaderQuote] = useState<string | null>(null);
+        const [, setShowAgentDiff] = useState(false);
+        const [, setUndoBatchConflict] = useState<null>(null);
+        const primaryScrollRef = useRef<HTMLDivElement | null>(null);
+        const primaryContentRef = useRef<HTMLDivElement | null>(null);
+        const editorRef = useRef(null);
+        const editorHostRef = useRef<HTMLDivElement | null>(null);
+        const tocJumpLockUntilRef = useRef(0);
+        const activeHeadingStore = useRef(createActiveHeadingStore()).current;
+        const onSaveAckRef = useRef<((updated: DocumentRecord) => void) | null>(null);
+
+        const mutations = useDocumentDetailMutations({
+          t,
+          documentId: docV1.id,
+          doc: currentDoc,
+          today: "2026-12-01",
+          spaces: [],
+          splitDocId: null,
+          effectiveTheme: "light",
+          typographyPrefs: DEFAULT_TYPOGRAPHY,
+          latestDraftRef,
+          primaryContentRef,
+          setHasConflict,
+          setConflictServerDoc,
+          setIsDirty,
+          setAutosaveStatus,
+          setShowAgentDiff,
+          onSaveSuccess: (updated) => onSaveAckRef.current?.(updated),
+          setUndoBatchConflict: setUndoBatchConflict as never,
+        });
+
+        const draftHook = useDocumentDraftAndAutosave({
+          documentId: docV1.id,
+          doc: currentDoc,
+          editing: true,
+          isReadOnly: false,
+          draftMarkdown,
+          setDraftMarkdown,
+          latestDraftRef,
+          isDirty,
+          setIsDirty,
+          setAutosaveStatus,
+          hasConflict,
+          setHasConflict,
+          conflictServerDoc,
+          setConflictServerDoc,
+          setViewModeOverride,
+          setEditorMode,
+          setFindOpen,
+          setSelectedReaderQuote,
+          setShowAgentDiff,
+          primaryScrollRef,
+          editorRef,
+          editorHostRef,
+          activeHighlights: [],
+          readerFont: "sans",
+          readerMeasure: "72ch",
+          tocJumpLockUntilRef,
+          activeHeadingStore,
+          saveMutation: mutations.saveMutation,
+          onSaveAckRef,
+        });
+
+        api = {
+          setDoc: (next) => {
+            queryClient.setQueryData(inkadeQueryKeys.document(next.id), next);
+            setCurrentDoc(next);
+          },
+          setDraft: (md) => {
+            latestDraftRef.current = md;
+            setDraftMarkdown(md);
+            setIsDirty(true);
+          },
+          handleImmediateSave: draftHook.handleImmediateSave,
+          getState: () => ({
+            hasConflict,
+            conflictVersion: conflictServerDoc?.version ?? null,
+            isDirty,
+            draftMarkdown,
+            status: autosaveStatus,
+          }),
+        };
+        return <div />;
+      }
+
+      act(() => {
+        root.render(
+          <InkadeI18nProvider>
+            <QueryClientProvider client={queryClient}>
+              <ToastProvider>
+                <InkadeSdkProvider client={client}>
+                  <Harness />
+                </InkadeSdkProvider>
+              </ToastProvider>
+            </QueryClientProvider>
+          </InkadeI18nProvider>,
+        );
+      });
+
+      // Human edits locally while at v1
+      act(() => {
+        api!.setDraft("human dirty edit");
+      });
+
+      // External SSE/refetch pushes v2 from Agent while human is dirty
+      await act(async () => {
+        api!.setDoc(docV2Agent);
+        await Promise.resolve();
+      });
+
+      expect(api!.getState().hasConflict).toBe(true);
+      expect(api!.getState().conflictVersion).toBe(2);
+      expect(api!.getState().status).toBe("unsaved");
+      expect(api!.getState().draftMarkdown).toBe("human dirty edit");
+
+      // Wait past 1500ms autosave debounce: must NOT send expectedVersion: 2 overwrite
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      expect(updateCalls).toHaveLength(0);
+
+      // Explicit conflict resolution ("Keep Mine") passes conflictServerDoc.version (2) and succeeds
+      await act(async () => {
+        api!.handleImmediateSave("human dirty edit", 2);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(updateCalls).toEqual([{ expectedVersion: 2, markdown: "human dirty edit" }]);
+      expect(api!.getState().hasConflict).toBe(false);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it("pauses silentAckMutate while isDirty or hasConflict is true and resumes once clean", async () => {
+    const { dom, cleanup } = setupDom();
+    const container = dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+
+    try {
+      const doc = makeDoc({
+        version: 2,
+        contentMarkdown: "agent edit",
+        unreadAgentUpdate: true,
+        lastEditedByType: "agent",
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+      });
+      queryClient.setQueryData(inkadeQueryKeys.document(doc.id), doc);
+      queryClient.setQueryData(inkadeQueryKeys.highlights(doc.id), []);
+      queryClient.setQueryData(inkadeQueryKeys.revisions(doc.id), []);
+      queryClient.setQueryData(inkadeQueryKeys.templates("article"), []);
+      queryClient.setQueryData([...inkadeQueryKeys.all, "pdf-asset-doc", doc.id], null);
+      queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: doc.id }), []);
+      queryClient.setQueryData(inkadeQueryKeys.spaceSchema(doc.spaceId), null);
+      queryClient.setQueryData([...inkadeQueryKeys.all, "comment-threads", doc.id, { status: "all" }], []);
+      queryClient.setQueryData([...inkadeQueryKeys.all, "bridge-sessions", { status: "online" }], []);
+
+      let silentAckCalls = 0;
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:0",
+        fetch: (input: RequestInfo | URL) => {
+          const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+          if (url.includes("/bindings") || url.includes("/comments") || url.includes("/bridge-sessions")) {
+            return Promise.resolve(new Response(JSON.stringify({ bindings: [], threads: [], sessions: [] }), { status: 200 }));
+          }
+          return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+        },
+      });
+      client.documents.acknowledgeSilent = () => {
+        silentAckCalls += 1;
+        return Promise.resolve({ ...doc, unreadAgentUpdate: false });
+      };
+
+      let controls: {
+        setDirty: (next: boolean) => void;
+        setConflict: (next: boolean) => void;
+      } | null = null;
+
+      function StateHarness() {
+        const state = useDocumentDetailState({
+          documentId: doc.id,
+          spaces: [],
+          workspaceDocs: [],
+        });
+        controls = {
+          setDirty: state.setIsDirty,
+          setConflict: state.setHasConflict,
+        };
+        return <div />;
+      }
+
+      act(() => {
+        root.render(
+          <InkadeI18nProvider>
+            <QueryClientProvider client={queryClient}>
+              <ToastProvider>
+                <InkadeSdkProvider client={client}>
+                  <StateHarness />
+                </InkadeSdkProvider>
+              </ToastProvider>
+            </QueryClientProvider>
+          </InkadeI18nProvider>,
+        );
+      });
+
+      // Immediately enter dirty state before the 1500ms timer fires
+      act(() => {
+        controls!.setDirty(true);
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      expect(silentAckCalls).toBe(0);
+
+      // Clear dirty but hold hasConflict = true
+      act(() => {
+        controls!.setDirty(false);
+        controls!.setConflict(true);
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      expect(silentAckCalls).toBe(0);
+
+      // Resolve conflict -> clean state -> silentAckMutate fires after 1500ms
+      act(() => {
+        controls!.setConflict(false);
+      });
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1650));
+      });
+      expect(silentAckCalls).toBe(1);
     } finally {
       act(() => {
         root.unmount();

@@ -226,6 +226,9 @@ function DocumentDetailStage({
         onStatusFilterChange={state.setHighlightStatusFilter}
         onSubmitArtifactComment={onSubmitArtifactComment}
         onUpdateHighlight={(highlightId, patch) => state.updateHighlightMutation.mutate({ highlightId, patch })}
+        onUploadError={(error, file) =>
+          inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error)
+        }
         onUploadFile={async (file) => {
           const bytes = new Uint8Array(await file.arrayBuffer());
           const uploaded = await client.attachments.upload({ documentId: doc.id, filename: file.name, mimeType: file.type || "application/octet-stream", data: bytes });
