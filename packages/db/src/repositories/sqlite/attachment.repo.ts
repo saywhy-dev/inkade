@@ -14,6 +14,7 @@ import {
   pdfAnnotationArraySchema,
   pdfExtractedPageArraySchema,
   type AssetKind,
+  type AttachmentExtractionStatus,
   type AttachmentRecord,
   type DocumentArtifact,
   type DocumentArtifactId,
@@ -140,6 +141,8 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
         sha256: input.sha256,
         storageKey: input.storageKey,
         filename: input.filename,
+        extractedText: null,
+        extractionStatus: "none",
         createdAt: ts,
       };
       this.ctx.db.insert(attachments).values(row).run();
@@ -158,6 +161,32 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
         .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
         .get();
       return row ? mapAttachmentRow(row) : null;
+    });
+  }
+
+  updateAttachmentExtraction(
+    workspaceId: string,
+    attachmentId: string,
+    extractedText: string | null,
+    extractionStatus: AttachmentExtractionStatus,
+  ): Promise<AttachmentRecord | null> {
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db
+        .select()
+        .from(attachments)
+        .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
+        .get();
+      if (!existing) return null;
+      this.ctx.db
+        .update(attachments)
+        .set({ extractedText, extractionStatus })
+        .where(eq(attachments.id, attachmentId))
+        .run();
+      return mapAttachmentRow({
+        ...existing,
+        extractedText,
+        extractionStatus,
+      });
     });
   }
 

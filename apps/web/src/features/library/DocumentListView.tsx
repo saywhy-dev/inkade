@@ -53,6 +53,7 @@ import { DocumentDetailView } from "../docs/DocumentDetailView.tsx";
 import { LibraryBoardMode } from "./LibraryBoardMode.tsx";
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
 import { LibraryGridMode } from "./LibraryGridMode.tsx";
+import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
 import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
 import {
@@ -73,6 +74,8 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [surfaceTab, setSurfaceTab] = useState<"documents" | "highlights">("documents");
+  const [savingPack, setSavingPack] = useState(false);
   const client = useInkadeClient();
   const queryClient = useQueryClient();
   const notifier = inkadeNotifier;
@@ -159,6 +162,39 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               strictGrounded: true,
             })
           }
+          onBulkSaveContextPack={
+            !isReadOnly
+              ? () => {
+                  setSavingPack(true);
+                  const packName = activeSpace
+                    ? `${activeSpace.name} (${selectedDocs.length})`
+                    : `${t("library.title")} (${selectedDocs.length})`;
+                  void client.contextPacks
+                    .create({
+                      name: packName,
+                      description: t("library.bulkSaveContextPackDesc", {
+                        count: selectedDocs.length,
+                      }),
+                      rules: {
+                        pinnedDocIds: selectedDocs.map((d) => d.id),
+                        excludeSystem: true,
+                      },
+                    })
+                    .then((created) => {
+                      void queryClient.invalidateQueries({
+                        queryKey: inkadeQueryKeys.contextPacks(),
+                      });
+                      notifier.success(
+                        t("library.bulkSavedContextPackToast", { slug: created.slug }),
+                      );
+                      setSelectedDocIds(new Set());
+                    })
+                    .catch((err) => notifier.error(t("connect.packSaveFailedToast"), err))
+                    .finally(() => setSavingPack(false));
+                }
+              : undefined
+          }
+          savePackPending={savingPack}
           onBulkMoveSpace={(targetSpaceId) => bulkMoveSpaceMutation.mutate(targetSpaceId)}
           onBulkPin={(nextPinned) => bulkPinMutation.mutate(nextPinned)}
           onBulkTagDraftChange={setBulkTagDraft}
@@ -266,6 +302,27 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
       <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
         {t("library.colCountStat", { count: filteredDocs.length })}
       </span>
+      <SegmentedControl
+        aria-label={t("library.surfaceSwitchAria")}
+        className="ml-1 shrink-0"
+        data-testid="library-surface-toggle"
+        size="sm"
+      >
+        <SegmentedControlItem
+          data-testid="library-surface-documents"
+          onClick={() => setSurfaceTab("documents")}
+          pressed={surfaceTab === "documents"}
+        >
+          {t("library.surfaceDocumentsTab")}
+        </SegmentedControlItem>
+        <SegmentedControlItem
+          data-testid="library-surface-highlights"
+          onClick={() => setSurfaceTab("highlights")}
+          pressed={surfaceTab === "highlights"}
+        >
+          {t("library.surfaceHighlightsTab")}
+        </SegmentedControlItem>
+      </SegmentedControl>
     </div>
   );
 
@@ -487,7 +544,17 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
         />
       )}
 
-      {viewMode !== "list" ? (
+      {surfaceTab === "highlights" ? (
+        <LibraryHighlightsMode
+          activeSpaceId={activeSpace?.id}
+          isReadOnly={isReadOnly}
+          onOpenDocument={(docId, opts) =>
+            navigation.openDocument(docId, opts?.highlightId ? { highlight: opts.highlightId } : undefined)
+          }
+          spaces={spaces}
+          tagFilter={tagFilter}
+        />
+      ) : viewMode !== "list" ? (
         <>
           <div className="shrink-0 border-b border-border/60 bg-background/95 px-4 py-2 sm:px-6">
             <div className="flex flex-wrap items-center justify-between gap-2">

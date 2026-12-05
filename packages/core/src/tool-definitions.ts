@@ -612,15 +612,23 @@ export const INKADE_TOOL_DEFINITIONS_BY_NAME = {
   list_highlights: defineToolDefinition({
     mcpName: "list_highlights",
     description:
-      "List persistent W3C-anchored highlights and marginalia for an authorized document.",
+      "List persistent W3C-anchored highlights and marginalia for one document or across authorized workspace documents.",
     whenToUse:
-      "Read user web or document highlights and marginalia before summarizing or cross-checking.",
+      "Read user highlights and marginalia on a document or across spaces/tags/colors before summarizing or cross-checking.",
     requiredPermission: "read",
     actionCategory: "read",
     mutating: false,
     openWorldHint: false,
     inputShape: {
-      documentId: documentIdSchema,
+      documentId: documentIdSchema.optional(),
+      spaceId: spaceIdSchema.optional(),
+      tag: z.string().trim().min(1).max(120).optional(),
+      color: highlightColorSchema.optional(),
+      status: z.enum(["all", "open", "resolved"]).optional(),
+      kind: documentKindSchema.optional(),
+      query: z.string().trim().max(300).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      offset: z.number().int().min(0).max(50_000).optional(),
     },
   }),
   create_highlight: defineToolDefinition({

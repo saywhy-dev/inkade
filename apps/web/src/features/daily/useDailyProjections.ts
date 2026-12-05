@@ -197,9 +197,41 @@ export function useDailyProjections(params: DailyProjectionsInput) {
     () => computeBindingsAndTriage({ dailyDocId: dailyDoc?.id, allDocs, docBindings, allBindings, recentApprovalIds }),
     [dailyDoc?.id, allDocs, docBindings, allBindings, recentApprovalIds],
   );
+  const dailyThemeHints = useMemo(() => {
+    const tokens = new Set<string>();
+    const extractHints = (raw: string) => {
+      for (const tagMatch of raw.matchAll(/#([a-zA-Z0-9_\u4e00-\u9fff-]{2,24})/g)) {
+        if (tagMatch[1]) tokens.add(tagMatch[1].toLowerCase());
+      }
+      for (const word of raw
+        .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && w.length <= 24)) {
+        tokens.add(word.toLowerCase());
+        if (tokens.size >= 24) break;
+      }
+    };
+    for (const node of activeNodes.slice(0, 12)) {
+      extractHints(node.contentText || node.contentMarkdown);
+      if (tokens.size >= 24) break;
+    }
+    for (const task of scheduledTasks.slice(0, 8)) {
+      extractHints(task.node.contentText || task.node.contentMarkdown);
+      for (const tag of task.document.tags) tokens.add(tag.toLowerCase());
+      if (tokens.size >= 24) break;
+    }
+    return [...tokens].slice(0, 20);
+  }, [activeNodes, scheduledTasks]);
+
   const serendipityPicks = useMemo(
-    () => pickDailySerendipityDocs(allDocs, { dateKey: activeDate, seedOffset: serendipitySeedOffset, limit: 3 }),
-    [activeDate, allDocs, serendipitySeedOffset],
+    () =>
+      pickDailySerendipityDocs(allDocs, {
+        dateKey: activeDate,
+        seedOffset: serendipitySeedOffset,
+        limit: 3,
+        themeHints: dailyThemeHints,
+      }),
+    [activeDate, allDocs, dailyThemeHints, serendipitySeedOffset],
   );
 
   return {

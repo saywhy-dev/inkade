@@ -1,8 +1,12 @@
 import {
   buildEmbeddingModelKey,
+  cleanDisplaySnippet,
+  type ContextualRelatedHit,
+  type ContextualRelatedResponse,
   type DocumentId,
   type DocumentRecord,
   type OutlineNode,
+  type ParsedContextualRelatedInput,
   type ReindexSearchResult,
   type RelatedDocumentHit,
   type SearchIndexStatus,
@@ -476,5 +480,68 @@ export class SemanticSearchService {
       sourceCentroid,
       limit,
     });
+  }
+
+  async findContextualRelated(
+    principal: Principal,
+    input: ParsedContextualRelatedInput,
+  ): Promise<ContextualRelatedResponse> {
+    const cleanText = input.text.trim();
+    if (cleanText.length < 10) {
+      return { hits: [] };
+    }
+    const querySeed = [
+      input.title?.trim() ?? "",
+      cleanText.length > 800
+        ? `${cleanText.slice(0, 360)} ${cleanText.slice(-360)}`
+        : cleanText,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 480);
+
+    const excludedIds = new Set<string>([
+      ...(input.excludeDocumentId ? [input.excludeDocumentId] : []),
+      ...(input.excludeLinkedIds ?? []),
+    ]);
+
+    const chunkHits = await this.searchChunks(principal, {
+      q: querySeed,
+      mode: "hybrid",
+      limit: 24,
+    });
+
+    const docHits = deduplicateChunksToDocHits(chunkHits, 12);
+    const results: ContextualRelatedHit[] = [];
+    for (const hit of docHits) {
+      if (results.length >= input.limit) break;
+      if (excludedIds.has(hit.documentId)) continue;
+      if (hit.score < input.minScore) continue;
+      const excerpt =
+        cleanDisplaySnippet(hit.snippet, {
+          title: hit.title,
+          headingPath: hit.headingPath,
+          maxLength: 180,
+        }) || hit.title;
+      results.push({
+        documentId: hit.documentId,
+        title: hit.title,
+        spaceId: hit.spaceId,
+        kind: hit.kind,
+        matchedExcerpt: excerpt,
+        matchReason:
+          hit.matchSource === "semantic"
+            ? "semantic"
+            : hit.matchSource === "keyword"
+              ? "keyword"
+              : (hit.semanticScore ?? 0) >= (hit.keywordScore ?? 0)
+                ? "semantic"
+                : "keyword",
+        score: hit.score,
+        updatedAt: hit.updatedAt,
+      });
+    }
+
+    return { hits: results };
   }
 }

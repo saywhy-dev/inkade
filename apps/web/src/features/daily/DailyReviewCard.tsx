@@ -32,7 +32,7 @@ export interface DailyReviewPick<
 > {
   readonly doc: TDoc;
   readonly ageDays: number;
-  readonly reason: "aged" | "pinned" | "tagged" | "random";
+  readonly reason: "thematic" | "aged" | "pinned" | "tagged" | "random";
 }
 
 export interface DailyReviewCardProps<

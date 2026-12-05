@@ -5,6 +5,7 @@ import {
   batchSendHighlightsInputSchema,
   createDocumentHighlightInputSchema,
   createHighlightCommentInputSchema,
+  listWorkspaceHighlightsQuerySchema,
   sendHighlightToAgentInputSchema,
   updateDocumentHighlightInputSchema,
 } from "@inkade/core";
@@ -19,6 +20,18 @@ export function registerHighlightRoutes(
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
 ): void {
+  router.get(
+    "/highlights",
+    zValidate("query", listWorkspaceHighlightsQuerySchema),
+    async (c) => {
+      const result = await services.highlight.listWorkspaceHighlights(
+        c.get("principal"),
+        c.req.valid("query"),
+      );
+      return c.json(result);
+    },
+  );
+
   router.get("/documents/:id/highlights", async (c) => {
     const result = await dispatcher.dispatch({
       op: "list_highlights",

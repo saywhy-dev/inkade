@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  documentIdSchema,
   spaceIdSchema,
   type DocumentChunkId,
   type DocumentId,
@@ -157,4 +158,33 @@ export interface ReindexSearchResult {
   readonly skippedCount: number;
   readonly provider: string;
   readonly model: string;
+}
+
+export const CONTEXTUAL_RELATED_MATCH_REASONS = ["keyword", "highlight", "semantic"] as const;
+export type ContextualRelatedMatchReason = (typeof CONTEXTUAL_RELATED_MATCH_REASONS)[number];
+
+export const contextualRelatedInputSchema = z.object({
+  text: z.string().trim().min(10).max(8000),
+  title: z.string().trim().max(300).optional(),
+  excludeDocumentId: documentIdSchema.optional(),
+  excludeLinkedIds: z.array(documentIdSchema).max(200).optional(),
+  limit: z.number().int().min(1).max(5).default(3),
+  minScore: z.number().min(0).max(1).default(0.15),
+});
+export type ContextualRelatedInput = z.input<typeof contextualRelatedInputSchema>;
+export type ParsedContextualRelatedInput = z.infer<typeof contextualRelatedInputSchema>;
+
+export interface ContextualRelatedHit {
+  readonly documentId: DocumentId;
+  readonly title: string;
+  readonly spaceId: SpaceId;
+  readonly kind: DocumentKind;
+  readonly matchedExcerpt: string;
+  readonly matchReason: ContextualRelatedMatchReason;
+  readonly score: number;
+  readonly updatedAt: string;
+}
+
+export interface ContextualRelatedResponse {
+  readonly hits: readonly ContextualRelatedHit[];
 }

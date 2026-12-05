@@ -12,6 +12,7 @@ import {
   PopoverTrigger,
   SpaceIcon,
 } from "@inkade/ui";
+import { LayersIcon } from "@solar-icons/react/linear/layers";
 import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
@@ -27,6 +28,8 @@ export interface LibraryBulkActionBarProps {
   readonly movePending: boolean;
   readonly onBulkAddTag: (tag: string) => void;
   readonly onBulkAsk?: (() => void) | undefined;
+  readonly onBulkSaveContextPack?: (() => void) | undefined;
+  readonly savePackPending?: boolean | undefined;
   readonly onBulkMoveSpace: (spaceId: SpaceId) => void;
   readonly onBulkPin: (nextPinned: boolean) => void;
   readonly onBulkTagDraftChange: (value: string) => void;
@@ -46,6 +49,8 @@ export function LibraryBulkActionBar({
   movePending,
   onBulkAddTag,
   onBulkAsk,
+  onBulkSaveContextPack,
+  savePackPending = false,
   onBulkMoveSpace,
   onBulkPin,
   onBulkTagDraftChange,
@@ -71,6 +76,18 @@ export function LibraryBulkActionBar({
           >
             <SparklesIcon className="size-3.5 text-primary" />
             <span>{t("library.bulkAskSynthesis", { count: selectedCount })}</span>
+          </Button>
+        )}
+        {onBulkSaveContextPack && (
+          <Button
+            data-testid="library-bulk-save-pack-btn"
+            loading={savePackPending}
+            onClick={onBulkSaveContextPack}
+            size="xs"
+            variant="ghost"
+          >
+            <LayersIcon className="size-3.5" />
+            <span>{t("library.bulkSaveAsContextPack")}</span>
           </Button>
         )}
         <Menu>

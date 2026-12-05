@@ -11,6 +11,7 @@ import {
   summarizeEffectiveScope,
   type ConnectPingStatus,
   type ContextPack,
+  type ContextPackDocBreakdownItem,
   type ContextPackId,
   type CreateContextPackInput,
   type DocumentKind,
@@ -30,6 +31,7 @@ import type {
   ContextPackRepo,
   DocumentRepo,
   OutlineRepo,
+  RevisionLinkRepo,
   SpaceRepo,
   TokenRuleRepo,
   WorkspaceRepo,
@@ -64,6 +66,7 @@ export class ContextPackService {
       readonly contextPackRepo: ContextPackRepo;
       readonly documentRepo: DocumentRepo;
       readonly outlineRepo: OutlineRepo;
+      readonly revisionLinkRepo?: RevisionLinkRepo | undefined;
       readonly spaceRepo: SpaceRepo;
       readonly workspaceRepo: WorkspaceRepo;
       readonly tokenRuleRepo: TokenRuleRepo;
@@ -159,7 +162,37 @@ export class ContextPackService {
     });
   }
 
-  private async buildCandidateBody(doc: DocumentRecord): Promise<string> {
+  private async buildCandidateBody(
+    workspaceId: string,
+    doc: DocumentRecord,
+    summaryOnly = false,
+  ): Promise<string> {
+    if (summaryOnly) {
+      const parts: string[] = [];
+      const excerpt = (doc.excerpt || doc.contentText.slice(0, 320)).trim();
+      if (excerpt) {
+        parts.push(excerpt);
+      }
+      if (this.deps.revisionLinkRepo) {
+        const highlights = await this.deps.revisionLinkRepo.listDocumentHighlights(
+          workspaceId,
+          doc.id,
+        );
+        const topHighlights = highlights.slice(0, 8);
+        if (topHighlights.length > 0) {
+          parts.push(
+            "### Highlights",
+            ...topHighlights.map((hl) =>
+              hl.noteMarkdown.trim()
+                ? `- "${hl.quote.trim()}" — ${hl.noteMarkdown.trim()}`
+                : `- "${hl.quote.trim()}"`,
+            ),
+          );
+        }
+      }
+      return parts.join("\n\n") || doc.title;
+    }
+
     if (doc.kind === "outline") {
       const nodes = await this.deps.outlineRepo.listOutlineNodes(doc.id);
       const active = nodes.filter((n) => n.deletedAt === null);
@@ -257,6 +290,8 @@ export class ContextPackService {
         ? new Date(Date.now() - pack.rules.recentDays * 86_400_000).toISOString()
         : null;
     const pinnedSet = new Set(pack.rules.pinnedDocIds ?? []);
+    const summaryOnlySet = new Set(pack.rules.summaryOnlyDocIds ?? []);
+    const excludedSet = new Set(pack.rules.excludedDocIds ?? []);
     const ruleTags = pack.rules.tags ?? [];
     const ruleKinds = pack.rules.allowedKinds;
     const scopeKinds = principal.scope.allowedKinds;
@@ -285,11 +320,17 @@ export class ContextPackService {
       ) {
         continue;
       }
-      const bodyText = await this.buildCandidateBody(doc);
+      const isExcluded = excludedSet.has(doc.id);
+      const isSummaryOnly = summaryOnlySet.has(doc.id);
+      const bodyText = isExcluded
+        ? ""
+        : await this.buildCandidateBody(principal.workspaceId, doc, isSummaryOnly);
       pinnedCandidates.push({
         doc,
         bodyText,
         explicitPinned: true,
+        summaryOnly: isSummaryOnly,
+        excluded: isExcluded,
       });
     }
     pinnedCandidates.sort((a, b) => b.doc.updatedAt.localeCompare(a.doc.updatedAt));
@@ -322,12 +363,15 @@ export class ContextPackService {
     };
 
     for (const candidate of pinnedCandidates) {
-      accountCandidateTokens(candidate.doc, candidate.bodyText);
+      if (!candidate.excluded) {
+        accountCandidateTokens(candidate.doc, candidate.bodyText);
+      }
     }
 
     // Lazy-load remaining candidates in paginated SQL batches until budget is reached,
     // then count remaining matching summaries without loading full document bodies.
     const lazyCandidates: AssembleContextPackCandidate[] = [];
+    const unloadedBreakdown: ContextPackDocBreakdownItem[] = [];
     let skippedMatchingCount = 0;
     let consecutiveSkips = 0;
     let scanTruncated = false;
@@ -367,8 +411,34 @@ export class ContextPackService {
             continue;
           }
 
+          if (excludedSet.has(summary.id)) {
+            unloadedBreakdown.push({
+              docId: summary.id,
+              title: summary.title,
+              kind: summary.kind,
+              spaceId: summary.spaceId,
+              tokens: 0,
+              trustTier: deriveDocumentTrustTier(summary),
+              inclusionReason: "excluded",
+              status: "excluded",
+            });
+            continue;
+          }
+
           if (budgetTokens - usedTokens <= 48 || consecutiveSkips >= 4) {
             skippedMatchingCount += 1;
+            if (unloadedBreakdown.length < 40) {
+              unloadedBreakdown.push({
+                docId: summary.id,
+                title: summary.title,
+                kind: summary.kind,
+                spaceId: summary.spaceId,
+                tokens: 0,
+                trustTier: deriveDocumentTrustTier(summary),
+                inclusionReason: "truncated_budget",
+                status: "truncated",
+              });
+            }
             continue;
           }
 
@@ -377,11 +447,17 @@ export class ContextPackService {
             summary.id,
           );
           if (!fullDoc || fullDoc.trashedAt !== null) continue;
-          const bodyText = await this.buildCandidateBody(fullDoc);
+          const isSummaryOnly = summaryOnlySet.has(fullDoc.id);
+          const bodyText = await this.buildCandidateBody(
+            principal.workspaceId,
+            fullDoc,
+            isSummaryOnly,
+          );
           lazyCandidates.push({
             doc: fullDoc,
             bodyText,
             explicitPinned: false,
+            summaryOnly: isSummaryOnly,
           });
           const fitted = accountCandidateTokens(fullDoc, bodyText);
           if (fitted) {
@@ -399,12 +475,18 @@ export class ContextPackService {
       candidates: [...pinnedCandidates, ...lazyCandidates],
       maxTokensOverride,
     });
+    const combinedBreakdown =
+      unloadedBreakdown.length > 0
+        ? [...baseRendered.breakdown, ...unloadedBreakdown]
+        : baseRendered.breakdown;
     const rendered: RenderedContextPack =
-      unloadedOmittedCount > 0
+      unloadedOmittedCount > 0 || unloadedBreakdown.length > 0
         ? {
             ...baseRendered,
-            truncated: true,
+            truncated: baseRendered.truncated || unloadedOmittedCount > 0,
             omittedCount: baseRendered.omittedCount + unloadedOmittedCount,
+            truncatedCount: combinedBreakdown.filter((b) => b.status === "truncated").length,
+            breakdown: combinedBreakdown,
           }
         : baseRendered;
 

@@ -314,6 +314,32 @@ export interface HighlightCommentThread {
   readonly comments: readonly HighlightComment[];
 }
 
+export interface WorkspaceHighlightItem extends DocumentHighlight {
+  readonly documentTitle: string;
+  readonly documentKind: DocumentKind;
+  readonly spaceId: SpaceId;
+  readonly documentTags: readonly string[];
+}
+
+export interface WorkspaceHighlightsPageResponse {
+  readonly highlights: readonly WorkspaceHighlightItem[];
+  readonly total: number;
+  readonly hasMore: boolean;
+}
+
+export const listWorkspaceHighlightsQuerySchema = z.object({
+  spaceId: spaceIdSchema.optional(),
+  tag: z.string().trim().min(1).max(120).optional(),
+  color: highlightColorSchema.optional(),
+  status: z.enum(["all", "open", "resolved"]).optional(),
+  kind: documentKindSchema.optional(),
+  query: z.string().trim().max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  offset: z.coerce.number().int().min(0).max(50_000).optional(),
+});
+export type ListWorkspaceHighlightsQuery = z.input<typeof listWorkspaceHighlightsQuerySchema>;
+export type ParsedListWorkspaceHighlightsQuery = z.infer<typeof listWorkspaceHighlightsQuerySchema>;
+
 export const VIEWER_CONTEXT_VIEW_MODES = ["reader", "editor", "outline", "diff"] as const;
 export type ViewerContextViewMode = (typeof VIEWER_CONTEXT_VIEW_MODES)[number];
 export const viewerContextViewModeSchema = z.enum(VIEWER_CONTEXT_VIEW_MODES);

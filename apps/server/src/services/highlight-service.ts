@@ -3,6 +3,7 @@ import {
   formatHighlightsReviewMarkdown,
   ID_PREFIXES,
   InkadeError,
+  resolveAllowedSpaceIds,
   type AdeThreadBinding,
   type BatchSendHighlightsResult,
   type CreateDocumentHighlightInput,
@@ -16,11 +17,13 @@ import {
   type HighlightWakeDeliveryTarget,
   type ParsedBatchSendHighlightsInput,
   type ParsedCreateHighlightCommentInput,
+  type ParsedListWorkspaceHighlightsQuery,
   type ParsedSendHighlightToAgentInput,
   type SendHighlightToAgentResult,
   type Space,
   type UpdateDocumentHighlightInput,
   type WakeSenderKind,
+  type WorkspaceHighlightsPageResponse,
 } from "@inkade/core";
 import type { DocumentRepo, RevisionLinkRepo, SpaceRepo, ThreadBindingRepo } from "@inkade/db";
 import { createExecutionContext, type ExecutionContext } from "../application/execution-context.ts";
@@ -29,6 +32,8 @@ import type { Principal } from "../types.ts";
 import type { AiRewriteService } from "./ai-rewrite-service.ts";
 import type { DocumentService } from "./document-service.ts";
 import {
+  assertScope,
+  getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   type AuthorizedDocument,
@@ -89,6 +94,45 @@ export class HighlightService {
   ): Promise<readonly DocumentHighlight[]> {
     await loadAuthorizedActiveDocument(this.authDeps, principal, documentId, "read");
     return this.revisionLinkRepo.listDocumentHighlights(principal.workspaceId, documentId);
+  }
+
+  async listWorkspaceHighlights(
+    principal: Principal,
+    query: ParsedListWorkspaceHighlightsQuery = {},
+  ): Promise<WorkspaceHighlightsPageResponse> {
+    const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
+
+    if (query.spaceId) {
+      assertScope(
+        principal.scope,
+        "read",
+        { spaceId: query.spaceId, resourceType: "space" },
+        allSpaces,
+      );
+    }
+
+    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+    const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
+    if (
+      (spaceIds && spaceIds.length === 0) ||
+      (principal.scope.allowedKinds && principal.scope.allowedKinds.length === 0)
+    ) {
+      return { highlights: [], total: 0, hasMore: false };
+    }
+
+    return this.revisionLinkRepo.listWorkspaceHighlights(principal.workspaceId, {
+      ...(query.spaceId ? { spaceId: query.spaceId } : {}),
+      ...(spaceIds ? { spaceIds } : {}),
+      ...(query.kind ? { kind: query.kind } : {}),
+      ...(principal.scope.allowedKinds ? { allowedKinds: principal.scope.allowedKinds } : {}),
+      ...(query.tag ? { tag: query.tag } : {}),
+      ...(principal.scope.tagAllowlist ? { tagAllowlist: principal.scope.tagAllowlist } : {}),
+      ...(query.color ? { color: query.color } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.query ? { query: query.query } : {}),
+      limit: query.limit ?? 50,
+      offset: query.offset ?? 0,
+    });
   }
 
   async createHighlight(

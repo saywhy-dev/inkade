@@ -41,6 +41,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
+import { ContextualRelatedBadge } from "./ContextualRelatedBadge.tsx";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { selectDocumentHeaderBarProps, selectDocumentReviewPanelsProps } from "./document-detail-adapters.ts";
 import { DocumentHeaderBar } from "./DocumentHeaderBar.tsx";
@@ -53,6 +54,7 @@ import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { useContextualResurfacing } from "./useContextualResurfacing.ts";
 import { useLinkMentionMutation } from "./useLinkMentionMutation.ts";
 
 function EmbeddedDocumentBacklinks({
@@ -113,12 +115,14 @@ function DocumentStatusFooter({
   revisionCount,
   sepia,
   onOpenRevisions,
+  contextualBadge,
 }: {
   readonly doc: DocumentRecord;
   readonly readingStats: DocumentDetailState["readingStats"];
   readonly revisionCount: number;
   readonly sepia: boolean;
   readonly onOpenRevisions: () => void;
+  readonly contextualBadge?: React.ReactNode;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -138,9 +142,12 @@ function DocumentStatusFooter({
           </>
         )}
       </div>
-      <button className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground" onClick={onOpenRevisions} title={t("document.statusRevisionsCount", { count: revisionCount })} type="button">
-        <span>{t("common.version", { version: doc.version })}</span>
-      </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {contextualBadge}
+        <button className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 font-mono transition-colors hover:bg-accent hover:text-foreground" onClick={onOpenRevisions} title={t("document.statusRevisionsCount", { count: revisionCount })} type="button">
+          <span>{t("common.version", { version: doc.version })}</span>
+        </button>
+      </div>
     </footer>
   );
 }
@@ -427,6 +434,13 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     [client],
   );
   const handleOpenSecuritySettings = useCallback(() => navigation.openSettings?.("security"), [navigation]);
+  const contextualResurfacing = useContextualResurfacing({
+    enabled: Boolean(doc && doc.kind !== "outline" && !state.pdfAsset && !environment.embed),
+    text: state.editing ? state.draftMarkdown || doc?.contentMarkdown || "" : doc?.contentMarkdown || "",
+    title: doc?.title,
+    currentDocId: state.documentId,
+    workspaceDocs: state.workspaceDocs,
+  });
 
   const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement =>
     state.embeddedInList ? content : (
@@ -516,7 +530,38 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
           )}
         </div>
         {Boolean(state.documentId) && (
-          <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} sepia={state.typographyPrefs.paper === "sepia"} />
+          <DocumentStatusFooter
+            contextualBadge={
+              <ContextualRelatedBadge
+                hits={contextualResurfacing.hits}
+                onDismiss={contextualResurfacing.dismissHit}
+                onInsertWikilink={
+                  !state.isReadOnly && doc.kind !== "outline"
+                    ? (hit) => {
+                        const base =
+                          (state.editing
+                            ? state.editorRef.current?.flushMarkdown() ?? state.draftMarkdown
+                            : doc.contentMarkdown) || "";
+                        const linkToken = `[[${hit.title}]]`;
+                        const nextMarkdown = base.trimEnd()
+                          ? `${base.trimEnd()}\n\n${linkToken}\n`
+                          : `${linkToken}\n`;
+                        state.handleDraftMarkdownChange(nextMarkdown);
+                        state.handleImmediateSave(nextMarkdown, doc.version);
+                        contextualResurfacing.dismissHit(hit.documentId);
+                      }
+                    : undefined
+                }
+                onOpenDocument={(targetId) => navigation.openDocument(targetId)}
+                onOpenSplit={(targetId) => useWorkspaceShellStore.getState().openSplitDocument(targetId)}
+              />
+            }
+            doc={doc}
+            onOpenRevisions={() => state.openInspectorTarget("revisions")}
+            readingStats={state.readingStats}
+            revisionCount={state.revisionCount}
+            sepia={state.typographyPrefs.paper === "sepia"}
+          />
         )}
       </div>
       <MobileTocDrawer onOpenChange={state.setMobileTocOpen} onScrollToHeading={state.scrollToHeading} open={state.mobileTocOpen} toc={state.toc} visible={doc.kind !== "outline"} />

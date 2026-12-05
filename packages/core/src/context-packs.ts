@@ -32,6 +32,8 @@ export const contextPackRulesSchema = z.object({
   savedViewId: savedViewIdSchema.nullable().optional(),
   recentDays: z.number().int().min(1).max(3650).nullable().optional(),
   pinnedDocIds: z.array(documentIdSchema).max(100).optional(),
+  summaryOnlyDocIds: z.array(documentIdSchema).max(100).optional(),
+  excludedDocIds: z.array(documentIdSchema).max(100).optional(),
   tags: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
   allowedKinds: z.array(documentKindSchema).max(5).optional(),
   excludeSystem: z.boolean().default(true),
@@ -83,6 +85,30 @@ export interface ContextPackDocItem {
   readonly trustTier: ContentTrustTier;
 }
 
+export type ContextPackBreakdownStatus =
+  | "included"
+  | "summary_only"
+  | "truncated"
+  | "excluded";
+
+export type ContextPackInclusionReason =
+  | "pinned"
+  | "rule"
+  | "summary_only"
+  | "excluded"
+  | "truncated_budget";
+
+export interface ContextPackDocBreakdownItem {
+  readonly docId: DocumentId;
+  readonly title: string;
+  readonly kind: DocumentKind;
+  readonly spaceId: SpaceId;
+  readonly tokens: number;
+  readonly trustTier: ContentTrustTier;
+  readonly inclusionReason: ContextPackInclusionReason;
+  readonly status: ContextPackBreakdownStatus;
+}
+
 export interface RenderedContextPack {
   readonly pack: ContextPack;
   readonly uri: string;
@@ -90,6 +116,8 @@ export interface RenderedContextPack {
   readonly budgetTokens: number;
   readonly truncated: boolean;
   readonly omittedCount: number;
+  readonly truncatedCount: number;
+  readonly breakdown: readonly ContextPackDocBreakdownItem[];
   readonly items: readonly ContextPackDocItem[];
   readonly renderedMarkdown: string;
 }

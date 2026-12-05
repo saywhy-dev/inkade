@@ -377,6 +377,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       contextPackRepo: deps.repos.contextPack,
       documentRepo: deps.repos.document,
       outlineRepo: deps.repos.outline,
+      revisionLinkRepo: deps.repos.revisionLink,
       spaceRepo: deps.repos.space,
       workspaceRepo: deps.repos.workspace,
       tokenRuleRepo: deps.repos.tokenRule,

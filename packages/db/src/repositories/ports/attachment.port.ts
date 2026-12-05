@@ -2,6 +2,7 @@ import type {
   ArtifactCapabilities,
   ArtifactSourceMeta,
   AssetKind,
+  AttachmentExtractionStatus,
   AttachmentId,
   AttachmentRecord,
   DocumentArtifact,
@@ -88,6 +89,12 @@ export interface AttachmentRepo {
     documentId: string,
   ): Promise<readonly AttachmentRecord[]>;
   deleteAttachment(workspaceId: string, attachmentId: string): Promise<void>;
+  updateAttachmentExtraction(
+    workspaceId: string,
+    attachmentId: string,
+    extractedText: string | null,
+    extractionStatus: AttachmentExtractionStatus,
+  ): Promise<AttachmentRecord | null>;
   findOrphanAttachments(workspaceId: string): Promise<readonly AttachmentRecord[]>;
 
   createDocumentAsset(
