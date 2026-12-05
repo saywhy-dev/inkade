@@ -4,6 +4,7 @@ FROM oven/bun:1.3.14 AS builder
 WORKDIR /app
 
 COPY package.json bun.lock tsconfig.base.json tsconfig.json ./
+COPY patches ./patches
 COPY packages ./packages
 COPY apps ./apps
 COPY scripts ./scripts
@@ -25,6 +26,7 @@ ENV INKADE_WEB_DIST_DIR=/app/apps/web/dist
 # Workspace sources and their package.json manifests are required because every
 # @inkade/* package exports TypeScript sources ("./src/index.ts") rather than a build.
 COPY --chown=bun:bun --from=builder /app/package.json /app/bun.lock /app/tsconfig.base.json /app/tsconfig.json ./
+COPY --chown=bun:bun --from=builder /app/patches ./patches
 COPY --chown=bun:bun --from=builder /app/packages ./packages
 COPY --chown=bun:bun --from=builder /app/apps ./apps
 
