@@ -65,7 +65,18 @@ Never import `apps/*` from `packages/*`.
 | L1 shell geometry tokens (`--inkade-*`, `--z-graph-legend`) locked against skin overrides | `packages/ui/src/theme/tokens.css` | `bun run check:css-tokens` |
 | `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
 | Single responsive breakpoint & `<1440px` split-pane / right-rail exclusivity | `INKADE_BREAKPOINTS` (`packages/ui/src/lib/breakpoints.ts`) + `WorkspaceLayout.tsx` | E2E `layout-craft-gates.spec.ts` |
-| Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
+| Web bundle & PWA precache stay observable without blocking high-impact features (dynamic advisory baseline + accident guardrail) | `scripts/check-web-bundle-budget.ts` + `apps/web/vite.config.ts` (`CacheFirst` runtime caching) | `bun run scripts/check-web-bundle-budget.ts` (`[WARN]` advisory, `[FAIL]` accident guardrail only) |
+| Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`, browser-extension scope only) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
+
+## Web Bundle & Caching Policy (Dynamic Budget)
+
+- **Experience-First, Not Size-First**: Web/Desktop assets are cached aggressively by browser HTTP cache and Workbox `CacheFirst` runtime caching (`apps/web/vite.config.ts`). A few MB of cached JS/CSS has minimal user-perceived cost compared to a 2x–10x UX upgrade. **Never reject, downgrade, or block high-value features or unified interactive components (e.g., rich-text composers, draft canvas flows, core editors) just to keep bundle size frozen at a historical floor.**
+- **Dynamic Baseline (`[WARN]`, Non-Blocking)**: `scripts/check-web-bundle-budget.ts` tracks an advisory baseline (`advisoryInitialJs*` / `advisorySwPrecache*`) and advisory eager-chunk notices (`vendor-tiptap`, `vendor-markdown`, `vendor-calendar`, `vendor-temporal`). Exceeding advisory thresholds prints a `[WARN]` report so developers notice size shifts, **never fails the check**. When intentional high-value features land, update the advisory baseline numbers alongside the feature.
+- **Accident Guardrails Only (`[FAIL]`)**: Hard failures are reserved strictly for build/bundling accidents:
+  1. Purely on-demand heavy route-only engines (`vendor-mermaid`, `vendor-katex`, `vendor-pdf` / `pdf.worker`, `vendor-graph`, `vendor-tokenizer`, `vendor-shiki-*`) accidentally leaking statically into `index.html` or `sw.js` precache instead of staying lazy-loaded and cached on demand.
+  2. Runaway build-config explosions (default hard ceiling: initial JS `<= 6 MiB raw / 2 MiB gzip`, SW precache `<= 12 MiB raw / 4 MiB gzip` / `<= 60` entries) — and even these ceilings are **explicitly adjustable** when intentional architectural upgrades require them.
+- **Sub-Path Imports Stay Good Hygiene**: Prefer `@inkade/editor/*` sub-paths (`/core`, `/article`, `/outline`, `/reader`, and future `/composer`) plus lazy loading where natural, so non-writing pages boot fast while rich surfaces still load instantaneously from local cache.
+- **Clipper Extension Is Separate**: `apps/clipper` keeps its `<= 480 KB` CSS limit because browser extension popups/content scripts execute on arbitrary third-party web pages; that limit does **not** apply to `apps/web` or `apps/desktop`.
 
 ## Commands
 
