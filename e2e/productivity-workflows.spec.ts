@@ -17,14 +17,14 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     await page.goto("/daily");
     await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
 
-    // Open QuickCapture via C -> renders centered DialogPopup on desktop with full-width textarea
+    // Open QuickCapture via C -> renders centered DialogPopup on desktop with RichMarkdownComposer
     await page.keyboard.press("c");
     const quickCaptureDialog = page.getByRole("dialog");
     await expect(quickCaptureDialog).toBeVisible();
 
-    const textarea = quickCaptureDialog.locator("textarea");
-    await expect(textarea).toBeVisible();
-    const box = await textarea.boundingBox();
+    const composer = quickCaptureDialog.getByTestId("quick-capture-composer");
+    await expect(composer).toBeVisible();
+    const box = await composer.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(360);
 

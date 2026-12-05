@@ -117,7 +117,7 @@ export function InlineDocumentMetaStrip({
     <Collapsible onOpenChange={setSchemaOpen} open={schemaOpen}>
       <div
         aria-label={t("document.metaStripLabel")}
-        className="flex min-h-7 flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+        className="flex min-h-7 flex-nowrap items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         data-testid="inline-document-meta-strip"
       >
         {activeSpaces.length > 0 && (
@@ -131,7 +131,7 @@ export function InlineDocumentMetaStrip({
           >
             <SelectTrigger
               aria-label={t("document.metaChangeSpaceAria")}
-              className="h-6 w-auto max-w-[160px] gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75"
+              className="h-6 w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75"
               data-testid="doc-meta-space-select"
               size="sm"
             >
@@ -157,7 +157,7 @@ export function InlineDocumentMetaStrip({
           </Select>
         )}
 
-        <div className="flex flex-wrap items-center gap-1" data-testid="doc-meta-tags">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1" data-testid="doc-meta-tags">
           {doc.tags.map((tag) => (
             <span
               className="inline-flex h-6 items-center gap-0.5 rounded-sm bg-muted/45 pr-1"
@@ -228,7 +228,7 @@ export function InlineDocumentMetaStrip({
             render={
               <Button
                 className={cn(
-                  "h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
+                  "h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
                   schemaOpen && "bg-accent text-foreground",
                 )}
                 data-testid="doc-meta-props-toggle"

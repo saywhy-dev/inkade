@@ -29,6 +29,7 @@ import { registerEmbedHostBridge } from "../../features/shell/embed-host-bridge.
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData } from "../../features/shell/route-meta.ts";
 import {
+  consumeDraftMaterializationBypass,
   getUnsavedNavigationBlocker,
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
@@ -52,8 +53,12 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
   const [leavingSavePending, setLeavingSavePending] = useState(false);
 
   const blocker = useBlocker({
-    shouldBlockFn: () =>
-      getUnsavedNavigationBlocker().shouldBlock && !bypassNavBlockerRef.current,
+    shouldBlockFn: ({ next }) => {
+      if (consumeDraftMaterializationBypass(next.pathname)) {
+        return false;
+      }
+      return getUnsavedNavigationBlocker().shouldBlock && !bypassNavBlockerRef.current;
+    },
     withResolver: true,
     enableBeforeUnload: false,
   });

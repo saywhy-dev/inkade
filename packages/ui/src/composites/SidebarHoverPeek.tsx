@@ -14,13 +14,18 @@ export interface SidebarHoverPeekProps {
   readonly className?: string | undefined;
 }
 
+const ACTIVE_PORTALED_POPUP_SELECTOR = [
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[role="dialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[role="alertdialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[data-control-family="popup"][data-open]:not([data-ending-style]):is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"], [data-popup-kind="drawer"], [data-popup-kind="sheet"], [data-popup-kind="popover"], [data-popup-kind="select"], [data-popup-kind="combobox"], [data-popup-kind="menu"], [data-popup-kind="dropdown-menu"], [data-popup-kind="context-menu"], [data-popup-kind="trigger-menu"], [data-popup-kind="autocomplete"], [data-popup-kind="color-picker"], [data-popup-kind="command"])',
+  '[data-inkade-ui-overlay="true"]',
+].join(", ");
+
 function hasActivePortaledPopup(): boolean {
   if (typeof document === "undefined") return false;
-  return Boolean(
-    document.querySelector(
-      '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [data-control-family="popup"][data-open], [data-inkade-ui-overlay="true"]',
-    ),
-  );
+  return Boolean(document.querySelector(ACTIVE_PORTALED_POPUP_SELECTOR));
 }
 
 /** 120ms edge-hover peek shell with inert offscreen content (0 store, 0 router). */

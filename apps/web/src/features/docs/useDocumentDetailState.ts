@@ -36,7 +36,10 @@ import {
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import type { InspectorOpenTarget } from "../shell/route-meta.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import {
+  allowNextDraftMaterializationNavigation,
+  useWorkspaceShellStore,
+} from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import {
@@ -297,6 +300,7 @@ export function useDocumentDetailState({
   );
   const editorHostRef = useRef<HTMLDivElement>(null);
   const [syncBacklinks, setSyncBacklinks] = useState(true);
+  const onSaveSuccessRef = useRef<((updated: DocumentRecord) => void) | null>(null);
 
   const syntheticDraftDoc = useMemo(() => {
     if (!isDraftRoute) return null;
@@ -421,14 +425,22 @@ export function useDocumentDetailState({
           : "");
       const createdBody = stripLeadingDuplicateTitle(created.contentMarkdown, created.title);
       if (created.kind === "article" && liveMd !== createdBody) {
+        setIsDirty(true);
+        setAutosaveStatus("saving");
         void client.documents
           .update(created.id, {
             contentMarkdown: liveMd,
             expectedVersion: created.version,
           })
           .then((updated) => {
+            materializedDocRef.current = updated;
+            onSaveSuccessRef.current?.(updated);
             queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
             clearStoredNewDocDraft(workspaceScope, activeDraftKey);
+            if (latestDraftRef.current === liveMd) {
+              setIsDirty(false);
+              setAutosaveStatus("saved");
+            }
           })
           .catch(() => undefined);
       } else {
@@ -440,6 +452,7 @@ export function useDocumentDetailState({
       }
 
       onDraftMaterialized?.(activeDraftKey, created);
+      allowNextDraftMaterializationNavigation(created.id);
       navigation.openDocument(created.id, { replace: true });
     },
     [
@@ -690,10 +703,11 @@ export function useDocumentDetailState({
     (nextMarkdown: string) => {
       latestDraftRef.current = nextMarkdown;
       setDraftMarkdown(nextMarkdown);
-      const cleanCanonical = isDraftRoute
-        ? nextMarkdown
-        : stripLeadingDuplicateTitle(doc?.contentMarkdown ?? "", doc?.title ?? "");
-      setIsDirty(nextMarkdown !== cleanCanonical);
+      const serverDoc = materializedDocRef.current ?? (!isDraftRoute ? docRef.current : null);
+      const cleanCanonical = serverDoc
+        ? stripLeadingDuplicateTitle(serverDoc.contentMarkdown, serverDoc.title)
+        : nextMarkdown;
+      setIsDirty(serverDoc ? nextMarkdown !== cleanCanonical : false);
       if (isDraftRoute && !materializedDocRef.current) {
         const nonEmpty = nextMarkdown.trim().length > 0;
         if (nonEmpty) {
@@ -712,8 +726,6 @@ export function useDocumentDetailState({
       }
     },
     [
-      doc?.contentMarkdown,
-      doc?.title,
       ensureMaterializedDoc,
       isDraftRoute,
       persistCurrentDraftSnapshot,
@@ -932,8 +944,6 @@ export function useDocumentDetailState({
   const openBindingTarget = useCallback((binding: AdeThreadBinding) => {
     openBindingInHostOrTab(binding);
   }, []);
-
-  const onSaveSuccessRef = useRef<((updated: DocumentRecord) => void) | null>(null);
 
   const mutations = useDocumentDetailMutations({
     t,

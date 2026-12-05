@@ -189,7 +189,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);
 
-    const pm = page.locator(".ProseMirror");
+    const pm = page.locator(".inkade-prose.ProseMirror");
     await expect(pm).toBeVisible();
     await expect(pm.locator(".inkade-callout")).toContainText("性能调优提示");
     await expect(pm.locator('[data-type="inkade-inline-math"]')).toHaveCount(1);
@@ -445,10 +445,24 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
         await page.mouse.move(p1Box.x + 40, p1Box.y + p1Box.height / 2);
         await page.waitForTimeout(150);
         await page.mouse.move(p2Box.x + 40, p2Box.y + p2Box.height / 2);
-        await page.waitForFunction(() => {
-          const r = document.querySelector('[data-drag-handle-grip="true"]')?.getBoundingClientRect();
-          return Boolean(r && r.left > 0 && r.width > 0);
-        });
+        await page.waitForFunction(
+          (box) => {
+            const handle = document.querySelector<HTMLElement>(".inkade-drag-handle");
+            const r = document
+              .querySelector('[data-drag-handle-grip="true"]')
+              ?.getBoundingClientRect();
+            return Boolean(
+              handle &&
+                handle.draggable &&
+                r &&
+                r.left > 0 &&
+                r.width > 0 &&
+                r.top >= box.top - 8 &&
+                r.top <= box.bottom,
+            );
+          },
+          { top: p2Box.y, bottom: p2Box.y + p2Box.height },
+        );
         const dragGripBox = await grip.boundingBox();
         if (dragGripBox) {
           await page.mouse.move(
@@ -813,7 +827,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
 
     // 4b. Mobile DocumentWorkspace: hidden desktop drag handle, TOC above nav, constrained BubbleMenu
     await page.goto(`/docs/${doc1.body.document.id}`);
-    const pm = page.locator(".ProseMirror");
+    const pm = page.locator(".inkade-prose.ProseMirror");
     await expect(pm).toBeVisible();
     await expect(page.locator(".inkade-drag-handle")).toBeHidden();
 
@@ -919,7 +933,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docRes.body.document.id}`);
 
-    const pm = page.locator(".ProseMirror");
+    const pm = page.locator(".inkade-prose.ProseMirror");
     await expect(pm).toBeVisible();
 
     const h2 = pm.locator("h2", { hasText: "章节一" }).first();

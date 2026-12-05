@@ -180,11 +180,11 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     const settingsNav = modal.locator('aside[aria-label="设置导航"]');
     const filterInput = settingsNav.getByPlaceholder("搜索设置项…");
     await filterInput.fill("rag");
-    await expect(settingsNav.getByRole("button", { name: "语义检索与索引" })).toBeVisible();
+    await expect(settingsNav.getByRole("button", { name: "语义检索与索引", exact: true })).toBeVisible();
     await expect(settingsNav.getByRole("button", { name: "外观与主题" })).toHaveCount(0);
 
     // Open Intelligence / Hybrid RAG section
-    await settingsNav.getByRole("button", { name: "语义检索与索引" }).click();
+    await settingsNav.getByRole("button", { name: "语义检索与索引", exact: true }).click();
     await expect(modal.getByRole("heading", { name: "语义检索与索引" })).toBeVisible();
     await expect(modal.getByText("Orama 混合检索引擎")).toBeVisible();
     await expect(modal.getByText(/\d+ 篇文档 · \d+ 个 Space · \d+ 个标签/)).toBeVisible();

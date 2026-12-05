@@ -409,16 +409,21 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
     };
 
     try {
-      // 1. Pure Document Hero Gate
+      // 1. V9 Document Hero Meta Gate (inline Space/Tag/Schema strip <= 36px at rest)
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(`/docs/${docId}`);
       const hero = page.getByTestId("document-hero");
       await expect(hero).toBeVisible();
       await expect(hero).toContainText(docTitle);
-      await expect(
-        hero.getByRole("button", { name: /移除标签|添加标签|结构化属性/ }),
-      ).toHaveCount(0);
-      await expect(hero.getByText("v82", { exact: true })).toHaveCount(0);
+      const metaStrip = hero.getByTestId("inline-document-meta-strip");
+      await expect(metaStrip).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-space-select")).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-tags")).toBeVisible();
+      await expect(metaStrip.getByTestId("doc-meta-add-tag-btn")).toBeVisible();
+      const metaBox = await metaStrip.boundingBox();
+      expect(metaBox).not.toBeNull();
+      expect(metaBox!.height).toBeLessThanOrEqual(36);
+      await expect(metaStrip.getByTestId("doc-meta-tags").getByText("v82", { exact: true })).toBeVisible();
 
       // 2. Unified Editable 3-Tab Inspector Gate + Reload Persistence
       await page.getByRole("button", { name: "切换右侧上下文 Inspector" }).click();

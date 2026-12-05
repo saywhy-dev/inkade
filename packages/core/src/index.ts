@@ -7,7 +7,7 @@ export * from "./hosts.ts";
 export * from "./types/index.ts";
 export * from "./scope.ts";
 export * from "./ordering.ts";
-export { slugifyTitle, stripLeadingDuplicateTitle } from "./markdown/ast.ts";
+export { slugifyTitle } from "./markdown/ast.ts";
 export {
   extractArtifactBlocks,
   formatInkadeArtifactFence,

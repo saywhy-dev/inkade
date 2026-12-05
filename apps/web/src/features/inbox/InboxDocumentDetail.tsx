@@ -404,9 +404,11 @@ export function InboxDocumentDetail({
             />
             {fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit && (
               <Button
+                aria-label={t("inbox.quickEdit")}
                 aria-pressed={inlineEditing}
                 onClick={() => setInlineEditing((prev) => !prev)}
                 size="xs"
+                title={t("inbox.quickEdit")}
                 variant={inlineEditing ? "secondary" : "ghost"}
               >
                 <DocumentTextIcon />
@@ -619,9 +621,11 @@ export function InboxDocumentDetail({
           />
           {fullDoc && fullDoc.kind !== "outline" && onSaveQuickEdit && (
             <Button
+              aria-label={t("inbox.quickEdit")}
               aria-pressed={inlineEditing}
               onClick={() => setInlineEditing((prev) => !prev)}
               size="xs"
+              title={t("inbox.quickEdit")}
               variant={inlineEditing ? "secondary" : "ghost"}
             >
               <DocumentTextIcon />

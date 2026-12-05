@@ -72,6 +72,20 @@ export function getUnsavedNavigationBlocker(): UnsavedBlockerRegistration {
   return activeUnsavedBlocker;
 }
 
+let pendingDraftMaterializePath: string | null = null;
+
+export function allowNextDraftMaterializationNavigation(docId: DocumentId): void {
+  pendingDraftMaterializePath = `/docs/${docId}`;
+}
+
+export function consumeDraftMaterializationBypass(nextPathname: string): boolean {
+  if (pendingDraftMaterializePath && nextPathname === pendingDraftMaterializePath) {
+    pendingDraftMaterializePath = null;
+    return true;
+  }
+  return false;
+}
+
 export interface WorkspaceShellState {
   readonly activeRightRail: WorkspaceRightRailKind | null;
   readonly inspectorTab: InspectorPrimaryTab;

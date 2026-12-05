@@ -383,7 +383,9 @@ export function EditorDragHandle({
               <Input
                 className="h-7 text-xs"
                 onChange={(e) => setActionFilter(e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") e.stopPropagation();
+                }}
                 placeholder={t("editor.filterActionsPlaceholder")}
                 size="sm"
                 value={actionFilter}

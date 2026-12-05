@@ -1,9 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { JSDOM } from "jsdom";
-import { isEditableEventTarget } from "./shortcuts.ts";
+import {
+  hasActiveModalDialogInDom,
+  hasActiveOverlayInDom,
+  hasActivePopupMenuInDom,
+  isEditableEventTarget,
+} from "./shortcuts.ts";
 
 function withDom(run: (doc: Document) => void): void {
   const dom = new JSDOM("<!doctype html><html><body></body></html>");
+  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   const prevElement = globalThis.Element;
   const prevHTMLElement = globalThis.HTMLElement;
   const prevHTMLInputElement = globalThis.HTMLInputElement;
@@ -11,6 +17,7 @@ function withDom(run: (doc: Document) => void): void {
   const prevHTMLSelectElement = globalThis.HTMLSelectElement;
 
   Object.assign(globalThis, {
+    document: dom.window.document,
     Element: dom.window.Element,
     HTMLElement: dom.window.HTMLElement,
     HTMLInputElement: dom.window.HTMLInputElement,
@@ -21,6 +28,11 @@ function withDom(run: (doc: Document) => void): void {
   try {
     run(dom.window.document);
   } finally {
+    if (prevDocument) {
+      Object.defineProperty(globalThis, "document", prevDocument);
+    } else {
+      Reflect.deleteProperty(globalThis, "document");
+    }
     Object.assign(globalThis, {
       Element: prevElement,
       HTMLElement: prevHTMLElement,
@@ -68,6 +80,72 @@ describe("shortcuts isEditableEventTarget", () => {
       expect(isEditableEventTarget(anchor)).toBe(true);
       expect(isEditableEventTarget(summary)).toBe(true);
       expect(isEditableEventTarget(plainDiv)).toBe(false);
+    });
+  });
+});
+
+describe("shortcuts overlay detection", () => {
+  it("ignores passive toast, tooltip, hover-card, and preview-card popups while detecting blocking popovers and dialogs", () => {
+    withDom((doc) => {
+      for (const passiveKind of ["toast", "tooltip", "hover-card", "preview-card"]) {
+        doc.body.innerHTML = "";
+        const passiveEl = doc.createElement("div");
+        passiveEl.setAttribute("data-control-family", "popup");
+        passiveEl.setAttribute("data-open", "");
+        passiveEl.setAttribute("data-popup-kind", passiveKind);
+        doc.body.appendChild(passiveEl);
+
+        expect(hasActivePopupMenuInDom()).toBe(false);
+        expect(hasActiveModalDialogInDom()).toBe(false);
+        expect(hasActiveOverlayInDom()).toBe(false);
+      }
+
+      for (const role of ["dialog", "alertdialog"] as const) {
+        doc.body.innerHTML = "";
+        const toastEl = doc.createElement("div");
+        toastEl.setAttribute("role", role);
+        toastEl.setAttribute("data-control-family", "popup");
+        toastEl.setAttribute("data-open", "");
+        toastEl.setAttribute("data-popup-kind", "toast");
+        doc.body.appendChild(toastEl);
+
+        expect(hasActivePopupMenuInDom()).toBe(false);
+        expect(hasActiveModalDialogInDom()).toBe(false);
+        expect(hasActiveOverlayInDom()).toBe(false);
+      }
+
+      doc.body.innerHTML = "";
+      const popoverEl = doc.createElement("div");
+      popoverEl.setAttribute("data-control-family", "popup");
+      popoverEl.setAttribute("data-open", "");
+      popoverEl.setAttribute("data-popup-kind", "popover");
+      doc.body.appendChild(popoverEl);
+
+      expect(hasActivePopupMenuInDom()).toBe(true);
+      expect(hasActiveModalDialogInDom()).toBe(false);
+      expect(hasActiveOverlayInDom()).toBe(true);
+
+      doc.body.innerHTML = "";
+      const dialogEl = doc.createElement("div");
+      dialogEl.setAttribute("data-control-family", "popup");
+      dialogEl.setAttribute("data-open", "");
+      dialogEl.setAttribute("data-popup-kind", "dialog");
+      doc.body.appendChild(dialogEl);
+
+      expect(hasActivePopupMenuInDom()).toBe(false);
+      expect(hasActiveModalDialogInDom()).toBe(true);
+      expect(hasActiveOverlayInDom()).toBe(true);
+
+      for (const role of ["dialog", "alertdialog"] as const) {
+        doc.body.innerHTML = "";
+        const roleDialogEl = doc.createElement("div");
+        roleDialogEl.setAttribute("role", role);
+        doc.body.appendChild(roleDialogEl);
+
+        expect(hasActivePopupMenuInDom()).toBe(false);
+        expect(hasActiveModalDialogInDom()).toBe(true);
+        expect(hasActiveOverlayInDom()).toBe(true);
+      }
     });
   });
 });

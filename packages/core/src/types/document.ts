@@ -194,6 +194,31 @@ export function resolveDocumentDisplayTitle(
   return fallbackUntitled;
 }
 
+/**
+ * Strips a leading `# Title` heading from Markdown when it matches the document's
+ * canonical title, preventing duplicated H1s when the page renders an inline title.
+ */
+export function stripLeadingDuplicateTitle(markdown: string, title: string): string {
+  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  const safeTitle = typeof title === "string" ? title : "";
+  if (!safeTitle.trim()) return safeMarkdown;
+  const lines = safeMarkdown.split("\n");
+  let idx = 0;
+  while (idx < lines.length && lines[idx]?.trim() === "") {
+    idx += 1;
+  }
+  const first = lines[idx]?.trim() ?? "";
+  const match = /^#\s+(.+?)\s*#*\s*$/.exec(first);
+  if (match && match[1]?.trim().toLowerCase() === safeTitle.trim().toLowerCase()) {
+    const rest = lines.slice(idx + 1);
+    while (rest.length > 0 && rest[0]?.trim() === "") {
+      rest.shift();
+    }
+    return rest.join("\n");
+  }
+  return safeMarkdown;
+}
+
 export interface DocumentLink {
   readonly id: LinkId;
   readonly workspaceId: WorkspaceId;

@@ -240,7 +240,9 @@ export default defineConfig({
           if (
             normalized.includes("node_modules/katex/") ||
             normalized.includes("node_modules/rehype-katex/") ||
-            normalized.includes("node_modules/remark-math/")
+            normalized.includes("node_modules/remark-math/") ||
+            normalized.includes("node_modules/micromark-extension-math/") ||
+            normalized.includes("node_modules/mdast-util-math/")
           ) {
             return "vendor-katex";
           }

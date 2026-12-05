@@ -1,9 +1,10 @@
 import type { DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import {
+  hasActiveModalDialogInDom,
   hasActiveOverlayInDom,
   isEditableEventTarget,
   isImeEvent,
@@ -140,10 +141,54 @@ function handleSelectedDocShortcut(
   }
 }
 
+/** Handles Inbox M -> 1..6 Space move-menu shortcuts in capture phase before menu typeahead. */
+export function processInboxMoveMenuCaptureKeyDown(
+  event: KeyboardEvent,
+  deps: InboxKeyboardDeps,
+): boolean {
+  if (
+    !deps.moveMenuOpen ||
+    event.defaultPrevented ||
+    isImeEvent(event) ||
+    isTextEditableEventTarget(event.target) ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey
+  ) {
+    return false;
+  }
+  const target = event.target as HTMLElement | null;
+  if (
+    hasActiveModalDialogInDom() ||
+    target?.closest('[role="dialog"]:not([data-popup-kind="toast"])')
+  ) {
+    return false;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    deps.setMoveMenuOpen(false);
+    return true;
+  }
+  if (deps.selectedDoc && !deps.isReadOnly && deps.targetSpaces && deps.onMoveToSpace) {
+    const digit = Number.parseInt(event.key, 10);
+    if (Number.isFinite(digit) && digit >= 1 && digit <= 6) {
+      const pickedSpace = deps.targetSpaces[digit - 1];
+      if (pickedSpace) {
+        event.preventDefault();
+        event.stopPropagation();
+        deps.setMoveMenuOpen(false);
+        deps.onMoveToSpace(deps.selectedDoc, pickedSpace.id);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
   if (
     event.defaultPrevented ||
-    hasActiveOverlayInDom() ||
     isImeEvent(event) ||
     isTextEditableEventTarget(event.target) ||
     event.metaKey ||
@@ -153,27 +198,17 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
     return;
   }
   const target = event.target as HTMLElement | null;
-  if (target?.closest('[role="dialog"]')) return;
-  if (deps.moveMenuOpen) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      deps.setMoveMenuOpen(false);
-      return;
-    }
-    if (deps.selectedDoc && !deps.isReadOnly && deps.targetSpaces && deps.onMoveToSpace) {
-      const digit = Number.parseInt(event.key, 10);
-      if (Number.isFinite(digit) && digit >= 1 && digit <= 6) {
-        const pickedSpace = deps.targetSpaces[digit - 1];
-        if (pickedSpace) {
-          event.preventDefault();
-          deps.setMoveMenuOpen(false);
-          deps.onMoveToSpace(deps.selectedDoc, pickedSpace.id);
-          return;
-        }
-      }
-    }
+  if (
+    hasActiveModalDialogInDom() ||
+    target?.closest('[role="dialog"]:not([data-popup-kind="toast"])')
+  ) {
     return;
   }
+  if (deps.moveMenuOpen) {
+    processInboxMoveMenuCaptureKeyDown(event, deps);
+    return;
+  }
+  if (hasActiveOverlayInDom()) return;
   if (target?.closest('[role="menu"]')) return;
   if (deps.dispatchTarget) return;
 
@@ -248,6 +283,17 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
 
 /** Registers global inbox keyboard triage shortcuts with queue-row focus and modal guards. */
 export function useInboxKeyboard(deps: InboxKeyboardDeps): void {
+  useEffect(() => {
+    if (!deps.moveMenuOpen || typeof window === "undefined") return;
+    const handleMoveMenuCapture = (event: KeyboardEvent): void => {
+      processInboxMoveMenuCaptureKeyDown(event, deps);
+    };
+    window.addEventListener("keydown", handleMoveMenuCapture, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", handleMoveMenuCapture, { capture: true });
+    };
+  }, [deps]);
+
   const handleKeyDown = useCallback((event: KeyboardEvent) => processInboxKeyDown(event, deps), [deps]);
   useEventListener("keydown", handleKeyDown);
 }

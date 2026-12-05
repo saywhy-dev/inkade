@@ -43,15 +43,20 @@ export function isInsideOutlineEditor(target: EventTarget | null): boolean {
 const ACTIVE_POPUP_MENU_SELECTOR = [
   '[role="menu"][data-open]:not([data-ending-style])',
   '[role="listbox"][data-open]:not([data-ending-style])',
-  '[data-control-family="popup"][data-open]:not([data-ending-style]):not([role="dialog"]):not([role="alertdialog"]):not([data-popup-kind="dialog"]):not([data-popup-kind="alert-dialog"]):not([data-popup-kind="drawer"]):not([data-popup-kind="sheet"]):not([data-popup-kind="tooltip"])',
+  '[data-control-family="popup"][data-open]:not([data-ending-style]):is([data-popup-kind="popover"], [data-popup-kind="select"], [data-popup-kind="combobox"], [data-popup-kind="menu"], [data-popup-kind="dropdown-menu"], [data-popup-kind="context-menu"], [data-popup-kind="trigger-menu"], [data-popup-kind="autocomplete"], [data-popup-kind="color-picker"], [data-popup-kind="command"])',
   '[data-inkade-ui-overlay="true"]',
   '[data-slot="floating-trigger-menu"]',
 ].join(", ");
 
-const ACTIVE_OVERLAY_SELECTOR = [
-  '[role="dialog"]:not([data-ending-style])',
-  '[role="alertdialog"]:not([data-ending-style])',
+const ACTIVE_MODAL_DIALOG_SELECTOR = [
+  '[role="dialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[role="alertdialog"]:not([data-ending-style]):not([data-popup-kind="toast"])',
+  '[data-control-family="popup"][data-open]:not([data-ending-style]):is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"], [data-popup-kind="drawer"], [data-popup-kind="sheet"])',
   '[cmdk-root]',
+].join(", ");
+
+const ACTIVE_OVERLAY_SELECTOR = [
+  ACTIVE_MODAL_DIALOG_SELECTOR,
   ACTIVE_POPUP_MENU_SELECTOR,
 ].join(", ");
 
@@ -59,6 +64,12 @@ const ACTIVE_OVERLAY_SELECTOR = [
 export function hasActivePopupMenuInDom(): boolean {
   if (typeof document === "undefined") return false;
   return Boolean(document.querySelector(ACTIVE_POPUP_MENU_SELECTOR));
+}
+
+/** Returns true when a blocking modal dialog, alert dialog, drawer, sheet, or command palette is open. */
+export function hasActiveModalDialogInDom(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.querySelector(ACTIVE_MODAL_DIALOG_SELECTOR));
 }
 
 /** Returns true when any modal dialog, command palette, menu, listbox, or floating overlay is open. */
