@@ -47,7 +47,25 @@ export function isEventVisibleToScope(
   }
 
   if (envelope.type === "entity.changed" && envelope.payload.entity === "preferences") {
-    return true;
+    const { targetTokenId, targetUserId, entityId } = envelope.payload;
+    if (targetTokenId) {
+      return subscriberIdentity?.tokenId === targetTokenId;
+    }
+    if (targetUserId) {
+      return !subscriberIdentity?.tokenId && subscriberIdentity?.userId === targetUserId;
+    }
+    if (typeof entityId === "string") {
+      if (entityId.startsWith("token:")) {
+        return subscriberIdentity?.tokenId === entityId.slice("token:".length);
+      }
+      if (entityId.startsWith("user:")) {
+        return (
+          !subscriberIdentity?.tokenId &&
+          subscriberIdentity?.userId === entityId.slice("user:".length)
+        );
+      }
+    }
+    return false;
   }
 
   if (envelope.type === "embed.shell_event") {
@@ -135,6 +153,7 @@ export class SseHub {
   private seq = 0;
   private readonly buffer: InkadeEvent[] = [];
   private readonly subscribers = new Map<string, SseSubscriber>();
+  private readonly publishListeners = new Set<(envelope: InkadeEvent) => void>();
   private readonly spaceRepo: SpaceRepo;
   private readonly maxBufferSize: number;
 
@@ -145,6 +164,13 @@ export class SseHub {
 
   get currentSeq(): number {
     return this.seq;
+  }
+
+  onPublish(listener: (envelope: InkadeEvent) => void): () => void {
+    this.publishListeners.add(listener);
+    return () => {
+      this.publishListeners.delete(listener);
+    };
   }
 
   subscribe(subscriber: SseSubscriber): () => void {
@@ -192,6 +218,13 @@ export class SseHub {
       }
     }
 
+    for (const listener of this.publishListeners) {
+      try {
+        listener(envelope);
+      } catch {
+        // Keep SSE publishing resilient if an observer fails
+      }
+    }
     void this.dispatch(envelope);
     return envelope as InkadeEvent<K>;
   }

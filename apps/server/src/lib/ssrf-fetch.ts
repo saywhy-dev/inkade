@@ -1,4 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import ipaddr from "ipaddr.js";
 import { InkadeError } from "@inkade/core";
 
@@ -19,14 +21,18 @@ export interface SafeFetchTransport {
   allowLocalForTest: boolean;
 }
 
+const customFetchTransports = new WeakMap<SafeFetchTransport, boolean>();
+
 export function createSafeFetchTransport(
   transport?: SafeFetchTestTransport,
 ): SafeFetchTransport {
-  return {
+  const result: SafeFetchTransport = {
     fetchFn: transport?.fetchFn ?? ((input, init) => fetch(input, init)),
     resolveDns: transport?.resolveDns ?? defaultDnsResolver,
     allowLocalForTest: transport?.allowLocalForTest ?? false,
   };
+  customFetchTransports.set(result, transport?.fetchFn !== undefined);
+  return result;
 }
 
 /** Applies whichever test overrides are present, leaving the rest at their current value. */
@@ -34,23 +40,42 @@ export function applySafeFetchTransport(
   target: SafeFetchTransport,
   transport: SafeFetchTestTransport,
 ): void {
-  if (transport.fetchFn !== undefined) target.fetchFn = transport.fetchFn;
+  if (transport.fetchFn !== undefined) {
+    target.fetchFn = transport.fetchFn;
+    customFetchTransports.set(target, true);
+  }
   if (transport.resolveDns !== undefined) target.resolveDns = transport.resolveDns;
   if (transport.allowLocalForTest !== undefined) {
     target.allowLocalForTest = transport.allowLocalForTest;
   }
 }
 
+export function hasCustomFetchTransport(transport: SafeFetchTransport): boolean {
+  return customFetchTransports.get(transport) === true;
+}
+
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
   "localhost.localdomain",
   "metadata.google.internal",
+  "metadata.azure.internal",
   "metadata",
+  "instance-data",
   "0.0.0.0",
 ]);
 
 const NAT64_WELL_KNOWN_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b::/96");
 const NAT64_LOCAL_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b:1::/48");
+const BLOCKED_CLOUD_METADATA_RANGES = new Set([
+  "linkLocal",
+  "unspecified",
+  "multicast",
+  "broadcast",
+  "reserved",
+  "rfc6052",
+  "6to4",
+  "teredo",
+]);
 
 function cleanIpLiteral(rawIp: string): string {
   const unbracketed = rawIp.trim().replace(/^\[|\]$/g, "");
@@ -86,15 +111,37 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   }
 }
 
+function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
+  const cleaned = cleanIpLiteral(rawIp);
+  if (!cleaned || !ipaddr.isValid(cleaned)) {
+    return true;
+  }
+  try {
+    const parsed = ipaddr.parse(cleaned);
+    if (parsed instanceof ipaddr.IPv6 && parsed.isIPv4MappedAddress()) {
+      return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.toIPv4Address().range());
+    }
+    if (parsed instanceof ipaddr.IPv6 && (parsed.match(NAT64_WELL_KNOWN_CIDR) || parsed.match(NAT64_LOCAL_CIDR))) {
+      return true;
+    }
+    return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
+  } catch {
+    return true;
+  }
+}
+
 export async function defaultDnsResolver(hostname: string): Promise<readonly string[]> {
   const entries = await dnsLookup(hostname, { all: true });
   return entries.map((e) => e.address);
 }
 
-export async function assertSafeExternalUrl(
-  rawUrl: string,
-  resolveDns: DnsResolver = defaultDnsResolver,
-): Promise<URL> {
+export interface SafeResolvedUrl {
+  readonly url: URL;
+  readonly hostname: string;
+  readonly resolvedIps: readonly string[];
+}
+
+function parseHttpUrlBasic(rawUrl: string): { readonly url: URL; readonly bareHost: string } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -119,6 +166,15 @@ export async function assertSafeExternalUrl(
     throw new InkadeError("VALIDATION_ERROR", "URL hostname is empty");
   }
 
+  return { url: parsed, bareHost };
+}
+
+export async function resolveSafeExternalUrl(
+  rawUrl: string,
+  resolveDns: DnsResolver = defaultDnsResolver,
+): Promise<SafeResolvedUrl> {
+  const { url: parsed, bareHost } = parseHttpUrlBasic(rawUrl);
+
   if (
     BLOCKED_HOSTNAMES.has(bareHost) ||
     bareHost.endsWith(".localhost") ||
@@ -138,7 +194,7 @@ export async function assertSafeExternalUrl(
         `Target IP "${bareHost}" is in a private or reserved network range`,
       );
     }
-    return parsed;
+    return { url: parsed, hostname: bareHost, resolvedIps: [bareHost] };
   }
 
   let resolvedIps: readonly string[];
@@ -155,6 +211,7 @@ export async function assertSafeExternalUrl(
     throw new InkadeError("VALIDATION_ERROR", `Hostname "${bareHost}" resolved to no addresses`);
   }
 
+  const cleanedIps: string[] = [];
   for (const ip of resolvedIps) {
     if (isPrivateOrReservedIp(ip)) {
       throw new InkadeError(
@@ -162,9 +219,373 @@ export async function assertSafeExternalUrl(
         `Target host "${bareHost}" resolved to blocked IP "${ip}"`,
       );
     }
+    cleanedIps.push(cleanIpLiteral(ip));
   }
 
-  return parsed;
+  return { url: parsed, hostname: bareHost, resolvedIps: cleanedIps };
+}
+
+export async function assertSafeExternalUrl(
+  rawUrl: string,
+  resolveDns: DnsResolver = defaultDnsResolver,
+): Promise<URL> {
+  const resolved = await resolveSafeExternalUrl(rawUrl, resolveDns);
+  return resolved.url;
+}
+
+interface PinnedLookupEntry {
+  readonly address: string;
+  readonly family: 4 | 6;
+}
+
+function toPinnedLookupEntries(resolvedIps: readonly string[]): readonly PinnedLookupEntry[] {
+  const entries: PinnedLookupEntry[] = [];
+  for (const rawIp of resolvedIps) {
+    const cleaned = cleanIpLiteral(rawIp);
+    if (!cleaned || !ipaddr.isValid(cleaned)) {
+      throw new InkadeError("VALIDATION_ERROR", `Invalid pinned IP address "${rawIp}"`);
+    }
+    const parsed = ipaddr.parse(cleaned);
+    entries.push({
+      address: cleaned,
+      family: parsed.kind() === "ipv6" ? 6 : 4,
+    });
+  }
+  if (entries.length === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "No pinned IP addresses available for connection");
+  }
+  return entries;
+}
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+/**
+ * Executes an HTTP/HTTPS request over `node:http`/`node:https` with DNS `lookup` strictly pinned
+ * to the validated IP addresses (and `agent: false` so sockets cannot be reused across resolutions).
+ * Preserves the original `Host` header and TLS SNI `servername`.
+ */
+export async function pinnedNodeFetch(
+  url: URL,
+  resolvedIps: readonly string[],
+  init?: RequestInit,
+): Promise<Response> {
+  const pinnedEntries = toPinnedLookupEntries(resolvedIps);
+  const signal = init?.signal;
+  if (signal?.aborted) {
+    const abortReason: unknown = signal.reason;
+    throw abortReason instanceof Error
+      ? abortReason
+      : new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers = new Headers(init?.headers);
+  let bodyBuffer: Buffer | null = null;
+  if (init?.body !== undefined && init.body !== null) {
+    const bodyWrapper = new Response(init.body);
+    if (!headers.has("content-type")) {
+      const inferredCt = bodyWrapper.headers.get("content-type");
+      if (inferredCt) {
+        headers.set("content-type", inferredCt);
+      }
+    }
+    bodyBuffer = Buffer.from(await bodyWrapper.arrayBuffer());
+    if (!headers.has("content-length")) {
+      headers.set("content-length", String(bodyBuffer.byteLength));
+    }
+  }
+
+  const nodeHeaders: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    nodeHeaders[key] = value;
+  });
+
+  const bareHostname = cleanIpLiteral(url.hostname);
+  const port = url.port
+    ? Number(url.port)
+    : url.protocol === "https:"
+      ? 443
+      : 80;
+  const path = `${url.pathname || "/"}${url.search}`;
+
+  const pinnedLookup = (
+    _hostname: string,
+    opts: unknown,
+    callback: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+  ) => {
+    const options =
+      typeof opts === "object" && opts !== null
+        ? (opts as { readonly all?: boolean | undefined; readonly family?: number | undefined })
+        : {};
+    const requestedFamily = options.family === 4 || options.family === 6 ? options.family : 0;
+    const matching = requestedFamily
+      ? pinnedEntries.filter((entry) => entry.family === requestedFamily)
+      : pinnedEntries;
+    const candidates = matching.length > 0 ? matching : pinnedEntries;
+    if (options.all) {
+      callback(
+        null,
+        candidates.map((entry) => ({ address: entry.address, family: entry.family })),
+      );
+      return;
+    }
+    const first = candidates[0]!;
+    callback(null, first.address, first.family);
+  };
+
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const cleanupSignal = () => {
+      if (signal) {
+        signal.removeEventListener("abort", onAbort);
+      }
+    };
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    const requestFn = url.protocol === "https:" ? https.request : http.request;
+    const req = requestFn(
+      {
+        hostname: bareHostname,
+        port,
+        path,
+        method,
+        headers: nodeHeaders,
+        agent: false,
+        lookup: pinnedLookup as never,
+        ...(url.protocol === "https:" && !ipaddr.isValid(bareHostname)
+          ? { servername: bareHostname }
+          : {}),
+      },
+      (inc) => {
+        if (settled) {
+          inc.resume();
+          return;
+        }
+        settled = true;
+        cleanupSignal();
+
+        const resHeaders = new Headers();
+        for (const [key, val] of Object.entries(inc.headers)) {
+          if (Array.isArray(val)) {
+            for (const item of val) resHeaders.append(key, item);
+          } else if (val !== undefined) {
+            resHeaders.set(key, val);
+          }
+        }
+
+        const status = inc.statusCode ?? 200;
+        const isNullBody = NULL_BODY_STATUSES.has(status) || method === "HEAD";
+        if (isNullBody) {
+          inc.resume();
+          resolve(
+            new Response(null, {
+              status,
+              statusText: inc.statusMessage ?? "",
+              headers: resHeaders,
+            }),
+          );
+          return;
+        }
+
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            inc.on("data", (chunk: Buffer | Uint8Array | string) => {
+              const bytes =
+                typeof chunk === "string"
+                  ? new TextEncoder().encode(chunk)
+                  : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+              controller.enqueue(bytes);
+            });
+            inc.on("end", () => {
+              controller.close();
+            });
+            inc.on("error", (err) => {
+              controller.error(err);
+            });
+          },
+          cancel() {
+            inc.destroy();
+          },
+        });
+        resolve(
+          new Response(stream, {
+            status,
+            statusText: inc.statusMessage ?? "",
+            headers: resHeaders,
+          }),
+        );
+      },
+    );
+
+    const onAbort = () => {
+      const abortReason: unknown = signal?.reason;
+      const reason =
+        abortReason instanceof Error
+          ? abortReason
+          : new DOMException("The operation was aborted.", "AbortError");
+      req.destroy(reason);
+      fail(reason);
+    };
+    if (signal) {
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    req.on("error", fail);
+    if (bodyBuffer && bodyBuffer.byteLength > 0) {
+      req.write(bodyBuffer);
+    }
+    req.end();
+  });
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface SafeFetchExternalOptions {
+  readonly transport?: SafeFetchTransport | undefined;
+  readonly resolveDns?: DnsResolver | undefined;
+  readonly fetchFn?: FetchFn | undefined;
+  readonly hasCustomFetchFn?: boolean | undefined;
+  readonly allowLocalForTest?: boolean | undefined;
+  readonly maxRedirects?: number | undefined;
+  readonly init?: RequestInit | undefined;
+}
+
+/**
+ * Performs an SSRF-safe HTTP/HTTPS fetch with redirect hop re-validation and DNS IP pinning.
+ * Eliminates DNS-rebinding TOCTOU between validation and socket connect on every redirect hop.
+ */
+export async function safeFetchExternal(
+  rawUrl: string,
+  options: SafeFetchExternalOptions = {},
+): Promise<{ readonly finalUrl: string; readonly response: Response }> {
+  const allowLocal =
+    options.allowLocalForTest ?? options.transport?.allowLocalForTest ?? false;
+  const resolveDns =
+    options.resolveDns ?? options.transport?.resolveDns ?? defaultDnsResolver;
+  const useCustomFetchFn =
+    options.hasCustomFetchFn ??
+    (options.transport ? hasCustomFetchTransport(options.transport) : options.fetchFn !== undefined);
+  const customFetchFn = options.fetchFn ?? options.transport?.fetchFn;
+  const maxRedirects = options.maxRedirects ?? 5;
+
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    let validatedUrl: URL;
+    let resolvedIps: readonly string[] = [];
+    if (!allowLocal) {
+      const safe = await resolveSafeExternalUrl(currentUrl, resolveDns);
+      validatedUrl = safe.url;
+      resolvedIps = safe.resolvedIps;
+    } else {
+      validatedUrl = parseHttpUrlBasic(currentUrl).url;
+    }
+
+    const requestInit: RequestInit = {
+      ...options.init,
+      redirect: "manual",
+    };
+
+    let response: Response;
+    if (useCustomFetchFn && customFetchFn) {
+      response = await customFetchFn(validatedUrl.toString(), requestInit);
+    } else if (!allowLocal) {
+      response = await pinnedNodeFetch(validatedUrl, resolvedIps, requestInit);
+    } else {
+      response = await fetch(validatedUrl.toString(), requestInit);
+    }
+
+    if (REDIRECT_STATUSES.has(response.status)) {
+      const location = response.headers.get("location");
+      await response.body?.cancel().catch(() => {});
+      if (!location) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Redirect response (${response.status}) missing Location header`,
+        );
+      }
+      currentUrl = new URL(location, validatedUrl).toString();
+      continue;
+    }
+
+    return { finalUrl: validatedUrl.toString(), response };
+  }
+
+  throw new InkadeError("VALIDATION_ERROR", `Too many redirects (>${maxRedirects})`);
+}
+
+/**
+ * Returns a `FetchFn` bound to a `SafeFetchTransport` that validates and pins resolved IP
+ * addresses at connection time whenever live sockets are used (while preserving custom test mocks).
+ */
+export function createPinnedFetchForTransport(
+  transport: SafeFetchTransport,
+  options?: {
+    readonly allowPrivateLoopback?: boolean | undefined;
+    readonly rejectRedirects?: boolean | undefined;
+  },
+): FetchFn {
+  if (hasCustomFetchTransport(transport) || transport.allowLocalForTest) {
+    return transport.fetchFn;
+  }
+
+  const allowPrivateLoopback = options?.allowPrivateLoopback === true;
+  const rejectRedirects = options?.rejectRedirects !== false;
+
+  return async (input: string | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === "string" ? input : input.toString();
+    let targetUrl: URL;
+    let resolvedIps: readonly string[];
+
+    if (!allowPrivateLoopback) {
+      const safe = await resolveSafeExternalUrl(rawUrl, transport.resolveDns);
+      targetUrl = safe.url;
+      resolvedIps = safe.resolvedIps;
+    } else {
+      const { url, bareHost } = parseHttpUrlBasic(rawUrl);
+      if (BLOCKED_HOSTNAMES.has(bareHost) && bareHost !== "localhost" && bareHost !== "localhost.localdomain") {
+        throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
+      }
+      if (bareHost.endsWith(".internal")) {
+        throw new InkadeError("FORBIDDEN", `Target host "${bareHost}" is blocked by SSRF policy`);
+      }
+      if (ipaddr.isValid(bareHost)) {
+        if (isCloudMetadataOrBlockedRangeIp(bareHost)) {
+          throw new InkadeError("FORBIDDEN", `Blocked target IP "${bareHost}"`);
+        }
+        resolvedIps = [bareHost];
+      } else {
+        const lookedUp = await transport.resolveDns(bareHost);
+        if (lookedUp.length === 0) {
+          throw new InkadeError("VALIDATION_ERROR", `Hostname "${bareHost}" resolved to no addresses`);
+        }
+        for (const ip of lookedUp) {
+          if (isCloudMetadataOrBlockedRangeIp(ip)) {
+            throw new InkadeError(
+              "FORBIDDEN",
+              `Target host "${bareHost}" resolved to blocked IP "${ip}"`,
+            );
+          }
+        }
+        resolvedIps = lookedUp.map(cleanIpLiteral);
+      }
+      targetUrl = url;
+    }
+
+    const res = await pinnedNodeFetch(targetUrl, resolvedIps, {
+      ...init,
+      redirect: "manual",
+    });
+    if (rejectRedirects && REDIRECT_STATUSES.has(res.status)) {
+      await res.body?.cancel().catch(() => {});
+      throw new InkadeError("FORBIDDEN", `Redirect (${res.status}) blocked by SSRF policy`);
+    }
+    return res;
+  };
 }
 
 export async function readBytesWithLimit(response: Response, maxBytes: number): Promise<Uint8Array> {

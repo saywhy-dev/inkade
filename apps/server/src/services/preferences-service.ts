@@ -2,7 +2,6 @@ import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
 import type { PreferencesRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 export function resolvePreferencePrincipalKey(principal: Principal): string {
   if (principal.kind === "user") {
@@ -32,11 +31,18 @@ export class PreferencesService {
       principalKey,
       patch,
     );
-    publishWorkspaceEntityChanged(this.sseHub, principal, {
-      entity: "preferences",
-      action: "updated",
-      entityId: principalKey,
-      meta: { updatedAt: updated.updatedAt },
+    this.sseHub.publish({
+      type: "entity.changed",
+      workspaceId: principal.workspaceId,
+      spaceId: null,
+      actorType: principal.actorType,
+      payload: {
+        entity: "preferences",
+        action: "updated",
+        targetTokenId: principal.kind === "token" ? principal.tokenId : null,
+        targetUserId: principal.kind === "user" ? principal.userId : null,
+        meta: { updatedAt: updated.updatedAt },
+      },
     });
     return updated;
   }

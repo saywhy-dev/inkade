@@ -20,6 +20,7 @@ import {
   assertSafeExternalUrl,
   defaultDnsResolver,
   readBytesWithLimit,
+  safeFetchExternal,
   type DnsResolver,
   type FetchFn,
 } from "../lib/ssrf-fetch.ts";
@@ -51,9 +52,11 @@ export interface ClipperServiceDeps {
 export class ClipperService {
   private readonly resolveDns: DnsResolver;
   private readonly fetchFn: FetchFn;
+  private readonly hasCustomFetchFn: boolean;
 
   constructor(private readonly deps: ClipperServiceDeps) {
     this.resolveDns = deps.resolveDns ?? defaultDnsResolver;
+    this.hasCustomFetchFn = deps.fetchFn !== undefined;
     this.fetchFn =
       deps.fetchFn ?? ((input, init) => globalThis.fetch(input, init));
   }
@@ -62,50 +65,31 @@ export class ClipperService {
     rawUrl: string,
     maxBytes: number,
   ): Promise<{ readonly finalUrl: string; readonly response: Response; readonly bytes: Uint8Array }> {
-    let currentUrl = rawUrl;
-
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const validatedUrl = await assertSafeExternalUrl(currentUrl, this.resolveDns);
-      const response = await this.fetchFn(validatedUrl.toString(), {
+    const { finalUrl, response } = await safeFetchExternal(rawUrl, {
+      resolveDns: this.resolveDns,
+      fetchFn: this.hasCustomFetchFn ? this.fetchFn : undefined,
+      hasCustomFetchFn: this.hasCustomFetchFn,
+      maxRedirects: MAX_REDIRECTS,
+      init: {
         method: "GET",
-        redirect: "manual",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
           "user-agent": "InkadeClipper/1.0 (+https://inkade.local)",
           accept: "text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8",
         },
-      });
+      },
+    });
 
-      if (
-        response.status === 301 ||
-        response.status === 302 ||
-        response.status === 303 ||
-        response.status === 307 ||
-        response.status === 308
-      ) {
-        const location = response.headers.get("location");
-        if (!location) {
-          throw new InkadeError(
-            "VALIDATION_ERROR",
-            `Redirect response (${response.status}) missing Location header`,
-          );
-        }
-        currentUrl = new URL(location, validatedUrl).toString();
-        continue;
-      }
-
-      if (!response.ok) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Failed to fetch URL (${response.status} ${response.statusText})`,
-        );
-      }
-
-      const bytes = await readBytesWithLimit(response, maxBytes);
-      return { finalUrl: validatedUrl.toString(), response, bytes };
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Failed to fetch URL (${response.status} ${response.statusText})`,
+      );
     }
 
-    throw new InkadeError("VALIDATION_ERROR", `Too many redirects (>${MAX_REDIRECTS})`);
+    const bytes = await readBytesWithLimit(response, maxBytes);
+    return { finalUrl, response, bytes };
   }
 
   private async sanitizeOptionalMetadataUrl(rawUrl: unknown): Promise<string | undefined> {

@@ -4,6 +4,7 @@ import { generateText } from "ai";
 import {
   buildPdfCitationUri,
   createId,
+  evaluateScopeAccess,
   InkadeError,
   type CreatePdfAnnotationInput,
   type DocumentAsset,
@@ -36,6 +37,7 @@ import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-fa
 import type { AttachmentService } from "./attachment-service.ts";
 import {
   applySafeFetchTransport,
+  createPinnedFetchForTransport,
   createSafeFetchTransport,
   type SafeFetchTestTransport,
   type SafeFetchTransport,
@@ -43,7 +45,7 @@ import {
 import { loadAuthorizedActiveDocument, type LoadAuthorizedDocumentDeps } from "./scope-guard.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import {
   publishDocumentEntityChanged,
   publishWorkspaceEntityChanged,
@@ -295,12 +297,13 @@ export class PdfService {
           { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
           allSpaces,
         );
+        if (doc.trashedAt !== null) {
+          throw new InkadeError("NOT_FOUND", `Document asset "${asset.id}" not found`);
+        }
         return;
       }
     }
-    if (action === "write" && principal.scope.permission === "read") {
-      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot modify PDF assets');
-    }
+    assertAdminPrincipal(principal, allSpaces);
   }
 
   async listPdfAssets(principal: Principal): Promise<readonly DocumentAsset[]> {
@@ -308,6 +311,15 @@ export class PdfService {
       this.deps.attachmentRepo.listDocumentAssets(principal.workspaceId, { assetKind: "pdf" }),
       getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
+    const isAdmin =
+      principal.scope.permission === "admin" &&
+      principal.scope.spaceIds === "*" &&
+      evaluateScopeAccess(
+        principal.scope,
+        "admin",
+        { spaceId: "*", resourceType: "space" },
+        allSpaces,
+      ).allowed;
     const results: DocumentAsset[] = [];
     for (const asset of assets) {
       if (asset.companionDocumentId) {
@@ -315,17 +327,22 @@ export class PdfService {
           principal.workspaceId,
           asset.companionDocumentId,
         );
-        if (!doc || doc.trashedAt !== null) continue;
-        try {
-          assertScope(
+        if (!doc) {
+          if (!isAdmin) continue;
+        } else if (doc.trashedAt !== null) {
+          continue;
+        } else if (
+          !evaluateScopeAccess(
             principal.scope,
             "read",
             { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
             allSpaces,
-          );
-        } catch {
+          ).allowed
+        ) {
           continue;
         }
+      } else if (!isAdmin) {
+        continue;
       }
       results.push({
         ...asset,
@@ -537,7 +554,9 @@ export class PdfService {
           baseUrl: settings.baseUrl,
           model: settings.model,
           apiKey: settings.apiKey,
-          fetchFn: this.transport.fetchFn,
+          fetchFn: createPinnedFetchForTransport(this.transport, {
+            allowPrivateLoopback: settings.provider === "ollama",
+          }),
         });
         const result = await generateText({
           model,

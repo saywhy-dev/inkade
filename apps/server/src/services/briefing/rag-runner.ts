@@ -16,6 +16,7 @@ import {
   type ExecutionContext,
 } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
+import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
 import { createChatLanguageModel, validateAiEndpointUrl } from "../ai-provider-factory.ts";
 import { assertScope } from "../scope-guard.ts";
 import {
@@ -89,7 +90,9 @@ export async function synthesizeBriefingMarkdown(
     baseUrl: validatedBaseUrl,
     model: settings.model,
     apiKey: settings.apiKey,
-    fetchFn: transport.fetchFn,
+    fetchFn: createPinnedFetchForTransport(transport, {
+      allowPrivateLoopback: settings.provider === "ollama",
+    }),
   });
 
   const systemPrompt = [

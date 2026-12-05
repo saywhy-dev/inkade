@@ -47,8 +47,10 @@ import { parseClipHtml } from "../lib/clip-html-parser.ts";
 import {
   applySafeFetchTransport,
   assertSafeExternalUrl,
+  createPinnedFetchForTransport,
   createSafeFetchTransport,
   readBytesWithLimit,
+  safeFetchExternal,
   type SafeFetchTestTransport,
   type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
@@ -465,59 +467,40 @@ export class IngestService {
     rawUrl: string,
     headers: Record<string, string>,
   ): Promise<{ readonly status: number; readonly text: string; readonly etag: string | null; readonly lastModified: string | null }> {
-    let currentUrl = rawUrl;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!this.transport.allowLocalForTest) {
-        await assertSafeExternalUrl(currentUrl, this.transport.resolveDns);
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-      let res: Response;
-      try {
-        res = await this.transport.fetchFn(currentUrl, {
-          headers: {
-            "user-agent": "Inkade-Feed-Reader/1.0",
-            accept: "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*",
-            ...headers,
-          },
-          redirect: "manual",
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timer);
-      }
+    const { response: res } = await safeFetchExternal(rawUrl, {
+      transport: this.transport,
+      maxRedirects: MAX_REDIRECTS,
+      init: {
+        headers: {
+          "user-agent": "Inkade-Feed-Reader/1.0",
+          accept: "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, */*",
+          ...headers,
+        },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      },
+    });
 
-      if (res.status === 304) {
-        return {
-          status: 304,
-          text: "",
-          etag: res.headers.get("etag"),
-          lastModified: res.headers.get("last-modified"),
-        };
-      }
-
-      if (res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308) {
-        const location = res.headers.get("location");
-        if (!location) {
-          throw new InkadeError("VALIDATION_ERROR", "Feed redirect missing location header");
-        }
-        currentUrl = new URL(location, currentUrl).toString();
-        continue;
-      }
-
-      if (!res.ok) {
-        throw new InkadeError("VALIDATION_ERROR", `Feed fetch failed with HTTP ${res.status}`);
-      }
-
-      const bytes = await readBytesWithLimit(res, MAX_RSS_BYTES);
+    if (res.status === 304) {
       return {
-        status: res.status,
-        text: new TextDecoder().decode(bytes),
+        status: 304,
+        text: "",
         etag: res.headers.get("etag"),
         lastModified: res.headers.get("last-modified"),
       };
     }
-    throw new InkadeError("VALIDATION_ERROR", "Too many feed redirects");
+
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new InkadeError("VALIDATION_ERROR", `Feed fetch failed with HTTP ${res.status}`);
+    }
+
+    const bytes = await readBytesWithLimit(res, MAX_RSS_BYTES);
+    return {
+      status: res.status,
+      text: new TextDecoder().decode(bytes),
+      etag: res.headers.get("etag"),
+      lastModified: res.headers.get("last-modified"),
+    };
   }
 
   async listFeeds(principal: Principal): Promise<readonly RssFeedRecord[]> {
@@ -585,6 +568,28 @@ export class IngestService {
     if (patch.targetSpaceId) {
       await this.resolveDefaultCaptureSpaceId(principal, patch.targetSpaceId);
     }
+    const patchUrl = (patch as { readonly url?: unknown }).url;
+    if ("url" in patch && patchUrl !== undefined) {
+      if (typeof patchUrl !== "string" || !patchUrl.trim()) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid RSS feed URL");
+      }
+      if (!this.transport.allowLocalForTest) {
+        await assertSafeExternalUrl(patchUrl, this.transport.resolveDns);
+      } else {
+        const parsed = new URL(patchUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new InkadeError(
+            "FORBIDDEN",
+            `URL protocol "${parsed.protocol}" is blocked by SSRF policy`,
+          );
+        }
+        if (parsed.username || parsed.password) {
+          throw new InkadeError("FORBIDDEN", "URLs with embedded credentials are not allowed");
+        }
+      }
+    } else if (!this.transport.allowLocalForTest) {
+      await assertSafeExternalUrl(existing.url, this.transport.resolveDns);
+    }
     const updated = await this.deps.ingestRepo.updateRssFeed(
       principal.workspaceId,
       feedId,
@@ -649,9 +654,104 @@ export class IngestService {
     if (feed.lastModified) headers["if-modified-since"] = feed.lastModified;
 
     const now = new Date().toISOString();
-    let fetched;
     try {
-      fetched = await this.safeFetchFeed(feed.url, headers);
+      const fetched = await this.safeFetchFeed(feed.url, headers);
+
+      if (fetched.status === 304) {
+        const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
+          principal.workspaceId,
+          feed.id,
+          {
+            lastFetchedAt: now,
+            lastError: null,
+            ...(fetched.etag ? { etag: fetched.etag } : {}),
+            ...(fetched.lastModified ? { lastModified: fetched.lastModified } : {}),
+          },
+        );
+        return {
+          feed: updatedFeed,
+          fetchedCount: 0,
+          createdCount: 0,
+          skippedCount: 0,
+          notModified: true,
+          createdDocumentIds: [],
+        };
+      }
+
+      const { feedTitle, items } = extractFeedEntries(fetched.text, feed.url);
+      const seenUrls = new Set<string>();
+
+      const createdDocumentIds: DocumentId[] = [];
+      let skippedCount = 0;
+
+      for (const item of items) {
+        const rawUrl = item.url?.trim();
+        const urlKey = rawUrl?.toLowerCase();
+        if (urlKey) {
+          if (seenUrls.has(urlKey)) {
+            skippedCount += 1;
+            continue;
+          }
+          seenUrls.add(urlKey);
+          const existingDoc = await this.deps.documentRepo.findDocumentBySourceUrl(
+            principal.workspaceId,
+            rawUrl!,
+            { includeTrashed: false, includeSystem: false },
+          );
+          if (existingDoc) {
+            skippedCount += 1;
+            continue;
+          }
+        }
+
+        const created = await this.deps.documentService.createDocument(
+          principal,
+          {
+            spaceId: feed.targetSpaceId,
+            kind: "clip",
+            title: item.title,
+            contentMarkdown: item.markdown,
+            tags: ["rss"],
+            sourceUrl: item.url ?? undefined,
+            sourceMeta: {
+              ingestChannel: "rss",
+              feedId: feed.id,
+              feedTitle,
+              publishedAt: item.publishedAt,
+              author: item.author,
+            },
+          },
+          ctx,
+        );
+        createdDocumentIds.push(created.id);
+      }
+
+      const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
+        principal.workspaceId,
+        feed.id,
+        {
+          title: feedTitle || feed.title,
+          etag: fetched.etag ?? feed.etag,
+          lastModified: fetched.lastModified ?? feed.lastModified,
+          lastFetchedAt: now,
+          lastError: null,
+        },
+      );
+
+      publishSpaceEntityChanged(this.deps.sseHub, principal, updatedFeed.targetSpaceId, {
+        entity: "rss_feed",
+        action: "synced",
+        entityId: updatedFeed.id,
+      });
+
+      return {
+        feed: updatedFeed,
+        fetchedCount: items.length,
+        createdCount: createdDocumentIds.length,
+        skippedCount,
+        notModified: false,
+        createdDocumentIds,
+      };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await this.deps.ingestRepo.updateRssFeed(principal.workspaceId, feed.id, {
@@ -660,102 +760,6 @@ export class IngestService {
       });
       throw err;
     }
-
-    if (fetched.status === 304) {
-      const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
-        principal.workspaceId,
-        feed.id,
-        {
-          lastFetchedAt: now,
-          lastError: null,
-          ...(fetched.etag ? { etag: fetched.etag } : {}),
-          ...(fetched.lastModified ? { lastModified: fetched.lastModified } : {}),
-        },
-      );
-      return {
-        feed: updatedFeed,
-        fetchedCount: 0,
-        createdCount: 0,
-        skippedCount: 0,
-        notModified: true,
-        createdDocumentIds: [],
-      };
-    }
-
-    const { feedTitle, items } = extractFeedEntries(fetched.text, feed.url);
-    const seenUrls = new Set<string>();
-
-    const createdDocumentIds: DocumentId[] = [];
-    let skippedCount = 0;
-
-    for (const item of items) {
-      const rawUrl = item.url?.trim();
-      const urlKey = rawUrl?.toLowerCase();
-      if (urlKey) {
-        if (seenUrls.has(urlKey)) {
-          skippedCount += 1;
-          continue;
-        }
-        seenUrls.add(urlKey);
-        const existingDoc = await this.deps.documentRepo.findDocumentBySourceUrl(
-          principal.workspaceId,
-          rawUrl!,
-          { includeTrashed: false, includeSystem: false },
-        );
-        if (existingDoc) {
-          skippedCount += 1;
-          continue;
-        }
-      }
-
-      const created = await this.deps.documentService.createDocument(
-        principal,
-        {
-          spaceId: feed.targetSpaceId,
-          kind: "clip",
-          title: item.title,
-          contentMarkdown: item.markdown,
-          tags: ["rss"],
-          sourceUrl: item.url ?? undefined,
-          sourceMeta: {
-            ingestChannel: "rss",
-            feedId: feed.id,
-            feedTitle,
-            publishedAt: item.publishedAt,
-            author: item.author,
-          },
-        },
-        ctx,
-      );
-      createdDocumentIds.push(created.id);
-    }
-
-    const updatedFeed = await this.deps.ingestRepo.updateRssFeed(
-      principal.workspaceId,
-      feed.id,
-      {
-        title: feedTitle || feed.title,
-        etag: fetched.etag ?? feed.etag,
-        lastModified: fetched.lastModified ?? feed.lastModified,
-        lastFetchedAt: now,
-        lastError: null,
-      },
-    );
-
-    publishSpaceEntityChanged(this.deps.sseHub, principal, updatedFeed.targetSpaceId, {
-      entity: "rss_feed",
-      action: "synced",
-      entityId: updatedFeed.id,
-    });
-
-    return {
-      feed: updatedFeed,
-      fetchedCount: items.length,
-      createdCount: createdDocumentIds.length,
-      skippedCount,
-      notModified: false,
-      createdDocumentIds,
-    };
   }
 
   async syncAllEnabledFeeds(
@@ -765,7 +769,25 @@ export class IngestService {
     const feeds = (await this.listFeeds(principal)).filter((f) => f.enabled);
     const results: RssSyncResult[] = [];
     for (const feed of feeds) {
-      results.push(await this.syncFeed(principal, feed.id, ctx));
+      try {
+        results.push(await this.syncFeed(principal, feed.id, ctx));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const latestFeed =
+          (await this.deps.ingestRepo.getRssFeedById(principal.workspaceId, feed.id)) ?? {
+            ...feed,
+            lastFetchedAt: new Date().toISOString(),
+            lastError: message,
+          };
+        results.push({
+          feed: latestFeed,
+          fetchedCount: 0,
+          createdCount: 0,
+          skippedCount: 0,
+          notModified: false,
+          createdDocumentIds: [],
+        });
+      }
     }
     return results;
   }
@@ -849,7 +871,11 @@ export class IngestService {
       headers["authorization"] = `Bearer ${settings.apiKey.trim()}`;
     }
 
-    const response = await this.transport.fetchFn(safeEndpoint, {
+    const pinnedFetch = createPinnedFetchForTransport(this.transport, {
+      allowPrivateLoopback: settings.provider === "ollama",
+      rejectRedirects: true,
+    });
+    const response = await pinnedFetch(safeEndpoint, {
       method: "POST",
       headers,
       body: formData,

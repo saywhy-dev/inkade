@@ -17,6 +17,7 @@ import {
 } from "y-protocols/sync";
 import * as Y from "yjs";
 import {
+  asApiTokenId,
   asDocumentId,
   evaluateScopeAccess,
   InkadeError,
@@ -25,6 +26,7 @@ import {
   type ApiTokenId,
   type DocumentId,
   type DocumentRecord,
+  type InkadeEvent,
   type SpaceId,
   type TokenScope,
   type WorkspaceId,
@@ -79,6 +81,7 @@ export interface YjsUpgradeAuditEvent {
 }
 
 const yjsHubBindings = new WeakMap<object, YjsSyncHub>();
+const yjsPublishUnsubscribers = new WeakMap<YjsSyncHub, Set<() => void>>();
 
 /**
  * Associates a `YjsSyncHub` with a shared app dependency key (e.g. `SseHub`) so route handlers
@@ -86,6 +89,32 @@ const yjsHubBindings = new WeakMap<object, YjsSyncHub>();
  */
 export function bindYjsSyncHub(key: object, hub: YjsSyncHub): void {
   yjsHubBindings.set(key, hub);
+  const maybeOnPublish = (
+    key as { readonly onPublish?: ((listener: (envelope: InkadeEvent) => void) => () => void) | undefined }
+  ).onPublish;
+  if (typeof maybeOnPublish === "function") {
+    const unsubscribe = maybeOnPublish.call(key, (envelope: InkadeEvent) => {
+      if (envelope.type === "entity.changed") {
+        if (envelope.payload.entity === "token" && envelope.payload.entityId) {
+          void hub.revalidatePeers(asApiTokenId(envelope.payload.entityId));
+        } else if (envelope.payload.entity === "document" && envelope.documentId) {
+          void hub.revalidateDocumentPeers(envelope.workspaceId, envelope.documentId);
+        } else if (envelope.payload.entity === "space") {
+          void hub.revalidatePeers();
+        }
+      } else if (envelope.type === "audit.rolled_back" && envelope.documentId) {
+        void hub.revalidateDocumentPeers(envelope.workspaceId, envelope.documentId);
+      } else if (envelope.type === "audit.batch_rolled_back") {
+        void hub.revalidatePeers();
+      }
+    });
+    let set = yjsPublishUnsubscribers.get(hub);
+    if (!set) {
+      set = new Set();
+      yjsPublishUnsubscribers.set(hub, set);
+    }
+    set.add(unsubscribe);
+  }
 }
 
 /**
@@ -204,6 +233,7 @@ export function parseSyncRouteDocumentId(pathname: string): DocumentId | null {
 export class YjsSyncHub {
   private readonly rooms = new Map<string, YjsRoom>();
   private readonly roomLoadPromises = new Map<string, Promise<YjsRoom>>();
+  private readonly roomBroadcastQueues = new WeakMap<YjsRoom, Promise<void>>();
   private readonly syncTickets: EphemeralTicketStore<SyncTicketRecord>;
   private readonly persistDebounceMs: number;
   private readonly persistMaxWaitMs: number;
@@ -299,6 +329,22 @@ export class YjsSyncHub {
     }
   }
 
+  async revalidateDocumentPeers(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void> {
+    const room = this.rooms.get(`${workspaceId}:${documentId}`);
+    if (!room || room.destroyed || room.closing) return;
+    const peersSnapshot = [...room.peers.values()];
+    for (const peer of peersSnapshot) {
+      const authz = await this.authorizeDocumentAccess(
+        peer.principal,
+        room.documentId,
+        "read",
+      );
+      if (!authz.allowed) {
+        await this.evictRevokedPeer(room, peer, "Access revoked");
+      }
+    }
+  }
+
   getRoom(workspaceId: WorkspaceId, documentId: DocumentId): YjsRoom | undefined {
     return this.rooms.get(`${workspaceId}:${documentId}`);
   }
@@ -350,7 +396,10 @@ export class YjsSyncHub {
       ydoc.on("update", (update: Uint8Array, origin: unknown) => {
         if (room.destroyed || origin === DB_BOOTSTRAP_ORIGIN) return;
         this.schedulePersistRoom(room);
-        this.broadcastUpdate(room, update, typeof origin === "string" ? origin : undefined);
+        const originPeerId = typeof origin === "string" ? origin : undefined;
+        void this.enqueueRoomBroadcast(room, () =>
+          this.broadcastAuthorizedUpdate(room, update, originPeerId),
+        );
       });
 
       awareness.on(
@@ -373,11 +422,9 @@ export class YjsSyncHub {
           if (changedClients.length === 0) return;
           const awarenessBytes = encodeAwarenessUpdate(awareness, changedClients);
           const frame = encodeYjsSyncMessage(YJS_MSG_AWARENESS, awarenessBytes);
-          for (const [peerId, peer] of room.peers) {
-            if (peerId !== originPeerId) {
-              peer.sendBinary(frame);
-            }
-          }
+          void this.enqueueRoomBroadcast(room, () =>
+            this.broadcastAuthorizedBinaryFrame(room, frame, originPeerId),
+          );
         },
       );
 
@@ -500,14 +547,96 @@ export class YjsSyncHub {
     return runFlush;
   }
 
-  private broadcastUpdate(room: YjsRoom, update: Uint8Array, originPeerId?: string): void {
+  private enqueueRoomBroadcast(room: YjsRoom, task: () => Promise<void>): Promise<void> {
+    const prev = this.roomBroadcastQueues.get(room) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        if (room.destroyed || room.closing) return;
+        await task();
+      });
+    this.roomBroadcastQueues.set(room, next);
+    return next;
+  }
+
+  private async broadcastToAuthorizedPeers(
+    room: YjsRoom,
+    originPeerId: string | undefined,
+    sendToPeer: (peer: YjsPeerData) => void,
+  ): Promise<void> {
+    const candidates = [...room.peers.values()].filter((p) => p.peerId !== originPeerId);
+    if (candidates.length === 0) return;
+
+    const [doc, allSpaces] = await Promise.all([
+      this.deps.documentRepo.getDocumentById(room.workspaceId, room.documentId),
+      this.deps.spaceRepo.listSpaces(room.workspaceId, { includeArchived: true }),
+    ]);
+    const activeDoc = doc && doc.trashedAt === null ? doc : null;
+    const scopeCache = new Map<string, TokenScope | null>();
+
+    for (const peer of candidates) {
+      if (room.destroyed || room.closing) break;
+      if (room.peers.get(peer.peerId) !== peer) continue;
+
+      let allowed = false;
+      if (activeDoc) {
+        const cacheKey =
+          peer.principal.kind === "token"
+            ? `token:${peer.principal.tokenId}`
+            : `user:${peer.principal.userId}`;
+        let scope: TokenScope | null;
+        if (scopeCache.has(cacheKey)) {
+          scope = scopeCache.get(cacheKey) ?? null;
+        } else {
+          scope = await resolveCurrentPrincipalScope(peer.principal, this.deps.tokenRuleRepo);
+          scopeCache.set(cacheKey, scope);
+        }
+        if (scope) {
+          allowed = evaluateScopeAccess(
+            scope,
+            "read",
+            { spaceId: activeDoc.spaceId, kind: activeDoc.kind, tags: activeDoc.tags },
+            allSpaces,
+          ).allowed;
+        }
+      }
+
+      if (!allowed) {
+        await this.evictRevokedPeer(room, peer, "Access revoked");
+        continue;
+      }
+      if (room.destroyed || room.closing || room.peers.get(peer.peerId) !== peer) {
+        continue;
+      }
+      try {
+        sendToPeer(peer);
+      } catch {
+        // Ignore send failures on closing sockets
+      }
+    }
+  }
+
+  private async broadcastAuthorizedBinaryFrame(
+    room: YjsRoom,
+    frame: Uint8Array,
+    originPeerId?: string,
+  ): Promise<void> {
+    await this.broadcastToAuthorizedPeers(room, originPeerId, (peer) => {
+      peer.sendBinary(frame);
+    });
+  }
+
+  private async broadcastAuthorizedUpdate(
+    room: YjsRoom,
+    update: Uint8Array,
+    originPeerId?: string,
+  ): Promise<void> {
     const enc = encoding.createEncoder();
     writeUpdate(enc, update);
     const binFrame = encoding.toUint8Array(enc);
     let jsonFrame: string | null = null;
 
-    for (const [peerId, peer] of room.peers) {
-      if (peerId === originPeerId) continue;
+    await this.broadcastToAuthorizedPeers(room, originPeerId, (peer) => {
       if (peer.prefersJson) {
         jsonFrame ??= JSON.stringify({
           type: "update",
@@ -519,7 +648,7 @@ export class YjsSyncHub {
       } else {
         peer.sendBinary(binFrame);
       }
-    }
+    });
   }
 
   private logUpgradeOutcome(params: {
@@ -815,6 +944,15 @@ export class YjsSyncHub {
       peer.close(1001, "Server closing");
       return;
     }
+    const recheck = await this.authorizeDocumentAccess(peer.principal, peer.documentId, "read");
+    if (!recheck.allowed) {
+      peer.close(4001, "Access revoked");
+      const key = `${room.workspaceId}:${room.documentId}`;
+      if (room.peers.size === 0 && !room.closing && this.rooms.get(key) === room) {
+        this.destroyRoom(key, room);
+      }
+      return;
+    }
     room.peers.set(peer.peerId, peer);
     this.ensureRevalidationTimer();
 
@@ -879,6 +1017,7 @@ export class YjsSyncHub {
       if (parsed.type === "update" || parsed.type === "sync-step-2") {
         if (!(await this.ensurePeerCanWrite(peer, room))) return;
         Y.applyUpdate(room.ydoc, new Uint8Array(Buffer.from(parsed.updateBase64, "base64")), peer.peerId);
+        await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
       }
       return;
     }
@@ -897,7 +1036,9 @@ export class YjsSyncHub {
     }
 
     if (decoded.msgType === YJS_MSG_AWARENESS) {
+      if (!(await this.ensurePeerCanRead(peer, room))) return;
       applyAwarenessUpdate(room.awareness, decoded.payload, peer.peerId);
+      await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
       return;
     }
 
@@ -918,6 +1059,9 @@ export class YjsSyncHub {
       readSyncMessage(decoding.createDecoder(bytes), replyEncoder, room.ydoc, peer.peerId);
       if (encoding.length(replyEncoder) > 0) {
         peer.sendBinary(encoding.toUint8Array(replyEncoder));
+      }
+      if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
+        await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
       }
     }
   }
@@ -958,7 +1102,16 @@ export class YjsSyncHub {
   private async ensurePeerCanWrite(peer: YjsPeerData, room: YjsRoom): Promise<boolean> {
     const authz = await this.authorizeDocumentAccess(peer.principal, peer.documentId, "write");
     if (!authz.allowed) {
-      if (!authz.scope) {
+      if (!authz.scope || !authz.doc) {
+        await this.evictRevokedPeer(room, peer, "Access revoked");
+        return false;
+      }
+      const readAuthz = await this.authorizeDocumentAccess(
+        peer.principal,
+        peer.documentId,
+        "read",
+      );
+      if (!readAuthz.allowed) {
         await this.evictRevokedPeer(room, peer, "Access revoked");
         return false;
       }
@@ -1023,6 +1176,17 @@ export class YjsSyncHub {
   close(): Promise<void> {
     this.closed = true;
     this.stopRevalidationTimer();
+    const unsubs = yjsPublishUnsubscribers.get(this);
+    if (unsubs) {
+      for (const unsub of unsubs) {
+        try {
+          unsub();
+        } catch {
+          // Ignore unsubscribe errors on shutdown
+        }
+      }
+      unsubs.clear();
+    }
     const entries = [...this.rooms.entries()];
     this.rooms.clear();
     const pending: Promise<void>[] = [];

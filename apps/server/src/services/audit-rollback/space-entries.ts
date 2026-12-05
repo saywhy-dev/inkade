@@ -1,11 +1,14 @@
-import type {
-  AuditLogId,
-  AuditLogRecord,
-  PropertyFieldDefinition,
-  SpaceId,
+import {
+  InkadeError,
+  type AuditLogId,
+  type AuditLogRecord,
+  type PropertyFieldDefinition,
+  type Space,
+  type SpaceId,
 } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import type { Principal } from "../../types.ts";
+import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import type { AuditRollbackServiceDeps, PendingSseEvent } from "./contracts.ts";
 import { recordRollbackAuditAndMarkReversed } from "./audit-stamp.ts";
 import { spaceEntityEvent } from "./events.ts";
@@ -31,8 +34,12 @@ export async function rollbackSpaceEntriesInTx(
     readonly entries: readonly AuditLogRecord[];
   },
 ): Promise<SpaceEntriesRollbackOutcome> {
-  const schemaOutcome = await restoreSchemaEntriesInTx(deps, principal, execCtx, input);
-  const spaceOutcome = await removeCreatedSpacesInTx(deps, principal, execCtx, input);
+  const allSpaces =
+    input.entries.length > 0
+      ? await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId)
+      : [];
+  const schemaOutcome = await restoreSchemaEntriesInTx(deps, principal, execCtx, input, allSpaces);
+  const spaceOutcome = await removeCreatedSpacesInTx(deps, principal, execCtx, input, allSpaces);
   return {
     restoredSchemaSpaceIds: schemaOutcome.restoredSpaceIds,
     deletedSpaceIds: spaceOutcome.deletedSpaceIds,
@@ -46,6 +53,7 @@ async function restoreSchemaEntriesInTx(
   principal: Principal,
   execCtx: ExecutionContext | undefined,
   input: { readonly batchId: string; readonly entries: readonly AuditLogRecord[] },
+  allSpaces: readonly Space[],
 ): Promise<{
   readonly restoredSpaceIds: readonly SpaceId[];
   readonly lastRollbackAuditId: AuditLogId | null;
@@ -57,6 +65,15 @@ async function restoreSchemaEntriesInTx(
 
   for (const entry of input.entries) {
     if (entry.action !== "import.schema.update" || !entry.spaceId) continue;
+    if (!principal.scope) {
+      throw new InkadeError("FORBIDDEN", "Token scope is required to restore space schemas");
+    }
+    assertScope(
+      principal.scope,
+      "write",
+      { spaceId: entry.spaceId, resourceType: "space" },
+      allSpaces,
+    );
     const priorFields: readonly PropertyFieldDefinition[] =
       entry.undoPayload?.kind === "space_schema_restore" &&
       entry.undoPayload.spaceId === entry.spaceId
@@ -100,6 +117,7 @@ async function removeCreatedSpacesInTx(
   principal: Principal,
   execCtx: ExecutionContext | undefined,
   input: { readonly batchId: string; readonly entries: readonly AuditLogRecord[] },
+  allSpaces: readonly Space[],
 ): Promise<{
   readonly deletedSpaceIds: readonly SpaceId[];
   readonly lastRollbackAuditId: AuditLogId | null;
@@ -114,6 +132,18 @@ async function removeCreatedSpacesInTx(
     .reverse();
   for (const entry of createdSpaceEntries) {
     if (!entry.spaceId) continue;
+    if (!principal.scope) {
+      throw new InkadeError("FORBIDDEN", "Token scope is required to delete created spaces");
+    }
+    if (principal.scope.denyHardDelete) {
+      throw new InkadeError("HARD_DELETE_BLOCKED", "hard_delete is blocked by token policy");
+    }
+    assertScope(
+      principal.scope,
+      "hard_delete",
+      { spaceId: entry.spaceId, resourceType: "space" },
+      allSpaces,
+    );
     const spaceRecord = await deps.spaceRepo.getSpaceById(principal.workspaceId, entry.spaceId);
     if (!spaceRecord) continue;
     const deleted = await deps.spaceRepo.deleteSpaceIfEmpty(

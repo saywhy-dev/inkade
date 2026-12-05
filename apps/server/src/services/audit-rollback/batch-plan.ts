@@ -14,7 +14,7 @@ import type {
   BatchDocRollbackContext,
   BatchRollbackPlan,
 } from "./contracts.ts";
-import { getAllWorkspaceSpaces } from "../scope-guard.ts";
+import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { loadWriteAuthorizedDocument } from "./access.ts";
 import { computeDocumentCascade } from "./ledger.ts";
 
@@ -66,6 +66,7 @@ export async function planBatchRollback(
   }
 
   const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
+  authorizeSpaceRollbackEntries(principal, reversibleSpaceEntries, allSpaces);
   const entriesByDoc = new Map<DocumentId, AuditLogRecord[]>();
   for (const entry of reversibleEntries) {
     if (!entry.documentId) continue;
@@ -130,6 +131,43 @@ function isReversibleSpaceEntry(entry: AuditLogRecord): boolean {
     entry.reversedByAuditId == null &&
     (entry.action === "import.space.create" || entry.action === "import.schema.update")
   );
+}
+
+function authorizeSpaceRollbackEntries(
+  principal: Principal,
+  entries: readonly AuditLogRecord[],
+  allSpaces: readonly Space[],
+): void {
+  if (entries.length === 0) return;
+  if (!principal.scope) {
+    throw new InkadeError("FORBIDDEN", "Token scope is required to roll back space entries");
+  }
+  for (const entry of entries) {
+    if (!entry.spaceId) {
+      throw new InkadeError("FORBIDDEN", "Cannot authorize space rollback entry without spaceId");
+    }
+    if (entry.action === "import.space.create") {
+      if (principal.scope.denyHardDelete) {
+        throw new InkadeError(
+          "HARD_DELETE_BLOCKED",
+          "hard_delete is blocked by token policy",
+        );
+      }
+      assertScope(
+        principal.scope,
+        "hard_delete",
+        { spaceId: entry.spaceId, resourceType: "space" },
+        allSpaces,
+      );
+    } else if (entry.action === "import.schema.update") {
+      assertScope(
+        principal.scope,
+        "write",
+        { spaceId: entry.spaceId, resourceType: "space" },
+        allSpaces,
+      );
+    }
+  }
 }
 
 /**
