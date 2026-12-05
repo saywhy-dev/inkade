@@ -6,6 +6,7 @@ import {
   type Command,
   type EditorState,
   type Plugin,
+  Selection,
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
@@ -569,10 +570,78 @@ export function createOutlineKeymapPlugin({
     return true;
   };
 
+  const moveToBlockEdgeCommand =
+    (edge: "start" | "end", extendSelection: boolean): Command =>
+    (state, dispatch) => {
+      const { $head, anchor } = state.selection;
+      if (!$head.parent.isTextblock) return false;
+      const targetPos = edge === "start" ? $head.start() : $head.end();
+      const nextSelection = extendSelection
+        ? TextSelection.create(state.doc, anchor, targetPos)
+        : TextSelection.create(state.doc, targetPos);
+      if (dispatch) {
+        dispatch(state.tr.setSelection(nextSelection).scrollIntoView());
+      }
+      return true;
+    };
+
+  const pageMoveCommand =
+    (direction: "up" | "down"): Command =>
+    (state, dispatch, view) => {
+      const { head } = state.selection;
+      let targetPos: number | null = null;
+
+      if (view && typeof view.coordsAtPos === "function" && typeof view.posAtCoords === "function") {
+        try {
+          const currentCoords = view.coordsAtPos(head);
+          let scrollHeight = typeof window !== "undefined" ? window.innerHeight : 600;
+          let ancestor: HTMLElement | null = view.dom.parentElement;
+          while (ancestor) {
+            const overflowY =
+              typeof window !== "undefined" ? window.getComputedStyle(ancestor).overflowY : "";
+            if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+              if (ancestor.clientHeight > 0) {
+                scrollHeight = ancestor.clientHeight;
+              }
+              break;
+            }
+            ancestor = ancestor.parentElement;
+          }
+          const deltaY = Math.max(240, Math.round(scrollHeight * 0.8));
+          const targetTop =
+            direction === "down" ? currentCoords.top + deltaY : currentCoords.top - deltaY;
+          const hit = view.posAtCoords({ left: currentCoords.left, top: targetTop });
+          if (hit && hit.pos !== head) {
+            targetPos = hit.pos;
+          }
+        } catch {
+          // Headless / JSDOM environments without layout metrics fall back to doc boundaries.
+        }
+      }
+
+      const fallback =
+        direction === "down" ? Selection.atEnd(state.doc) : Selection.atStart(state.doc);
+      const resolvedTarget =
+        targetPos !== null
+          ? TextSelection.near(state.doc.resolve(targetPos), direction === "down" ? -1 : 1)
+          : fallback;
+
+      if (dispatch) {
+        dispatch(state.tr.setSelection(resolvedTarget).scrollIntoView());
+      }
+      return true;
+    };
+
   return keymap({
     "Mod-z": undoHandler,
     "Mod-Shift-z": redoHandler,
     "Mod-y": redoHandler,
+    Home: moveToBlockEdgeCommand("start", false),
+    "Shift-Home": moveToBlockEdgeCommand("start", true),
+    End: moveToBlockEdgeCommand("end", false),
+    "Shift-End": moveToBlockEdgeCommand("end", true),
+    PageUp: pageMoveCommand("up"),
+    PageDown: pageMoveCommand("down"),
     Tab: indentCommand,
     "Shift-Tab": outdentCommand,
     "Alt-ArrowUp": moveSiblingCommand("up"),

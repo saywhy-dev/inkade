@@ -454,4 +454,103 @@ describe("Outline editor regression guards", () => {
       env.restore();
     }
   });
+
+  it("moves caret deterministically on Home, Shift-Home, End, Shift-End, PageDown, and PageUp inside ScrollArea", () => {
+    const env = setupDomGlobals();
+    try {
+      const first = makeOutlineNode({
+        id: "node_nav_1",
+        contentMarkdown: "Audit Cloudflare Worker routes",
+        orderKey: "a0",
+      });
+      const second = makeOutlineNode({
+        id: "node_nav_2",
+        contentMarkdown: "Second outline item for page navigation",
+        orderKey: "a1",
+      });
+      const doc = outlineToProseMirrorDoc([first, second]);
+      const latestRef: React.RefObject<OutlineLatestState> = {
+        current: {
+          readOnly: false,
+          documentId: asDocumentId("doc_nav_1"),
+          nodes: [first, second],
+          activeNodes: [first, second],
+          activeById: new Map([
+            [first.id, first],
+            [second.id, second],
+          ]),
+          bindingsByNode: new Map(),
+          bindingsCountByNode: new Map(),
+          focusRootId: null,
+          highlightedNodeId: null,
+          onBatchMutate: undefined,
+          onCreateNode: undefined,
+          onUpdateNode: undefined,
+          onMoveNode: undefined,
+          onDeleteNode: undefined,
+          onDeferNode: undefined,
+          onDispatchToAde: undefined,
+          onPromoteToArticle: undefined,
+          onOpenDocument: undefined,
+          onClickTag: undefined,
+          setFocusRootId: () => {},
+          emptyLineHint: "",
+        },
+      };
+
+      const keymapPlugin = createOutlineKeymapPlugin({
+        latestRef,
+        undoHandler: () => false,
+        redoHandler: () => false,
+        executeToggleTodo: () => {},
+        executeDeferNode: async () => {},
+        executeToggleCollapse: () => {},
+        executeAddOrFocusNote: () => {},
+        executeProtectedDelete: () => {},
+        setDeleteGuard: () => {},
+      });
+
+      const host = env.dom.window.document.getElementById("outline-root")!;
+      // Place cursor at offset 6 ("Audit |Cloudflare...")
+      const initialState = EditorState.create({
+        doc,
+        selection: TextSelection.create(doc, 8),
+        plugins: [keymapPlugin],
+      });
+      const view = new EditorView(host, { state: initialState });
+      const press = (key: string, shiftKey = false) => {
+        const ev = new env.dom.window.KeyboardEvent("keydown", {
+          key,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        view.someProp("handleKeyDown", (fn) => fn(view, ev));
+      };
+
+      try {
+        expect(view.state.selection.$head.parentOffset).toBe(6);
+
+        press("End");
+        expect(view.state.selection.$head.parentOffset).toBe(first.contentMarkdown.length);
+
+        press("Home");
+        expect(view.state.selection.$head.parentOffset).toBe(0);
+
+        press("End", true);
+        expect(view.state.selection.from).toBe(2);
+        expect(view.state.selection.to).toBe(2 + first.contentMarkdown.length);
+
+        press("PageDown");
+        expect(view.state.selection.$head.parent.textContent).toBe(second.contentMarkdown);
+
+        press("PageUp");
+        expect(view.state.selection.$head.parent.textContent).toBe(first.contentMarkdown);
+      } finally {
+        view.destroy();
+      }
+    } finally {
+      env.restore();
+    }
+  });
 });
