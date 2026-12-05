@@ -33,6 +33,7 @@ import type {
   DocumentRepo,
   SpaceRepo,
   ThreadBindingRepo,
+  TransactionRunner,
   WakeRepo,
 } from "@inkade/db";
 import type { BridgeRequestContext } from "../application/execution-context.ts";
@@ -41,6 +42,7 @@ import type { Principal } from "../types.ts";
 import {
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
+  resolveTransactionRunner,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 
@@ -56,6 +58,7 @@ const WAKE_TRASHED_SWEEP_LIMIT = 200;
 const BRIDGE_TOKEN_CAPABILITY_KEY = "inkadeTokenId";
 
 export interface WakeServiceRepos {
+  readonly tx?: TransactionRunner | undefined;
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly wakeRepo: WakeRepo;
   readonly documentRepo: DocumentRepo;
@@ -114,6 +117,20 @@ export class WakeService {
 
   private get authDeps(): LoadAuthorizedDocumentDeps {
     return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
+  }
+
+  private get tx(): TransactionRunner | undefined {
+    return resolveTransactionRunner(
+      this.repos.tx,
+      this.repos.wakeRepo,
+      this.repos.threadBindingRepo,
+      this.repos.documentRepo,
+    );
+  }
+
+  private runInTx<T>(fn: () => Promise<T>): Promise<T> {
+    const runner = this.tx;
+    return runner ? runner.runInTx(fn) : fn();
   }
 
   parseBridgeHeaders(
@@ -260,201 +277,216 @@ export class WakeService {
     });
   }
 
-  async enqueueWake(principal: Principal, input: EnqueueWakeInput): Promise<WakeEnvelope> {
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.authDeps,
-      principal,
-      input.documentId,
-      "append",
-    );
+  publishTransferredWakes(
+    doc: Pick<DocumentRecord, "id" | "spaceId" | "kind" | "tags">,
+    principal: Pick<Principal, "workspaceId" | "actorType">,
+    wakes: readonly WakeEnvelope[],
+  ): void {
+    for (const wake of wakes) {
+      this.publishWakeEnqueued(doc, principal, wake);
+    }
+  }
 
-    let resolvedBinding: AdeThreadBinding | null = null;
-    if (input.bindingId) {
-      resolvedBinding = await this.repos.threadBindingRepo.getThreadBindingById(
-        principal.workspaceId,
-        input.bindingId,
+  async enqueueWake(principal: Principal, input: EnqueueWakeInput): Promise<WakeEnvelope> {
+    const { doc, wake, rateKey, nowMs } = await this.runInTx(async () => {
+      const { doc } = await loadAuthorizedActiveDocument(
+        this.authDeps,
+        principal,
+        input.documentId,
+        "append",
       );
-      if (!resolvedBinding) {
-        throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
+
+      let resolvedBinding: AdeThreadBinding | null = null;
+      if (input.bindingId) {
+        resolvedBinding = await this.repos.threadBindingRepo.getThreadBindingById(
+          principal.workspaceId,
+          input.bindingId,
+        );
+        if (!resolvedBinding) {
+          throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
+        }
+        if (resolvedBinding.documentId !== doc.id) {
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Thread binding "${input.bindingId}" does not belong to document "${doc.id}"`,
+          );
+        }
       }
-      if (resolvedBinding.documentId !== doc.id) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Thread binding "${input.bindingId}" does not belong to document "${doc.id}"`,
+
+      let resolvedBridgeSession: BridgeSessionRecord | null = null;
+      if (input.bridgeSessionId && !resolvedBinding) {
+        resolvedBridgeSession = await this.repos.wakeRepo.getBridgeSessionById(
+          principal.workspaceId,
+          input.bridgeSessionId,
+        );
+        if (!resolvedBridgeSession) {
+          throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
+        }
+        resolvedBinding = await this.repos.threadBindingRepo.upsertThreadBinding(
+          principal.workspaceId,
+          {
+            documentId: doc.id,
+            nodeId: input.nodeId ?? null,
+            adeKind: resolvedBridgeSession.adeKind,
+            externalWorkspaceId: resolvedBridgeSession.workspacePath,
+            externalThreadId: resolvedBridgeSession.externalThreadId,
+            title: doc.title,
+            status: "running",
+            lastSummary: input.summary.slice(0, 120),
+            unreadResult: false,
+          },
         );
       }
-    }
 
-    let resolvedBridgeSession: BridgeSessionRecord | null = null;
-    if (input.bridgeSessionId && !resolvedBinding) {
-      resolvedBridgeSession = await this.repos.wakeRepo.getBridgeSessionById(
+      const effectiveBindingId = resolvedBinding?.id ?? null;
+      const nowMs = Date.now();
+      await this.assertRateLimitAvailable(
         principal.workspaceId,
-        input.bridgeSessionId,
+        { bindingId: effectiveBindingId, documentId: doc.id },
+        nowMs,
       );
-      if (!resolvedBridgeSession) {
-        throw new InkadeError("NOT_FOUND", `Bridge session "${input.bridgeSessionId}" not found`);
+
+      const targetAdeKind =
+        input.targetAdeKind ??
+        resolvedBinding?.adeKind ??
+        resolvedBridgeSession?.adeKind ??
+        null;
+      const targetExternalThreadId =
+        input.targetExternalThreadId ??
+        resolvedBinding?.externalThreadId ??
+        resolvedBridgeSession?.externalThreadId ??
+        null;
+      const targetWorkspacePath =
+        input.targetWorkspacePath ??
+        resolvedBridgeSession?.workspacePath ??
+        resolvedBinding?.externalWorkspaceId ??
+        null;
+
+      // Wakes are addressed to the token that registered the target thread, so no other
+      // token can read or claim them later.
+      const targetTokenId =
+        this.ownerTokenIdOfSession(resolvedBridgeSession) ??
+        this.ownerTokenIdOfSession(
+          await this.findRegisteredSession(principal.workspaceId, targetExternalThreadId),
+        );
+
+      // Never allow an API token principal to forge "owner" sender trust.
+      let senderKind: WakeSenderKind =
+        input.senderKind ?? (principal.kind === "user" ? "owner" : "system");
+      if (principal.kind === "token" && senderKind === "owner") {
+        senderKind = "system";
       }
-      resolvedBinding = await this.repos.threadBindingRepo.upsertThreadBinding(
-        principal.workspaceId,
-        {
-          documentId: doc.id,
-          nodeId: input.nodeId ?? null,
-          adeKind: resolvedBridgeSession.adeKind,
-          externalWorkspaceId: resolvedBridgeSession.workspacePath,
-          externalThreadId: resolvedBridgeSession.externalThreadId,
-          title: doc.title,
-          status: "running",
-          lastSummary: input.summary.slice(0, 120),
-          unreadResult: false,
-        },
-      );
-    }
+      const senderName =
+        input.senderName?.trim() ||
+        (principal.kind === "user" ? "Owner" : principal.tokenName || "Agent");
 
-    const effectiveBindingId = resolvedBinding?.id ?? null;
-    const nowMs = Date.now();
-    await this.assertRateLimitAvailable(
-      principal.workspaceId,
-      { bindingId: effectiveBindingId, documentId: doc.id },
-      nowMs,
-    );
+      const wakeId = createId(ID_PREFIXES.wakeEvent);
+      const createdAt = new Date(nowMs).toISOString();
+      const summary = input.summary.trim().slice(0, 120) || `Wake (${input.reason})`;
 
-    const targetAdeKind =
-      input.targetAdeKind ??
-      resolvedBinding?.adeKind ??
-      resolvedBridgeSession?.adeKind ??
-      null;
-    const targetExternalThreadId =
-      input.targetExternalThreadId ??
-      resolvedBinding?.externalThreadId ??
-      resolvedBridgeSession?.externalThreadId ??
-      null;
-    const targetWorkspacePath =
-      input.targetWorkspacePath ??
-      resolvedBridgeSession?.workspacePath ??
-      resolvedBinding?.externalWorkspaceId ??
-      null;
-
-    // Wakes are addressed to the token that registered the target thread, so no other
-    // token can read or claim them later.
-    const targetTokenId =
-      this.ownerTokenIdOfSession(resolvedBridgeSession) ??
-      this.ownerTokenIdOfSession(
-        await this.findRegisteredSession(principal.workspaceId, targetExternalThreadId),
-      );
-
-    // Never allow an API token principal to forge "owner" sender trust.
-    let senderKind: WakeSenderKind =
-      input.senderKind ?? (principal.kind === "user" ? "owner" : "system");
-    if (principal.kind === "token" && senderKind === "owner") {
-      senderKind = "system";
-    }
-    const senderName =
-      input.senderName?.trim() ||
-      (principal.kind === "user" ? "Owner" : principal.tokenName || "Agent");
-
-    const wakeId = createId(ID_PREFIXES.wakeEvent);
-    const createdAt = new Date(nowMs).toISOString();
-    const summary = input.summary.trim().slice(0, 120) || `Wake (${input.reason})`;
-
-    const formattedPromptText = formatWakePromptText({
-      wakeId,
-      reason: input.reason,
-      senderKind,
-      senderName,
-      documentId: doc.id,
-      documentTitle: doc.title,
-      summary,
-      messageText: input.messageText,
-      createdAt,
-    });
-
-    const sourcePayload: WakeSourcePayload = {
-      kind: "inkade.wake.v1",
-      wakeId,
-      reason: input.reason,
-      senderKind,
-      senderName,
-      documentId: doc.id,
-      documentTitle: doc.title,
-      ...(input.nodeId !== undefined ? { nodeId: input.nodeId } : {}),
-      ...(input.highlightId !== undefined ? { highlightId: input.highlightId } : {}),
-      ...(effectiveBindingId !== null ? { bindingId: effectiveBindingId } : {}),
-      summary,
-      createdAt,
-    };
-
-    const canCoalesce = input.reason === "comment_sent" || input.reason === "steering";
-    const dedupeKey = canCoalesce
-      ? `${effectiveBindingId ?? `doc:${doc.id}`}:${targetExternalThreadId ?? "unowned"}`
-      : null;
-    const coalesceSinceIso = canCoalesce
-      ? new Date(nowMs - WAKE_COALESCE_WINDOW_MS).toISOString()
-      : null;
-
-    this.recordMemoryDispatch(
-      this.rateLimitKey(principal.workspaceId, effectiveBindingId, doc.id),
-      nowMs,
-    );
-
-    const { wake } = await this.repos.wakeRepo.enqueueOrCoalesceWakeEvent(
-      principal.workspaceId,
-      {
-        id: wakeId,
-        bindingId: effectiveBindingId,
-        documentId: doc.id,
-        targetAdeKind,
-        targetExternalThreadId,
-        targetWorkspacePath,
-        targetTokenId,
+      const formattedPromptText = formatWakePromptText({
+        wakeId,
+        reason: input.reason,
         senderKind,
         senderName,
-        reason: input.reason,
+        documentId: doc.id,
+        documentTitle: doc.title,
         summary,
-        formattedPromptText,
-        sourcePayload,
-        dedupeKey,
-        coalesceSinceIso,
+        messageText: input.messageText,
         createdAt,
-        onCoalesce: (existing) => {
-          const mergedSenderKind = pickLeastTrustedWakeSender(existing.senderKind, senderKind);
-          const mergedSenderName =
-            mergedSenderKind === senderKind && senderKind !== existing.senderKind
-              ? senderName
-              : existing.senderName === senderName
-                ? senderName
-                : `${existing.senderName}, ${senderName}`.slice(0, 80);
-          const previousBody = extractWakeFeedbackBody(existing.formattedPromptText);
-          const combinedMessageText = `${previousBody}\n\n${input.messageText.trim()}`.trim();
-          const mergedSummary = summary;
-          const mergedPromptText = formatWakePromptText({
-            wakeId: existing.id,
-            reason: input.reason,
-            senderKind: mergedSenderKind,
-            senderName: mergedSenderName,
-            documentId: doc.id,
-            documentTitle: doc.title,
-            summary: mergedSummary,
-            messageText: combinedMessageText,
-            createdAt: existing.createdAt,
-          });
-          const mergedSourcePayload: WakeSourcePayload = {
-            ...existing.sourcePayload,
-            reason: input.reason,
-            senderKind: mergedSenderKind,
-            senderName: mergedSenderName,
-            summary: mergedSummary,
-          };
-          return {
-            senderKind: mergedSenderKind,
-            senderName: mergedSenderName,
-            summary: mergedSummary,
-            formattedPromptText: mergedPromptText,
-            sourcePayload: mergedSourcePayload,
-          };
-        },
-      },
-    );
+      });
 
+      const sourcePayload: WakeSourcePayload = {
+        kind: "inkade.wake.v1",
+        wakeId,
+        reason: input.reason,
+        senderKind,
+        senderName,
+        documentId: doc.id,
+        documentTitle: doc.title,
+        ...(input.nodeId !== undefined ? { nodeId: input.nodeId } : {}),
+        ...(input.highlightId !== undefined ? { highlightId: input.highlightId } : {}),
+        ...(effectiveBindingId !== null ? { bindingId: effectiveBindingId } : {}),
+        summary,
+        createdAt,
+      };
+
+      const canCoalesce = input.reason === "comment_sent" || input.reason === "steering";
+      const dedupeKey = canCoalesce
+        ? `${effectiveBindingId ?? `doc:${doc.id}`}:${targetExternalThreadId ?? "unowned"}`
+        : null;
+      const coalesceSinceIso = canCoalesce
+        ? new Date(nowMs - WAKE_COALESCE_WINDOW_MS).toISOString()
+        : null;
+
+      const { wake } = await this.repos.wakeRepo.enqueueOrCoalesceWakeEvent(
+        principal.workspaceId,
+        {
+          id: wakeId,
+          bindingId: effectiveBindingId,
+          documentId: doc.id,
+          targetAdeKind,
+          targetExternalThreadId,
+          targetWorkspacePath,
+          targetTokenId,
+          senderKind,
+          senderName,
+          reason: input.reason,
+          summary,
+          formattedPromptText,
+          sourcePayload,
+          dedupeKey,
+          coalesceSinceIso,
+          createdAt,
+          onCoalesce: (existing) => {
+            const mergedSenderKind = pickLeastTrustedWakeSender(existing.senderKind, senderKind);
+            const mergedSenderName =
+              mergedSenderKind === senderKind && senderKind !== existing.senderKind
+                ? senderName
+                : existing.senderName === senderName
+                  ? senderName
+                  : `${existing.senderName}, ${senderName}`.slice(0, 80);
+            const previousBody = extractWakeFeedbackBody(existing.formattedPromptText);
+            const combinedMessageText = `${previousBody}\n\n${input.messageText.trim()}`.trim();
+            const mergedSummary = summary;
+            const mergedPromptText = formatWakePromptText({
+              wakeId: existing.id,
+              reason: input.reason,
+              senderKind: mergedSenderKind,
+              senderName: mergedSenderName,
+              documentId: doc.id,
+              documentTitle: doc.title,
+              summary: mergedSummary,
+              messageText: combinedMessageText,
+              createdAt: existing.createdAt,
+            });
+            const mergedSourcePayload: WakeSourcePayload = {
+              ...existing.sourcePayload,
+              reason: input.reason,
+              senderKind: mergedSenderKind,
+              senderName: mergedSenderName,
+              summary: mergedSummary,
+            };
+            return {
+              senderKind: mergedSenderKind,
+              senderName: mergedSenderName,
+              summary: mergedSummary,
+              formattedPromptText: mergedPromptText,
+              sourcePayload: mergedSourcePayload,
+            };
+          },
+        },
+      );
+
+      return {
+        doc,
+        wake,
+        rateKey: this.rateLimitKey(principal.workspaceId, effectiveBindingId, doc.id),
+        nowMs,
+      };
+    });
+
+    this.recordMemoryDispatch(rateKey, nowMs);
     this.publishWakeEnqueued(doc, principal, wake);
     return wake;
   }
@@ -556,8 +588,6 @@ export class WakeService {
       return [];
     }
 
-    await this.evictDeadPendingWakeEvents(principal.workspaceId);
-
     const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
     const pageOptions = {
       adeKind: input.adeKind ?? ctx?.host,
@@ -572,65 +602,69 @@ export class WakeService {
       limit: input.limit ?? 50,
     };
 
-    // An event carrying a `targetTokenId` belongs to exactly that token; only events
-    // nobody owns yet stay claimable by any authenticated token.
-    const pages = await Promise.all(
-      principal.kind === "token"
-        ? [
-            this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
-              ...pageOptions,
-              targetTokenId: principal.tokenId,
-            }),
-            this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
-              ...pageOptions,
-              targetTokenId: null,
-            }),
-          ]
-        : [this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, pageOptions)],
-    );
+    return this.runInTx(async () => {
+      await this.evictDeadPendingWakeEvents(principal.workspaceId);
 
-    const candidates = pages
-      .flat()
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(0, pageOptions.limit);
-
-    if (candidates.length === 0) {
-      return [];
-    }
-
-    const docCache = new Map<DocumentId, DocumentRecord | null>();
-    const uniqueDocIds = [...new Set(candidates.map((w) => w.documentId))];
-    await Promise.all(
-      uniqueDocIds.map(async (docId) => {
-        const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, docId);
-        docCache.set(docId, doc);
-      }),
-    );
-
-    const authorizedIds: WakeEventId[] = [];
-    for (const wake of candidates) {
-      const doc = docCache.get(wake.documentId);
-      if (!doc || doc.trashedAt !== null) continue;
-      const access = evaluateScopeAccess(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
+      // An event carrying a `targetTokenId` belongs to exactly that token; only events
+      // nobody owns yet stay claimable by any authenticated token.
+      const pages = await Promise.all(
+        principal.kind === "token"
+          ? [
+              this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+                ...pageOptions,
+                targetTokenId: principal.tokenId,
+              }),
+              this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, {
+                ...pageOptions,
+                targetTokenId: null,
+              }),
+            ]
+          : [this.repos.wakeRepo.listPendingWakeEvents(principal.workspaceId, pageOptions)],
       );
-      if (access.allowed) {
-        authorizedIds.push(wake.id);
+
+      const candidates = pages
+        .flat()
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        .slice(0, pageOptions.limit);
+
+      if (candidates.length === 0) {
+        return [];
       }
-    }
 
-    if (authorizedIds.length === 0) {
-      return [];
-    }
+      const docCache = new Map<DocumentId, DocumentRecord | null>();
+      const uniqueDocIds = [...new Set(candidates.map((w) => w.documentId))];
+      await Promise.all(
+        uniqueDocIds.map(async (docId) => {
+          const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, docId);
+          docCache.set(docId, doc);
+        }),
+      );
 
-    return this.repos.wakeRepo.claimPendingWakeEvents(
-      principal.workspaceId,
-      authorizedIds,
-      { markDelivered: input.markDelivered },
-    );
+      const authorizedIds: WakeEventId[] = [];
+      for (const wake of candidates) {
+        const doc = docCache.get(wake.documentId);
+        if (!doc || doc.trashedAt !== null) continue;
+        const access = evaluateScopeAccess(
+          principal.scope,
+          "read",
+          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          allSpaces,
+        );
+        if (access.allowed) {
+          authorizedIds.push(wake.id);
+        }
+      }
+
+      if (authorizedIds.length === 0) {
+        return [];
+      }
+
+      return this.repos.wakeRepo.claimPendingWakeEvents(
+        principal.workspaceId,
+        authorizedIds,
+        { markDelivered: input.markDelivered },
+      );
+    });
   }
 
   async waitWakeEvents(
@@ -750,40 +784,45 @@ export class WakeService {
   async claimUnownedForBinding(
     principal: Principal,
     binding: AdeThreadBinding,
+    options?: { readonly deferPublish?: boolean | undefined },
   ): Promise<readonly WakeEnvelope[]> {
-    const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
-      principal.workspaceId,
-      binding.documentId,
-    );
-    if (!hasUnowned) {
-      return [];
-    }
+    const { doc, transferred } = await this.runInTx(async () => {
+      const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
+        principal.workspaceId,
+        binding.documentId,
+      );
+      if (!hasUnowned) {
+        return { doc: null, transferred: [] as readonly WakeEnvelope[] };
+      }
 
-    const doc = await this.repos.documentRepo.getDocumentById(
-      principal.workspaceId,
-      binding.documentId,
-    );
-    if (!doc || doc.trashedAt !== null) {
-      return [];
-    }
+      const doc = await this.repos.documentRepo.getDocumentById(
+        principal.workspaceId,
+        binding.documentId,
+      );
+      if (!doc || doc.trashedAt !== null) {
+        return { doc: null, transferred: [] as readonly WakeEnvelope[] };
+      }
 
-    const now = new Date();
-    const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
-      principal.workspaceId,
-      {
-        documentId: doc.id,
-        bindingId: binding.id,
-        adeKind: binding.adeKind,
-        externalThreadId: binding.externalThreadId,
-        workspacePath: binding.externalWorkspaceId,
-        fallbackBindingTitle: doc.title,
-        buildTransferPrompt: (wake) =>
-          applyUnownedWakeTransferNotice(wake.formattedPromptText, wake.reason, wake.createdAt, now),
-      },
-    );
+      const now = new Date();
+      const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
+        principal.workspaceId,
+        {
+          documentId: doc.id,
+          bindingId: binding.id,
+          adeKind: binding.adeKind,
+          externalThreadId: binding.externalThreadId,
+          workspacePath: binding.externalWorkspaceId,
+          fallbackBindingTitle: doc.title,
+          buildTransferPrompt: (wake) =>
+            applyUnownedWakeTransferNotice(wake.formattedPromptText, wake.reason, wake.createdAt, now),
+        },
+      );
 
-    for (const wake of transferred) {
-      this.publishWakeEnqueued(doc, principal, wake);
+      return { doc, transferred };
+    });
+
+    if (!options?.deferPublish && doc && transferred.length > 0) {
+      this.publishTransferredWakes(doc, principal, transferred);
     }
     return transferred;
   }
@@ -798,44 +837,48 @@ export class WakeService {
       return [];
     }
 
-    const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
-      principal.workspaceId,
-      documentId,
-    );
-    if (!hasUnowned) {
-      return [];
-    }
-
-    const doc = await this.repos.documentRepo.getDocumentById(
-      principal.workspaceId,
-      documentId,
-    );
-    if (!doc || doc.trashedAt !== null) {
-      return [];
-    }
-
     const adeKind = ctx?.host ?? DEFAULT_HOST_KIND;
     const externalThreadId =
       ctx?.sessionId ??
       (principal.kind === "token" ? `token:${principal.tokenId}` : `user:${principal.userId}`);
-    const now = new Date();
 
-    const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
-      principal.workspaceId,
-      {
-        documentId: asDocumentId(doc.id),
-        bindingId: null,
-        adeKind,
-        externalThreadId,
-        workspacePath: ctx?.workspacePath ?? null,
-        fallbackBindingTitle: doc.title,
-        buildTransferPrompt: (wake) =>
-          applyUnownedWakeTransferNotice(wake.formattedPromptText, wake.reason, wake.createdAt, now),
-      },
-    );
+    const { doc, transferred } = await this.runInTx(async () => {
+      const hasUnowned = await this.repos.wakeRepo.hasPendingUnownedWakeEvents(
+        principal.workspaceId,
+        documentId,
+      );
+      if (!hasUnowned) {
+        return { doc: null, transferred: [] as readonly WakeEnvelope[] };
+      }
 
-    for (const wake of transferred) {
-      this.publishWakeEnqueued(doc, principal, wake);
+      const doc = await this.repos.documentRepo.getDocumentById(
+        principal.workspaceId,
+        documentId,
+      );
+      if (!doc || doc.trashedAt !== null) {
+        return { doc: null, transferred: [] as readonly WakeEnvelope[] };
+      }
+
+      const now = new Date();
+      const transferred = await this.repos.wakeRepo.claimUnownedWakeEvents(
+        principal.workspaceId,
+        {
+          documentId: asDocumentId(doc.id),
+          bindingId: null,
+          adeKind,
+          externalThreadId,
+          workspacePath: ctx?.workspacePath ?? null,
+          fallbackBindingTitle: doc.title,
+          buildTransferPrompt: (wake) =>
+            applyUnownedWakeTransferNotice(wake.formattedPromptText, wake.reason, wake.createdAt, now),
+        },
+      );
+
+      return { doc, transferred };
+    });
+
+    if (doc && transferred.length > 0) {
+      this.publishTransferredWakes(doc, principal, transferred);
     }
     return transferred;
   }

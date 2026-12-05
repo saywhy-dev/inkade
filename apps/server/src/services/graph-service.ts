@@ -4,14 +4,12 @@ import {
   fnv1a32,
   InkadeError,
   isSystemInternalDocument,
-  resolveAllowedSpaceIds,
   type DocumentGraph,
   type DocumentGraphEdge,
   type DocumentGraphNode,
   type DocumentId,
-  type DocumentSummary,
+  type DocumentRecord,
   type LinkId,
-  type Space,
   type SpaceId,
   type UnlinkedMentionItem,
   type WorkspaceGraph,
@@ -54,17 +52,6 @@ function countOccurrences(haystack: string, needle: string): { count: number; fi
     pos = idx + lowerNeedle.length;
   }
   return { count, firstIndex };
-}
-
-function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]) {
-  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
-  const allowedKinds = principal.scope.allowedKinds;
-  const tagAllowlist = principal.scope.tagAllowlist;
-  const isEmpty =
-    (spaceIds !== undefined && spaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
-  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
 }
 
 export interface GraphServiceRepos {
@@ -249,30 +236,35 @@ export class GraphService {
     }
 
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
-    const filter = buildScopeFilter(principal, allSpaces);
-    const allDocs = filter.isEmpty
-      ? []
-      : await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
-          spaceIds: filter.spaceIds,
-          allowedKinds: filter.allowedKinds,
-          tagAllowlist: filter.tagAllowlist,
-          includeTrashed: false,
-          limit: null,
-        });
+    const visibleDocMap = new Map<DocumentId, DocumentRecord>();
+    visibleDocMap.set(centerDoc.id, centerDoc);
 
-    const visibleDocMap = new Map<DocumentId, DocumentSummary>();
-    for (const doc of allDocs) {
+    const checkedCache = new Map<DocumentId, DocumentRecord | null>();
+    checkedCache.set(centerDoc.id, centerDoc);
+
+    const loadVisibleDoc = async (docId: DocumentId): Promise<DocumentRecord | null> => {
+      if (checkedCache.has(docId)) {
+        return checkedCache.get(docId) ?? null;
+      }
+      const loaded = await this.repos.documentRepo.getDocumentById(principal.workspaceId, docId);
       if (
-        evaluateScopeAccess(
+        !loaded ||
+        loaded.trashedAt !== null ||
+        isSystemInternalDocument(loaded) ||
+        !evaluateScopeAccess(
           principal.scope,
           "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          { spaceId: loaded.spaceId, kind: loaded.kind, tags: loaded.tags },
           allSpaces,
         ).allowed
       ) {
-        visibleDocMap.set(doc.id, doc);
+        checkedCache.set(docId, null);
+        return null;
       }
-    }
+      checkedCache.set(docId, loaded);
+      visibleDocMap.set(loaded.id, loaded);
+      return loaded;
+    };
 
     const depthById = new Map<DocumentId, number>([[centerDoc.id, 0]]);
     const frontier: Array<{ id: DocumentId; depth: number }> = [{ id: centerDoc.id, depth: 0 }];
@@ -286,6 +278,14 @@ export class GraphService {
         this.repos.revisionLinkRepo.listOutgoingLinks(principal.workspaceId, current.id),
         this.repos.revisionLinkRepo.listBacklinks(principal.workspaceId, current.id),
       ]);
+
+      const referencedIds = new Set<DocumentId>();
+      for (const link of [...outgoing, ...incoming]) {
+        if (!link.targetDocumentId) continue;
+        referencedIds.add(link.sourceDocumentId);
+        referencedIds.add(link.targetDocumentId);
+      }
+      await Promise.all([...referencedIds].map((id) => loadVisibleDoc(id)));
 
       for (const link of [...outgoing, ...incoming]) {
         if (!link.targetDocumentId) continue;
@@ -371,29 +371,24 @@ export class GraphService {
       }
     }
 
-    const filter = buildScopeFilter(principal, allSpaces);
-    const allDocs = filter.isEmpty
-      ? []
-      : await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
-          spaceIds: filter.spaceIds,
-          allowedKinds: filter.allowedKinds,
-          tagAllowlist: filter.tagAllowlist,
-          includeTrashed: false,
-          limit: null,
-        });
+    const { documents: authorizedDocs } = await listAuthorizedSummaries(
+      {
+        documentRepo: this.repos.documentRepo,
+        spaceRepo: this.repos.spaceRepo,
+      },
+      principal,
+      {
+        allSpaces,
+        ...(spaceFilterSet ? { spaceIds: [...spaceFilterSet] } : {}),
+        ...(query.kind !== undefined ? { kind: query.kind } : {}),
+        ...(query.tag !== undefined ? { tag: query.tag } : {}),
+        includeTrashed: false,
+        includeSystem: false,
+      },
+    );
 
-    const visibleDocs = allDocs.filter((doc) => {
+    const visibleDocs = authorizedDocs.filter((doc) => {
       if (doc.trashedAt !== null || isSystemInternalDocument(doc)) return false;
-      if (
-        !evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed
-      ) {
-        return false;
-      }
       if (spaceFilterSet && !spaceFilterSet.has(doc.spaceId)) return false;
       if (query.kind && doc.kind !== query.kind) return false;
       if (query.tag && !doc.tags.includes(query.tag)) return false;

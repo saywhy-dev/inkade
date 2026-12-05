@@ -14,7 +14,6 @@ import {
   type CreateContextPackInput,
   type DocumentKind,
   type DocumentRecord,
-  type DocumentSummary,
   type RenderedContextPack,
   type SpaceId,
   type UpdateContextPackInput,
@@ -38,7 +37,11 @@ import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  getAllWorkspaceSpaces,
+  iterateDocumentSummaryBatches,
+} from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
 import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
@@ -265,34 +268,6 @@ export class ContextPackService {
       (candidateSpaceIds !== undefined && candidateSpaceIds.length === 0) ||
       (effectiveAllowedKinds !== undefined && effectiveAllowedKinds.length === 0);
 
-    const rawSummaries: readonly DocumentSummary[] = summaryEmpty
-      ? []
-      : await this.deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
-          ...(candidateSpaceIds !== undefined ? { spaceIds: candidateSpaceIds } : {}),
-          ...(effectiveAllowedKinds !== undefined ? { allowedKinds: effectiveAllowedKinds } : {}),
-          ...(ruleTags.length > 0 ? { tags: ruleTags } : {}),
-          ...(principal.scope.tagAllowlist !== undefined
-            ? { tagAllowlist: principal.scope.tagAllowlist }
-            : {}),
-          includeTrashed: false,
-          includeSystem: pack.rules.excludeSystem === false,
-          limit: null,
-        });
-
-    const filteredSummaries = rawSummaries.filter((doc) => {
-      if (pinnedSet.has(doc.id)) return false;
-      if (doc.trashedAt !== null) return false;
-      if (pack.rules.excludeSystem !== false && isSystemInternalDocument(doc)) return false;
-      if (savedViewDocIds !== null && !savedViewDocIds.has(doc.id)) return false;
-      if (cutoffIso && doc.updatedAt < cutoffIso) return false;
-      return evaluateScopeAccess(
-        principal.scope,
-        "read",
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
-      ).allowed;
-    });
-
     // Evaluate explicitly pinnedDocIds first (they bypass recentDays/savedView, strictly enforced by TokenScope)
     const pinnedCandidates: AssembleContextPackCandidate[] = [];
     for (const pinnedId of pinnedSet) {
@@ -349,36 +324,75 @@ export class ContextPackService {
       accountCandidateTokens(candidate.doc, candidate.bodyText);
     }
 
-    // Lazy-load remaining candidates (already ordered pinned DESC, updatedAt DESC by SQLite) until budget is reached
+    // Lazy-load remaining candidates in paginated SQL batches until budget is reached,
+    // then count remaining matching summaries without loading full document bodies.
     const lazyCandidates: AssembleContextPackCandidate[] = [];
-    let evaluatedSummaryCount = 0;
+    let skippedMatchingCount = 0;
     let consecutiveSkips = 0;
+    let scanTruncated = false;
 
-    for (const summary of filteredSummaries) {
-      if (budgetTokens - usedTokens <= 48 || consecutiveSkips >= 4) {
-        break;
-      }
-      const fullDoc = await this.deps.documentRepo.getDocumentById(
+    if (!summaryEmpty) {
+      for await (const batch of iterateDocumentSummaryBatches(
+        this.deps.documentRepo,
         principal.workspaceId,
-        summary.id,
-      );
-      evaluatedSummaryCount += 1;
-      if (!fullDoc || fullDoc.trashedAt !== null) continue;
-      const bodyText = await this.buildCandidateBody(fullDoc);
-      lazyCandidates.push({
-        doc: fullDoc,
-        bodyText,
-        explicitPinned: false,
-      });
-      const fitted = accountCandidateTokens(fullDoc, bodyText);
-      if (fitted) {
-        consecutiveSkips = 0;
-      } else {
-        consecutiveSkips += 1;
+        {
+          ...(candidateSpaceIds !== undefined ? { spaceIds: candidateSpaceIds } : {}),
+          ...(effectiveAllowedKinds !== undefined ? { allowedKinds: effectiveAllowedKinds } : {}),
+          ...(ruleTags.length > 0 ? { tags: ruleTags } : {}),
+          ...(principal.scope.tagAllowlist !== undefined
+            ? { tagAllowlist: principal.scope.tagAllowlist }
+            : {}),
+          includeTrashed: false,
+          includeSystem: pack.rules.excludeSystem === false,
+          onTruncated: () => {
+            scanTruncated = true;
+          },
+        },
+      )) {
+        for (const summary of batch) {
+          if (pinnedSet.has(summary.id)) continue;
+          if (summary.trashedAt !== null) continue;
+          if (pack.rules.excludeSystem !== false && isSystemInternalDocument(summary)) continue;
+          if (savedViewDocIds !== null && !savedViewDocIds.has(summary.id)) continue;
+          if (cutoffIso && summary.updatedAt < cutoffIso) continue;
+          if (
+            !evaluateScopeAccess(
+              principal.scope,
+              "read",
+              { spaceId: summary.spaceId, kind: summary.kind, tags: summary.tags },
+              allSpaces,
+            ).allowed
+          ) {
+            continue;
+          }
+
+          if (budgetTokens - usedTokens <= 48 || consecutiveSkips >= 4) {
+            skippedMatchingCount += 1;
+            continue;
+          }
+
+          const fullDoc = await this.deps.documentRepo.getDocumentById(
+            principal.workspaceId,
+            summary.id,
+          );
+          if (!fullDoc || fullDoc.trashedAt !== null) continue;
+          const bodyText = await this.buildCandidateBody(fullDoc);
+          lazyCandidates.push({
+            doc: fullDoc,
+            bodyText,
+            explicitPinned: false,
+          });
+          const fitted = accountCandidateTokens(fullDoc, bodyText);
+          if (fitted) {
+            consecutiveSkips = 0;
+          } else {
+            consecutiveSkips += 1;
+          }
+        }
       }
     }
 
-    const unloadedOmittedCount = Math.max(0, filteredSummaries.length - evaluatedSummaryCount);
+    const unloadedOmittedCount = skippedMatchingCount + (scanTruncated ? 1 : 0);
     const baseRendered = assembleContextPack({
       pack,
       candidates: [...pinnedCandidates, ...lazyCandidates],

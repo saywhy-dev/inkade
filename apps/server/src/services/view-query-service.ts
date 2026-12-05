@@ -7,7 +7,13 @@ import {
 } from "@inkade/core";
 import type { DocumentRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
-import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  scanAuthorizedSummaries,
+} from "./scope-guard.ts";
+
+const MAX_VIEW_QUERY_SCAN_DOCS = 5_000;
 
 export class ViewQueryService {
   constructor(
@@ -35,15 +41,16 @@ export class ViewQueryService {
         return {
           documents: [],
           totalCount: 0,
-          limit: input.limit ?? 50,
-          offset: input.offset ?? 0,
+          limit: Math.max(1, Math.min(200, input.limit ?? 50)),
+          offset: Math.max(0, input.offset ?? 0),
+          hasMore: false,
           schemaFields: [],
           numericAggregates: [],
         };
       }
     }
 
-    const { documents: authorizedDocs } = await listAuthorizedSummaries(
+    const { documents: authorizedDocs, truncated: scanTruncated } = await scanAuthorizedSummaries(
       {
         documentRepo: this.documentRepo,
         spaceRepo: this.spaceRepo,
@@ -52,6 +59,9 @@ export class ViewQueryService {
       {
         allSpaces,
         ...(input.spaceId !== undefined ? { spaceId: input.spaceId } : {}),
+        ...(input.kind !== undefined ? { kind: input.kind } : {}),
+        ...(input.pinnedOnly !== undefined ? { pinnedOnly: input.pinnedOnly } : {}),
+        maxDocuments: MAX_VIEW_QUERY_SCAN_DOCS,
       },
     );
 
@@ -83,6 +93,11 @@ export class ViewQueryService {
       }
     }
 
-    return evaluateViewQueryOnDocuments(authorizedDocs, schemaFields, input);
+    const evaluated = evaluateViewQueryOnDocuments(authorizedDocs, schemaFields, input);
+    return {
+      ...evaluated,
+      hasMore:
+        evaluated.offset + evaluated.documents.length < evaluated.totalCount || scanTruncated,
+    };
   }
 }

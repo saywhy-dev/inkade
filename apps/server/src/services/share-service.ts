@@ -33,6 +33,7 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
   getAllWorkspaceSpaces,
+  iterateDocumentSummaryBatches,
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   type LoadAuthorizedDocumentDeps,
@@ -254,28 +255,33 @@ export class ShareService {
 
     const publicDocs: DocumentSummary[] = [];
     if (tokenByDocId.size > 0) {
-      const workspaceDocs = await this.documentRepo.listDocumentSummaries(workspaceId, {
+      const matchedDocIds = new Set<DocumentId>();
+      for await (const batch of iterateDocumentSummaryBatches(this.documentRepo, workspaceId, {
         includeTrashed: false,
         includeSystem: false,
-        limit: null,
-      });
-      for (const candidate of workspaceDocs) {
-        if (
-          candidate.trashedAt !== null ||
-          isSystemInternalDocument(candidate) ||
-          !tokenByDocId.has(candidate.id)
-        ) {
-          continue;
+      })) {
+        for (const candidate of batch) {
+          if (
+            candidate.trashedAt !== null ||
+            isSystemInternalDocument(candidate) ||
+            !tokenByDocId.has(candidate.id)
+          ) {
+            continue;
+          }
+          matchedDocIds.add(candidate.id);
+          const safeProperties: Record<string, unknown> = {};
+          for (const [key, val] of Object.entries(candidate.properties ?? {})) {
+            if (INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || key.startsWith("_")) continue;
+            safeProperties[key] = val;
+          }
+          publicDocs.push({
+            ...candidate,
+            properties: safeProperties,
+          });
         }
-        const safeProperties: Record<string, unknown> = {};
-        for (const [key, val] of Object.entries(candidate.properties ?? {})) {
-          if (INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || key.startsWith("_")) continue;
-          safeProperties[key] = val;
+        if (matchedDocIds.size >= tokenByDocId.size) {
+          break;
         }
-        publicDocs.push({
-          ...candidate,
-          properties: safeProperties,
-        });
       }
     }
 

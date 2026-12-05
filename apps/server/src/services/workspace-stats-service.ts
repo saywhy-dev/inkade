@@ -1,8 +1,9 @@
 import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   evaluateScopeAccess,
-  formatUtcIsoDate,
+  formatLocalIsoDate,
   resolveAllowedSpaceIds,
+  shiftLocalCalendarDate,
   type DocumentId,
   type Space,
   type StorageBucketsResponse,
@@ -18,14 +19,12 @@ import {
   type WorkspaceSummaryDocRow,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
-import { getAllWorkspaceSpaces } from "./scope-guard.ts";
+import { getAllWorkspaceSpaces, iterateDocumentSummaryBatches } from "./scope-guard.ts";
 
-function buildRecentDateKeys(days = 90): string[] {
+export function buildRecentDateKeys(days = 90, now: Date = new Date()): string[] {
   const result: string[] = [];
-  const today = new Date();
-  const baseUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
   for (let i = days - 1; i >= 0; i--) {
-    result.push(formatUtcIsoDate(new Date(baseUtc - i * 86_400_000)));
+    result.push(formatLocalIsoDate(shiftLocalCalendarDate(now, -i)));
   }
   return result;
 }
@@ -52,7 +51,7 @@ export interface WorkspaceStatsServiceRepos {
 export class WorkspaceStatsService {
   constructor(private readonly repos: WorkspaceStatsServiceRepos) {}
 
-  async getSummary(principal: Principal): Promise<WorkspaceSummary> {
+  async getSummary(principal: Principal, now: Date = new Date()): Promise<WorkspaceSummary> {
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const filter = buildScopeFilter(principal, allSpaces);
     const [summaryDocs, attentionItems] = filter.isEmpty
@@ -144,7 +143,7 @@ export class WorkspaceStatsService {
       failedBriefingsCount++;
     }
 
-    const dateKeys = buildRecentDateKeys(90);
+    const dateKeys = buildRecentDateKeys(90, now);
     const dailyActivity = dateKeys.map((date) => {
       const doc = dailyDocByDate.get(date);
       if (!doc) {
@@ -211,27 +210,30 @@ export class WorkspaceStatsService {
 
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const filter = buildScopeFilter(principal, allSpaces);
-    const allDocs = filter.isEmpty
-      ? []
-      : await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
+    const visibleDocIds = new Set<DocumentId>();
+    if (!filter.isEmpty) {
+      for await (const batch of iterateDocumentSummaryBatches(
+        this.repos.documentRepo,
+        principal.workspaceId,
+        {
           spaceIds: filter.spaceIds,
           allowedKinds: filter.allowedKinds,
           tagAllowlist: filter.tagAllowlist,
           includeTrashed: true,
-          limit: null,
-        });
-
-    const visibleDocIds = new Set<DocumentId>();
-    for (const doc of allDocs) {
-      if (
-        evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        ).allowed
-      ) {
-        visibleDocIds.add(doc.id);
+        },
+      )) {
+        for (const doc of batch) {
+          if (
+            evaluateScopeAccess(
+              principal.scope,
+              "read",
+              { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+              allSpaces,
+            ).allowed
+          ) {
+            visibleDocIds.add(doc.id);
+          }
+        }
       }
     }
 

@@ -15,7 +15,13 @@ import {
   type TokenScope,
   type WorkspaceId,
 } from "@inkade/core";
-import type { DocumentRepo, OutlineRepo, SpaceRepo } from "@inkade/db";
+import type {
+  DocumentRepo,
+  ListDocumentsOptions,
+  OutlineRepo,
+  SpaceRepo,
+  TransactionRunner,
+} from "@inkade/db";
 import type { Principal } from "../types.ts";
 
 declare const AUTHORIZED_SCOPE_BRAND: unique symbol;
@@ -210,6 +216,114 @@ export async function resolveOutlineNodeDocumentId(
   return documentId;
 }
 
+export const DEFAULT_SUMMARY_BATCH_SIZE = 200;
+export const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
+
+export function resolveTransactionRunner(
+  explicitTx: TransactionRunner | undefined,
+  ...repos: readonly unknown[]
+): TransactionRunner | undefined {
+  if (explicitTx) return explicitTx;
+  for (const repo of repos) {
+    if (!repo || typeof repo !== "object") continue;
+    const ctx = (repo as { readonly ctx?: unknown }).ctx;
+    if (!ctx || typeof ctx !== "object") continue;
+    const tx = (ctx as { readonly tx?: unknown }).tx;
+    if (
+      tx &&
+      typeof tx === "object" &&
+      typeof (tx as TransactionRunner).runInTx === "function" &&
+      typeof (tx as TransactionRunner).runAtomic === "function"
+    ) {
+      return tx as TransactionRunner;
+    }
+  }
+  return undefined;
+}
+
+export interface IterateDocumentSummaryBatchesOptions
+  extends Omit<ListDocumentsOptions, "limit" | "offset"> {
+  readonly batchSize?: number | undefined;
+  readonly maxDocuments?: number | undefined;
+  readonly startOffset?: number | undefined;
+  readonly onTruncated?: (() => void) | undefined;
+}
+
+/**
+ * Paginates `DocumentRepo.listDocumentSummaries` in bounded SQL batches so callers never issue
+ * unbounded `limit: null` full-table scans.
+ */
+export async function* iterateDocumentSummaryBatches(
+  documentRepo: DocumentRepo,
+  workspaceId: WorkspaceId,
+  options: IterateDocumentSummaryBatchesOptions = {},
+): AsyncGenerator<readonly DocumentSummary[], void, undefined> {
+  const batchSize = Math.max(1, Math.min(options.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE, 500));
+  const maxDocuments =
+    options.maxDocuments !== undefined
+      ? Math.max(0, options.maxDocuments)
+      : DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN;
+  if (maxDocuments === 0) return;
+
+  const {
+    batchSize: _bs,
+    maxDocuments: _md,
+    startOffset,
+    onTruncated,
+    ...repoOptions
+  } = options;
+  let offset = Math.max(0, startOffset ?? 0);
+  const seenIds = new Set<DocumentId>();
+  let yieldedCount = 0;
+
+  while (true) {
+    const remaining = maxDocuments - yieldedCount;
+    if (remaining <= 0) {
+      onTruncated?.();
+      return;
+    }
+    const pageLimit = Math.min(batchSize, remaining);
+    const batch = await documentRepo.listDocumentSummaries(workspaceId, {
+      ...repoOptions,
+      limit: pageLimit,
+      offset,
+    });
+    if (batch.length === 0) {
+      return;
+    }
+
+    const fresh: DocumentSummary[] = [];
+    for (const doc of batch) {
+      if (seenIds.has(doc.id)) continue;
+      seenIds.add(doc.id);
+      fresh.push(doc);
+    }
+
+    if (fresh.length > 0) {
+      yieldedCount += fresh.length;
+      yield fresh;
+    }
+
+    if (batch.length < pageLimit) {
+      return;
+    }
+    offset += batch.length;
+    if (yieldedCount >= maxDocuments) {
+      if (onTruncated) {
+        const probe = await documentRepo.listDocumentSummaries(workspaceId, {
+          ...repoOptions,
+          limit: 1,
+          offset,
+        });
+        if (probe.length > 0) {
+          onTruncated();
+        }
+      }
+      return;
+    }
+  }
+}
+
 export interface ListAuthorizedSummariesDeps {
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
@@ -226,6 +340,8 @@ export interface ListAuthorizedSummariesQuery {
   readonly includeSystem?: boolean | undefined;
   readonly limit?: number | null | undefined;
   readonly offset?: number | undefined;
+  readonly batchSize?: number | undefined;
+  readonly maxDocuments?: number | undefined;
 }
 
 export interface ListAuthorizedSummariesResult {
@@ -234,11 +350,15 @@ export interface ListAuthorizedSummariesResult {
   readonly documents: readonly DocumentSummary[];
 }
 
-export async function listAuthorizedSummaries(
+export interface ScanAuthorizedSummariesResult extends ListAuthorizedSummariesResult {
+  readonly truncated: boolean;
+}
+
+async function prepareAuthorizedSummaryQuery(
   deps: ListAuthorizedSummariesDeps,
   principal: Principal,
-  query: ListAuthorizedSummariesQuery = {},
-): Promise<ListAuthorizedSummariesResult> {
+  query: ListAuthorizedSummariesQuery,
+) {
   const allSpaces =
     query.allSpaces ??
     (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
@@ -263,28 +383,22 @@ export async function listAuthorizedSummaries(
     (resolvedSpaceIds !== undefined && resolvedSpaceIds.length === 0) ||
     (allowedKinds !== undefined && allowedKinds.length === 0);
 
-  if (isEmpty) {
-    return {
-      allSpaces,
-      spaceIds: resolvedSpaceIds,
-      documents: [],
-    };
-  }
-
-  const candidates = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
-    spaceIds: resolvedSpaceIds,
-    ...(query.kind !== undefined ? { kind: query.kind } : {}),
+  return {
+    allSpaces,
+    resolvedSpaceIds,
     allowedKinds,
-    ...(query.tag !== undefined ? { tag: query.tag } : {}),
     tagAllowlist,
-    ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
-    includeTrashed: query.includeTrashed ?? false,
-    includeSystem: query.includeSystem ?? false,
-    limit: query.limit !== undefined ? query.limit : null,
-    ...(query.offset !== undefined ? { offset: query.offset } : {}),
-  });
+    isEmpty,
+  };
+}
 
-  const documents = candidates.filter((doc) => {
+function filterAuthorizedBatch(
+  batch: readonly DocumentSummary[],
+  principal: Principal,
+  allSpaces: readonly Space[],
+  query: Pick<ListAuthorizedSummariesQuery, "includeTrashed" | "includeSystem">,
+): DocumentSummary[] {
+  return batch.filter((doc) => {
     if (!query.includeTrashed && doc.trashedAt !== null) return false;
     if (!query.includeSystem && isSystemInternalDocument(doc)) return false;
     return evaluateScopeAccess(
@@ -294,10 +408,109 @@ export async function listAuthorizedSummaries(
       allSpaces,
     ).allowed;
   });
+}
+
+export async function scanAuthorizedSummaries(
+  deps: ListAuthorizedSummariesDeps,
+  principal: Principal,
+  query: Omit<ListAuthorizedSummariesQuery, "limit"> = {},
+): Promise<ScanAuthorizedSummariesResult> {
+  const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
+  if (prepared.isEmpty) {
+    return {
+      allSpaces: prepared.allSpaces,
+      spaceIds: prepared.resolvedSpaceIds,
+      documents: [],
+      truncated: false,
+    };
+  }
+
+  let truncated = false;
+  const documents: DocumentSummary[] = [];
+  for await (const batch of iterateDocumentSummaryBatches(
+    deps.documentRepo,
+    principal.workspaceId,
+    {
+      spaceIds: prepared.resolvedSpaceIds,
+      ...(query.kind !== undefined ? { kind: query.kind } : {}),
+      allowedKinds: prepared.allowedKinds,
+      ...(query.tag !== undefined ? { tag: query.tag } : {}),
+      tagAllowlist: prepared.tagAllowlist,
+      ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
+      includeTrashed: query.includeTrashed ?? false,
+      includeSystem: query.includeSystem ?? false,
+      ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
+      ...(query.batchSize !== undefined ? { batchSize: query.batchSize } : {}),
+      ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
+      onTruncated: () => {
+        truncated = true;
+      },
+    },
+  )) {
+    const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
+    documents.push(...authorized);
+  }
 
   return {
-    allSpaces,
-    spaceIds: resolvedSpaceIds,
+    allSpaces: prepared.allSpaces,
+    spaceIds: prepared.resolvedSpaceIds,
+    documents,
+    truncated,
+  };
+}
+
+export async function listAuthorizedSummaries(
+  deps: ListAuthorizedSummariesDeps,
+  principal: Principal,
+  query: ListAuthorizedSummariesQuery = {},
+): Promise<ListAuthorizedSummariesResult> {
+  const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
+  if (prepared.isEmpty || query.limit === 0) {
+    return {
+      allSpaces: prepared.allSpaces,
+      spaceIds: prepared.resolvedSpaceIds,
+      documents: [],
+    };
+  }
+
+  const explicitLimit =
+    query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
+  const documents: DocumentSummary[] = [];
+
+  for await (const batch of iterateDocumentSummaryBatches(
+    deps.documentRepo,
+    principal.workspaceId,
+    {
+      spaceIds: prepared.resolvedSpaceIds,
+      ...(query.kind !== undefined ? { kind: query.kind } : {}),
+      allowedKinds: prepared.allowedKinds,
+      ...(query.tag !== undefined ? { tag: query.tag } : {}),
+      tagAllowlist: prepared.tagAllowlist,
+      ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
+      includeTrashed: query.includeTrashed ?? false,
+      includeSystem: query.includeSystem ?? false,
+      ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
+      batchSize:
+        explicitLimit !== undefined
+          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
+          : query.batchSize,
+      ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
+    },
+  )) {
+    const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
+    documents.push(...authorized);
+    if (explicitLimit !== undefined && documents.length >= explicitLimit) {
+      return {
+        allSpaces: prepared.allSpaces,
+        spaceIds: prepared.resolvedSpaceIds,
+        documents: documents.slice(0, explicitLimit),
+      };
+    }
+  }
+
+  return {
+    allSpaces: prepared.allSpaces,
+    spaceIds: prepared.resolvedSpaceIds,
     documents,
   };
 }

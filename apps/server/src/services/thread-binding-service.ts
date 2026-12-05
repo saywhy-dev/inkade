@@ -13,7 +13,7 @@ import {
   type ClaimThreadBindingInput,
   type CreateThreadBindingInput,
   type DocumentId,
-  type DocumentSummary,
+  type DocumentRecord,
   type HumanDecisionUrgency,
   type OutlineNodeId,
   type SteerThreadBindingInput,
@@ -25,6 +25,7 @@ import type {
   ListThreadBindingsOptions,
   SpaceRepo,
   ThreadBindingRepo,
+  TransactionRunner,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -35,6 +36,7 @@ import {
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   resolvePrincipalActorKey,
+  resolveTransactionRunner,
   SlidingWindowRateLimiter,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
@@ -44,6 +46,7 @@ export const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
 export const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface ThreadBindingServiceRepos {
+  readonly tx?: TransactionRunner | undefined;
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
@@ -78,6 +81,19 @@ export class ThreadBindingService {
     };
   }
 
+  private get tx(): TransactionRunner | undefined {
+    return resolveTransactionRunner(
+      this.repos.tx,
+      this.repos.threadBindingRepo,
+      this.repos.documentRepo,
+    );
+  }
+
+  private runInTx<T>(fn: () => Promise<T>): Promise<T> {
+    const runner = this.tx;
+    return runner ? runner.runInTx(fn) : fn();
+  }
+
   async listBindings(
     principal: Principal,
     options?: ListThreadBindingsOptions,
@@ -99,12 +115,20 @@ export class ThreadBindingService {
     const bindings = await this.repos.threadBindingRepo.listThreadBindings(principal.workspaceId, options);
     if (bindings.length === 0) return [];
 
-    // Single batch lookup for active documents to avoid N+1 queries and include documentTitle.
-    const docs = await this.repos.documentRepo.listDocumentSummaries(principal.workspaceId, {
-      includeSystem: true,
-      limit: null,
-    });
-    const docCache = new Map<DocumentId, DocumentSummary>(docs.map((doc) => [doc.id, doc]));
+    // Fetch only the unique bound documents in bounded chunks instead of scanning the entire workspace.
+    const uniqueDocIds = [...new Set(bindings.map((b) => b.documentId))];
+    const docCache = new Map<DocumentId, DocumentRecord>();
+    for (let i = 0; i < uniqueDocIds.length; i += 50) {
+      const chunk = uniqueDocIds.slice(i, i + 50);
+      const loaded = await Promise.all(
+        chunk.map((docId) => this.repos.documentRepo.getDocumentById(principal.workspaceId, docId)),
+      );
+      for (const doc of loaded) {
+        if (doc) {
+          docCache.set(doc.id, doc);
+        }
+      }
+    }
 
     const visibleBindings: AdeThreadBinding[] = [];
     for (const binding of bindings) {
@@ -450,26 +474,44 @@ export class ThreadBindingService {
     bindingId: ThreadBindingId,
     input: ClaimThreadBindingInput,
   ): Promise<AdeThreadBinding> {
-    const binding = await this.repos.threadBindingRepo.getThreadBindingById(principal.workspaceId, bindingId);
-    if (!binding) {
-      throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
-    }
+    const { doc, claimed, transferredWakes } = await this.runInTx(async () => {
+      const binding = await this.repos.threadBindingRepo.getThreadBindingById(
+        principal.workspaceId,
+        bindingId,
+      );
+      if (!binding) {
+        throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
+      }
 
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      "append",
-    );
+      const { doc } = await loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        "append",
+      );
 
-    const claimed = await this.repos.threadBindingRepo.claimThreadBinding(principal.workspaceId, bindingId, input);
+      const claimed = await this.repos.threadBindingRepo.claimThreadBinding(
+        principal.workspaceId,
+        bindingId,
+        input,
+      );
+      const transferredWakes = this.wakeService
+        ? await this.wakeService.claimUnownedForBinding(principal, claimed, {
+            deferPublish: true,
+          })
+        : [];
+      return { doc, claimed, transferredWakes };
+    });
+
     publishDocumentEntityChanged(this.sseHub, principal, doc, {
       entity: "thread_binding",
       action: "claimed",
       entityId: claimed.id,
       relatedDocumentId: doc.id,
     });
-    await this.wakeService?.claimUnownedForBinding(principal, claimed);
+    if (transferredWakes.length > 0 && this.wakeService) {
+      this.wakeService.publishTransferredWakes(doc, principal, transferredWakes);
+    }
     return claimed;
   }
 

@@ -66,7 +66,23 @@ interface OramaBucket {
   readonly db: AnyOrama;
   readonly docChunkIds: Map<string, string[]>;
   hydrated: boolean;
+}
+
+interface BufferedOramaWrite {
+  readonly type: "upsert" | "remove";
+  readonly docId: DocumentId;
+  readonly entries?: readonly OramaChunkEntry[] | undefined;
+}
+
+interface OramaBucketSlot {
+  readonly key: string;
+  readonly workspaceId: WorkspaceId;
+  readonly modelKey: string;
+  readonly dimensions: number;
+  liveBucket: OramaBucket | null;
   opTail: Promise<void>;
+  rebuildTail: Promise<void>;
+  readonly activeRebuildBuffers: Set<BufferedOramaWrite[]>;
 }
 
 function createCjkTokenizer(): Tokenizer {
@@ -81,19 +97,37 @@ function createCjkTokenizer(): Tokenizer {
   };
 }
 
+function toOramaDocShape(entry: OramaChunkEntry): OramaDocShape {
+  return {
+    id: entry.chunk.id,
+    chunkId: entry.chunk.id,
+    docId: entry.chunk.docId,
+    spaceId: entry.spaceId,
+    kind: entry.kind,
+    tags: [...entry.tags],
+    title: entry.title,
+    headingPath: entry.chunk.headingPath ?? "",
+    nodeId: entry.chunk.nodeId ?? "",
+    snippet: entry.chunk.snippet,
+    contentText: entry.chunk.contentText,
+    updatedAt: entry.chunk.updatedAt,
+    embedding: [...entry.vector],
+  };
+}
+
 /**
  * Pure-TS `@orama/orama` hybrid BM25 + dense vector index partitioned by
  * `(workspaceId, modelKey, dimensions)`. Works cleanly on macOS/Linux/Windows
  * with zero native SQLite loadExtension requirements.
  */
 export class OramaIndexService {
-  private readonly buckets = new Map<string, OramaBucket>();
+  private readonly slots = new Map<string, OramaBucketSlot>();
 
   private bucketKey(workspaceId: WorkspaceId, modelKey: string, dimensions: number): string {
-    return `${workspaceId}::${modelKey}::${dimensions}`;
+    return `${workspaceId}::${modelKey}::${Math.max(1, Math.floor(dimensions))}`;
   }
 
-  private createBucket(
+  private createEmptyBucket(
     workspaceId: WorkspaceId,
     modelKey: string,
     dimensions: number,
@@ -120,7 +154,7 @@ export class OramaIndexService {
       },
     });
     const key = this.bucketKey(workspaceId, modelKey, dim);
-    const bucket: OramaBucket = {
+    return {
       key,
       workspaceId,
       modelKey,
@@ -128,39 +162,84 @@ export class OramaIndexService {
       db,
       docChunkIds: new Map<string, string[]>(),
       hydrated: false,
-      opTail: Promise.resolve(),
     };
-    this.buckets.set(key, bucket);
-    return bucket;
   }
 
-  private getOrCreateBucket(
+  private getOrCreateSlot(
     workspaceId: WorkspaceId,
     modelKey: string,
     dimensions: number,
-  ): OramaBucket {
-    const key = this.bucketKey(workspaceId, modelKey, Math.max(1, Math.floor(dimensions)));
-    return this.buckets.get(key) ?? this.createBucket(workspaceId, modelKey, dimensions);
+  ): OramaBucketSlot {
+    const dim = Math.max(1, Math.floor(dimensions));
+    const key = this.bucketKey(workspaceId, modelKey, dim);
+    const existing = this.slots.get(key);
+    if (existing) return existing;
+    const slot: OramaBucketSlot = {
+      key,
+      workspaceId,
+      modelKey,
+      dimensions: dim,
+      liveBucket: null,
+      opTail: Promise.resolve(),
+      rebuildTail: Promise.resolve(),
+      activeRebuildBuffers: new Set<BufferedOramaWrite[]>(),
+    };
+    this.slots.set(key, slot);
+    return slot;
   }
 
-  private runSerialized<T>(bucket: OramaBucket, fn: () => Promise<T>): Promise<T> {
-    const next = bucket.opTail.then(fn, fn);
-    bucket.opTail = next.then(
+  private runOnSlotOpTail<T>(slot: OramaBucketSlot, fn: () => Promise<T>): Promise<T> {
+    const next = slot.opTail.then(fn, fn);
+    slot.opTail = next.then(
       () => undefined,
       () => undefined,
     );
     return next;
   }
 
+  private runOnSlotRebuildTail<T>(slot: OramaBucketSlot, fn: () => Promise<T>): Promise<T> {
+    const next = slot.rebuildTail.then(fn, fn);
+    slot.rebuildTail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  private async removeDocFromBucket(bucket: OramaBucket, docId: DocumentId): Promise<void> {
+    const oldIds = bucket.docChunkIds.get(docId);
+    if (oldIds && oldIds.length > 0) {
+      await removeMultiple(bucket.db, oldIds);
+      bucket.docChunkIds.delete(docId);
+    }
+  }
+
+  private async applyUpsertToBucket(
+    bucket: OramaBucket,
+    docId: DocumentId,
+    entries: readonly OramaChunkEntry[],
+  ): Promise<void> {
+    await this.removeDocFromBucket(bucket, docId);
+    const valid = entries.filter((e) => e.vector.length === bucket.dimensions);
+    if (valid.length > 0) {
+      const docs = valid.map(toOramaDocShape);
+      await insertMultiple(bucket.db, docs, 100);
+      bucket.docChunkIds.set(
+        docId,
+        valid.map((e) => e.chunk.id),
+      );
+    }
+  }
+
   isBucketHydrated(workspaceId: WorkspaceId, modelKey: string, dimensions: number): boolean {
-    const key = this.bucketKey(workspaceId, modelKey, Math.max(1, Math.floor(dimensions)));
-    return this.buckets.get(key)?.hydrated ?? false;
+    const key = this.bucketKey(workspaceId, modelKey, dimensions);
+    return this.slots.get(key)?.liveBucket?.hydrated ?? false;
   }
 
   hasAnyHydratedForModel(workspaceId: WorkspaceId, modelKey: string): boolean {
     const prefix = `${workspaceId}::${modelKey}::`;
-    for (const [key, bucket] of this.buckets) {
-      if (key.startsWith(prefix) && bucket.hydrated) {
+    for (const [key, slot] of this.slots) {
+      if (key.startsWith(prefix) && slot.liveBucket?.hydrated) {
         return true;
       }
     }
@@ -169,9 +248,9 @@ export class OramaIndexService {
 
   getActiveDimensionsForModel(workspaceId: WorkspaceId, modelKey: string): number | null {
     const prefix = `${workspaceId}::${modelKey}::`;
-    for (const [key, bucket] of this.buckets) {
-      if (key.startsWith(prefix) && bucket.hydrated) {
-        return bucket.dimensions;
+    for (const [key, slot] of this.slots) {
+      if (key.startsWith(prefix) && slot.liveBucket?.hydrated) {
+        return slot.dimensions;
       }
     }
     return null;
@@ -183,33 +262,42 @@ export class OramaIndexService {
     dimensions: number,
     entries: readonly OramaChunkEntry[],
   ): Promise<void> {
-    const bucket = this.createBucket(workspaceId, modelKey, dimensions);
-    await this.runSerialized(bucket, async () => {
-      const valid = entries.filter((e) => e.vector.length === bucket.dimensions);
-      if (valid.length > 0) {
-        const docs: OramaDocShape[] = valid.map((e) => ({
-          id: e.chunk.id,
-          chunkId: e.chunk.id,
-          docId: e.chunk.docId,
-          spaceId: e.spaceId,
-          kind: e.kind,
-          tags: [...e.tags],
-          title: e.title,
-          headingPath: e.chunk.headingPath ?? "",
-          nodeId: e.chunk.nodeId ?? "",
-          snippet: e.chunk.snippet,
-          contentText: e.chunk.contentText,
-          updatedAt: e.chunk.updatedAt,
-          embedding: [...e.vector],
-        }));
-        await insertMultiple(bucket.db, docs, 250);
-        for (const e of valid) {
-          const list = bucket.docChunkIds.get(e.chunk.docId);
-          if (list) list.push(e.chunk.id);
-          else bucket.docChunkIds.set(e.chunk.docId, [e.chunk.id]);
+    const slot = this.getOrCreateSlot(workspaceId, modelKey, dimensions);
+    await this.runOnSlotRebuildTail(slot, async () => {
+      // Capture any concurrent upserts/removals arriving while the staging index hydrates off-line.
+      const writeBuffer: BufferedOramaWrite[] = [];
+      slot.activeRebuildBuffers.add(writeBuffer);
+      try {
+        const stagingBucket = this.createEmptyBucket(workspaceId, modelKey, slot.dimensions);
+        const valid = entries.filter((e) => e.vector.length === stagingBucket.dimensions);
+        if (valid.length > 0) {
+          const docs: OramaDocShape[] = valid.map(toOramaDocShape);
+          await insertMultiple(stagingBucket.db, docs, 250);
+          for (const e of valid) {
+            const list = stagingBucket.docChunkIds.get(e.chunk.docId);
+            if (list) list.push(e.chunk.id);
+            else stagingBucket.docChunkIds.set(e.chunk.docId, [e.chunk.id]);
+          }
         }
+
+        await this.runOnSlotOpTail(slot, async () => {
+          while (writeBuffer.length > 0) {
+            const batch = writeBuffer.splice(0, writeBuffer.length);
+            for (const op of batch) {
+              if (op.type === "remove") {
+                await this.removeDocFromBucket(stagingBucket, op.docId);
+              } else {
+                await this.applyUpsertToBucket(stagingBucket, op.docId, op.entries ?? []);
+              }
+            }
+          }
+          stagingBucket.hydrated = true;
+          slot.liveBucket = stagingBucket;
+          slot.activeRebuildBuffers.delete(writeBuffer);
+        });
+      } finally {
+        slot.activeRebuildBuffers.delete(writeBuffer);
       }
-      bucket.hydrated = true;
     });
   }
 
@@ -220,65 +308,50 @@ export class OramaIndexService {
     docId: DocumentId,
     entries: readonly OramaChunkEntry[],
   ): Promise<void> {
-    // Remove stale doc entries across any other dimension buckets for this workspace+model
-    for (const bucket of this.buckets.values()) {
+    const dim = Math.max(1, Math.floor(dimensions));
+    // Remove stale doc entries across any other dimension slots for this workspace+model
+    const staleSlotTasks: Promise<void>[] = [];
+    for (const slot of this.slots.values()) {
       if (
-        bucket.workspaceId === workspaceId &&
-        bucket.modelKey === modelKey &&
-        bucket.dimensions !== dimensions
+        slot.workspaceId === workspaceId &&
+        slot.modelKey === modelKey &&
+        slot.dimensions !== dim
       ) {
-        await this.removeFromBucket(bucket, docId);
+        staleSlotTasks.push(this.removeFromSlot(slot, docId));
       }
     }
+    if (staleSlotTasks.length > 0) {
+      await Promise.all(staleSlotTasks);
+    }
 
-    const bucket = this.getOrCreateBucket(workspaceId, modelKey, dimensions);
-    await this.runSerialized(bucket, async () => {
-      const oldIds = bucket.docChunkIds.get(docId);
-      if (oldIds && oldIds.length > 0) {
-        await removeMultiple(bucket.db, oldIds);
-        bucket.docChunkIds.delete(docId);
+    const slot = this.getOrCreateSlot(workspaceId, modelKey, dim);
+    await this.runOnSlotOpTail(slot, async () => {
+      for (const buffer of slot.activeRebuildBuffers) {
+        buffer.push({ type: "upsert", docId, entries });
       }
-      const valid = entries.filter((e) => e.vector.length === bucket.dimensions);
-      if (valid.length > 0) {
-        const docs = valid.map((e) => ({
-          id: e.chunk.id,
-          chunkId: e.chunk.id,
-          docId: e.chunk.docId,
-          spaceId: e.spaceId,
-          kind: e.kind,
-          tags: [...e.tags],
-          title: e.title,
-          headingPath: e.chunk.headingPath ?? "",
-          nodeId: e.chunk.nodeId ?? "",
-          snippet: e.chunk.snippet,
-          contentText: e.chunk.contentText,
-          updatedAt: e.chunk.updatedAt,
-          embedding: [...e.vector],
-        }));
-        await insertMultiple(bucket.db, docs, 100);
-        bucket.docChunkIds.set(
-          docId,
-          valid.map((e) => e.chunk.id),
-        );
-      }
+      const bucket =
+        slot.liveBucket ??
+        (slot.liveBucket = this.createEmptyBucket(workspaceId, modelKey, dim));
+      await this.applyUpsertToBucket(bucket, docId, entries);
     });
   }
 
-  private async removeFromBucket(bucket: OramaBucket, docId: DocumentId): Promise<void> {
-    await this.runSerialized(bucket, async () => {
-      const oldIds = bucket.docChunkIds.get(docId);
-      if (oldIds && oldIds.length > 0) {
-        await removeMultiple(bucket.db, oldIds);
-        bucket.docChunkIds.delete(docId);
+  private async removeFromSlot(slot: OramaBucketSlot, docId: DocumentId): Promise<void> {
+    await this.runOnSlotOpTail(slot, async () => {
+      for (const buffer of slot.activeRebuildBuffers) {
+        buffer.push({ type: "remove", docId });
+      }
+      if (slot.liveBucket) {
+        await this.removeDocFromBucket(slot.liveBucket, docId);
       }
     });
   }
 
   async removeDocument(workspaceId: WorkspaceId, docId: DocumentId): Promise<void> {
     const tasks: Promise<void>[] = [];
-    for (const bucket of this.buckets.values()) {
-      if (bucket.workspaceId === workspaceId) {
-        tasks.push(this.removeFromBucket(bucket, docId));
+    for (const slot of this.slots.values()) {
+      if (slot.workspaceId === workspaceId) {
+        tasks.push(this.removeFromSlot(slot, docId));
       }
     }
     await Promise.all(tasks);
@@ -301,14 +374,18 @@ export class OramaIndexService {
       return [];
     }
 
-    const bucket = this.buckets.get(
-      this.bucketKey(params.workspaceId, params.modelKey, Math.max(1, Math.floor(params.dimensions))),
+    const slot = this.slots.get(
+      this.bucketKey(params.workspaceId, params.modelKey, params.dimensions),
     );
-    if (!bucket || bucket.docChunkIds.size === 0) {
+    if (!slot) {
       return [];
     }
 
-    return this.runSerialized(bucket, async () => {
+    return this.runOnSlotOpTail(slot, async () => {
+      const bucket = slot.liveBucket;
+      if (!bucket || bucket.docChunkIds.size === 0) {
+        return [];
+      }
       const where: Record<string, unknown> = {
         docId: { in: [...params.authorizedDocIds] },
       };

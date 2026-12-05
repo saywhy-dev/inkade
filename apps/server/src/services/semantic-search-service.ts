@@ -86,6 +86,11 @@ export class SemanticSearchService {
   private readonly logger: ServerLogger | undefined;
   readonly oramaIndex: OramaIndexService;
   private readonly pendingJobs = new Map<string, Promise<void>>();
+  private readonly dirtyDocsByWorkspace = new Map<WorkspaceId, Set<DocumentId>>();
+  private readonly docOpTails = new Map<string, Promise<void>>();
+  private readonly dirtyWorkspaces = new Set<WorkspaceId>();
+  private readonly postReindexDirtyDocs = new Map<WorkspaceId, Set<DocumentId>>();
+  private readonly inFlightReindex = new Map<WorkspaceId, Promise<ReindexSearchResult>>();
   private readonly centroidCache = new CentroidLruCache();
   private readonly reindexProgress = new Map<WorkspaceId, ReindexProgressState>();
 
@@ -156,7 +161,45 @@ export class SemanticSearchService {
     });
   }
 
-  async indexDocument(
+  private markDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): void {
+    let dirtySet = this.dirtyDocsByWorkspace.get(workspaceId);
+    if (!dirtySet) {
+      dirtySet = new Set<DocumentId>();
+      this.dirtyDocsByWorkspace.set(workspaceId, dirtySet);
+    }
+    dirtySet.add(documentId);
+  }
+
+  private clearDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): void {
+    const dirtySet = this.dirtyDocsByWorkspace.get(workspaceId);
+    if (!dirtySet) return;
+    dirtySet.delete(documentId);
+    if (dirtySet.size === 0) {
+      this.dirtyDocsByWorkspace.delete(workspaceId);
+    }
+  }
+
+  private isDocDirty(workspaceId: WorkspaceId, documentId: DocumentId): boolean {
+    return this.dirtyDocsByWorkspace.get(workspaceId)?.has(documentId) ?? false;
+  }
+
+  private runSerializedDocOp<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.docOpTails.get(key) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const cleanup = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.docOpTails.set(key, cleanup);
+    void cleanup.then(() => {
+      if (this.docOpTails.get(key) === cleanup) {
+        this.docOpTails.delete(key);
+      }
+    });
+    return next;
+  }
+
+  private async indexDocumentUnlocked(
     doc: DocumentRecord,
     outlineNodes?: readonly OutlineNode[],
   ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
@@ -173,23 +216,53 @@ export class SemanticSearchService {
     });
   }
 
+  async indexDocument(
+    doc: DocumentRecord,
+    outlineNodes?: readonly OutlineNode[],
+  ): Promise<{ readonly skipped: boolean; readonly chunksCount: number }> {
+    const key = `${doc.workspaceId}:${doc.id}`;
+    return this.runSerializedDocOp(key, () => this.indexDocumentUnlocked(doc, outlineNodes));
+  }
+
   scheduleIndexDocument(workspaceId: WorkspaceId, documentId: DocumentId): void {
+    if (this.inFlightReindex.has(workspaceId)) {
+      let postDirty = this.postReindexDirtyDocs.get(workspaceId);
+      if (!postDirty) {
+        postDirty = new Set<DocumentId>();
+        this.postReindexDirtyDocs.set(workspaceId, postDirty);
+      }
+      postDirty.add(documentId);
+    }
+
     const key = `${workspaceId}:${documentId}`;
-    if (this.pendingJobs.has(key)) return;
+    if (this.pendingJobs.has(key)) {
+      this.markDocDirty(workspaceId, documentId);
+      return;
+    }
 
     const job = (async () => {
       try {
-        const doc = await this.repos.documentRepo.getDocumentById(workspaceId, documentId);
-        if (!doc) {
-          await this.repos.ragIndexRepo.deleteDocumentChunks(workspaceId, documentId);
-          await this.oramaIndex.removeDocument(workspaceId, documentId);
-          this.centroidCache.evictDocument(workspaceId, documentId);
-          return;
+        let shouldRun = true;
+        while (shouldRun) {
+          this.clearDocDirty(workspaceId, documentId);
+          try {
+            await this.runSerializedDocOp(key, async () => {
+              const doc = await this.repos.documentRepo.getDocumentById(workspaceId, documentId);
+              if (!doc) {
+                await this.repos.ragIndexRepo.deleteDocumentChunks(workspaceId, documentId);
+                await this.oramaIndex.removeDocument(workspaceId, documentId);
+                this.centroidCache.evictDocument(workspaceId, documentId);
+                return;
+              }
+              await this.indexDocumentUnlocked(doc);
+            });
+          } catch (err) {
+            this.logger?.warn({ err, workspaceId, documentId }, "Background embedding indexing failed");
+          }
+          shouldRun = this.isDocDirty(workspaceId, documentId);
         }
-        await this.indexDocument(doc);
-      } catch (err) {
-        this.logger?.warn({ err, workspaceId, documentId }, "Background embedding indexing failed");
       } finally {
+        this.clearDocDirty(workspaceId, documentId);
         this.pendingJobs.delete(key);
       }
     })();
@@ -198,14 +271,59 @@ export class SemanticSearchService {
   }
 
   async reindexWorkspace(principal: Principal): Promise<ReindexSearchResult> {
-    const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
-    return reindexWorkspaceDocuments({
-      repos: this.repos,
-      principal,
-      embedder,
-      reindexProgress: this.reindexProgress,
-      indexDoc: (doc) => this.indexDocument(doc),
-    });
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    assertAdminPrincipal(principal, allSpaces);
+
+    const existing = this.inFlightReindex.get(principal.workspaceId);
+    if (existing) {
+      this.dirtyWorkspaces.add(principal.workspaceId);
+      return existing;
+    }
+
+    const run = (async (): Promise<ReindexSearchResult> => {
+      try {
+        let lastResult!: ReindexSearchResult;
+        do {
+          this.dirtyWorkspaces.delete(principal.workspaceId);
+          const embedder = await this.resolveActiveEmbedder(principal.workspaceId);
+          lastResult = await reindexWorkspaceDocuments({
+            repos: this.repos,
+            principal,
+            embedder,
+            reindexProgress: this.reindexProgress,
+            indexDoc: (doc) => this.indexDocument(doc),
+          });
+          const postDirty = this.postReindexDirtyDocs.get(principal.workspaceId);
+          if (postDirty && postDirty.size > 0) {
+            const dirtyIds = [...postDirty];
+            postDirty.clear();
+            for (const docId of dirtyIds) {
+              await this.runSerializedDocOp(`${principal.workspaceId}:${docId}`, async () => {
+                const freshDoc = await this.repos.documentRepo.getDocumentById(
+                  principal.workspaceId,
+                  docId,
+                );
+                if (!freshDoc) {
+                  await this.repos.ragIndexRepo.deleteDocumentChunks(principal.workspaceId, docId);
+                  await this.oramaIndex.removeDocument(principal.workspaceId, docId);
+                  this.centroidCache.evictDocument(principal.workspaceId, docId);
+                  return;
+                }
+                await this.indexDocumentUnlocked(freshDoc);
+              });
+            }
+          }
+        } while (this.dirtyWorkspaces.has(principal.workspaceId));
+        return lastResult;
+      } finally {
+        this.dirtyWorkspaces.delete(principal.workspaceId);
+        this.postReindexDirtyDocs.delete(principal.workspaceId);
+        this.inFlightReindex.delete(principal.workspaceId);
+      }
+    })();
+
+    this.inFlightReindex.set(principal.workspaceId, run);
+    return run;
   }
 
   async searchChunks(
