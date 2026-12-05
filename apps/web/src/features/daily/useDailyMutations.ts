@@ -18,7 +18,7 @@ import {
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
+import { type DailyOutlineResponse, OutlineBatchChunkError, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { AgentComposerSubmitPayload } from "../agents/AgentComposerPanel.tsx";
@@ -28,8 +28,9 @@ import { useCallback, useMemo } from "react";
 import type { TaskSchedulePatch } from "../tasks/TaskSchedulePopover.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import {
-  buildClonedSubtreeBatchOps,
+  buildClonedSubtreesBatchOps,
   computeDeferTargetDate,
+  runDailyOutlineBatchWithRecovery,
   withDailyReviewedAt,
 } from "../shell/daily-studio.ts";
 
@@ -139,28 +140,65 @@ export function useDailyMutations({
       target: OutlineDeferTarget,
     ): Promise<{ readonly targetDocId: DocumentId; readonly targetDate: string } | void> => {
       const targetDate = computeDeferTargetDate(sourceDate, target);
+      const invalidateTargetAndWorkspace = () => {
+        void queryClient.invalidateQueries({
+          queryKey: inkadeQueryKeys.dailyOutline(targetDate),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: inkadeQueryKeys.documents({ kind: "outline" }),
+        });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+      };
+
+      let targetDocId: DocumentId;
+      let clonedSourceNodeIds: readonly OutlineNodeId[];
       try {
         const latestSourceNodes =
           queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate))
             ?.nodes ?? sourceNodes;
         const targetDaily = await client.documents.getDaily(targetDate);
-        const targetDocId = targetDaily.document.id;
-        const ops = buildClonedSubtreeBatchOps(latestSourceNodes, node);
-        if (ops.length > 0) {
+        targetDocId = targetDaily.document.id;
+        const cloned = buildClonedSubtreesBatchOps(latestSourceNodes, [node], {
+          targetScheduledDate: targetDate,
+          tempIdPrefix: "defer",
+        });
+        clonedSourceNodeIds = cloned.clonedSourceNodeIds;
+        if (cloned.operations.length > 0) {
           await client.outlineNodes.batch({
             documentId: targetDocId,
-            operations: [...ops],
+            operations: [...cloned.operations],
           });
         }
+      } catch (err) {
+        if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
+          queryClient.setQueryData<DailyOutlineResponse>(
+            inkadeQueryKeys.dailyOutline(targetDate),
+            (prev) => (prev ? { ...prev, nodes: err.partialResult.nodes } : prev),
+          );
+          invalidateTargetAndWorkspace();
+          inkadeNotifier.error(
+            t("daily.batchPartialSaveFailed", {
+              committed: err.failedChunkIndex,
+              total: err.totalChunks,
+            }),
+            err,
+          );
+          return undefined;
+        }
+        inkadeNotifier.error(t("outline.deferFailedToast"), err);
+        return undefined;
+      }
+
+      const idsToMark = clonedSourceNodeIds.length > 0 ? clonedSourceNodeIds : [node.id];
+      try {
         const sourceResult = await client.outlineNodes.batch({
           documentId: sourceDocumentId,
-          operations: [
-            {
-              op: "update",
-              nodeId: node.id,
-              rolledOverToDocId: targetDocId,
-            },
-          ],
+          operations: idsToMark.map((nodeId) => ({
+            op: "update" as const,
+            nodeId,
+            rolledOverToDocId: targetDocId,
+          })),
         });
         setExtraRolloverDatesById((prev) => {
           const next = new Map(prev);
@@ -171,21 +209,38 @@ export function useDailyMutations({
           inkadeQueryKeys.dailyOutline(sourceDate),
           (prev) => (prev ? { ...prev, nodes: sourceResult.nodes } : prev),
         );
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.dailyOutline(targetDate),
-        });
+        invalidateTargetAndWorkspace();
         void queryClient.invalidateQueries({
           queryKey: inkadeQueryKeys.dailyOutline(sourceDate),
         });
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.documents({ kind: "outline" }),
-        });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
         inkadeNotifier.success(t("outline.deferredSuccessToast", { date: targetDate }));
         return { targetDocId, targetDate };
       } catch (err) {
-        inkadeNotifier.error(t("outline.deferFailedToast"), err);
+        setExtraRolloverDatesById((prev) => {
+          const next = new Map(prev);
+          next.set(targetDocId, targetDate);
+          return next;
+        });
+        invalidateTargetAndWorkspace();
+        if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
+          queryClient.setQueryData<DailyOutlineResponse>(
+            inkadeQueryKeys.dailyOutline(sourceDate),
+            (prev) => (prev ? { ...prev, nodes: err.partialResult.nodes } : prev),
+          );
+          inkadeNotifier.error(
+            t("daily.batchPartialSaveFailed", {
+              committed: err.failedChunkIndex,
+              total: err.totalChunks,
+            }),
+            err,
+          );
+        } else {
+          void queryClient.invalidateQueries({
+            queryKey: inkadeQueryKeys.dailyOutline(sourceDate),
+          });
+          inkadeNotifier.error(t("outline.deferFailedToast"), err);
+        }
+        return undefined;
       }
     },
     [client.documents, client.outlineNodes, queryClient, setExtraRolloverDatesById, t],
@@ -261,22 +316,27 @@ export function useDailyMutations({
       const targetDoc = dailyDoc;
       const targetQueryKey = inkadeQueryKeys.dailyOutline(activeDate);
       if (!targetDoc) return;
-      try {
-        const result = await client.outlineNodes.batch({
-          documentId: targetDoc.id,
-          operations: [...operations],
-        });
-        queryClient.setQueryData<DailyOutlineResponse>(targetQueryKey, (prev) =>
-          prev ? { ...prev, nodes: result.nodes } : prev,
-        );
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-        return result;
-      } catch (err) {
-        inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-        void queryClient.invalidateQueries({ queryKey: targetQueryKey });
-        return undefined;
-      }
+      return runDailyOutlineBatchWithRecovery({
+        execute: () =>
+          client.outlineNodes.batch({
+            documentId: targetDoc.id,
+            operations: [...operations],
+          }),
+        applyNodesToCache: (nodes) => {
+          queryClient.setQueryData<DailyOutlineResponse>(targetQueryKey, (prev) =>
+            prev ? { ...prev, nodes } : prev,
+          );
+        },
+        onPartialOrSuccessInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+          void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        },
+        onFullFailureInvalidate: () => {
+          void queryClient.invalidateQueries({ queryKey: targetQueryKey });
+        },
+        onErrorToast: (message, err) => inkadeNotifier.error(message, err),
+        t,
+      });
     },
     [activeDate, client.outlineNodes, dailyDoc, queryClient, t],
   );
@@ -724,20 +784,53 @@ export function useDailyMutations({
       readonly sourceDocId: DocumentId | null;
       readonly todos: readonly OutlineNode[];
     }) => {
-      if (!vars.targetDocId) return;
-      const map = new Map(vars.todos.map((n) => [n.id, n]));
-      for (const id of vars.nodeIds) {
-        const todo = map.get(id);
-        if (!todo) continue;
-        await client.outlineNodes.create({
-          documentId: vars.targetDocId,
-          parentNodeId: null,
-          contentMarkdown: todo.contentMarkdown,
-          ...(todo.noteMarkdown ? { noteMarkdown: todo.noteMarkdown } : {}),
-          checked: false,
-        });
-        await client.outlineNodes.update(todo.id, {
-          rolledOverToDocId: vars.targetDocId,
+      if (!vars.targetDocId || vars.nodeIds.length === 0) return;
+      const cachedOutlineNodes = vars.sourceDocId
+        ? queryClient.getQueryData<readonly OutlineNode[]>(
+            inkadeQueryKeys.outlineNodes(vars.sourceDocId),
+          )
+        : undefined;
+      const cachedDailyNodes = vars.sourceDocId
+        ? queryClient
+            .getQueriesData<DailyOutlineResponse>({ queryKey: [...inkadeQueryKeys.all, "daily"] })
+            .find(([, data]) => data?.document.id === vars.sourceDocId)?.[1]?.nodes
+        : undefined;
+      const mergedById = new Map<OutlineNodeId, OutlineNode>();
+      for (const node of cachedOutlineNodes ?? cachedDailyNodes ?? []) {
+        mergedById.set(node.id, node);
+      }
+      for (const todo of vars.todos) {
+        if (!mergedById.has(todo.id)) {
+          mergedById.set(todo.id, todo);
+        }
+      }
+
+      // Preserve subtree hierarchy, task schedule/priority/recurrence metadata, and sourceBindingId.
+      // Note: updateThreadBindingInputSchema does not permit rebinding documentId/nodeId on
+      // existing AdeThreadBinding rows, so sourceBindingId is faithfully preserved on cloned nodes.
+      const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(
+        [...mergedById.values()],
+        vars.nodeIds,
+        {
+          targetScheduledDate: vars.date,
+          tempIdPrefix: "rollover",
+        },
+      );
+      if (operations.length === 0) return;
+
+      await client.outlineNodes.batch({
+        documentId: vars.targetDocId,
+        operations: [...operations],
+      });
+
+      if (vars.sourceDocId && clonedSourceNodeIds.length > 0) {
+        await client.outlineNodes.batch({
+          documentId: vars.sourceDocId,
+          operations: clonedSourceNodeIds.map((nodeId) => ({
+            op: "update" as const,
+            nodeId,
+            rolledOverToDocId: vars.targetDocId!,
+          })),
         });
       }
     },
@@ -757,9 +850,37 @@ export function useDailyMutations({
           queryKey: inkadeQueryKeys.outlineNodes(vars.sourceDocId),
         });
       }
-      inkadeNotifier.success(t("daily.carriedOverCount", { count: vars.nodeIds.length }));
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+      inkadeNotifier.success(t("daily.carriedOverCount", { count: new Set(vars.nodeIds).size }));
     },
-    onError: (err) => inkadeNotifier.error(t("daily.carryOverFailed"), err),
+    onError: (err, vars) => {
+      if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
+        if (err.partialResult.documentId === vars.targetDocId) {
+          queryClient.setQueryData<DailyOutlineResponse>(
+            inkadeQueryKeys.dailyOutline(vars.date),
+            (prev) => (prev ? { ...prev, nodes: err.partialResult.nodes } : prev),
+          );
+        } else if (vars.sourceDocId && err.partialResult.documentId === vars.sourceDocId) {
+          queryClient.setQueryData(
+            inkadeQueryKeys.outlineNodes(vars.sourceDocId),
+            err.partialResult.nodes,
+          );
+        }
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(vars.date) });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        inkadeNotifier.error(
+          t("daily.batchPartialSaveFailed", {
+            committed: err.failedChunkIndex,
+            total: err.totalChunks,
+          }),
+          err,
+        );
+        return;
+      }
+      inkadeNotifier.error(t("daily.carryOverFailed"), err);
+    },
   });
 
   const { mutate: rolloverSelectedBaseMutate, mutateAsync: rolloverSelectedBaseMutateAsync } =

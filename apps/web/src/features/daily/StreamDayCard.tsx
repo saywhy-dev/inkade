@@ -26,6 +26,7 @@ import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { PromoteNodeTarget } from "../shell/PromoteNodeDialog.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { formatDailyHeading, getRelativeDailyBadge } from "../shell/dates.ts";
+import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 
@@ -93,22 +94,27 @@ export function StreamDayCard({
     operations: readonly OutlineBatchOperation[],
   ): Promise<BatchOutlineNodesResult | void> => {
     if (!doc) return;
-    try {
-      const result = await client.outlineNodes.batch({
-        documentId: doc.id,
-        operations: [...operations],
-      });
-      queryClient.setQueryData<DailyOutlineResponse>(dayQueryKey, (prev) =>
-        prev ? { ...prev, nodes: result.nodes } : prev,
-      );
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
-      return result;
-    } catch (err) {
-      inkadeNotifier.error(t("daily.batchSaveFailed"), err);
-      void queryClient.invalidateQueries({ queryKey: dayQueryKey });
-      return undefined;
-    }
+    return runDailyOutlineBatchWithRecovery({
+      execute: () =>
+        client.outlineNodes.batch({
+          documentId: doc.id,
+          operations: [...operations],
+        }),
+      applyNodesToCache: (nextNodes) => {
+        queryClient.setQueryData<DailyOutlineResponse>(dayQueryKey, (prev) =>
+          prev ? { ...prev, nodes: nextNodes } : prev,
+        );
+      },
+      onPartialOrSuccessInvalidate: () => {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+      },
+      onFullFailureInvalidate: () => {
+        void queryClient.invalidateQueries({ queryKey: dayQueryKey });
+      },
+      onErrorToast: (message, err) => inkadeNotifier.error(message, err),
+      t,
+    });
   };
 
   const relBadge = getRelativeDailyBadge(dayDate, todayStr);

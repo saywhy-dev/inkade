@@ -4,20 +4,25 @@ import {
   asOutlineNodeId,
   asSpaceId,
   asThreadBindingId,
+  asUserId,
   asWorkspaceId,
   type DocumentId,
   type DocumentRecord,
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
+import type { useInkadeTranslation } from "@inkade/i18n";
+import { OutlineBatchChunkError } from "@inkade/sdk";
 import {
   buildClonedSubtreeBatchOps,
+  buildClonedSubtreesBatchOps,
   computeDeferTargetDate,
   computeDocumentReadingStats,
   extractDocumentHeadings,
   filterDocumentsCreatedOnDate,
   getDailyReviewedAt,
   isPendingAdeStatus,
+  runDailyOutlineBatchWithRecovery,
   withDailyReviewedAt,
 } from "./daily-studio.ts";
 
@@ -206,5 +211,235 @@ describe("daily-studio helpers", () => {
     expect(isPendingAdeStatus("waiting_input")).toBe(true);
     expect(isPendingAdeStatus("failed")).toBe(true);
     expect(isPendingAdeStatus("completed")).toBe(false);
+  });
+
+  test("buildClonedSubtreesBatchOps preserves all task metadata, sourceBindingId, authorId, and deduplicates overlapping parent/child selection", () => {
+    const parentId = asOutlineNodeId("n_parent");
+    const childTaskId = asOutlineNodeId("n_child_task");
+    const childNoteId = asOutlineNodeId("n_child_note");
+    const standaloneId = asOutlineNodeId("n_standalone");
+
+    const parent = makeOutlineNode({
+      id: parentId,
+      orderKey: "a0",
+      contentMarkdown: "Parent deliverable",
+      noteMarkdown: "Detailed specs",
+      checked: false,
+      collapsed: true,
+      authorType: "agent",
+      authorId: asUserId("usr_1"),
+      sourceBindingId: asThreadBindingId("bnd_parent"),
+      mirrorOfNodeId: asOutlineNodeId("n_mirror_src"),
+      priority: "p1",
+      scheduledDate: "2026-11-24",
+      scheduledSlot: "morning",
+      scheduledStartMin: 570,
+      dueDate: "2026-11-30",
+      durationMin: 90,
+      recurrenceRule: "weekly",
+    });
+    const childTask = makeOutlineNode({
+      id: childTaskId,
+      parentNodeId: parentId,
+      orderKey: "a0",
+      contentMarkdown: "Subtask with binding",
+      checked: false,
+      sourceBindingId: asThreadBindingId("bnd_child"),
+      priority: "p2",
+      scheduledDate: null,
+      dueDate: "2026-11-28",
+      durationMin: 30,
+    });
+    const childNote = makeOutlineNode({
+      id: childNoteId,
+      parentNodeId: parentId,
+      orderKey: "a1",
+      contentMarkdown: "Context reference note",
+      checked: null,
+    });
+    const standalone = makeOutlineNode({
+      id: standaloneId,
+      orderKey: "a1",
+      contentMarkdown: "Second root todo",
+      checked: false,
+    });
+
+    const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(
+      [parent, childTask, childNote, standalone],
+      [childTaskId, parentId, standaloneId],
+      { targetScheduledDate: "2026-11-25", tempIdPrefix: "rollover" },
+    );
+
+    expect(clonedSourceNodeIds).toEqual([parentId, childTaskId, childNoteId, standaloneId]);
+    expect(operations).toHaveLength(4);
+    expect(operations[0]).toEqual({
+      op: "create",
+      tempId: "rollover_1",
+      parentNodeId: null,
+      contentMarkdown: "Parent deliverable",
+      noteMarkdown: "Detailed specs",
+      checked: false,
+      collapsed: true,
+      authorType: "agent",
+      authorId: asUserId("usr_1"),
+      sourceBindingId: asThreadBindingId("bnd_parent"),
+      mirrorOfNodeId: asOutlineNodeId("n_mirror_src"),
+      priority: "p1",
+      scheduledDate: "2026-11-25",
+      scheduledSlot: "morning",
+      scheduledStartMin: 570,
+      dueDate: "2026-11-30",
+      durationMin: 90,
+      recurrenceRule: "weekly",
+    });
+    expect(operations[1]).toEqual({
+      op: "create",
+      tempId: "rollover_2",
+      parentNodeId: "rollover_1",
+      contentMarkdown: "Subtask with binding",
+      checked: false,
+      collapsed: false,
+      authorType: "human",
+      sourceBindingId: asThreadBindingId("bnd_child"),
+      priority: "p2",
+      scheduledDate: "2026-11-25",
+      dueDate: "2026-11-28",
+      durationMin: 30,
+    });
+    expect(operations[2]).toEqual({
+      op: "create",
+      tempId: "rollover_3",
+      parentNodeId: "rollover_1",
+      contentMarkdown: "Context reference note",
+      checked: null,
+      collapsed: false,
+      authorType: "human",
+    });
+    expect(operations[3]).toMatchObject({
+      op: "create",
+      tempId: "rollover_4",
+      parentNodeId: null,
+      contentMarkdown: "Second root todo",
+      checked: false,
+      scheduledDate: "2026-11-25",
+    });
+  });
+
+  test("runDailyOutlineBatchWithRecovery handles partial chunk commits, chunk-0 failures, and non-chunk failures", async () => {
+    const t = ((key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key) as unknown as ReturnType<
+      typeof useInkadeTranslation
+    >["t"];
+    const docId = asDocumentId("doc_daily");
+    const committedNode = makeOutlineNode({ id: asOutlineNodeId("n_chunk1"), documentId: docId });
+
+    let cached: readonly OutlineNode[] = [];
+    let partialInvalidated = 0;
+    let fullInvalidated = 0;
+    const toasts: string[] = [];
+
+    const partialResult = await runDailyOutlineBatchWithRecovery({
+      execute: () =>
+        Promise.reject(
+          new OutlineBatchChunkError("Chunk 2/3 failed", {
+            cause: new Error("500"),
+            failedChunkIndex: 1,
+            totalChunks: 3,
+            operationCount: 450,
+            partialResult: {
+              documentId: docId,
+              tempIdMap: { temp_1: committedNode.id },
+              created: [committedNode],
+              updated: [],
+              moved: [],
+              deletedIds: [],
+              nodes: [committedNode],
+            },
+          }),
+        ),
+      applyNodesToCache: (nodes) => {
+        cached = nodes;
+      },
+      onPartialOrSuccessInvalidate: () => {
+        partialInvalidated += 1;
+      },
+      onFullFailureInvalidate: () => {
+        fullInvalidated += 1;
+      },
+      onErrorToast: (msg) => {
+        toasts.push(msg);
+      },
+      t,
+    });
+
+    expect(partialResult).toMatchObject({
+      documentId: docId,
+      tempIdMap: { temp_1: committedNode.id },
+      nodes: [committedNode],
+    });
+    expect(cached).toEqual([committedNode]);
+    expect(partialInvalidated).toBe(1);
+    expect(fullInvalidated).toBe(0);
+    expect(toasts[0]).toContain("daily.batchPartialSaveFailed");
+
+    // Chunk 0 failure must NOT overwrite cache
+    toasts.length = 0;
+    const zeroResult = await runDailyOutlineBatchWithRecovery({
+      execute: () =>
+        Promise.reject(
+          new OutlineBatchChunkError("Chunk 1/2 failed", {
+            cause: new Error("500"),
+            failedChunkIndex: 0,
+            totalChunks: 2,
+            operationCount: 300,
+            partialResult: {
+              documentId: null,
+              tempIdMap: {},
+              created: [],
+              updated: [],
+              moved: [],
+              deletedIds: [],
+              nodes: [],
+            },
+          }),
+        ),
+      applyNodesToCache: (nodes) => {
+        cached = nodes;
+      },
+      onPartialOrSuccessInvalidate: () => {
+        partialInvalidated += 1;
+      },
+      onFullFailureInvalidate: () => {
+        fullInvalidated += 1;
+      },
+      onErrorToast: (msg) => {
+        toasts.push(msg);
+      },
+      t,
+    });
+
+    expect(zeroResult).toBeUndefined();
+    expect(cached).toEqual([committedNode]);
+    expect(toasts[0]).toContain("daily.batchSaveFailed");
+
+    // Non-chunk error triggers full failure invalidation
+    toasts.length = 0;
+    const nonChunkRes = await runDailyOutlineBatchWithRecovery({
+      execute: () => Promise.reject(new Error("Network down")),
+      applyNodesToCache: (nodes) => {
+        cached = nodes;
+      },
+      onFullFailureInvalidate: () => {
+        fullInvalidated += 1;
+      },
+      onErrorToast: (msg) => {
+        toasts.push(msg);
+      },
+      t,
+    });
+
+    expect(nonChunkRes).toBeUndefined();
+    expect(fullInvalidated).toBe(1);
+    expect(toasts[0]).toContain("daily.batchSaveFailed");
   });
 });

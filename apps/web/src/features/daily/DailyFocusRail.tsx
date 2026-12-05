@@ -366,14 +366,12 @@ export function DailyFocusRail({
                         approval={approval}
                         createdAt={binding.createdAt}
                         onDecision={(decision, note) =>
-                          void state.approveBindingMutation
-                            .mutateAsync({
-                              bindingId: binding.id,
-                              approvalId: approval.id,
-                              decision,
-                              ...(note ? { note } : {}),
-                            })
-                            .catch(() => undefined)
+                          state.approveBindingMutation.mutateAsync({
+                            bindingId: binding.id,
+                            approvalId: approval.id,
+                            decision,
+                            ...(note ? { note } : {}),
+                          })
                         }
                         pending={state.approveBindingMutation.isPending}
                         title={binding.title}

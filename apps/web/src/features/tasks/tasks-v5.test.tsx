@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { resolve } from "node:path";
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -25,7 +26,7 @@ import {
   layoutAgendaBlocks,
   slotForAgendaHour,
 } from "./useAgendaEventProjection.ts";
-import { TaskItemCard } from "./TaskItemCard.tsx";
+import { resolveItemScheduledDate, TaskItemCard } from "./TaskItemCard.tsx";
 import { TaskSchedulePopover } from "./TaskSchedulePopover.tsx";
 import { TasksBoardView } from "./TasksBoardView.tsx";
 import { TasksView } from "./TasksView.tsx";
@@ -78,9 +79,10 @@ function makeTaskItem(overrides: {
   readonly contentMarkdown?: string;
   readonly checked?: boolean | null;
   readonly priority?: OutlineNode["priority"];
-  readonly scheduledDate?: string | null;
+  readonly scheduledDate?: string | null | undefined;
   readonly scheduledSlot?: OutlineNode["scheduledSlot"];
   readonly durationMin?: number | null;
+  readonly dueDate?: string | null | undefined;
   readonly recurrenceRule?: OutlineNode["recurrenceRule"];
   readonly dailyDate?: string | null;
   readonly subtasks?: WorkspaceTaskItem["subtasks"];
@@ -113,6 +115,7 @@ function makeTaskItem(overrides: {
       ...(overrides.durationMin !== undefined
         ? { durationMin: overrides.durationMin }
         : {}),
+      ...(overrides.dueDate !== undefined ? { dueDate: overrides.dueDate } : {}),
       ...(overrides.recurrenceRule !== undefined
         ? { recurrenceRule: overrides.recurrenceRule }
         : {}),
@@ -424,5 +427,229 @@ describe("Phase 32 Enterprise Todo UI", () => {
     expect(parsed.scheduledSlot).toBe("morning");
     expect(parsed.durationMin).toBe(90);
     expect(parsed.recurrenceRule).toBe("weekly");
+  });
+
+  it("renders Anytime badge instead of dailyDate when a daily-doc task has scheduledDate omitted or null", () => {
+    const omittedScheduledDateItem = makeTaskItem({
+      id: "daily_anytime_omitted",
+      contentMarkdown: "Unscheduled daily task",
+      dailyDate: "2026-11-25",
+    });
+    const explicitNullItem = makeTaskItem({
+      id: "daily_anytime_null",
+      contentMarkdown: "Explicit anytime daily task",
+      dailyDate: "2026-11-25",
+      scheduledDate: null,
+    });
+
+    expect(resolveItemScheduledDate(omittedScheduledDateItem)).toBeNull();
+    expect(resolveItemScheduledDate(explicitNullItem)).toBeNull();
+
+    for (const item of [omittedScheduledDateItem, explicitNullItem]) {
+      const html = wrapWithProviders(
+        <TaskItemCard
+          item={item}
+          onToggleComplete={() => {}}
+          onUpdateSchedule={() => {}}
+          todayDate="2026-11-25"
+        />,
+        "en-US",
+      );
+      expect(html).toContain("Anytime");
+      expect(html).not.toContain("2026-11-25");
+    }
+  });
+
+  it("places unscheduled tasks with overdue dueDate into schedule:overdue column on TasksBoardView", () => {
+    const spacesById = new Map([[SAMPLE_SPACE.id, SAMPLE_SPACE]]);
+    const overdueAnytimeTask = makeTaskItem({
+      id: "due_only_overdue",
+      contentMarkdown: "Overdue deadline only",
+      dailyDate: "2026-11-25",
+      dueDate: "2026-11-24",
+    });
+
+    const html = wrapWithProviders(
+      <TasksBoardView
+        onToggleComplete={() => {}}
+        onUpdateSchedule={() => {}}
+        spacesById={spacesById}
+        tasks={[overdueAnytimeTask]}
+        todayDate="2026-11-25"
+      />,
+      "en-US",
+    );
+
+    const overdueIdx = html.indexOf('data-board-column="schedule:overdue"');
+    const todayIdx = html.indexOf('data-board-column="schedule:today"');
+    const taskIdx = html.indexOf("Overdue deadline only");
+    expect(overdueIdx).toBeGreaterThan(-1);
+    expect(todayIdx).toBeGreaterThan(overdueIdx);
+    expect(taskIdx).toBeGreaterThan(overdueIdx);
+    expect(taskIdx).toBeLessThan(todayIdx);
+  });
+
+  it("handles board column quick-add with todayDate referenceDate and preserves Anytime without implicit today hijack", () => {
+    const webPkgDir = resolve(import.meta.dir, "../../..");
+    const script = `
+      import { JSDOM } from "jsdom";
+      const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+        url: "http://localhost/",
+      });
+      const win = dom.window;
+      Object.assign(globalThis, {
+        IS_REACT_ACT_ENVIRONMENT: true,
+        window: win,
+        document: win.document,
+        navigator: win.navigator,
+        Node: win.Node,
+        Element: win.Element,
+        HTMLElement: win.HTMLElement,
+        HTMLButtonElement: win.HTMLButtonElement,
+        HTMLInputElement: win.HTMLInputElement,
+        HTMLIFrameElement: win.HTMLIFrameElement,
+        Event: win.Event,
+        InputEvent: win.InputEvent,
+        KeyboardEvent: win.KeyboardEvent,
+        MutationObserver: win.MutationObserver,
+        ResizeObserver: class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+        getComputedStyle: win.getComputedStyle.bind(win),
+        requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
+        cancelAnimationFrame: (id) => clearTimeout(id),
+      });
+
+      const React = await import("react");
+      const { act } = React;
+      const { createRoot } = await import("react-dom/client");
+      const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+      const { asSpaceId, asWorkspaceId } = await import("@inkade/core");
+      const { InkadeI18nProvider, initInkadeI18n } = await import("@inkade/i18n");
+      const { createInkadeClient } = await import("@inkade/sdk");
+      const { InkadeSdkProvider } = await import("@inkade/sdk/react");
+      const { ToastProvider } = await import("@inkade/ui");
+      const { TasksBoardView } = await import("./src/features/tasks/TasksBoardView.tsx");
+
+      initInkadeI18n("en-US");
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+      });
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:0",
+        fetch: () => Promise.resolve(new Response("[]", { status: 200 })),
+      });
+      const space = {
+        id: asSpaceId("spc_eng"),
+        workspaceId: asWorkspaceId("ws_1"),
+        parentId: null,
+        name: "Engineering",
+        slug: "engineering",
+        icon: "code",
+        color: "#4f46e5",
+        defaultKind: "outline",
+        sortOrder: 1,
+        archivedAt: null,
+        createdAt: "2026-11-01T00:00:00Z",
+        updatedAt: "2026-11-01T00:00:00Z",
+      };
+      const spacesById = new Map([[space.id, space]]);
+      const recorded = [];
+      const container = win.document.getElementById("root");
+      const root = createRoot(container);
+
+      const renderBoard = (groupBy) => {
+        act(() => {
+          root.render(
+            React.createElement(
+              InkadeI18nProvider,
+              { locale: "en-US" },
+              React.createElement(
+                QueryClientProvider,
+                { client: queryClient },
+                React.createElement(
+                  ToastProvider,
+                  null,
+                  React.createElement(
+                    InkadeSdkProvider,
+                    { client },
+                    React.createElement(TasksBoardView, {
+                      groupBy,
+                      onQuickAddToColumn: (opts) => recorded.push(opts),
+                      onToggleComplete: () => {},
+                      onUpdateSchedule: () => {},
+                      spacesById,
+                      tasks: [],
+                      todayDate: "2026-11-25",
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          );
+        });
+      };
+
+      const submitInColumn = async (columnId, value) => {
+        const col = container.querySelector('[data-board-column="' + columnId + '"]');
+        if (!col) throw new Error("Missing column " + columnId);
+        if (!col.querySelector("input")) {
+          const addTrigger = Array.from(col.querySelectorAll("button")).find((btn) =>
+            btn.textContent?.includes("Add task"),
+          );
+          if (!addTrigger) throw new Error("Missing addTrigger in " + columnId);
+          await act(async () => {
+            addTrigger.click();
+          });
+        }
+        const input = col.querySelector("input");
+        if (!input) throw new Error("Missing input in " + columnId);
+        const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
+        await act(async () => {
+          setter?.call(input, value);
+          input.dispatchEvent(new win.Event("input", { bubbles: true }));
+        });
+        const form = col.querySelector("form");
+        if (!form) throw new Error("Missing form in " + columnId);
+        await act(async () => {
+          form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+        });
+      };
+
+      renderBoard("schedule");
+      await submitInColumn("schedule:anytime", "Review weekly");
+      await submitInColumn("schedule:anytime", "Call mom 上午");
+      await submitInColumn("schedule:anytime", "Call mom @today");
+      await submitInColumn("schedule:anytime", "Ship docs 明天");
+      await submitInColumn("schedule:upcoming", "Prep slides 上午");
+
+      renderBoard("priority");
+      await submitInColumn("priority:p1", "Triage outage");
+
+      await act(async () => {
+        root.unmount();
+      });
+      console.log(JSON.stringify(recorded));
+    `;
+
+    const res = Bun.spawnSync(["bun", "-e", script], {
+      cwd: webPkgDir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (res.exitCode !== 0) {
+      throw new Error(res.stderr.toString() || res.stdout.toString());
+    }
+    const recorded: unknown = JSON.parse(res.stdout.toString().trim().split("\n").pop()!);
+    expect(recorded).toEqual([
+      { rawText: "Review weekly", scheduledDate: null },
+      { rawText: "Call mom 上午", scheduledDate: null },
+      { rawText: "Call mom @today" },
+      { rawText: "Ship docs 明天" },
+      { rawText: "Prep slides 上午", scheduledDate: "2026-11-26" },
+      { rawText: "Triage outage", priority: "p1" },
+    ]);
   });
 });

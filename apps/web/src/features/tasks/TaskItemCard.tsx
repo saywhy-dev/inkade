@@ -55,10 +55,7 @@ export function stripTrailingHashTags(text: string, tags: readonly string[]): st
 }
 
 export function resolveItemScheduledDate(item: WorkspaceTaskItem): string | null {
-  if (item.node.scheduledDate !== undefined) {
-    return item.node.scheduledDate;
-  }
-  return item.document.dailyDate ?? null;
+  return item.node.scheduledDate ?? null;
 }
 
 export interface TaskItemCardProps {

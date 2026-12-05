@@ -1,7 +1,10 @@
 import {
   asOutlineNodeId,
   classifyTaskBucket,
+  formatLocalIsoDate,
+  parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
+  shiftLocalCalendarDate,
   TASK_PRIORITIES,
   type AdeThreadBinding,
   type OutlineNodeId,
@@ -396,6 +399,7 @@ export function TasksBoardView({
         {
           checked: item.node.checked,
           scheduledDate: resolveItemScheduledDate(item),
+          dueDate: item.node.dueDate ?? null,
         },
         todayDate,
       );
@@ -465,6 +469,7 @@ export function TasksBoardView({
         {
           checked: item.node.checked,
           scheduledDate: resolveItemScheduledDate(item),
+          dueDate: item.node.dueDate ?? null,
         },
         todayDate,
       );
@@ -481,10 +486,34 @@ export function TasksBoardView({
 
   const handleQuickAdd = (column: BoardColumnDef, text: string): void => {
     if (!onQuickAddToColumn || readonly) return;
-    const parsed = parseQuickTaskSyntax(text);
+    const refDate = parseIsoToLocalCalendarDate(todayDate);
+    const parsed = parseQuickTaskSyntax(text, refDate);
+    let hasExplicitDate = parsed.scheduledDate !== undefined;
+
+    // parseQuickTaskSyntax defaults scheduledDate to today when only a slot/time/recurrence
+    // is entered without an explicit date. Detect that implicit fallback so column quick-add
+    // (especially Anytime / Upcoming) still targets the column unless the user explicitly wrote today.
+    if (
+      parsed.scheduledDate === todayDate &&
+      (parsed.scheduledSlot !== undefined ||
+        parsed.scheduledStartMin !== undefined ||
+        parsed.recurrenceRule !== undefined)
+    ) {
+      const shiftedRef = shiftLocalCalendarDate(refDate, 1);
+      const shiftedParsed = parseQuickTaskSyntax(text, shiftedRef);
+      const hasExplicitTodayKeyword =
+        /(?:^|\s)@?(?:today|今天|今日)(?=\s|$)/i.test(text) || /(?:今天|今日)/.test(text);
+      if (
+        shiftedParsed.scheduledDate === formatLocalIsoDate(shiftedRef) &&
+        !hasExplicitTodayKeyword
+      ) {
+        hasExplicitDate = false;
+      }
+    }
+
     onQuickAddToColumn({
       rawText: text,
-      ...(parsed.scheduledDate === undefined && column.targetScheduledDate !== undefined
+      ...(!hasExplicitDate && column.targetScheduledDate !== undefined
         ? { scheduledDate: column.targetScheduledDate }
         : {}),
       ...(parsed.priority === undefined && column.targetPriority !== undefined
