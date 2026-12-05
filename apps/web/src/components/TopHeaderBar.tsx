@@ -355,7 +355,7 @@ export function TopHeaderBar({
                   payload={t("nav.quickCaptureAria")}
                   render={
                     <Button
-                      aria-label={t("nav.quickCaptureAria")}
+                      aria-label={t("nav.quickCapture")}
                       className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
                       onClick={onOpenQuickCapture}
                       size="sm"
