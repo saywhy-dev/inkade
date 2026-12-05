@@ -118,18 +118,27 @@ describe("Phase 51 sandbox-origin & artifact helpers", () => {
       appOrigin: "http://localhost:3499",
       sameSite: false,
       extraFrameAncestors: sanitizeExtraFrameAncestors(
-        "http://localhost:5173 https://ade.example.com 'self' javascript:alert(1) http://evil.example/bad capacitor://localhost",
+        "http://localhost:5173 http://[::1]:3499 https://ade.example.com 'self' javascript:alert(1) http://evil.example/bad capacitor://localhost",
       ),
     });
     expect(loopbackCsp).toContain("http://localhost:3499");
     expect(loopbackCsp).toContain("http://127.0.0.1:3499");
-    expect(loopbackCsp).toContain("http://[::1]:3499");
+    expect(loopbackCsp).not.toContain("[::1]");
     expect(loopbackCsp).toContain("http://localhost:5173");
     expect(loopbackCsp).toContain("https://ade.example.com");
     expect(loopbackCsp).toContain("'self'");
     expect(loopbackCsp).not.toContain("javascript:");
     expect(loopbackCsp).not.toContain("evil.example");
     expect(loopbackCsp).not.toContain("capacitor:");
+
+    const ipv6Dual = validateDualOriginConfig({ appOrigin: "http://[::1]:3499" });
+    expect(ipv6Dual.mode).toBe("same_site");
+    const ipv6Csp = buildSandboxCspHeader({
+      appOrigin: "http://[::1]:3499",
+      sameSite: true,
+    });
+    expect(ipv6Csp).toContain("frame-ancestors 'self'");
+    expect(ipv6Csp).not.toContain("[::1]");
   });
 
   test("validateArtifactHtml preserves https:// URLs in JS strings and ignores comments", () => {

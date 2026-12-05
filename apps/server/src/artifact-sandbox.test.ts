@@ -563,7 +563,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
     const csp = htmlRes.headers.get("content-security-policy") ?? "";
     expect(csp).toContain(`http://127.0.0.1:${server.port}`);
     expect(csp).toContain(`http://localhost:${server.port}`);
-    expect(csp).toContain(`http://[::1]:${server.port}`);
+    expect(csp).not.toContain("[::1]");
     expect(csp).toContain("http://localhost:5173");
     expect(csp).toContain("https://ade.example.com");
     expect(csp).not.toContain("javascript:");

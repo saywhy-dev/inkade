@@ -125,7 +125,12 @@ export function useArtifactSandboxFrame({
 
   const inlineIframeRef = useRef<HTMLIFrameElement | null>(null);
   const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const readyWindowsRef = useRef<WeakSet<Window>>(new WeakSet());
   const heightPx = ui.overrideHeightPx ?? resolveArtifactHeightPx(initialHeightPx ?? sandbox.ticket?.heightPx);
+
+  useEffect(() => {
+    readyWindowsRef.current = new WeakSet();
+  }, [sandbox.ticket, ui.showFallback, ui.refreshNonce]);
 
   useEffect(() => {
     if (!parsedArtifactId || !onIssueTicket) {
@@ -155,6 +160,9 @@ export function useArtifactSandboxFrame({
   const syncThemeToFrame = useCallback(
     (win: Window | null | undefined, activeTicket: ArtifactSandboxTicket | null) => {
       if (!win || !activeTicket || activeTicket.capabilities.theme !== true) return;
+      // Protocol invariant: never postMessage theme.sync before the frame completes `artifact.ready`
+      // on its resolved sandbox origin, avoiding premature about:blank target-origin mismatches.
+      if (!readyWindowsRef.current.has(win)) return;
       win.postMessage(
         { channel: INKADE_ARTIFACT_CHANNEL, artifactId: activeTicket.artifactId, type: "theme.sync", payload: buildSandboxThemePayload(resolvedTheme, paperMode) },
         activeTicket.sameSite ? "*" : activeTicket.sandboxOrigin,
@@ -181,6 +189,9 @@ export function useArtifactSandboxFrame({
       if (record.channel !== INKADE_ARTIFACT_CHANNEL || record.artifactId !== parsedArtifactId) return;
       const targetWin = event.source as Window | null;
       if (record.type === "artifact.ready") {
+        if (targetWin) {
+          readyWindowsRef.current.add(targetWin);
+        }
         setSandbox((prev) => ({ ...prev, handshakeReady: true, handshakeTimedOut: false }));
         syncThemeToFrame(targetWin, ticket);
       } else if (record.type === "artifact.escape") {

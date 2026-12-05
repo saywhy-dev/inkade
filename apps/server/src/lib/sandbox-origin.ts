@@ -130,6 +130,11 @@ export function normalizeArtifactSubdomainLabel(artifactId: string): string {
   return (cleaned || "artifact").slice(0, 63);
 }
 
+function isCsp3HostSourceSafeUrl(parsed: URL): boolean {
+  // W3C CSP3 host-source grammar does not allow bracketed IPv6 literals such as [::1].
+  return !parsed.hostname.startsWith("[");
+}
+
 function parseHttpOriginUrl(rawOrigin: string, fieldName: string): URL {
   let parsed: URL;
   try {
@@ -190,6 +195,19 @@ export function validateDualOriginConfig(
     }
 
     if (isLoopbackHostname(appHost)) {
+      if (!isCsp3HostSourceSafeUrl(appUrl)) {
+        // Browsers reject bracketed IPv6 literals in CSP3 frame-ancestors; stay same-site with
+        // opaque iframe sandbox ("allow-scripts") and valid `frame-ancestors 'self'`.
+        return {
+          mode: "same_site",
+          appOrigin,
+          sandboxOriginPattern: appOrigin,
+          appSite,
+          sandboxSite: appSite,
+          isCrossOrigin: false,
+          isCrossSite: false,
+        };
+      }
       const portSuffix = appUrl.port ? `:${appUrl.port}` : "";
       const devPattern = `http://{id}.sandbox.localhost${portSuffix}`;
       return {
@@ -360,7 +378,7 @@ export function sanitizeExtraFrameAncestors(
       valid.add(token);
       continue;
     }
-    if (/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\*$/i.test(token)) {
+    if (/^https?:\/\/(?:localhost|127\.0\.0\.1):\*$/i.test(token)) {
       valid.add(token.toLowerCase());
       continue;
     }
@@ -377,6 +395,7 @@ export function sanitizeExtraFrameAncestors(
       const parsed = new URL(token);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
       if (parsed.username || parsed.password) continue;
+      if (!isCsp3HostSourceSafeUrl(parsed)) continue;
       if (parsed.protocol === "https:" || isLoopbackHostname(normalizeHostnameInput(parsed.hostname))) {
         valid.add(parsed.origin);
       }
@@ -394,14 +413,25 @@ export function buildSandboxCspHeader(options: BuildSandboxCspHeaderOptions): st
   const parsedApp = parseHttpOriginUrl(options.appOrigin, "appOrigin");
   const allowedConnect = sanitizeAllowedHttpsOrigins(options.allowedHttpsOrigins);
   const connectSrc = allowedConnect.length > 0 ? allowedConnect.join(" ") : "'none'";
-  const ancestorSet = new Set<string>([parsedApp.origin]);
+  const ancestorSet = new Set<string>();
   const appHostname = normalizeHostnameInput(parsedApp.hostname);
 
-  if (!options.sameSite && isLoopbackHostname(appHostname) && !isLocalDevSandboxHostname(appHostname)) {
+  if (isCsp3HostSourceSafeUrl(parsedApp)) {
+    ancestorSet.add(parsedApp.origin);
+  }
+  if (options.sameSite || !isCsp3HostSourceSafeUrl(parsedApp)) {
+    ancestorSet.add("'self'");
+  }
+
+  if (
+    !options.sameSite &&
+    isCsp3HostSourceSafeUrl(parsedApp) &&
+    isLoopbackHostname(appHostname) &&
+    !isLocalDevSandboxHostname(appHostname)
+  ) {
     const portSuffix = parsedApp.port ? `:${parsedApp.port}` : "";
     ancestorSet.add(`${parsedApp.protocol}//localhost${portSuffix}`);
     ancestorSet.add(`${parsedApp.protocol}//127.0.0.1${portSuffix}`);
-    ancestorSet.add(`${parsedApp.protocol}//[::1]${portSuffix}`);
   }
 
   for (const extra of sanitizeExtraFrameAncestors(options.extraFrameAncestors)) {
