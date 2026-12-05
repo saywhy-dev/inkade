@@ -1,0 +1,14 @@
+import { reportAndExitIfFailed, runParallelSteps } from "./lib/exec-parallel.ts";
+
+const startedAt = performance.now();
+const results = await runParallelSteps([
+  { label: "check:licenses", cmd: ["bun", "run", "check:licenses"] },
+  { label: "check:i18n", cmd: ["bun", "run", "check:i18n"] },
+  { label: "check:motion", cmd: ["bun", "run", "check:motion"] },
+  { label: "check:css-tokens", cmd: ["bun", "run", "check:css-tokens"] },
+  { label: "check:knip", cmd: ["bun", "run", "check:knip"] },
+  { label: "check:deps", cmd: ["bun", "run", "check:deps"] },
+]);
+
+const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
+reportAndExitIfFailed(results, `[check:static] all 6 static gates completed in ${totalSec}s`);

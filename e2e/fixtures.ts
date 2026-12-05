@@ -115,9 +115,29 @@ export async function resetClientAppearanceAndLocale(page: Page): Promise<void> 
   });
 }
 
-export const test = base.extend<{
-  readonly seedTest: void;
-}>({
+export const test = base.extend<
+  {
+    readonly seedTest: void;
+  },
+  {
+    readonly workerBaseUrl: string;
+  }
+>({
+  workerBaseUrl: [
+    async ({}, use) => {
+      const { startE2eWorkerServer } = await import("./worker-server.ts");
+      const server = await startE2eWorkerServer();
+      try {
+        await use(server.baseUrl);
+      } finally {
+        await server.stop();
+      }
+    },
+    { scope: "worker" },
+  ],
+  baseURL: async ({ workerBaseUrl }, use) => {
+    await use(workerBaseUrl);
+  },
   seedTest: [
     async ({ page, request }, use) => {
       await apiJson(request, "PATCH", "/api/v1/preferences", {

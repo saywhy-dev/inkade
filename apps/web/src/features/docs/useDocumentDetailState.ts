@@ -152,7 +152,8 @@ export function useDocumentDetailState({
   onBackToList,
   spaces: spacesProp,
   workspaceDocs: workspaceDocsProp,
-}: DocumentDetailViewProps) {
+}: DocumentDetailViewProps, hookOptions?: { readonly silentAckDelayMs?: number | undefined }) {
+  const silentAckDelayMs = hookOptions?.silentAckDelayMs ?? 1500;
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const navigation = useAppNavigation();
@@ -996,9 +997,18 @@ export function useDocumentDetailState({
     const timer = window.setTimeout(() => {
       quietAutoAckKeyRef.current = versionKey;
       silentAckMutate();
-    }, 1500);
+    }, silentAckDelayMs);
     return () => window.clearTimeout(timer);
-  }, [doc, effectiveDocumentId, hasConflict, isDirty, isReadOnly, showAgentDiff, silentAckMutate]);
+  }, [
+    doc,
+    effectiveDocumentId,
+    hasConflict,
+    isDirty,
+    isReadOnly,
+    showAgentDiff,
+    silentAckDelayMs,
+    silentAckMutate,
+  ]);
 
   useScopedFindShortcut({
     scope: "primary",

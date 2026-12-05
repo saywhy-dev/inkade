@@ -84,19 +84,32 @@ Never import `apps/*` from `packages/*`.
 
 ```bash
 bun install             # Install workspace dependencies
+bun run check:static    # Run licenses, i18n, motion, css-tokens, knip & deps concurrently (~4.8s)
 bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage
 bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
 bun run check:knip      # Tiered Knip gate: error on unlisted/unresolved/binaries; warn (exit 0) on unused files/deps
 bun run check:deps      # Enforce zero runtime cycles, layer boundaries, and MPL-2.0 isolation
-bun run lint            # Enforce ESLint architecture boundaries, i18n, and UI rules
-bun run typecheck       # Typecheck all TypeScript packages
-bun test                # Run unit and integration tests
+bun run lint            # Full uncached ESLint across workspace (adaptive multi-worker concurrency)
+bun run lint:fast       # Cached ESLint for rapid local iteration (re-run `bun run lint` before handoff)
+bun run lint:changed    # Lint only git-modified and untracked JS/TS files
+bun run typecheck       # Incremental TS check across workspaces, scripts, and e2e concurrently
+bun run test            # Sharded parallel test runner + isolated CPU-sensitive perf suite
+bun test                # Direct single-process Bun test runner (or pass specific files)
+bun run test:e2e        # Parallel Playwright E2E with per-worker isolated servers (INKADE_E2E_WORKERS)
 bun run test:e2e:a11y   # Run @axe-core/playwright WCAG AA contrast & ARIA gates
 bun run build:plugins   # Build multi-ADE plugin bundles (dist/ade-plugins)
 bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 ```
+
+## Fast Verification & Execution Hygiene
+
+- **Iterate targeted, gate globally**: During active edits, run `bun run lint:changed`, `bun run check:static`, targeted `bun test <file>`, or targeted `bunx playwright test <spec>` instead of re-running all 14 full-repo gates on every small edit. Reserve full `bun run lint` + `bun run typecheck` + `bun run test` + `bun run test:e2e` for milestone handoffs.
+- **No `eslint --cache` for cross-file API verification**: `bun run lint:fast` is content-hashed per file and can miss transitive type breakages; always verify cross-package changes with uncached `bun run lint`.
+- **Keep perf assertions isolated**: Latency-asserting tests (`perf-1000-docs.test.ts`) run in Phase B of `bun run test` without parallel CPU load; avoid running heavy builds or E2E suites concurrently when executing `perf-1000-docs.test.ts`.
+- **Never block foreground turns on servers or poll loops**: Start dev/test servers as daemons/terminals rather than foreground shell calls, never use shell `sleep` loops for readiness, and rely on reactive wakeups instead of serializing `bbtools_thread_wait` calls.
+- **Keep coordinator contexts lean**: Delegate heavy file scans and browser/screenshot QA to read-only subagents so main threads avoid repeated context compactions and TTFT cliffs.
 
 ## Documentation Discipline
 

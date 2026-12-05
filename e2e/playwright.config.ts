@@ -59,12 +59,15 @@ function resolveCachedChromiumExecutable(): string | undefined {
 }
 
 const cachedExecutablePath = resolveCachedChromiumExecutable();
+const defaultWorkers = process.env.CI ? "2" : "4";
+const parsedWorkers = Number.parseInt(process.env.INKADE_E2E_WORKERS ?? defaultWorkers, 10);
+const E2E_WORKERS = Number.isFinite(parsedWorkers) && parsedWorkers >= 1 ? parsedWorkers : 4;
 
 export default defineConfig({
   testDir: resolve(import.meta.dirname),
   testMatch: /.*\.spec\.ts/,
   fullyParallel: false,
-  workers: 1,
+  workers: E2E_WORKERS,
   retries: 0,
   timeout: 45_000,
   expect: {
@@ -81,14 +84,5 @@ export default defineConfig({
     ...(cachedExecutablePath
       ? { launchOptions: { executablePath: cachedExecutablePath } }
       : {}),
-  },
-  webServer: {
-    command: `INKADE_E2E_PORT=${E2E_PORT} bun run e2e/server.ts`,
-    cwd: resolve(import.meta.dirname, ".."),
-    url: `${BASE_URL}/api/v1/health`,
-    reuseExistingServer: false,
-    timeout: 30_000,
-    stdout: "pipe",
-    stderr: "pipe",
   },
 });

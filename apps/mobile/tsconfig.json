@@ -10,6 +10,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "incremental": true,
     "paths": {
       "@/*": ["./src/*"]
     }

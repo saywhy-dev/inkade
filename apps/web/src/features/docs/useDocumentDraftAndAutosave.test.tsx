@@ -553,6 +553,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
           activeHeadingStore,
           saveMutation: mutations.saveMutation,
           onSaveAckRef,
+          autosaveDebounceMs: 40,
         });
 
         api = {
@@ -607,9 +608,9 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       expect(api!.getState().status).toBe("unsaved");
       expect(api!.getState().draftMarkdown).toBe("human dirty edit");
 
-      // Wait past 1500ms autosave debounce: must NOT send expectedVersion: 2 overwrite
+      // Wait past 40ms autosave debounce: must NOT send expectedVersion: 2 overwrite
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1650));
+        await new Promise((resolve) => setTimeout(resolve, 80));
       });
       expect(updateCalls).toHaveLength(0);
 
@@ -676,11 +677,14 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       } | null = null;
 
       function StateHarness() {
-        const state = useDocumentDetailState({
-          documentId: doc.id,
-          spaces: [],
-          workspaceDocs: [],
-        });
+        const state = useDocumentDetailState(
+          {
+            documentId: doc.id,
+            spaces: [],
+            workspaceDocs: [],
+          },
+          { silentAckDelayMs: 40 },
+        );
         controls = {
           setDirty: state.setIsDirty,
           setConflict: state.setHasConflict,
@@ -702,13 +706,13 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         );
       });
 
-      // Immediately enter dirty state before the 1500ms timer fires
+      // Immediately enter dirty state before the 40ms timer fires
       act(() => {
         controls!.setDirty(true);
       });
 
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1650));
+        await new Promise((resolve) => setTimeout(resolve, 80));
       });
       expect(silentAckCalls).toBe(0);
 
@@ -719,17 +723,17 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       });
 
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1650));
+        await new Promise((resolve) => setTimeout(resolve, 80));
       });
       expect(silentAckCalls).toBe(0);
 
-      // Resolve conflict -> clean state -> silentAckMutate fires after 1500ms
+      // Resolve conflict -> clean state -> silentAckMutate fires after 40ms
       act(() => {
         controls!.setConflict(false);
       });
 
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1650));
+        await new Promise((resolve) => setTimeout(resolve, 80));
       });
       expect(silentAckCalls).toBe(1);
     } finally {

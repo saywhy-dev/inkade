@@ -53,6 +53,21 @@ function isTestFilePath(normalizedPath) {
   return /\.(?:test|spec)\.[cm]?tsx?$/.test(normalizedPath);
 }
 
+const CYCLE_GRAPH_CACHE_TTL_MS = 5_000;
+const serviceCycleGraphCache = new Map();
+const featureCycleGraphCache = new Map();
+
+function getOrBuildCachedGraph(cache, key, buildGraph) {
+  const now = Date.now();
+  const cached = cache.get(key);
+  if (cached && now - cached.builtAt < CYCLE_GRAPH_CACHE_TTL_MS) {
+    return cached.graph;
+  }
+  const graph = buildGraph();
+  cache.set(key, { builtAt: now, graph });
+  return graph;
+}
+
 export const inkadeArchitecturePlugin = {
   meta: {
     name: "inkade-arch",
@@ -171,18 +186,17 @@ export const inkadeArchitecturePlugin = {
           return [...deps];
         };
 
-        let graph = null;
-        const ensureGraph = () => {
-          if (graph) return graph;
-          graph = new Map();
-          for (const entry of fs.readdirSync(servicesDir)) {
-            if (!entry.endsWith(".ts") || entry === "index.ts" || isTestFilePath(entry)) {
-              continue;
+        const ensureGraph = () =>
+          getOrBuildCachedGraph(serviceCycleGraphCache, servicesDir, () => {
+            const builtGraph = new Map();
+            for (const entry of fs.readdirSync(servicesDir)) {
+              if (!entry.endsWith(".ts") || entry === "index.ts" || isTestFilePath(entry)) {
+                continue;
+              }
+              builtGraph.set(entry, parseFileImports(path.join(servicesDir, entry)));
             }
-            graph.set(entry, parseFileImports(path.join(servicesDir, entry)));
-          }
-          return graph;
-        };
+            return builtGraph;
+          });
 
         const findPathBack = (startNode, targetNode) => {
           const adj = ensureGraph();
@@ -292,39 +306,38 @@ export const inkadeArchitecturePlugin = {
           return files;
         };
 
-        let featureGraph = null;
-        const ensureFeatureGraph = () => {
-          if (featureGraph) return featureGraph;
-          featureGraph = new Map();
-          for (const featureEntry of fs.readdirSync(featuresRoot, { withFileTypes: true })) {
-            if (!featureEntry.isDirectory()) continue;
-            const featureName = featureEntry.name;
-            const featureDir = path.join(featuresRoot, featureName);
-            const edges = new Set();
-            for (const filePath of collectFiles(featureDir)) {
-              let source = "";
-              try {
-                source = fs.readFileSync(filePath, "utf8");
-              } catch {
-                continue;
-              }
-              const stripped = source
-                .replace(/\/\*[\s\S]*?\*\//g, "")
-                .replace(/(^|[^:])\/\/.*$/gm, "$1");
-              const fDir = path.dirname(filePath);
-              const re = /\b(?:import|export)\b[\s\S]*?\bfrom\s*["'](\.[^"']+)["']/g;
-              let m;
-              while ((m = re.exec(stripped)) !== null) {
-                const targetFeature = resolveTargetFeature(fDir, m[1]);
-                if (targetFeature && targetFeature !== featureName) {
-                  edges.add(targetFeature);
+        const ensureFeatureGraph = () =>
+          getOrBuildCachedGraph(featureCycleGraphCache, featuresRoot, () => {
+            const builtGraph = new Map();
+            for (const featureEntry of fs.readdirSync(featuresRoot, { withFileTypes: true })) {
+              if (!featureEntry.isDirectory()) continue;
+              const featureName = featureEntry.name;
+              const featureDir = path.join(featuresRoot, featureName);
+              const edges = new Set();
+              for (const filePath of collectFiles(featureDir)) {
+                let source = "";
+                try {
+                  source = fs.readFileSync(filePath, "utf8");
+                } catch {
+                  continue;
+                }
+                const stripped = source
+                  .replace(/\/\*[\s\S]*?\*\//g, "")
+                  .replace(/(^|[^:])\/\/.*$/gm, "$1");
+                const fDir = path.dirname(filePath);
+                const re = /\b(?:import|export)\b[\s\S]*?\bfrom\s*["'](\.[^"']+)["']/g;
+                let m;
+                while ((m = re.exec(stripped)) !== null) {
+                  const targetFeature = resolveTargetFeature(fDir, m[1]);
+                  if (targetFeature && targetFeature !== featureName) {
+                    edges.add(targetFeature);
+                  }
                 }
               }
+              builtGraph.set(featureName, edges);
             }
-            featureGraph.set(featureName, edges);
-          }
-          return featureGraph;
-        };
+            return builtGraph;
+          });
 
         const findFeaturePathBack = (startFeature, goalFeature) => {
           const adj = ensureFeatureGraph();

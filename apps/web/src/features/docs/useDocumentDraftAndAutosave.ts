@@ -55,6 +55,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
   readonly activeHeadingStore: ActiveHeadingStore;
   readonly saveMutation: ReturnType<typeof useDocumentDetailMutations>["saveMutation"];
   readonly onSaveAckRef?: React.MutableRefObject<((updated: DocumentRecord) => void) | null> | undefined;
+  readonly autosaveDebounceMs?: number | undefined;
 }
 
 export function useDocumentDraftAndAutosave({
@@ -89,6 +90,7 @@ export function useDocumentDraftAndAutosave({
   activeHeadingStore,
   saveMutation,
   onSaveAckRef,
+  autosaveDebounceMs = 1500,
 }: UseDocumentDraftAndAutosaveOptions) {
   const { t } = useInkadeTranslation();
   const [editorAnchorPositions, setEditorAnchorPositions] = useState<MarginaliaAnchorPosition[]>(
@@ -478,7 +480,7 @@ export function useDocumentDraftAndAutosave({
     },
     [enqueueSingleFlightSave],
   );
-  const debouncedAutosave = useDebounceCallback(runDebouncedAutosave, 1500);
+  const debouncedAutosave = useDebounceCallback(runDebouncedAutosave, autosaveDebounceMs);
 
   useEffect(() => {
     const staleServerAhead =
