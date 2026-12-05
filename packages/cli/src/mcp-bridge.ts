@@ -7,6 +7,7 @@ export interface McpBridgeHeaderOptions {
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
   readonly mcpSessionId?: string | undefined;
+  readonly toolsets?: string | undefined;
 }
 
 export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<string, string> {
@@ -26,6 +27,9 @@ export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<s
   }
   if (options.mcpSessionId) {
     headers["mcp-session-id"] = options.mcpSessionId;
+  }
+  if (options.toolsets) {
+    headers["x-inkade-toolsets"] = options.toolsets;
   }
   return headers;
 }
@@ -80,6 +84,7 @@ export interface ForwardMcpLineOptions {
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
   readonly mcpSessionId?: string | undefined;
+  readonly toolsets?: string | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
 }
 
@@ -99,6 +104,7 @@ export async function forwardMcpJsonRpcLine(
     workspacePath: options.workspacePath,
     token: options.token,
     mcpSessionId: options.mcpSessionId,
+    toolsets: options.toolsets,
   });
 
   try {
@@ -151,6 +157,7 @@ export interface RunMcpBridgeOptions {
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
+  readonly toolsets?: string | undefined;
   readonly input?: NodeJS.ReadableStream | undefined;
   readonly output?: NodeJS.WritableStream | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
@@ -171,6 +178,7 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
       workspacePath: options.workspacePath,
       token: options.token,
       mcpSessionId,
+      toolsets: options.toolsets,
       fetchImpl: options.fetchImpl,
     });
     mcpSessionId = res.mcpSessionId;

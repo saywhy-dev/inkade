@@ -78,7 +78,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     await mcpClient.connect(transport);
     try {
       const resA = await mcpClient.callTool({
-        name: "update_document",
+        name: "upsert_document",
         arguments: {
           documentId: docA.id,
           contentMarkdown: "# A\n\nAgent Quiet Update A",
@@ -88,7 +88,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
       expect(resA.isError).not.toBe(true);
 
       const resB = await mcpClient.callTool({
-        name: "update_document",
+        name: "upsert_document",
         arguments: {
           documentId: docB.id,
           contentMarkdown: "# B\n\nAgent Quiet Update B",

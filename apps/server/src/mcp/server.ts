@@ -1,29 +1,31 @@
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  asDocumentArtifactId,
   asDocumentId,
+  asSpaceId,
   evaluateScopeAccess,
+  INKADE_MCP_INSTRUCTIONS,
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
+  INKADE_TOOL_DEFINITIONS_BY_NAME,
   isInkadeError,
+  isPrefixedId,
+  ID_PREFIXES,
+  parseMcpToolsets,
   resolveDocumentDisplayTitle,
+  selectVisibleMcpTools,
   todayLocalDateString,
   type AgentToolActivityPayload,
   type AuditBatchId,
+  type DocumentArtifactId,
   type DocumentId,
   type DocumentKind,
-  type InkadeErrorCode,
   type InkadeMcpToolName,
-  type InkadeToolAnnotations,
+  type InkadeToolArgsMap,
+  type McpToolset,
   type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
-import type { z } from "zod";
-import {
-  extractDispatchTargetIds,
-  resolveConflictErrorContext,
-  resolveOperationMutating,
-  type UseCaseDispatcher,
-} from "../application/dispatcher.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import {
   createExecutionContext,
@@ -35,150 +37,37 @@ import type { InkadeServices } from "../services/index.ts";
 import { getAllWorkspaceSpaces } from "../services/scope-guard.ts";
 import type { Principal } from "../types.ts";
 import {
+  formatMcpErrorPayload,
+  mcpFailure,
+  resolveMcpConflictContext,
+  type McpExecutionStatus,
+  type McpFailureExtra,
+  type McpStructuredErrorPayload,
+} from "./errors.ts";
+import { createMcpToolHandlers } from "./handlers.ts";
+import {
   McpAppsCardStore,
   registerMcpAppsExtension,
   supportsMcpAppsUi,
 } from "./mcp-apps.ts";
+import { mcpSuccess } from "./projections.ts";
+import { registerInkadeMcpPrompts } from "./prompts.ts";
 
-function mcpSuccess(data: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
-  };
-}
-
-export type McpExecutionStatus = "not_executed" | "unknown";
-
-export interface McpFailureExtra {
-  readonly executionStatus?: McpExecutionStatus | undefined;
-  readonly current?: unknown;
-  readonly fix?: string | undefined;
-}
-
-export interface McpStructuredErrorPayload {
-  readonly error: {
-    readonly code: InkadeErrorCode;
-    readonly message: string;
-    readonly fix: string;
-  };
-  readonly executionStatus: McpExecutionStatus;
-  readonly current?: unknown;
-}
-
-function defaultExecutionStatusForCode(code: InkadeErrorCode): McpExecutionStatus {
-  switch (code) {
-    case "UNAUTHORIZED":
-    case "FORBIDDEN":
-    case "HARD_DELETE_BLOCKED":
-    case "NOT_FOUND":
-    case "SECTION_NOT_FOUND":
-    case "VALIDATION_ERROR":
-    case "CONFLICT":
-    case "VERSION_CONFLICT":
-    case "INVALID_PARENT_CYCLE":
-    case "RATE_LIMITED":
-      return "not_executed";
-    case "INTERNAL_ERROR":
-      return "unknown";
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
-  }
-}
-
-function defaultMcpFixForCode(code: InkadeErrorCode): string {
-  switch (code) {
-    case "VERSION_CONFLICT":
-      return "请先调用 get_document 读取最新内容与版本号后再重试（Call get_document to read the latest content and version before retrying with updated expectedVersion）。";
-    case "CONFLICT":
-      return "资源状态冲突，请先调用 get_document 或 list_bound_threads 检查最新状态后再重试（Inspect the latest resource state before retrying）。";
-    case "FORBIDDEN":
-      return "当前 Token Scope 不允许此操作，请向管理员申请权限或缩小范围（Current token scope denies this action; request wider permissions from owner or narrow target scope）。";
-    case "HARD_DELETE_BLOCKED":
-      return "当前 Token 策略禁止硬删除，请改用 trash_document 执行可恢复软删（Hard delete is blocked by policy; use trash_document instead）。";
-    case "UNAUTHORIZED":
-      return "认证失败或 Token 已失效，请检查 Bearer Token 或向管理员重新申请（Authentication failed; verify Bearer token or request a new token）。";
-    case "NOT_FOUND":
-      return "未找到目标资源，请先调用 list_documents、list_spaces 或 search_documents 核对 ID 后重试（Resource not found; verify ID via list/search tools before retrying）。";
-    case "SECTION_NOT_FOUND":
-      return "未找到目标标题段落，请先调用 get_document 检查标题层级，或在 patch_document_section 中传入 createIfMissing: true（Heading section not found; inspect headings via get_document or pass createIfMissing: true）。";
-    case "VALIDATION_ERROR":
-      return "参数校验失败，请核对必填字段、ID 前缀或先调用 get_space_schema 检查属性定义后再重试（Invalid arguments; check input fields or inspect get_space_schema）。";
-    case "INVALID_PARENT_CYCLE":
-      return "父级关系会造成循环引用，请先检查空间或大纲树结构后再重试（Parent reference creates a cycle; verify hierarchy before retrying）。";
-    case "RATE_LIMITED":
-      return "唤醒发送频率已达到上限（每分钟最多 20 次），请稍候再重试（Wake dispatch rate limit exceeded; wait briefly before retrying）。";
-    case "INTERNAL_ERROR":
-      return "服务端内部异常，操作是否已生效未知；重试前请先调用读取类工具核对当前状态（Internal server error; execution outcome is unknown, read current state before retrying）。";
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
-  }
-}
-
-/**
- * Formats an error into a structured MCP self-recovery payload with machine-readable
- * error code, actionable fix guidance, executionStatus, and optional conflict snapshot.
- */
-export function formatMcpErrorPayload(
-  error: unknown,
-  extra?: McpFailureExtra,
-): McpStructuredErrorPayload {
-  const code: InkadeErrorCode = isInkadeError(error) ? error.code : "INTERNAL_ERROR";
-  const message = isInkadeError(error)
-    ? error.message
-    : error instanceof Error && error.message
-      ? error.message
-      : "Unexpected MCP error";
-  const executionStatus = extra?.executionStatus ?? defaultExecutionStatusForCode(code);
-  const fix = extra?.fix ?? defaultMcpFixForCode(code);
-
-  return {
-    error: {
-      code,
-      message,
-      fix,
-    },
-    executionStatus,
-    ...(extra?.current !== undefined ? { current: extra.current } : {}),
-  };
-}
-
-/**
- * Builds an MCP error tool response carrying structured self-recovery JSON.
- */
-export function mcpFailure(error: unknown, extra?: McpFailureExtra) {
-  const payload = formatMcpErrorPayload(error, extra);
-  return {
-    isError: true as const,
-    content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
-  };
-}
+export {
+  formatMcpErrorPayload,
+  mcpFailure,
+  type McpExecutionStatus,
+  type McpFailureExtra,
+  type McpStructuredErrorPayload,
+};
 
 export const REGISTERED_MCP_TOOL_NAMES = INKADE_MCP_TOOL_NAMES;
 
-interface PrebuiltMcpToolEntry {
-  readonly mcpName: InkadeMcpToolName;
-  readonly description: string;
-  readonly inputShape: z.ZodRawShape;
-  readonly annotations: InkadeToolAnnotations;
-  readonly mutating: boolean;
-}
-
-const PREBUILT_MCP_TOOLS: readonly PrebuiltMcpToolEntry[] = INKADE_TOOL_DEFINITIONS.map((def) => ({
-  mcpName: def.mcpName,
-  description: def.description,
-  inputShape: def.inputShape,
-  annotations: def.annotations,
-  mutating: def.mutating,
-}));
-
 export interface InkadeMcpServerDeps {
-  readonly dispatcher: UseCaseDispatcher;
   readonly sseHub?: SseHub | undefined;
-  readonly spaceRepo?: SpaceRepo | undefined;
-  readonly documentRepo?: DocumentRepo | undefined;
+  readonly spaceRepo: SpaceRepo;
+  readonly documentRepo: DocumentRepo;
+  readonly activeToolsets?: readonly McpToolset[] | undefined;
   readonly batchId?: AuditBatchId | undefined;
   readonly bridgeContext?: BridgeRequestContext | undefined;
   readonly embedTickets?: EmbedTicketManager | undefined;
@@ -187,14 +76,54 @@ export interface InkadeMcpServerDeps {
   readonly mcpAppCardStore?: McpAppsCardStore | undefined;
 }
 
+function extractRawTargetIds(args: Record<string, unknown>): {
+  readonly spaceId: SpaceId | null;
+  readonly documentId: DocumentId | null;
+  readonly artifactId: DocumentArtifactId | null;
+} {
+  const rawSpace = typeof args.spaceId === "string" ? args.spaceId : typeof args.parentId === "string" ? args.parentId : null;
+  const rawDoc = typeof args.documentId === "string" ? args.documentId : null;
+  const rawArt = typeof args.artifactId === "string" ? args.artifactId : null;
+  return {
+    spaceId: rawSpace && isPrefixedId(ID_PREFIXES.space, rawSpace) ? asSpaceId(rawSpace) : null,
+    documentId: rawDoc && isPrefixedId(ID_PREFIXES.document, rawDoc) ? asDocumentId(rawDoc) : null,
+    artifactId:
+      rawArt && isPrefixedId(ID_PREFIXES.documentArtifact, rawArt)
+        ? asDocumentArtifactId(rawArt)
+        : null,
+  };
+}
+
+function resolveMcpToolMutating(toolName: InkadeMcpToolName, args: Record<string, unknown>): boolean {
+  if (toolName === "get_thread_binding") {
+    return Boolean((args as InkadeToolArgsMap["get_thread_binding"]).consumeSteering);
+  }
+  if (toolName === "poll_wake_events") {
+    return (args as InkadeToolArgsMap["poll_wake_events"]).markDelivered !== false;
+  }
+  return INKADE_TOOL_DEFINITIONS_BY_NAME[toolName].mutating;
+}
+
 export function createInkadeMcpServer(
   principal: Principal,
   services: InkadeServices,
   deps: InkadeMcpServerDeps,
 ): McpServer {
-  const server = new McpServer({
-    name: "inkade",
-    version: "0.1.0",
+  const activeToolsets = deps.activeToolsets ?? parseMcpToolsets(undefined);
+  const server = new McpServer(
+    {
+      name: "inkade",
+      version: "0.2.0",
+    },
+    {
+      instructions: INKADE_MCP_INSTRUCTIONS,
+    },
+  );
+
+  const handlers = createMcpToolHandlers({
+    services,
+    documentRepo: deps.documentRepo,
+    activeToolsets,
   });
 
   async function resolveToolScopeTarget(
@@ -206,12 +135,11 @@ export function createInkadeMcpServer(
     readonly documentKind?: DocumentKind | undefined;
     readonly tags?: readonly string[] | undefined;
   }> {
-    const spacesSource = deps?.spaceRepo;
-    if (!spacesSource || !deps?.documentRepo || (!documentId && !spaceId)) {
+    if (!documentId && !spaceId) {
       return { spaceId: null };
     }
     try {
-      const allSpaces = await getAllWorkspaceSpaces(spacesSource, principal.workspaceId);
+      const allSpaces = await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId);
       if (documentId) {
         const doc = await deps.documentRepo.getDocumentById(principal.workspaceId, documentId);
         if (
@@ -245,14 +173,19 @@ export function createInkadeMcpServer(
         return { spaceId };
       }
     } catch {
-      // Never fail tool execution on metadata lookup
+      // Never fail tool execution on SSE metadata enrichment
     }
     return { spaceId: null };
   }
 
-  async function runTool(toolName: InkadeMcpToolName, args: Record<string, unknown>) {
-    const { spaceId: argSpaceId, documentId: argDocumentId } = extractDispatchTargetIds(args);
-    const mutating = resolveOperationMutating(toolName, args);
+  async function runTool<K extends InkadeMcpToolName>(
+    toolName: K,
+    rawArgs: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const { spaceId: argSpaceId, documentId: argDocumentId, artifactId: argArtifactId } =
+      extractRawTargetIds(rawArgs);
+    const mutating = resolveMcpToolMutating(toolName, rawArgs);
     const invocationId = `inv_${crypto.randomUUID().slice(0, 12)}`;
     const tokenId = principal.kind === "token" ? principal.tokenId : null;
     const tokenName = principal.kind === "token" ? principal.tokenName : null;
@@ -283,24 +216,86 @@ export function createInkadeMcpServer(
       );
     }
 
-    const capture: AuditSink = {};
+    const sink: AuditSink = {};
     const execCtx = createExecutionContext({
       transport: "mcp",
       ...(deps.batchId !== undefined ? { batchId: deps.batchId } : {}),
       ...(deps.bridgeContext ? { bridgeContext: deps.bridgeContext } : {}),
-      auditSink: capture,
+      auditSink: sink,
     });
+    const batchMeta = services.audit.ensureActiveBatchContext(principal, execCtx);
+    const defaultResource = argDocumentId
+      ? `document:${argDocumentId}`
+      : argArtifactId
+        ? `artifact:${argArtifactId}`
+        : argSpaceId
+          ? `space:${argSpaceId}`
+          : `op:${toolName}`;
+
     try {
-      const result = await deps.dispatcher.dispatch({
-        op: toolName,
-        principal,
-        input: args,
-        ctx: execCtx,
-      });
+      const parsedArgs = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName].inputSchema.parse(
+        rawArgs,
+      ) as InkadeToolArgsMap[K];
+      const handler = handlers[toolName] as (
+        p: Principal,
+        a: InkadeToolArgsMap[K],
+        c: typeof execCtx,
+        s?: AbortSignal,
+      ) => Promise<Record<string, unknown>>;
+      const rawResult = await handler(principal, parsedArgs, execCtx, signal);
+
+      if (mutating && !sink.recorded) {
+        sink.recorded = true;
+        await services.audit
+          .recordPrincipalEvent(
+            principal,
+            {
+              transport: "mcp",
+              action: toolName,
+              resource: sink.resource ?? defaultResource,
+              spaceId: sink.spaceId ?? argSpaceId,
+              documentId: sink.documentId ?? argDocumentId,
+              decision: "allowed",
+              summary: sink.summary ?? `${toolName} succeeded`,
+              beforeRevisionId: sink.beforeRevisionId ?? null,
+              afterRevisionId: sink.afterRevisionId ?? null,
+              diffPreview: sink.diffPreview ?? null,
+              reversible: sink.reversible ?? false,
+              irreversibleReason: sink.irreversibleReason ?? null,
+              batchId: sink.batchId ?? batchMeta.batchId,
+              executionMode: sink.executionMode ?? batchMeta.executionMode,
+            },
+            execCtx,
+          )
+          .catch(() => {});
+      }
+
+      let finalResult = rawResult;
+      if (execCtx.bridgeContext?.sessionId && toolName !== "poll_wake_events") {
+        const piggybackWakes = await services.wake
+          .pollWakeEvents(
+            principal,
+            {
+              adeKind: execCtx.bridgeContext.host,
+              externalThreadId: execCtx.bridgeContext.sessionId,
+              workspacePath: execCtx.bridgeContext.workspacePath,
+              markDelivered: true,
+            },
+            execCtx.bridgeContext,
+          )
+          .catch(() => []);
+        if (piggybackWakes.length > 0) {
+          finalResult = {
+            ...rawResult,
+            _inkadeWakeMessages: piggybackWakes,
+          };
+        }
+      }
+
       if (deps.sseHub) {
         const finalMeta = await resolveToolScopeTarget(
-          capture.documentId ?? argDocumentId,
-          capture.spaceId ?? argSpaceId,
+          sink.documentId ?? argDocumentId,
+          sink.spaceId ?? argSpaceId,
         );
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
@@ -326,11 +321,37 @@ export function createInkadeMcpServer(
           { transient: true },
         );
       }
-      return mcpSuccess(result);
+
+      return mcpSuccess(finalResult);
     } catch (error) {
       const denied =
         isInkadeError(error) &&
         (error.code === "FORBIDDEN" || error.code === "HARD_DELETE_BLOCKED");
+
+      if ((denied || mutating) && !sink.recorded) {
+        sink.recorded = true;
+        await services.audit
+          .recordPrincipalEvent(
+            principal,
+            {
+              transport: "mcp",
+              action: toolName,
+              resource: sink.resource ?? defaultResource,
+              spaceId: sink.spaceId ?? argSpaceId,
+              documentId: sink.documentId ?? argDocumentId,
+              decision: denied ? "denied" : "allowed",
+              reason: error instanceof Error ? error.message : String(error),
+              summary: `${toolName} failed`,
+              reversible: false,
+              irreversibleReason: denied ? "Access denied" : "Operation failed",
+              batchId: sink.batchId ?? batchMeta.batchId,
+              executionMode: sink.executionMode ?? batchMeta.executionMode,
+            },
+            execCtx,
+          )
+          .catch(() => {});
+      }
+
       if (deps.sseHub) {
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
@@ -356,24 +377,40 @@ export function createInkadeMcpServer(
           { transient: true },
         );
       }
-      const conflictCtx = await resolveConflictErrorContext(services, principal, error, args);
+
+      const conflictCtx = await resolveMcpConflictContext(services, principal, error, {
+        documentId: sink.documentId ?? argDocumentId,
+        artifactId: argArtifactId,
+      });
       return mcpFailure(error, conflictCtx);
     }
   }
 
-  for (const tool of PREBUILT_MCP_TOOLS) {
+  // Register strictly the tools visible to this principal's TokenScope AND requested toolsets.
+  const { visible } = selectVisibleMcpTools(
+    principal.scope,
+    activeToolsets,
+    INKADE_TOOL_DEFINITIONS,
+  );
+
+  for (const tool of visible) {
     server.registerTool(
       tool.mcpName,
       {
-        description: tool.description,
+        title: tool.title,
+        description: `${tool.description} When to use: ${tool.whenToUse}`,
         inputSchema: tool.inputShape,
+        outputSchema: tool.outputSchema,
         annotations: tool.annotations,
       },
-      async (rawArgs: Record<string, unknown>) => runTool(tool.mcpName, rawArgs),
+      async (
+        rawArgs: Record<string, unknown>,
+        extra: { readonly signal?: AbortSignal | undefined },
+      ) => runTool(tool.mcpName, rawArgs, extra.signal),
     );
   }
 
-  // --- Resources (3) ---
+  // --- Resources (4) ---
 
   server.registerResource(
     "scope",
@@ -390,7 +427,7 @@ export function createInkadeMcpServer(
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify(scopeInfo, null, 2),
+            text: JSON.stringify({ ...scopeInfo, activeToolsets }),
           },
         ],
       };
@@ -415,7 +452,7 @@ export function createInkadeMcpServer(
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify(daily, null, 2),
+            text: JSON.stringify(daily),
           },
         ],
       };
@@ -458,7 +495,7 @@ export function createInkadeMcpServer(
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify(nodes ? { document, nodes } : { document }, null, 2),
+            text: JSON.stringify(nodes ? { document, nodes } : { document }),
           },
         ],
       };
@@ -504,9 +541,12 @@ export function createInkadeMcpServer(
     },
   );
 
+  // --- Prompts (3) ---
+  registerInkadeMcpPrompts(server);
+
   // Conditionally expose `show_inkade_view` and `ui://inkade/view/{cardId}` strictly to
   // MCP Apps-capable clients advertising `io.modelcontextprotocol/ui`.
-  if (deps?.embedTickets) {
+  if (deps.embedTickets) {
     const embedTickets = deps.embedTickets;
     const baseUrl = (deps.requestOrigin ?? "http://127.0.0.1:4311").replace(/\/+$/, "");
     const cardStore = deps.mcpAppCardStore ?? new McpAppsCardStore();

@@ -63,8 +63,8 @@ describe("Phase 52 — Governance guardrails & tool annotations", () => {
     expect(bothAllowed.allowGovernanceMutation).toBe(true);
   });
 
-  test("INKADE_TOOL_DEFINITIONS defines actionCategory and calibrated openWorldHint for all 45 tools", () => {
-    expect(INKADE_TOOL_DEFINITIONS.length).toBe(45);
+  test("INKADE_TOOL_DEFINITIONS defines actionCategory and calibrated openWorldHint for all 36 tools", () => {
+    expect(INKADE_TOOL_DEFINITIONS.length).toBe(36);
     const allowedCategories = new Set<string>(INKADE_TOOL_ACTION_CATEGORIES);
 
     const openWorldTools = INKADE_TOOL_DEFINITIONS.filter((t) => t.annotations.openWorldHint);

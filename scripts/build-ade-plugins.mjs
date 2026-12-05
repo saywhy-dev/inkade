@@ -159,7 +159,8 @@ export default function registerInkadeExtension() {
 function renderSkillMarkdown(template, harness) {
   const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[harness.profileName];
   const toolLines = INKADE_TOOL_DEFINITIONS.map(
-    (tool) => `- \`${tool.mcpName}\` (\`${tool.requiredPermission}\`, \`${tool.actionCategory}\`): ${tool.description}`,
+    (tool) =>
+      `- \`${tool.mcpName}\` (\`${tool.toolset}\`, \`${tool.requiredPermission}\`, \`${tool.actionCategory}\`): ${tool.description}`,
   ).join("\n");
 
   return template

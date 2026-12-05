@@ -2,23 +2,40 @@ import {
   asDocumentArtifactId,
   asDocumentId,
   asSpaceId,
-  extractPendingBlocks,
-  INKADE_TOOL_DEFINITIONS_BY_NAME,
   isInkadeError,
   todayLocalDateString,
+  type ApplyDocumentTemplateInput,
+  type BatchOutlineNodesInput,
+  type ClaimThreadBindingInput,
   type ContentTrustTier,
+  type CreateDocumentHighlightInput,
+  type CreateDocumentInput,
   type CreateOutlineNodeInput,
+  type CreateSpaceInput,
+  type CreateThreadBindingInput,
   type DocumentArtifactId,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
-  type InkadeError,
-  type InkadeMcpToolName,
-  type InkadeToolArgsMap,
+  type IngestClipUrlInput,
   type OutlineNodeId,
+  type ParsedCreateDocumentArtifactInput,
+  type ParsedListAuditLogsQuery,
+  type ParsedValidateDocumentArtifactInput,
+  type PatchDocumentSectionInput,
+  type PollWakeEventsInput,
+  type RescheduleTaskInput,
+  type ScaffoldDocumentInput,
+  type SemanticSearchInput,
   type SpaceId,
+  type TemplateId,
+  type ThreadBindingId,
   type UpdateDocumentArtifactInput,
+  type UpdateDocumentInput,
   type UpdateOutlineNodeInput,
+  type UpdateSpaceInput,
+  type UpdateThreadBindingInput,
+  type UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
 import type { DocumentRepo } from "@inkade/db";
 import {
@@ -35,32 +52,134 @@ export interface UseCaseDispatcherDeps {
   readonly documentRepo: DocumentRepo;
 }
 
-export type DispatcherInput<K extends InkadeMcpToolName> = K extends "append_outline_node"
-  ? CreateOutlineNodeInput | InkadeToolArgsMap["append_outline_node"]
-  : K extends "update_outline_node"
-    ?
-        | ({
-            readonly nodeId: OutlineNodeId;
-            readonly documentId?: DocumentId | undefined;
-          } & UpdateOutlineNodeInput)
-        | InkadeToolArgsMap["update_outline_node"]
-    : K extends "update_document_artifact"
-      ?
-          | ({ readonly artifactId: DocumentArtifactId } & UpdateDocumentArtifactInput)
-          | InkadeToolArgsMap["update_document_artifact"]
-      : InkadeToolArgsMap[K];
-
-export interface DispatchRequest<K extends InkadeMcpToolName = InkadeMcpToolName> {
-  readonly op: K;
-  readonly principal: Principal;
-  readonly input: DispatcherInput<K>;
-  readonly ctx: ExecutionContext;
-  readonly signal?: AbortSignal | undefined;
+/**
+ * Internal application use-case map used by REST `/api/v1/*` routes.
+ * Intentionally decoupled from the agent-facing MCP tool catalog (`packages/core/src/mcp`)
+ * so REST endpoints and MCP workflows evolve independently without CRUD leakage.
+ */
+export interface RestUseCaseArgsMap {
+  readonly whoami_scope: Record<string, never>;
+  readonly list_spaces: { readonly includeArchived?: boolean | undefined };
+  readonly create_space: CreateSpaceInput;
+  readonly update_space: { readonly spaceId: SpaceId } & UpdateSpaceInput;
+  readonly get_space_schema: {
+    readonly spaceId: SpaceId;
+    readonly templateId?: TemplateId | undefined;
+  };
+  readonly upsert_space_schema: { readonly spaceId: SpaceId } & UpsertSpacePropertySchemaInput;
+  readonly list_templates: { readonly kind?: DocumentKind | undefined };
+  readonly create_from_template: { readonly templateId: TemplateId } & ApplyDocumentTemplateInput;
+  readonly search_documents: {
+    readonly q: string;
+    readonly spaceId?: SpaceId | undefined;
+    readonly kind?: DocumentKind | undefined;
+    readonly tag?: string | undefined;
+    readonly limit?: number | undefined;
+  };
+  readonly semantic_search: SemanticSearchInput;
+  readonly get_document: { readonly documentId: DocumentId };
+  readonly create_document: CreateDocumentInput;
+  readonly scaffold_document: ScaffoldDocumentInput;
+  readonly patch_document_section: {
+    readonly documentId: DocumentId;
+  } & PatchDocumentSectionInput;
+  readonly update_document: { readonly documentId: DocumentId } & UpdateDocumentInput;
+  readonly trash_document: { readonly documentId: DocumentId };
+  readonly list_revisions: { readonly documentId: DocumentId };
+  readonly get_revision_diff: {
+    readonly documentId: DocumentId;
+    readonly fromVersion: number;
+    readonly toVersion: number;
+  };
+  readonly get_daily_outline: { readonly date?: string | undefined };
+  readonly append_outline_node: CreateOutlineNodeInput;
+  readonly update_outline_node: {
+    readonly nodeId: OutlineNodeId;
+    readonly documentId?: DocumentId | undefined;
+  } & UpdateOutlineNodeInput;
+  readonly batch_mutate_outline: BatchOutlineNodesInput;
+  readonly bind_thread: CreateThreadBindingInput;
+  readonly update_thread_binding: {
+    readonly bindingId: ThreadBindingId;
+  } & UpdateThreadBindingInput;
+  readonly list_bound_threads: {
+    readonly documentId?: DocumentId | undefined;
+    readonly nodeId?: OutlineNodeId | undefined;
+    readonly status?: CreateThreadBindingInput["status"] | undefined;
+  };
+  readonly claim_thread_binding: {
+    readonly bindingId: ThreadBindingId;
+  } & ClaimThreadBindingInput;
+  readonly get_thread_binding: {
+    readonly bindingId: ThreadBindingId;
+    readonly consumeSteering?: boolean | undefined;
+  };
+  readonly request_human_decision: {
+    readonly documentId?: DocumentId | undefined;
+    readonly bindingId?: ThreadBindingId | undefined;
+    readonly nodeId?: OutlineNodeId | undefined;
+    readonly question: string;
+    readonly context?: string | undefined;
+    readonly options?: readonly string[] | undefined;
+    readonly urgency?: "normal" | "high" | undefined;
+  };
+  readonly poll_wake_events: PollWakeEventsInput;
+  readonly clip_url: IngestClipUrlInput;
+  readonly reschedule_task: RescheduleTaskInput;
+  readonly list_highlights: { readonly documentId: DocumentId };
+  readonly create_highlight: { readonly documentId: DocumentId } & CreateDocumentHighlightInput;
+  readonly list_comment_threads: {
+    readonly documentId: DocumentId;
+    readonly status?: "open" | "resolved" | "all" | undefined;
+  };
+  readonly get_audit_logs: ParsedListAuditLogsQuery;
+  readonly list_context_packs: Record<string, never>;
+  readonly read_context_pack: {
+    readonly slug: string;
+    readonly maxTokens?: number | undefined;
+  };
+  readonly get_viewer_context: Record<string, never>;
+  readonly create_document_artifact: {
+    readonly documentId: DocumentId;
+  } & ParsedCreateDocumentArtifactInput;
+  readonly update_document_artifact: {
+    readonly artifactId: DocumentArtifactId;
+  } & UpdateDocumentArtifactInput;
+  readonly validate_document_artifact: ParsedValidateDocumentArtifactInput;
 }
 
-export interface ConflictErrorContext {
-  readonly current?: unknown;
-  readonly fix?: string | undefined;
+export type RestUseCaseOp = keyof RestUseCaseArgsMap;
+
+const MUTATING_REST_OPS = new Set<RestUseCaseOp>([
+  "create_space",
+  "update_space",
+  "upsert_space_schema",
+  "create_from_template",
+  "create_document",
+  "scaffold_document",
+  "patch_document_section",
+  "update_document",
+  "trash_document",
+  "append_outline_node",
+  "update_outline_node",
+  "batch_mutate_outline",
+  "bind_thread",
+  "update_thread_binding",
+  "claim_thread_binding",
+  "request_human_decision",
+  "clip_url",
+  "reschedule_task",
+  "create_highlight",
+  "create_document_artifact",
+  "update_document_artifact",
+]);
+
+export interface DispatchRequest<K extends RestUseCaseOp = RestUseCaseOp> {
+  readonly op: K;
+  readonly principal: Principal;
+  readonly input: RestUseCaseArgsMap[K];
+  readonly ctx: ExecutionContext;
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface SearchTrustAnnotationResult<
@@ -87,7 +206,9 @@ export function extractDispatchTargetIds(args: Record<string, unknown>): Dispatc
     spaceId:
       typeof args.spaceId === "string" && args.spaceId.length > 0
         ? asSpaceId(args.spaceId)
-        : null,
+        : typeof args.parentId === "string" && args.parentId.length > 0
+          ? asSpaceId(args.parentId)
+          : null,
     documentId:
       typeof args.documentId === "string" && args.documentId.length > 0
         ? asDocumentId(args.documentId)
@@ -99,120 +220,27 @@ export function extractDispatchTargetIds(args: Record<string, unknown>): Dispatc
   };
 }
 
-export function resolveOperationMutating(
-  op: InkadeMcpToolName,
-  args: Record<string, unknown>,
-): boolean {
+function resolveRestOpMutating(op: RestUseCaseOp, args: Record<string, unknown>): boolean {
   if (op === "get_thread_binding") {
-    return Boolean((args as InkadeToolArgsMap["get_thread_binding"]).consumeSteering);
+    return Boolean((args as RestUseCaseArgsMap["get_thread_binding"]).consumeSteering);
   }
   if (op === "poll_wake_events") {
-    return (args as InkadeToolArgsMap["poll_wake_events"]).markDelivered !== false;
+    return (args as RestUseCaseArgsMap["poll_wake_events"]).markDelivered !== false;
   }
-  return INKADE_TOOL_DEFINITIONS_BY_NAME[op].mutating;
+  return MUTATING_REST_OPS.has(op);
 }
 
-async function resolveConflictCurrentSnapshot(
-  services: InkadeServices,
-  principal: Principal,
-  error: InkadeError,
-  argDocumentId: DocumentId | null,
-  argArtifactId: DocumentArtifactId | null,
-): Promise<unknown> {
-  if (error.code !== "VERSION_CONFLICT" && error.code !== "CONFLICT") {
-    return undefined;
-  }
-  if (argArtifactId) {
-    const latestArtifact = await services.artifact
-      .getArtifact(principal, argArtifactId)
-      .catch(() => null);
-    if (latestArtifact) {
-      return {
-        artifactId: latestArtifact.id,
-        documentId: latestArtifact.documentId,
-        title: latestArtifact.title,
-        sha256: latestArtifact.sha256,
-        version: latestArtifact.version,
-        heightPx: latestArtifact.heightPx,
-        updatedAt: latestArtifact.updatedAt,
-        ...(error.details ? { details: error.details } : {}),
-      };
-    }
-  }
-  if (argDocumentId) {
-    const latestDoc = await services.document
-      .getDocument(principal, argDocumentId)
-      .catch(() => null);
-    if (latestDoc) {
-      const isPendingConflict = error.details?.reason === "PENDING_BLOCK_NOT_FOUND";
-      return {
-        documentId: latestDoc.id,
-        title: latestDoc.title,
-        kind: latestDoc.kind,
-        version: latestDoc.version,
-        updatedAt: latestDoc.updatedAt,
-        lastEditedByType: latestDoc.lastEditedByType,
-        trashedAt: latestDoc.trashedAt,
-        ...(isPendingConflict
-          ? {
-              contentMarkdown: latestDoc.contentMarkdown,
-              pendingBlocks: extractPendingBlocks(latestDoc.contentMarkdown).map((block) => ({
-                id: block.id,
-                label: block.label,
-                status: block.status,
-              })),
-            }
-          : {}),
-        ...(error.details ? { details: error.details } : {}),
-      };
-    }
-  }
-  return error.details;
-}
-
-export async function resolveConflictErrorContext(
-  services: InkadeServices,
-  principal: Principal,
-  error: unknown,
-  args: Record<string, unknown>,
-): Promise<ConflictErrorContext> {
-  if (!isInkadeError(error)) {
-    return {};
-  }
-  const { documentId: argDocumentId, artifactId: argArtifactId } =
-    extractDispatchTargetIds(args);
-  const current = await resolveConflictCurrentSnapshot(
-    services,
-    principal,
-    error,
-    argDocumentId,
-    argArtifactId,
-  );
-  const pendingFix =
-    error.details?.reason === "PENDING_BLOCK_NOT_FOUND"
-      ? "目标占位块已不存在（可能已被人类删除或转为手写段落）。请先调用 get_document 检查最新文档与剩余占位块，切勿盲目追加重复段落（Target pending block not found; it may have been removed or converted by a human. Call get_document to inspect current content before proceeding）。"
-      : error.code === "VERSION_CONFLICT" && argArtifactId
-        ? "Artifact sha256 冲突（可能已被并发修改）。请使用 current.sha256 作为 ifMatchSha256 重新调用 update_document_artifact（Artifact sha256 conflict. Re-read current.sha256 and retry update_document_artifact with ifMatchSha256 set to current.sha256）。"
-        : undefined;
-  return {
-    ...(current !== undefined ? { current } : {}),
-    ...(pendingFix ? { fix: pendingFix } : {}),
-  };
-}
-
-type UseCaseHandlerMap = {
-  readonly [K in InkadeMcpToolName]: (
+type RestUseCaseHandlerMap = {
+  readonly [K in RestUseCaseOp]: (
     principal: Principal,
-    args: DispatcherInput<K>,
+    args: RestUseCaseArgsMap[K],
     ctx: ExecutionContext,
     signal?: AbortSignal,
   ) => Promise<Record<string, unknown>>;
 };
 
 export interface UseCaseDispatcher {
-  dispatch<K extends InkadeMcpToolName>(
-    req: DispatchRequest<K>,
-  ): Promise<Record<string, unknown>>;
+  dispatch<K extends RestUseCaseOp>(req: DispatchRequest<K>): Promise<Record<string, unknown>>;
 }
 
 export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDispatcher {
@@ -261,7 +289,7 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
     };
   }
 
-  const handlers: UseCaseHandlerMap = {
+  const handlers: RestUseCaseHandlerMap = {
     whoami_scope: async (principal) => ({
       ...(await services.token.whoamiScope(principal)),
     }),
@@ -270,6 +298,25 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         includeArchived: args.includeArchived,
       }),
     }),
+    create_space: async (principal, args, ctx) => {
+      const space = await services.space.createSpace(principal, args);
+      if (ctx.auditSink) {
+        ctx.auditSink.spaceId = space.id;
+        ctx.auditSink.resource = `space:${space.id}`;
+        ctx.auditSink.summary = `Created space "${space.name}"`;
+      }
+      return { space };
+    },
+    update_space: async (principal, args, ctx) => {
+      const { spaceId, ...input } = args;
+      const space = await services.space.updateSpace(principal, spaceId, input);
+      if (ctx.auditSink) {
+        ctx.auditSink.spaceId = space.id;
+        ctx.auditSink.resource = `space:${space.id}`;
+        ctx.auditSink.summary = `Updated space "${space.name}"`;
+      }
+      return { space };
+    },
     search_documents: async (principal, args) => {
       const hits = await services.search.search(principal, {
         q: args.q,
@@ -280,9 +327,6 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
       });
       return { ...(await annotateSearchHitsWithTrust(principal, hits)) };
     },
-    list_documents: async (principal, args) => ({
-      documents: await services.document.listDocuments(principal, args),
-    }),
     get_document: async (principal, args) => {
       const document = await services.document.getDocument(principal, args.documentId);
       const nodes =
@@ -361,19 +405,16 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         args.date ?? todayLocalDateString(),
       )),
     }),
-    append_outline_node: async (principal, args, ctx) => {
-      const input = args as CreateOutlineNodeInput;
-      return {
-        node: await services.outline.createNode(
-          principal,
-          {
-            ...input,
-            authorType: input.authorType ?? (ctx.transport === "mcp" ? "agent" : "human"),
-          },
-          ctx,
-        ),
-      };
-    },
+    append_outline_node: async (principal, args, ctx) => ({
+      node: await services.outline.createNode(
+        principal,
+        {
+          ...args,
+          authorType: args.authorType ?? "human",
+        },
+        ctx,
+      ),
+    }),
     update_outline_node: async (principal, args, ctx) => {
       const { nodeId, documentId, ...input } = args;
       const res = await services.outline.updateNodeWithResult(
@@ -389,22 +430,6 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         ...(res.deletedSpawnedNodeId ? { deletedSpawnedNodeId: res.deletedSpawnedNodeId } : {}),
       };
     },
-    append_node_reply: async (principal, args, ctx) => ({
-      node: await services.outline.createNode(
-        principal,
-        {
-          documentId: args.documentId,
-          parentNodeId: args.parentNodeId,
-          contentMarkdown: args.contentMarkdown,
-          noteMarkdown: args.noteMarkdown,
-          checked: args.checked,
-          collapsed: false,
-          authorType: "agent",
-          sourceBindingId: args.sourceBindingId,
-        },
-        ctx,
-      ),
-    }),
     bind_thread: async (principal, args) => ({
       binding: await services.threadBinding.upsertBinding(principal, args),
     }),
@@ -428,17 +453,11 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         consumeSteering: args.consumeSteering,
       }),
     }),
-    create_upload_url: async (principal, args) => ({
-      ...(await services.attachment.createUploadSpec(principal, args)),
-    }),
     clip_url: async (principal, args, ctx) => ({
       ...(await services.clipper.ingestUrl(principal, args, ctx)),
     }),
     batch_mutate_outline: async (principal, args, ctx) => ({
       ...(await services.outline.batchMutate(principal, args, ctx)),
-    }),
-    list_tasks: async (principal, args) => ({
-      tasks: await services.task.listTasks(principal, args),
     }),
     reschedule_task: async (principal, args, ctx) => {
       const result = await services.task.rescheduleTask(principal, args, ctx);
@@ -452,22 +471,9 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
           : {}),
       };
     },
-    upsert_task: async (principal, args, ctx) => ({
-      ...(await services.task.upsertTask(principal, args, ctx)),
+    list_highlights: async (principal, args) => ({
+      highlights: await services.highlight.listHighlights(principal, args.documentId),
     }),
-    list_highlights: async (principal, args) => {
-      if (args.documentId) {
-        return {
-          highlights: await services.highlight.listHighlights(principal, args.documentId),
-        };
-      }
-      const res = await services.highlight.listWorkspaceHighlights(principal, args);
-      return {
-        highlights: res.highlights,
-        total: res.total,
-        hasMore: res.hasMore,
-      };
-    },
     create_highlight: async (principal, args) => {
       const { documentId, ...input } = args;
       return {
@@ -477,17 +483,12 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
     list_templates: async (principal, args) => ({
       templates: await services.template.listTemplates(principal, args.kind),
     }),
-    create_from_template: async (principal, args, ctx) => ({
-      ...(await services.template.applyTemplate(
-        principal,
-        args.templateId,
-        (() => {
-          const { templateId: _tid, ...rest } = args;
-          return rest;
-        })(),
-        ctx,
-      )),
-    }),
+    create_from_template: async (principal, args, ctx) => {
+      const { templateId, ...rest } = args;
+      return {
+        ...(await services.template.applyTemplate(principal, templateId, rest, ctx)),
+      };
+    },
     get_audit_logs: async (principal, args) => ({
       auditLogs: await services.audit.listLogs(principal, args),
     }),
@@ -555,9 +556,6 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         args.status,
       ),
     }),
-    reply_comment_thread: async (principal, args) => ({
-      ...(await services.highlight.replyFromAgent(principal, args)),
-    }),
     get_viewer_context: async (principal) => ({
       ...(await services.viewerContext.getContext(principal)),
     }),
@@ -576,23 +574,21 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         })),
       };
     },
-    validate_document_artifact: (principal, args) => {
-      void principal;
-      return Promise.resolve({
+    validate_document_artifact: (_principal, args) =>
+      Promise.resolve({
         ...services.artifact.validateArtifact(args),
-      });
-    },
+      }),
   };
 
   return {
-    async dispatch<K extends InkadeMcpToolName>(
+    async dispatch<K extends RestUseCaseOp>(
       req: DispatchRequest<K>,
     ): Promise<Record<string, unknown>> {
       const { op, principal, input, signal } = req;
       const rawArgs = input as Record<string, unknown>;
       const { spaceId: argSpaceId, documentId: argDocumentId, artifactId: argArtifactId } =
         extractDispatchTargetIds(rawArgs);
-      const mutating = resolveOperationMutating(op, rawArgs);
+      const mutating = resolveRestOpMutating(op, rawArgs);
       const sink: AuditSink = req.ctx.auditSink ?? {};
       const effectiveCtx: ExecutionContext = req.ctx.auditSink
         ? req.ctx
@@ -608,7 +604,7 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
 
       const handler = handlers[op] as (
         p: Principal,
-        a: DispatcherInput<K>,
+        a: RestUseCaseArgsMap[K],
         c: ExecutionContext,
         s?: AbortSignal,
       ) => Promise<Record<string, unknown>>;
@@ -640,32 +636,6 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
             )
             .catch(() => {});
         }
-
-        if (
-          effectiveCtx.transport === "mcp" &&
-          effectiveCtx.bridgeContext?.sessionId &&
-          op !== "poll_wake_events"
-        ) {
-          const piggybackWakes = await services.wake
-            .pollWakeEvents(
-              principal,
-              {
-                adeKind: effectiveCtx.bridgeContext.host,
-                externalThreadId: effectiveCtx.bridgeContext.sessionId,
-                workspacePath: effectiveCtx.bridgeContext.workspacePath,
-                markDelivered: true,
-              },
-              effectiveCtx.bridgeContext,
-            )
-            .catch(() => []);
-          if (piggybackWakes.length > 0) {
-            return {
-              ...result,
-              _inkadeWakeMessages: piggybackWakes,
-            };
-          }
-        }
-
         return result;
       } catch (error) {
         const denied =

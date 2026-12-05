@@ -527,7 +527,7 @@ describe("Inkade Server & SDK Integration", () => {
     });
   });
 
-  test("Native Streamable HTTP /mcp exposes 30 tools & 3 resources with strict scope enforcement", async () => {
+  test("Native Streamable HTTP /mcp exposes scope-filtered V2 tools, resources, prompts & instructions", async () => {
     const { baseUrl } = await startTestServer({ localAutoAuth: true });
     const adminSdk = createInkadeClient({ baseUrl });
 
@@ -552,57 +552,50 @@ describe("Inkade Server & SDK Integration", () => {
 
     await mcpClient.connect(transport);
     try {
+      expect(mcpClient.getInstructions()).toContain("Inkade");
       const toolsResult = await mcpClient.listTools();
       const toolNames = toolsResult.tools.map((t) => t.name).sort();
+      // Write-scoped token sees all 35 non-admin tools (get_audit_logs is hidden by scope)
       expect(toolNames).toEqual(
         [
-          "append_node_reply",
           "append_outline_node",
           "batch_mutate_outline",
-          "bind_thread",
-          "claim_thread_binding",
           "clip_url",
-          "create_document",
-          "create_document_artifact",
           "create_from_template",
           "create_highlight",
           "create_upload_url",
-          "get_audit_logs",
+          "ensure_space_path",
+          "get_context_pack",
           "get_daily_outline",
           "get_document",
-          "get_revision_diff",
           "get_space_schema",
           "get_thread_binding",
           "get_viewer_context",
+          "inspect_document_revisions",
           "list_bound_threads",
-          "list_comment_threads",
-          "list_context_packs",
           "list_documents",
           "list_highlights",
-          "list_revisions",
           "list_spaces",
           "list_tasks",
           "list_templates",
+          "manage_thread_binding",
           "patch_document_section",
           "poll_wake_events",
-          "read_context_pack",
           "reply_comment_thread",
           "request_human_decision",
-          "reschedule_task",
           "scaffold_document",
           "search_documents",
-          "semantic_search",
           "trash_document",
-          "update_document",
-          "update_document_artifact",
-          "update_outline_node",
-          "update_thread_binding",
-          "upsert_task",
+          "update_space",
+          "upsert_document",
+          "upsert_document_artifact",
           "upsert_space_schema",
+          "upsert_task",
           "validate_document_artifact",
           "whoami_scope",
         ].sort(),
       );
+      expect(toolNames).not.toContain("get_audit_logs");
 
       const resourcesResult = await mcpClient.listResources();
       expect(resourcesResult.resources.map((r) => r.uri)).toContain("inkade://scope");
@@ -616,7 +609,7 @@ describe("Inkade Server & SDK Integration", () => {
 
       // Create article via MCP in authorized space.
       const createdRes = await mcpClient.callTool({
-        name: "create_document",
+        name: "upsert_document",
         arguments: {
           spaceId: DEFAULT_SPACE_IDS.research,
           kind: "article",
@@ -627,12 +620,14 @@ describe("Inkade Server & SDK Integration", () => {
       });
       expect(createdRes.isError).not.toBe(true);
       const createdPayload = JSON.parse(readToolText(createdRes)) as {
+        action: string;
         document: { id: string; version: number };
       };
+      expect(createdPayload.action).toBe("created");
 
       // Attempt to create in forbidden Inbox space -> MCP must return isError: true with FORBIDDEN.
       const forbiddenRes = await mcpClient.callTool({
-        name: "create_document",
+        name: "upsert_document",
         arguments: {
           spaceId: DEFAULT_SPACE_IDS.inbox,
           kind: "clip",
@@ -657,7 +652,7 @@ describe("Inkade Server & SDK Integration", () => {
       expect(patchedRes.isError).not.toBe(true);
 
       const diffRes = await mcpClient.callTool({
-        name: "get_revision_diff",
+        name: "inspect_document_revisions",
         arguments: {
           documentId: createdPayload.document.id,
           fromVersion: 1,
@@ -687,7 +682,7 @@ describe("Inkade Server & SDK Integration", () => {
       };
 
       const replyRes = await mcpClient.callTool({
-        name: "append_node_reply",
+        name: "append_outline_node",
         arguments: {
           documentId: dailyPayload.document.id,
           parentNodeId: nodePayload.node.id,
@@ -697,8 +692,9 @@ describe("Inkade Server & SDK Integration", () => {
       expect(replyRes.isError).not.toBe(true);
 
       const bindRes = await mcpClient.callTool({
-        name: "bind_thread",
+        name: "manage_thread_binding",
         arguments: {
+          action: "bind",
           documentId: dailyPayload.document.id,
           nodeId: nodePayload.node.id,
           adeKind: "bb",

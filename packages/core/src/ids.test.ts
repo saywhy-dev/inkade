@@ -9,9 +9,12 @@ import {
   idSchema,
   isPrefixedId,
   parseId,
+  parseMcpToolsets,
+  selectVisibleMcpTools,
   stripLeadingDuplicateTitle,
   todayLocalDateString,
   ID_PREFIXES,
+  type TokenScope,
 } from "./index.ts";
 
 describe("@inkade/core ids, dates, markdown & tool definitions", () => {
@@ -44,13 +47,68 @@ describe("@inkade/core ids, dates, markdown & tool definitions", () => {
     expect(todayLocalDateString(new Date(2026, 10, 25))).toBe("2026-11-25");
   });
 
-  test("INKADE_TOOL_DEFINITIONS defines 45 unique JSON-Schema-serializable tools", () => {
-    expect(INKADE_TOOL_DEFINITIONS.length).toBe(45);
-    expect(INKADE_MCP_TOOL_NAMES.length).toBe(45);
+  test("INKADE_TOOL_DEFINITIONS defines 36 unique JSON-Schema-serializable tools with 100% param descriptions & outputSchema", () => {
+    expect(INKADE_TOOL_DEFINITIONS.length).toBe(36);
+    expect(INKADE_MCP_TOOL_NAMES.length).toBe(36);
     for (const def of INKADE_TOOL_DEFINITIONS) {
       expect(def.name).toBe(`inkade_${def.mcpName}`);
-      const jsonSchema = z.toJSONSchema(def.inputSchema);
-      expect(jsonSchema.type).toBe("object");
+      expect(def.title.trim().length).toBeGreaterThan(0);
+      expect(def.whenToUse.trim().length).toBeGreaterThan(0);
+
+      const inputJson = z.toJSONSchema(def.inputSchema) as {
+        type?: string;
+        properties?: Record<string, { description?: string }>;
+      };
+      expect(inputJson.type).toBe("object");
+      for (const [paramName, propSchema] of Object.entries(inputJson.properties ?? {})) {
+        expect(
+          typeof propSchema.description === "string" && propSchema.description.trim().length > 0,
+        ).toBe(true);
+        if (!propSchema.description) {
+          throw new Error(`Missing .describe() on ${def.mcpName}.${paramName}`);
+        }
+      }
+
+      const outputJson = z.toJSONSchema(def.outputSchema) as {
+        type?: string;
+        additionalProperties?: unknown;
+      };
+      expect(outputJson.type).toBe("object");
+      expect(outputJson.additionalProperties).not.toBe(false);
     }
+  });
+
+  test("parseMcpToolsets and selectVisibleMcpTools filter cleanly by profile and scope", () => {
+    expect(parseMcpToolsets("knowledge")).toEqual(["core", "docs", "highlights"]);
+    expect(parseMcpToolsets("daily")).toEqual(["core", "docs", "outline", "highlights"]);
+    expect(parseMcpToolsets("ade")).toEqual(["core", "docs", "outline", "ade"]);
+    expect(parseMcpToolsets(undefined)).toEqual([
+      "core",
+      "docs",
+      "outline",
+      "highlights",
+      "ade",
+      "artifacts",
+      "admin",
+    ]);
+
+    const readKnowledgeScope: TokenScope = {
+      spaceIds: "*",
+      includeDescendants: true,
+      permission: "read",
+      denyHardDelete: true,
+    };
+    const filtered = selectVisibleMcpTools(
+      readKnowledgeScope,
+      parseMcpToolsets("knowledge"),
+      INKADE_TOOL_DEFINITIONS,
+    );
+    expect(filtered.visible.every((t) => !t.mutating)).toBe(true);
+    expect(filtered.visible.map((t) => t.mcpName)).not.toContain("upsert_document");
+    expect(filtered.visible.map((t) => t.mcpName)).not.toContain("create_upload_url");
+    expect(filtered.visible.map((t) => t.mcpName)).not.toContain("get_audit_logs");
+    expect(filtered.hiddenByScope.has("upsert_document")).toBe(true);
+    expect(filtered.hiddenByScope.has("create_upload_url")).toBe(true);
+    expect(filtered.hiddenByToolset.has("get_daily_outline")).toBe(true);
   });
 });

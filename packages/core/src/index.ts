@@ -79,7 +79,7 @@ export * from "./schedule.ts";
 export * from "./task-schemas.ts";
 export * from "./tasks.ts";
 export * from "./preferences.ts";
-export * from "./tool-definitions.ts";
+export * from "./mcp/index.ts";
 export * from "./wake.ts";
 export * from "./template-vars.ts";
 export * from "./scope-rules.ts";

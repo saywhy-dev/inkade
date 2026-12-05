@@ -163,8 +163,8 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       await new Promise((r) => setTimeout(r, 80));
 
       const openThreadsRes = await mcpClient.callTool({
-        name: "list_comment_threads",
-        arguments: { documentId: doc.id, status: "open" },
+        name: "list_highlights",
+        arguments: { documentId: doc.id, status: "open", includeComments: true },
       });
       const openThreadsPayload = JSON.parse(readToolText(openThreadsRes)) as {
         readonly threads: readonly {

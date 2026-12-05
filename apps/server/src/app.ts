@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
@@ -22,19 +21,12 @@ import {
 import { createUseCaseDispatcher } from "./application/dispatcher.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import { createPrincipalMiddleware } from "./auth/principal.ts";
-import { EphemeralTicketStore } from "./lib/ephemeral-ticket-store.ts";
 import {
-  resolveForwardedBaseUrl,
   resolveForwardedOrigin,
   sanitizeForwardedPrefix,
 } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
-import {
-  MCP_APPS_UI_EXTENSION,
-  McpAppsCardStore,
-  principalKeyOf,
-} from "./mcp/mcp-apps.ts";
-import { createInkadeMcpServer } from "./mcp/server.ts";
+import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import {
   bindYjsSyncHub,
@@ -582,135 +574,15 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
   app.route("/api/v1", apiV1);
 
-  const mcpAppCardStore = new McpAppsCardStore();
-  const MCP_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
-  const MAX_MCP_SESSIONS = 2000;
-  const mcpClientSessions = new EphemeralTicketStore<{
-    readonly principalKey: string;
-    readonly clientCapabilities: unknown;
-  }>({
-    ttlMs: MCP_SESSION_TTL_MS,
-    maxEntries: MAX_MCP_SESSIONS,
-    pruneThrottleMs: 0,
-  });
-
-  function extractInitializeCapabilities(
-    body: unknown,
-  ): { readonly isInitialize: boolean; readonly capabilities: unknown } {
-    const messages = Array.isArray(body) ? body : [body];
-    for (const msg of messages) {
-      if (
-        typeof msg === "object" &&
-        msg !== null &&
-        (msg as Record<string, unknown>).method === "initialize"
-      ) {
-        const params = (msg as Record<string, unknown>).params;
-        const capabilities =
-          typeof params === "object" && params !== null
-            ? (params as Record<string, unknown>).capabilities ?? {}
-            : {};
-        return { isInitialize: true, capabilities };
-      }
-    }
-    return { isInitialize: false, capabilities: undefined };
-  }
-
   // Mount native Streamable HTTP MCP server sharing the exact same principal & domain services.
-  app.all("/mcp", principalMiddleware, async (c) => {
-    const principal = c.get("principal");
-    const principalKey = principalKeyOf(principal);
-    const reqMcpSessionId = c.req.header("mcp-session-id")?.trim();
-
-    if (c.req.method === "DELETE" && reqMcpSessionId) {
-      const existing = mcpClientSessions.get(reqMcpSessionId);
-      if (existing && existing.principalKey === principalKey) {
-        mcpClientSessions.delete(reqMcpSessionId);
-      }
-    }
-
-    let parsedBody: unknown;
-    let hasParsedBody = false;
-    if (c.req.method === "POST") {
-      try {
-        const rawText = await c.req.raw.clone().text();
-        if (rawText.trim().length > 0) {
-          parsedBody = JSON.parse(rawText) as unknown;
-          hasParsedBody = true;
-        }
-      } catch {
-        hasParsedBody = false;
-      }
-    }
-
-    const nowUiHeader = c.req.header("x-inkade-mcp-ui")?.trim().toLowerCase();
-    const headerCapabilities =
-      nowUiHeader === "1" || nowUiHeader === "true"
-        ? { experimental: { [MCP_APPS_UI_EXTENSION]: {} } }
-        : undefined;
-
-    let clientCapabilities: unknown = headerCapabilities ?? {};
-    let issuedMcpSessionId: string | undefined;
-
-    if (hasParsedBody) {
-      const init = extractInitializeCapabilities(parsedBody);
-      if (init.isInitialize) {
-        clientCapabilities = headerCapabilities ?? init.capabilities;
-        issuedMcpSessionId = `ink_mcp_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
-        mcpClientSessions.set(issuedMcpSessionId, {
-          principalKey,
-          clientCapabilities,
-        });
-      } else if (reqMcpSessionId && !headerCapabilities) {
-        const existing = mcpClientSessions.get(reqMcpSessionId);
-        if (existing && existing.principalKey === principalKey) {
-          clientCapabilities = existing.clientCapabilities;
-          mcpClientSessions.set(reqMcpSessionId, existing);
-        }
-      }
-    } else if (reqMcpSessionId && !headerCapabilities) {
-      const existing = mcpClientSessions.get(reqMcpSessionId);
-      if (existing && existing.principalKey === principalKey) {
-        clientCapabilities = existing.clientCapabilities;
-      }
-    }
-
-    const requestOrigin = resolveForwardedBaseUrl(c.req.raw, configuredBasePath).baseUrl;
-
-    const explicitBatchId =
-      services.audit.resolveRequestBatchHeader(c.req.header("x-inkade-batch-id")) ??
-      services.audit.resolveRequestBatchHeader(reqMcpSessionId);
-    const bridgeContext = services.wake.parseBridgeHeaders(c.req.raw.headers);
-    const mcpServer = createInkadeMcpServer(principal, services, {
-      dispatcher,
-      sseHub,
-      spaceRepo: repos.space,
-      documentRepo: repos.document,
-      batchId: explicitBatchId,
-      bridgeContext,
-      embedTickets,
-      clientCapabilities,
-      requestOrigin,
-      mcpAppCardStore,
-    });
-    const transport = new WebStandardStreamableHTTPServerTransport({
-      enableJsonResponse: true,
-    });
-    await mcpServer.connect(transport);
-    const response = await transport.handleRequest(
-      c.req.raw,
-      hasParsedBody ? { parsedBody } : undefined,
-    );
-    if (issuedMcpSessionId && !response.headers.has("mcp-session-id")) {
-      const headers = new Headers(response.headers);
-      headers.set("mcp-session-id", issuedMcpSessionId);
-      return new Response(response.body, {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      });
-    }
-    return response;
+  const handleMcpRequest = createInkadeMcpHttpHandler({
+    repos,
+    services,
+    sseHub,
+    embedTickets,
+    configuredBasePath,
   });
+  app.all("/mcp", principalMiddleware, handleMcpRequest);
 
   // Canonical Public Digital Garden RSS/Atom feed.
   app.get("/site/:slug/feed.xml", async (c) => {

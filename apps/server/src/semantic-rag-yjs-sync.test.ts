@@ -247,14 +247,16 @@ describe("Phase 12B Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
     });
     await mcpClient.connect(transport);
     try {
+      // Read-only token sees strictly the 17 read-only tools (scope-filtered discovery)
       const tools = await mcpClient.listTools();
-      expect(tools.tools).toHaveLength(45);
-      expect(tools.tools.map((t) => t.name)).toContain("semantic_search");
-      expect(tools.tools.map((t) => t.name)).toContain("scaffold_document");
-      expect(tools.tools.map((t) => t.name)).toContain("request_human_decision");
+      expect(tools.tools).toHaveLength(17);
+      expect(tools.tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
+      expect(tools.tools.map((t) => t.name)).toContain("search_documents");
+      expect(tools.tools.map((t) => t.name)).not.toContain("upsert_document");
+      expect(tools.tools.map((t) => t.name)).not.toContain("get_audit_logs");
 
       const mcpRes = await mcpClient.callTool({
-        name: "semantic_search",
+        name: "search_documents",
         arguments: {
           q: "RRF 向量检索",
           mode: "hybrid",

@@ -133,7 +133,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
     }
   });
 
-  test("claim_thread_binding and get_thread_binding complete headless MCP coordination loop", async () => {
+  test("manage_thread_binding(claim) and get_thread_binding complete headless MCP coordination loop", async () => {
     const { baseUrl } = await startPhase2Server();
     const adminClient = createInkadeClient({ baseUrl });
     const doc = await adminClient.documents.create({
@@ -161,8 +161,9 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
     const mcp = await connectMcp(baseUrl);
     try {
       const claimRes = await mcp.callTool({
-        name: "claim_thread_binding",
+        name: "manage_thread_binding",
         arguments: {
+          action: "claim",
           bindingId: pending.id,
           adeKind: "cursor",
           externalThreadId: "cur_thread_42",
@@ -191,6 +192,139 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
       expect(getParsed.binding.steeringQueue?.[0]?.deliveredAt).not.toBeNull();
     } finally {
       await mcp.close();
+    }
+  });
+
+  test("ensure_space_path & update_space over MCP enforce parent scope, cycles, and allow immediate child writes", async () => {
+    const { baseUrl } = await startPhase2Server();
+    const adminClient = createInkadeClient({ baseUrl });
+
+    const researchWriteToken = await adminClient.tokens.create({
+      name: "Research Space Manager",
+      scope: {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const researchReadToken = await adminClient.tokens.create({
+      name: "Research Read Only",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    const writeMcp = await connectMcp(baseUrl, researchWriteToken.rawToken);
+    const readMcp = await connectMcp(baseUrl, researchReadToken.rawToken);
+    try {
+      // Scoped token without '*' cannot create a top-level Space
+      const rootDenied = await writeMcp.callTool({
+        name: "ensure_space_path",
+        arguments: { parentId: null, path: ["Unauthorized Root"] },
+      });
+      expect(rootDenied.isError).toBe(true);
+      expect((rootDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+
+      // Read-only token cannot create a nested Space under an authorized parent (hidden by scope + defense-in-depth)
+      const readDenied = await readMcp.callTool({
+        name: "ensure_space_path",
+        arguments: { parentId: DEFAULT_SPACE_IDS.research, path: ["Read Only Denied"] },
+      });
+      expect(readDenied.isError).toBe(true);
+      expect((readDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+
+      // Scoped write token can create a nested Space under its authorized parent
+      const createRes = await writeMcp.callTool({
+        name: "ensure_space_path",
+        arguments: {
+          parentId: DEFAULT_SPACE_IDS.research,
+          path: ["01-主线决策与看板"],
+          slug: "side-hustle-board",
+          icon: "BookOpen",
+          color: "emerald",
+          defaultKind: "article",
+          sortOrder: 10,
+        },
+      });
+      expect(createRes.isError).toBeFalsy();
+      const created = JSON.parse(
+        (createRes.content as Array<{ text: string }>)[0]!.text,
+      ) as {
+        leafSpace: {
+          id: string;
+          parentId: string | null;
+          name: string;
+          slug: string;
+          sortOrder: number;
+        };
+        createdCount: number;
+      };
+      expect(created.createdCount).toBe(1);
+      expect(created.leafSpace.id.startsWith("spc_")).toBe(true);
+      expect(created.leafSpace.parentId).toBe(DEFAULT_SPACE_IDS.research);
+      expect(created.leafSpace.name).toBe("01-主线决策与看板");
+      expect(created.leafSpace.slug).toBe("side-hustle-board");
+      expect(created.leafSpace.sortOrder).toBe(10);
+
+      // Immediately creating a document in the newly created child Space succeeds (descendant inheritance)
+      const docRes = await writeMcp.callTool({
+        name: "upsert_document",
+        arguments: {
+          spaceId: created.leafSpace.id,
+          kind: "article",
+          title: "当前决策总览",
+          contentMarkdown: "# 当前决策总览\n\n第一轮结论。",
+        },
+      });
+      expect(docRes.isError).toBeFalsy();
+
+      // Updating the child Space's name, sortOrder, and color succeeds
+      const updateRes = await writeMcp.callTool({
+        name: "update_space",
+        arguments: {
+          spaceId: created.leafSpace.id,
+          name: "01-主线决策与天梯看板",
+          sortOrder: 5,
+          color: "blue",
+        },
+      });
+      expect(updateRes.isError).toBeFalsy();
+      const updated = JSON.parse(
+        (updateRes.content as Array<{ text: string }>)[0]!.text,
+      ) as { space: { name: string; sortOrder: number; color: string } };
+      expect(updated.space.name).toBe("01-主线决策与天梯看板");
+      expect(updated.space.sortOrder).toBe(5);
+      expect(updated.space.color).toBe("blue");
+
+      // Scoped token cannot promote child Space to root (requires '*' write scope)
+      const promoteDenied = await writeMcp.callTool({
+        name: "update_space",
+        arguments: {
+          spaceId: created.leafSpace.id,
+          parentId: null,
+        },
+      });
+      expect(promoteDenied.isError).toBe(true);
+      expect((promoteDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+
+      // Self-parenting cycle is rejected cleanly with INVALID_PARENT_CYCLE
+      const cycleRes = await writeMcp.callTool({
+        name: "update_space",
+        arguments: {
+          spaceId: created.leafSpace.id,
+          parentId: created.leafSpace.id,
+        },
+      });
+      expect(cycleRes.isError).toBe(true);
+      expect((cycleRes.content as Array<{ text: string }>)[0]!.text).toContain(
+        "INVALID_PARENT_CYCLE",
+      );
+    } finally {
+      await Promise.all([writeMcp.close(), readMcp.close()]);
     }
   });
 });

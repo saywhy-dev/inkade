@@ -458,7 +458,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     await mcpClient.connect(transport);
     try {
       const updateRes = await mcpClient.callTool({
-        name: "update_document",
+        name: "upsert_document",
         arguments: {
           documentId: docB.id,
           contentMarkdown: "# B\n\nAgent touched it.",

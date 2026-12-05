@@ -175,7 +175,7 @@ describe("Phase 3 refactor verification suite", () => {
       await mcpClient.close();
     });
 
-    // 1. create_document parity
+    // 1. Document create parity (REST POST /documents vs MCP V2 upsert_document compact receipt)
     const restCreateRes = await fetch(`${baseUrl}/api/v1/documents`, {
       method: "POST",
       headers: authHeaders,
@@ -190,7 +190,7 @@ describe("Phase 3 refactor verification suite", () => {
     const restCreateJson = (await restCreateRes.json()) as { document: DocumentRecord };
 
     const mcpCreateRes = await mcpClient.callTool({
-      name: "create_document",
+      name: "upsert_document",
       arguments: {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -199,9 +199,13 @@ describe("Phase 3 refactor verification suite", () => {
       },
     });
     expect(mcpCreateRes.isError).toBeFalsy();
-    const mcpCreateJson = JSON.parse(readToolText(mcpCreateRes)) as { document: DocumentRecord };
+    const mcpCreateJson = JSON.parse(readToolText(mcpCreateRes)) as {
+      action: string;
+      document: { id: string; spaceId: string; version: number; contentText?: string };
+    };
 
-    expect(Object.keys(restCreateJson).sort()).toEqual(Object.keys(mcpCreateJson).sort());
+    expect(mcpCreateJson.action).toBe("created");
+    expect(mcpCreateJson.document.contentText).toBeUndefined();
     expect(restCreateJson.document.spaceId).toBe(DEFAULT_SPACE_IDS.research);
     expect(mcpCreateJson.document.spaceId).toBe(DEFAULT_SPACE_IDS.research);
     expect(restCreateJson.document.version).toBe(1);
@@ -255,22 +259,28 @@ describe("Phase 3 refactor verification suite", () => {
     };
 
     const mcpUpdateNodeRes = await mcpClient.callTool({
-      name: "update_outline_node",
+      name: "batch_mutate_outline",
       arguments: {
-        nodeId: mcpAppendJson.node.id,
-        contentMarkdown: "MCP node updated",
+        documentId: researchOutline.id,
+        operations: [
+          {
+            op: "update",
+            nodeId: mcpAppendJson.node.id,
+            contentMarkdown: "MCP node updated",
+          },
+        ],
       },
     });
     expect(mcpUpdateNodeRes.isError).toBeFalsy();
     const mcpUpdateNodeJson = JSON.parse(readToolText(mcpUpdateNodeRes)) as {
-      node: OutlineNode;
+      documentId: string;
+      nodes: OutlineNode[];
     };
-
-    expect(Object.keys(restUpdateNodeJson).sort()).toEqual(Object.keys(mcpUpdateNodeJson).sort());
+    const updatedMcpNode = mcpUpdateNodeJson.nodes.find((n) => n.id === mcpAppendJson.node.id);
     expect(restUpdateNodeJson.node.contentMarkdown).toBe("REST node updated");
-    expect(mcpUpdateNodeJson.node.contentMarkdown).toBe("MCP node updated");
+    expect(updatedMcpNode?.contentMarkdown).toBe("MCP node updated");
     expect(restUpdateNodeJson.node.documentId).toBe(researchOutline.id);
-    expect(mcpUpdateNodeJson.node.documentId).toBe(researchOutline.id);
+    expect(mcpUpdateNodeJson.documentId).toBe(researchOutline.id);
 
     // 3. update_document_artifact ifMatchSha256 optimistic lock parity
     const restArtCreate = await fetch(
@@ -311,7 +321,7 @@ describe("Phase 3 refactor verification suite", () => {
     expect(restConflictBody.error.code).toBe("VERSION_CONFLICT");
 
     const mcpStaleMatch = await mcpClient.callTool({
-      name: "update_document_artifact",
+      name: "upsert_document_artifact",
       arguments: {
         artifactId: createdArtifact.artifact.id,
         ifMatchSha256: "stale_sha_mcp",
@@ -340,7 +350,7 @@ describe("Phase 3 refactor verification suite", () => {
     expect(restArtOkJson.artifact.heightPx).toBe(510);
 
     const mcpArtOk = await mcpClient.callTool({
-      name: "update_document_artifact",
+      name: "upsert_document_artifact",
       arguments: {
         artifactId: createdArtifact.artifact.id,
         ifMatchSha256: restArtOkJson.artifact.sha256,
@@ -378,21 +388,18 @@ describe("Phase 3 refactor verification suite", () => {
     const byTransportAndAction = (transportName: "rest" | "mcp", action: string): AuditLogRecord[] =>
       logs.filter((l) => l.transport === transportName && l.action === action);
 
-    for (const opAction of [
-      "create_document",
-      "append_outline_node",
-      "update_outline_node",
-      "update_document_artifact",
-      "get_document",
+    for (const pair of [
+      { rest: "create_document", mcp: "upsert_document" },
+      { rest: "append_outline_node", mcp: "append_outline_node" },
+      { rest: "update_outline_node", mcp: "batch_mutate_outline" },
+      { rest: "update_document_artifact", mcp: "upsert_document_artifact" },
+      { rest: "get_document", mcp: "get_document" },
     ]) {
-      const restLogs = byTransportAndAction("rest", opAction);
-      const mcpLogs = byTransportAndAction("mcp", opAction);
+      const restLogs = byTransportAndAction("rest", pair.rest);
+      const mcpLogs = byTransportAndAction("mcp", pair.mcp);
       expect(restLogs.length).toBeGreaterThanOrEqual(1);
       expect(mcpLogs.length).toBeGreaterThanOrEqual(1);
       expect(restLogs[0]!.decision).toBe(mcpLogs[0]!.decision);
-      if (opAction !== "create_document" && opAction !== "append_outline_node") {
-        expect(restLogs[0]!.resource.split(":")[0]).toBe(mcpLogs[0]!.resource.split(":")[0]);
-      }
     }
   });
 

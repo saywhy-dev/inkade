@@ -47,8 +47,13 @@ export function registerSpaceRoutes(
   });
 
   router.post("/spaces", zValidate("json", createSpaceInputSchema), async (c) => {
-    const space = await services.space.createSpace(c.get("principal"), c.req.valid("json"));
-    return c.json({ space }, 201);
+    const result = await dispatcher.dispatch({
+      op: "create_space",
+      principal: c.get("principal"),
+      input: c.req.valid("json"),
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result, 201);
   });
 
   router.get("/spaces/:id", async (c) => {
@@ -88,12 +93,16 @@ export function registerSpaceRoutes(
   );
 
   router.patch("/spaces/:id", zValidate("json", updateSpaceInputSchema), async (c) => {
-    const space = await services.space.updateSpace(
-      c.get("principal"),
-      asSpaceId(c.req.param("id")),
-      c.req.valid("json"),
-    );
-    return c.json({ space });
+    const result = await dispatcher.dispatch({
+      op: "update_space",
+      principal: c.get("principal"),
+      input: {
+        spaceId: asSpaceId(c.req.param("id")),
+        ...c.req.valid("json"),
+      },
+      ctx: c.get("execCtx"),
+    });
+    return c.json(result);
   });
 
   router.post("/spaces/:id/archive", async (c) => {

@@ -210,7 +210,7 @@ test.describe("Inbox Triage, URL Clipper Ingest & Server-Enforced Scope Matrix",
         id: 10,
         method: "tools/call",
         params: {
-          name: "create_document",
+          name: "upsert_document",
           arguments: {
             spaceId: "spc_inbox",
             kind: "article",

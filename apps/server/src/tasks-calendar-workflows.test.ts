@@ -130,7 +130,7 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
     expect(remainingNext.some((t) => t.node.id === completedRes.spawnedNextNode?.id)).toBe(false);
   });
 
-  test("enforces Server Scope on REST batch-update and MCP reschedule_task", async () => {
+  test("enforces Server Scope on REST batch-update and MCP upsert_task rescheduling", async () => {
     const { baseUrl } = await startTestServer();
     const adminSdk = createInkadeClient({ baseUrl });
 
@@ -206,9 +206,9 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
 
     try {
       const okMcp = await mcpClient.callTool({
-        name: "reschedule_task",
+        name: "upsert_task",
         arguments: {
-          nodeId: researchTask.node.id,
+          taskId: researchTask.node.id,
           scheduledDate: "2026-11-30",
         },
       });
@@ -217,9 +217,9 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
       expect(parsedOk.node.scheduledDate).toBe("2026-11-30");
 
       const deniedMcp = await mcpClient.callTool({
-        name: "reschedule_task",
+        name: "upsert_task",
         arguments: {
-          nodeId: inboxTask.node.id,
+          taskId: inboxTask.node.id,
           scheduledDate: "2026-11-30",
         },
       });

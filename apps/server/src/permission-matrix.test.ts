@@ -983,6 +983,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     }
 
     try {
+      // Verify scope-filtered tool discovery hides forbidden tools up front
+      const readOnlyListed = await mcpClients.readOnly.listTools();
+      expect(readOnlyListed.tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
+      expect(readOnlyListed.tools.map((t) => t.name)).not.toContain("upsert_document");
+      expect(readOnlyListed.tools.map((t) => t.name)).not.toContain("get_audit_logs");
+
+      const wrongKindListed = await mcpClients.wrongKind.listTools();
+      expect(wrongKindListed.tools.map((t) => t.name)).not.toContain("append_outline_node");
+      expect(wrongKindListed.tools.map((t) => t.name)).not.toContain("get_audit_logs");
+
       const mcpDeniedCases: readonly McpDeniedCase[] = [
         {
           tool: "get_document",
@@ -990,7 +1000,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "create_document",
+          tool: "upsert_document",
           args: {
             spaceId: spcSecret.id,
             kind: "article",
@@ -1003,7 +1013,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           tool: "scaffold_document",
           args: {
             spaceId: spcSecret.id,
-            kind: "article",
             title: "MCP Scaffold Hack",
             sections: [{ heading: "H1", markdown: "x" }],
           },
@@ -1020,7 +1029,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "update_document",
+          tool: "upsert_document",
           args: { documentId: allowedArticle.id, title: "Tampered" },
           actors: ACTIVE_RESTRICTED,
         },
@@ -1030,12 +1039,12 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "list_revisions",
+          tool: "inspect_document_revisions",
           args: { documentId: secretArticle.id },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "get_revision_diff",
+          tool: "inspect_document_revisions",
           args: { documentId: secretArticle.id, fromVersion: 1, toVersion: 2 },
           actors: ACTIVE_RESTRICTED,
         },
@@ -1045,12 +1054,15 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "update_outline_node",
-          args: { documentId: secretOutline.id, nodeId: secretNode.id, contentMarkdown: "hack" },
+          tool: "batch_mutate_outline",
+          args: {
+            documentId: secretOutline.id,
+            operations: [{ op: "update", nodeId: secretNode.id, contentMarkdown: "hack" }],
+          },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "append_node_reply",
+          tool: "append_outline_node",
           args: { documentId: secretOutline.id, parentNodeId: secretNode.id, contentMarkdown: "hack" },
           actors: ACTIVE_RESTRICTED,
         },
@@ -1063,8 +1075,9 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "bind_thread",
+          tool: "manage_thread_binding",
           args: {
+            action: "bind",
             documentId: secretArticle.id,
             adeKind: "codex",
             externalThreadId: "thr_mcp_hack",
@@ -1073,13 +1086,18 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "update_thread_binding",
-          args: { bindingId: secretBinding.id, title: "Hack" },
+          tool: "manage_thread_binding",
+          args: { action: "update", bindingId: secretBinding.id, title: "Hack" },
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "claim_thread_binding",
-          args: { bindingId: secretBinding.id, externalThreadId: "thr_hack", status: "running" },
+          tool: "manage_thread_binding",
+          args: {
+            action: "claim",
+            bindingId: secretBinding.id,
+            externalThreadId: "thr_hack",
+            status: "running",
+          },
           actors: ACTIVE_RESTRICTED,
         },
         {
@@ -1093,8 +1111,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "reschedule_task",
-          args: { nodeId: secretNode.id, scheduledDate: "2026-12-31" },
+          tool: "upsert_task",
+          args: { taskId: secretNode.id, scheduledDate: "2026-12-31" },
           actors: ACTIVE_RESTRICTED,
         },
         {
@@ -1118,6 +1136,16 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
+          tool: "ensure_space_path",
+          args: { parentId: spcSecret.id, path: ["Hack Subspace"] },
+          actors: ACTIVE_RESTRICTED,
+        },
+        {
+          tool: "update_space",
+          args: { spaceId: spcSecret.id, name: "Tampered Secret Space" },
+          actors: ACTIVE_RESTRICTED,
+        },
+        {
           tool: "get_space_schema",
           args: { spaceId: spcSecret.id },
           actors: ACTIVE_RESTRICTED,
@@ -1133,8 +1161,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "list_comment_threads",
-          args: { documentId: secretArticle.id },
+          tool: "list_highlights",
+          args: { documentId: secretArticle.id, includeComments: true },
           actors: ACTIVE_RESTRICTED,
         },
         {
@@ -1143,7 +1171,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "create_document_artifact",
+          tool: "upsert_document_artifact",
           args: {
             documentId: secretArticle.id,
             title: "Evil",
@@ -1153,7 +1181,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           actors: ACTIVE_RESTRICTED,
         },
         {
-          tool: "update_document_artifact",
+          tool: "upsert_document_artifact",
           args: {
             artifactId: secretArtifactRes.artifact.id,
             ifMatchSha256: secretArtifactRes.artifact.sha256,
@@ -1199,7 +1227,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         },
         {
           tool: "search_documents",
-          args: { q: SECRET_CANARY },
+          args: { q: SECRET_CANARY, mode: "keyword" },
           actors: ACTIVE_RESTRICTED,
           assertClean: (text) => assertNoSecretLeak(text),
         },
@@ -1228,13 +1256,13 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
-          tool: "semantic_search",
+          tool: "search_documents",
           args: { q: SECRET_CANARY, mode: "hybrid" },
           actors: ACTIVE_RESTRICTED,
           assertClean: (text) => assertNoSecretLeak(text),
         },
         {
-          tool: "read_context_pack",
+          tool: "get_context_pack",
           args: { slug: "matrix-mixed-pack", maxTokens: 1000 },
           actors: ACTIVE_RESTRICTED,
           assertClean: assertContextPackClean,

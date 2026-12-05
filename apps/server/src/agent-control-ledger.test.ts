@@ -500,18 +500,23 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
     await mcpClient.connect(transport);
     try {
       const updateNodeRes = await mcpClient.callTool({
-        name: "update_outline_node",
+        name: "batch_mutate_outline",
         arguments: {
           documentId: daily.document.id,
-          nodeId: rootNode.id,
-          contentMarkdown: "Mutated by MCP Agent",
-          checked: true,
+          operations: [
+            {
+              op: "update",
+              nodeId: rootNode.id,
+              contentMarkdown: "Mutated by MCP Agent",
+              checked: true,
+            },
+          ],
         },
       });
       expect(updateNodeRes.isError).not.toBe(true);
 
       const childRes = await mcpClient.callTool({
-        name: "append_node_reply",
+        name: "append_outline_node",
         arguments: {
           documentId: daily.document.id,
           parentNodeId: rootNode.id,
@@ -522,8 +527,9 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
       // Update binding with progressSteps & pendingApproval via MCP
       const mcpBindingRes = await mcpClient.callTool({
-        name: "update_thread_binding",
+        name: "manage_thread_binding",
         arguments: {
+          action: "update",
           bindingId: bound.id,
           progressSteps: [
             {
@@ -562,8 +568,9 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
         contentMarkdown: "nope",
       });
       const forbiddenBind = await mcpClient.callTool({
-        name: "bind_thread",
+        name: "manage_thread_binding",
         arguments: {
+          action: "bind",
           documentId: inboxDoc.id,
           adeKind: "bb",
           externalThreadId: "thr_forbidden_mcp",
@@ -578,7 +585,7 @@ describe("Phase 18 Server Control Plane, Away Summary, Storage Buckets & Reversi
 
     const dailyLogs = await adminSdk.auditLogs.list({ documentId: daily.document.id });
     const mcpNodeEditLog = dailyLogs.find(
-      (l) => l.transport === "mcp" && l.action === "update_outline_node",
+      (l) => l.transport === "mcp" && l.action === "batch_mutate_outline",
     );
     expect(mcpNodeEditLog?.reversible).toBe(true);
     expect(mcpNodeEditLog?.beforeRevisionId).toBeTruthy();

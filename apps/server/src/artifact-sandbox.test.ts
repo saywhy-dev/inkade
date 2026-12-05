@@ -145,7 +145,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
     }
   });
 
-  test("MCP tools (45 total), TokenScope enforcement on artifacts & sources, and sha256 conflict recovery", async () => {
+  test("MCP tools (36 total), TokenScope enforcement on artifacts & sources, and sha256 conflict recovery", async () => {
     const { baseUrl } = await startPhase51Server();
     const ownerSdk = createInkadeClient({ baseUrl });
 
@@ -186,8 +186,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       const listed = await mcpClient.listTools();
       const toolNames = listed.tools.map((t) => t.name);
       expect(toolNames).toContain("validate_document_artifact");
-      expect(toolNames).toContain("create_document_artifact");
-      expect(toolNames).toContain("update_document_artifact");
+      expect(toolNames).toContain("upsert_document_artifact");
 
       const valOut = await mcpClient.callTool({
         name: "validate_document_artifact",
@@ -200,7 +199,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       expect(valJson.valid).toBe(true);
 
       const forbiddenCrossScopeSource = await mcpClient.callTool({
-        name: "create_document_artifact",
+        name: "upsert_document_artifact",
         arguments: {
           documentId: researchDoc.id,
           title: "Exfiltration Attempt",
@@ -217,7 +216,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       expect(sourceErrPayload.error.code).toBe("FORBIDDEN");
 
       const createdOut = await mcpClient.callTool({
-        name: "create_document_artifact",
+        name: "upsert_document_artifact",
         arguments: {
           documentId: researchDoc.id,
           title: "Research Calc",
@@ -230,13 +229,15 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       });
       expect(createdOut.isError).toBeFalsy();
       const createdJson = JSON.parse(readToolText(createdOut)) as {
+        action: string;
         artifact: { id: string; sha256: string };
         fenceMarkdown: string;
       };
+      expect(createdJson.action).toBe("created");
       expect(createdJson.artifact.id.startsWith("art_")).toBe(true);
 
       const staleUpdate = await mcpClient.callTool({
-        name: "update_document_artifact",
+        name: "upsert_document_artifact",
         arguments: {
           artifactId: createdJson.artifact.id,
           ifMatchSha256: "stale_hash",
@@ -252,7 +253,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       expect(conflictPayload.current?.sha256).toBe(createdJson.artifact.sha256);
 
       const retryUpdate = await mcpClient.callTool({
-        name: "update_document_artifact",
+        name: "upsert_document_artifact",
         arguments: {
           artifactId: createdJson.artifact.id,
           ifMatchSha256: conflictPayload.current?.sha256,

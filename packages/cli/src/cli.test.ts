@@ -317,10 +317,12 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       sessionId: "thr_mcp_1",
       workspacePath: "/repo/inkade",
       token: "tok_abc",
+      toolsets: "knowledge",
     });
     expect(headers["x-inkade-host"]).toBe("codex");
     expect(headers["x-inkade-session-id"]).toBe("thr_mcp_1");
     expect(headers["x-inkade-workspace"]).toBe("/repo/inkade");
+    expect(headers["x-inkade-toolsets"]).toBe("knowledge");
     expect(headers.authorization).toBe("Bearer tok_abc");
 
     const forwarded = await forwardMcpJsonRpcLine({
@@ -330,6 +332,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       sessionId: "thr_mcp_1",
       workspacePath: "/repo/inkade",
       token: "tok_abc",
+      toolsets: "knowledge",
       fetchImpl: (_url, init) => {
         capturedHeaders = Object.fromEntries(new Headers(init?.headers).entries());
         return Promise.resolve(
@@ -342,6 +345,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     });
     expect(capturedHeaders["x-inkade-session-id"]).toBe("thr_mcp_1");
     expect(capturedHeaders["x-inkade-host"]).toBe("codex");
+    expect(capturedHeaders["x-inkade-toolsets"]).toBe("knowledge");
     expect(forwarded.responses).toHaveLength(1);
   });
 
@@ -370,10 +374,20 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       flags: { harness: "codex", session: "ses_1" },
     });
 
-    expect(parseCliArgs(["mcp", "--url=http://127.0.0.1:3456", "--token", "tok_1", "-h"])).toEqual({
+    expect(
+      parseCliArgs([
+        "mcp",
+        "--url=http://127.0.0.1:3456",
+        "--token",
+        "tok_1",
+        "--toolsets",
+        "knowledge",
+        "-h",
+      ]),
+    ).toEqual({
       command: "mcp",
       positionals: [],
-      flags: { url: "http://127.0.0.1:3456", token: "tok_1", help: true },
+      flags: { url: "http://127.0.0.1:3456", token: "tok_1", toolsets: "knowledge", help: true },
     });
   });
 });

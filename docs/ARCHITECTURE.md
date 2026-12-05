@@ -21,7 +21,7 @@
    - `outline`（每日大纲）：基于稳定 `nodeId` 与 `fractional-indexing` 的节点树，按节点增量操作，绝不整篇覆盖，保证绑定在任意条目上的 ADE 会话永不断链；
    - `article` / `clip`（调研报告 & 网页剪藏）：以干净 Markdown + Heading 锚点为核心，基于 `remark` AST 偏移量做章节级 Patch，并自动生成完整版本历史与行级 Diff。
 3. **服务端硬执行 Scoped 权限**：按 `Space`（支持子空间继承）、`Tag`（文档级操作严格校验）、`DocumentKind` 与权限级别（`read | append | write | admin` + 默认 `denyHardDelete`）在服务端强校验，REST、`/mcp`、FTS5 搜索与 SSE 订阅共用同一套授权核心。
-4. **全栈 TypeScript 单仓单一真相源**：`packages/core` 定义全部领域契约（`types/` 模块化拆包）、名义 Branded IDs（`ids.ts`）、**11 变体判别联合 `InkadeEvent`（`events.ts`：泛型 `entity.changed` + 10 个专项实时事件）**、单一来源 `INKADE_TOOL_DEFINITIONS`（`tool-definitions.ts`）、统一阅读排版常量与外观纯逻辑（`preferences.ts`）、Zod Schema-First 校验（`z.input` / `z.output`）、Markdown/Diff/排序纯算法与权限判定逻辑，后端、Web、移动端、剪藏扩展及外部 ADE 插件共享同一套强类型协议。
+4. **全栈 TypeScript 单仓单一真相源**：`packages/core` 定义全部领域契约（`types/` 模块化拆包）、名义 Branded IDs（`ids.ts`）、**11 变体判别联合 `InkadeEvent`（`events.ts`：泛型 `entity.changed` + 10 个专项实时事件）**、单一来源 **MCP V2 契约层（`mcp/{tools,toolsets,schemas,instructions}.ts`：36 个高内聚工具、`outputSchema`、`McpToolset` 分片、全局 `INKADE_MCP_INSTRUCTIONS` 与 3 个内置 Prompts）**、统一阅读排版常量与外观纯逻辑（`preferences.ts`）、Zod Schema-First 校验（`z.input` / `z.output`）、Markdown/Diff/排序纯算法与权限判定逻辑，后端、Web、移动端、剪藏扩展及外部 ADE 插件共享同一套强类型协议。
 5. **渐进式多端与协同**：一套 `@inkade/ui` + `@inkade/editor` 驱动的 Web 应用覆盖桌面浏览器 + 响应式手机 PWA + 宿主内嵌面板，结合 Scope 过滤 SSE 与 Yjs + IndexedDB 实现无缝多端协同，并通过 Tauri v2 桌面端（`/quick-capture?chromeless=1` + `@inkade/desktop/bridge`）、Expo React Native 移动端与 MV3 Clipper 扩展覆盖完整工作流。
 
 ---
@@ -139,11 +139,11 @@
   1. 用户在 Web、手机 PWA 快记或嵌入大纲写下一条节点 `nod_xxx`；
   2. 点击「派发给 Agent」→ 选择目标项目与外部 Agent → 创建 `AdeThreadBinding`；
   3. 外部会话监听状态变化，实时回写 `status`、`lastSummary` 与 `unreadResult`，所有有权限的端通过 SSE 立即刷新状态胶囊；
-  4. 任务结束后，Agent 调用 `append_node_reply(parentNodeId = nod_xxx)` 写回结论，或调用 `create_document(kind: 'article')` 生成完整调研报告并把 `[[文档]]` 链接挂到该节点下。
+  4. 任务结束后，Agent 调用 `append_outline_node(parentNodeId = nod_xxx)` 写回结论，或调用 `upsert_document(kind: 'article')` 幂等生成/更新完整调研报告并把 `[[文档]]` 链接挂到该节点下。
 
 ### 4.2 长文调研与文章视图（`article` / `clip`）
 - 调研 Agent 每天产出或迭代报告时：
-  - 新报告：`create_document(kind: 'article', spaceId: 'Research/...', title, contentMarkdown, tags)`；
+  - 建目录与幂等建/更报告：`ensure_space_path(path: ['Research', '01-Board'])` → `upsert_document(spaceId: 'research/01-board', slug: '...', kind: 'article', title, contentMarkdown, tags)`（默认返回紧凑回执，不回吐冗余正文与 `contentText`）；
   - 增量更新：`patch_document_section(documentId, headingPath, mode: 'replace' | 'append' | 'prepend', markdown, expectedVersion)`（基于 `remark` AST 仅替换目标标题片段、乐观锁防并发覆盖、自动落库 `document_revisions` 并标记 `unreadAgentUpdate = true`）。
 - 阅读、输入与渲染对称性：
   - Web、PWA 与嵌入面板均提供**默认沉浸式文章阅读视图**（右侧/抽屉同步 TOC、宽表横向滚动、Shiki 代码高亮、Mermaid 渲染与灯箱、Agent 修订 Diff 审阅条、划词追问 Agent / 摘录回今日大纲、以及正文底部的 `EmbeddedDocumentBacklinks` 与块级就地拆出子文档）；
@@ -166,15 +166,24 @@ interface TokenScope {
 }
 ```
 
-### 5.2 Streamable HTTP `/mcp` 全量工具集与 Resources
+### 5.2 Streamable HTTP `/mcp` V2 架构（36 工具 × 7 Toolsets × 4 Resources × 3 Prompts）
 
-- **自省与发现**：`whoami_scope`、`list_spaces`、`search_documents`、`semantic_search`（Orama BM25 + 向量混合检索）、`list_documents`、`list_tasks`、`list_context_packs`、`read_context_pack`、`get_space_schema`、`upsert_space_schema`
-- **文章与剪藏读写**：`get_document`、`create_document`、`patch_document_section`、`update_document`、`trash_document`、`list_revisions`、`get_revision_diff`、`acknowledge_silent` 等（Scoped 授权内常规写入遵循 Quiet Autonomy 直接静默执行，按 `X-Inkade-Batch-Id` / 会话聚合可整批回滚，不触发前置阻断审批）
-- **大纲与跨引擎任务增量操作**：`get_daily_outline`、`append_outline_node`、`update_outline_node`、`append_node_reply`、`toggle_node_checked`、`reschedule_task`、`upsert_task`（支持以 `nod_*` 大纲任务与 `tsk_*` Markdown `- [ ]` 任务作为统一目标操作，含精确分钟 `scheduledStartMin`、Schedule vs Deadline 分离与 RRULE 重复周期）
-- **ADE 会话与异常决策联动**：`bind_thread`、`update_thread_binding`、`claim_thread_binding`、`get_thread_binding`、`list_bound_threads`、`request_human_decision`（仅在 Agent 面临不可逆歧义或真实需要人类拍板时主动升级至收件箱「异常与阻塞」桶）
-- **附件与统计**：`create_upload_url` 等
+REST `/api/v1/*` 内部用例分发层（`apps/server/src/application/dispatcher.ts`，`RestUseCaseOp`）与面向 Agent 的 **MCP V2 协议层**（`packages/core/src/mcp/*` + `apps/server/src/mcp/{http-handler,server,handlers,resolvers,projections,prompts,errors}.ts`）已彻底架构解耦，共用同一套领域 Service 与服务端 Scope 边界，同时为 Agent 做了端到端协议优化：
+
+- **按 Scope 动态裁剪 + 防御纵深**：`tools/list` 通过 `selectVisibleMcpTools(principal.scope, activeToolsets)` 按权限等级与 `allowedKinds` 仅暴露可调用工具（只读 Token 仅见 17 个工具）；对原始 `tools/call` 绕过发现层调用被隐藏工具的请求，`http-handler.ts` 二次硬拦截并返回带审计日志的 `FORBIDDEN`。
+- **Toolsets 按需分片（`?toolsets=` / `X-Inkade-Toolsets` / CLI `--toolsets`）**：支持 4 个预设 Profile（`knowledge` = `core+docs+highlights`、`daily` = `core+docs+outline+highlights`、`ade` = `core+docs+outline+ade`、`all` 默认）或逗号组合，按 `mcp-session-id` 持久化；研究/知识库同步场景使用 `?toolsets=knowledge` 可将 Schema Token 压缩 **50%–82%**。
+- **结构化输出与紧凑投影**：全量 36 工具 100% 参数 `.describe()`（221/221）、`title` + `whenToUse`、全局 `McpServer.instructions` 与 MCP 2025/2026 `outputSchema` + `structuredContent`；`projections.ts` 剥离重复 `contentText` / `workspaceId`，写操作默认返回 `<1 KB` 紧凑回执（可选 `returnContent: true`），`get_document` 带标题目录 `headings` 与 `maxChars` 截断护栏，`list_documents` / `list_tasks` 返回 `total` / `hasMore` / `nextOffset` 分页元数据。
+- **7 个 Toolset 共 36 个高内聚工具**（支持语义化 `spaceId` [`spc_*` / slug / `a/b` 路径] 与 `documentId` [`doc_*` / `spaceSlug/docSlug`]）：
+  - `core` (4)：`whoami_scope`、`list_spaces`、`ensure_space_path`（多级幂等建目录）、`update_space`
+  - `docs` (15)：`search_documents`（`hybrid` / `keyword` / `semantic` 统一入口）、`list_documents`、`get_document`、`upsert_document`（按 `documentId` 或 `(spaceId, slug)` 幂等建/更）、`scaffold_document`、`patch_document_section`、`trash_document`、`inspect_document_revisions`（列表与 Diff 合一）、`clip_url`、`create_upload_url`、`get_space_schema`、`upsert_space_schema`、`get_context_pack`（列表与渲染合一）、`list_templates`、`create_from_template`
+  - `outline` (5)：`get_daily_outline`、`append_outline_node`（支持 `parentNodeId` 回复）、`batch_mutate_outline`、`list_tasks`、`upsert_task`（含重排期）
+  - `highlights` (3)：`list_highlights`（含 `includeComments: true` 评论线程）、`create_highlight`、`reply_comment_thread`
+  - `ade` (6)：`list_bound_threads`、`get_thread_binding`、`manage_thread_binding`（`bind` / `claim` / `update` 合一）、`request_human_decision`、`poll_wake_events`、`get_viewer_context`
+  - `artifacts` (2)：`validate_document_artifact`、`upsert_document_artifact`
+  - `admin` (1)：`get_audit_logs`
 - **收件箱四桶模型（Unified 4-Bucket Inbox）**：`exceptions`（阻塞决策 / 并发冲突 / 运行失败，唯一触发红点角标）、`digest`（静默背景变更摘要与整批撤回）、`clips`（待整理剪藏/草稿）、`snoozed`（延后处理）
-- **MCP Resources**：`inkade://scope`、`inkade://daily/today`、`inkade://doc/{id}`、`inkade://pack/{slug}`（Scope 交集过滤 + `gpt-tokenizer` BPE 预算裁剪上下文包）
+- **MCP Resources (4)**：`inkade://scope`、`inkade://daily/today`、`inkade://doc/{id}`、`inkade://pack/{slug}`（Scope 交集过滤 + `gpt-tokenizer` BPE 预算裁剪上下文包）
+- **MCP Prompts (3)**：`sync_research_round`、`daily_triage_and_plan`、`review_document_marginalia`
 
 ---
 
@@ -184,7 +193,7 @@ Inkade 主仓不内置特定第三方 ADE 代码。所有外部 Agent 开发者�
 
 | 接入模式 | 适用宿主形态 | 复用层 / 协议 | 关键能力与边界保证 |
 | :--- | :--- | :--- | :--- |
-| **模式 A · 纯 MCP + SSE** | Cursor / Claude Code / Codex / OpenCode / Cline 等纯客户端 | `POST /mcp` + `ProjectScopeRule` + `GET /api/v1/events` + `@inkade/cli` | `@inkade/core` `INKADE_TOOL_DEFINITIONS` 统一驱动 `/mcp` 工具注册；`claim_thread_binding` 与 `get_thread_binding` 认领回写；11 变体判别联合 `InkadeEvent`（含泛型 `entity.changed` 与瞬态 `agent.tool.started` / `agent.tool.finished`）经 `isEventVisibleToScope` 权限裁剪后实时推流 |
+| **模式 A · 纯 MCP + SSE** | Cursor / Claude Code / Codex / OpenCode / Cline 等纯客户端 | `POST /mcp?toolsets=...` + `ProjectScopeRule` + `GET /api/v1/events` + `@inkade/cli` | `@inkade/core` MCP V2（36 工具、Scope 动态裁剪 + Toolsets 分片、`outputSchema`/`structuredContent`、3 个内置 Prompts）；`manage_thread_binding` 与 `get_thread_binding` 认领回写；11 变体判别联合 `InkadeEvent` 经 `isEventVisibleToScope` 权限裁剪后实时推流 |
 | **模式 B · Web iframe / WebView** | 支持嵌入 Web 面板的桌面或云端 ADE | `apps/web` `?embed=1` + `embedTicket` + `inkade.embed.v1` + `@inkade/sdk/embed` | URL `chrome` / `hide` / `theme` / `density` / `readonly` 裁剪；`X-Forwarded-Prefix` 动态 `<base>` 与条件 SW 抑制；60s 单次消费 `embedTicket` 兑换短期会话 Token；`@inkade/sdk/embed` `createInkadeEmbedHost` 锁定 origin 完成双向导航、主题同步与线程派发委托；无宿主顶栏/右轨时文档视图内置右滑 `Drawer` 运行同一三标签 `DocumentInspectorPanel` |
 | **模式 C · 无 DOM 原生端与 Headless Kit** | React Native、终端 TUI、后台 Daemon / CLI | `@inkade/sdk` + `./offline` + `./react` + `@inkade/ade-kit` | 由 `tsconfig.react-headless.json` 与根包纯净测试强制校验零 DOM / 零 Yjs / 零 Zod；领域命名空间客户端（`client.documents.*` 等）+ `inkadeQueries` + Typed Mutations 与离线队列直接共享 |
 

@@ -33,14 +33,14 @@ Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) spec
 - `permission`: `"read" | "write" | "admin"`
 - `denyHardDelete`: forbid permanent document/node deletion
 
-### 2. Configure `/mcp` (Streamable HTTP JSON-RPC 2.0)
+### 2. Configure `/mcp` (Streamable HTTP JSON-RPC 2.0 + Toolsets)
 
 ```json
 {
   "mcpServers": {
     "inkade": {
       "type": "http",
-      "url": "http://localhost:3456/mcp",
+      "url": "http://localhost:3456/mcp?toolsets=knowledge",
       "headers": {
         "Authorization": "Bearer ink_your_scoped_token"
       }
@@ -49,16 +49,24 @@ Create a token under **Settings → API Tokens** (or `POST /api/v1/tokens`) spec
 }
 ```
 
+Use `?toolsets=<profiles|sets>` or the `X-Inkade-Toolsets` header (or `inkade mcp --toolsets <spec>` / `INKADE_MCP_TOOLSETS` via `@inkade/cli`) to slice the exposed tool surface per agent workflow:
+
+- `knowledge` (`core,docs,highlights`) — lean knowledge-base & research sync profile (22 tools for `write`, 10 for `read`; cuts schema tokens by 50%–82%)
+- `daily` (`core,docs,outline,highlights`) — daily outline, tasks, and notes
+- `ade` (`core,docs,outline,ade`) — bidirectional IDE thread dispatch and wakeups
+- `all` (default when omitted) — all 36 consolidated tools (still dynamically filtered by `TokenScope` permission & `allowedKinds`)
+
 Or match project context automatically with `ProjectScopeRule` (`POST /api/v1/scope-rules` and `POST /api/v1/scope-rules/match`) matching `repoName`, `gitRemote`, or `localPath` patterns.
 
-### 3. Single Source of Truth Tool Catalog (`INKADE_TOOL_DEFINITIONS`)
+### 3. Single Source of Truth Tool Catalog (`INKADE_TOOL_DEFINITIONS` — 36 V2 Tools)
 
-External MCP wrappers or plugin adapters should inspect tool definitions, permissions, and Zod schemas directly from `INKADE_TOOL_DEFINITIONS` exported by `@inkade/core` — which drives `/mcp` (`REGISTERED_MCP_TOOL_NAMES`) and stays in 1:1 alignment with it — rather than duplicating tool metadata. Key collaborative closing-the-loop tools include:
+External MCP wrappers or plugin adapters should inspect tool definitions, toolsets, permissions, input/output Zod schemas, and built-in prompts directly from `@inkade/core` (`packages/core/src/mcp/*`) — which drives `/mcp` (`REGISTERED_MCP_TOOL_NAMES`) and stays in 1:1 alignment with it — rather than duplicating tool metadata. All 36 tools emit MCP 2025/2026 `outputSchema` + `structuredContent`, compact JSON receipts, and semantic Space/Document addressing (`spc_*` / slug / `parent/child` path; `doc_*` / `spaceSlug/docSlug`). Key workflow tools include:
 
+- `ensure_space_path` / `upsert_document` — idempotent multi-level Space creation and slug-keyed document create/update in single calls
 - `list_bound_threads` / `get_thread_binding` — inspect active, waiting, or queued dispatched bindings before execution
-- `claim_thread_binding` — claim an open or host-neutral `"any"` dispatch record, atomically setting `adeKind` and `externalThreadId`
-- `bind_thread` / `update_thread_binding` — report running progress steps, `waiting_input` approvals, failure summaries, or completion
-- `batch_mutate_outline` / `patch_document_section` / `update_document` — dual-engine structured mutations preserving `nodeId` references and article revision snapshots
+- `manage_thread_binding` — unified `bind`, `claim`, and `update` lifecycle for ADE thread bindings (progress steps, `waiting_input` approvals, failure summaries, completion)
+- `batch_mutate_outline` / `patch_document_section` / `upsert_document` — dual-engine structured mutations preserving `nodeId` references and article revision snapshots
+- Built-in MCP Prompts (`prompts/list` & `prompts/get`): `sync_research_round`, `daily_triage_and_plan`, `review_document_marginalia`
 
 ### 4. Live Transient MCP Activity via SSE (`GET /api/v1/events`)
 

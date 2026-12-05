@@ -170,7 +170,7 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       expect(parsedSchema.schema?.fields.some((f) => f.key === "status")).toBe(true);
 
       const mcpDocTool = await mcpClient.callTool({
-        name: "create_document",
+        name: "upsert_document",
         arguments: {
           spaceId: DEFAULT_SPACE_IDS.research,
           kind: "article",

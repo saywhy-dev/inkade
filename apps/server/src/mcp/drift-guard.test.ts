@@ -1,0 +1,279 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asApiTokenId,
+  asDocumentArtifactId,
+  asDocumentId,
+  asHighlightId,
+  asOutlineNodeId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  createId,
+  ID_PREFIXES,
+  INKADE_TOOL_DEFINITIONS_BY_NAME,
+  type AdeThreadBinding,
+  type DocumentArtifact,
+  type DocumentHighlight,
+  type DocumentRecord,
+  type DocumentSummary,
+  type OutlineNode,
+  type Space,
+} from "@inkade/core";
+import { REST_OP_MCP_COVERAGE, type RestOpMcpCoverageEntry } from "./coverage.ts";
+import {
+  buildSpacePathIndex,
+  DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
+  DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
+  DOCUMENT_READ_MCP_FIELD_POLICY,
+  DOCUMENT_SUMMARY_MCP_FIELD_POLICY,
+  OUTLINE_NODE_MCP_FIELD_POLICY,
+  projectArtifactForMcp,
+  projectDocumentReadForMcp,
+  projectDocumentSummaryForMcp,
+  projectHighlightForMcp,
+  projectOutlineNodeForMcp,
+  projectSpaceForMcp,
+  projectThreadBindingForMcp,
+  SPACE_MCP_FIELD_POLICY,
+  THREAD_BINDING_MCP_FIELD_POLICY,
+  type McpFieldProjectionPolicy,
+} from "./projections.ts";
+
+function assertProjectionMatchesPolicy(
+  entityName: string,
+  policy: Readonly<Record<string, McpFieldProjectionPolicy>>,
+  conciseObj: Record<string, unknown>,
+  detailedObj: Record<string, unknown>,
+): void {
+  const errors: string[] = [];
+  for (const [key, rule] of Object.entries(policy)) {
+    const inConcise = Object.prototype.hasOwnProperty.call(conciseObj, key);
+    const inDetailed = Object.prototype.hasOwnProperty.call(detailedObj, key);
+
+    if (rule === "concise") {
+      if (!inConcise) errors.push(`${entityName}.${key} policy="concise" missing from concise projection`);
+      if (!inDetailed) errors.push(`${entityName}.${key} policy="concise" missing from detailed projection`);
+    } else if (rule === "detailed") {
+      if (inConcise) errors.push(`${entityName}.${key} policy="detailed" leaked into concise projection`);
+      if (!inDetailed) errors.push(`${entityName}.${key} policy="detailed" missing from detailed projection`);
+    } else if (rule.startsWith("omitted:")) {
+      if (inConcise) errors.push(`${entityName}.${key} policy="${rule}" leaked into concise projection`);
+      if (inDetailed) errors.push(`${entityName}.${key} policy="${rule}" leaked into detailed projection`);
+    }
+  }
+  expect(errors).toEqual([]);
+}
+
+describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () => {
+  test("REST_OP_MCP_COVERAGE maps every RestUseCaseOp to a valid MCP tool or explicit rest_only reason", () => {
+    const entries: ReadonlyArray<readonly [string, RestOpMcpCoverageEntry]> =
+      Object.entries(REST_OP_MCP_COVERAGE);
+    expect(entries.length).toBeGreaterThanOrEqual(40);
+    for (const [restOp, entry] of entries) {
+      if (entry.status === "exposed") {
+        expect(entry.mcpTool in INKADE_TOOL_DEFINITIONS_BY_NAME).toBe(true);
+      } else {
+        expect(entry.reason.trim().length).toBeGreaterThan(0);
+      }
+      expect(restOp.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("every entity projector strictly obeys its compile-time McpFieldProjectionPolicy (concise / detailed / omitted)", () => {
+    const wsId = asWorkspaceId("ws_default");
+    const spaceId = asSpaceId("spc_research");
+    const docId = asDocumentId("doc_fixture_1");
+    const nodeId = asOutlineNodeId("nod_fixture_1");
+    const bindingId = asThreadBindingId("thr_fixture_1");
+    const now = "2026-12-06T00:00:00.000Z";
+
+    const space: Space = {
+      id: spaceId,
+      workspaceId: wsId,
+      parentId: null,
+      slug: "research",
+      name: "Research",
+      icon: "BookOpen",
+      color: "emerald",
+      defaultKind: "article",
+      sortOrder: 1,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const pathIndex = buildSpacePathIndex([space]);
+    assertProjectionMatchesPolicy(
+      "Space",
+      SPACE_MCP_FIELD_POLICY,
+      projectSpaceForMcp(space, pathIndex, "concise"),
+      projectSpaceForMcp(space, pathIndex, "detailed"),
+    );
+
+    const docSummary: DocumentSummary = {
+      id: docId,
+      workspaceId: wsId,
+      spaceId,
+      kind: "article",
+      visibility: "user",
+      trustTier: "owner_authored",
+      triage: { archived: false, snoozedUntil: null, markedUnread: false, noteMarkdown: "note" },
+      title: "Fixture Doc",
+      slug: "fixture-doc",
+      dailyDate: "2026-12-06",
+      excerpt: "Short summary excerpt.",
+      tags: ["research"],
+      sourceUrl: "https://example.com/article",
+      sourceMeta: { domain: "example.com" },
+      properties: { status: "active" },
+      version: 2,
+      pinned: true,
+      unreadAgentUpdate: true,
+      lastEditedByType: "agent",
+      trashedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    assertProjectionMatchesPolicy(
+      "DocumentSummary",
+      DOCUMENT_SUMMARY_MCP_FIELD_POLICY,
+      projectDocumentSummaryForMcp(docSummary, "concise"),
+      projectDocumentSummaryForMcp(docSummary, "detailed"),
+    );
+
+    const docRecord: DocumentRecord = {
+      ...docSummary,
+      contentMarkdown: "# Fixture Doc\n\nBody text.",
+      contentText: "Fixture Doc Body text.",
+    };
+    assertProjectionMatchesPolicy(
+      "DocumentRecord",
+      DOCUMENT_READ_MCP_FIELD_POLICY,
+      projectDocumentReadForMcp(docRecord, { format: "concise", maxChars: 20_000 }),
+      projectDocumentReadForMcp(docRecord, { format: "detailed", maxChars: 20_000 }),
+    );
+
+    const outlineNode: OutlineNode = {
+      id: nodeId,
+      documentId: docId,
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: "Task item",
+      contentText: "Task item",
+      noteMarkdown: "Extra note",
+      noteText: "Extra note",
+      checked: false,
+      collapsed: true,
+      authorType: "agent",
+      authorId: asApiTokenId("tok_fixture_1"),
+      sourceBindingId: bindingId,
+      mirrorOfNodeId: null,
+      mirrorCount: 0,
+      rolledOverToDocId: null,
+      priority: "p1",
+      scheduledDate: "2026-12-06",
+      scheduledSlot: "morning",
+      scheduledStartMin: 540,
+      dueDate: "2026-12-10",
+      durationMin: 30,
+      recurrenceRule: "FREQ=WEEKLY",
+      completedAt: null,
+      spawnedNextNodeId: null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    assertProjectionMatchesPolicy(
+      "OutlineNode",
+      OUTLINE_NODE_MCP_FIELD_POLICY,
+      projectOutlineNodeForMcp(outlineNode, "concise"),
+      projectOutlineNodeForMcp(outlineNode, "detailed"),
+    );
+
+    const highlight: DocumentHighlight = {
+      id: asHighlightId("hl_fixture_1"),
+      workspaceId: wsId,
+      documentId: docId,
+      quote: "exact quote",
+      prefixContext: "before ",
+      suffixContext: " after",
+      color: "amber",
+      noteMarkdown: "marginalia",
+      bindingId,
+      status: "open",
+      resolvedAt: null,
+      resolvedByType: null,
+      commentCount: 2,
+      createdAt: now,
+      updatedAt: now,
+    };
+    assertProjectionMatchesPolicy(
+      "DocumentHighlight",
+      DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
+      projectHighlightForMcp(highlight, "concise"),
+      projectHighlightForMcp(highlight, "detailed"),
+    );
+
+    const binding: AdeThreadBinding = {
+      id: bindingId,
+      workspaceId: wsId,
+      documentId: docId,
+      documentTitle: "Fixture Doc",
+      nodeId,
+      selectionAnchor: { quote: "exact quote" },
+      adeKind: "codex",
+      externalWorkspaceId: "ws_ext_1",
+      externalThreadId: "thr_ext_1",
+      deepLink: "codex://thread/1",
+      title: "Research Thread",
+      status: "running",
+      lastSummary: "Working",
+      unreadResult: false,
+      lastSyncedAt: now,
+      createdAt: now,
+      runningSince: now,
+      parentBindingId: asThreadBindingId("thr_parent_1"),
+      progressSteps: [
+        { id: createId(ID_PREFIXES.agentStep), label: "Step 1", status: "completed" },
+      ],
+      pendingApproval: { id: createId(ID_PREFIXES.approval), action: "Confirm", risk: "low" },
+      steeringQueue: [
+        {
+          id: createId(ID_PREFIXES.steeringNote),
+          text: "Check edge cases",
+          mode: "queued",
+          createdAt: now,
+        },
+      ],
+    };
+    assertProjectionMatchesPolicy(
+      "AdeThreadBinding",
+      THREAD_BINDING_MCP_FIELD_POLICY,
+      projectThreadBindingForMcp(binding, "concise"),
+      projectThreadBindingForMcp(binding, "detailed"),
+    );
+
+    const artifact: DocumentArtifact = {
+      id: asDocumentArtifactId("art_fixture_1"),
+      workspaceId: wsId,
+      documentId: docId,
+      title: "Artifact Fixture",
+      htmlSource: "<!doctype html><html><body>Hi</body></html>",
+      capabilities: { theme: true, sources: true, comment: false, network: "none" },
+      sources: [{ kind: "document", documentId: docId }],
+      fallbackMarkdown: "Fallback",
+      heightPx: 420,
+      sha256: "abc123",
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    const projectedArtifact = projectArtifactForMcp(artifact);
+    assertProjectionMatchesPolicy(
+      "DocumentArtifact",
+      DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
+      projectedArtifact,
+      projectedArtifact,
+    );
+  });
+});

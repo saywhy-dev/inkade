@@ -20,6 +20,7 @@ import {
   type OutlineNode,
   type SelectionAnchor,
 } from "./types/index.ts";
+import { INKADE_TOOL_DEFINITIONS } from "./mcp/tools.ts";
 
 export {
   QUIET_AUTONOMY_MODES,
@@ -319,22 +320,14 @@ export function detectBindingConflicts(
   return conflicts;
 }
 
-const READ_ONLY_MCP_ACTIONS = new Set([
-  "whoami_scope",
-  "list_spaces",
-  "search_documents",
-  "list_documents",
-  "get_document",
+const READ_ONLY_MCP_ACTIONS = new Set<string>([
+  ...INKADE_TOOL_DEFINITIONS.filter((tool) => !tool.mutating).map((tool) => tool.mcpName),
   "list_revisions",
   "get_revision_diff",
-  "get_daily_outline",
-  "list_bound_threads",
-  "create_upload_url",
-  "list_tasks",
-  "list_highlights",
-  "list_templates",
-  "get_audit_logs",
   "semantic_search",
+  "list_comment_threads",
+  "list_context_packs",
+  "read_context_pack",
   "document.export.markdown",
   "workspace.export.zip",
   "thread.binding.approve",

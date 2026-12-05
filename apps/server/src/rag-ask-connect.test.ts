@@ -420,12 +420,12 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     });
     await mcpClient.connect(transport);
     try {
-      const packsTool = await mcpClient.callTool({ name: "list_context_packs", arguments: {} });
+      const packsTool = await mcpClient.callTool({ name: "get_context_pack", arguments: {} });
       expect(packsTool.isError).not.toBe(true);
       expect(readToolText(packsTool)).toContain("agent-kickoff");
 
       const readPackTool = await mcpClient.callTool({
-        name: "read_context_pack",
+        name: "get_context_pack",
         arguments: { slug: "agent-kickoff", maxTokens: 500 },
       });
       expect(readPackTool.isError).not.toBe(true);
@@ -450,7 +450,7 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     // Connection ping + MCP telemetry reflects calls
     const connectStatus = await adminSdk.connect.status();
     expect(connectStatus.ok).toBe(true);
-    expect(connectStatus.totalTools).toBe(45);
+    expect(connectStatus.totalTools).toBe(36);
     expect(connectStatus.contextPacksCount).toBe(1);
     expect(connectStatus.mcpEndpoint).toContain("/mcp");
     expect(connectStatus.recentMcpCalls.some((c) => c.action === "read_context_pack")).toBe(true);

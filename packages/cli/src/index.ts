@@ -46,6 +46,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       token: { type: "string" },
       session: { type: "string" },
       workspace: { type: "string" },
+      toolsets: { type: "string" },
       help: { type: "boolean", short: "h" },
       json: { type: hasStringJsonFlag(argv) ? "string" : "boolean" },
     },
@@ -82,6 +83,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
   const tokenFlag = readStringFlag(parsed.flags, "token");
   const sessionFlag = readStringFlag(parsed.flags, "session");
   const workspaceFlag = readStringFlag(parsed.flags, "workspace");
+  const toolsetsFlag = readStringFlag(parsed.flags, "toolsets") ?? process.env.INKADE_MCP_TOOLSETS;
   const conn = resolveInkadeConnectionOptions({ url: urlFlag, token: tokenFlag });
 
   switch (parsed.command) {
@@ -96,6 +98,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         profile,
         sessionId,
         workspacePath: workspaceFlag ?? process.cwd(),
+        toolsets: toolsetsFlag,
       });
       return 0;
     }
@@ -178,7 +181,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
 
     default: {
       process.stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor> [--harness <name>] [--url <baseUrl>] [--token <token>] [--session <id>] [--workspace <path>] [--json]\n",
+        "Usage: inkade <mcp|hook|watch|profile|doctor> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--json]\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;
     }

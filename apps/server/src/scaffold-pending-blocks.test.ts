@@ -224,16 +224,16 @@ describe("Phase 50 — Progressive Skeleton Authoring (inkade-pending)", () => {
       });
       expect(scaffoldRes.isError).not.toBe(true);
       const scaffoldPayload = JSON.parse(readToolText(scaffoldRes)) as {
-        document: { id: string; version: number; contentMarkdown: string };
+        document: { id: string; version: number; contentMarkdown?: string };
+        pendingBlockIds: string[];
       };
       const docId = scaffoldPayload.document.id;
       expect(scaffoldPayload.document.version).toBe(1);
-      expect(extractPendingBlocks(scaffoldPayload.document.contentMarkdown).map((b) => b.id)).toEqual([
-        "sec_findings",
-        "sec_risks",
-      ]);
+      // Compact write receipt omits full body echo by default and exposes pendingBlockIds directly
+      expect(scaffoldPayload.document.contentMarkdown).toBeUndefined();
+      expect(scaffoldPayload.pendingBlockIds).toEqual(["sec_findings", "sec_risks"]);
 
-      // Fill first section via patch_document_section(targetPendingId)
+      // Fill first section via patch_document_section(targetPendingId) with opt-in returnContent
       const patchRes = await mcpClient.callTool({
         name: "patch_document_section",
         arguments: {
@@ -241,6 +241,7 @@ describe("Phase 50 — Progressive Skeleton Authoring (inkade-pending)", () => {
           targetPendingId: "sec_findings",
           markdown: "Validated finding: zero data loss under concurrent edits.",
           expectedVersion: 1,
+          returnContent: true,
         },
       });
       expect(patchRes.isError).not.toBe(true);
