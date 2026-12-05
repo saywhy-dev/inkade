@@ -221,6 +221,22 @@ export function useLibraryViewState({
   const updateDisplayOptions = useCallback(
     (patch: Partial<LibraryDisplayOptions>) => {
       updatePreferences({ library: { displayOptions: { ...displayOptions, ...patch } } });
+      setLayout((prev) => {
+        if (!prev.tableVisibleColumns) return prev;
+        let nextCols = [...prev.tableVisibleColumns];
+        const syncColumn = (colId: string, enabled: boolean | undefined): void => {
+          if (enabled === undefined) return;
+          if (enabled) {
+            if (!nextCols.includes(colId)) nextCols.push(colId);
+          } else {
+            nextCols = nextCols.filter((id) => id !== colId);
+          }
+        };
+        syncColumn("properties", patch.showProperties);
+        syncColumn("tags", patch.showTags);
+        syncColumn("ade", patch.showAdeBadge);
+        return { ...prev, tableVisibleColumns: nextCols };
+      });
     },
     [displayOptions, updatePreferences],
   );

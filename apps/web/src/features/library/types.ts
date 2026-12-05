@@ -1,15 +1,17 @@
-import type {
-  AdeThreadBinding,
-  AdeThreadStatus,
-  DocumentId,
-  DocumentKind,
-  DocumentRecord,
-  DocumentSummary,
-  LibraryViewMode,
-  SavedViewId,
-  SortDirection,
-  SpaceId,
-  TaskPriority,
+import {
+  formatPropertyScalar,
+  type AdeThreadBinding,
+  type AdeThreadStatus,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentRecord,
+  type DocumentSummary,
+  type LibraryViewMode,
+  type PropertyFieldDefinition,
+  type SavedViewId,
+  type SortDirection,
+  type SpaceId,
+  type TaskPriority,
 } from "@inkade/core";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 
@@ -38,6 +40,23 @@ export function extractDocPriority(doc: Pick<DocumentRecord, "properties">): Tas
     return raw;
   }
   return "none";
+}
+
+/** Single source of truth for displaying and exporting a document's Priority column label. */
+export function formatDocumentPriorityLabel(
+  doc: Pick<DocumentRecord, "properties">,
+  schemaPriorityField?: PropertyFieldDefinition | null,
+): string {
+  if (schemaPriorityField) {
+    const raw = doc.properties?.[schemaPriorityField.key];
+    if (raw !== undefined && raw !== null && raw !== "") {
+      const strVal = formatPropertyScalar(raw);
+      const matchedOpt = schemaPriorityField.options.find((opt) => opt.value === strVal);
+      return matchedOpt?.label ?? strVal;
+    }
+    return DOC_PRIORITY_BADGE_LABELS.none;
+  }
+  return DOC_PRIORITY_BADGE_LABELS[extractDocPriority(doc)];
 }
 
 export function isEmptyDailyDocument(doc: DocumentSummary): boolean {

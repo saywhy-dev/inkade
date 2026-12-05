@@ -33,6 +33,7 @@ export function LibraryPowerTable({
     paddingTop,
     paddingBottom,
     visibleColumnsCount,
+    schemaPriorityField,
     dynamicFields,
     groupableSelectFields,
     numericFields,
@@ -51,6 +52,8 @@ export function LibraryPowerTable({
   const handleExportCsv = useLibraryCsvExport({
     table,
     filteredDocs: state.filteredDocs,
+    schemaPriorityField,
+    dynamicFields,
     kindLabels: state.kindLabels,
     spaceById: state.spaceById,
   });

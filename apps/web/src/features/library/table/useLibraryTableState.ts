@@ -9,7 +9,9 @@ import {
   type ExpandedState,
   type GroupingState,
   type Row,
+  type RowModel,
   type SortingState,
+  type Table,
   type VisibilityState,
 } from "@tanstack/react-table";
 import type React from "react";
@@ -52,6 +54,51 @@ const PERSISTABLE_SORT_FIELDS: ReadonlySet<DocumentSortField> = new Set([
   "kind",
   "space",
 ]);
+
+function partitionPinnedFirst(rows: Row<DocumentSummary>[]): Row<DocumentSummary>[] {
+  const pinned: Row<DocumentSummary>[] = [];
+  const unpinned: Row<DocumentSummary>[] = [];
+  for (const row of rows) {
+    const processed =
+      row.subRows.length > 0 ? { ...row, subRows: partitionPinnedFirst(row.subRows) } : row;
+    if (!processed.getIsGrouped() && processed.original.pinned) {
+      pinned.push(processed);
+    } else {
+      unpinned.push(processed);
+    }
+  }
+  return [...pinned, ...unpinned];
+}
+
+function createPinnedAwareSortedRowModel(): (
+  table: Table<DocumentSummary>,
+) => () => RowModel<DocumentSummary> {
+  const baseFactory = getSortedRowModel<DocumentSummary>();
+  return (table) => {
+    const getBaseModel = baseFactory(table);
+    return () => {
+      const base = getBaseModel();
+      const sorting = table.getState().sorting;
+      const shouldPinFirst = sorting.length === 1 && sorting[0]?.id === "updatedAt";
+      if (!shouldPinFirst) return base;
+
+      const orderedRows = partitionPinnedFirst(base.rows);
+      const flatRows: Row<DocumentSummary>[] = [];
+      const rowsById: Record<string, Row<DocumentSummary>> = {};
+      const collect = (list: Row<DocumentSummary>[]) => {
+        for (const r of list) {
+          flatRows.push(r);
+          rowsById[r.id] = r;
+          if (r.subRows.length > 0) collect(r.subRows);
+        }
+      };
+      collect(orderedRows);
+      return { rows: orderedRows, flatRows, rowsById };
+    };
+  };
+}
+
+const pinnedAwareSortedRowModel = createPinnedAwareSortedRowModel();
 
 function buildColumnVisibility({
   displayOptions,
@@ -304,7 +351,7 @@ export function useLibraryTableState({
       setTableColumnWidths(normalizeColumnSizing(next));
     },
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
+    getSortedRowModel: pinnedAwareSortedRowModel,
     getGroupedRowModel: getGroupedRowModel(),
     getExpandedRowModel: getExpandedRowModel(),
   });
@@ -339,6 +386,13 @@ export function useLibraryTableState({
     setTableVisibleColumns(
       nextVisible ? [...new Set([...currentlyVisible, colId])] : currentlyVisible.filter((id) => id !== colId),
     );
+    if (colId === "properties") {
+      state.updateDisplayOptions({ showProperties: nextVisible });
+    } else if (colId === "tags") {
+      state.updateDisplayOptions({ showTags: nextVisible });
+    } else if (colId === "ade") {
+      state.updateDisplayOptions({ showAdeBadge: nextVisible });
+    }
   };
 
   return {
@@ -349,6 +403,7 @@ export function useLibraryTableState({
     paddingTop,
     paddingBottom,
     visibleColumnsCount: table.getVisibleLeafColumns().length,
+    schemaPriorityField,
     dynamicFields,
     groupableSelectFields,
     numericFields,
