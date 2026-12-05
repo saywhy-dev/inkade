@@ -200,14 +200,14 @@ export interface CreateOutlineKeymapOptions {
   readonly latestRef: React.RefObject<OutlineLatestState>;
   readonly undoHandler: Command;
   readonly redoHandler: Command;
-  readonly executeToggleTodo: (itemPos: number) => void;
+  readonly executeToggleTodo: (itemPos: number, nodeId?: string | null) => void;
   readonly executeDeferNode: (
     itemPos: number,
     target: OutlineDeferTarget,
     knownNodeId?: string | null,
   ) => Promise<void>;
-  readonly executeToggleCollapse: (itemPos: number) => void;
-  readonly executeAddOrFocusNote: (itemPos: number) => void;
+  readonly executeToggleCollapse: (itemPos: number, nodeId?: string | null) => void;
+  readonly executeAddOrFocusNote: (itemPos: number, nodeId?: string | null) => void;
   readonly executeProtectedDelete: (
     itemPos: number,
     nodeId: string | null,
@@ -580,7 +580,9 @@ export function createOutlineKeymapPlugin({
     "Mod-Enter": (st, dispatch) => {
       const info = findEnclosingOutlineItem(st.selection.$from);
       if (!info) return false;
-      if (dispatch) executeToggleTodo(info.itemPos);
+      if (dispatch) {
+        executeToggleTodo(info.itemPos, getOutlineItemAttrs(info.item.attrs).nodeId);
+      }
       return true;
     },
     "Alt-Enter": (st, dispatch) => {
@@ -588,7 +590,11 @@ export function createOutlineKeymapPlugin({
       const info = findEnclosingOutlineItem(st.selection.$from);
       if (!info) return false;
       if (dispatch) {
-        void executeDeferNode(info.itemPos, "tomorrow");
+        void executeDeferNode(
+          info.itemPos,
+          "tomorrow",
+          getOutlineItemAttrs(info.item.attrs).nodeId,
+        );
       }
       return true;
     },
@@ -596,7 +602,9 @@ export function createOutlineKeymapPlugin({
       const info = findEnclosingOutlineItem(st.selection.$from);
       if (!info) return false;
       if (getChildOutlineItems(info.item).length === 0) return true;
-      if (dispatch) executeToggleCollapse(info.itemPos);
+      if (dispatch) {
+        executeToggleCollapse(info.itemPos, getOutlineItemAttrs(info.item.attrs).nodeId);
+      }
       return true;
     },
     "Shift-Enter": (st, dispatch) => {
@@ -607,7 +615,7 @@ export function createOutlineKeymapPlugin({
           const bounds = getParaBoundsInItem(info.item, info.itemPos);
           dispatch(st.tr.setSelection(TextSelection.create(st.doc, bounds.to)));
         } else {
-          executeAddOrFocusNote(info.itemPos);
+          executeAddOrFocusNote(info.itemPos, getOutlineItemAttrs(info.item.attrs).nodeId);
         }
       }
       return true;
@@ -630,9 +638,7 @@ export function handleOutlinePaste(
   const entries = parseIndentedMarkdownToOutlineEntries(plain);
   if (entries.length === 0) return false;
 
-  const pmItems = parsedEntriesToProseMirrorItems(entries, outlineSchema).map((item) =>
-    item.type.create({ ...item.attrs, nodeId: createClientTempNodeId() }, item.content),
-  );
+  const pmItems = parsedEntriesToProseMirrorItems(entries, outlineSchema);
   if (pmItems.length === 0) return false;
 
   event.preventDefault();

@@ -180,6 +180,24 @@ describe("outline-diff-ops", () => {
     expect(entries[0]?.children[1]?.children[0]?.contentMarkdown).toBe("Tab nested");
 
     const pmItems = parsedEntriesToProseMirrorItems(entries);
+    // Every pasted item at every nesting depth must receive a unique temp nodeId
+    const seenIds = new Set<string>();
+    const collectItemIds = (node: (typeof pmItems)[number]): void => {
+      const nid = getOutlineItemAttrs(node.attrs).nodeId;
+      expect(typeof nid).toBe("string");
+      expect(nid?.startsWith("temp_pm_")).toBe(true);
+      expect(seenIds.has(nid!)).toBe(false);
+      seenIds.add(nid!);
+      for (let i = 0; i < node.childCount; i++) {
+        const child = node.child(i);
+        if (child.type.name === "outlineItem") {
+          collectItemIds(child);
+        }
+      }
+    };
+    for (const item of pmItems) collectItemIds(item);
+    expect(seenIds.size).toBe(5);
+
     const doc = outlineSchema.nodes["outlineDoc"].create(null, pmItems);
     const ops = prosemirrorToOutlineBatchOps([], doc);
 
@@ -335,5 +353,19 @@ describe("outline-diff-ops", () => {
       tempId: placeholderNodeId ?? undefined,
       contentMarkdown: "First item",
     });
+  });
+
+  it("returns no ops when focusRootId is missing or transitioning instead of falling back to root deletes", () => {
+    const prevNodes: OutlineNode[] = [
+      makeNode({ id: "root_a", orderKey: "a0", contentMarkdown: "Root A" }),
+      makeNode({ id: "root_b", orderKey: "a1", contentMarkdown: "Root B" }),
+    ];
+    const zoomedEmpty = outlineToProseMirrorDoc([], asOutlineNodeId("missing_root"));
+    const ops = prosemirrorToOutlineBatchOps(
+      prevNodes,
+      zoomedEmpty,
+      asOutlineNodeId("missing_root"),
+    );
+    expect(ops).toEqual([]);
   });
 });

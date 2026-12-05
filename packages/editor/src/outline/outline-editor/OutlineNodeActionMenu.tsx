@@ -22,8 +22,8 @@ export interface OutlineNodeActionMenuProps {
   readonly hasMirrorHandler?: boolean | undefined;
   readonly tomorrowPreviewDate: string;
   readonly nextMondayPreviewDate: string;
-  readonly onToggleTodo: (itemPos: number) => void;
-  readonly onAddOrFocusNote: (itemPos: number) => void;
+  readonly onToggleTodo: (itemPos: number, nodeId?: string | null) => void;
+  readonly onAddOrFocusNote: (itemPos: number, nodeId?: string | null) => void;
   readonly onDefer: (
     itemPos: number,
     target: OutlineDeferTarget,
@@ -85,7 +85,7 @@ export function OutlineNodeActionMenu({
         onClick={() => {
           const target = nodeMenu;
           onClose();
-          onToggleTodo(target.itemPos);
+          onToggleTodo(target.itemPos, target.nodeId);
         }}
         role="menuitem"
         type="button"
@@ -102,7 +102,7 @@ export function OutlineNodeActionMenu({
         onClick={() => {
           const target = nodeMenu;
           onClose();
-          onAddOrFocusNote(target.itemPos);
+          onAddOrFocusNote(target.itemPos, target.nodeId);
         }}
         role="menuitem"
         type="button"

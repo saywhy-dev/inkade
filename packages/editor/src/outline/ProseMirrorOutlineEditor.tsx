@@ -151,17 +151,23 @@ export function ProseMirrorOutlineEditor({
   const inFlightPromiseRef = useRef<Promise<BatchOutlineNodesResult | null> | null>(null);
   const isApplyingExternalRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    setFocusRootIdState(initialFocusRootId);
-  }, [initialFocusRootId]);
-
-  const setFocusRootId = useCallback(
-    (nextId: OutlineNodeId | null) => {
+  const commitFocusRootId = useCallback(
+    (nextId: OutlineNodeId | null, notifyParent: boolean) => {
       setFocusRootIdState(nextId);
-      onFocusRootChange?.(nextId);
+      if (notifyParent) {
+        onFocusRootChange?.(nextId);
+      }
     },
     [onFocusRootChange],
   );
+
+  const setFocusRootIdImplRef = useRef<(nextId: OutlineNodeId | null) => void>((nextId) => {
+    commitFocusRootId(nextId, true);
+  });
+
+  const setFocusRootId = useCallback((nextId: OutlineNodeId | null) => {
+    setFocusRootIdImplRef.current(nextId);
+  }, []);
 
   const activeNodes = useMemo(() => nodes.filter((n) => n.deletedAt === null), [nodes]);
   const activeById = useMemo(
@@ -289,8 +295,10 @@ export function ProseMirrorOutlineEditor({
     setDeleteGuard,
     metaSlotEntries,
     syncMetaSlotsState,
-    debouncedSync,
     scheduleFlush,
+    requestFocusRootChange,
+    resetSyncScope,
+    resolveLiveItemPos,
     ensurePersistedNode,
     executeDeferNode,
     executeToggleTodo,
@@ -315,7 +323,20 @@ export function ProseMirrorOutlineEditor({
     highlightedNodeId,
     collaborativeDoc,
     syncFragmentName,
+    onCommitFocusRootId: commitFocusRootId,
+    isComposingIme,
   });
+
+  setFocusRootIdImplRef.current = (nextId) => {
+    void requestFocusRootChange(nextId, { notifyParent: true });
+  };
+
+  const prevInitialFocusRootIdRef = useRef<OutlineNodeId | null>(initialFocusRootId);
+  useEffect(() => {
+    if (prevInitialFocusRootIdRef.current === initialFocusRootId) return;
+    prevInitialFocusRootIdRef.current = initialFocusRootId;
+    void requestFocusRootChange(initialFocusRootId, { notifyParent: false });
+  }, [initialFocusRootId, requestFocusRootChange]);
 
   const {
     activeTrigger,
@@ -349,6 +370,7 @@ export function ProseMirrorOutlineEditor({
     const host = editorHostRef.current;
     if (!host) return;
 
+    resetSyncScope(latestRef.current.focusRootId);
     const initialDoc = outlineToProseMirrorDoc(
       latestRef.current.nodes,
       latestRef.current.focusRootId,
@@ -524,7 +546,7 @@ export function ProseMirrorOutlineEditor({
     requestAnimationFrame(() => syncMetaSlotsState());
 
     return () => {
-      debouncedSync.cancel();
+      resetSyncScope(latestRef.current.focusRootId);
       view.destroy();
       viewRef.current = null;
       metaSlotsMap.clear();
@@ -532,7 +554,6 @@ export function ProseMirrorOutlineEditor({
   }, [
     activeTriggerRef,
     collaborativeDoc,
-    debouncedSync,
     documentId,
     executeAddOrFocusNote,
     executeDeferNode,
@@ -540,6 +561,7 @@ export function ProseMirrorOutlineEditor({
     executeToggleCollapse,
     executeToggleTodo,
     executeToggleTodoCheckbox,
+    resetSyncScope,
     scheduleFlush,
     setActiveTrigger,
     setDeleteGuard,
@@ -863,11 +885,15 @@ export function ProseMirrorOutlineEditor({
           }}
           onToggleTodo={executeToggleTodo}
           onZoomIntoNode={(itemPos, nodeId) => {
-            if (nodeId && !nodeId.startsWith("temp_")) {
-              setFocusRootId(asOutlineNodeId(nodeId));
+            const livePos = resolveLiveItemPos(itemPos, nodeId);
+            if (livePos === null) return;
+            const liveItem = viewRef.current?.state.doc.nodeAt(livePos);
+            const liveId = liveItem ? (liveItem.attrs["nodeId"] as string | null) : nodeId;
+            if (liveId && !liveId.startsWith("temp_")) {
+              setFocusRootId(asOutlineNodeId(liveId));
               return;
             }
-            void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
+            void ensurePersistedNode(livePos, liveId).then((nodeObj) => {
               if (nodeObj) setFocusRootId(nodeObj.id);
             });
           }}

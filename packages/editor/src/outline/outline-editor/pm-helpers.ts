@@ -142,6 +142,26 @@ export function findItemPosByNodeId(doc: PMNode, targetNodeId: string): number |
   return found;
 }
 
+/**
+ * Resolves the live ProseMirror position of an `outlineItem` by `nodeId` when present,
+ * falling back to `fallbackItemPos` only for unsaved items without a `nodeId`.
+ * Returns `null` if a targeted `nodeId` no longer exists in `doc`.
+ */
+export function resolveOutlineItemPos(
+  doc: PMNode,
+  fallbackItemPos: number,
+  nodeId?: string | null,
+): number | null {
+  if (nodeId) {
+    return findItemPosByNodeId(doc, nodeId);
+  }
+  if (fallbackItemPos < 0 || fallbackItemPos >= doc.content.size) {
+    return null;
+  }
+  const node = doc.nodeAt(fallbackItemPos);
+  return node && node.type.name === "outlineItem" ? fallbackItemPos : null;
+}
+
 export function applyTempIdMapToState(
   state: EditorState,
   tempIdMap: Readonly<Record<string, string>>,

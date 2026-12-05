@@ -159,8 +159,12 @@ export function prosemirrorToOutlineBatchOps(
 ): OutlineBatchOperation[] {
   const allActive = prevNodes.filter((n) => n.deletedAt === null);
   const allActiveById = new Map(allActive.map((n) => [n.id, n]));
-  const scopedRootId =
-    focusRootId !== null && allActiveById.has(focusRootId) ? focusRootId : null;
+  if (focusRootId !== null && !allActiveById.has(focusRootId)) {
+    // Missing or transitioning focusRootId must never fall back to root-level diffing,
+    // which would treat the zoomed subtree as the entire document and delete sibling/parent nodes.
+    return [];
+  }
+  const scopedRootId = focusRootId;
 
   let prevScoped: OutlineNode[];
   if (scopedRootId) {
@@ -531,7 +535,7 @@ export function parseIndentedMarkdownToOutlineEntries(
 
 /**
  * Converts parsed multi-line Markdown entries into ProseMirror `outlineItem` nodes
- * with `nodeId: null` ready to be inserted into an `outlineDoc`.
+ * with unique client temporary `nodeId`s at every nesting depth ready to be inserted into an `outlineDoc`.
  */
 export function parsedEntriesToProseMirrorItems(
   entries: readonly ParsedMarkdownOutlineEntry[],
@@ -550,7 +554,7 @@ export function parsedEntriesToProseMirrorItems(
     ];
     return itemType!.create(
       {
-        nodeId: null,
+        nodeId: createClientTempNodeId(),
         checked: entry.checked,
         collapsed: false,
         authorType: "human",
