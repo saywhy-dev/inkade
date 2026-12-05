@@ -1,19 +1,22 @@
-import type { DocumentRecord, DocumentSummary } from "@inkade/core";
+import type { DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import type React from "react";
 import { useCallback } from "react";
 import { useEventListener } from "usehooks-ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import {
+  hasActiveOverlayInDom,
   isEditableEventTarget,
   isImeEvent,
   isTextEditableEventTarget,
-} from "../shell/shortcuts.ts";
+} from "../../lib/shortcuts.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 
 interface InboxKeyboardDeps {
   readonly isReadOnly: boolean;
   readonly dispatchTarget: DispatchAdeTarget | null;
   readonly moveMenuOpen: boolean;
+  readonly targetSpaces?: readonly Space[] | undefined;
+  readonly onMoveToSpace?: ((doc: DocumentSummary, spaceId: SpaceId) => void) | undefined;
   readonly snoozePopoverOpen: boolean;
   readonly filteredItems: readonly UnifiedInboxEntry[];
   readonly selectedItem: UnifiedInboxEntry | null;
@@ -139,6 +142,8 @@ function handleSelectedDocShortcut(
 
 export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDeps): void {
   if (
+    event.defaultPrevented ||
+    hasActiveOverlayInDom() ||
     isImeEvent(event) ||
     isTextEditableEventTarget(event.target) ||
     event.metaKey ||
@@ -148,8 +153,29 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
     return;
   }
   const target = event.target as HTMLElement | null;
-  if (target?.closest('[role="dialog"], [role="menu"]')) return;
-  if (deps.dispatchTarget || deps.moveMenuOpen) return;
+  if (target?.closest('[role="dialog"]')) return;
+  if (deps.moveMenuOpen) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      deps.setMoveMenuOpen(false);
+      return;
+    }
+    if (deps.selectedDoc && !deps.isReadOnly && deps.targetSpaces && deps.onMoveToSpace) {
+      const digit = Number.parseInt(event.key, 10);
+      if (Number.isFinite(digit) && digit >= 1 && digit <= 6) {
+        const pickedSpace = deps.targetSpaces[digit - 1];
+        if (pickedSpace) {
+          event.preventDefault();
+          deps.setMoveMenuOpen(false);
+          deps.onMoveToSpace(deps.selectedDoc, pickedSpace.id);
+          return;
+        }
+      }
+    }
+    return;
+  }
+  if (target?.closest('[role="menu"]')) return;
+  if (deps.dispatchTarget) return;
 
   if (event.shiftKey && event.key === "Backspace") {
     event.preventDefault();

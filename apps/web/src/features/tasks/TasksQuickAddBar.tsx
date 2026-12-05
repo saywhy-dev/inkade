@@ -1,9 +1,16 @@
-import { formatScheduledStartMin, type ParsedQuickTaskSyntax } from "@inkade/core";
+import {
+  formatScheduledStartMin,
+  resolveDocumentDisplayTitle,
+  type DocumentSummary,
+  type ParsedQuickTaskSyntax,
+} from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Button,
   cn,
+  DocumentKindIcon,
   Form,
   FormControl,
   FormField,
@@ -11,6 +18,9 @@ import {
   FormMessage,
   INKADE_MEDIA_QUERIES,
   Input,
+  Popover,
+  PopoverPopup,
+  PopoverTrigger,
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
@@ -25,12 +35,16 @@ import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import { FlagIcon } from "@solar-icons/react/linear/flag";
 import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
+import { useMemo, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { useMediaQuery } from "usehooks-ts";
 import type { QuickAddPreset } from "./types.ts";
@@ -45,6 +59,13 @@ export interface TasksQuickAddBarProps {
   readonly parsedQuickSyntax: ParsedQuickTaskSyntax;
   readonly quickAddPreset: QuickAddPreset;
   readonly watchedText: string;
+  readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
+  readonly noteDraft?: string | undefined;
+  readonly onNoteDraftChange?: ((md: string) => void) | undefined;
+  readonly noteExpanded?: boolean | undefined;
+  readonly onToggleNoteExpanded?: (() => void) | undefined;
+  readonly selectedLinkDoc?: DocumentSummary | null | undefined;
+  readonly onSelectLinkDoc?: ((doc: DocumentSummary | null) => void) | undefined;
 }
 
 export function TasksQuickAddBar({
@@ -57,9 +78,52 @@ export function TasksQuickAddBar({
   parsedQuickSyntax,
   quickAddPreset,
   watchedText,
+  workspaceDocs = [],
+  noteDraft = "",
+  onNoteDraftChange,
+  noteExpanded = false,
+  onToggleNoteExpanded,
+  selectedLinkDoc = null,
+  onSelectLinkDoc,
 }: TasksQuickAddBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
+  const [linkFilterQuery, setLinkFilterQuery] = useState("");
+
+  const inlineDocTrigger = useMemo(() => {
+    const match = /(?:^|\s)(@|\[\[)([^\s\]@]*)$/.exec(watchedText);
+    if (!match) return null;
+    const token = match[1] ?? "@";
+    const query = match[2] ?? "";
+    return {
+      query,
+      startIndex: watchedText.length - query.length - token.length,
+    };
+  }, [watchedText]);
+
+  const effectiveDocMenuOpen = linkPopoverOpen || Boolean(inlineDocTrigger && workspaceDocs.length > 0 && onSelectLinkDoc);
+  const activeDocQuery = (linkPopoverOpen ? linkFilterQuery : (inlineDocTrigger?.query ?? "")).trim().toLowerCase();
+  const matchedDocs = useMemo(() => {
+    if (workspaceDocs.length === 0) return [];
+    return (activeDocQuery
+      ? workspaceDocs.filter((d) =>
+          resolveDocumentDisplayTitle(d, t("common.untitled")).toLowerCase().includes(activeDocQuery),
+        )
+      : workspaceDocs
+    ).slice(0, 8);
+  }, [activeDocQuery, t, workspaceDocs]);
+
+  const handlePickLinkDoc = (doc: DocumentSummary): void => {
+    onSelectLinkDoc?.(doc);
+    if (inlineDocTrigger) {
+      const stripped = watchedText.slice(0, inlineDocTrigger.startIndex).trimEnd();
+      form.setValue("text", stripped, { shouldDirty: true });
+    }
+    setLinkPopoverOpen(false);
+    setLinkFilterQuery("");
+    inputRef.current?.focus();
+  };
 
   return (
     <form
@@ -73,11 +137,22 @@ export function TasksQuickAddBar({
             control={form.control}
             name="text"
             render={({ field }) => (
-              <FormItem className="min-w-0 w-full gap-1 sm:w-auto sm:min-w-[200px] sm:flex-1">
+              <FormItem className="relative min-w-0 w-full gap-1 sm:w-auto sm:min-w-[200px] sm:flex-1">
                 <FormControl>
                   <Input
                     {...field}
                     className="w-full"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing && onToggleNoteExpanded) {
+                        e.preventDefault();
+                        onToggleNoteExpanded();
+                        return;
+                      }
+                      if (e.key === "Escape" && effectiveDocMenuOpen) {
+                        e.preventDefault();
+                        setLinkPopoverOpen(false);
+                      }
+                    }}
                     placeholder={
                       isSmUp
                         ? t("tasks.quickAddPlaceholder")
@@ -93,6 +168,27 @@ export function TasksQuickAddBar({
                   />
                 </FormControl>
                 <FormMessage />
+                {inlineDocTrigger && !linkPopoverOpen && matchedDocs.length > 0 && onSelectLinkDoc && (
+                  <div
+                    className="absolute top-full left-0 z-30 mt-1 w-72 rounded-lg border border-border bg-popover p-1 shadow-[var(--shadow-popover)]"
+                    data-inkade-ui-overlay="true"
+                  >
+                    {matchedDocs.map((doc) => (
+                      <button
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
+                        key={doc.id}
+                        onClick={() => handlePickLinkDoc(doc)}
+                        onMouseDown={(ev) => ev.preventDefault()}
+                        type="button"
+                      >
+                        <DocumentKindIcon kind={doc.kind} size="xs" />
+                        <span className="truncate font-medium text-foreground">
+                          {resolveDocumentDisplayTitle(doc, t("common.untitled"))}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </FormItem>
             )}
           />
@@ -114,33 +210,130 @@ export function TasksQuickAddBar({
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
+          {onSelectLinkDoc && workspaceDocs.length > 0 && (
+            <Popover onOpenChange={setLinkPopoverOpen} open={linkPopoverOpen}>
+              <PopoverTrigger
+                render={
+                  <Button
+                    aria-label={t("tasks.quickAddLinkDoc")}
+                    size="icon-sm"
+                    title={t("tasks.quickAddLinkDoc")}
+                    type="button"
+                    variant={selectedLinkDoc ? "secondary" : "outline"}
+                  />
+                }
+              >
+                <DocumentTextIcon className="size-3.5" />
+              </PopoverTrigger>
+              <PopoverPopup align="end" className="w-72" viewportClassName="p-2">
+                <Input
+                  autoFocus
+                  className="mb-1.5"
+                  onChange={(e) => setLinkFilterQuery(e.target.value)}
+                  placeholder={t("tasks.quickAddDocSearchPlaceholder")}
+                  size="sm"
+                  value={linkFilterQuery}
+                />
+                {matchedDocs.length === 0 ? (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                    {t("tasks.quickAddNoMatchingDocs")}
+                  </p>
+                ) : (
+                  <div className="max-h-48 overflow-y-auto">
+                    {matchedDocs.map((doc) => (
+                      <button
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent"
+                        key={doc.id}
+                        onClick={() => handlePickLinkDoc(doc)}
+                        type="button"
+                      >
+                        <DocumentKindIcon kind={doc.kind} size="xs" />
+                        <span className="truncate font-medium text-foreground">
+                          {resolveDocumentDisplayTitle(doc, t("common.untitled"))}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </PopoverPopup>
+            </Popover>
+          )}
+          {onToggleNoteExpanded && (
+            <Button
+              aria-label={t("tasks.quickAddNoteToggle")}
+              onClick={onToggleNoteExpanded}
+              size="icon-sm"
+              title={t("tasks.quickAddNoteToggle")}
+              type="button"
+              variant={noteExpanded ? "secondary" : "outline"}
+            >
+              <FileAddIcon className="size-3.5" />
+            </Button>
+          )}
           <Button disabled={!watchedText.trim() || isPending} size="sm" type="submit">
             <AddIcon className="size-3.5" />
             <span>{t("tasks.quickAddSubmit")}</span>
           </Button>
         </div>
+        {noteExpanded && onNoteDraftChange && (
+          <RichMarkdownComposer
+            ariaLabel={t("tasks.detailNotesLabel")}
+            minRows={2}
+            onChange={onNoteDraftChange}
+            onSubmit={() => {
+              if (watchedText.trim() && !isPending) {
+                inputRef.current?.form?.requestSubmit();
+              }
+            }}
+            placeholder={t("tasks.quickAddNotePlaceholder")}
+            preset="inline"
+            testId="tasks-quick-add-note-composer"
+            value={noteDraft}
+            workspaceDocs={workspaceDocs}
+          />
+        )}
       </Form>
 
-      {hasQuickTokens && (
+      {(hasQuickTokens || selectedLinkDoc) && (
         <div
           className="flex flex-wrap items-center gap-1.5 px-1 text-[11px]"
           data-testid="quick-syntax-preview"
         >
-          <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
-            <SparklesIcon className="size-3 text-primary" />
-            <span>{t("tasks.quickSyntaxDetected")}</span>
-          </span>
-          {parsedQuickSyntax.priority && parsedQuickSyntax.priority !== "none" && (
-            <span
-              className={cn(
-                "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold",
-                TASK_PRIORITY_STYLES[parsedQuickSyntax.priority].pillClass,
-              )}
-            >
-              <FlagIcon className="size-2.5" />
-              <span>{t(getTaskPriorityLabelKey(parsedQuickSyntax.priority, true))}</span>
-            </span>
+          {selectedLinkDoc && onSelectLinkDoc && (
+            <Badge className="gap-1" size="sm" variant="info">
+              <DocumentTextIcon className="size-3" />
+              <span className="max-w-44 truncate">
+                {t("tasks.quickAddLinkedDocLabel", {
+                  title: resolveDocumentDisplayTitle(selectedLinkDoc, t("common.untitled")),
+                })}
+              </span>
+              <button
+                aria-label={t("tasks.quickAddClearDocAria")}
+                className="inline-flex cursor-pointer items-center text-current/80 hover:text-current"
+                onClick={() => onSelectLinkDoc(null)}
+                type="button"
+              >
+                <CloseIcon className="size-2.5" />
+              </button>
+            </Badge>
           )}
+          {hasQuickTokens && (
+            <>
+              <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                <SparklesIcon className="size-3 text-primary" />
+                <span>{t("tasks.quickSyntaxDetected")}</span>
+              </span>
+              {parsedQuickSyntax.priority && parsedQuickSyntax.priority !== "none" && (
+                <span
+                  className={cn(
+                    "inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold",
+                    TASK_PRIORITY_STYLES[parsedQuickSyntax.priority].pillClass,
+                  )}
+                >
+                  <FlagIcon className="size-2.5" />
+                  <span>{t(getTaskPriorityLabelKey(parsedQuickSyntax.priority, true))}</span>
+                </span>
+              )}
           {parsedQuickSyntax.scheduledDate !== undefined && (
             <Badge size="sm" variant="info">
               {parsedQuickSyntax.scheduledDate === null ? (
@@ -190,6 +383,8 @@ export function TasksQuickAddBar({
               <RepeatIcon className="size-3" />
               <span>{t(getTaskRecurrenceLabelKey(parsedQuickSyntax.recurrenceRule))}</span>
             </Badge>
+          )}
+            </>
           )}
         </div>
       )}

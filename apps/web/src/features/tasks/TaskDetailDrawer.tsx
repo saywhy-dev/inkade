@@ -7,11 +7,15 @@ import {
   TASK_DURATION_MINUTES,
   TASK_PRIORITIES,
   TASK_RECURRENCE_RULES,
+  type DocumentId,
+  type DocumentSummary,
   type Space,
   type TaskPriority,
   type UpdateTaskInput,
   type WorkspaceTaskItem,
 } from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -50,11 +54,18 @@ export interface TaskDetailDrawerProps {
   readonly readonly?: boolean | undefined;
   readonly pending?: boolean | undefined;
   readonly deleting?: boolean | undefined;
+  readonly convertingNoteToDoc?: boolean | undefined;
   readonly space?: Space | undefined;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly workspaceDocs?: readonly DocumentSummary[] | undefined;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSave: (item: WorkspaceTaskItem, patch: UpdateTaskInput) => void | Promise<void>;
   readonly onDelete?: ((item: WorkspaceTaskItem) => void | Promise<void>) | undefined;
   readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onConvertNoteToDoc?:
+    | ((item: WorkspaceTaskItem, noteMarkdown: string) => Promise<string | null>)
+    | undefined;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
 }
 
 export function TaskDetailDrawer({
@@ -64,11 +75,16 @@ export function TaskDetailDrawer({
   readonly = false,
   pending = false,
   deleting = false,
+  convertingNoteToDoc = false,
   space,
+  spaces = [],
+  workspaceDocs = [],
   onOpenChange,
   onSave,
   onDelete,
   onJumpToContext,
+  onConvertNoteToDoc,
+  onOpenDocument,
 }: TaskDetailDrawerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
 
@@ -408,20 +424,60 @@ export function TaskDetailDrawer({
 
           {/* Notes */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground">
-              {t("tasks.detailNotesLabel")}
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-muted-foreground">
+                {t("tasks.detailNotesLabel")}
+              </label>
+              {!readonly && !isMarkdownEngine && onConvertNoteToDoc && noteDraft.trim().length > 0 && (
+                <Button
+                  data-testid="task-convert-note-to-doc-btn"
+                  disabled={pending || convertingNoteToDoc}
+                  loading={convertingNoteToDoc}
+                  onClick={() => {
+                    void onConvertNoteToDoc(item, noteDraft).then((nextNote) => {
+                      if (typeof nextNote === "string") {
+                        setNoteDraft(nextNote);
+                      }
+                    });
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <FileTextIcon className="size-3.5" />
+                  <span>{t("tasks.convertNoteToDoc")}</span>
+                </Button>
+              )}
+            </div>
             {isMarkdownEngine ? (
               <p className="rounded-md border border-border/60 bg-muted/35 p-2.5 text-xs text-muted-foreground">
                 {t("tasks.detailMarkdownNoteHint")}
               </p>
+            ) : readonly ? (
+              noteDraft.trim() ? (
+                <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+                  <InkadeRichText
+                    compact
+                    markdown={noteDraft}
+                    onOpenDocument={onOpenDocument}
+                  />
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">{t("tasks.detailNotesPlaceholder")}</p>
+              )
             ) : (
-              <textarea
-                className="min-h-24 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                disabled={readonly || pending}
-                onChange={(e) => setNoteDraft(e.target.value)}
+              <RichMarkdownComposer
+                ariaLabel={t("tasks.detailNotesLabel")}
+                minRows={3}
+                onChange={setNoteDraft}
+                onOpenDocument={onOpenDocument}
                 placeholder={t("tasks.detailNotesPlaceholder")}
+                preset="composer"
+                readOnly={pending}
+                spaces={spaces}
+                testId="task-detail-note-composer"
                 value={noteDraft}
+                workspaceDocs={workspaceDocs}
               />
             )}
           </div>

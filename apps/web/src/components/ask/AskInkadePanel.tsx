@@ -1,4 +1,16 @@
-import { type DocumentId, type Space, type SpaceId, todayLocalDateString } from "@inkade/core";
+import {
+  asDocumentId,
+  isDocumentSavedView,
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type Space,
+  type SpaceId,
+  todayLocalDateString,
+} from "@inkade/core";
+import {
+  RichMarkdownComposer,
+  type RichMarkdownComposerHandle,
+} from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -7,13 +19,15 @@ import {
   useInkadeSavedViews,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
-import { Button, cn, Textarea } from "@inkade/ui";
+import { Badge, Button, cn } from "@inkade/ui";
+import { CloseIcon } from "@solar-icons/react/linear/close";
+import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { StopIcon } from "@solar-icons/react/linear/stop";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
 import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
 import { AskResultsPane } from "./AskResultsPane.tsx";
@@ -103,12 +117,29 @@ export function AskInkadePanel({
 }: AskInkadePanelProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const spacesQuery = useInkadeSpaces();
   const savedViewsQuery = useInkadeSavedViews();
   const docsQuery = useInkadeDocuments({ limit: 300 });
   const spaces = useMemo(() => (spacesQuery.data ?? []).filter((s) => !s.archivedAt), [spacesQuery.data]);
   const activeDocs = useMemo(() => (docsQuery.data ?? []).filter((d) => d.trashedAt === null), [docsQuery.data]);
 
+  const activeRouteDocId = useMemo(() => {
+    if (!pathname.startsWith("/docs/") || pathname === "/docs/new") return null;
+    const raw = pathname.slice("/docs/".length).split("/")[0]?.trim() ?? "";
+    return raw ? asDocumentId(raw) : null;
+  }, [pathname]);
+  const activeRouteDoc = useMemo(
+    () => (activeRouteDocId ? (activeDocs.find((d) => d.id === activeRouteDocId) ?? null) : null),
+    [activeDocs, activeRouteDocId],
+  );
+  const [activeDocChipEnabled, setActiveDocChipEnabled] = useState(true);
+  useEffect(() => {
+    setActiveDocChipEnabled(true);
+  }, [activeRouteDocId]);
+  const attachedRouteDoc = activeDocChipEnabled ? activeRouteDoc : null;
+
+  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const [question, setQuestion] = useState("");
   const [scope, setScope] = useState<AskScopeFilterState>(INITIAL_ASK_SCOPE_STATE);
   const targetLanguage: "zh-CN" | "en-US" = i18n.language === "en-US" || i18n.language.startsWith("en") ? "en-US" : "zh-CN";
@@ -116,8 +147,13 @@ export function AskInkadePanel({
 
   const filteredPickDocs = useMemo(() => {
     const q = scope.docSearchQuery.trim().toLowerCase();
-    return (q ? activeDocs.filter((d) => d.title.toLowerCase().includes(q)) : activeDocs).slice(0, 24);
-  }, [activeDocs, scope.docSearchQuery]);
+    return (q
+      ? activeDocs.filter((d) =>
+          resolveDocumentDisplayTitle(d, t("common.untitled")).toLowerCase().includes(q),
+        )
+      : activeDocs
+    ).slice(0, 24);
+  }, [activeDocs, scope.docSearchQuery, t]);
 
   const handleToggleDoc = useCallback((docId: DocumentId) => {
     setScope((prev) => ({
@@ -129,15 +165,34 @@ export function AskInkadePanel({
   }, []);
 
   const submitQuestion = useCallback(async (promptText: string) => {
-    if (await runAsk(promptText, scope)) setQuestion("");
-  }, [runAsk, scope]);
+    const livePrompt = (composerRef.current?.flushMarkdown() ?? promptText).trim() || promptText.trim();
+    if (!livePrompt) return;
+    const mentionedDocIds = (composerRef.current?.getMentionedDocIds() ?? []).map((id) => asDocumentId(id));
+    const mergedDocIds = [
+      ...new Set([
+        ...(attachedRouteDoc ? [attachedRouteDoc.id] : []),
+        ...scope.selectedDocIds,
+        ...mentionedDocIds,
+      ]),
+    ].slice(0, 10);
+    const effectiveScope: AskScopeFilterState =
+      mergedDocIds.length > 0 && scope.contextMode === "all"
+        ? { ...scope, contextMode: "documents", selectedDocIds: mergedDocIds }
+        : mergedDocIds.length > scope.selectedDocIds.length && scope.contextMode === "documents"
+          ? { ...scope, selectedDocIds: mergedDocIds }
+          : scope;
+    if (await runAsk(livePrompt, effectiveScope)) {
+      setQuestion("");
+      composerRef.current?.clear();
+    }
+  }, [attachedRouteDoc, runAsk, scope]);
 
   const citedCardItems: readonly CitedSourceItem[] = useMemo(() => {
     const terms = streamState.submittedQuestion.split(/\s+/).map((w) => w.trim()).filter((w) => w.length >= 2).slice(0, 6);
     return streamState.citations.map((c) => ({
-      id: `${c.docId}:${c.index}`, index: c.index, documentId: c.docId, spaceId: c.spaceId, headingPath: c.headingPath, nodeId: c.nodeId, documentTitle: c.title, excerpt: c.excerpt, highlightTerms: terms, kind: c.kind,
+      id: `${c.docId}:${c.index}`, index: c.index, documentId: c.docId, spaceId: c.spaceId, headingPath: c.headingPath, nodeId: c.nodeId, documentTitle: c.title.trim() || t("common.untitled"), excerpt: c.excerpt, highlightTerms: terms, kind: c.kind,
     }));
-  }, [streamState.citations, streamState.submittedQuestion]);
+  }, [streamState.citations, streamState.submittedQuestion, t]);
 
   const markdownExport = useMemo(() => {
     const lines = [`## ${t("ask.articleQuestionHeading")}`, "", streamState.submittedQuestion, "", `## ${t("ask.articleAnswerHeading")}`, "", streamState.answerText.trim()];
@@ -153,7 +208,7 @@ export function AskInkadePanel({
 
   return (
     <div className={cn("flex h-full min-h-0 flex-col gap-3.5", variant === "drawer" ? "p-3.5" : "")}>
-      <AskScopeControls filteredPickDocs={filteredPickDocs} onPatchScope={(patch) => setScope((p) => ({ ...p, ...patch }))} onToggleDoc={handleToggleDoc} savedViews={savedViewsQuery.data ?? []} scope={scope} spaces={spaces} />
+      <AskScopeControls filteredPickDocs={filteredPickDocs} onPatchScope={(patch) => setScope((p) => ({ ...p, ...patch }))} onToggleDoc={handleToggleDoc} savedViews={(savedViewsQuery.data ?? []).filter(isDocumentSavedView)} scope={scope} spaces={spaces} />
       <AskResultsPane
         citedCardItems={citedCardItems}
         hasSpaces={spaces.length > 0}
@@ -174,14 +229,41 @@ export function AskInkadePanel({
         suggestions={[t("ask.suggestion1"), t("ask.suggestion2"), t("ask.suggestion3")]}
       />
       <form className="flex flex-col gap-2 rounded-xl border border-border bg-card p-2.5 shadow-[var(--shadow-card)] transition-colors focus-within:border-foreground/30" onSubmit={(e) => { e.preventDefault(); void submitQuestion(question); }}>
-        <Textarea
-          aria-label={t("ask.pageTitle")}
-          className="min-h-[60px] resize-none border-0 bg-transparent px-1 py-1 text-sm shadow-none focus-visible:ring-0"
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submitQuestion(question); } }}
+        {attachedRouteDoc ? (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            <Badge className="gap-1" size="sm" variant="info">
+              <DocumentTextIcon className="size-3" />
+              <span className="max-w-52 truncate">
+                {t("ask.activeDocContextChip", {
+                  title: resolveDocumentDisplayTitle(attachedRouteDoc, t("common.untitled")),
+                })}
+              </span>
+              <button
+                aria-label={t("ask.removeActiveDocAria")}
+                className="inline-flex cursor-pointer items-center text-current/80 hover:text-current"
+                onClick={() => setActiveDocChipEnabled(false)}
+                type="button"
+              >
+                <CloseIcon className="size-2.5" />
+              </button>
+            </Badge>
+          </div>
+        ) : null}
+        <RichMarkdownComposer
+          ariaLabel={t("ask.pageTitle")}
+          className="border-0 bg-transparent shadow-none focus-within:ring-0"
+          docId={attachedRouteDoc?.id}
+          minRows={variant === "drawer" ? 2 : 3}
+          onChange={setQuestion}
+          onSubmit={({ markdown }) => void submitQuestion(markdown)}
           placeholder={t("ask.placeholder")}
-          rows={variant === "drawer" ? 2 : 3}
+          preset="inline"
+          ref={composerRef}
+          showFooterHint={false}
+          spaces={spaces}
+          testId="ask-inkade-composer"
           value={question}
+          workspaceDocs={activeDocs}
         />
         <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-2">
           {isStreaming ? (

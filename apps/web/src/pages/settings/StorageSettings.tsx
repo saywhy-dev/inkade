@@ -37,9 +37,11 @@ import {
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { formatByteSize } from "./types.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function StorageSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
   const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
 
@@ -292,6 +294,8 @@ export function StorageSettings(): React.ReactElement {
             count: orphanAttachments.length,
             size: formatByteSize(orphanBytes),
           })}
+          highlighted={highlightedSettingId === "cleanup-orphans"}
+          settingId="cleanup-orphans"
           title={t("settings.cleanupOrphansTitle")}
         >
           <HoldConfirmButton

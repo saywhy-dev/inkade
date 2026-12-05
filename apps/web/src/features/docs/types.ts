@@ -3,15 +3,21 @@ import type {
   AdeThreadStatus,
   DocumentHighlight,
   DocumentId,
+  DocumentRecord,
   DocumentSummary,
   HighlightId,
   OutlineNodeId,
   Space,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import type { NewDocDraftSeed } from "../shell/new-doc-draft.ts";
 
 export interface DocumentDetailViewProps {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
+  readonly isDraftRoute?: boolean | undefined;
+  readonly draftSeed?: NewDocDraftSeed | undefined;
+  readonly editorSessionKey?: string | undefined;
+  readonly onDraftMaterialized?: ((draftKey: string, doc: DocumentRecord) => void) | undefined;
   readonly mode?: "read" | "edit" | undefined;
   readonly focusNodeId?: OutlineNodeId | undefined;
   readonly focusHeading?: string | undefined;

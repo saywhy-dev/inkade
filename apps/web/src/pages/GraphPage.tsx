@@ -14,6 +14,7 @@ import {
   useInkadeWorkspaceGraph,
   useLinkDocumentTargetMutation,
 } from "@inkade/sdk/react";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import {
   Badge,
   Button,
@@ -1009,7 +1010,7 @@ export function GraphPage(): React.ReactElement {
             <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-sm font-semibold text-foreground">
-                  {selectedNode.title}
+                  {selectedNode.title.trim() || t("common.untitled")}
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   <Badge size="sm" variant="outline">
@@ -1062,7 +1063,7 @@ export function GraphPage(): React.ReactElement {
                   <Skeleton className="h-16 w-full" />
                 ) : selectedDocQuery.data?.excerpt ? (
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    {selectedDocQuery.data.excerpt}
+                    <InkadeInlineMarkdown text={selectedDocQuery.data.excerpt} />
                   </p>
                 ) : null}
 
@@ -1090,7 +1091,7 @@ export function GraphPage(): React.ReactElement {
                           type="button"
                         >
                           <span className="truncate font-medium text-foreground">
-                            {node.title}
+                            {node.title.trim() || t("common.untitled")}
                           </span>
                           <Badge size="sm" variant={kind === "mirror" ? "default" : "outline"}>
                             {kind === "mirror" ? t("graph.legendMirror") : t("graph.legendExplicit")}

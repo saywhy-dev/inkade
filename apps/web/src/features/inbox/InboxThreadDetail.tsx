@@ -1,5 +1,6 @@
 import {
   formatRelativeTime,
+  resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type AgentApprovalDecision,
   type AgentSteeringMode,
@@ -11,6 +12,7 @@ import {
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { ADE_STATUS_META } from "@inkade/editor/core";
+import { InkadeRichText } from "@inkade/editor/render";
 import {
   Badge,
   Button,
@@ -176,7 +178,7 @@ export function InboxThreadDetail({
             ) : null}
             {binding.lastSummary && (
               <div className="rounded-lg border border-border/70 bg-card p-3.5 text-xs leading-relaxed text-muted-foreground">
-                {binding.lastSummary}
+                <InkadeRichText compact markdown={binding.lastSummary} />
               </div>
             )}
           </div>
@@ -200,7 +202,7 @@ export function InboxThreadDetail({
               {t("inbox.kindConflict")}
             </Badge>
             <span className="truncate text-sm font-medium text-foreground">
-              {targetDoc?.title ?? conflict.documentId}
+              {targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : conflict.documentId}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1">
@@ -558,11 +560,17 @@ export function InboxThreadDetail({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="uppercase">{binding.adeKind}</span>
-                {targetDoc && <span>{targetDoc.title}</span>}
+                {targetDoc && (
+                  <span>{resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}</span>
+                )}
               </div>
-              <p className="text-sm text-foreground">
-                {binding.lastSummary || t("inbox.completedSummaryEmpty")}
-              </p>
+              <div className="text-sm text-foreground">
+                {binding.lastSummary ? (
+                  <InkadeRichText compact markdown={binding.lastSummary} />
+                ) : (
+                  t("inbox.completedSummaryEmpty")
+                )}
+              </div>
               <p className="text-xs text-muted-foreground">
                 {evidence
                   ? t("inbox.completionEvidence", {
@@ -575,11 +583,17 @@ export function InboxThreadDetail({
             <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="uppercase">{binding.adeKind}</span>
-                {targetDoc && <span>{targetDoc.title}</span>}
+                {targetDoc && (
+                  <span>{resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}</span>
+                )}
               </div>
               {attentionText && <p className="text-sm text-foreground">{attentionText}</p>}
               {binding.lastSummary && (
-                <p className="text-xs text-muted-foreground">{binding.lastSummary}</p>
+                <InkadeRichText
+                  className="text-xs text-muted-foreground"
+                  compact
+                  markdown={binding.lastSummary}
+                />
               )}
             </div>
           )}

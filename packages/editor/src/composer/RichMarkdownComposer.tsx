@@ -392,7 +392,7 @@ export const RichMarkdownComposer = forwardRef<
     {
       immediatelyRender: false,
       editable: !readOnly,
-      autofocus: autoFocus ? "end" : false,
+      autofocus: autoFocus && typeof requestAnimationFrame === "function" ? "end" : false,
       extensions,
       content: value,
       contentType: "markdown",

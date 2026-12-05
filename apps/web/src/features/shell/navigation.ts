@@ -6,6 +6,7 @@ import {
   type OutlineNodeId,
   type SavedViewId,
   type SpaceId,
+  type TemplateId,
 } from "@inkade/core";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo } from "react";
@@ -31,6 +32,21 @@ export interface ThreadsNavigationFilter {
   readonly conflictMode?: boolean | undefined;
 }
 
+export interface NewDocumentNavigationOptions {
+  readonly spaceId?: SpaceId | undefined;
+  readonly kind?: "article" | "outline" | undefined;
+  readonly templateId?: TemplateId | undefined;
+  readonly starterAction?: "clip" | "import" | undefined;
+  readonly draftKey?: string | undefined;
+}
+
+let draftNavSeq = 0;
+
+function nextDraftKey(): string {
+  draftNavSeq += 1;
+  return `draft_${Date.now().toString(36)}_${draftNavSeq.toString(36)}`;
+}
+
 export interface AppNavigationAdapter {
   openDocument(
     documentId: DocumentId,
@@ -41,8 +57,10 @@ export interface AppNavigationAdapter {
       readonly highlight?: HighlightId | undefined;
       readonly page?: number | undefined;
       readonly annotation?: string | undefined;
+      readonly replace?: boolean | undefined;
     },
   ): void;
+  openNewDocument?(options?: NewDocumentNavigationOptions): void;
   openDaily(date?: string, options?: { readonly nodeId?: OutlineNodeId | undefined }): void;
   openSpace(spaceId: SpaceId): void;
   openLibrary(filter?: LibraryNavigationFilter): void;
@@ -70,6 +88,7 @@ export function useAppNavigation(): AppNavigationAdapter {
         navigate({
           to: "/docs/$docId",
           params: { docId: documentId },
+          ...(options?.replace ? { replace: true } : {}),
           ...(options?.nodeId ||
           options?.heading ||
           options?.highlight ||
@@ -85,6 +104,19 @@ export function useAppNavigation(): AppNavigationAdapter {
                 },
               }
             : {}),
+        });
+      },
+      openNewDocument: (options) => {
+        const draftKey = options?.draftKey?.trim() || nextDraftKey();
+        navigate({
+          to: "/docs/new",
+          search: {
+            ...(options?.spaceId ? { spaceId: options.spaceId } : {}),
+            ...(options?.kind ? { kind: options.kind } : {}),
+            ...(options?.templateId ? { templateId: options.templateId } : {}),
+            ...(options?.starterAction ? { starterAction: options.starterAction } : {}),
+            draftKey,
+          },
         });
       },
       openDaily: (date, options) => {

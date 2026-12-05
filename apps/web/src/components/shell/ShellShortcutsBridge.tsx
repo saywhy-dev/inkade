@@ -1,9 +1,10 @@
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import {
+  hasActiveOverlayInDom,
   isEditableEventTarget,
   isImeEvent,
   isInsideOutlineEditor,
-} from "../../features/shell/shortcuts.ts";
+} from "../../lib/shortcuts.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import type React from "react";
 import { useCallback, useEffect } from "react";
@@ -73,49 +74,49 @@ export function ShellShortcutsBridge({
         }
       },
       "g d": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/daily");
         }
       },
       "g i": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/inbox");
         }
       },
       "g l": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/library");
         }
       },
       "g g": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/graph");
         }
       },
       "g t": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/threads");
         }
       },
       "g k": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/tasks");
         }
       },
       "g a": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/ask");
         }
       },
       "g c": (e) => {
-        if (!isImeEvent(e) && !isEditableEventTarget(e.target)) {
+        if (!e.defaultPrevented && !hasActiveOverlayInDom() && !isImeEvent(e) && !isEditableEventTarget(e.target)) {
           e.preventDefault();
           onNavigate("/connect");
         }
@@ -123,6 +124,8 @@ export function ShellShortcutsBridge({
       c: (e) => {
         if (
           hideQuickCapture ||
+          e.defaultPrevented ||
+          hasActiveOverlayInDom() ||
           isImeEvent(e) ||
           isEditableEventTarget(e.target) ||
           e.metaKey ||
@@ -192,7 +195,14 @@ export function ShellShortcutsBridge({
         onToggleRightRail("ask");
         return;
       }
-      if (isEditableEventTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
+      if (
+        e.defaultPrevented ||
+        hasActiveOverlayInDom() ||
+        isEditableEventTarget(e.target) ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
         return;
       }
       if (e.key === "?") {

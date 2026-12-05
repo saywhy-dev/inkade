@@ -1,4 +1,10 @@
-import { asDocumentId, safeDecodeUriComponent, type DocumentId, type DocumentKind } from "@inkade/core";
+import {
+  asDocumentId,
+  resolveDocumentDisplayTitle,
+  safeDecodeUriComponent,
+  type DocumentId,
+  type DocumentKind,
+} from "@inkade/core";
 import type { WorkspaceTabInput, WorkspaceTabRouteKind } from "./workspace-tabs-store.ts";
 
 export type WorkspaceRightRailKind = "focus" | "inspector" | "toc" | "ask";
@@ -27,6 +33,7 @@ export type WorkspaceTabTitleKey =
   | "tabs.threads"
   | "tabs.connectAi"
   | "tabs.settings"
+  | "tabs.newDraft"
   | "tabs.untitled";
 
 export interface InkadeRouteStaticData {
@@ -129,20 +136,32 @@ export function buildWorkspaceTabFromMatches(
   const leafMatch = matches[matches.length - 1];
   const params = leafMatch?.params ?? {};
 
+  if (meta.tabKind === "doc-new" || pathname === "/docs/new") {
+    return {
+      path: fullPath,
+      routeKind: "doc-new",
+      title: t("tabs.newDraft"),
+    };
+  }
+
   if (meta.tabKind === "doc") {
     const rawParam = params["docId"];
     const rawId =
       typeof rawParam === "string" && rawParam.trim()
         ? rawParam
         : safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
-    const docId = rawId ? asDocumentId(rawId) : undefined;
+    const docId = rawId && rawId !== "new" ? asDocumentId(rawId) : undefined;
     const matched = docId ? docLookup.get(docId) : undefined;
     return {
       path: fullPath,
       routeKind: "doc",
       docId,
       kind: matched?.kind,
-      title: matched?.title ?? (rawId || t("tabs.untitled")),
+      title: matched
+        ? resolveDocumentDisplayTitle(matched, t("tabs.untitled"))
+        : rawId && rawId !== "new"
+          ? rawId
+          : t("tabs.untitled"),
     };
   }
 

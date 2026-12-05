@@ -127,3 +127,12 @@ export const docDetailSearchSchema = z.object({
   annotation: optionalStringParam.optional(),
 });
 export type DocDetailSearchParams = z.infer<typeof docDetailSearchSchema>;
+
+export const docNewSearchSchema = z.object({
+  spaceId: optionalBrandedIdParam(ID_PREFIXES.space).optional(),
+  kind: optionalEnumParam(z.enum(["article", "outline"])).optional(),
+  templateId: optionalBrandedIdParam(ID_PREFIXES.template).optional(),
+  starterAction: optionalEnumParam(z.enum(["clip", "import"])).optional(),
+  draftKey: optionalStringParam.optional(),
+});
+export type DocNewSearchParams = z.infer<typeof docNewSearchSchema>;

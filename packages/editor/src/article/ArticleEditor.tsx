@@ -73,6 +73,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
   function ArticleEditor(
     {
       document: doc,
+      editorSessionKey,
       bindings = [],
       workspaceDocs = [],
       spaces = [],
@@ -514,7 +515,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
 
     const { uploading, flushMarkdown, handleFileInsert, handleSourceChange } =
       useArticleEditorSync({
-        docId: doc.id,
+        docId: editorSessionKey ?? doc.id,
         docVersion: doc.version,
         incomingMarkdown,
         serverSyncToken,
@@ -597,6 +598,30 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         toggleToolbar: () => {
           setShowToolbar((prev) => !prev);
           editor?.chain().focus().run();
+        },
+        replaceRangeWithWikilink: (range, target) => {
+          if (mode === "rich" && editor && !editor.isDestroyed) {
+            const docSize = editor.state.doc.content.size;
+            const from = Math.max(0, Math.min(range.from, docSize));
+            const to = Math.max(from, Math.min(range.to, docSize));
+            const resolvedFrom = editor.state.doc.resolve(from);
+            const resolvedTo = editor.state.doc.resolve(to);
+            const sameTextblock =
+              resolvedFrom.parent.isTextblock && resolvedFrom.sameParent(resolvedTo);
+            editor
+              .chain()
+              .focus()
+              .insertContentAt(
+                { from, to },
+                sameTextblock
+                  ? { type: "inkadeWikilink", attrs: { target } }
+                  : {
+                      type: "paragraph",
+                      content: [{ type: "inkadeWikilink", attrs: { target } }],
+                    },
+              )
+              .run();
+          }
         },
       }),
       [editor, flushMarkdown, handleSwitchMode, mode, setShowToolbar],

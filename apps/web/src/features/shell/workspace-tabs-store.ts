@@ -13,6 +13,7 @@ export type WorkspaceTabRouteKind =
   | "tasks"
   | "inbox"
   | "doc"
+  | "doc-new"
   | "library"
   | "threads"
   | "ask"
@@ -59,6 +60,7 @@ export interface WorkspaceTabsState {
     title: string,
     kind?: DocumentKind,
   ) => void;
+  readonly promoteDraftTabToDoc: (draftPath: string, nextTab: WorkspaceTabInput) => void;
 
   readonly openSplitDoc: (docId: DocumentId) => void;
   readonly openSplitDaily: () => void;
@@ -139,6 +141,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             t.path === input.path ||
             (input.routeKind === "doc" && input.docId && t.docId === input.docId) ||
             (input.routeKind !== "doc" &&
+              input.routeKind !== "doc-new" &&
               input.routeKind !== "other" &&
               (t.path.split("?")[0] ?? t.path) === inputBasePath),
         );
@@ -200,6 +203,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             t.path === input.path ||
             (input.routeKind === "doc" && input.docId !== undefined && t.docId === input.docId) ||
             (input.routeKind !== "doc" &&
+              input.routeKind !== "doc-new" &&
               input.routeKind !== "other" &&
               (t.path.split("?")[0] ?? t.path) === basePath),
         );
@@ -362,6 +366,24 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         if (changed) {
           set({ tabs: nextTabs });
         }
+      },
+
+      promoteDraftTabToDoc: (draftPath, nextTab) => {
+        const state = get();
+        const draftBasePath = draftPath.split("?")[0] ?? draftPath;
+        const idx = state.tabs.findIndex(
+          (tab) =>
+            tab.routeKind === "doc-new" &&
+            (tab.path === draftPath || (tab.path.split("?")[0] ?? tab.path) === draftBasePath),
+        );
+        if (idx < 0) return;
+        const target = state.tabs[idx]!;
+        const nextTabs = [...state.tabs];
+        nextTabs[idx] = {
+          id: target.id,
+          ...nextTab,
+        };
+        set({ tabs: nextTabs });
       },
 
       openSplitDoc: (docId) =>

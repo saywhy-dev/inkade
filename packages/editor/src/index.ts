@@ -225,6 +225,7 @@ export {
   type OutlineLatestState,
   type OutlineTriggerItem,
   type PendingDeleteGuard,
+  type ProseMirrorOutlineEditorHandle,
   type ProseMirrorOutlineEditorProps,
   type ProseMirrorWorkspaceDocSummary,
   type SlashCommandId,

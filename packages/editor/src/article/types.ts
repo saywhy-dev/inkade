@@ -71,10 +71,15 @@ export interface ArticleEditorHandle {
   readonly getMode: () => "rich" | "source";
   readonly setMode: (mode: "rich" | "source") => void;
   readonly toggleToolbar: () => void;
+  readonly replaceRangeWithWikilink?: (
+    range: { readonly from: number; readonly to: number },
+    target: string,
+  ) => void;
 }
 
 export interface ArticleEditorProps {
   readonly document: Pick<DocumentRecord, "id" | "title" | "version" | "contentMarkdown" | "kind">;
+  readonly editorSessionKey?: string | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
   readonly workspaceDocs?: readonly (Pick<
     DocumentRecord,

@@ -102,7 +102,10 @@ export interface DocumentsResource {
   listPage(params?: ListDocumentsParams): Promise<PaginatedDocumentListResponse>;
   get(documentId: DocumentId): Promise<DocumentRecord>;
   getDaily(date: string): Promise<DailyOutlineResponse>;
-  create(input: CreateDocumentInput): Promise<DocumentRecord>;
+  create(
+    input: CreateDocumentInput,
+    options?: { readonly keepalive?: boolean | undefined },
+  ): Promise<DocumentRecord>;
   scaffold(input: ScaffoldDocumentInput): Promise<DocumentRecord>;
   update(
     documentId: DocumentId,
@@ -179,7 +182,7 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
     },
 
-    async create(input) {
+    async create(input, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         "/api/v1/documents",
         {
@@ -190,6 +193,7 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
             pinned: false,
             ...input,
           }),
+          ...(options?.keepalive ? { keepalive: true } : {}),
         },
       );
       return res.document;

@@ -1,6 +1,7 @@
 import {
   asSavedViewId,
   asSpaceId,
+  isDocumentSavedView,
   slugifyTitle,
   type PublicSite,
   type PublicSiteSourceType,
@@ -98,7 +99,10 @@ export function DigitalGardenDialog({
     () => (spacesQuery.data ?? []).filter((s) => s.archivedAt === null),
     [spacesQuery.data],
   );
-  const savedViews = useMemo(() => savedViewsQuery.data ?? [], [savedViewsQuery.data]);
+  const savedViews = useMemo(
+    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView),
+    [savedViewsQuery.data],
+  );
   const existingSites = useMemo(() => sitesQuery.data ?? [], [sitesQuery.data]);
 
   const matchedExistingSite = useMemo(() => {

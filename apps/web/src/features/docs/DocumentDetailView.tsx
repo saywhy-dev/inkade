@@ -1,8 +1,16 @@
-import type { DocumentRecord, ViewQueryRequestInput } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type Space,
+  type ViewQueryRequestInput,
+} from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeBacklinks, useInkadeUnlinkedMentions } from "@inkade/sdk/react";
 import {
   Button,
   cn,
@@ -19,6 +27,7 @@ import {
 } from "@inkade/ui";
 import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
@@ -31,6 +40,7 @@ import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { selectDocumentHeaderBarProps, selectDocumentReviewPanelsProps } from "./document-detail-adapters.ts";
 import { DocumentHeaderBar } from "./DocumentHeaderBar.tsx";
@@ -38,10 +48,62 @@ import { DocumentOutlineSidebarPanel } from "./DocumentOutlineSidebarPanel.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import { DocumentReviewPanels } from "./DocumentReviewPanels.tsx";
 import { DocumentShareDialog, MobileTocDrawer } from "./DocumentShareAndTocDrawers.tsx";
+import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { useLinkMentionMutation } from "./useLinkMentionMutation.ts";
+
+function EmbeddedDocumentBacklinks({
+  doc,
+  workspaceDocs,
+  spaces,
+  isReadOnly,
+  onNavigate,
+}: {
+  readonly doc: DocumentRecord;
+  readonly workspaceDocs: readonly DocumentSummary[];
+  readonly spaces: readonly Space[];
+  readonly isReadOnly: boolean;
+  readonly onNavigate: (sourceDocumentId: string, sourceNodeId: string | null) => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const backlinksQuery = useInkadeBacklinks(doc.id);
+  const unlinkedMentionsQuery = useInkadeUnlinkedMentions(isReadOnly ? undefined : doc.id);
+  const { linkingMentionKey, handleLinkMention } = useLinkMentionMutation({
+    doc,
+    docId: doc.id,
+  });
+
+  const links = backlinksQuery.data ?? [];
+  const mentions = unlinkedMentionsQuery.data ?? [];
+  if (links.length === 0 && mentions.length === 0) {
+    return null;
+  }
+
+  return (
+    <section
+      className="mt-8 flex flex-col gap-3 border-t border-border/60 pt-6"
+      data-testid="embedded-document-backlinks"
+    >
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <LinkMinimalistic2Icon className="size-3.5" />
+        <span>{t("reader.graphLinksTab")}</span>
+      </div>
+      <BacklinksPanel
+        linkingMentionKey={linkingMentionKey}
+        links={links}
+        onLinkMention={isReadOnly ? undefined : handleLinkMention}
+        onNavigate={onNavigate}
+        sourceDocuments={workspaceDocs}
+        spaces={spaces}
+        unlinkedMentions={mentions}
+        variant="embedded"
+      />
+    </section>
+  );
+}
 
 export type { DocumentDetailViewProps };
 
@@ -127,12 +189,13 @@ function DocumentDetailStage({
         bindings={state.bindingsQuery.data ?? []}
         distillingPdfPage={state.distillingPdfPage}
         doc={doc}
+        editorSessionKey={state.editorSessionKey}
         fetchPdfBytes={state.fetchPdfBytes}
         findOpen={state.findOpen}
         highlightedNodeId={state.highlightedNodeId}
-        isPending={state.primaryOutlineNodesQuery.isPending}
+        isPending={Boolean(state.documentId && state.primaryOutlineNodesQuery.isPending)}
         isReadOnly={state.isReadOnly}
-        nodes={state.primaryOutlineNodesQuery.data ?? []}
+        nodes={state.documentId ? (state.primaryOutlineNodesQuery.data ?? []) : []}
         onBatchMutate={state.handlePrimaryOutlineBatch}
         onFindOpenChange={state.setFindOpen}
         onClickTag={(tag) => navigation.openLibrary({ tag })}
@@ -146,7 +209,16 @@ function DocumentDetailStage({
         onOpenDocument={(targetSlugOrId) => state.handleOpenWikilink(targetSlugOrId)}
         onOpenMirroredSource={(mirrorId) => void state.handleOpenMirroredSource(mirrorId)}
         onOpenPdfCitation={state.handleOpenPdfCitation}
+        onPromoteToArticle={(rootNode, subtree) =>
+          void state.promoteOutlineNode({
+            documentId: doc.id,
+            rootNode,
+            subtree,
+            preferredSpaceId: doc.spaceId,
+          })
+        }
         onSearchWorkspaceNodes={state.handleSearchWorkspaceNodes}
+        outlineEditorRef={state.outlineEditorRef}
         pdfAsset={state.pdfAsset}
         workspaceDocs={state.workspaceDocs}
       />
@@ -167,6 +239,7 @@ function DocumentDetailStage({
         editorHostRef={state.editorHostRef}
         editorMode={state.editorMode}
         editorRef={state.editorRef}
+        editorSessionKey={state.editorSessionKey}
         effectiveTheme={state.effectiveTheme}
         findOpen={state.findOpen}
         hasConflict={state.hasConflict}
@@ -181,7 +254,7 @@ function DocumentDetailStage({
         onAskAgent={(anchor) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: anchor.quote, defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
         onAskFromHighlight={(hl) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: { quote: hl.quote }, excerpt: hl.quote, defaultTitle: t("document.askPrefix", { quote: hl.quote.slice(0, 60) }) })}
         onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
-        onChangeMarkdown={(next) => { state.latestDraftRef.current = next; state.setDraftMarkdown(next); state.setIsDirty(next !== state.canonicalEditorBody); }}
+        onChangeMarkdown={state.handleDraftMarkdownChange}
         onDirtyChange={() => { if (!state.isReadOnly) { state.setIsDirty(true); state.setAutosaveStatus("unsaved"); } }}
         onCreateHighlight={(input) =>
           state.createHighlightMutation.mutate({
@@ -207,6 +280,21 @@ function DocumentDetailStage({
         onCreateMissingDoc={(title) => state.createMissingDocMutation.mutate(title)}
         onDeleteHighlight={(id) => state.deleteHighlightMutation.mutate(id)}
         onDispatchAde={({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
+        onExtractBlockToDocument={(payload) => {
+          void (async () => {
+            const sourceDoc = state.documentId
+              ? doc
+              : ((await state.ensureMaterializedDoc({ kind: "article" })) ?? doc);
+            await state.extractArticleSelectionToDoc({
+              sourceDoc,
+              markdown: payload.markdown,
+              titleHint: payload.titleHint,
+              replaceRange: payload.replaceRange,
+              onReplaceSourceRange: (range, target) =>
+                state.editorRef.current?.replaceRangeWithWikilink?.(range, target),
+            });
+          })();
+        }}
         onFindOpenChange={state.setFindOpen}
         onFocusTitle={() => state.titleRef.current?.focusEnd()}
         onHighlightSelection={({ quote, color }) => state.createHighlightMutation.mutate({ quote, prefixContext: "", suffixContext: "", color })}
@@ -233,8 +321,13 @@ function DocumentDetailStage({
           inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error)
         }
         onUploadFile={async (file) => {
+          const resolvedId =
+            state.documentId ?? (await state.ensureMaterializedDoc({ kind: "article" }))?.id;
+          if (!resolvedId) {
+            throw new Error(t("document.createDocFailed"));
+          }
           const bytes = new Uint8Array(await file.arrayBuffer());
-          const uploaded = await client.attachments.upload({ documentId: doc.id, filename: file.name, mimeType: file.type || "application/octet-stream", data: bytes });
+          const uploaded = await client.attachments.upload({ documentId: resolvedId, filename: file.name, mimeType: file.type || "application/octet-stream", data: bytes });
           return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
         }}
         replyingHighlightId={state.addCommentMutation.isPending ? (state.addCommentMutation.variables?.highlightId ?? null) : null}
@@ -336,12 +429,12 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
       <WorkspaceLayout
         header={header}
         paneManaged
-        {...(doc ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={state.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={state.scrollToHeading} onScrollToHighlight={state.scrollToHighlight} store={state.activeHeadingStore} toc={state.toc} />, inspectorDocument: doc } } : {})}
+        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={state.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={state.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={state.scrollToHeading} onScrollToHighlight={state.scrollToHighlight} store={state.activeHeadingStore} toc={state.toc} />, inspectorDocument: doc } } : {})}
       >{content}</WorkspaceLayout>
     );
 
-  if (docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && state.splitMode !== "closed"} />);
-  if (docQuery.isError) {
+  if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && state.splitMode !== "closed"} />);
+  if (!doc && docQuery.isError) {
     return wrapWorkspace(
       <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
         <Empty className="w-full rounded-xl border border-dashed py-12">
@@ -371,11 +464,38 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               <div className="w-full min-w-0 max-w-full px-4 lg:px-8">
                 <div className={cn("mx-auto flex w-full min-w-0 max-w-full flex-col gap-3 pb-6", !state.pdfAsset && !state.embeddedInList ? "pt-6 sm:pt-10" : "pt-3", measureClass)}>
                   <DocumentHeaderBar {...selectDocumentHeaderBarProps(state, "hero")} />
+                  {state.showStarterStrip && (
+                    <NewDocStarterStrip
+                      activeKind={state.draftKind}
+                      busy={state.starterBusy}
+                      initialStarterAction={state.initialStarterAction}
+                      onApplyTemplate={(tplId) => void state.handleStarterApplyTemplate(tplId)}
+                      onClipUrl={(url) => void state.handleStarterClipUrl(url)}
+                      onImportFile={(file) => void state.handleStarterImportFile(file)}
+                      onSelectBlankArticle={state.handleStarterSelectBlankArticle}
+                      onSelectOutline={state.handleStarterSelectOutline}
+                      templates={state.allTemplatesQuery.data ?? []}
+                    />
+                  )}
                   <DocumentReviewPanels {...selectDocumentReviewPanelsProps(state)} />
                   <div className="relative flex min-w-0 max-w-full items-start gap-4">
                     <div className="min-w-0 max-w-full flex-1" data-reader-font={state.typographyPrefs.fontFamily} data-reader-measure={state.typographyPrefs.measure} ref={state.primaryContentRef} style={{ fontFamily: state.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : state.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}>
                       {doc.kind !== "outline" && !state.editing && <DocumentFindBar canReplace={false} containerRef={state.primaryContentRef} onClose={() => state.setFindOpen(false)} open={state.findOpen} />}
                       <DocumentDetailStage doc={doc} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} state={state} />
+                      {Boolean(state.documentId) && !state.pdfAsset && (
+                        <EmbeddedDocumentBacklinks
+                          doc={doc}
+                          isReadOnly={state.isReadOnly}
+                          onNavigate={(sourceDocumentId, sourceNodeId) =>
+                            navigation.openDocument(
+                              asDocumentId(sourceDocumentId),
+                              sourceNodeId ? { nodeId: asOutlineNodeId(sourceNodeId) } : undefined,
+                            )
+                          }
+                          spaces={state.spaces}
+                          workspaceDocs={state.workspaceDocs}
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -387,11 +507,13 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
               <OutlineTickScrubber ariaLabel={t("reader.tickScrubberAria")} isSplitOpen={state.isSplitOpen} onScrollToHeading={state.scrollToHeading} outlineTitle={t("reader.sidebarOutlineTitle")} store={state.activeHeadingStore} toc={state.toc} />
             </div>
           )}
-          {!environment.embed && !state.isReadOnly && doc.kind !== "outline" && (
+          {!environment.embed && !state.isReadOnly && doc.kind !== "outline" && Boolean(state.documentId) && (
             <DocumentContextualAiButton onDispatch={() => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: doc.excerpt || doc.contentText.slice(0, 240) })} />
           )}
         </div>
-        <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} sepia={state.typographyPrefs.paper === "sepia"} />
+        {Boolean(state.documentId) && (
+          <DocumentStatusFooter doc={doc} onOpenRevisions={() => state.openInspectorTarget("revisions")} readingStats={state.readingStats} revisionCount={state.revisionCount} sepia={state.typographyPrefs.paper === "sepia"} />
+        )}
       </div>
       <MobileTocDrawer onOpenChange={state.setMobileTocOpen} onScrollToHeading={state.scrollToHeading} open={state.mobileTocOpen} toc={state.toc} visible={doc.kind !== "outline"} />
       <DocumentShareDialog activeShareLinks={state.activeShareLinks} buildPublicShareUrl={state.buildPublicShareUrl} creatingLink={state.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={state.shareLinksQuery.isPending} onCreateShareLink={() => state.quickShareMutation.mutate()} onOpenChange={state.setShareOpen} onOpenInspector={() => { state.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => state.revokeShareLinkMutation.mutate(shareLinkId)} open={state.shareOpen} revokingShareLinkId={state.revokeShareLinkMutation.isPending ? (state.revokeShareLinkMutation.variables ?? null) : null} />

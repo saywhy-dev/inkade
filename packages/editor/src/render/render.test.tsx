@@ -100,6 +100,20 @@ describe("@inkade/editor/render", () => {
     expect(html).not.toContain("javascript:");
   });
 
+  it("renders non-interactive inline spans when interactive=false so parent buttons stay valid", () => {
+    const html = renderToStaticMarkup(
+      <InkadeInlineMarkdown
+        interactive={false}
+        text="See [[Guide]] and ((nod_1)) and [Link](https://example.com) #dev"
+      />,
+    );
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("Guide");
+    expect(html).toContain("((nod_1))");
+    expect(html).toContain("Link");
+  });
+
   it("keeps zero static heavy engine imports in @inkade/editor/render sources", () => {
     const renderDir = import.meta.dir;
     const files = ["InkadeInlineMarkdown.tsx", "InkadeRichText.tsx", "index.ts"];

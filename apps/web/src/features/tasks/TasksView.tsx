@@ -87,6 +87,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   const state = useTasksWorkspace({ ...props, scrollToNodeIdRef });
   const {
     t,
+    navigation,
     isReadOnly,
     updatePreferences,
     canvasWidth,
@@ -100,7 +101,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     setGroupFilter,
     statusFilter,
     setStatusFilter,
-      quickAddPreset,
+    quickAddPreset,
     setQuickAddPreset,
     showCompletedInAll,
     setShowCompletedInAll,
@@ -120,6 +121,12 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     setQuickAddExpanded,
     filterPopoverOpen,
     setFilterPopoverOpen,
+    activeSavedViewId,
+    taskSavedViews,
+    applyTaskSavedView,
+    clearAllTaskFilters,
+    createTaskSavedViewMutation,
+    deleteTaskSavedViewMutation,
     selectedBatchIds,
     setSelectedBatchIds,
     detailItem,
@@ -128,6 +135,12 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     quickAddInputRef,
     quickAddForm,
     watchedQuickAddText,
+    quickAddNote,
+    setQuickAddNote,
+    quickAddNoteExpanded,
+    setQuickAddNoteExpanded,
+    quickAddLinkDoc,
+    setQuickAddLinkDoc,
     parsedQuickSyntax,
     hasQuickTokens,
     tasksQuery,
@@ -137,6 +150,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     hasMoreTasks,
     spaces,
     spaceById,
+    workspaceDocs,
     stats,
     kpiGroups,
     availableTags,
@@ -156,6 +170,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
     batchUpdateMutation,
     markBindingReadMutation,
     deleteTaskMutation,
+    convertNoteToDocMutation,
   } = state;
 
   const header = (
@@ -215,11 +230,18 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
               hasQuickTokens={hasQuickTokens}
               inputRef={quickAddInputRef}
               isPending={quickAddMutation.isPending}
+              noteDraft={quickAddNote}
+              noteExpanded={quickAddNoteExpanded}
+              onNoteDraftChange={setQuickAddNote}
               onPresetChange={setQuickAddPreset}
+              onSelectLinkDoc={setQuickAddLinkDoc}
               onSubmit={(e) => void handleQuickAddSubmit(e)}
+              onToggleNoteExpanded={() => setQuickAddNoteExpanded((prev) => !prev)}
               parsedQuickSyntax={parsedQuickSyntax}
               quickAddPreset={quickAddPreset}
+              selectedLinkDoc={quickAddLinkDoc}
               watchedText={watchedQuickAddText}
+              workspaceDocs={workspaceDocs}
             />
           </div>
         )}
@@ -227,16 +249,28 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
         <div className="shrink-0">
           <TasksFilterBar
             activeFilterCount={activeFilterCount}
+            activeSavedViewId={activeSavedViewId}
             availableTags={availableTags}
+            createSavedViewPending={createTaskSavedViewMutation.isPending}
             filterPopoverOpen={filterPopoverOpen}
+            groupFilter={groupFilter}
+            isReadOnly={isReadOnly}
+            onClearAllFilters={clearAllTaskFilters}
+            onCreateSavedView={async (name) => {
+              await createTaskSavedViewMutation.mutateAsync(name);
+            }}
+            onDeleteSavedView={(id) => deleteTaskSavedViewMutation.mutate(id)}
             onFilterPopoverOpenChange={setFilterPopoverOpen}
+            onGroupFilterChange={setGroupFilter}
             onPriorityFilterChange={setPriorityFilter}
             onSearchQueryChange={setSearchQuery}
+            onSelectSavedView={applyTaskSavedView}
             onSourceEngineFilterChange={setSourceEngineFilter}
             onSpaceFilterChange={setSpaceFilter}
             onStatusFilterChange={setStatusFilter}
             onTagFilterChange={setTagFilter}
             priorityFilter={priorityFilter}
+            savedViews={taskSavedViews}
             searchQuery={searchQuery}
             sourceEngineFilter={sourceEngineFilter}
             spaceFilter={spaceFilter}
@@ -407,8 +441,13 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
         />
 
         <TaskDetailDrawer
+          convertingNoteToDoc={convertNoteToDocMutation.isPending}
           deleting={deleteTaskMutation.isPending}
           item={detailItem}
+          onConvertNoteToDoc={async (item, noteMarkdown) => {
+            const res = await convertNoteToDocMutation.mutateAsync({ item, noteMarkdown });
+            return res.nextNote;
+          }}
           onDelete={async (item) => {
             await deleteTaskMutation.mutateAsync(item);
           }}
@@ -416,6 +455,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           onOpenChange={(open) => {
             if (!open) setDetailNodeId(null);
           }}
+          onOpenDocument={(docId) => navigation.openDocument(docId)}
           onSave={async (item, patch) => {
             await updateDetailMutation.mutateAsync({ item, patch });
           }}
@@ -423,7 +463,9 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           pending={updateDetailMutation.isPending}
           readonly={isReadOnly}
           space={detailItem ? spaceById.get(detailItem.document.spaceId) : undefined}
+          spaces={spaces}
           todayDate={todayStr}
+          workspaceDocs={workspaceDocs}
         />
       </div>
     </div>

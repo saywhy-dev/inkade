@@ -22,7 +22,6 @@ import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { MasterListBody, MasterListRow } from "../shell/MasterListPane.tsx";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { extractDisplayProperties, getDocumentExcerpt } from "../shell/typed-properties.ts";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -46,6 +45,7 @@ export function LibraryListMode({
   const { locale } = useInkadeLocale();
   const {
     t,
+    navigation,
     isLgUp,
     isCompact,
     displayOptions,
@@ -102,9 +102,9 @@ export function LibraryListMode({
       ) : filteredDocs.length === 0 ? (
         <LibraryEmptyState
           onCreateArticle={() =>
-            useWorkspaceShellStore.getState().openNewDocumentDialog({
+            navigation.openNewDocument?.({
               spaceId: activeSpace?.id,
-              kind: activeSpace?.defaultKind ?? "article",
+              kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
             })
           }
         />

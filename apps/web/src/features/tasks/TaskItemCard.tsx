@@ -2,6 +2,7 @@ import {
   analyzeTaskTiming,
   extractInlineTags,
   formatScheduledStartMin,
+  resolveDocumentDisplayTitle,
   type AdeThreadBinding,
   type OutlineNodeId,
   type Space,
@@ -10,6 +11,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AdeThreadChip } from "@inkade/editor/core";
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Button, Checkbox, cn, SpaceIcon, TagList } from "@inkade/ui";
 import {
   formatTaskDurationLabel,
@@ -162,6 +164,9 @@ export function TaskItemCard({
   const rawTitle =
     item.node.contentText || item.node.contentMarkdown || t("common.untitled");
   const cleanTitle = stripTrailingHashTags(rawTitle, mergedTags);
+  const rawMarkdownTitle =
+    item.node.contentMarkdown || item.node.contentText || "";
+  const cleanMarkdownTitle = stripTrailingHashTags(rawMarkdownTitle, mergedTags);
 
   const subtasks = item.subtasks ?? [];
   const subtasksDone = subtasks.filter((sub) => sub.checked).length;
@@ -322,7 +327,7 @@ export function TaskItemCard({
           </span>
         )}
         <span className="min-w-0 flex-1 truncate">
-          {item.document.title}
+          {resolveDocumentDisplayTitle(item.document, t("common.untitled"))}
         </span>
       </button>
 
@@ -392,7 +397,14 @@ export function TaskItemCard({
                 sub.checked ? "text-muted-foreground line-through" : "text-foreground/90",
               )}
             >
-              {sub.contentText || sub.contentMarkdown || t("common.untitled")}
+              {sub.contentMarkdown || sub.contentText ? (
+                <InkadeInlineMarkdown
+                  interactive={false}
+                  text={sub.contentMarkdown || sub.contentText}
+                />
+              ) : (
+                t("common.untitled")
+              )}
             </span>
           </button>
         ))}
@@ -488,11 +500,15 @@ export function TaskItemCard({
                 : "font-medium text-foreground",
             )}
           >
-            {cleanTitle}
+            {cleanMarkdownTitle ? (
+              <InkadeInlineMarkdown hideTags text={cleanMarkdownTitle} />
+            ) : (
+              cleanTitle
+            )}
           </p>
           {item.node.noteMarkdown && (
             <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-              {item.node.noteText || item.node.noteMarkdown}
+              <InkadeInlineMarkdown text={item.node.noteMarkdown} />
             </p>
           )}
 

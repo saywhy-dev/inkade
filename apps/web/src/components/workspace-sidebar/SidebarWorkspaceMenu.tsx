@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Kbd,
+  ListTreeIcon,
   Menu,
   MenuGroup,
   MenuGroupLabel,
@@ -19,18 +20,22 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@inkade/ui";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
+import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { useAccentPreset } from "../../features/shell/preferences-store.ts";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { DownloadIcon } from "@solar-icons/react/linear/download";
 import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { PaletteIcon } from "@solar-icons/react/linear/palette";
 import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
 import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
+import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
 import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SunIcon } from "@solar-icons/react/linear/sun";
@@ -52,7 +57,7 @@ export interface SidebarWorkspaceMenuProps {
   readonly permissionLabels: Readonly<Record<TokenPermission, string>>;
   readonly effectiveTheme: "light" | "dark";
   readonly onToggleTheme: () => void;
-  readonly onOpenNewDoc: () => void;
+  readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
   readonly onOpenCommandPalette: () => void;
   readonly onOpenShortcuts: () => void;
@@ -84,6 +89,7 @@ export function SidebarWorkspaceMenu({
 }: SidebarWorkspaceMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { accent, setAccent } = useAccentPreset();
+  const isReadOnly = useReadOnlyMode();
 
   const accentLabels: Readonly<Record<AccentPreset, string>> = {
     indigo: t("common.accentIndigo"),
@@ -274,16 +280,87 @@ export function SidebarWorkspaceMenu({
           </span>
           {!isDrawer ? <Kbd>⌘K</Kbd> : null}
         </button>
-        <Button
-          aria-label={t("nav.newDocument")}
-          className="size-7 shrink-0 border-border/75 bg-background/75 text-muted-foreground hover:bg-background hover:text-foreground active:scale-[0.985] sm:size-7"
-          onClick={onOpenNewDoc}
-          size="icon-sm"
-          title={t("nav.newDocument")}
-          variant="outline"
-        >
-          <FileAddIcon />
-        </Button>
+        {!isReadOnly ? (
+          <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md border border-border/75 bg-background/75">
+            <Button
+              aria-label={t("nav.newDocument")}
+              className="size-7 rounded-none border-0 bg-transparent text-muted-foreground hover:bg-background hover:text-foreground active:scale-[0.985] sm:size-7"
+              onClick={() => {
+                onCloseDrawers();
+                onOpenNewDoc();
+              }}
+              size="icon-sm"
+              title={t("nav.newDocument")}
+              variant="ghost"
+            >
+              <FileAddIcon />
+            </Button>
+            <span aria-hidden="true" className="h-4 w-px bg-border/75" />
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("nav.newDocMenuAria")}
+                    className="h-7 w-5 rounded-none border-0 bg-transparent px-0 text-muted-foreground hover:bg-background hover:text-foreground sm:h-7 sm:w-5"
+                    size="icon-xs"
+                    title={t("nav.newDocMenuAria")}
+                    variant="ghost"
+                  />
+                }
+              >
+                <AltArrowDownIcon className="size-3" />
+              </MenuTrigger>
+              <MenuPopup align="end" sideOffset={4}>
+                <MenuItem
+                  onClick={() => {
+                    onCloseDrawers();
+                    onOpenNewDoc({ kind: "article" });
+                  }}
+                >
+                  <FileAddIcon />
+                  <span>{t("nav.newDocument")}</span>
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    onCloseDrawers();
+                    onOpenNewDoc({ kind: "outline" });
+                  }}
+                >
+                  <ListTreeIcon />
+                  <span>{t("nav.newOutlineDocument")}</span>
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    onCloseDrawers();
+                    onOpenNewDoc();
+                  }}
+                >
+                  <SparklesIcon />
+                  <span>{t("nav.newFromTemplate")}</span>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  onClick={() => {
+                    onCloseDrawers();
+                    onOpenNewDoc({ starterAction: "clip" });
+                  }}
+                >
+                  <LinkMinimalistic2Icon />
+                  <span>{t("nav.newClipUrl")}</span>
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    onCloseDrawers();
+                    onOpenNewDoc({ starterAction: "import" });
+                  }}
+                >
+                  <PaperclipIcon />
+                  <span>{t("nav.newImportFile")}</span>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          </div>
+        ) : null}
       </div>
     </>
   );

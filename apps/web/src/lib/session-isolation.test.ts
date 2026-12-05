@@ -79,6 +79,8 @@ function setupBrowserEnv(options?: {
     HTMLElement: globalThis.HTMLElement,
     Node: globalThis.Node,
     Element: globalThis.Element,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
     fetch: globalThis.fetch,
     IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
   };
@@ -94,6 +96,11 @@ function setupBrowserEnv(options?: {
   globalThis.HTMLElement = dom.window.HTMLElement;
   globalThis.Node = dom.window.Node;
   globalThis.Element = dom.window.Element;
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
+    Number(setTimeout(() => cb(Date.now()), 0)));
+  globalThis.cancelAnimationFrame = (id: number) => {
+    clearTimeout(id);
+  };
   if (options?.fetchMock) {
     globalThis.fetch = options.fetchMock;
   }
@@ -115,6 +122,8 @@ function setupBrowserEnv(options?: {
       globalThis.HTMLElement = prev.HTMLElement;
       globalThis.Node = prev.Node;
       globalThis.Element = prev.Element;
+      globalThis.requestAnimationFrame = prev.requestAnimationFrame;
+      globalThis.cancelAnimationFrame = prev.cancelAnimationFrame;
       globalThis.fetch = prev.fetch;
       (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
         prev.IS_REACT_ACT_ENVIRONMENT;
@@ -325,6 +334,8 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
           await Promise.resolve();
           root!.unmount();
         });
+        // Wait for @tiptap/react's 1ms scheduled destruction timer before closing JSDOM window.
+        await new Promise((r) => setTimeout(r, 25));
       }
       env.cleanup();
     }
@@ -433,6 +444,8 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
           await Promise.resolve();
           root!.unmount();
         });
+        // Wait for @tiptap/react's 1ms scheduled destruction timer before closing JSDOM window.
+        await new Promise((r) => setTimeout(r, 25));
       }
       env.cleanup();
     }

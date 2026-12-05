@@ -25,6 +25,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
 import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
 import { Badge, Button, cn, Dialog, DialogPopup, DialogTitle, Kbd, useResolvedTheme } from "@inkade/ui";
+import { hasActivePopupMenuInDom, isImeEvent } from "../../lib/shortcuts.ts";
 
 const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];
 const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
@@ -186,7 +187,12 @@ export function PresentationStage({
   useEffect(() => {
     if (!active || typeof window === "undefined") return;
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || isImeEvent(event) || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (hasActivePopupMenuInDom()) {
+        return;
+      }
       const rawTarget = event.target;
       const target =
         rawTarget &&

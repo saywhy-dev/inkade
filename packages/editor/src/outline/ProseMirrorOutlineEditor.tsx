@@ -25,7 +25,7 @@ import { ListIndentIncreaseIcon } from "@solar-icons/react/linear/list-indent-in
 import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
 import { UndoRightIcon } from "@solar-icons/react/linear/undo-right";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { Button, cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import {
@@ -53,13 +53,14 @@ import { OutlineTriggerPopover } from "./outline-editor/OutlineTriggerPopover.ts
 import {
   createOutlineLivePreviewPlugin,
 } from "./outline-editor/outline-live-preview.ts";
-import { computePreviewDeferDate, findItemPosByNodeId } from "./outline-editor/pm-helpers.ts";
+import { computePreviewDeferDate, findItemPosByNodeId, getParaBoundsInItem } from "./outline-editor/pm-helpers.ts";
 import type {
   HoverPreviewState,
   NodeActionMenuState,
   NodeViewActionBridge,
   OutlineKindLabels,
   OutlineLatestState,
+  ProseMirrorOutlineEditorHandle,
   ProseMirrorOutlineEditorProps,
 } from "./outline-editor/types.ts";
 import { useAnchoredFloatingPosition } from "./outline-editor/use-anchored-floating.ts";
@@ -80,51 +81,59 @@ import {
   ySyncPluginKey,
 } from "../core/yjs-prosemirror.ts";
 
-export function ProseMirrorOutlineEditor({
-  documentId,
-  rootTitle,
-  hideRootBreadcrumbTitle = false,
-  deferBaseDate,
-  nodes,
-  bindings = [],
-  workspaceDocs = [],
-  workspaceTags = [],
-  rolloverTodos = [],
-  rolloverDocDatesById,
-  highlightedNodeId,
-  initialFocusRootId = null,
-  onFocusRootChange,
-  onRolloverAll,
-  onRolloverSelected,
-  onDismissRollover,
-  onDeferNode,
-  onBatchMutate,
-  onCreateNode,
-  onUpdateNode,
-  onMoveNode,
-  onDeleteNode,
-  onBatchCollapseChange,
-  onDispatchToAde,
-  onPromoteToArticle,
-  onOpenDocument,
-  onOpenDate,
-  onClickTag,
-  onOpenBinding,
-  onMarkBindingRead,
-  onUnbindBinding,
-  onCreateMirror,
-  onSearchWorkspaceNodes,
-  onCopyBlockLink,
-  onOpenMirroredSource,
-  onOpenPdfCitation,
-  onOpenBlockDeepLink,
-  readOnly = false,
-  findOpen = false,
-  onFindOpenChange,
-  collaborativeDoc,
-  syncFragmentName = "outline",
-  className,
-}: ProseMirrorOutlineEditorProps): React.ReactElement {
+export const ProseMirrorOutlineEditor = forwardRef<
+  ProseMirrorOutlineEditorHandle,
+  ProseMirrorOutlineEditorProps
+>(function ProseMirrorOutlineEditor(
+  {
+    documentId,
+    editorSessionKey,
+    rootTitle,
+    hideRootBreadcrumbTitle = false,
+    deferBaseDate,
+    nodes,
+    bindings = [],
+    workspaceDocs = [],
+    workspaceTags = [],
+    rolloverTodos = [],
+    rolloverDocDatesById,
+    highlightedNodeId,
+    initialFocusRootId = null,
+    onFocusRootChange,
+    onRolloverAll,
+    onRolloverSelected,
+    onDismissRollover,
+    onDeferNode,
+    onBatchMutate,
+    onCreateNode,
+    onUpdateNode,
+    onMoveNode,
+    onDeleteNode,
+    onBatchCollapseChange,
+    onDispatchToAde,
+    onPromoteToArticle,
+    onOpenDocument,
+    onOpenDate,
+    onClickTag,
+    onOpenBinding,
+    onMarkBindingRead,
+    onUnbindBinding,
+    onCreateMirror,
+    onSearchWorkspaceNodes,
+    onCopyBlockLink,
+    onOpenMirroredSource,
+    onOpenPdfCitation,
+    onOpenBlockDeepLink,
+    readOnly = false,
+    findOpen = false,
+    onFindOpenChange,
+    collaborativeDoc,
+    syncFragmentName = "outline",
+    className,
+  },
+  ref,
+): React.ReactElement {
+  const effectiveEditorKey = editorSessionKey ?? documentId;
   const { t } = useInkadeTranslation();
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
   const resolvedEmptyLineHint = isMdUp
@@ -343,6 +352,7 @@ export function ProseMirrorOutlineEditor({
     void requestFocusRootChange(nextId, { notifyParent: true });
   };
 
+  const committedSessionKeyRef = useRef<string>(effectiveEditorKey);
   const committedSessionRef = useRef<{
     readonly documentId: DocumentId;
     readonly readOnly: boolean;
@@ -572,8 +582,9 @@ export function ProseMirrorOutlineEditor({
     const metaSlotsMap = metaSlotsMapRef.current;
     viewRef.current = view;
     setSearchView(view);
+    committedSessionKeyRef.current = effectiveEditorKey;
     committedSessionRef.current = {
-      documentId,
+      documentId: latestRef.current.documentId,
       readOnly: latestRef.current.readOnly,
       onBatchMutate: latestRef.current.onBatchMutate,
       onCreateNode: latestRef.current.onCreateNode,
@@ -605,7 +616,7 @@ export function ProseMirrorOutlineEditor({
   }, [
     activeTriggerRef,
     collaborativeDoc,
-    documentId,
+    effectiveEditorKey,
     executeAddOrFocusNote,
     executeDeferNode,
     executeProtectedDelete,
@@ -626,7 +637,7 @@ export function ProseMirrorOutlineEditor({
 
   useEffect(() => {
     const current = committedSessionRef.current;
-    if (!current || current.documentId !== documentId) return;
+    if (!current || committedSessionKeyRef.current !== effectiveEditorKey) return;
     if (!current.readOnly && readOnly) {
       flushPendingSnapshot(viewRef.current, current);
     }
@@ -641,6 +652,7 @@ export function ProseMirrorOutlineEditor({
     };
   }, [
     documentId,
+    effectiveEditorKey,
     flushPendingSnapshot,
     onBatchMutate,
     onCreateNode,
@@ -649,6 +661,27 @@ export function ProseMirrorOutlineEditor({
     onUpdateNode,
     readOnly,
   ]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focusStart: () => {
+        const view = viewRef.current;
+        if (!view || latestRef.current.readOnly) return;
+        const firstItem = view.state.doc.firstChild;
+        if (firstItem && firstItem.type.name === "outlineItem") {
+          const bounds = getParaBoundsInItem(firstItem, 0);
+          view.dispatch(
+            view.state.tr
+              .setSelection(TextSelection.create(view.state.doc, bounds.from))
+              .scrollIntoView(),
+          );
+        }
+        view.focus();
+      },
+    }),
+    [],
+  );
 
   const handleAddRootNode = (): void => {
     const view = viewRef.current;
@@ -1056,4 +1089,4 @@ export function ProseMirrorOutlineEditor({
       />
     </div>
   );
-}
+});

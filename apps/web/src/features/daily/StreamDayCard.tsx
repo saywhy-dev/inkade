@@ -23,7 +23,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import type React from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
-import type { PromoteNodeTarget } from "../shell/PromoteNodeDialog.tsx";
+import type { PromoteOutlineNodeTarget } from "../shell/useDocumentSplitAndPromote.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import { formatDailyHeading, getRelativeDailyBadge } from "../shell/dates.ts";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
@@ -42,7 +42,7 @@ export interface StreamDayCardProps {
   readonly onOpenDate: (date: string) => void;
   readonly onClickTag: (tag: string) => void;
   readonly onDispatch: (target: DispatchAdeTarget) => void;
-  readonly onPromote: (target: PromoteNodeTarget) => void;
+  readonly onPromote: (target: PromoteOutlineNodeTarget) => void;
   readonly onDeferNode: (
     sourceDocumentId: DocumentId,
     sourceDate: string,

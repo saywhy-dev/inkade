@@ -22,7 +22,8 @@ export interface AutosaveFlightState {
 }
 
 export interface UseDocumentDraftAndAutosaveOptions {
-  readonly documentId: DocumentId;
+  readonly documentId?: DocumentId | undefined;
+  readonly editorSessionKey?: string | undefined;
   readonly mode?: "read" | "edit" | undefined;
   readonly doc: DocumentRecord | null;
   readonly editing: boolean;
@@ -58,6 +59,7 @@ export interface UseDocumentDraftAndAutosaveOptions {
 
 export function useDocumentDraftAndAutosave({
   documentId,
+  editorSessionKey,
   mode,
   doc,
   editing,
@@ -158,6 +160,8 @@ export function useDocumentDraftAndAutosave({
     };
   }, [activeHighlights, doc?.id, draftMarkdown, editing, editorHostRef, readerFont, readerMeasure]);
 
+  const effectiveSessionKey = editorSessionKey ?? documentId ?? "__draft__";
+
   useEffect(() => {
     setViewModeOverride(mode ?? null);
     setEditorMode("rich");
@@ -175,7 +179,7 @@ export function useDocumentDraftAndAutosave({
     primaryScrollRef.current?.scrollTo({ top: 0 });
   }, [
     activeHeadingStore,
-    documentId,
+    effectiveSessionKey,
     latestDraftRef,
     mode,
     primaryScrollRef,
@@ -199,6 +203,8 @@ export function useDocumentDraftAndAutosave({
 
   const docRef = useRef(doc);
   docRef.current = doc;
+  const documentIdRef = useRef(documentId);
+  documentIdRef.current = documentId;
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
   const hasConflictRef = useRef(hasConflict);
@@ -210,7 +216,7 @@ export function useDocumentDraftAndAutosave({
   );
 
   useEffect(() => {
-    if (!doc || isDirty || hasConflict) return;
+    if (!doc || isDirty || hasConflict || (!documentIdRef.current && doc.version === 0)) return;
     const divergedBeforeDirtyFlag =
       lastCleanServerBodyRef.current !== null &&
       latestDraftRef.current !== lastCleanServerBodyRef.current &&
@@ -232,7 +238,7 @@ export function useDocumentDraftAndAutosave({
   saveMutateAsyncRef.current = triggerSaveDocumentAsync;
 
   const flightRef = useRef<{
-    docId: DocumentId;
+    docId: DocumentId | undefined;
     state: AutosaveFlightState;
     pendingSilent: boolean;
     activePromise: Promise<boolean> | null;
@@ -242,7 +248,7 @@ export function useDocumentDraftAndAutosave({
     state: {
       inFlight: false,
       pendingMarkdown: null,
-      latestAckVersion: doc?.id === documentId ? doc.version : 0,
+      latestAckVersion: doc && doc.id === documentId ? doc.version : 0,
     },
     pendingSilent: true,
     activePromise: null,
@@ -296,7 +302,7 @@ export function useDocumentDraftAndAutosave({
       flight.state = {
         inFlight: false,
         pendingMarkdown: null,
-        latestAckVersion: doc?.id === documentId ? doc.version : 0,
+        latestAckVersion: doc && doc.id === documentId ? doc.version : 0,
       };
       flight.pendingSilent = true;
       flight.activePromise = null;
@@ -460,8 +466,8 @@ export function useDocumentDraftAndAutosave({
     [setAutosaveStatus, setConflictServerDoc, setHasConflict],
   );
 
-  const autosaveDocId = doc?.id ?? null;
-  const autosaveDocVersion = doc?.version ?? null;
+  const autosaveDocId = documentId ?? null;
+  const autosaveDocVersion = doc && documentId && doc.id === documentId ? doc.version : null;
   const runDebouncedAutosave = useCallback(
     (payload: {
       readonly targetDocId: DocumentId;
@@ -517,6 +523,7 @@ export function useDocumentDraftAndAutosave({
 
   const handleImmediateSave = useCallback(
     (markdown: string, expectedVersion: number) => {
+      if (!documentId) return;
       debouncedAutosave.cancel();
       latestDraftRef.current = markdown;
       void enqueueSingleFlightSave({
@@ -530,7 +537,7 @@ export function useDocumentDraftAndAutosave({
   );
 
   const handleSaveForLeave = useCallback(async (): Promise<boolean> => {
-    if (!doc || isReadOnly) return true;
+    if (!doc || !documentId || isReadOnly) return true;
     if (
       hasConflictRef.current ||
       (flightRef.current.state.latestAckVersion > 0 &&

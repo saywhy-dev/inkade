@@ -1,4 +1,5 @@
 import type {
+  AgentStepItem,
   AskCitation,
   AskContextMode,
   DocumentId,
@@ -14,6 +15,7 @@ interface AskStreamBase {
   readonly submittedQuestion: string;
   readonly answerText: string;
   readonly citations: readonly AskCitation[];
+  readonly stages: readonly AgentStepItem[];
   readonly fallbackMode: boolean;
   readonly provider: string;
   readonly model: string;
@@ -30,6 +32,7 @@ export const INITIAL_ASK_STREAM_STATE: AskStreamState = {
   submittedQuestion: "",
   answerText: "",
   citations: [],
+  stages: [],
   fallbackMode: false,
   provider: "",
   model: "",
@@ -38,6 +41,7 @@ export const INITIAL_ASK_STREAM_STATE: AskStreamState = {
 
 export type AskStreamAction =
   | { readonly type: "start"; readonly question: string }
+  | { readonly type: "stage"; readonly step: AgentStepItem }
   | {
       readonly type: "meta";
       readonly citations: readonly AskCitation[];
@@ -58,6 +62,17 @@ export type AskStreamAction =
   | { readonly type: "stop" }
   | { readonly type: "clear" };
 
+function upsertStage(
+  prev: readonly AgentStepItem[],
+  nextStep: AgentStepItem,
+): readonly AgentStepItem[] {
+  const idx = prev.findIndex((s) => s.id === nextStep.id);
+  if (idx === -1) return [...prev, nextStep];
+  const copy = [...prev];
+  copy[idx] = nextStep;
+  return copy;
+}
+
 export function askStreamReducer(state: AskStreamState, action: AskStreamAction): AskStreamState {
   switch (action.type) {
     case "start":
@@ -66,10 +81,17 @@ export function askStreamReducer(state: AskStreamState, action: AskStreamAction)
         submittedQuestion: action.question,
         answerText: "",
         citations: [],
+        stages: [],
         fallbackMode: false,
         provider: "",
         model: "",
         error: null,
+      };
+    case "stage":
+      if (state.phase !== "streaming") return state;
+      return {
+        ...state,
+        stages: upsertStage(state.stages, action.step),
       };
     case "meta":
       if (state.phase === "idle" || state.phase === "error") return state;
@@ -90,6 +112,9 @@ export function askStreamReducer(state: AskStreamState, action: AskStreamAction)
         submittedQuestion: state.submittedQuestion,
         answerText: action.fullText,
         citations: action.citations,
+        stages: state.stages.map((s) =>
+          s.status === "running" ? { ...s, status: "completed" as const } : s,
+        ),
         fallbackMode: action.fallbackMode,
         provider: action.provider,
         model: action.model,
@@ -102,6 +127,7 @@ export function askStreamReducer(state: AskStreamState, action: AskStreamAction)
         submittedQuestion: state.submittedQuestion,
         answerText: state.answerText,
         citations: state.citations,
+        stages: state.stages,
         fallbackMode: state.fallbackMode,
         provider: state.provider,
         model: state.model,
@@ -114,6 +140,7 @@ export function askStreamReducer(state: AskStreamState, action: AskStreamAction)
         submittedQuestion: state.submittedQuestion,
         answerText: state.answerText,
         citations: state.citations,
+        stages: state.stages,
         fallbackMode: state.fallbackMode,
         provider: state.provider,
         model: state.model,
@@ -193,6 +220,7 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
           },
           {
             signal: controller.signal,
+            onStage: (step) => dispatch({ type: "stage", step }),
             onMeta: (meta) =>
               dispatch({
                 type: "meta",

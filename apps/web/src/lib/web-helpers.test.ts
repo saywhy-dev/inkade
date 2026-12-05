@@ -12,7 +12,7 @@ import {
 } from "../features/shell/dates.ts";
 import { resolveReadOnlyMode, useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import { buildMcpConfigSnippet } from "../features/connect/mcp-snippet.ts";
-import { isImeEvent } from "../features/shell/shortcuts.ts";
+import { isImeEvent } from "./shortcuts.ts";
 
 describe("apps/web helpers", () => {
   test("buildMcpConfigSnippet produces valid Streamable HTTP config JSON", () => {

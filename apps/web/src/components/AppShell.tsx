@@ -1,3 +1,4 @@
+import { isDocumentSavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
 import {
@@ -21,6 +22,7 @@ import {
   useThemePreference,
   useUserPreferences,
 } from "../features/shell/preferences-store.ts";
+import { useAppNavigation } from "../features/shell/navigation.ts";
 import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-width.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
@@ -47,6 +49,7 @@ const LazyDispatchAdeDialog = lazy(() =>
 function AppShellInner(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
+  const navigation = useAppNavigation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
 
@@ -101,9 +104,6 @@ function AppShellInner(): React.ReactElement {
   const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
   const quickCapturePrefill = useWorkspaceShellStore((s) => s.quickCapturePrefill);
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
-  const newDocDialog = useWorkspaceShellStore((s) => s.newDocDialog);
-  const setNewDocDialogOpen = useWorkspaceShellStore((s) => s.setNewDocDialogOpen);
-  const openNewDocumentDialog = useWorkspaceShellStore((s) => s.openNewDocumentDialog);
   const spaceDialog = useWorkspaceShellStore((s) => s.spaceDialog);
   const setSpaceDialogOpen = useWorkspaceShellStore((s) => s.setSpaceDialogOpen);
   const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
@@ -127,7 +127,10 @@ function AppShellInner(): React.ReactElement {
   const spacesQuery = useInkadeSpaces();
   const savedViewsQuery = useInkadeSavedViews();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const savedViews = savedViewsQuery.data ?? [];
+  const savedViews = useMemo(
+    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView),
+    [savedViewsQuery.data],
+  );
 
   const navigateToRawPath = useCallback(
     (targetPath: string) => {
@@ -183,7 +186,7 @@ function AppShellInner(): React.ReactElement {
         closeDrawers();
         setCommandOpen(true);
       }}
-      onOpenNewDoc={openNewDocumentDialog}
+      onOpenNewDoc={(options) => navigation.openNewDocument?.(options)}
       onOpenOnboarding={() => {
         closeDrawers();
         setOnboardingOpen(true);
@@ -361,14 +364,11 @@ function AppShellInner(): React.ReactElement {
         gardenDialog={gardenDialog}
         hasSaveAndLeave={hasSaveAndLeave}
         leavingSavePending={leavingSavePending}
-        newDocDialog={newDocDialog}
         onCommandOpenChange={setCommandOpen}
         onDiscardAndLeave={handleUnsavedDiscardAndLeave}
         onGardenDialogOpenChange={setGardenDialogOpen}
         onKeepEditing={handleUnsavedKeepEditing}
-        onNavigateDocument={(docId) => void navigate({ to: "/docs/$docId", params: { docId } })}
         onNavigateRoute={(to) => void navigate({ to: to as never })}
-        onNewDocDialogOpenChange={setNewDocDialogOpen}
         onOnboardingOpenChange={setOnboardingOpen}
         onOpenAskDrawer={() => {
           if (!isDesktop) {
@@ -377,7 +377,7 @@ function AppShellInner(): React.ReactElement {
           }
           setActiveRightRail("ask");
         }}
-        onOpenNewDocument={() => openNewDocumentDialog()}
+        onOpenNewDocument={() => navigation.openNewDocument?.()}
         onOpenQuickCapture={() => openQuickCapture()}
         onOpenSettings={openSettingsModal}
         onQuickCaptureOpenChange={setQuickCaptureOpen}

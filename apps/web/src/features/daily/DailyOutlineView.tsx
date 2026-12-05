@@ -19,7 +19,6 @@ import { useEffect, useRef, useState } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
-import { PromoteNodeDialog } from "../shell/PromoteNodeDialog.tsx";
 import { ViewHeaderVariantProvider } from "../shell/ViewHeaderBar.tsx";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
@@ -29,6 +28,7 @@ import { DailyAgentAndStreamSection } from "./DailyAgentAndStreamSection.tsx";
 import { DailyFocusRail } from "./DailyFocusRail.tsx";
 import { DailyFocusTasksList } from "./DailyFocusTasksList.tsx";
 import { DailyHeaderBar } from "./DailyHeaderBar.tsx";
+import { DailyInlineWeekStrip } from "./DailyInlineWeekStrip.tsx";
 import {
   DailyQuietTriageStrip,
   DailyTemplateOfferBanner,
@@ -50,7 +50,6 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
   const state = useDailyWorkspace(props);
   const {
     t,
-    navigation,
     isReadOnly,
     isCompact,
     activeDate,
@@ -66,14 +65,12 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
     setHighlightedNodeId,
     dispatchTarget,
     setDispatchTarget,
-    promoteTarget,
-    setPromoteTarget,
+    promoteOutlineNode,
     dailyQuery,
     allDocsQuery,
     bindingsQuery,
     dailyDoc,
     nodes,
-    spaces,
     workspaceTags,
     rolloverDocDatesById,
     rolloverTodos,
@@ -135,6 +132,11 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
         )}
         data-testid="daily-body-container"
       >
+        <DailyInlineWeekStrip
+          activeDate={activeDate}
+          onSelectDate={goDate}
+          todayStr={todayStr}
+        />
         <DailyTemplateOfferBanner state={state} />
 
         <div className="flex min-h-0 flex-1 flex-col items-stretch gap-6 overflow-hidden lg:flex-row">
@@ -345,7 +347,7 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
                         void mirrorActions.handleOpenMirroredSource(mirrorId)
                       }
                       onPromoteToArticle={(rootNode, subtree) =>
-                        setPromoteTarget({
+                        void promoteOutlineNode({
                           documentId: dailyDoc.id,
                           rootNode,
                           subtree,
@@ -374,15 +376,6 @@ export function DailyOutlineView(props: DailyOutlineViewProps = {}): React.React
       </div>
 
       <DispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
-
-      <PromoteNodeDialog
-        onClose={() => setPromoteTarget(null)}
-        onPromoted={(article) => {
-          navigation.openDocument(article.id);
-        }}
-        spaces={spaces}
-        target={promoteTarget}
-      />
     </div>
   );
 

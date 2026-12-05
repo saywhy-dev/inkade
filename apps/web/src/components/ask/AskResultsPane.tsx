@@ -1,3 +1,4 @@
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, CopyButton, ScrollArea, ThinkingIndicator } from "@inkade/ui";
 import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
@@ -7,6 +8,7 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
+import { AgentStepsLog } from "../../features/agents/AgentStepsLog.tsx";
 import { CitedAnswerCard, type CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
 import type { AskStreamState } from "./useAskStream.ts";
 
@@ -79,7 +81,9 @@ export function AskResultsPane(props: AskResultsPaneProps): React.ReactElement {
       ) : (
         <div className="flex flex-col gap-4 pb-2">
           {streamState.submittedQuestion ? (
-            <div className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm font-medium text-foreground">{streamState.submittedQuestion}</div>
+            <div className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm font-medium text-foreground">
+              <InkadeInlineMarkdown text={streamState.submittedQuestion} />
+            </div>
           ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -95,6 +99,15 @@ export function AskResultsPane(props: AskResultsPaneProps): React.ReactElement {
               <Button onClick={props.onConfigureAi} size="xs" variant="ghost"><Tuning2Icon className="size-3" /><span>{t("ask.configureAiLink")}</span></Button>
             ) : null}
           </div>
+          {streamState.stages.length > 0 ? (
+            <AgentStepsLog
+              collapseOnComplete
+              defaultExpanded={isStreaming}
+              statusLabel={t("ask.stageProgressTitle")}
+              steps={streamState.stages}
+              variant="embedded"
+            />
+          ) : null}
           {streamState.fallbackMode && !streamState.answerText ? <p className="text-xs text-muted-foreground">{t("ask.offlineTip")}</p> : null}
           {streamState.phase === "error" ? (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">

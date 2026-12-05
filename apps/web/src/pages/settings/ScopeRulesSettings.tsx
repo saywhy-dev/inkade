@@ -67,9 +67,11 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function ScopeRulesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
 
@@ -272,7 +274,9 @@ export function ScopeRulesSettings(): React.ReactElement {
       <SettingsGroup>
         <SettingRow
           description={t("settings.scopePolicyPreviewDesc")}
+          highlighted={highlightedSettingId === "scope-autonomy"}
           layout="vertical"
+          settingId="scope-autonomy"
           title={t("settings.scopePolicyPreviewTitle")}
         >
           <AutonomyDial

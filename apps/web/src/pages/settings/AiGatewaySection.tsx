@@ -26,6 +26,7 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export interface AiGatewaySectionProps {
   readonly form: UseFormReturn<AiFormValues>;
@@ -51,9 +52,16 @@ function AiGatewayCredentialsRow({
   "form" | "canReindex" | "permissionLabel" | "aiClearKey" | "aiSettings" | "saveAiPending"
 >): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
 
   return (
-    <SettingRow description={t("settings.aiApiKeyDesc")} layout="vertical" title={t("settings.aiApiKeyTitle")}>
+    <SettingRow
+      description={t("settings.aiApiKeyDesc")}
+      highlighted={highlightedSettingId === "ai-api-key"}
+      layout="vertical"
+      settingId="ai-api-key"
+      title={t("settings.aiApiKeyTitle")}
+    >
       <div className="grid gap-3 sm:grid-cols-3">
         <FormField
           control={form.control}
@@ -206,7 +214,12 @@ export function AiGatewaySection(props: AiGatewaySectionProps): React.ReactEleme
         />
       </SettingRow>
 
-      <SettingRow description={t("settings.aiProviderDesc")} title={t("settings.aiProviderTitle")}>
+      <SettingRow
+        description={t("settings.aiProviderDesc")}
+        highlighted={useHighlightedSettingId() === "ai-provider"}
+        settingId="ai-provider"
+        title={t("settings.aiProviderTitle")}
+      >
         <FormField
           control={form.control}
           name="provider"

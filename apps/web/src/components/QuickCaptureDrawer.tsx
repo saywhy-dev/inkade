@@ -61,13 +61,25 @@ export function QuickCaptureDrawer({
   const fields = <QuickCaptureFormFields ingest={ingest} onNavigateDoc={handleNavigateDoc} />;
   const footerActions = (
     <>
+      <Button
+        className="mr-auto"
+        onClick={ingest.handleExpandToFullDraft}
+        type="button"
+        variant="ghost"
+      >
+        <span>{t("dialogs.expandToFullDraft")}</span>
+      </Button>
       <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
         {t("common.cancel")}
       </Button>
       <Button disabled={ingest.uploadingImage} loading={ingest.submitPending} type="submit">
         <PlaneIcon />
         <span>
-          {ingest.watchedTarget === "daily" ? t("dialogs.writeToDaily") : t("dialogs.saveToInboxBtn")}
+          {ingest.watchedTarget === "daily"
+            ? t("dialogs.writeToDaily")
+            : ingest.watchedTarget === "space"
+              ? t("dialogs.writeToSpaceBtn")
+              : t("dialogs.saveToInboxBtn")}
         </span>
         <Kbd className="hidden sm:inline-flex">⌘⏎</Kbd>
       </Button>

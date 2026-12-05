@@ -1,4 +1,4 @@
-import type { DocumentId, DocumentKind, Space, SpaceId } from "@inkade/core";
+import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AlertDialog,
@@ -25,9 +25,6 @@ const LazyGlobalCommandPalette = lazy(() =>
 );
 const LazyQuickCaptureDrawer = lazy(() =>
   import("../QuickCaptureDrawer.tsx").then((mod) => ({ default: mod.QuickCaptureDrawer })),
-);
-const LazyCreateDocumentDialog = lazy(() =>
-  import("../CreateDocumentDialog.tsx").then((mod) => ({ default: mod.CreateDocumentDialog })),
 );
 const LazyCreateSpaceDialog = lazy(() =>
   import("../CreateSpaceDialog.tsx").then((mod) => ({ default: mod.CreateSpaceDialog })),
@@ -64,12 +61,6 @@ export interface ShellDialogsRegistryProps {
   readonly quickCaptureOpen: boolean;
   readonly quickCapturePrefill: QuickCapturePrefill | null;
   readonly onQuickCaptureOpenChange: (open: boolean) => void;
-  readonly newDocDialog: {
-    readonly open: boolean;
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  };
-  readonly onNewDocDialogOpenChange: (open: boolean) => void;
   readonly spaceDialog: {
     readonly open: boolean;
     readonly editingSpace?: Space | null | undefined;
@@ -102,7 +93,6 @@ export interface ShellDialogsRegistryProps {
   readonly onOpenQuickCapture: () => void;
   readonly onToggleTheme: () => void;
   readonly onOpenSettings: (section?: SettingsSectionId) => void;
-  readonly onNavigateDocument: (docId: DocumentId) => void;
   readonly onNavigateRoute: (to: string) => void;
 }
 
@@ -115,8 +105,6 @@ export function ShellDialogsRegistry({
   quickCaptureOpen,
   quickCapturePrefill,
   onQuickCaptureOpenChange,
-  newDocDialog,
-  onNewDocDialogOpenChange,
   spaceDialog,
   onSpaceDialogOpenChange,
   savedViewDialogOpen,
@@ -142,13 +130,11 @@ export function ShellDialogsRegistry({
   onOpenQuickCapture,
   onToggleTheme,
   onOpenSettings,
-  onNavigateDocument,
   onNavigateRoute,
 }: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const hasOpenedCommand = useHasOpened(commandOpen);
   const hasOpenedQuickCapture = useHasOpened(quickCaptureOpen);
-  const hasOpenedNewDoc = useHasOpened(newDocDialog.open);
   const hasOpenedSpace = useHasOpened(spaceDialog.open);
   const hasOpenedSavedView = useHasOpened(savedViewDialogOpen);
   const hasOpenedGarden = useHasOpened(gardenDialog.open);
@@ -176,18 +162,6 @@ export function ShellDialogsRegistry({
             onOpenChange={onQuickCaptureOpenChange}
             open={quickCaptureOpen}
             prefill={quickCapturePrefill}
-            spaces={spaces}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedNewDoc ? (
-        <Suspense fallback={null}>
-          <LazyCreateDocumentDialog
-            defaultKind={newDocDialog.kind}
-            defaultSpaceId={newDocDialog.spaceId}
-            onCreated={(created) => onNavigateDocument(created.id)}
-            onOpenChange={onNewDocDialogOpenChange}
-            open={newDocDialog.open}
             spaces={spaces}
           />
         </Suspense>

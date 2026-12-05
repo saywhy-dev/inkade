@@ -16,9 +16,11 @@ import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function SecuritySettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const runtimeQuery = useInkadeArtifactRuntimeConfig();
   const status = runtimeQuery.data;
 
@@ -119,7 +121,9 @@ export function SecuritySettings(): React.ReactElement {
             </SettingRow>
 
             <SettingRow
+              highlighted={highlightedSettingId === "security-mode"}
               layout="vertical"
+              settingId="security-mode"
               title={
                 <span className="inline-flex items-center gap-2">
                   <LockIcon className="size-4 text-primary" />

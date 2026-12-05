@@ -1,5 +1,6 @@
 import { asSpaceId, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import {
   Badge,
   Button,
@@ -20,7 +21,6 @@ import {
   SpaceIcon,
   Spinner,
   Switch,
-  Textarea,
 } from "@inkade/ui";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -134,7 +134,25 @@ function QuickCaptureThoughtField({
             onDrop={ingest.handleDrop}
           >
             <FormControl>
-              <Textarea {...field} autoFocus className={`min-h-30 w-full${ingest.isDraggingImage ? " border-primary" : ""}`} onPaste={ingest.handlePaste} placeholder={t("dialogs.thoughtPlaceholder")} ref={(node) => { ingest.textareaRef.current = node; field.ref(node); }} />
+              <RichMarkdownComposer
+                ariaLabel={t("dialogs.thoughtLabel")}
+                autoFocus
+                className={ingest.isDraggingImage ? "border-primary" : undefined}
+                minRows={4}
+                onChange={(md) => field.onChange(md)}
+                onFetchUrlTitle={ingest.handleComposerFetchUrlTitle}
+                onIngestUrl={ingest.handleComposerIngestUrl}
+                onSubmit={() => void ingest.handleCaptureSubmit()}
+                onUploadFile={ingest.handleComposerUploadFile}
+                placeholder={t("dialogs.thoughtPlaceholder")}
+                preset="composer"
+                ref={ingest.composerRef}
+                spaces={ingest.activeSpaces}
+                templates={ingest.composerTemplates}
+                testId="quick-capture-composer"
+                value={field.value}
+                workspaceDocs={ingest.composerDocs}
+              />
             </FormControl>
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -170,15 +188,51 @@ export function QuickCaptureFormFields({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { form } = ingest;
-  const urlFieldVisible = ingest.watchedTarget === "inbox" || ingest.showUrlField || Boolean(ingest.watchedSourceUrl.trim());
+  const urlFieldVisible = ingest.watchedTarget !== "daily" || ingest.showUrlField || Boolean(ingest.watchedSourceUrl.trim());
   const tagsFieldVisible = ingest.showTagsField || Boolean(ingest.watchedTagsText.trim());
+  const selectedSpaceObj =
+    ingest.activeSpaces.find((s) => s.id === (ingest.watchedSpaceId || ingest.defaultWritableSpaceId)) ?? null;
 
   return (
     <>
-      <SegmentedControl className="w-full" size="sm">
-        <SegmentedControlItem className="flex-1" data-pressed={ingest.watchedTarget === "daily" ? "" : undefined} onClick={() => form.setValue("target", "daily")}>{t("dialogs.appendToDaily")}</SegmentedControlItem>
-        <SegmentedControlItem className="flex-1" data-pressed={ingest.watchedTarget === "inbox" ? "" : undefined} onClick={() => form.setValue("target", "inbox")}>{t("dialogs.saveToInbox")}</SegmentedControlItem>
-      </SegmentedControl>
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedControl className="min-w-0 flex-1" size="sm">
+          <SegmentedControlItem className="flex-1" onClick={() => form.setValue("target", "daily")} pressed={ingest.watchedTarget === "daily"}>{t("dialogs.appendToDaily")}</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1" onClick={() => form.setValue("target", "inbox")} pressed={ingest.watchedTarget === "inbox"}>{t("dialogs.saveToInbox")}</SegmentedControlItem>
+          <SegmentedControlItem className="flex-1" onClick={() => form.setValue("target", "space")} pressed={ingest.watchedTarget === "space"}>{t("dialogs.saveToSpace")}</SegmentedControlItem>
+        </SegmentedControl>
+        {ingest.watchedTarget === "space" && (
+          <Select<string>
+            onValueChange={(val) => {
+              if (val) form.setValue("spaceId", val);
+            }}
+            value={ingest.watchedSpaceId || ingest.defaultWritableSpaceId}
+          >
+            <SelectTrigger aria-label={t("dialogs.ingestTargetSpaceLabel")} className="w-40" size="sm">
+              <SelectValue>
+                {selectedSpaceObj ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <SpaceIcon color={selectedSpaceObj.color} icon={selectedSpaceObj.icon} size="xs" />
+                    <span className="truncate">{selectedSpaceObj.name}</span>
+                  </span>
+                ) : (
+                  t("dialogs.ingestTargetSpaceLabel")
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              {ingest.activeSpaces.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <SpaceIcon color={s.color} icon={s.icon} size="xs" />
+                    <span>{s.name}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        )}
+      </div>
       <QuickCaptureThoughtField ingest={ingest} tagsFieldVisible={tagsFieldVisible} urlFieldVisible={urlFieldVisible} />
       {(urlFieldVisible || tagsFieldVisible) && (
         <div className={`grid grid-cols-1 gap-3 ${urlFieldVisible && tagsFieldVisible ? "sm:grid-cols-2" : ""}`}>

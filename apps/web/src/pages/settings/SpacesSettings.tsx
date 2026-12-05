@@ -29,6 +29,7 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 interface FlattenedSpaceRow {
   readonly space: Space;
@@ -70,6 +71,7 @@ function flattenSpaceHierarchy(spaces: readonly Space[]): readonly FlattenedSpac
 
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
 
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
@@ -230,6 +232,8 @@ export function SpacesSettings(): React.ReactElement {
       <DangerZone>
         <SettingRow
           description={t("settings.archiveSpaceRowDesc")}
+          highlighted={highlightedSettingId === "archive-space"}
+          settingId="archive-space"
           title={t("settings.archiveSpaceRowTitle")}
         >
           <div className="flex flex-wrap items-center gap-2">

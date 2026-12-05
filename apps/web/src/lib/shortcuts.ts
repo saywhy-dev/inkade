@@ -39,3 +39,30 @@ export function isInsideOutlineEditor(target: EventTarget | null): boolean {
   }
   return Boolean(target.closest('[role="tree"]'));
 }
+
+const ACTIVE_POPUP_MENU_SELECTOR = [
+  '[role="menu"][data-open]:not([data-ending-style])',
+  '[role="listbox"][data-open]:not([data-ending-style])',
+  '[data-control-family="popup"][data-open]:not([data-ending-style]):not([role="dialog"]):not([role="alertdialog"]):not([data-popup-kind="dialog"]):not([data-popup-kind="alert-dialog"]):not([data-popup-kind="drawer"]):not([data-popup-kind="sheet"]):not([data-popup-kind="tooltip"])',
+  '[data-inkade-ui-overlay="true"]',
+  '[data-slot="floating-trigger-menu"]',
+].join(", ");
+
+const ACTIVE_OVERLAY_SELECTOR = [
+  '[role="dialog"]:not([data-ending-style])',
+  '[role="alertdialog"]:not([data-ending-style])',
+  '[cmdk-root]',
+  ACTIVE_POPUP_MENU_SELECTOR,
+].join(", ");
+
+/** Returns true when a floating menu, popover, context menu, or trigger list is open. */
+export function hasActivePopupMenuInDom(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.querySelector(ACTIVE_POPUP_MENU_SELECTOR));
+}
+
+/** Returns true when any modal dialog, command palette, menu, listbox, or floating overlay is open. */
+export function hasActiveOverlayInDom(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(document.querySelector(ACTIVE_OVERLAY_SELECTOR));
+}

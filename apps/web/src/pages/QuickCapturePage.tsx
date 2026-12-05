@@ -1,10 +1,13 @@
 import {
   asSpaceId,
+  buildOutlineBatchOpsFromMarkdown,
   DEFAULT_SERVER_URL,
+  parseIndentedMarkdownToOutlineEntries,
   todayLocalDateString,
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import {
   DEFAULT_QUICK_CAPTURE_SHORTCUT,
   toggleQuickCaptureWindow,
@@ -15,7 +18,7 @@ import {
   useInkadeTranslation,
 } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
-import { Button, cn, Input, Textarea } from "@inkade/ui";
+import { Button, cn, Input } from "@inkade/ui";
 import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { GlobeIcon } from "@solar-icons/react/linear/globe";
@@ -32,6 +35,7 @@ import {
   getStoredBearerToken,
   TOKEN_STORAGE_KEY,
 } from "../lib/api.ts";
+import { hasActiveOverlayInDom, isImeEvent } from "../lib/shortcuts.ts";
 
 export type QuickCaptureMode = "note" | "clip-url" | "daily";
 
@@ -197,13 +201,20 @@ export function QuickCapturePage({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (event.defaultPrevented || isImeEvent(event) || hasActiveOverlayInDom()) {
+          return;
+        }
         event.preventDefault();
+        if (showSettings) {
+          setShowSettings(false);
+          return;
+        }
         void toggleQuickCaptureWindow(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [showSettings]);
 
   const handleSaveConnection = () => {
     const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
@@ -245,10 +256,23 @@ export function QuickCapturePage({
         });
       } else if (mode === "daily") {
         const daily = await client.documents.getDaily(todayLocalDateString());
-        await client.outlineNodes.create({
-          documentId: daily.document.id,
-          contentMarkdown: rawContent,
-        });
+        const entries = parseIndentedMarkdownToOutlineEntries(rawContent);
+        const structured =
+          entries.length > 1 ||
+          (entries.length === 1 &&
+            ((entries[0]?.children.length ?? 0) > 0 || rawContent.includes("\n")));
+        if (structured) {
+          const ops = buildOutlineBatchOpsFromMarkdown(rawContent, { tempIdPrefix: "qcp_" });
+          await client.outlineNodes.batch({
+            documentId: daily.document.id,
+            operations: ops,
+          });
+        } else {
+          await client.outlineNodes.create({
+            documentId: daily.document.id,
+            contentMarkdown: rawContent,
+          });
+        }
         setStatus({
           kind: "success",
           text: t("desktop.captureSuccessDaily"),
@@ -431,19 +455,50 @@ export function QuickCapturePage({
             />
           ) : null}
 
-          <Textarea
-            aria-label={t("desktop.contentLabel")}
+          <RichMarkdownComposer
+            ariaLabel={t("desktop.contentLabel")}
             autoFocus
-            className="min-h-24 flex-1 resize-none"
-            onChange={(e) => setContent(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                void handleSubmit();
-              }
-            }}
+            className="flex-1"
+            minRows={4}
+            onChange={(md) => setContent(md)}
+            onFetchUrlTitle={
+              serverUrl.trim() && token.trim()
+                ? async (url) => {
+                    try {
+                      const lookup = await client.clips.lookup(url);
+                      return lookup.found && lookup.document?.title
+                        ? { title: lookup.document.title }
+                        : null;
+                    } catch {
+                      return null;
+                    }
+                  }
+                : undefined
+            }
+            onIngestUrl={
+              serverUrl.trim() && token.trim()
+                ? async (url) => {
+                    const resolvedSpaceId = spaceId || spaces[0]?.id;
+                    const res = await client.clips.ingestUrl({
+                      url,
+                      ...(resolvedSpaceId ? { spaceId: resolvedSpaceId } : {}),
+                      tags: parseTags(tagsCsv),
+                      mirrorImages: true,
+                      saveHtmlSnapshot: true,
+                    });
+                    setStatus({
+                      kind: "success",
+                      text: t("desktop.captureSuccessDoc", { title: res.document.title }),
+                    });
+                    return { title: res.document.title, docId: res.document.id };
+                  }
+                : undefined
+            }
+            onSubmit={() => void handleSubmit()}
             placeholder={t("desktop.contentPlaceholder")}
-            rows={4}
+            preset="composer"
+            spaces={spaces}
+            testId="quick-capture-page-composer"
             value={content}
           />
 

@@ -106,7 +106,7 @@ export function stabilizeStreamingMarkdown(markdown: string): string {
 
 function splitTextIntoCitationNodes(value: string): MdastNode[] | null {
   if (!value.includes("[")) return null;
-  const citeRegex = /\[(\d{1,3})\](?![(:])/g;
+  const citeRegex = /\[(\d{1,3})\](?!\()/g;
   const nodes: MdastNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;

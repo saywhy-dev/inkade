@@ -16,6 +16,7 @@ import {
 export interface InkadeInlineMarkdownProps {
   readonly text: string;
   readonly hideTags?: boolean | undefined;
+  readonly interactive?: boolean | undefined;
   readonly compact?: boolean | undefined;
   readonly className?: string | undefined;
   readonly renderCitation?: ((index: number) => React.ReactNode) | undefined;
@@ -382,6 +383,7 @@ function renderTokenList(
   if (depth >= MAX_INLINE_NESTING_DEPTH) {
     return src;
   }
+  const interactive = props.interactive !== false;
   const tokens = tokenizeInlineMarkdown(src, {
     allowCitations: Boolean(props.renderCitation),
   });
@@ -441,6 +443,16 @@ function renderTokenList(
         }
         const isExternal = isSafeExternalUrl(token.url);
         const isInternal = token.url.startsWith("/") || token.url.startsWith("inkade://");
+        if (!interactive) {
+          return (
+            <span
+              className="text-primary underline decoration-primary/45 underline-offset-2"
+              key={idx}
+            >
+              {renderedLabel}
+            </span>
+          );
+        }
         return (
           <a
             className="text-primary underline decoration-primary/45 underline-offset-2 transition-colors hover:decoration-primary"
@@ -467,7 +479,7 @@ function renderTokenList(
 
       case "wikilink": {
         const { parsed } = token;
-        const defaultNode = (
+        const defaultNode = interactive ? (
           <button
             className="inline cursor-pointer [box-decoration-break:clone] rounded-sm bg-brand-subtle/75 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2 transition-colors hover:bg-brand-subtle"
             data-wikilink={parsed.fullTarget}
@@ -488,6 +500,14 @@ function renderTokenList(
           >
             {parsed.displayText}
           </button>
+        ) : (
+          <span
+            className="inline [box-decoration-break:clone] rounded-sm bg-brand-subtle/75 px-1 py-[1px] font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-2"
+            data-wikilink={parsed.fullTarget}
+            key={idx}
+          >
+            {parsed.displayText}
+          </span>
         );
         return props.renderWikilink ? (
           <Fragment key={idx}>{props.renderWikilink(parsed, defaultNode)}</Fragment>
@@ -497,6 +517,17 @@ function renderTokenList(
       }
 
       case "blockref":
+        if (!interactive) {
+          return (
+            <span
+              className="inline rounded border border-teal-500/25 bg-teal-500/10 px-1 py-[1px] font-mono text-[0.85em] text-teal-700 dark:text-teal-300"
+              data-block-ref={token.refId}
+              key={idx}
+            >
+              (({token.refId}))
+            </span>
+          );
+        }
         return (
           <button
             className="inline cursor-pointer rounded border border-teal-500/25 bg-teal-500/10 px-1 py-[1px] font-mono text-[0.85em] text-teal-700 transition-colors hover:bg-teal-500/15 dark:text-teal-300"
@@ -521,7 +552,7 @@ function renderTokenList(
           <TagPill
             className="mx-0.5 align-baseline"
             key={idx}
-            onClick={props.onClickTag ? () => props.onClickTag?.(token.tag) : undefined}
+            onClick={interactive && props.onClickTag ? () => props.onClickTag?.(token.tag) : undefined}
             size="sm"
             tag={token.tag}
           />

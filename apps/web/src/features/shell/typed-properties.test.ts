@@ -208,6 +208,9 @@ describe("typed-properties", () => {
     expect(stripMarkdownSyntax("Title [!NOTE] Clean body after callout")).toBe(
       "Title Clean body after callout",
     );
+    expect(
+      stripMarkdownSyntax("Check `snake_case_var` and plain_snake_identifier with _italic_ and __bold__"),
+    ).toBe("Check snake_case_var and plain_snake_identifier with italic and bold");
 
     const excerpt = getDocumentExcerpt(
       makeDoc({

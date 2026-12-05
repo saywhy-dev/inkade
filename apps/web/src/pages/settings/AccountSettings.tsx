@@ -16,9 +16,11 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export function AccountSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
 
   const whoamiQuery = useInkadeWhoami();
@@ -86,6 +88,8 @@ export function AccountSettings(): React.ReactElement {
             title={t("settings.effectivePermissionsTitle")}
           >
             <SettingRow
+              highlighted={highlightedSettingId === "account-permission"}
+              settingId="account-permission"
               title={
                 <span className="inline-flex items-center gap-2">
                   <ShieldCheckIcon className="size-4 text-muted-foreground" />
@@ -171,6 +175,8 @@ export function AccountSettings(): React.ReactElement {
       <DangerZone description={t("settings.sessionDangerDesc")}>
         <SettingRow
           description={t("settings.signOutDesc")}
+          highlighted={highlightedSettingId === "account-sign-out"}
+          settingId="account-sign-out"
           title={t("settings.signOut")}
         >
           <Button

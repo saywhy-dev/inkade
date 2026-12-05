@@ -22,6 +22,7 @@ import {
   useShellEnvironment,
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { useDocumentSplitAndPromote } from "../shell/useDocumentSplitAndPromote.tsx";
 import { findPrevRolloverDocId, type DailyOutlineViewProps } from "./types.ts";
 import { useDailyEffectsAndNav } from "./useDailyEffectsAndNav.ts";
 import { useDailyInteractionState } from "./useDailyInteractionState.ts";
@@ -89,6 +90,8 @@ export function useDailyWorkspace({
   const serendipitySectionRef = useRef<HTMLDivElement>(null);
   const queries = useDailyWorkspaceQueries(activeDate);
 
+  const spaces = useMemo(() => queries.spacesQuery.data ?? [], [queries.spacesQuery.data]);
+  const { promoteOutlineNode } = useDocumentSplitAndPromote(spaces);
   const projections = useDailyProjections({
     activeDate,
     dailyDoc: queries.dailyDoc,
@@ -183,8 +186,9 @@ export function useDailyWorkspace({
     bindingsQuery: queries.bindingsQuery,
     dailyDoc: queries.dailyDoc,
     nodes: queries.nodes,
-    spaces: queries.spacesQuery.data ?? [],
+    spaces,
     dismissRollover,
+    promoteOutlineNode,
     ...projections,
     openDispatch,
     openBindingTarget,

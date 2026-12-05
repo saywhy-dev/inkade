@@ -121,4 +121,80 @@ describe("processInboxKeyDown", () => {
       expect(clearCount).toBe(0);
     });
   });
+
+  it("supports M move-menu 1-6 Space quick pick and Escape dismissal", () => {
+    withDom((dom) => {
+      const menuItem = dom.window.document.createElement("button");
+      const menu = dom.window.document.createElement("div");
+      menu.setAttribute("role", "menu");
+      menu.appendChild(menuItem);
+      dom.window.document.body.appendChild(menu);
+
+      const movedTo: string[] = [];
+      let menuOpen = true;
+      const deps = {
+        ...makeDeps(() => undefined),
+        moveMenuOpen: true,
+        selectedDoc: {
+          id: "doc_clip_1",
+          workspaceId: "ws_1",
+          spaceId: "spc_inbox",
+          kind: "clip",
+          title: "Clip Note",
+          slug: "clip-note",
+          tags: [],
+          pinned: false,
+          archivedAt: null,
+          trashedAt: null,
+          unreadAgentUpdate: false,
+          visibility: "user",
+          triage: { archived: false, snoozedUntil: null, markedUnread: false },
+          excerpt: "",
+          version: 1,
+          createdAt: "2026-12-04T00:00:00Z",
+          updatedAt: "2026-12-04T00:00:00Z",
+        },
+        targetSpaces: [
+          {
+            id: "spc_research",
+            workspaceId: "ws_1",
+            parentId: null,
+            name: "Research",
+            slug: "research",
+            icon: "folder",
+            color: "#333",
+            defaultKind: "article",
+            sortOrder: 0,
+            archivedAt: null,
+            createdAt: "2026-12-04T00:00:00Z",
+            updatedAt: "2026-12-04T00:00:00Z",
+          },
+        ],
+        setMoveMenuOpen: (open: boolean) => {
+          menuOpen = open;
+        },
+        onMoveToSpace: (_doc: unknown, spaceId: string) => {
+          movedTo.push(spaceId);
+        },
+      } as unknown as Parameters<typeof processInboxKeyDown>[1];
+
+      processInboxKeyDown(
+        {
+          key: "1",
+          shiftKey: false,
+          metaKey: false,
+          ctrlKey: false,
+          altKey: false,
+          isComposing: false,
+          keyCode: 49,
+          target: menuItem,
+          preventDefault: () => undefined,
+        } as unknown as KeyboardEvent,
+        deps,
+      );
+
+      expect(movedTo).toEqual(["spc_research"]);
+      expect(menuOpen).toBe(false);
+    });
+  });
 });

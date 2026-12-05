@@ -30,6 +30,7 @@ import type React from "react";
 
 export interface DocumentArticleEditStageProps {
   readonly doc: DocumentRecord;
+  readonly editorSessionKey?: string | undefined;
   readonly editorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
   readonly activeHighlightId: HighlightId | null;
@@ -68,6 +69,7 @@ export interface DocumentArticleEditStageProps {
   readonly onCreateMissingDoc: (title: string) => void;
   readonly onDeleteHighlight: (id: HighlightId) => void;
   readonly onDispatchAde: (input: { readonly anchor: SelectionAnchor; readonly instruction?: string | undefined }) => void;
+  readonly onExtractBlockToDocument?: React.ComponentProps<typeof ArticleEditor>["onExtractBlockToDocument"];
   readonly onFindOpenChange: (open: boolean) => void;
   readonly onFocusTitle: () => void;
   readonly onHighlightSelection: (input: { readonly quote: string; readonly color: HighlightColor }) => void;
@@ -146,6 +148,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           borderless
           defaultShowToolbar={false}
           document={doc}
+          editorSessionKey={props.editorSessionKey}
           findOpen={props.findOpen}
           fontSize={props.typographyPrefs.fontSize}
           hasVersionConflict={props.hasConflict}
@@ -163,6 +166,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           onCreateLinkedDocument={props.onCreateLinkedDocument}
           onCreateMissingDoc={props.onCreateMissingDoc}
           onDispatchAde={props.onDispatchAde}
+          onExtractBlockToDocument={props.onExtractBlockToDocument}
           onFindOpenChange={props.onFindOpenChange}
           onFocusTitle={props.onFocusTitle}
           onHighlightSelection={props.onHighlightSelection}

@@ -1,6 +1,6 @@
 import type { DocumentId, DocumentSummary, LibraryViewMode } from "@inkade/core";
 import type React from "react";
-import { isEditableEventTarget, isImeEvent } from "../shell/shortcuts.ts";
+import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 
 /** Processes Library list/grid/table/board keyboard shortcuts (j/k, x, Enter, Shift+V, Escape). */
 export function processLibraryKeyDown({
@@ -43,6 +43,8 @@ export function processLibraryKeyDown({
   readonly handleOpenStudioDoc: (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>) => void;
 }): void {
   if (
+    event.defaultPrevented ||
+    hasActiveOverlayInDom() ||
     isImeEvent(event) ||
     isEditableEventTarget(event.target) ||
     event.metaKey ||

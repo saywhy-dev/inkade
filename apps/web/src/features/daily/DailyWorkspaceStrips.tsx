@@ -1,3 +1,4 @@
+import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Button, Checkbox, cn, InlineCallout } from "@inkade/ui";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
@@ -197,7 +198,10 @@ export function DailyTodayTodosStrip({
                 title={t("daily.jumpToNode")}
                 type="button"
               >
-                {task.contentText || task.contentMarkdown}
+                <InkadeInlineMarkdown
+                  interactive={false}
+                  text={task.contentMarkdown || task.contentText}
+                />
               </button>
             </div>
           ))}

@@ -4,7 +4,6 @@ import { useInkadeClient, useInkadeDocument } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import {
   Button,
   cn,
@@ -383,9 +382,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
             aria-label={t("library.newDoc")}
             className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
             onClick={() =>
-              useWorkspaceShellStore.getState().openNewDocumentDialog({
+              navigation.openNewDocument?.({
                 spaceId: activeSpace?.id,
-                kind: activeSpace?.defaultKind ?? "article",
+                kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
               })
             }
             size="sm"
@@ -551,9 +550,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
               ) : filteredDocs.length === 0 ? (
                 <LibraryEmptyState
                   onCreateArticle={() =>
-                    useWorkspaceShellStore.getState().openNewDocumentDialog({
+                    navigation.openNewDocument?.({
                       spaceId: activeSpace?.id,
-                      kind: activeSpace?.defaultKind ?? "article",
+                      kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
                     })
                   }
                 />
@@ -601,9 +600,9 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                 ) : filteredDocs.length === 0 ? (
                   <LibraryEmptyState
                     onCreateArticle={() =>
-                      useWorkspaceShellStore.getState().openNewDocumentDialog({
+                      navigation.openNewDocument?.({
                         spaceId: activeSpace?.id,
-                        kind: activeSpace?.defaultKind ?? "article",
+                        kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
                       })
                     }
                   />

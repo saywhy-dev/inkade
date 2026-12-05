@@ -1,12 +1,13 @@
-import type {
-  LibrarySortField,
-  LibraryViewMode,
-  SavedView,
-  SavedViewDisplayMode,
-  SavedViewFilter,
-  SavedViewId,
-  SavedViewSortRule,
-  SortDirection,
+import {
+  isDocumentSavedView,
+  type LibrarySortField,
+  type LibraryViewMode,
+  type SavedView,
+  type SavedViewDisplayMode,
+  type SavedViewFilter,
+  type SavedViewId,
+  type SavedViewSortRule,
+  type SortDirection,
 } from "@inkade/core";
 import { useInkadeSavedViews } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -136,7 +137,9 @@ export function useLibraryViewState({
   const activeSavedView = useMemo(
     () =>
       activeViewId
-        ? ((savedViewsQuery.data ?? []).find((v) => v.id === activeViewId) ?? null)
+        ? ((savedViewsQuery.data ?? []).find(
+            (v) => v.id === activeViewId && isDocumentSavedView(v),
+          ) ?? null)
         : null,
     [activeViewId, savedViewsQuery.data],
   );

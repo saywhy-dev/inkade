@@ -9,6 +9,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { AdeThreadChip, DiffViewer } from "@inkade/editor/core";
+import { InkadeInlineMarkdown, InkadeRichText } from "@inkade/editor/render";
 import {
   Badge,
   Button,
@@ -272,9 +273,9 @@ export function InspectorActivityThreadsTab({
                   </div>
                 )}
                 {b.lastSummary && (
-                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                    {b.lastSummary}
-                  </p>
+                  <div className="line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+                    <InkadeRichText compact markdown={b.lastSummary} />
+                  </div>
                 )}
                 {b.unreadResult && (
                   <Button
@@ -409,7 +410,7 @@ export function InspectorActivityThreadsTab({
                       </div>
                       {rev.changeSummary && (
                         <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {rev.changeSummary}
+                          <InkadeInlineMarkdown interactive={false} text={rev.changeSummary} />
                         </p>
                       )}
                     </button>
@@ -484,7 +485,7 @@ export function InspectorActivityThreadsTab({
                     </span>
                   </div>
                   <p className="break-words text-xs text-foreground">
-                    {audit.summary || audit.action}
+                    <InkadeInlineMarkdown text={audit.summary || audit.action} />
                   </p>
                   <p className="break-words text-[11px] text-muted-foreground">
                     {[audit.principalKind, audit.decision, audit.resource]

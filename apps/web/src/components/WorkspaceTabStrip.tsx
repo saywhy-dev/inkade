@@ -1,4 +1,5 @@
 import {
+  resolveDocumentDisplayTitle,
   safeDecodeUriComponent,
   type DocumentId,
   type DocumentKind,
@@ -14,6 +15,7 @@ import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ChatSquareLineIcon } from "@solar-icons/react/linear/chat-square-line";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { FolderTreeIcon } from "@solar-icons/react/linear/folder-tree";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
@@ -62,6 +64,8 @@ function renderTabIcon(tab: WorkspaceTabItem): React.ReactElement {
       return <PlugCircleIcon className="size-3.5 shrink-0 opacity-70" />;
     case "settings":
       return <SettingsIcon className="size-3.5 shrink-0 opacity-70" />;
+    case "doc-new":
+      return <FileAddIcon className="size-3.5 shrink-0 opacity-75" />;
     case "doc":
       if (tab.kind === "outline") return <ListTreeIcon className="size-3.5 shrink-0 opacity-70" />;
       if (tab.kind === "clip") return <PaperclipIcon className="size-3.5 shrink-0 opacity-70" />;
@@ -114,7 +118,7 @@ export function WorkspaceTabStrip({
       if (cachedDoc) {
         resolvedTabInput = {
           ...tabInput,
-          title: cachedDoc.title,
+          title: resolveDocumentDisplayTitle(cachedDoc, t("tabs.untitled")),
           kind: cachedDoc.kind,
         };
       }
@@ -140,6 +144,7 @@ export function WorkspaceTabStrip({
           resolvedTabInput.docId &&
           item.docId === resolvedTabInput.docId) ||
         (resolvedTabInput.routeKind !== "doc" &&
+          resolvedTabInput.routeKind !== "doc-new" &&
           resolvedTabInput.routeKind !== "other" &&
           (item.path.split("?")[0] ?? item.path) === resolvedBasePath),
     );
@@ -150,11 +155,14 @@ export function WorkspaceTabStrip({
 
     const currentActiveTab = store.tabs.find((item) => item.id === store.activeTabId);
     if (
-      resolvedTabInput.routeKind === "doc" &&
-      currentActiveTab?.routeKind === "doc" &&
-      currentActiveTab.docId &&
-      resolvedTabInput.docId &&
-      currentActiveTab.docId !== resolvedTabInput.docId
+      (resolvedTabInput.routeKind === "doc" || resolvedTabInput.routeKind === "doc-new") &&
+      currentActiveTab &&
+      ((currentActiveTab.routeKind === "doc" &&
+        currentActiveTab.docId &&
+        currentActiveTab.docId !== resolvedTabInput.docId) ||
+        (currentActiveTab.routeKind === "doc-new" &&
+          resolvedTabInput.routeKind === "doc-new" &&
+          currentActiveTab.path !== resolvedTabInput.path))
     ) {
       openTab(resolvedTabInput, { inNewTab: true });
       return;
@@ -188,10 +196,15 @@ export function WorkspaceTabStrip({
       >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
+          const lookedUp = tab.docId ? docLookup.get(tab.docId) : undefined;
           const displayTitle =
-            tab.docId && docLookup.has(tab.docId)
-              ? (docLookup.get(tab.docId)?.title ?? tab.title)
-              : tab.title;
+            tab.routeKind === "doc" && lookedUp
+              ? resolveDocumentDisplayTitle(lookedUp, t("tabs.untitled"))
+              : tab.title.trim().length > 0
+                ? tab.title
+                : tab.routeKind === "doc-new"
+                  ? t("tabs.newDraft")
+                  : t("tabs.untitled");
           return (
             <TabsTab
               className={cn(

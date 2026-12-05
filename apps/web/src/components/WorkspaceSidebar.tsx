@@ -1,5 +1,5 @@
 import {
-  type DocumentKind,
+  isDocumentSavedView,
   type SavedView,
   type Space,
   type SpaceId,
@@ -22,6 +22,7 @@ import {
   ScrollArea,
 } from "@inkade/ui";
 import { useExportWorkspaceZip } from "../features/shell/export-workspace.ts";
+import type { NewDocumentNavigationOptions } from "../features/shell/navigation.ts";
 import { useShellStyle } from "../features/shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
@@ -68,10 +69,7 @@ export interface WorkspaceSidebarProps {
   readonly reconnectAttempt: number;
   readonly effectiveTheme: "light" | "dark";
   readonly onToggleTheme: () => void;
-  readonly onOpenNewDoc: (options?: {
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  }) => void;
+  readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
   readonly onOpenSpaceDialog: (options: {
     readonly editingSpace?: Space | null | undefined;
     readonly defaultParentId?: SpaceId | null | undefined;
@@ -140,7 +138,10 @@ export function WorkspaceSidebar({
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const docs = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
-  const savedViews = savedViewsQuery.data ?? [];
+  const savedViews = useMemo(
+    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView),
+    [savedViewsQuery.data],
+  );
   const whoami = whoamiQuery.data;
   const workspaceName = bootstrapQuery.data?.workspace?.name ?? t("common.appName");
   const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || "I";
@@ -242,7 +243,7 @@ export function WorkspaceSidebar({
         onCloseDrawers={onCloseDrawers}
         onExportZip={handleExportZip}
         onOpenCommandPalette={onOpenCommandPalette}
-        onOpenNewDoc={() => onOpenNewDoc()}
+        onOpenNewDoc={onOpenNewDoc}
         onOpenSettingsModal={onOpenSettingsModal}
         onOpenShortcuts={onOpenShortcuts}
         onOpenOnboarding={onOpenOnboarding}
@@ -424,7 +425,7 @@ export function WorkspaceSidebar({
                   onCloseDrawers();
                   onOpenNewDoc({
                     spaceId: space.id,
-                    kind: space.defaultKind ?? "article",
+                    kind: space.defaultKind === "outline" ? "outline" : "article",
                   });
                 }}
                 onPublishGarden={(space) => {

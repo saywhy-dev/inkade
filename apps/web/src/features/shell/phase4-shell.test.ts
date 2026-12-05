@@ -147,6 +147,77 @@ describe("Phase 4 declarative shell architecture", () => {
       title: "Alpha Spec",
     });
 
+    const emptyTitleDocId = asDocumentId("doc_empty");
+    const emptyLookup = new Map([
+      [emptyTitleDocId, { title: "", kind: "article" as const }],
+    ]);
+    expect(
+      buildWorkspaceTabFromMatches(
+        [
+          {
+            params: { docId: "doc_empty" },
+            staticData: { tabKind: "doc", hasViewHeader: true, paneManaged: true },
+          },
+        ],
+        "/docs/doc_empty",
+        "",
+        t,
+        emptyLookup,
+      ),
+    ).toEqual({
+      path: "/docs/doc_empty",
+      routeKind: "doc",
+      docId: emptyTitleDocId,
+      kind: "article",
+      title: "t:tabs.untitled",
+    });
+
+    expect(
+      buildWorkspaceTabFromMatches(
+        [
+          {
+            staticData: { tabKind: "doc-new", hasViewHeader: true, paneManaged: true },
+          },
+        ],
+        "/docs/new",
+        "?draftKey=d1",
+        t,
+        docLookup,
+      ),
+    ).toEqual({
+      path: "/docs/new?draftKey=d1",
+      routeKind: "doc-new",
+      title: "t:tabs.newDraft",
+    });
+
+    const tabsStore = useWorkspaceTabsStore.getState();
+    tabsStore.resetAll();
+    tabsStore.syncRouteToActiveTab({
+      path: "/docs/new?draftKey=d1",
+      routeKind: "doc-new",
+      title: "New Draft",
+    });
+    tabsStore.openTab(
+      {
+        path: "/docs/new?draftKey=d2",
+        routeKind: "doc-new",
+        title: "New Draft",
+      },
+      { inNewTab: true },
+    );
+    expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(2);
+    useWorkspaceTabsStore.getState().promoteDraftTabToDoc("/docs/new?draftKey=d1", {
+      path: "/docs/doc_alpha",
+      routeKind: "doc",
+      docId,
+      kind: "article",
+      title: "Alpha Spec",
+    });
+    expect(useWorkspaceTabsStore.getState().tabs.map((x) => x.path)).toEqual([
+      "/docs/doc_alpha",
+      "/docs/new?draftKey=d2",
+    ]);
+
     expect(
       buildWorkspaceTabFromMatches(
         [

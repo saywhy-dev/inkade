@@ -42,7 +42,7 @@ export function DailyAgentAndStreamSection({
     markBindingReadMutation,
     openBindingTarget,
     handleOpenDocument,
-    setPromoteTarget,
+    promoteOutlineNode,
     unbindMutation,
   } = state;
 
@@ -130,7 +130,7 @@ export function DailyAgentAndStreamSection({
               onOpenBinding={openBindingTarget}
               onOpenDate={goDate}
               onOpenDocument={handleOpenDocument}
-              onPromote={setPromoteTarget}
+              onPromote={(target) => void promoteOutlineNode(target)}
               onUnbindBinding={(id) => unbindMutation.mutate(id)}
               readOnly={isReadOnly}
               rolloverDocDatesById={rolloverDocDatesById}

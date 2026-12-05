@@ -30,8 +30,13 @@ export interface WorkspaceOutlineSearchMatch {
 
 export type OutlineDeferTarget = "tomorrow" | "next_monday";
 
+export interface ProseMirrorOutlineEditorHandle {
+  readonly focusStart: () => void;
+}
+
 export interface ProseMirrorOutlineEditorProps {
   readonly documentId: DocumentId;
+  readonly editorSessionKey?: string | undefined;
   readonly rootTitle?: string | undefined;
   readonly hideRootBreadcrumbTitle?: boolean | undefined;
   readonly deferBaseDate?: string | undefined;

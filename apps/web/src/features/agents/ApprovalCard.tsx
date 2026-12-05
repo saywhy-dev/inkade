@@ -20,6 +20,7 @@ import {
   type AgentPendingApproval,
   DEFAULT_HOST_KIND,
 } from "@inkade/core";
+import { hasActiveOverlayInDom } from "../../lib/shortcuts.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
@@ -192,6 +193,7 @@ export function ApprovalCard({
       return;
     }
     if (event.key === "Escape" && !isInput) {
+      if (event.defaultPrevented || hasActiveOverlayInDom()) return;
       event.preventDefault();
       if (adjusting) {
         setAdjusting(false);

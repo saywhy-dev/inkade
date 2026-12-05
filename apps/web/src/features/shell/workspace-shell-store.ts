@@ -1,6 +1,5 @@
 import type {
   DocumentId,
-  DocumentKind,
   InkadePlaceChangedPayload,
   InkadeSaveStateChangedPayload,
   PublicSiteSourceType,
@@ -93,11 +92,6 @@ export interface WorkspaceShellState {
   readonly settingsModalSection: SettingsSectionId;
   readonly quickCaptureOpen: boolean;
   readonly quickCapturePrefill: ShellQuickCapturePrefill | null;
-  readonly newDocDialog: {
-    readonly open: boolean;
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  };
   readonly spaceDialog: {
     readonly open: boolean;
     readonly editingSpace?: Space | null | undefined;
@@ -140,11 +134,6 @@ export interface WorkspaceShellState {
   readonly setSettingsModalOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
   readonly openQuickCapture: (prefill?: ShellQuickCapturePrefill) => void;
   readonly setQuickCaptureOpen: (open: boolean) => void;
-  readonly openNewDocumentDialog: (options?: {
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  }) => void;
-  readonly setNewDocDialogOpen: (open: boolean) => void;
   readonly openCreateSpaceDialog: (options?: {
     readonly defaultParentId?: SpaceId | null | undefined;
   }) => void;
@@ -179,7 +168,6 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
   settingsModalSection: DEFAULT_SETTINGS_SECTION,
   quickCaptureOpen: false,
   quickCapturePrefill: null,
-  newDocDialog: { open: false },
   spaceDialog: { open: false },
   gardenDialog: { open: false },
   dispatchDialogTarget: null,
@@ -289,20 +277,6 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
             activeRightRail: state.activeRightRail === "ask" ? null : state.activeRightRail,
           }
         : {}),
-    })),
-
-  openNewDocumentDialog: (options) =>
-    set({
-      newDocDialog: {
-        open: true,
-        spaceId: options?.spaceId,
-        kind: options?.kind,
-      },
-    }),
-
-  setNewDocDialogOpen: (open) =>
-    set((state) => ({
-      newDocDialog: { ...state.newDocDialog, open },
     })),
 
   openCreateSpaceDialog: (options) =>
