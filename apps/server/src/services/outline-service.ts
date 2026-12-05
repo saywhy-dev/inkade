@@ -56,7 +56,12 @@ import {
   resolveOutlineNodeDocumentId,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
-import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
+import { publishDocumentEntityChanged, type EntityChange } from "../realtime/entity-events.ts";
+
+interface PendingOutlineEvent {
+  readonly doc: DocumentRecord;
+  readonly payload: EntityChange;
+}
 
 export interface OutlineServiceRepos {
   readonly tx: TransactionRunner;
@@ -282,6 +287,7 @@ export class OutlineService {
     principal: Principal,
     changedNode: OutlineNode,
     sourceDocumentId?: DocumentId,
+    pendingEvents?: PendingOutlineEvent[],
   ): Promise<boolean> {
     let syncedSourceDocument = false;
     await syncMirrorClusterForNode(this.repos, principal.workspaceId, changedNode, {
@@ -294,13 +300,18 @@ export class OutlineService {
         if (sourceDocumentId && siblingDoc.id === sourceDocumentId) {
           syncedSourceDocument = true;
         }
-        publishDocumentEntityChanged(this.sseHub, principal, siblingDoc, {
+        const payload: EntityChange = {
           entity: "outline",
           action: "updated",
           entityId: synced.id,
           relatedDocumentId: siblingDoc.id,
-        });
-        this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
+        };
+        if (pendingEvents) {
+          pendingEvents.push({ doc: siblingDoc, payload });
+        } else {
+          publishDocumentEntityChanged(this.sseHub, principal, siblingDoc, payload);
+          this.onDocumentChanged?.(principal.workspaceId, siblingDoc.id);
+        }
       },
     });
     return syncedSourceDocument;
@@ -536,14 +547,64 @@ export class OutlineService {
     return result.node;
   }
 
+  private flushPendingEvents(
+    principal: Principal,
+    pendingEvents: readonly PendingOutlineEvent[],
+  ): void {
+    for (const ev of pendingEvents) {
+      publishDocumentEntityChanged(this.sseHub, principal, ev.doc, ev.payload);
+      this.onDocumentChanged?.(principal.workspaceId, ev.doc.id);
+    }
+  }
+
+  private async resolveActiveSpawnedNode(
+    workspaceId: WorkspaceId,
+    spawnedNextNodeId: OutlineNodeId,
+  ): Promise<{ readonly doc: DocumentRecord; readonly node: OutlineNode } | null> {
+    const spawnedDocId = await this.repos.outlineRepo.findDocumentIdByNodeId(
+      workspaceId,
+      spawnedNextNodeId,
+    );
+    if (!spawnedDocId) return null;
+    const [spawnedDoc, spawnedNode] = await Promise.all([
+      this.repos.documentRepo.getDocumentById(workspaceId, spawnedDocId),
+      this.repos.outlineRepo.getOutlineNodeById(spawnedDocId, spawnedNextNodeId),
+    ]);
+    if (
+      !spawnedDoc ||
+      spawnedDoc.trashedAt !== null ||
+      !spawnedNode ||
+      spawnedNode.deletedAt !== null
+    ) {
+      return null;
+    }
+    return { doc: spawnedDoc, node: spawnedNode };
+  }
+
   private async spawnNextRecurrenceNode(
     principal: Principal,
     doc: DocumentRecord,
     updated: OutlineNode,
     allSpaces: readonly Space[],
-  ): Promise<{ readonly updatedNode: OutlineNode; readonly spawnedNextNode: OutlineNode }> {
-    const baseDate = updated.scheduledDate ?? doc.dailyDate ?? todayLocalDateString();
-    const nextDate = computeNextRecurrenceDate(baseDate, updated.recurrenceRule!);
+    pendingEvents: PendingOutlineEvent[],
+  ): Promise<{ readonly updatedNode: OutlineNode; readonly spawnedNextNode: OutlineNode | null }> {
+    const currentSource = await this.repos.outlineRepo.getOutlineNodeById(doc.id, updated.id);
+    if (!currentSource || currentSource.deletedAt !== null || currentSource.checked !== true) {
+      return { updatedNode: updated, spawnedNextNode: null };
+    }
+
+    if (currentSource.spawnedNextNodeId) {
+      const existingSpawned = await this.resolveActiveSpawnedNode(
+        principal.workspaceId,
+        currentSource.spawnedNextNodeId,
+      );
+      if (existingSpawned) {
+        return { updatedNode: currentSource, spawnedNextNode: null };
+      }
+    }
+
+    const baseDate = currentSource.scheduledDate ?? doc.dailyDate ?? todayLocalDateString();
+    const nextDate = computeNextRecurrenceDate(baseDate, currentSource.recurrenceRule!);
     let targetDoc = doc;
     if (doc.dailyDate !== null) {
       try {
@@ -561,45 +622,51 @@ export class OutlineService {
         if (canWriteTarget.allowed) {
           targetDoc = nextDaily.document;
         }
-      } catch {
-        targetDoc = doc;
+      } catch (err) {
+        if (err instanceof InkadeError && (err.code === "FORBIDDEN" || err.code === "NOT_FOUND")) {
+          targetDoc = doc;
+        } else {
+          throw err;
+        }
       }
     }
 
     const spawnedNextNode = await this.repos.outlineRepo.createOutlineNode(principal.workspaceId, {
       documentId: targetDoc.id,
-      parentNodeId: targetDoc.id === doc.id ? updated.parentNodeId : null,
-      afterNodeId: targetDoc.id === doc.id ? updated.id : undefined,
-      contentMarkdown: updated.contentMarkdown,
-      noteMarkdown: updated.noteMarkdown,
+      parentNodeId: targetDoc.id === doc.id ? currentSource.parentNodeId : null,
+      afterNodeId: targetDoc.id === doc.id ? currentSource.id : undefined,
+      contentMarkdown: currentSource.contentMarkdown,
+      noteMarkdown: currentSource.noteMarkdown,
       checked: false,
       collapsed: false,
       authorType: principal.kind === "token" ? "agent" : "human",
       authorId: principal.actorId,
-      priority: updated.priority ?? null,
+      priority: currentSource.priority ?? null,
       scheduledDate: nextDate,
-      scheduledSlot: updated.scheduledSlot ?? null,
-      scheduledStartMin: updated.scheduledStartMin ?? null,
+      scheduledSlot: currentSource.scheduledSlot ?? null,
+      scheduledStartMin: currentSource.scheduledStartMin ?? null,
       dueDate: null,
-      durationMin: updated.durationMin ?? null,
-      recurrenceRule: updated.recurrenceRule,
+      durationMin: currentSource.durationMin ?? null,
+      recurrenceRule: currentSource.recurrenceRule,
     });
 
     const linkedNode = await this.repos.outlineRepo.updateOutlineNode(
       principal.workspaceId,
       doc.id,
-      updated.id,
+      currentSource.id,
       { spawnedNextNodeId: spawnedNextNode.id },
       { actorType: principal.actorType, actorId: principal.actorId },
     );
 
-    publishDocumentEntityChanged(this.sseHub, principal, targetDoc, {
-      entity: "outline",
-      action: "created",
-      entityId: spawnedNextNode.id,
-      relatedDocumentId: targetDoc.id,
+    pendingEvents.push({
+      doc: targetDoc,
+      payload: {
+        entity: "outline",
+        action: "created",
+        entityId: spawnedNextNode.id,
+        relatedDocumentId: targetDoc.id,
+      },
     });
-    this.onDocumentChanged?.(principal.workspaceId, targetDoc.id);
 
     return { updatedNode: linkedNode, spawnedNextNode };
   }
@@ -610,49 +677,66 @@ export class OutlineService {
     previous: OutlineNode,
     updated: OutlineNode,
     allSpaces: readonly Space[],
+    pendingEvents: PendingOutlineEvent[],
   ): Promise<{ readonly updatedNode: OutlineNode; readonly deletedSpawnedNodeId: OutlineNodeId | null }> {
+    const spawnedId = previous.spawnedNextNodeId;
+    if (!spawnedId) {
+      return { updatedNode: updated, deletedSpawnedNodeId: null };
+    }
+
+    const existing = await this.resolveActiveSpawnedNode(principal.workspaceId, spawnedId);
+    if (!existing) {
+      const clearedNode = await this.repos.outlineRepo.updateOutlineNode(
+        principal.workspaceId,
+        doc.id,
+        updated.id,
+        { spawnedNextNodeId: null },
+        { actorType: principal.actorType, actorId: principal.actorId },
+      );
+      return { updatedNode: clearedNode, deletedSpawnedNodeId: null };
+    }
+
+    const canSoftDelete =
+      existing.node.checked === false &&
+      existing.node.updatedAt === existing.node.createdAt &&
+      evaluateScopeAccess(
+        principal.scope,
+        "soft_delete",
+        {
+          spaceId: existing.doc.spaceId,
+          kind: existing.doc.kind,
+          tags: existing.doc.tags,
+        },
+        allSpaces,
+      ).allowed;
+
+    if (!canSoftDelete) {
+      // Keep user-edited or completed spawned occurrence and retain spawnedNextNodeId so re-check stays duplicate-free.
+      return { updatedNode: updated, deletedSpawnedNodeId: null };
+    }
+
     let deletedSpawnedNodeId: OutlineNodeId | null = null;
     try {
-      const spawnedDocId = await resolveOutlineNodeDocumentId(
-        this.repos.outlineRepo,
+      await this.repos.outlineRepo.softDeleteOutlineNode(
         principal.workspaceId,
-        previous.spawnedNextNodeId!,
+        existing.doc.id,
+        existing.node.id,
+        { actorType: principal.actorType, actorId: principal.actorId },
       );
-      const [spawnedDoc, spawnedNode] = await Promise.all([
-        this.repos.documentRepo.getDocumentById(principal.workspaceId, spawnedDocId),
-        this.repos.outlineRepo.getOutlineNodeById(spawnedDocId, previous.spawnedNextNodeId!),
-      ]);
-      if (
-        spawnedDoc &&
-        spawnedDoc.trashedAt === null &&
-        spawnedNode &&
-        spawnedNode.deletedAt === null &&
-        spawnedNode.checked === false &&
-        spawnedNode.updatedAt === spawnedNode.createdAt &&
-        evaluateScopeAccess(
-          principal.scope,
-          "soft_delete",
-          { spaceId: spawnedDoc.spaceId, kind: spawnedDoc.kind, tags: spawnedDoc.tags },
-          allSpaces,
-        ).allowed
-      ) {
-        await this.repos.outlineRepo.softDeleteOutlineNode(
-          principal.workspaceId,
-          spawnedDoc.id,
-          spawnedNode.id,
-          { actorType: principal.actorType, actorId: principal.actorId },
-        );
-        deletedSpawnedNodeId = spawnedNode.id;
-        publishDocumentEntityChanged(this.sseHub, principal, spawnedDoc, {
+      deletedSpawnedNodeId = existing.node.id;
+      pendingEvents.push({
+        doc: existing.doc,
+        payload: {
           entity: "outline",
           action: "deleted",
-          entityId: spawnedNode.id,
-          relatedDocumentId: spawnedDoc.id,
-        });
-        this.onDocumentChanged?.(principal.workspaceId, spawnedDoc.id);
+          entityId: existing.node.id,
+          relatedDocumentId: existing.doc.id,
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof InkadeError && err.code === "NOT_FOUND")) {
+        throw err;
       }
-    } catch {
-      // Ignore if spawned instance was already removed
     }
 
     const clearedNode = await this.repos.outlineRepo.updateOutlineNode(
@@ -672,6 +756,7 @@ export class OutlineService {
     previous: OutlineNode | null | undefined,
     updatedNode: OutlineNode,
     allSpaces: readonly Space[],
+    pendingEvents: PendingOutlineEvent[],
   ): Promise<{
     readonly node: OutlineNode;
     readonly spawnedNextNode: OutlineNode | null;
@@ -687,7 +772,13 @@ export class OutlineService {
       updated.checked === true &&
       updated.recurrenceRule
     ) {
-      const spawned = await this.spawnNextRecurrenceNode(principal, doc, updated, allSpaces);
+      const spawned = await this.spawnNextRecurrenceNode(
+        principal,
+        doc,
+        updated,
+        allSpaces,
+        pendingEvents,
+      );
       updated = spawned.updatedNode;
       spawnedNextNode = spawned.spawnedNextNode;
     } else if (
@@ -702,6 +793,7 @@ export class OutlineService {
         previous,
         updated,
         allSpaces,
+        pendingEvents,
       );
       updated = undone.updatedNode;
       deletedSpawnedNodeId = undone.deletedSpawnedNodeId;
@@ -721,82 +813,95 @@ export class OutlineService {
     documentIdHint?: DocumentId,
     ctx?: ExecutionContext,
   ): Promise<UpdateOutlineNodeResult> {
-    const documentId =
-      documentIdHint ??
-      (await resolveOutlineNodeDocumentId(this.repos.outlineRepo, principal.workspaceId, nodeId));
-    const [doc, previous, allSpaces] = await Promise.all([
-      this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
-      this.repos.outlineRepo.getOutlineNodeById(documentId, nodeId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
-    assertScope(
-      principal.scope,
-      "write",
-      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-      allSpaces,
-    );
-
-    let effectiveUpdateInput = input;
-    if (input.mirrorOfNodeId !== undefined && input.mirrorOfNodeId !== null) {
-      const canonical = await this.resolveCanonicalMirrorSource(
-        principal.workspaceId,
-        input.mirrorOfNodeId,
-        new Set([nodeId]),
+    const pendingEvents: PendingOutlineEvent[] = [];
+    const { doc, result } = await this.repos.tx.runInTx(async () => {
+      const documentId =
+        documentIdHint ??
+        (await resolveOutlineNodeDocumentId(this.repos.outlineRepo, principal.workspaceId, nodeId));
+      const [activeDoc, previous, allSpaces] = await Promise.all([
+        this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
+        this.repos.outlineRepo.getOutlineNodeById(documentId, nodeId),
+        getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
+      ]);
+      assertScope(
+        principal.scope,
+        "write",
+        { spaceId: activeDoc.spaceId, kind: activeDoc.kind, tags: activeDoc.tags },
+        allSpaces,
       );
-      effectiveUpdateInput = { ...input, mirrorOfNodeId: canonical.node.id };
-    }
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
-    const updated = await this.repos.outlineRepo.updateOutlineNode(
-      principal.workspaceId,
-      documentId,
-      nodeId,
-      effectiveUpdateInput,
-      {
-        actorType: principal.actorType,
-        actorId: principal.actorId,
-        batchId: batchCtx?.batchId,
-        executionMode: batchCtx?.executionMode,
-      },
-    );
+      let effectiveUpdateInput = input;
+      if (input.mirrorOfNodeId !== undefined && input.mirrorOfNodeId !== null) {
+        const canonical = await this.resolveCanonicalMirrorSource(
+          principal.workspaceId,
+          input.mirrorOfNodeId,
+          new Set([nodeId]),
+        );
+        effectiveUpdateInput = { ...input, mirrorOfNodeId: canonical.node.id };
+      }
 
-    await this.captureOutlineRevisionAudit(
-      principal,
-      doc,
-      doc.version,
-      `Updated outline node "${nodeId}"`,
-      "outline.node.update",
-      ctx,
-    );
+      const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
+      const updated = await this.repos.outlineRepo.updateOutlineNode(
+        principal.workspaceId,
+        documentId,
+        nodeId,
+        effectiveUpdateInput,
+        {
+          actorType: principal.actorType,
+          actorId: principal.actorId,
+          batchId: batchCtx?.batchId,
+          executionMode: batchCtx?.executionMode,
+        },
+      );
 
-    publishDocumentEntityChanged(this.sseHub, principal, doc, {
-      entity: "outline",
-      action: "updated",
-      entityId: updated.id,
-      relatedDocumentId: doc.id,
+      await this.captureOutlineRevisionAudit(
+        principal,
+        activeDoc,
+        activeDoc.version,
+        `Updated outline node "${nodeId}"`,
+        "outline.node.update",
+        ctx,
+      );
+
+      pendingEvents.push({
+        doc: activeDoc,
+        payload: {
+          entity: "outline",
+          action: "updated",
+          entityId: updated.id,
+          relatedDocumentId: activeDoc.id,
+        },
+      });
+
+      const {
+        node: updatedWithRecurrence,
+        spawnedNextNode,
+        deletedSpawnedNodeId,
+      } = await this.reconcileRecurrenceOnUpdate(
+        principal,
+        activeDoc,
+        previous,
+        updated,
+        allSpaces,
+        pendingEvents,
+      );
+
+      await this.syncMirrorCluster(principal, updatedWithRecurrence, undefined, pendingEvents);
+
+      return {
+        doc: activeDoc,
+        result: {
+          node: updatedWithRecurrence,
+          ...(spawnedNextNode ? { spawnedNextNode } : {}),
+          ...(deletedSpawnedNodeId ? { deletedSpawnedNodeId } : {}),
+        },
+      };
     });
-    this.onDocumentChanged?.(principal.workspaceId, doc.id);
 
-    const {
-      node: updatedWithRecurrence,
-      spawnedNextNode,
-      deletedSpawnedNodeId,
-    } = await this.reconcileRecurrenceOnUpdate(
-      principal,
-      doc,
-      previous,
-      updated,
-      allSpaces,
-    );
-
-    await this.syncMirrorCluster(principal, updatedWithRecurrence);
+    this.flushPendingEvents(principal, pendingEvents);
     await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
-    return {
-      node: updatedWithRecurrence,
-      ...(spawnedNextNode ? { spawnedNextNode } : {}),
-      ...(deletedSpawnedNodeId ? { deletedSpawnedNodeId } : {}),
-    };
+    return result;
   }
 
   async moveNode(
@@ -994,109 +1099,127 @@ export class OutlineService {
       throw new InkadeError("VALIDATION_ERROR", "documentId is required for outline batch mutation");
     }
 
-    const [doc, allSpaces] = await Promise.all([
-      this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
-      getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
-    ]);
+    const pendingEvents: PendingOutlineEvent[] = [];
+    const batchResult = await this.repos.tx.runInTx(async () => {
+      const [doc, allSpaces] = await Promise.all([
+        this.getActiveDocumentOrThrow(principal.workspaceId, documentId),
+        getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId),
+      ]);
 
-    const requiredActions = new Set<ScopeAction>();
-    for (const op of input.operations) {
-      if (op.op === "delete") requiredActions.add("soft_delete");
-      else if (op.op === "update" || op.op === "move") requiredActions.add("write");
-      else requiredActions.add("append");
-    }
+      const requiredActions = new Set<ScopeAction>();
+      for (const op of input.operations) {
+        if (op.op === "delete") requiredActions.add("soft_delete");
+        else if (op.op === "update" || op.op === "move") requiredActions.add("write");
+        else requiredActions.add("append");
+      }
 
-    for (const action of requiredActions) {
-      assertScope(
-        principal.scope,
-        action,
-        { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-        allSpaces,
-      );
-    }
+      for (const action of requiredActions) {
+        assertScope(
+          principal.scope,
+          action,
+          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          allSpaces,
+        );
+      }
 
-    const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
-    const { result: initialResult, updatedTransitions } = await batchMutateOutlineWithTransitionsInTx(
-      this.repos,
-      principal.workspaceId,
-      doc,
-      input.operations,
-      {
-        actorType: principal.kind === "token" ? "agent" : "human",
-        actorId: principal.actorId,
-        batchId: batchCtx?.batchId,
-        executionMode: batchCtx?.executionMode,
-      },
-    );
+      const batchCtx = this.auditService?.ensureActiveBatchContext(principal, ctx);
+      const { result: initialResult, updatedTransitions } =
+        await batchMutateOutlineWithTransitionsInTx(
+          this.repos,
+          principal.workspaceId,
+          doc,
+          input.operations,
+          {
+            actorType: principal.kind === "token" ? "agent" : "human",
+            actorId: principal.actorId,
+            batchId: batchCtx?.batchId,
+            executionMode: batchCtx?.executionMode,
+          },
+        );
 
-    await this.captureOutlineRevisionAudit(
-      principal,
-      doc,
-      doc.version,
-      `Batch mutated outline (${input.operations.length} ops)`,
-      "outline.batch_mutate",
-      ctx,
-    );
-
-    const extraCreated: OutlineNode[] = [];
-    const extraDeletedIds: OutlineNodeId[] = [];
-    const updatedOverrides = new Map<OutlineNodeId, OutlineNode>();
-    const initialNodeIds = new Set(initialResult.nodes.map((n) => n.id));
-    let needsLocalNodesRefresh = false;
-
-    for (const transition of updatedTransitions) {
-      const reconciled = await this.reconcileRecurrenceOnUpdate(
+      await this.captureOutlineRevisionAudit(
         principal,
         doc,
-        transition.previous,
-        transition.updated,
-        allSpaces,
+        doc.version,
+        `Batch mutated outline (${input.operations.length} ops)`,
+        "outline.batch_mutate",
+        ctx,
       );
-      if (reconciled.node !== transition.updated) {
-        updatedOverrides.set(reconciled.node.id, reconciled.node);
-        needsLocalNodesRefresh = true;
-      }
-      if (reconciled.spawnedNextNode && reconciled.spawnedNextNode.documentId === doc.id) {
-        extraCreated.push(reconciled.spawnedNextNode);
-        needsLocalNodesRefresh = true;
-      }
-      if (reconciled.deletedSpawnedNodeId && initialNodeIds.has(reconciled.deletedSpawnedNodeId)) {
-        extraDeletedIds.push(reconciled.deletedSpawnedNodeId);
-        needsLocalNodesRefresh = true;
-      }
-    }
 
-    const reconciledUpdated = initialResult.updated.map(
-      (node) => updatedOverrides.get(node.id) ?? node,
-    );
-    for (const node of [...initialResult.created, ...reconciledUpdated]) {
-      if (await this.syncMirrorCluster(principal, node, doc.id)) {
-        needsLocalNodesRefresh = true;
-      }
-    }
+      const extraCreated: OutlineNode[] = [];
+      const extraDeletedIds: OutlineNodeId[] = [];
+      const updatedOverrides = new Map<OutlineNodeId, OutlineNode>();
+      const initialNodeIds = new Set(initialResult.nodes.map((n) => n.id));
+      let needsLocalNodesRefresh = false;
 
-    publishDocumentEntityChanged(this.sseHub, principal, doc, {
-      entity: "outline",
-      action: "batch_mutated",
-      entityId: initialResult.documentId,
-      relatedDocumentId: doc.id,
+      for (const transition of updatedTransitions) {
+        const reconciled = await this.reconcileRecurrenceOnUpdate(
+          principal,
+          doc,
+          transition.previous,
+          transition.updated,
+          allSpaces,
+          pendingEvents,
+        );
+        if (reconciled.node !== transition.updated) {
+          updatedOverrides.set(reconciled.node.id, reconciled.node);
+          needsLocalNodesRefresh = true;
+        }
+        if (reconciled.spawnedNextNode && reconciled.spawnedNextNode.documentId === doc.id) {
+          extraCreated.push(reconciled.spawnedNextNode);
+          needsLocalNodesRefresh = true;
+        }
+        if (
+          reconciled.deletedSpawnedNodeId &&
+          initialNodeIds.has(reconciled.deletedSpawnedNodeId)
+        ) {
+          extraDeletedIds.push(reconciled.deletedSpawnedNodeId);
+          needsLocalNodesRefresh = true;
+        }
+      }
+
+      const reconciledUpdated = initialResult.updated.map(
+        (node) => updatedOverrides.get(node.id) ?? node,
+      );
+      for (const node of [...initialResult.created, ...reconciledUpdated]) {
+        if (await this.syncMirrorCluster(principal, node, doc.id, pendingEvents)) {
+          needsLocalNodesRefresh = true;
+        }
+      }
+
+      pendingEvents.push({
+        doc,
+        payload: {
+          entity: "outline",
+          action: "batch_mutated",
+          entityId: initialResult.documentId,
+          relatedDocumentId: doc.id,
+        },
+      });
+
+      if (!needsLocalNodesRefresh) {
+        return initialResult;
+      }
+
+      const refreshedNodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
+      const refreshedById = new Map(refreshedNodes.map((n) => [n.id, n]));
+      return {
+        ...initialResult,
+        created: [...initialResult.created, ...extraCreated],
+        updated: reconciledUpdated.map((node) => refreshedById.get(node.id) ?? node),
+        deletedIds: [...initialResult.deletedIds, ...extraDeletedIds],
+        nodes: refreshedNodes,
+      };
     });
-    this.onDocumentChanged?.(principal.workspaceId, doc.id);
-    await this.wakeService?.claimUnownedForDocumentWrite(principal, doc.id, ctx?.bridgeContext);
 
-    if (!needsLocalNodesRefresh) {
-      return initialResult;
-    }
+    this.flushPendingEvents(principal, pendingEvents);
+    await this.wakeService?.claimUnownedForDocumentWrite(
+      principal,
+      batchResult.documentId,
+      ctx?.bridgeContext,
+    );
 
-    const refreshedNodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
-    const refreshedById = new Map(refreshedNodes.map((n) => [n.id, n]));
-    return {
-      ...initialResult,
-      created: [...initialResult.created, ...extraCreated],
-      updated: reconciledUpdated.map((node) => refreshedById.get(node.id) ?? node),
-      deletedIds: [...initialResult.deletedIds, ...extraDeletedIds],
-      nodes: refreshedNodes,
-    };
+    return batchResult;
   }
 
   async restoreRevisionSnapshot(

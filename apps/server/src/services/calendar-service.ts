@@ -101,9 +101,40 @@ function sanitizeTimeZone(tz: string | null | undefined): string {
   }
 }
 
+type CachedEventInput = Omit<
+  CalendarEventCacheRecord,
+  "id" | "subscriptionId" | "workspaceId" | "updatedAt"
+>;
+
+function computeEventDurationMs(
+  ev: Pick<IcsEvent, "start" | "end" | "duration">,
+  fallbackDurationMs?: number,
+): number {
+  const allDay = ev.start?.type === "DATE";
+  if (ev.end?.date && ev.start?.date) {
+    return Math.max(60_000, ev.end.date.getTime() - ev.start.date.getTime());
+  }
+  if (ev.duration) {
+    return allDay ? 24 * 60 * 60 * 1000 : durationToMilliseconds(ev.duration);
+  }
+  if (fallbackDurationMs !== undefined) {
+    return fallbackDurationMs;
+  }
+  return allDay ? 24 * 60 * 60 * 1000 : durationToMilliseconds(undefined);
+}
+
+function formatRecurrenceKey(date: Date, allDay: boolean): string {
+  const iso = Temporal.Instant.from(date.toISOString()).toString();
+  return allDay ? iso.slice(0, 10) : iso;
+}
+
 function parseIcsEventToCacheRecord(
   ev: IcsEvent,
-): Omit<CalendarEventCacheRecord, "id" | "subscriptionId" | "workspaceId" | "updatedAt"> | null {
+  options?: {
+    readonly forceNonRecurring?: boolean | undefined;
+    readonly fallbackDurationMs?: number | undefined;
+  },
+): CachedEventInput | null {
   if (!ev.uid || !ev.start?.date) return null;
   const allDay = ev.start.type === "DATE";
   const startIso = ev.start.date.toISOString();
@@ -111,21 +142,15 @@ function parseIcsEventToCacheRecord(
   if (ev.end?.date) {
     endIso = ev.end.date.toISOString();
   } else {
-    const durMs = allDay
-      ? 24 * 60 * 60 * 1000
-      : durationToMilliseconds(ev.duration ?? undefined);
+    const durMs = computeEventDurationMs(ev, options?.fallbackDurationMs);
     endIso = new Date(ev.start.date.getTime() + durMs).toISOString();
   }
 
-  const exdates = (ev.exceptionDates ?? [])
-    .map((d) =>
-      d.date
-        ? allDay
-          ? d.date.toISOString().slice(0, 10)
-          : Temporal.Instant.from(d.date.toISOString()).toString()
-        : null,
-    )
-    .filter((v): v is string => Boolean(v));
+  const exdates = options?.forceNonRecurring
+    ? []
+    : (ev.exceptionDates ?? [])
+        .map((d) => (d.date ? formatRecurrenceKey(d.date, allDay) : null))
+        .filter((v): v is string => Boolean(v));
 
   return {
     uid: ev.uid,
@@ -136,9 +161,148 @@ function parseIcsEventToCacheRecord(
     endAt: endIso,
     allDay,
     timezone: ev.start.local?.timezone ?? null,
-    rrule: serializeIcsRrule(ev.recurrenceRule),
+    rrule: options?.forceNonRecurring ? null : serializeIcsRrule(ev.recurrenceRule),
     exdates,
   };
+}
+
+interface WinningRecurrenceOverride {
+  readonly uid: string;
+  readonly recKey: string;
+  readonly thisAndFuture: boolean;
+  readonly event: IcsEvent;
+}
+
+function pickHigherSequenceEvent(existing: IcsEvent | undefined, candidate: IcsEvent): IcsEvent {
+  if (!existing) return candidate;
+  const existingSeq = existing.sequence ?? 0;
+  const candidateSeq = candidate.sequence ?? 0;
+  return candidateSeq >= existingSeq ? candidate : existing;
+}
+
+function buildCalendarEventCacheRecords(icsEvents: readonly IcsEvent[]): CachedEventInput[] {
+  const mastersByUid = new Map<string, IcsEvent>();
+  const rawOverrides: IcsEvent[] = [];
+
+  for (const ev of icsEvents) {
+    if (!ev.uid) continue;
+    if (ev.recurrenceId?.value.date) {
+      rawOverrides.push(ev);
+    } else if (ev.start?.date) {
+      mastersByUid.set(ev.uid, pickHigherSequenceEvent(mastersByUid.get(ev.uid), ev));
+    }
+  }
+
+  const overridesByKey = new Map<string, WinningRecurrenceOverride>();
+  for (const ev of rawOverrides) {
+    const master = mastersByUid.get(ev.uid);
+    const isAllDayKey = master?.start?.type === "DATE" || ev.recurrenceId!.value.type === "DATE";
+    const recKey = formatRecurrenceKey(ev.recurrenceId!.value.date, isAllDayKey);
+    const mapKey = `${ev.uid}\u0000${recKey}`;
+    const prev = overridesByKey.get(mapKey);
+    const winner = pickHigherSequenceEvent(prev?.event, ev);
+    overridesByKey.set(mapKey, {
+      uid: ev.uid,
+      recKey,
+      thisAndFuture: ev.recurrenceId?.range === "THISANDFUTURE",
+      event: winner,
+    });
+  }
+
+  const overrideExdatesByUid = new Map<string, string[]>();
+  for (const ov of overridesByKey.values()) {
+    const token = ov.thisAndFuture ? `SINCE:${ov.recKey}` : ov.recKey;
+    const list = overrideExdatesByUid.get(ov.uid);
+    if (list) list.push(token);
+    else overrideExdatesByUid.set(ov.uid, [token]);
+  }
+
+  const records: CachedEventInput[] = [];
+  const cancelledMasterUids = new Set<string>();
+
+  for (const master of mastersByUid.values()) {
+    if (master.status === "CANCELLED") {
+      cancelledMasterUids.add(master.uid);
+      continue;
+    }
+    const baseRecord = parseIcsEventToCacheRecord(master);
+    if (!baseRecord) continue;
+    const extraExdates = overrideExdatesByUid.get(master.uid) ?? [];
+    const mergedExdates =
+      extraExdates.length > 0
+        ? Array.from(new Set([...baseRecord.exdates, ...extraExdates]))
+        : baseRecord.exdates;
+    records.push({ ...baseRecord, exdates: mergedExdates });
+  }
+
+  for (const ov of overridesByKey.values()) {
+    if (cancelledMasterUids.has(ov.uid)) continue;
+    if (ov.event.status === "CANCELLED") continue;
+    const master = mastersByUid.get(ov.uid);
+    const fallbackDurationMs = master ? computeEventDurationMs(master) : undefined;
+    const record = parseIcsEventToCacheRecord(ov.event, {
+      forceNonRecurring: true,
+      fallbackDurationMs,
+    });
+    if (record) {
+      records.push(record);
+    }
+  }
+
+  return records;
+}
+
+interface ParsedExdates {
+  readonly exactKeys: ReadonlySet<string>;
+  readonly sinceCutoffs: readonly { readonly instant: Temporal.Instant; readonly date: string }[];
+}
+
+function parseExdates(rawExdates: readonly string[], allDay: boolean): ParsedExdates {
+  const exactKeys = new Set<string>();
+  const sinceCutoffs: Array<{ readonly instant: Temporal.Instant; readonly date: string }> = [];
+  for (const rawEx of rawExdates) {
+    if (rawEx.startsWith("SINCE:")) {
+      const rawSince = rawEx.slice("SINCE:".length);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(rawSince)) {
+        sinceCutoffs.push({
+          instant: parseWindowBoundary(rawSince, false),
+          date: rawSince,
+        });
+      } else {
+        try {
+          const inst = Temporal.Instant.from(rawSince);
+          sinceCutoffs.push({ instant: inst, date: inst.toString().slice(0, 10) });
+        } catch {
+          // ignore malformed SINCE cutoff
+        }
+      }
+      continue;
+    }
+    if (allDay || /^\d{4}-\d{2}-\d{2}$/.test(rawEx)) {
+      exactKeys.add(rawEx.slice(0, 10));
+    } else {
+      try {
+        exactKeys.add(Temporal.Instant.from(rawEx).toString());
+      } catch {
+        exactKeys.add(rawEx);
+      }
+    }
+  }
+  return { exactKeys, sinceCutoffs };
+}
+
+function isOccurrenceExcluded(
+  occInstant: Temporal.Instant,
+  occKey: string,
+  allDay: boolean,
+  parsedExdates: ParsedExdates,
+): boolean {
+  if (parsedExdates.exactKeys.has(occKey)) {
+    return true;
+  }
+  return parsedExdates.sinceCutoffs.some((cutoff) =>
+    allDay ? occKey >= cutoff.date : Temporal.Instant.compare(occInstant, cutoff.instant) >= 0,
+  );
 }
 
 export interface CalendarServiceRepos {
@@ -316,9 +480,7 @@ export class CalendarService {
       }
 
       const parsed = convertIcsCalendar(undefined, rawText);
-      const eventRecords = (parsed.events ?? [])
-        .map(parseIcsEventToCacheRecord)
-        .filter((ev): ev is NonNullable<typeof ev> => ev !== null);
+      const eventRecords = buildCalendarEventCacheRecords(parsed.events ?? []);
 
       await this.repos.calendarRepo.replaceCalendarEventsCache(
         principal.workspaceId,
@@ -374,6 +536,21 @@ export class CalendarService {
       onlyEnabledSubscriptions: true,
     });
 
+    const uidRecordCounts = new Map<string, number>();
+    for (const ev of cached) {
+      const uidKey = `${ev.subscriptionId}\u0000${ev.uid}`;
+      uidRecordCounts.set(uidKey, (uidRecordCounts.get(uidKey) ?? 0) + 1);
+    }
+    const emittedInstanceIds = new Set<string>();
+    const allocateUniqueInstanceId = (baseId: string, fallbackSuffix: string): string => {
+      let id = baseId;
+      if (emittedInstanceIds.has(id)) {
+        id = `${baseId}_${fallbackSuffix}`;
+      }
+      emittedInstanceIds.add(id);
+      return id;
+    };
+
     const instances: CalendarEventInstance[] = [];
 
     for (const ev of cached) {
@@ -384,14 +561,20 @@ export class CalendarService {
         endInstant.epochMilliseconds - startInstant.epochMilliseconds,
       );
       const durationNs = BigInt(durationMs) * 1_000_000n;
+      const uidRecordCount = uidRecordCounts.get(`${ev.subscriptionId}\u0000${ev.uid}`) ?? 1;
+      const startKey = ev.allDay ? ev.startAt.slice(0, 10) : startInstant.toString();
 
       if (!ev.rrule) {
         if (
           Temporal.Instant.compare(endInstant, windowStart) > 0 &&
           Temporal.Instant.compare(startInstant, windowEnd) < 0
         ) {
+          const baseId =
+            uidRecordCount > 1
+              ? `${ev.subscriptionId}_${ev.uid}_${startKey}`
+              : `${ev.subscriptionId}_${ev.uid}`;
           instances.push({
-            id: `${ev.subscriptionId}_${ev.uid}`,
+            id: allocateUniqueInstanceId(baseId, ev.id),
             eventId: ev.id,
             subscriptionId: ev.subscriptionId,
             subscriptionName: ev.subscriptionName,
@@ -411,6 +594,8 @@ export class CalendarService {
         continue;
       }
 
+      const parsedExdates = parseExdates(ev.exdates, ev.allDay);
+
       try {
         const tz = sanitizeTimeZone(ev.timezone);
         const dtstartStamp = formatZonedCompactStamp(ev.startAt, tz);
@@ -422,16 +607,6 @@ export class CalendarService {
         ).toZonedDateTimeISO(tz);
         const searchBefore = windowEnd.toZonedDateTimeISO(tz);
         const occurrences = rule.between(searchAfter, searchBefore, true);
-        const exdateSet = new Set(
-          ev.exdates.map((rawEx) => {
-            if (ev.allDay || /^\d{4}-\d{2}-\d{2}$/.test(rawEx)) return rawEx.slice(0, 10);
-            try {
-              return Temporal.Instant.from(rawEx).toString();
-            } catch {
-              return rawEx;
-            }
-          }),
-        );
 
         for (let i = 0; i < occurrences.length && i < MAX_RRULE_INSTANCES_PER_EVENT; i++) {
           const occInstant = occurrences[i]!.toInstant();
@@ -445,11 +620,11 @@ export class CalendarService {
             continue;
           }
           const occKey = ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString();
-          if (exdateSet.has(occKey)) {
+          if (isOccurrenceExcluded(occInstant, occKey, ev.allDay, parsedExdates)) {
             continue;
           }
           instances.push({
-            id: `${ev.subscriptionId}_${ev.uid}_${occKey}`,
+            id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}_${occKey}`, ev.id),
             eventId: ev.id,
             subscriptionId: ev.subscriptionId,
             subscriptionName: ev.subscriptionName,
@@ -467,13 +642,14 @@ export class CalendarService {
           });
         }
       } catch {
-        // Fallback: if RRULE failed to parse, emit the base DTSTART occurrence if inside window
+        // Fallback: if RRULE failed to parse, emit the base DTSTART occurrence if inside window and not excluded
         if (
+          !isOccurrenceExcluded(startInstant, startKey, ev.allDay, parsedExdates) &&
           Temporal.Instant.compare(endInstant, windowStart) > 0 &&
           Temporal.Instant.compare(startInstant, windowEnd) < 0
         ) {
           instances.push({
-            id: `${ev.subscriptionId}_${ev.uid}`,
+            id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}`, ev.id),
             eventId: ev.id,
             subscriptionId: ev.subscriptionId,
             subscriptionName: ev.subscriptionName,

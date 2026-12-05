@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  appendMarkdownTaskLine,
   appendMarkdownTaskLineSafe,
   extractMarkdownTasks,
   removeMarkdownTaskLine,
@@ -79,17 +78,18 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
 
   test("appends clean GFM tasks and preserves CRLF line endings", () => {
     const crlf = "# Spec\r\n\r\n- [ ] Existing\r\n";
-    const appended = appendMarkdownTaskLine(crlf, {
+    const appended = appendMarkdownTaskLineSafe(crlf, {
       title: "Ship Phase 41",
       scheduledDate: "2026-11-26",
       scheduledStartMin: 600,
       durationMin: 60,
       priority: "p1",
     });
+    expect(appended.closedUnclosedFence).toBe(false);
     expect(appended.markdown).toBe(
       "# Spec\r\n\r\n- [ ] Existing\r\n- [ ] Ship Phase 41 📅2026-11-26 ⏰10:00-11:00 !p1\r\n",
     );
-    expect(appended.createdTask.title).toBe("Ship Phase 41");
+    expect(appended.createdTask?.title).toBe("Ship Phase 41");
   });
 
   test("extracts and updates blockquote tasks without duplicating metadata-only tokens", () => {

@@ -553,29 +553,3 @@ export function removeMarkdownTaskLine(
     removedTask: target,
   };
 }
-
-/**
- * Appends a clean GFM task item line to an existing Markdown document.
- * @deprecated Prefer `appendMarkdownTaskLineSafe` in new code; removed after task-service migration.
- */
-export function appendMarkdownTaskLine(
-  markdown: string,
-  input: AppendMarkdownTaskSafeInput,
-): { readonly markdown: string; readonly createdTask: ExtractedMarkdownTask } {
-  const usesCrlf = markdown.includes("\r\n");
-  const eol = usesCrlf ? "\r\n" : "\n";
-  const tokens = buildMetadataSuffix({
-    scheduledDate: input.scheduledDate ?? null,
-    scheduledStartMin: input.scheduledStartMin ?? null,
-    durationMin: input.durationMin ?? null,
-    dueDate: input.dueDate ?? null,
-    priority: input.priority ?? null,
-    recurrenceRule: input.recurrenceRule ?? null,
-  });
-  const line = `- [${input.completed ? "x" : " "}] ${[input.title.trim(), ...tokens].join(" ")}`;
-  const trimmedTail = markdown.replace(/\s+$/, "");
-  const nextMarkdown = trimmedTail ? `${trimmedTail}${eol}${line}${eol}` : `${line}${eol}`;
-  const tasks = extractMarkdownTasks(nextMarkdown);
-  const createdTask = tasks[tasks.length - 1]!;
-  return { markdown: nextMarkdown, createdTask };
-}
