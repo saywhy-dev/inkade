@@ -6,6 +6,7 @@ import {
   parseMarkdownWithFrontmatter,
   renderOutlineNodesToMarkdown,
   serializeMarkdownWithFrontmatter,
+  stripMarkdownSpeakerNotes,
   type DocxExportMediaAsset,
   type DocumentId,
   type DocumentRecord,
@@ -49,6 +50,17 @@ function buildSpacePathMap(spaces: readonly Space[]): Map<SpaceId, string> {
   return memo;
 }
 
+/**
+ * DOCX parsing uses `remark-frontmatter`, so a leading `---` thematic break
+ * in the body would otherwise be misread up to the next `---` as a `yaml` node
+ * and dropped. Converting only that leading divider to `***` emits the exact
+ * same `thematicBreak` node while keeping all content intact.
+ */
+function prepareMarkdownForDocx(markdown: string): string {
+  const withoutNotes = stripMarkdownSpeakerNotes(markdown).trimStart();
+  return withoutNotes.replace(/^---(?=[ \t]*(?:\r?\n|$))/, "***");
+}
+
 function formatDocumentWithFrontmatter(
   doc: DocumentRecord,
   spacePath: string,
@@ -56,8 +68,9 @@ function formatDocumentWithFrontmatter(
   schemaFields: readonly PropertyFieldDefinition[] = [],
 ): string {
   const { frontmatter, keyOrder } = buildDocumentExportFrontmatter(doc, spacePath, schemaFields);
+  const parsedExisting = parseMarkdownWithFrontmatter(doc.contentMarkdown);
 
-  let body = doc.contentMarkdown.trimEnd();
+  let body = parsedExisting.bodyMarkdown.trimEnd();
   if (doc.kind === "outline") {
     const renderedOutline = renderOutlineNodesToMarkdown(outlineNodes);
     if (renderedOutline) {
@@ -68,7 +81,10 @@ function formatDocumentWithFrontmatter(
   return serializeMarkdownWithFrontmatter({
     bodyMarkdown: body,
     frontmatter,
-    existingMarkdown: doc.contentMarkdown,
+    existingMarkdown:
+      parsedExisting.hasFrontmatter && parsedExisting.warnings.length === 0
+        ? doc.contentMarkdown
+        : undefined,
     keyOrder,
   });
 }
@@ -100,13 +116,14 @@ export class ExportService {
         body = body ? `${body}\n\n${renderedOutline}` : renderedOutline;
       }
     }
+    const docxMarkdown = prepareMarkdownForDocx(body);
 
     const media: DocxExportMediaAsset[] = [];
-    if (this.attachmentService && body.includes("/api/v1/attachments/")) {
+    if (this.attachmentService && docxMarkdown.includes("/api/v1/attachments/")) {
       const seenUrls = new Set<string>();
       const attUrlRegex =
         /(?:https?:\/\/[^/\s)"']+)?(\/api\/v1\/attachments\/([a-zA-Z0-9_-]+)\/download)/g;
-      for (const match of body.matchAll(attUrlRegex)) {
+      for (const match of docxMarkdown.matchAll(attUrlRegex)) {
         const fullOrPathUrl = match[0];
         const rawAttId = match[2];
         if (!fullOrPathUrl || !rawAttId || seenUrls.has(fullOrPathUrl)) continue;
@@ -130,7 +147,7 @@ export class ExportService {
 
     const { bytes } = await buildDocxBytesFromMarkdown({
       title: doc.title,
-      markdown: body,
+      markdown: docxMarkdown,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
       media,

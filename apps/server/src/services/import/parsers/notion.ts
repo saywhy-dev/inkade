@@ -8,7 +8,7 @@ import {
   stripNotionUuidSuffix,
 } from "@inkade/core";
 import { coerceCsvCellValue, inferCsvPropertySchema } from "../csv-schema.ts";
-import { guessMimeType } from "../payload.ts";
+import { expandNestedZipEntries, guessMimeType } from "../payload.ts";
 import type {
   ParsedImportAttachmentCandidate,
   ParsedImportBundle,
@@ -27,12 +27,13 @@ export function parseNotionBundle(
   entries: readonly ZipEntryFile[],
   defaultTags: readonly string[],
 ): ParsedImportBundle {
+  const resolvedEntries = expandNestedZipEntries(entries);
   const docs: ParsedImportDocCandidate[] = [];
   const attachments: ParsedImportAttachmentCandidate[] = [];
   const schemas: ParsedSchemaFieldPlan[] = [];
   const warnings: string[] = [];
 
-  for (const entry of entries) {
+  for (const entry of resolvedEntries) {
     const ext = extname(entry.path).toLowerCase();
     const folderSegments = stripNotionFolderSegments(entry.path);
 
