@@ -14,6 +14,15 @@ export interface SidebarHoverPeekProps {
   readonly className?: string | undefined;
 }
 
+function hasActivePortaledPopup(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(
+    document.querySelector(
+      '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [data-control-family="popup"][data-open], [data-inkade-ui-overlay="true"]',
+    ),
+  );
+}
+
 /** 120ms edge-hover peek shell with inert offscreen content (0 store, 0 router). */
 export function SidebarHoverPeek({
   enabled,
@@ -38,6 +47,9 @@ export function SidebarHoverPeek({
       clearTimer();
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
+        if (!openNext && hasActivePortaledPopup()) {
+          return;
+        }
         onOpenChange(openNext);
       }, delayMs);
     },
@@ -51,6 +63,19 @@ export function SidebarHoverPeek({
       onOpenChange(false);
     }
   }, [enabled, onOpenChange]);
+
+  useEffect(() => {
+    if (!enabled || !open || typeof window === "undefined") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (hasActivePortaledPopup()) return;
+      event.preventDefault();
+      clearTimer();
+      onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearTimer, enabled, onOpenChange, open]);
 
   if (!enabled) return null;
 
@@ -77,8 +102,23 @@ export function SidebarHoverPeek({
         data-open={open ? "true" : "false"}
         data-slot="sidebar-hover-peek"
         inert={!open ? true : undefined}
+        onBlurCapture={(event) => {
+          const nextTarget = event.relatedTarget as Node | null;
+          if (nextTarget && event.currentTarget.contains(nextTarget)) return;
+          if (!hasActivePortaledPopup()) {
+            schedulePeek(false, closeDelayMs);
+          }
+        }}
+        onFocusCapture={() => {
+          clearTimer();
+          if (!open) onOpenChange(true);
+        }}
         onMouseEnter={clearTimer}
-        onMouseLeave={() => schedulePeek(false, closeDelayMs)}
+        onMouseLeave={() => {
+          if (!hasActivePortaledPopup()) {
+            schedulePeek(false, closeDelayMs);
+          }
+        }}
       >
         {children}
       </aside>
