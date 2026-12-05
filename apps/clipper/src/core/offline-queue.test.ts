@@ -11,6 +11,7 @@ import {
   formatClipperQueueItemAsMarkdown,
   isRetryableNetworkError,
   listClipperDeadLetterItems,
+  listClipperEvictedItems,
   retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "./offline-queue.ts";
@@ -276,6 +277,19 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
     expect(
       stored.filter((item) => item.status === "dead_letter").map((item) => item.label),
     ).toEqual(["Dead 3"]);
+    expect(
+      stored.filter((item) => item.status === "evicted").map((item) => item.label),
+    ).toEqual(["Dead 1", "Dead 2"]);
+    expect((await listClipperEvictedItems()).map((item) => item.label)).toEqual(["Dead 1", "Dead 2"]);
+    expect(countClipperQueueBuckets(stored)).toMatchObject({
+      activeCount: 1,
+      deadLetterCount: 1,
+      evictedCount: 2,
+    });
     expect(stored.find((item) => item.label === "Active")?.status).toBe("retry_wait");
+
+    // Non-positive caps normalize to default instead of dropping or uncapping items.
+    await flushOfflineQueue(throttledClient, { maxDeadLetterItems: 0, now: 1 });
+    expect((await listClipperDeadLetterItems()).map((item) => item.label)).toEqual(["Dead 3"]);
   });
 });

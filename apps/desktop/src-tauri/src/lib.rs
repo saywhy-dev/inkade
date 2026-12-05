@@ -154,7 +154,8 @@ fn apply_quick_capture_shortcut<R: Runtime>(
 
     let previous_shortcut = guard.parse::<Shortcut>().ok();
     if previous_shortcut == Some(next_shortcut) {
-        // Already the live hotkey: re-registering would fail as a duplicate.
+        // Already the live hotkey: keep alias normalization updated without re-registering.
+        *guard = accelerator.to_string();
         return Ok(());
     }
 

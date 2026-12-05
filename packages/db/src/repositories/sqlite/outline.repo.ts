@@ -69,9 +69,9 @@ export class SqliteOutlineRepo implements OutlineRepo {
     this.unboundMirrorLinks.set(sourceNodeId, pending);
   }
 
-  private reattachUnboundMirrorsSync(sourceNodeId: string, ts: string): void {
+  private reattachUnboundMirrorsSync(sourceNodeId: string, ts: string): (() => void) | null {
     const pending = this.unboundMirrorLinks.get(sourceNodeId);
-    if (!pending) return;
+    if (!pending) return null;
     for (const mirrorNodeId of pending) {
       this.ctx.db
         .update(outlineNodes)
@@ -85,7 +85,9 @@ export class SqliteOutlineRepo implements OutlineRepo {
         )
         .run();
     }
-    this.unboundMirrorLinks.delete(sourceNodeId);
+    return () => {
+      this.unboundMirrorLinks.delete(sourceNodeId);
+    };
   }
 
   listOutlineNodes(documentId: string, options?: ListOutlineNodesOptions): Promise<readonly OutlineNode[]> {
@@ -356,20 +358,28 @@ export class SqliteOutlineRepo implements OutlineRepo {
         this.ctx.db.update(outlineNodes).set({ deletedAt: ts, updatedAt: ts }).where(inArray(outlineNodes.id, chunk)).run();
       }
       // Mirrors pointing into the deleted subtree would dangle; unbind them so live nodes stay valid.
+      const pendingUnbinds: Array<{ sourceNodeId: string; mirrorNodeId: string }> = [];
       for (const chunk of chunkIdsForInArray(subtreeIds)) {
         const affected = this.ctx.db
           .select({ id: outlineNodes.id, mirrorOfNodeId: outlineNodes.mirrorOfNodeId })
           .from(outlineNodes)
           .where(and(inArray(outlineNodes.mirrorOfNodeId, chunk), isNull(outlineNodes.deletedAt)))
           .all();
+        if (affected.length === 0) continue;
+        const affectedIds: string[] = [];
         for (const row of affected) {
-          if (row.mirrorOfNodeId) this.rememberUnboundMirror(row.mirrorOfNodeId, row.id);
+          affectedIds.push(row.id);
+          if (row.mirrorOfNodeId) {
+            pendingUnbinds.push({ sourceNodeId: row.mirrorOfNodeId, mirrorNodeId: row.id });
+          }
         }
-        this.ctx.db
-          .update(outlineNodes)
-          .set({ mirrorOfNodeId: null, updatedAt: ts })
-          .where(and(inArray(outlineNodes.mirrorOfNodeId, chunk), isNull(outlineNodes.deletedAt)))
-          .run();
+        for (const idChunk of chunkIdsForInArray(affectedIds)) {
+          this.ctx.db
+            .update(outlineNodes)
+            .set({ mirrorOfNodeId: null, updatedAt: ts })
+            .where(inArray(outlineNodes.id, idChunk))
+            .run();
+        }
       }
       for (const id of subtreeIds) {
         this.ctx.sqlite.query("DELETE FROM search_fts WHERE entity_key = ?").run(`nod:${id}`);
@@ -382,6 +392,10 @@ export class SqliteOutlineRepo implements OutlineRepo {
           `Deleted outline subtree (${subtreeIds.length} nodes)`, ts, options?.actorType !== undefined,
           { batchId: options?.batchId, executionMode: options?.executionMode },
         );
+      }
+      // Record process-local mirror tombstones only after every throwable TX step succeeded.
+      for (const entry of pendingUnbinds) {
+        this.rememberUnboundMirror(entry.sourceNodeId, entry.mirrorNodeId);
       }
       return subtreeIds
         .map((id) => nodeMap.get(id))
@@ -437,7 +451,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
           })
           .run();
       }
-      this.reattachUnboundMirrorsSync(snap.id, computed.updatedAt);
+      const clearReattachedMirrors = this.reattachUnboundMirrorsSync(snap.id, computed.updatedAt);
       const docRow = this.ctx.db
         .select({
           id: documents.id,
@@ -453,6 +467,7 @@ export class SqliteOutlineRepo implements OutlineRepo {
         const nodeRow = requireActiveNodeSync(this.ctx, documentId, snap.id);
         upsertOutlineNodeTaskSync(this.ctx, docRow.workspaceId, docRow, nodeRow);
       }
+      clearReattachedMirrors?.();
     });
   }
 

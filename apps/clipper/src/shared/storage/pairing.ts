@@ -8,6 +8,7 @@ import {
 import type { PendingPairingSession } from "./types.ts";
 
 const PAIRING_SESSION_TTL_MS = 5 * 60 * 1000;
+const PAIRING_CLOCK_SKEW_TOLERANCE_MS = 30 * 1000;
 
 let nonceFallbackSeq = 0;
 
@@ -29,9 +30,27 @@ function parsePendingPairingSession(raw: unknown): PendingPairingSession | null 
   const obj = raw as Partial<PendingPairingSession>;
   if (typeof obj.nonce !== "string" || !obj.nonce.trim()) return null;
   if (typeof obj.expectedOrigin !== "string") return null;
-  if (typeof obj.createdAt !== "number") return null;
-  if (Date.now() - obj.createdAt > PAIRING_SESSION_TTL_MS) return null;
-  return obj as PendingPairingSession;
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(obj.expectedOrigin);
+  } catch {
+    return null;
+  }
+  if (
+    (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") ||
+    parsedOrigin.origin !== obj.expectedOrigin
+  ) {
+    return null;
+  }
+  if (typeof obj.createdAt !== "number" || !Number.isFinite(obj.createdAt)) return null;
+  const now = Date.now();
+  if (obj.createdAt > now + PAIRING_CLOCK_SKEW_TOLERANCE_MS) return null;
+  if (now - obj.createdAt > PAIRING_SESSION_TTL_MS) return null;
+  return {
+    nonce: obj.nonce,
+    expectedOrigin: parsedOrigin.origin,
+    createdAt: obj.createdAt,
+  };
 }
 
 export async function savePendingPairingSession(session: PendingPairingSession): Promise<void> {

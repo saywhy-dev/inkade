@@ -52,17 +52,88 @@ function isBlockedIpv4(host: string): boolean {
   );
 }
 
+function parseIpv6Hextets(bare: string): number[] | null {
+  let working = bare.toLowerCase();
+  if (!working || working.includes("%")) return null;
+
+  const lastColon = working.lastIndexOf(":");
+  if (lastColon !== -1 && working.slice(lastColon + 1).includes(".")) {
+    const v4Part = working.slice(lastColon + 1);
+    const v4Segments = v4Part.split(".");
+    if (v4Segments.length !== 4 || !v4Segments.every((s) => /^\d{1,3}$/.test(s))) {
+      return null;
+    }
+    const octets = v4Segments.map((s) => Number.parseInt(s, 10));
+    if (octets.some((n) => n < 0 || n > 255)) return null;
+    const [a, b, c, d] = octets as [number, number, number, number];
+    working = `${working.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+
+  const doubleColonParts = working.split("::");
+  if (doubleColonParts.length > 2) return null;
+
+  const parseGroups = (segment: string): number[] | null => {
+    if (!segment) return [];
+    const groups = segment.split(":");
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+      out.push(Number.parseInt(g, 16));
+    }
+    return out;
+  };
+
+  if (doubleColonParts.length === 2) {
+    const left = parseGroups(doubleColonParts[0] ?? "");
+    const right = parseGroups(doubleColonParts[1] ?? "");
+    if (!left || !right || left.length + right.length >= 8) return null;
+    const zeros = new Array<number>(8 - left.length - right.length).fill(0);
+    return [...left, ...zeros, ...right];
+  }
+
+  const full = parseGroups(working);
+  return full && full.length === 8 ? full : null;
+}
+
 function isBlockedIpv6(host: string): boolean {
   const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!bare) return true;
-  if (bare === "::" || bare === "::1") return true;
-  // Every IPv4-mapped/embedded form, plus zone-scoped link-local addresses.
-  if (bare.startsWith("::ffff:") || bare.includes("%")) return true;
-  const firstHextet = Number.parseInt(bare.split(":")[0] || "0", 16);
-  if (!Number.isFinite(firstHextet)) return false;
-  if ((firstHextet & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
-  if ((firstHextet & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-  if ((firstHextet & 0xff00) === 0xff00) return true; // multicast ff00::/8
+  if (!bare || bare.includes("%")) return true;
+  const h = parseIpv6Hextets(bare);
+  // Fail closed on malformed/unparseable IPv6 literals.
+  if (!h) return true;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = h as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+
+  // Unspecified ::/128, loopback ::1/128, IPv4-compatible ::/96, IPv4-mapped ::ffff:0:0/96
+  if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && (h5 === 0 || h5 === 0xffff)) {
+    return true;
+  }
+  // NAT64 well-known 64:ff9b::/96 & local-use 64:ff9b:1::/48
+  if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 1)) {
+    return true;
+  }
+  // Discard-only 100::/64
+  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+  // Teredo 2001::/32 & benchmarking 2001:2::/48
+  if (h0 === 0x2001 && (h1 === 0 || (h1 === 2 && h2 === 0))) return true;
+  // 6to4 2002::/16 embedding a private/loopback IPv4
+  if (h0 === 0x2002) {
+    const embeddedV4 = `${(h1 >> 8) & 0xff}.${h1 & 0xff}.${(h2 >> 8) & 0xff}.${h2 & 0xff}`;
+    if (isBlockedIpv4(embeddedV4)) return true;
+  }
+  if ((h0 & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
+  if ((h0 & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+  if ((h0 & 0xff00) === 0xff00) return true; // multicast ff00::/8
+  void h6;
+  void h7;
   return false;
 }
 
@@ -80,7 +151,7 @@ export function isSafeProxyFetchTarget(raw: string): boolean {
   }
   if (parsed.username || parsed.password) return false;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
-  if (!host) return true;
+  if (!host) return false;
   if (host === "localhost" || host.endsWith(".localhost")) return false;
   if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) {
     return false;

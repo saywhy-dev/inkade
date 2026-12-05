@@ -70,7 +70,7 @@ export function OptionsSystemSection({
         ) : null}
         {offlineQueue.length > 0 ? (
           offlineQueue.map((item, index) => {
-            const isDead = item.status === "dead_letter";
+            const isDead = item.status === "dead_letter" || item.status === "evicted";
             const isRetryWait = item.status === "retry_wait";
             const statusLabel = isDead
               ? t("clipper.offlineStatusDeadLetter")

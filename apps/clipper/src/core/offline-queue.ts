@@ -39,46 +39,59 @@ export interface OfflineFlushResult {
 export function countClipperQueueBuckets(items: readonly ClipperOfflineQueueItem[]): {
   readonly activeCount: number;
   readonly deadLetterCount: number;
+  readonly evictedCount: number;
   readonly deadLetterItems: readonly ClipperOfflineQueueItem[];
 } {
   const deadLetterItems = items.filter((item) => item.status === "dead_letter");
+  const evictedCount = items.filter((item) => item.status === "evicted").length;
   return {
-    activeCount: items.length - deadLetterItems.length,
+    activeCount: items.length - deadLetterItems.length - evictedCount,
     deadLetterCount: deadLetterItems.length,
+    evictedCount,
     deadLetterItems,
   };
 }
 
+export function getOfflineQueueBadgeCount(items: readonly ClipperOfflineQueueItem[]): number {
+  const counts = countClipperQueueBuckets(items);
+  return counts.activeCount + counts.deadLetterCount;
+}
+
 /**
- * Caps the queue by bucket. Dead letters are trimmed oldest-first only once they exceed
- * `maxDeadLetterItems`, and the active queue is capped independently: an overflow in one bucket
- * never evicts items from the other, so pending user work is not lost to a dead-letter pile-up.
+ * Caps active and dead-letter buckets independently. Overflow dead-letter items are transitioned
+ * to `"evicted"` (never deleted) so user-captured content remains intact for manual recovery.
  */
 function capClipperQueueItems(
   items: readonly ClipperOfflineQueueItem[],
   maxDeadLetterItems: number = MAX_DEAD_LETTER_ITEMS,
 ): ClipperOfflineQueueItem[] {
-  const active = items.filter((item) => item.status !== "dead_letter");
+  const effectiveMaxDead = maxDeadLetterItems > 0 ? maxDeadLetterItems : MAX_DEAD_LETTER_ITEMS;
+  const active = items.filter((item) => item.status !== "dead_letter" && item.status !== "evicted");
   const dead = items.filter((item) => item.status === "dead_letter");
-  const dropIds = new Set<string>();
+  const dropActiveIds = new Set<string>();
+  const evictDeadIds = new Set<string>();
 
   if (active.length > MAX_OFFLINE_QUEUE_ITEMS) {
     for (let i = 0; i < active.length - MAX_OFFLINE_QUEUE_ITEMS; i++) {
       const oldest = active[i];
-      if (oldest) dropIds.add(oldest.id);
+      if (oldest) dropActiveIds.add(oldest.id);
     }
   }
-  if (dead.length > maxDeadLetterItems) {
+  if (dead.length > effectiveMaxDead) {
     const sortedDead = [...dead].sort((a, b) =>
       (a.lastErrorDetail?.at ?? a.createdAt).localeCompare(b.lastErrorDetail?.at ?? b.createdAt),
     );
-    for (let i = 0; i < sortedDead.length - maxDeadLetterItems; i++) {
+    for (let i = 0; i < sortedDead.length - effectiveMaxDead; i++) {
       const oldest = sortedDead[i];
-      if (oldest) dropIds.add(oldest.id);
+      if (oldest) evictDeadIds.add(oldest.id);
     }
   }
-  if (dropIds.size === 0) return [...items];
-  return items.filter((item) => !dropIds.has(item.id));
+  if (dropActiveIds.size === 0 && evictDeadIds.size === 0) return [...items];
+  return items.flatMap((item) => {
+    if (dropActiveIds.has(item.id)) return [];
+    if (evictDeadIds.has(item.id)) return [{ ...item, status: "evicted" as const }];
+    return [item];
+  });
 }
 
 export type EnqueueOfflineActionInput = (
@@ -376,7 +389,7 @@ export async function enqueueOfflineAction(
     };
     const queued = await enqueueOfflineMutationWithCache(sharedOfflineBackend, sdkPayload, id);
     const items = await loadOfflineQueueItems();
-    await updateOfflineBadge(items.length);
+    await updateOfflineBadge(getOfflineQueueBadgeCount(items));
     const stored = items.find((item) => item.id === queued.id);
     if (stored) return stored;
     return {
@@ -418,13 +431,24 @@ export async function enqueueOfflineAction(
 
   const next = capClipperQueueItems([...existing, entry]);
   assertSavedOfflineQueue(await saveOfflineQueueItems(next));
-  await updateOfflineBadge(next.length);
+  await updateOfflineBadge(getOfflineQueueBadgeCount(next));
   return entry;
 }
 
-export async function listClipperDeadLetterItems(): Promise<ClipperOfflineQueueItem[]> {
+export async function listClipperDeadLetterItems(options?: {
+  readonly includeEvicted?: boolean | undefined;
+}): Promise<ClipperOfflineQueueItem[]> {
   const items = await loadOfflineQueueItems();
-  return items.filter((item) => item.status === "dead_letter");
+  return items.filter(
+    (item) =>
+      item.status === "dead_letter" ||
+      (options?.includeEvicted === true && item.status === "evicted"),
+  );
+}
+
+export async function listClipperEvictedItems(): Promise<ClipperOfflineQueueItem[]> {
+  const items = await loadOfflineQueueItems();
+  return items.filter((item) => item.status === "evicted");
 }
 
 export async function retryClipperDeadLetterItem(
@@ -444,7 +468,7 @@ export async function retryClipperDeadLetterItem(
   };
   const next = items.map((item) => (item.id === id ? reset : item));
   assertSavedOfflineQueue(await saveOfflineQueueItems(next));
-  await updateOfflineBadge(next.length);
+  await updateOfflineBadge(getOfflineQueueBadgeCount(next));
   return reset;
 }
 
@@ -568,7 +592,7 @@ export async function removeOfflineQueueItem(id: string): Promise<ClipperOffline
   const existing = await loadOfflineQueueItems();
   const next = existing.filter((item) => item.id !== id);
   assertSavedOfflineQueue(await saveOfflineQueueItems(next));
-  await updateOfflineBadge(next.length);
+  await updateOfflineBadge(getOfflineQueueBadgeCount(next));
   return next;
 }
 
@@ -611,7 +635,7 @@ export async function retryOfflineQueueItem(
         error: new OfflineQueueStorageError(saveRes.error).message,
       };
     }
-    await updateOfflineBadge(next.length);
+    await updateOfflineBadge(getOfflineQueueBadgeCount(next));
     const counts = countClipperQueueBuckets(next);
     return {
       synced: true,
@@ -633,7 +657,7 @@ export async function retryOfflineQueueItem(
         error: `${msg}; ${new OfflineQueueStorageError(saveRes.error).message}`,
       };
     }
-    await updateOfflineBadge(next.length);
+    await updateOfflineBadge(getOfflineQueueBadgeCount(next));
     const counts = countClipperQueueBuckets(next);
     return {
       synced: false,
@@ -711,14 +735,15 @@ export async function flushOfflineQueue(
   // Background/interval flushes must not hammer a throttled server; per-item retry
   // (`retryOfflineQueueItem`) remains the explicit way to bypass backoff.
   const respectBackoff = options?.respectBackoff ?? true;
-  const maxDeadLetterItems = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
+  const requestedDeadCap = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
+  const maxDeadLetterItems = requestedDeadCap > 0 ? requestedDeadCap : MAX_DEAD_LETTER_ITEMS;
   let synced = 0;
   let lastError: string | undefined;
   const remaining: ClipperOfflineQueueItem[] = [];
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!;
-    if (item.status === "dead_letter") {
+    if (item.status === "dead_letter" || item.status === "evicted") {
       remaining.push(item);
       continue;
     }
@@ -760,7 +785,7 @@ export async function flushOfflineQueue(
       lastError: lastError ? `${lastError}; ${storageMsg}` : storageMsg,
     };
   }
-  await updateOfflineBadge(capped.length);
+  await updateOfflineBadge(getOfflineQueueBadgeCount(capped));
   const counts = countClipperQueueBuckets(capped);
   return {
     synced,

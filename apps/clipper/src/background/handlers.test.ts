@@ -10,7 +10,10 @@ import {
   handleUiClipArticleMessage,
 } from "./handlers/clip-actions.ts";
 import { handleHighlightMessage } from "./handlers/highlight-actions.ts";
-import { handlePageAndPairingMessage } from "./handlers/page-and-pairing.ts";
+import {
+  handlePageAndPairingMessage,
+  isSafeProxyFetchTarget,
+} from "./handlers/page-and-pairing.ts";
 
 function createMemoryStorageArea() {
   const store: Record<string, unknown> = {};
@@ -522,5 +525,17 @@ describe("@inkade/clipper background message handlers", () => {
       handleAdeAndOfflineMessage({ type: "INKADE_FLUSH_OFFLINE_QUEUE" }, undefined, flushRes.sendResponse),
     ).toBe(true);
     expect(await flushRes.promise).toEqual({ ok: true, synced: 0, remaining: 0 });
+  });
+
+  test("isSafeProxyFetchTarget fails closed on empty-host, NAT64, expanded loopback, and malformed IPv6 URLs", () => {
+    expect(isSafeProxyFetchTarget("http://.:80/")).toBe(false);
+    expect(isSafeProxyFetchTarget("https://user:pass@example.com/")).toBe(false);
+    expect(isSafeProxyFetchTarget("http://[0:0:0:0:0:0:0:1]/")).toBe(false);
+    expect(isSafeProxyFetchTarget("http://[0:0:0:0:0:ffff:127.0.0.1]/")).toBe(false);
+    expect(isSafeProxyFetchTarget("http://[64:ff9b::127.0.0.1]/")).toBe(false);
+    expect(isSafeProxyFetchTarget("http://[2002:7f00:0001::]/")).toBe(false);
+    expect(isSafeProxyFetchTarget("http://[fe80::1%25eth0]/")).toBe(false);
+    expect(isSafeProxyFetchTarget("https://example.com/article")).toBe(true);
+    expect(isSafeProxyFetchTarget("https://[2606:4700:4700::1111]/")).toBe(true);
   });
 });

@@ -5,7 +5,11 @@ import type {
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
-import { flushOfflineQueue, updateOfflineBadge } from "../core/offline-queue.ts";
+import {
+  flushOfflineQueue,
+  getOfflineQueueBadgeCount,
+  updateOfflineBadge,
+} from "../core/offline-queue.ts";
 import { createClipperSdkClient } from "../core/connection.ts";
 import type { ClipperSettings } from "../shared/storage/types.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
@@ -51,8 +55,9 @@ export async function updateTabClipBadge(
   if (!ext?.action || tabId === undefined) return;
   try {
     const queue = await loadOfflineQueueItems();
-    if (queue.length > 0) {
-      await updateOfflineBadge(queue.length);
+    const badgeCount = getOfflineQueueBadgeCount(queue);
+    if (badgeCount > 0) {
+      await updateOfflineBadge(badgeCount);
       return;
     }
     if (!lookup?.found) {
@@ -70,11 +75,12 @@ export async function updateTabClipBadge(
 export async function tryFlushOfflineQueue(): Promise<void> {
   const settings = await loadClipperSettings();
   const pending = await loadOfflineQueueItems();
-  if (pending.length === 0) {
+  const badgeCount = getOfflineQueueBadgeCount(pending);
+  if (badgeCount === 0) {
     await updateOfflineBadge(0);
     return;
   }
-  await updateOfflineBadge(pending.length);
+  await updateOfflineBadge(badgeCount);
   if (!settings.serverUrl || !settings.token) return;
   try {
     const client = createClipperSdkClient(settings);

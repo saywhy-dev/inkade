@@ -307,6 +307,20 @@ describe("@inkade/clipper shared storage", () => {
     };
     expect(await loadPendingPairingSession()).toBeNull();
 
+    localArea.store[CLIPPER_PENDING_PAIRING_KEY] = {
+      nonce: "future",
+      expectedOrigin: "https://inkade.app",
+      createdAt: Date.now() + 60 * 60 * 1000,
+    };
+    expect(await loadPendingPairingSession()).toBeNull();
+
+    localArea.store[CLIPPER_PENDING_PAIRING_KEY] = {
+      nonce: "bad_origin",
+      expectedOrigin: "https://inkade.app/extra-path",
+      createdAt: Date.now(),
+    };
+    expect(await loadPendingPairingSession()).toBeNull();
+
     await savePopupDraft({
       url: "https://example.com/a",
       title: "Draft Title",

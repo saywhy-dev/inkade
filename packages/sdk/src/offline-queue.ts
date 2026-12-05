@@ -457,9 +457,20 @@ export async function flushOfflineMutationQueue(
 
 export async function listDeadLetterMutations(
   backend: OfflineMutationQueueBackend,
+  options?: { readonly includeEvicted?: boolean | undefined },
 ): Promise<readonly OfflineQueuedMutation[]> {
   const all = await backend.listMutations();
-  return all.filter((m) => m.status === "dead_letter");
+  return all.filter(
+    (m) =>
+      m.status === "dead_letter" || (options?.includeEvicted === true && m.status === "evicted"),
+  );
+}
+
+export async function listEvictedMutations(
+  backend: OfflineMutationQueueBackend,
+): Promise<readonly OfflineQueuedMutation[]> {
+  const all = await backend.listMutations();
+  return all.filter((m) => m.status === "evicted");
 }
 
 export async function listActiveMutations(

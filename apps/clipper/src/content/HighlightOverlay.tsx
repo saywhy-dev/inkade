@@ -77,16 +77,18 @@ export function HighlightOverlay({
     };
 
     // Window scroll only shifts the cached page-space rects: no DOM walk, no layout read.
+    let pendingInnerScrollMeasure = false;
     const syncScroll = () => {
       const sx = window.scrollX;
       const sy = window.scrollY;
-      if (sx === scrollOffsetRef.current.x && sy === scrollOffsetRef.current.y) {
-        // An inner scroll container (e.g. the reader pane) moved: rects must be re-measured.
-        measure();
-        return;
+      if (sx !== scrollOffsetRef.current.x || sy !== scrollOffsetRef.current.y) {
+        scrollOffsetRef.current = { x: sx, y: sy };
+        setScrollOffset({ x: sx, y: sy });
       }
-      scrollOffsetRef.current = { x: sx, y: sy };
-      setScrollOffset({ x: sx, y: sy });
+      if (pendingInnerScrollMeasure) {
+        pendingInnerScrollMeasure = false;
+        measure();
+      }
     };
 
     const schedule = (run: () => void) => {
@@ -107,7 +109,20 @@ export function HighlightOverlay({
 
     measure();
 
-    const onScroll = () => schedule(syncScroll);
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      // Only scroll events on inner document containers invalidate cached page-space rects.
+      if (
+        typeof Element !== "undefined" &&
+        target instanceof Element &&
+        target !== document.documentElement &&
+        target !== document.body &&
+        !target.closest?.("[data-inkade-ui-chrome='true']")
+      ) {
+        pendingInnerScrollMeasure = true;
+      }
+      schedule(syncScroll);
+    };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     window.addEventListener("resize", scheduleMeasure, { passive: true });
     const observerTarget = rootNode ?? document.body;

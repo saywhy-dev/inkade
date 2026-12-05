@@ -3,3 +3,8 @@ export * from "./http-transport.ts";
 export * from "./client.ts";
 export * from "./sse.ts";
 export * from "./query-keys.ts";
+export {
+  MAX_OUTLINE_BATCH_OPS,
+  OutlineBatchChunkError,
+  type OutlineBatchPartialResult,
+} from "./resources/outline.ts";

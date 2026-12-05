@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import { InkadeClient } from "../client.ts";
 import type { FetchLike } from "../http-transport.ts";
-import { MAX_OUTLINE_BATCH_OPS, OutlineBatchChunkError } from "./outline.ts";
+import { MAX_OUTLINE_BATCH_OPS, OutlineBatchChunkError } from "../index.ts";
 
 const DOC_ID = asDocumentId("doc_tree");
 const NOW = "2026-12-01T00:00:00.000Z";

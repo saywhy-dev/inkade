@@ -10,6 +10,7 @@ import {
   flushOfflineMutationQueue,
   formatDeadLetterAsMarkdown,
   listDeadLetterMutations,
+  listEvictedMutations,
   MemoryOfflineCacheBackend,
   retryDeadLetterMutation,
   type OfflineQueuedMutation,
@@ -452,6 +453,16 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
 
     const remainingDead = await listDeadLetterMutations(backend);
     expect(remainingDead.map((d) => d.id)).toEqual(["m_cap_3", "m_cap_4", "m_cap_5"]);
+    const evictedViaHelper = await listEvictedMutations(backend);
+    expect(evictedViaHelper.map((m) => m.id)).toEqual(["m_cap_1", "m_cap_2"]);
+    const combinedDead = await listDeadLetterMutations(backend, { includeEvicted: true });
+    expect(combinedDead.map((m) => m.id)).toEqual([
+      "m_cap_1",
+      "m_cap_2",
+      "m_cap_3",
+      "m_cap_4",
+      "m_cap_5",
+    ]);
 
     // Overflow is retained as "evicted", never deleted: user content survives the cap.
     const all = await backend.listMutations();
