@@ -125,25 +125,30 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await expect(page.getByTestId("editor-table-toolbar")).toBeVisible();
 
     // 4. Selection Floating BubbleMenu + static toolbar toggle + Cmd+J honest ADE dispatch menu
-    await pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first().evaluate((p) => {
-      const textNode = p.firstChild;
-      if (!textNode) throw new Error("No text node in paragraph");
-      const text = textNode.textContent ?? "";
-      const start = text.indexOf("选中测试");
-      const range = document.createRange();
-      range.setStart(textNode, Math.max(0, start));
-      range.setEnd(textNode, Math.max(4, start + 4));
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    });
-    await pm.dispatchEvent("mouseup");
+    const selectTargetPhrase = async () => {
+      await pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first().evaluate((p) => {
+        const textNode = p.firstChild;
+        if (!textNode) throw new Error("No text node in paragraph");
+        const text = textNode.textContent ?? "";
+        const start = text.indexOf("选中测试");
+        const range = document.createRange();
+        range.setStart(textNode, Math.max(0, start));
+        range.setEnd(textNode, Math.max(4, start + 4));
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      });
+      await pm.focus();
+      await pm.dispatchEvent("mouseup");
+    };
+    await selectTargetPhrase();
 
     await expect(page.getByTestId("editor-bubble-menu")).toBeVisible();
     await expect(page.getByRole("button", { name: "加粗" })).toHaveCount(1);
-    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("button", { name: "更多文档操作" }).click();
     await page.getByRole("menuitem", { name: "切换格式工具栏" }).click();
     await expect(page.getByTestId("editor-static-toolbar")).toBeVisible();
+    await selectTargetPhrase();
     await expect(page.getByRole("button", { name: "加粗" })).toHaveCount(2);
 
     // Open Cmd+J honest ADE dispatch menu
