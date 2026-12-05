@@ -28,6 +28,7 @@ import {
   cn,
   getHostToneStyle,
   GlideHighlight,
+  Input,
   Kbd,
   Popover,
   PopoverPopup,
@@ -448,9 +449,9 @@ export function AgentComposerPanel({
                 ))}
                 {customHostOpen ? (
                   <div className="flex items-center gap-1 pl-1">
-                    <input
+                    <Input
                       aria-label={t("common.customHostLabel")}
-                      className="h-5 w-28 rounded border border-border bg-background px-1.5 text-[11px] text-foreground outline-none focus:border-ring"
+                      className="h-6 w-28 text-[11px]"
                       onChange={(e) => setCustomHostDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
@@ -464,16 +465,18 @@ export function AgentComposerPanel({
                         }
                       }}
                       placeholder={t("common.customHostPlaceholder")}
+                      size="sm"
                       type="text"
                       value={customHostDraft}
                     />
-                    <button
-                      className="cursor-pointer rounded border border-border/80 bg-card px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted"
+                    <Button
                       onClick={applyCustomHost}
+                      size="xs"
                       type="button"
+                      variant="outline"
                     >
                       {t("common.useCustomHostBtn")}
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <button
@@ -545,10 +548,9 @@ export function AgentComposerPanel({
       ) : null}
 
       {/* Prompt Input Area */}
-      <div className="px-1.5 py-1">
+      <div className="px-3 py-2">
         <RichMarkdownComposer
           ariaLabel={placeholder ?? t("agentControl.composerPlaceholder")}
-          className="border-0 bg-transparent shadow-none focus-within:ring-0"
           minRows={2}
           onChange={(md) => setPrompt(md)}
           onMentionedDocsChange={setInlineMentionIds}
@@ -561,6 +563,7 @@ export function AgentComposerPanel({
           spaces={spaces}
           testId="agent-composer-rich-input"
           value={prompt}
+          variant="borderless"
           workspaceDocs={composerDocs}
         />
       </div>

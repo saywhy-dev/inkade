@@ -160,3 +160,52 @@ export function useEditorScrollTarget(editor: Editor): HTMLElement | Window | un
 
   return scrollTarget;
 }
+
+/**
+ * TipTap's built-in `BubbleMenuView` binds `scrollTarget` scroll events to `resizeHandler`,
+ * which applies a trailing debounce (`resizeDelay`, default 60ms) — freezing the floating menu
+ * during continuous wheel/trackpad scrolling until scrolling stops.
+ *
+ * This hook attaches a passive per-frame `requestAnimationFrame` scroll listener that dispatches
+ * `updatePosition` synchronously on each animation frame for lag-free 60/120Hz tracking.
+ */
+export function useInstantBubbleScrollSync(
+  editor: Editor,
+  pluginKey: string,
+  scrollTarget: HTMLElement | Window | undefined,
+  enabled = true,
+): void {
+  useEffect(() => {
+    if (!enabled || !scrollTarget || editor.isDestroyed) return;
+
+    let rafId = 0;
+    const scheduleUpdate = (): void => {
+      if (rafId !== 0) return;
+      if (typeof requestAnimationFrame !== "function") {
+        dispatchBubbleMenuMeta(editor, pluginKey, "updatePosition");
+        return;
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (!editor.isDestroyed) {
+          dispatchBubbleMenuMeta(editor, pluginKey, "updatePosition");
+        }
+      });
+    };
+
+    scrollTarget.addEventListener("scroll", scheduleUpdate, { passive: true });
+    if (scrollTarget !== window && typeof window !== "undefined") {
+      window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    }
+
+    return () => {
+      if (rafId !== 0 && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      scrollTarget.removeEventListener("scroll", scheduleUpdate);
+      if (scrollTarget !== window && typeof window !== "undefined") {
+        window.removeEventListener("scroll", scheduleUpdate);
+      }
+    };
+  }, [editor, enabled, pluginKey, scrollTarget]);
+}

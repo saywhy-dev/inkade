@@ -57,13 +57,6 @@ const COLOR_DOT_CLASSES: Readonly<Record<HighlightColor, string>> = {
   rose: "bg-rose-400 border-rose-500",
 };
 
-const COLOR_BAR_CLASSES: Readonly<Record<HighlightColor, string>> = {
-  amber: "border-l-amber-400",
-  emerald: "border-l-emerald-400",
-  blue: "border-l-sky-400",
-  rose: "border-l-rose-400",
-};
-
 export interface LibraryHighlightsModeProps {
   readonly activeSpaceId?: SpaceId | undefined;
   readonly tagFilter?: string | null | undefined;
@@ -279,8 +272,7 @@ export function LibraryHighlightsMode({
               return (
                 <article
                   className={cn(
-                    "flex flex-col gap-2.5 rounded-xl border border-l-4 border-border bg-card p-3.5 transition-colors",
-                    COLOR_BAR_CLASSES[item.color],
+                    "flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3.5 transition-colors",
                     isSelected && "ring-2 ring-primary/40",
                     isResolved && "opacity-75",
                   )}
@@ -295,8 +287,15 @@ export function LibraryHighlightsMode({
                       onCheckedChange={() => toggleSelect(item.id)}
                     />
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <blockquote className="text-sm leading-relaxed text-foreground">
-                        {item.quote}
+                      <blockquote className="flex items-start gap-2 text-sm leading-relaxed text-foreground">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "mt-2 size-2 shrink-0 rounded-full border",
+                            COLOR_DOT_CLASSES[item.color],
+                          )}
+                        />
+                        <span className="min-w-0 flex-1">{item.quote}</span>
                       </blockquote>
                       {item.noteMarkdown.trim() ? (
                         <div className="rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-foreground/90">

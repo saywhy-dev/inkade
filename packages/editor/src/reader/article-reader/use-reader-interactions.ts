@@ -100,6 +100,7 @@ export function useReaderInteractions({
         ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
       }
       bar.style.transform = `scaleX(${ratio})`;
+      bar.style.opacity = ratio > 0.005 ? "1" : "0";
     };
 
     const scheduleProgress = () => {

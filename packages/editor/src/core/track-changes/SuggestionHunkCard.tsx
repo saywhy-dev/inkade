@@ -49,9 +49,9 @@ export function SuggestionHunkCard({
   return (
     <div
       className={cn(
-        "group relative my-3 overflow-hidden rounded-lg px-3.5 py-3 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-        decision === "accepted" && "bg-emerald-500/8",
-        decision === "rejected" && "bg-rose-500/7 opacity-80",
+        "group relative my-3 overflow-hidden rounded-lg border border-border/75 px-3.5 py-3 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+        decision === "accepted" && "border-success/30 bg-emerald-500/8",
+        decision === "rejected" && "border-destructive/25 bg-rose-500/7 opacity-80",
         decision === "pending" && "bg-muted/35",
         isActive && "ring-1 ring-primary/45",
       )}
@@ -61,17 +61,6 @@ export function SuggestionHunkCard({
       onClick={onSelect}
       ref={setCardRef}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "pointer-events-none absolute inset-y-0 left-0 w-[3px]",
-          decision === "accepted"
-            ? "bg-success"
-            : decision === "rejected"
-              ? "inkade-diff-hatch-del"
-              : "bg-warning/75",
-        )}
-      />
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Badge

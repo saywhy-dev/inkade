@@ -354,7 +354,7 @@ function appendNoteStructureDecorations(
     if (/^[ \t]*> ?/.test(line)) {
       out.push(
         Decoration.inline(textStart + offset, textStart + offset + line.length, {
-          class: "border-l-2 border-primary/45 pl-2 italic text-muted-foreground",
+          class: "border-l-2 border-border pl-2 italic text-muted-foreground",
         }),
       );
     } else {

@@ -108,6 +108,7 @@ export interface RichMarkdownComposerProps {
   readonly templates?: readonly ComposerTemplateItem[] | undefined;
   readonly prompts?: readonly ComposerPromptItem[] | undefined;
   readonly onSubmit?: ((payload: { readonly markdown: string; readonly mentionedDocIds: string[] }) => void) | undefined;
+  readonly onBlur?: ((payload: { readonly markdown: string; readonly mentionedDocIds: string[] }) => void) | undefined;
   readonly onCancel?: (() => void) | undefined;
   readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;
   readonly onIngestUrl?: ((url: string) => Promise<{ readonly title?: string | undefined; readonly docId?: string | undefined } | void>) | undefined;
@@ -121,7 +122,9 @@ export interface RichMarkdownComposerProps {
   readonly maxHeightClassName?: string | undefined;
   readonly ariaLabel?: string | undefined;
   readonly testId?: string | undefined;
+  readonly variant?: "bordered" | "borderless" | undefined;
   readonly className?: string | undefined;
+  readonly surfaceClassName?: string | undefined;
   readonly editorClassName?: string | undefined;
 }
 
@@ -191,6 +194,7 @@ export const RichMarkdownComposer = forwardRef<
     templates = [],
     prompts = [],
     onSubmit,
+    onBlur,
     onCancel,
     onUploadFile,
     onIngestUrl,
@@ -204,7 +208,9 @@ export const RichMarkdownComposer = forwardRef<
     maxHeightClassName,
     ariaLabel,
     testId,
+    variant = "bordered",
     className,
+    surfaceClassName,
     editorClassName,
   },
   ref,
@@ -234,6 +240,7 @@ export const RichMarkdownComposer = forwardRef<
     readOnly,
     onChange,
     onSubmit,
+    onBlur,
     onCancel,
     onUploadFile,
     onIngestUrl,
@@ -248,6 +255,7 @@ export const RichMarkdownComposer = forwardRef<
     readOnly,
     onChange,
     onSubmit,
+    onBlur,
     onCancel,
     onUploadFile,
     onIngestUrl,
@@ -491,6 +499,19 @@ export const RichMarkdownComposer = forwardRef<
         if (activeEditor.state.selection.empty) {
           setLinkEditOpen(false);
         }
+      },
+      onBlur({ editor: activeEditor }) {
+        const blurCb = callbacksRef.current.onBlur;
+        if (!blurCb || activeEditor.isDestroyed) return;
+        const markdown = normalizeComposerMarkdown(
+          activeEditor.getMarkdown(),
+          callbacksRef.current.preserveTemplateMustaches,
+        );
+        const mentionedDocIds = extractMentionedDocIds(
+          activeEditor,
+          callbacksRef.current.workspaceDocs,
+        );
+        blurCb({ markdown, mentionedDocIds });
       },
     },
     [extensions, isInline],
@@ -1000,10 +1021,19 @@ export const RichMarkdownComposer = forwardRef<
       <EditorSurfaceContext.Provider value={stableSurfaceContext}>
         <div
           className={cn(
-            "min-w-0 w-full rounded-[var(--radius-input)] border border-input bg-background px-3 py-2 text-sm text-foreground transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/30",
-            readOnly && "cursor-default bg-muted/35 opacity-85",
+            "min-w-0 w-full text-sm text-foreground transition-colors",
+            variant === "bordered"
+              ? "rounded-[var(--radius-control)] border border-input bg-background px-3 py-2 focus-within:border-[var(--border-focus)] focus-within:ring-1 focus-within:ring-[var(--border-focus)]/25"
+              : "border-0 bg-transparent p-0 focus-within:ring-0",
+            readOnly &&
+              (variant === "bordered"
+                ? "cursor-default bg-muted/35 opacity-85"
+                : "cursor-default opacity-85"),
             maxHeightClassName && cn("overflow-y-auto", maxHeightClassName),
+            surfaceClassName,
           )}
+          data-composer-variant={variant}
+          data-slot="inkade-rich-composer-surface"
           onClick={() => {
             if (editor && !readOnly && !editor.isFocused) {
               editor.commands.focus();

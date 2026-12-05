@@ -497,7 +497,6 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
     .inkade-prose th { background: var(--code-bg); font-weight: 600; }
     .inkade-prose .inkade-callout {
       border: 1px solid var(--border);
-      border-left: 4px solid var(--accent);
       background: var(--code-bg);
       border-radius: 8px;
       padding: 12px 14px;

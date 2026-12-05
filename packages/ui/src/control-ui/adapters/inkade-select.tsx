@@ -1,5 +1,7 @@
 "use client";
 
+import { Select as BaseSelect } from "@base-ui/react/select";
+import { useSkin } from "@ctrl-ui/react/skin-provider";
 import {
   Select as CuSelect,
   SelectContent as CuSelectContent,
@@ -14,6 +16,7 @@ import {
 } from "@ctrl-ui/react/ui/select";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
+import { ScrollArea } from "./inkade-scroll-area.tsx";
 
 type SelectSize = "sm" | "default" | "lg";
 
@@ -48,11 +51,83 @@ export const SelectGroup = CuSelectGroup;
 export const SelectGroupLabel = CuSelectGroupLabel;
 export const SelectSeparator = CuSelectSeparator;
 
-export type SelectPopupProps = Omit<CuSelectContentProps, "ref">;
+export type SelectPopupProps = Omit<CuSelectContentProps, "ref"> & {
+  /**
+   * Optional Portal container (e.g. a Fullscreen API root element) so Select
+   * popups stay visible inside top-layer fullscreen stages.
+   */
+  readonly portalContainer?:
+    | HTMLElement
+    | null
+    | React.RefObject<HTMLElement | null>
+    | undefined;
+};
 
 /** Inkade calls this `SelectPopup`; Control UI calls it `SelectContent`. */
-export function SelectPopup(props: SelectPopupProps): React.ReactElement {
-  return <CuSelectContent {...props} />;
+export function SelectPopup({
+  portalContainer,
+  className,
+  children,
+  alignItemWithTrigger,
+  side = "bottom",
+  sideOffset = 6,
+  align = "start",
+  alignOffset,
+  collisionBoundary,
+  collisionPadding,
+  ...props
+}: SelectPopupProps): React.ReactElement {
+  const skin = useSkin();
+  if (portalContainer !== undefined) {
+    return (
+      <BaseSelect.Portal container={portalContainer}>
+        <BaseSelect.Positioner
+          align={align}
+          alignItemWithTrigger={alignItemWithTrigger ?? skin.selectAlignItemWithTrigger ?? false}
+          alignOffset={alignOffset}
+          className="z-[var(--z-popup)]"
+          collisionBoundary={collisionBoundary}
+          collisionPadding={collisionPadding}
+          data-skin={skin.id || undefined}
+          side={side}
+          sideOffset={sideOffset}
+        >
+          <BaseSelect.Popup
+            className={cn(
+              "grid min-w-[var(--anchor-width)] grid-rows-[minmax(0,1fr)]",
+              className,
+            )}
+            data-control-family="popup"
+            data-control-ui="select"
+            data-popup-kind="select"
+            data-popup-part="list-surface"
+            data-slot="content"
+            data-surface="floating"
+            {...props}
+          >
+            <ScrollArea className="max-h-72">
+              <BaseSelect.List>{children}</BaseSelect.List>
+            </ScrollArea>
+          </BaseSelect.Popup>
+        </BaseSelect.Positioner>
+      </BaseSelect.Portal>
+    );
+  }
+  return (
+    <CuSelectContent
+      align={align}
+      alignItemWithTrigger={alignItemWithTrigger}
+      alignOffset={alignOffset}
+      className={className}
+      collisionBoundary={collisionBoundary}
+      collisionPadding={collisionPadding}
+      side={side}
+      sideOffset={sideOffset}
+      {...props}
+    >
+      {children}
+    </CuSelectContent>
+  );
 }
 
 export const SelectContent = SelectPopup;

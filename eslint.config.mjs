@@ -123,6 +123,7 @@ export default [
       "inkade-arch/no-segmented-data-checked": "error",
       "inkade-arch/no-unstable-react-table-data": "error",
       "inkade-arch/no-unhandled-mutate-async": "error",
+      "inkade-arch/no-native-form-controls": "error",
       "boundaries/dependencies": [
         "error",
         {

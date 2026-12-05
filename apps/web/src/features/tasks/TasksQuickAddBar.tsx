@@ -170,7 +170,7 @@ export function TasksQuickAddBar({
                 <FormMessage />
                 {inlineDocTrigger && !linkPopoverOpen && matchedDocs.length > 0 && onSelectLinkDoc && (
                   <div
-                    className="absolute top-full left-0 z-30 mt-1 w-72 rounded-lg border border-border bg-popover p-1 shadow-[var(--shadow-popover)]"
+                    className="absolute top-full left-0 z-30 mt-1 w-72 rounded-lg border border-border bg-popover p-1 shadow-[var(--inkade-shadow-overlay)]"
                     data-inkade-ui-overlay="true"
                   >
                     {matchedDocs.map((doc) => (

@@ -15,10 +15,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
   cn,
-  Input,
+  DatePicker,
   Popover,
   PopoverPopup,
   PopoverTrigger,
+  TimePicker,
 } from "@inkade/ui";
 import {
   formatTaskDurationLabel,
@@ -37,7 +38,7 @@ import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 
@@ -109,26 +110,6 @@ export function TaskSchedulePopover({
     }
     onOpenChange?.(next);
   };
-
-  const [customDate, setCustomDate] = useState(value.scheduledDate ?? todayStr);
-  const [customDueDate, setCustomDueDate] = useState(value.dueDate ?? "");
-  const [customTime, setCustomTime] = useState(
-    value.scheduledStartMin !== null && value.scheduledStartMin !== undefined
-      ? formatScheduledStartMin(value.scheduledStartMin)
-      : "",
-  );
-
-  useEffect(() => {
-    if (open) {
-      setCustomDate(value.scheduledDate ?? todayStr);
-      setCustomDueDate(value.dueDate ?? "");
-      setCustomTime(
-        value.scheduledStartMin !== null && value.scheduledStartMin !== undefined
-          ? formatScheduledStartMin(value.scheduledStartMin)
-          : "",
-      );
-    }
-  }, [open, todayStr, value.dueDate, value.scheduledDate, value.scheduledStartMin]);
 
   const applyPatch = (patch: TaskSchedulePatch, forceClose = closeOnSelect): void => {
     void Promise.resolve(onUpdate(patch)).catch(() => undefined);
@@ -254,31 +235,24 @@ export function TaskSchedulePopover({
         </div>
 
         {/* Custom Schedule Date */}
-        <div className="flex items-center gap-1.5 border-t border-border/60 pt-2">
-          <Input
-            aria-label={t("tasks.whenCustomDate")}
-            className="flex-1 text-xs"
+        <div className="border-t border-border/60 pt-2">
+          <DatePicker
+            ariaLabel={t("tasks.whenCustomDate")}
+            className="w-full"
             disabled={disabled || pending}
-            onChange={(e) => setCustomDate(e.target.value)}
-            size="xs"
-            type="date"
-            value={customDate}
-          />
-          <Button
-            disabled={!customDate || disabled || pending}
-            onClick={() =>
+            onChange={(nextDate) =>
               applyPatch(
                 {
-                  scheduledDate: customDate,
+                  scheduledDate: nextDate || null,
+                  ...(nextDate ? {} : { scheduledSlot: null, scheduledStartMin: null }),
                 },
                 true,
               )
             }
+            placeholder={t("tasks.whenCustomDate")}
             size="xs"
-            variant="secondary"
-          >
-            {t("common.confirm")}
-          </Button>
+            value={value.scheduledDate ?? ""}
+          />
         </div>
 
         {/* Start Time Presets & Picker */}
@@ -325,13 +299,15 @@ export function TaskSchedulePopover({
                 </Button>
               );
             })}
-            <Input
-              aria-label={t("tasks.startTimeLabel")}
-              className="ml-auto w-24 font-mono text-xs"
+            <TimePicker
+              ariaLabel={t("tasks.startTimeLabel")}
+              className="ml-auto w-28"
               disabled={disabled || pending}
-              onChange={(e) => {
-                const next = e.target.value;
-                setCustomTime(next);
+              onChange={(next) => {
+                if (!next) {
+                  applyPatch({ scheduledStartMin: null }, false);
+                  return;
+                }
                 const mins = parseScheduledTimeHm(next);
                 if (mins !== null) {
                   applyPatch(
@@ -345,8 +321,7 @@ export function TaskSchedulePopover({
                 }
               }}
               size="xs"
-              type="time"
-              value={customTime}
+              value={resolvedStartMin !== null ? formatScheduledStartMin(resolvedStartMin) : ""}
             />
           </div>
         </div>
@@ -440,35 +415,22 @@ export function TaskSchedulePopover({
               <button
                 className="cursor-pointer text-[10px] hover:text-foreground"
                 disabled={disabled || pending}
-                onClick={() => {
-                  setCustomDueDate("");
-                  applyPatch({ dueDate: null }, false);
-                }}
+                onClick={() => applyPatch({ dueDate: null }, false)}
                 type="button"
               >
                 {t("tasks.deadlineClear")}
               </button>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
-            <Input
-              aria-label={t("tasks.deadlineSectionTitle")}
-              className="flex-1 text-xs"
-              disabled={disabled || pending}
-              onChange={(e) => setCustomDueDate(e.target.value)}
-              size="xs"
-              type="date"
-              value={customDueDate}
-            />
-            <Button
-              disabled={!customDueDate || disabled || pending}
-              onClick={() => applyPatch({ dueDate: customDueDate }, false)}
-              size="xs"
-              variant="outline"
-            >
-              {t("common.confirm")}
-            </Button>
-          </div>
+          <DatePicker
+            ariaLabel={t("tasks.deadlineSectionTitle")}
+            className="w-full"
+            disabled={disabled || pending}
+            onChange={(nextDue) => applyPatch({ dueDate: nextDue || null }, false)}
+            placeholder={t("tasks.deadlineSectionTitle")}
+            size="xs"
+            value={value.dueDate ?? ""}
+          />
         </div>
 
         {/* Priority Selector */}

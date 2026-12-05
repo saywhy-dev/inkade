@@ -79,6 +79,7 @@ export interface ArticleReaderProps {
   readonly readerFontSize?: ReaderFontSizePref | undefined;
   readonly readerMeasure?: ReaderMeasurePref | undefined;
   readonly hideTitleHeader?: boolean | undefined;
+  readonly hideTypographyControl?: boolean | undefined;
   readonly suppressInnerSepiaBox?: boolean | undefined;
   readonly theme?: "light" | "dark" | undefined;
   readonly className?: string | undefined;
@@ -304,6 +305,7 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
     showMarginaliaRail = false,
     showToc = true,
     hideTitleHeader = false,
+    hideTypographyControl = false,
     suppressInnerSepiaBox = false,
     theme: explicitTheme,
     className,
@@ -339,16 +341,23 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   };
 
   return (
-    <div className={cn("flex w-full flex-col gap-5", className)} ref={ctrl.rootRef}>
-      <div aria-hidden="true" className="sticky top-0 z-20 h-[2px] w-full overflow-hidden bg-border/30">
-        <div className="h-full w-full origin-left bg-primary will-change-transform" ref={ctrl.progressBarRef} style={{ transform: "scaleX(0)" }} />
+    <div className={cn("relative flex w-full flex-col gap-5", className)} ref={ctrl.rootRef}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none sticky top-0 z-20 -mb-5 h-[2px] w-full overflow-hidden bg-transparent"
+      >
+        <div
+          className="h-full w-full origin-left bg-primary opacity-0 transition-opacity duration-[var(--duration-quick)] will-change-transform"
+          ref={ctrl.progressBarRef}
+          style={{ transform: "scaleX(0)", opacity: 0 }}
+        />
       </div>
       {doc.unreadAgentUpdate && (
         <ReaderAgentUpdateBanner onMarkAgentUpdateRead={agentActions?.onMarkAgentUpdateRead} onViewDiff={agentActions?.onViewDiff} version={doc.version} />
       )}
       <div className="flex min-w-0 max-w-full items-start gap-8">
         <article className={cn("min-w-0 max-w-full flex-1 rounded-xl transition-colors", paperMode === "sepia" && !suppressInnerSepiaBox && "inkade-paper-sepia border px-6 py-5 sm:px-8")}>
-          <ReaderHeader activeFontFamily={ctrl.activeFontFamily} activeMeasure={ctrl.activeMeasure} document={doc} hideTitleHeader={hideTitleHeader} onEdit={navigationActions?.onEdit} onUpdatePrefs={ctrl.updatePrefs} paperMode={paperMode} prefs={ctrl.prefs} readingStats={ctrl.readingStats} />
+          <ReaderHeader activeFontFamily={ctrl.activeFontFamily} activeMeasure={ctrl.activeMeasure} document={doc} hideTitleHeader={hideTitleHeader} hideTypographyControl={hideTypographyControl} onEdit={navigationActions?.onEdit} onUpdatePrefs={ctrl.updatePrefs} paperMode={paperMode} prefs={ctrl.prefs} readingStats={ctrl.readingStats} />
           <div
             className="relative min-w-0 max-w-full"
             onClick={(e) => {

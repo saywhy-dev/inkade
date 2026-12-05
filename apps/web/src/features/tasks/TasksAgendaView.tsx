@@ -190,6 +190,7 @@ export function TasksAgendaView({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
+  const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const calendarRef = useRef<CalendarRef | null>(null);
   const anytimeRef = useRef<HTMLDivElement | null>(null);
   const [activeDate, setActiveDate] = useState(todayDate);
@@ -224,7 +225,7 @@ export function TasksAgendaView({
 
   return (
     <div
-      className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-stretch"
+      className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch"
       data-testid="tasks-agenda-view"
     >
       <AgendaAnytimeRail
@@ -239,7 +240,7 @@ export function TasksAgendaView({
         schedulePendingNodeId={schedulePendingNodeId}
         todayDate={todayDate}
       />
-      <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card lg:order-2">
+      <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card lg:order-2 lg:min-h-0">
         <AgendaCalendarToolbar
           activeDate={activeDate}
           calendarView={calendarView}
@@ -256,7 +257,7 @@ export function TasksAgendaView({
         />
         {!isMdUp && <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">{t("tasks.agendaTapHint")}</p>}
         <SelectedExternalEventBanner onClose={() => setSelectedExternal(null)} selectedExternal={selectedExternal} />
-        <div className="inkade-fc-container min-w-0 p-2 sm:p-3">
+        <div className="inkade-fc-container min-w-0 p-2 sm:p-3 lg:min-h-0 lg:flex-1">
           <Calendar
             allDaySlot
             allDayText={t("tasks.agendaAllDayShort")}
@@ -276,7 +277,7 @@ export function TasksAgendaView({
             eventResize={dnd.handleEventResize}
             events={projection.calendarEvents}
             headerToolbar={false}
-            height={isMdUp ? 620 : "auto"}
+            height={isLgUp ? "100%" : isMdUp ? 620 : "auto"}
             initialDate={todayDate}
             initialView={calendarView}
             locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}

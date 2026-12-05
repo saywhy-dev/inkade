@@ -21,6 +21,7 @@ import {
   getBubbleMenuPortalTarget,
   isEditorDragging,
   useEditorScrollTarget,
+  useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
 
 export interface LinkBubblePopoverProps {
@@ -46,6 +47,7 @@ export function LinkBubblePopover({
     selector: (ctx) => String(ctx.editor.getAttributes("link").href ?? ""),
   });
   const scrollTarget = useEditorScrollTarget(editor);
+  useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.link, scrollTarget, !disabled);
 
   useEffect(() => {
     if (!disabled) return;
@@ -131,8 +133,9 @@ export function LinkBubblePopover({
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.link}
+      resizeDelay={0}
       shouldShow={shouldShowBubble}
-      updateDelay={80}
+      updateDelay={24}
     >
       <EditorPopoverSurface
         className="gap-1 bg-popover/98 px-2 py-1 backdrop-blur-md"

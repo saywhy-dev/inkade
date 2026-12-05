@@ -16,7 +16,7 @@ import {
   renderExportMarkdownToHtml,
 } from "@inkade/editor/core";
 import { ArticleReader } from "@inkade/editor/reader";
-import { PresentationStage } from "./PresentationModal.tsx";
+import { formatPresentationSlideLabel, PresentationStage } from "./PresentationModal.tsx";
 
 beforeAll(() => {
   initInkadeI18n("en-US");
@@ -308,16 +308,18 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
         container.querySelector('[data-testid="presentation-slide-stage"]')?.getAttribute("data-slide-index"),
       ).toBe("1");
 
-      // Jump directly via page select
-      const selectEl = container.querySelector<HTMLSelectElement>(
+      // Slide switcher uses Control UI SelectTrigger (zero raw <select> elements)
+      expect(container.querySelector("select")).toBeNull();
+      const selectTrigger = container.querySelector<HTMLButtonElement>(
         '[data-testid="presentation-slide-select"]',
       );
-      expect(selectEl).not.toBeNull();
+      expect(selectTrigger).not.toBeNull();
+      expect(selectTrigger?.textContent).toContain("2.");
+      // Navigate back to slide 0 via Home shortcut
       act(() => {
-        if (selectEl) {
-          selectEl.value = "0";
-          selectEl.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-        }
+        dom.window.dispatchEvent(
+          new dom.window.KeyboardEvent("keydown", { key: "Home", bubbles: true }),
+        );
       });
       expect(
         container.querySelector('[data-testid="presentation-slide-stage"]')?.getAttribute("data-slide-index"),
@@ -411,7 +413,15 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
     expect(res.stdout.toString()).toContain("DIALOG_PORTAL_OK");
   });
 
-  it("avoids duplicate numeric prefixes in presentation slide selector options", () => {
+  it("avoids duplicate numeric prefixes in presentation slide selector options and renders no native <select>", () => {
+    expect(formatPresentationSlideLabel("报告总览", 0)).toBe("1. 报告总览");
+    expect(formatPresentationSlideLabel("2. 超宽 8 列表格与嵌套示例", 1)).toBe(
+      "2. 超宽 8 列表格与嵌套示例",
+    );
+    expect(formatPresentationSlideLabel("1. 手工编号错位章节", 2)).toBe(
+      "3 · 1. 手工编号错位章节",
+    );
+
     const html = renderToStaticMarkup(
       <InkadeI18nProvider locale="zh-CN">
         <PresentationStage
@@ -432,9 +442,8 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       </InkadeI18nProvider>,
     );
 
-    expect(html).toContain('>1. 报告总览</option>');
-    expect(html).toContain(">2. 超宽 8 列表格与嵌套示例</option>");
-    expect(html).not.toContain("2. 2. ");
-    expect(html).toContain(">3 · 1. 手工编号错位章节</option>");
+    expect(html).not.toContain("<select");
+    expect(html).toContain('data-testid="presentation-slide-select"');
+    expect(html).toContain("1. 报告总览");
   });
 });

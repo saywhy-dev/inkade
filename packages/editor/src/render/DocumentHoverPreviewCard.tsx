@@ -63,7 +63,7 @@ export function DocumentHoverPreviewCard({
   if (!doc) {
     const missingLabel = missingTargetTitle?.trim() || t("common.untitled");
     return (
-      <div className={cn("flex flex-col gap-2", className)} data-slot="doc-hover-preview">
+      <div className={cn("flex w-full min-w-0 flex-col gap-2", className)} data-slot="doc-hover-preview">
         <p className="text-xs leading-relaxed text-muted-foreground">
           {t("reader.missingDocHint", { title: missingLabel })}
         </p>
@@ -94,9 +94,18 @@ export function DocumentHoverPreviewCard({
   const updatedLabel = doc.updatedAt
     ? formatRelativeTime(doc.updatedAt, { locale, maxRelativeDays: 30 })
     : "";
+  const rawExcerpt = doc.excerpt?.trim() ?? "";
+  const normalizedTitle = displayTitle.trim().replace(/\s+/g, " ").toLowerCase();
+  const normalizedExcerpt = rawExcerpt
+    .replace(/^#+\s+/, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+  const distinctExcerpt =
+    rawExcerpt.length > 0 && normalizedExcerpt !== normalizedTitle ? rawExcerpt : "";
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)} data-slot="doc-hover-preview">
+    <div className={cn("flex w-full min-w-0 flex-col gap-2", className)} data-slot="doc-hover-preview">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Badge className="shrink-0" size="sm" variant="secondary">
@@ -121,18 +130,18 @@ export function DocumentHoverPreviewCard({
         {displayTitle}
       </p>
 
-      {doc.excerpt?.trim() ? (
+      {distinctExcerpt ? (
         <div
           className={cn(
             "text-xs leading-relaxed text-muted-foreground",
             compact ? "line-clamp-3" : "line-clamp-4 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2",
           )}
         >
-          <InkadeInlineMarkdown compact hideTags text={doc.excerpt} />
+          <InkadeInlineMarkdown compact hideTags text={distinctExcerpt} />
         </div>
-      ) : (
+      ) : !rawExcerpt ? (
         <p className="text-xs italic text-muted-foreground">{t("outline.noExcerpt")}</p>
-      )}
+      ) : null}
 
       {doc.tags && doc.tags.length > 0 && (
         <div className="flex flex-wrap gap-1">

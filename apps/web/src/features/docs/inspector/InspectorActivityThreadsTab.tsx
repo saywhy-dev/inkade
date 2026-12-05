@@ -263,7 +263,7 @@ export function InspectorActivityThreadsTab({
                 <p className="text-xs font-medium text-foreground">{b.title}</p>
                 {b.selectionAnchor?.quote && (
                   <div className="flex items-start justify-between gap-1.5">
-                    <blockquote className="line-clamp-2 flex-1 border-l-2 border-primary/40 pl-2 text-xs text-muted-foreground">
+                    <blockquote className="line-clamp-2 flex-1 border-l-2 border-border pl-2 text-xs text-muted-foreground">
                       {b.selectionAnchor.quote}
                     </blockquote>
                     <CopyButton

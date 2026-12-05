@@ -363,7 +363,7 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
             )}
           </div>
         ) : viewMode === "agenda" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
             <TasksAgendaView
               onJumpToContext={handleJumpToContext}
               onOpenDetail={(item) => setDetailNodeId(item.node.id)}
@@ -455,7 +455,19 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           onDelete={async (item) => {
             await deleteTaskMutation.mutateAsync(item);
           }}
+          onDispatchAde={(item) =>
+            dispatchOrOpenThreadDialog(
+              {
+                documentId: item.document.id,
+                documentTitle: item.document.title,
+                nodeId: item.node.id,
+                excerpt: item.node.contentText || item.node.contentMarkdown,
+              },
+              setDispatchTarget,
+            )
+          }
           onJumpToContext={handleJumpToContext}
+          onOpenBinding={(b) => openBindingInHostOrTab(b)}
           onOpenChange={(open) => {
             if (!open) setDetailNodeId(null);
           }}
@@ -463,6 +475,9 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
           onSave={async (item, patch) => {
             await updateDetailMutation.mutateAsync({ item, patch });
           }}
+          onToggleComplete={(item, nextChecked) =>
+            toggleTodoMutation.mutate({ node: item.node, nextChecked })
+          }
           open={detailItem !== null}
           pending={updateDetailMutation.isPending}
           readonly={isReadOnly}

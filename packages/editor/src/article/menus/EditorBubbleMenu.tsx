@@ -39,6 +39,7 @@ import {
   getBubbleMenuPortalTarget,
   shouldShowSelectionBubble,
   useEditorScrollTarget,
+  useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
 import { HIGHLIGHT_COLOR_SWATCHES, INLINE_MARK_ACTIONS } from "./formatting-actions.ts";
 
@@ -138,6 +139,7 @@ export function EditorBubbleMenu({
           : null;
 
   const scrollTarget = useEditorScrollTarget(editor);
+  useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, scrollTarget, !disabled);
   const prevDisabledRef = useRef(disabled);
 
   useEffect(() => {
@@ -481,8 +483,9 @@ export function EditorBubbleMenu({
       editor={editor}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.selection}
+      resizeDelay={0}
       shouldShow={shouldShowBubble}
-      updateDelay={80}
+      updateDelay={24}
     >
       <div
         className={cn("not-typeset relative z-[var(--z-popup)]", disabled && "hidden")}

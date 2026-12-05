@@ -40,9 +40,9 @@ export function PopoverPopup({
       {...props}
       className={cn(
         tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",
+        className,
         viewportClassName && "flex flex-col",
         viewportClassName,
-        className,
       )}
     >
       {children}

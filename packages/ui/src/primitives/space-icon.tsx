@@ -65,6 +65,7 @@ function useInkadeReducedMotion(): boolean {
       setReduced(root.dataset.motion === "reduced-pulse");
     };
     sync();
+    if (typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes: true, attributeFilter: ["data-motion"] });
     return () => observer.disconnect();

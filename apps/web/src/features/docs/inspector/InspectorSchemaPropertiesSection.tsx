@@ -123,9 +123,9 @@ export function InspectorSchemaPropertiesSection({
                 </span>
                 <div className="flex min-w-0 flex-1 items-center justify-end gap-1">
                   {!isReadOnly && isEditingThis ? (
-                    <input
+                    <Input
                       autoFocus
-                      className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-1.5 text-right text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="min-w-0 flex-1 text-right text-xs font-medium"
                       onBlur={() => {
                         const nextVal = editingPropVal.trim();
                         if (nextVal !== displayVal) {
@@ -148,6 +148,8 @@ export function InspectorSchemaPropertiesSection({
                         }
                       }}
                       placeholder={t("document.propertyValueEmptyPlaceholder")}
+                      size="sm"
+                      type="text"
                       value={editingPropVal}
                     />
                   ) : (

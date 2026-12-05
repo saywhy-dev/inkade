@@ -149,7 +149,7 @@ export function GlobalShortcutsDialog({
             placeholder={t("nav.shortcutsSearchPlaceholder")}
             size="sm"
             startAddon={<MagnifierIcon />}
-            type="search"
+            type="text"
             value={query}
           />
           {filteredGroups.length === 0 ? (

@@ -39,7 +39,7 @@ export function MarginaliaBindingCard({
       {binding.selectionAnchor?.quote && (
         <p
           className={cn(
-            "mt-1.5 line-clamp-2 min-w-0 border-l-2 border-primary/40 pl-2 text-muted-foreground [overflow-wrap:anywhere]",
+            "mt-1.5 line-clamp-2 min-w-0 border-l-2 border-border pl-2 text-muted-foreground [overflow-wrap:anywhere]",
             isRail && "text-[11px]",
           )}
         >

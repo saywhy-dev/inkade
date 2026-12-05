@@ -27,7 +27,6 @@ import {
   Badge,
   Button,
   DocumentKindIcon,
-  Input,
   Kbd,
   Menu,
   MenuItem,
@@ -35,6 +34,7 @@ import {
   MenuTrigger,
   ScrollArea,
   SpaceIcon,
+  Textarea,
 } from "@inkade/ui";
 import { ArchiveIcon } from "@solar-icons/react/linear/archive";
 import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
@@ -181,24 +181,54 @@ function InboxTriageQuickNoteSection({
   const { t } = useInkadeTranslation();
   const savedNote = fullDoc?.triage?.noteMarkdown ?? doc.triage?.noteMarkdown ?? "";
   const [draft, setDraft] = useState(savedNote);
+  const [justSaved, setJustSaved] = useState(false);
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
+  const draftRef = useRef(savedNote);
+  const savedNoteRef = useRef(savedNote);
+  const docRef = useRef(doc);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onSaveRef = useRef(onSaveTriageNote);
+
+  savedNoteRef.current = savedNote;
+  docRef.current = doc;
+  onSaveRef.current = onSaveTriageNote;
+
+  const flushNote = (): void => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const saveCb = onSaveRef.current;
+    if (!saveCb) return;
+    const latest = (composerRef.current?.flushMarkdown() ?? draftRef.current).trim();
+    if (latest === savedNoteRef.current.trim()) return;
+    void saveCb(docRef.current, latest || null).then(() => {
+      setJustSaved(true);
+      if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = setTimeout(() => setJustSaved(false), 1800);
+    });
+  };
 
   useEffect(() => {
     setDraft(savedNote);
+    draftRef.current = savedNote;
+    setJustSaved(false);
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (savedBadgeTimerRef.current) {
+        clearTimeout(savedBadgeTimerRef.current);
+        savedBadgeTimerRef.current = null;
+      }
+    };
   }, [doc.id, savedNote]);
 
   if (!onSaveTriageNote && !savedNote.trim()) {
     return null;
   }
-
-  const trimmedDraft = draft.trim();
-  const isDirty = trimmedDraft !== savedNote.trim();
-
-  const submitNote = (): void => {
-    if (!onSaveTriageNote || pending) return;
-    const latest = (composerRef.current?.flushMarkdown() ?? draft).trim();
-    void onSaveTriageNote(doc, latest || null);
-  };
 
   return (
     <section
@@ -209,25 +239,29 @@ function InboxTriageQuickNoteSection({
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {t("inbox.triageNoteTitle")}
         </span>
-        {onSaveTriageNote && (
-          <Button
-            disabled={!isDirty || pending}
-            loading={pending}
-            onClick={submitNote}
-            size="xs"
-            type="button"
-            variant="secondary"
-          >
-            {t("inbox.triageNoteSave")}
-          </Button>
-        )}
+        {onSaveTriageNote ? (
+          pending ? (
+            <span className="text-[11px] text-muted-foreground">{t("tasks.detailAutoSaving")}</span>
+          ) : justSaved ? (
+            <span className="text-[11px] text-success-text">{t("tasks.detailAutoSaved")}</span>
+          ) : null
+        ) : null}
       </div>
       <RichMarkdownComposer
         ariaLabel={t("inbox.triageNoteTitle")}
-        className="bg-background"
         minRows={2}
-        onChange={setDraft}
-        onSubmit={submitNote}
+        onBlur={flushNote}
+        onChange={(next) => {
+          setDraft(next);
+          draftRef.current = next;
+          if (!onSaveRef.current) return;
+          if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+          debounceTimerRef.current = setTimeout(() => {
+            debounceTimerRef.current = null;
+            flushNote();
+          }, 500);
+        }}
+        onSubmit={flushNote}
         placeholder={t("inbox.triageNotePlaceholder")}
         preset="inline"
         readOnly={!onSaveTriageNote}
@@ -264,33 +298,43 @@ function InboxInlineQuickEditPanel({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3.5"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
       data-testid="inbox-inline-quick-edit"
     >
-      <Input
+      <Textarea
         aria-label={t("inbox.quickEditTitlePlaceholder")}
-        onChange={(e) => setTitleDraft(e.target.value)}
+        className="min-h-0 resize-none border-0 bg-transparent px-0 py-0 text-base font-semibold leading-snug shadow-none [field-sizing:content] focus-visible:ring-0"
+        onChange={(e) => setTitleDraft(e.target.value.replace(/\r?\n/g, " "))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            composerRef.current?.focus();
+          }
+        }}
         placeholder={t("inbox.quickEditTitlePlaceholder")}
-        size="sm"
+        rows={1}
         value={titleDraft}
       />
-      <RichMarkdownComposer
-        ariaLabel={t("inbox.quickEdit")}
-        minRows={6}
-        onCancel={onCancel}
-        onChange={setBodyDraft}
-        onSubmit={() => {
-          const latestBody = composerRef.current?.flushMarkdown() ?? bodyDraft;
-          onSave({ title: titleDraft.trim(), contentMarkdown: latestBody });
-        }}
-        preset="composer"
-        ref={composerRef}
-        spaces={spaces}
-        testId="inbox-inline-quick-edit-composer"
-        value={bodyDraft}
-        workspaceDocs={allDocs}
-      />
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="border-t border-[var(--inkade-divider)] pt-2">
+        <RichMarkdownComposer
+          ariaLabel={t("inbox.quickEdit")}
+          minRows={6}
+          onCancel={onCancel}
+          onChange={setBodyDraft}
+          onSubmit={() => {
+            const latestBody = composerRef.current?.flushMarkdown() ?? bodyDraft;
+            onSave({ title: titleDraft.trim(), contentMarkdown: latestBody });
+          }}
+          preset="composer"
+          ref={composerRef}
+          spaces={spaces}
+          testId="inbox-inline-quick-edit-composer"
+          value={bodyDraft}
+          variant="borderless"
+          workspaceDocs={allDocs}
+        />
+      </div>
+      <div className="flex items-center justify-end gap-1.5 border-t border-[var(--inkade-divider)] pt-2.5">
         <Button onClick={onCancel} size="xs" type="button" variant="ghost">
           {t("common.cancel")}
         </Button>

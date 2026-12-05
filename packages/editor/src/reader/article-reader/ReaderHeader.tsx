@@ -134,6 +134,7 @@ export interface ReaderHeaderProps {
   readonly document: DocumentRecord;
   readonly readingStats: { readonly wordCount: number; readonly minutes: number };
   readonly hideTitleHeader: boolean;
+  readonly hideTypographyControl?: boolean | undefined;
   readonly prefs: ReaderTypographyPrefs;
   readonly activeFontFamily: ReaderFontFamilyPref;
   readonly activeMeasure: ReaderMeasurePref;
@@ -146,13 +147,14 @@ export function ReaderHeader({
   document: doc,
   readingStats,
   hideTitleHeader,
+  hideTypographyControl = false,
   prefs,
   activeFontFamily,
   activeMeasure,
   paperMode,
   onUpdatePrefs,
   onEdit,
-}: ReaderHeaderProps): React.ReactElement {
+}: ReaderHeaderProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
 
   const kindLabels: Readonly<Record<DocumentKind, string>> = {
@@ -190,6 +192,15 @@ export function ReaderHeader({
     }
   }, [doc.sourceUrl, sourceMeta]);
 
+  const hasClipMeta =
+    doc.kind === "clip" || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId);
+  const showLeftSection = !hideTitleHeader || hasClipMeta;
+  const showRightControls = !hideTypographyControl || Boolean(onEdit);
+
+  if (!showLeftSection && !showRightControls) {
+    return null;
+  }
+
   return (
     <header
       className={cn(
@@ -197,7 +208,7 @@ export function ReaderHeader({
         hideTitleHeader ? "mb-3" : "mb-6 border-b pb-4",
       )}
     >
-      {(!hideTitleHeader || doc.kind === "clip" || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId)) && (
+      {showLeftSection && (
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {!hideTitleHeader && (
             <>
@@ -263,40 +274,44 @@ export function ReaderHeader({
         </div>
       )}
 
-      <div className={cn("flex items-center gap-1.5", hideTitleHeader && "ml-auto")}>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                aria-label={t("reader.readingPrefsAria")}
-                size="xs"
-                variant="ghost"
-              />
-            }
-          >
-            <SliderHorizontalIcon />
-            <span className="hidden sm:inline">{t("reader.readingPrefs")}</span>
-          </PopoverTrigger>
-          <PopoverPopup align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" sideOffset={8}>
-            <TypographySettingsPanel
-              onChange={(next) => onUpdatePrefs(next)}
-              value={{
-                fontFamily: activeFontFamily,
-                fontSize: prefs.fontSize,
-                measure: activeMeasure,
-                paper: paperMode,
-              }}
-            />
-          </PopoverPopup>
-        </Popover>
+      {showRightControls && (
+        <div className={cn("flex items-center gap-1.5", hideTitleHeader && "ml-auto")}>
+          {!hideTypographyControl && (
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    aria-label={t("reader.readingPrefsAria")}
+                    size="xs"
+                    variant="ghost"
+                  />
+                }
+              >
+                <SliderHorizontalIcon />
+                <span className="hidden sm:inline">{t("reader.readingPrefs")}</span>
+              </PopoverTrigger>
+              <PopoverPopup align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" sideOffset={8}>
+                <TypographySettingsPanel
+                  onChange={(next) => onUpdatePrefs(next)}
+                  value={{
+                    fontFamily: activeFontFamily,
+                    fontSize: prefs.fontSize,
+                    measure: activeMeasure,
+                    paper: paperMode,
+                  }}
+                />
+              </PopoverPopup>
+            </Popover>
+          )}
 
-        {onEdit && (
-          <Button onClick={onEdit} size="sm" variant="outline">
-            <Pen2Icon />
-            {t("common.edit")}
-          </Button>
-        )}
-      </div>
+          {onEdit && (
+            <Button onClick={onEdit} size="sm" variant="outline">
+              <Pen2Icon />
+              {t("common.edit")}
+            </Button>
+          )}
+        </div>
+      )}
     </header>
   );
 }

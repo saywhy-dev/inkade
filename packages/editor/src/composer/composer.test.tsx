@@ -226,6 +226,22 @@ describe("@inkade/editor/composer", () => {
     );
     expect(html).toContain('data-slot="inkade-rich-composer"');
     expect(html).toContain('data-composer-preset="inline"');
+    expect(html).toContain('data-composer-variant="bordered"');
+    expect(html).toContain("rounded-[var(--radius-control)]");
+    expect(html).not.toContain("--radius-input");
+
+    const borderlessHtml = renderToStaticMarkup(
+      <InkadeI18nProvider locale="en-US">
+        <RichMarkdownComposer
+          onChange={() => {}}
+          preset="inline"
+          value="Borderless"
+          variant="borderless"
+        />
+      </InkadeI18nProvider>,
+    );
+    expect(borderlessHtml).toContain('data-composer-variant="borderless"');
+    expect(borderlessHtml).not.toContain("border-input");
 
     const composerDir = path.resolve(import.meta.dir);
     for (const file of readdirSync(composerDir)) {

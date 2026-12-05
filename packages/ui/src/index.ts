@@ -478,6 +478,15 @@ export {
 } from "./composites/index.ts";
 // High-level Control UI surfaces (web/editor only; never in clipper primitives).
 export {
+  Calendar,
+  type CalendarProps,
+  DatePicker,
+  type DatePickerProps,
+  normalizeTimeHmInput,
+  TimePicker,
+  type TimePickerProps,
+} from "./control-ui/adapters/inkade-calendar.tsx";
+export {
   CodeDiff,
   type CodeDiffAnnotation,
   type CodeDiffProps,

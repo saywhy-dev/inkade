@@ -2,7 +2,6 @@ import type { DocumentRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
-  cn,
   Menu,
   MenuItem,
   MenuPopup,
@@ -22,6 +21,7 @@ import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
 import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
@@ -32,6 +32,7 @@ import { PrinterIcon } from "@solar-icons/react/linear/printer";
 import { ShareIcon } from "@solar-icons/react/linear/share";
 import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
 import type { SplitMode } from "./types.ts";
 
@@ -141,13 +142,16 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             <MenuSeparator />
             {editorMode === "rich" && (
               <MenuItem onClick={props.onToggleFormatBar}>
-                <CheckIcon className={cn("size-3.5 transition-opacity", showFormatBar ? "opacity-100" : "opacity-0")} />
-                <span>{t("editor.toggleFormatToolbar")}</span>
+                <Tuning2Icon />
+                <span className="flex-1">{t("editor.toggleFormatToolbar")}</span>
+                {showFormatBar ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
               </MenuItem>
             )}
             <MenuItem onClick={props.onToggleEditorMode}><Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span></MenuItem>
             <MenuItem onClick={props.onToggleSyncBacklinks}>
-              <CheckIcon className={cn("size-3.5 transition-opacity", syncBacklinks ? "opacity-100" : "opacity-0")} /><span>{t("document.syncBacklinksAuto")}</span>
+              <LinkMinimalistic2Icon />
+              <span className="flex-1">{t("document.syncBacklinksAuto")}</span>
+              {syncBacklinks ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
             </MenuItem>
           </>
         )}

@@ -417,8 +417,9 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
         await Promise.resolve();
       });
 
-      const spaceSelect = container.querySelector("select");
-      expect(spaceSelect?.querySelectorAll("option").length).toBe(1);
+      expect(container.querySelector("select")).toBeNull();
+      const spaceTrigger = container.querySelector('[data-testid="quick-capture-space-select"]');
+      expect(spaceTrigger?.textContent).toContain("Inbox");
       expect(container.querySelector('input[type="password"]')).toBeNull();
 
       await act(async () => {
@@ -437,7 +438,9 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
       const tokenInput = container.querySelector<HTMLInputElement>('input[type="password"]');
       expect(tokenInput).not.toBeNull();
       expect(tokenInput?.value).toBe("");
-      expect(container.querySelector("select")?.querySelectorAll("option").length).toBe(0);
+      expect(
+        container.querySelector('[data-testid="quick-capture-space-select"]')?.textContent ?? "",
+      ).not.toContain("Inbox");
     } finally {
       if (root) {
         await act(async () => {

@@ -44,7 +44,7 @@ export function PreviewCardPopup({
       >
         <PreviewCardPrimitive.Popup
           className={cn(
-            "relative flex w-64 origin-(--transform-origin) text-balance rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover p-4 text-popover-foreground text-sm shadow-[var(--shadow-raised)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-96",
+            "relative flex w-64 flex-col origin-(--transform-origin) text-balance rounded-[var(--radius-popover)] border border-[var(--border-overlay)] bg-popover p-4 text-popover-foreground text-sm shadow-[var(--shadow-raised)] transition-[scale,opacity] duration-[var(--duration-fast)] ease-[var(--ease-out-strong)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-96",
             className,
           )}
           data-slot="preview-card-content"

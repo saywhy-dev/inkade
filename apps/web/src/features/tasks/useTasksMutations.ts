@@ -330,7 +330,6 @@ export function useTasksMutations({
     },
     onSuccess: () => {
       invalidateTasksQueries();
-      notifier.success(t("tasks.detailSavedToast"));
     },
     onError: (err) => notifier.error(t("tasks.rescheduleFailed"), err),
   });

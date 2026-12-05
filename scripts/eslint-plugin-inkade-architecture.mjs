@@ -739,5 +739,96 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-native-form-controls": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow raw HTML <select>, non-file raw <input>, and browser-native date/time/color picker types on <input>/<Input>; require @inkade/ui Select, Input, DatePicker, and TimePicker.",
+        },
+        schema: [],
+        messages: {
+          noNativeSelect:
+            "Do not render raw HTML <select>; use Select / SelectTrigger / SelectPopup / SelectItem from @inkade/ui instead.",
+          noRawInput:
+            "Do not render raw HTML <input> (except hidden type=\"file\"); use Input from @inkade/ui instead.",
+          noNativePickerType:
+            "Do not use browser-native type=\"{{pickerType}}\"; use DatePicker or TimePicker from @inkade/ui instead.",
+        },
+      },
+      create(context) {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        if (
+          !normalized.endsWith(".tsx") ||
+          isTestFilePath(normalized) ||
+          (!/(?:^|\/)apps\/web\/src\//.test(normalized) &&
+            !/(?:^|\/)packages\/editor\/src\//.test(normalized))
+        ) {
+          return {};
+        }
+
+        const INLINE_CANVAS_INPUT_ALLOWLIST = [
+          "/packages/editor/src/article/node-views/ToggleNodeView.tsx",
+          "/packages/editor/src/article/node-views/ImageNodeView.tsx",
+        ];
+        const isAllowedCanvasInput = INLINE_CANVAS_INPUT_ALLOWLIST.some((suffix) =>
+          normalized.endsWith(suffix),
+        );
+
+        const FORBIDDEN_PICKER_TYPES = new Set([
+          "date",
+          "time",
+          "datetime-local",
+          "month",
+          "week",
+          "color",
+        ]);
+
+        const getStaticAttrString = (openingEl, attrName) => {
+          for (const attr of openingEl.attributes ?? []) {
+            if (attr.type !== "JSXAttribute" || attr.name?.name !== attrName) continue;
+            if (attr.value?.type === "Literal" && typeof attr.value.value === "string") {
+              return attr.value.value;
+            }
+            if (
+              attr.value?.type === "JSXExpressionContainer" &&
+              attr.value.expression?.type === "Literal" &&
+              typeof attr.value.expression.value === "string"
+            ) {
+              return attr.value.expression.value;
+            }
+          }
+          return null;
+        };
+
+        return {
+          JSXOpeningElement(node) {
+            if (node.name?.type !== "JSXIdentifier") return;
+            const tag = node.name.name;
+
+            if (tag === "select") {
+              context.report({ node, messageId: "noNativeSelect" });
+              return;
+            }
+
+            if (tag === "input" || tag === "Input") {
+              const typeVal = getStaticAttrString(node, "type");
+              if (typeVal && FORBIDDEN_PICKER_TYPES.has(typeVal)) {
+                context.report({
+                  node,
+                  messageId: "noNativePickerType",
+                  data: { pickerType: typeVal },
+                });
+                return;
+              }
+              if (tag === "input" && typeVal !== "file" && !isAllowedCanvasInput) {
+                context.report({ node, messageId: "noRawInput" });
+              }
+            }
+          },
+        };
+      },
+    },
   },
 };

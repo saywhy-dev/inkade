@@ -25,7 +25,18 @@ import {
   type OfflineCacheBackend,
   type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
-import { Badge, Button, cn, Input } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  Input,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  SpaceIcon,
+} from "@inkade/ui";
 import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { GlobeIcon } from "@solar-icons/react/linear/globe";
@@ -705,23 +716,46 @@ export function QuickCapturePage({
 
           {mode !== "daily" ? (
             <div className="flex gap-2">
-              <select
-                aria-label={t("desktop.spaceLabel")}
-                className="h-8 flex-1 rounded-md border border-input bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-[var(--border-focus)]"
-                onChange={(e) => {
-                  const raw = e.target.value.trim();
-                  const next: SpaceId | "" = raw ? asSpaceId(raw) : "";
+              <Select
+                onValueChange={(raw) => {
+                  const trimmed = raw.trim();
+                  const next: SpaceId | "" = trimmed ? asSpaceId(trimmed) : "";
                   setSpaceId(next);
                   writeStorage(STORAGE_KEYS.spaceId, next);
                 }}
                 value={spaceId}
               >
-                {spaces.map((space) => (
-                  <option key={space.id} value={space.id}>
-                    {space.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label={t("desktop.spaceLabel")}
+                  className="flex-1"
+                  data-testid="quick-capture-space-select"
+                  size="sm"
+                >
+                  <SelectValue placeholder={t("desktop.spaceLabel")}>
+                    {(() => {
+                      const active = spaces.find((s) => s.id === spaceId);
+                      return active ? (
+                        <span className="inline-flex min-w-0 items-center gap-1.5">
+                          <SpaceIcon color={active.color} icon={active.icon} size="xs" />
+                          <span className="truncate">{active.name}</span>
+                        </span>
+                      ) : (
+                        t("desktop.spaceLabel")
+                      );
+                    })()}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="start">
+                  {spaces.map((space) => (
+                    <SelectItem key={space.id} value={space.id}>
+                      <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+                        <span className="truncate">{space.name}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
               <Input
                 className="flex-1"
                 onChange={(e) => setTagsCsv(e.target.value)}

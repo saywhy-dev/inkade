@@ -329,7 +329,6 @@ export function AskInkadePanel({
         ) : null}
         <RichMarkdownComposer
           ariaLabel={t("ask.pageTitle")}
-          className="border-0 bg-transparent shadow-none focus-within:ring-0"
           docId={attachedRouteDoc?.id}
           minRows={variant === "drawer" ? 2 : 3}
           onChange={setQuestion}
@@ -341,6 +340,7 @@ export function AskInkadePanel({
           spaces={spaces}
           testId="ask-inkade-composer"
           value={question}
+          variant="borderless"
           workspaceDocs={activeDocs}
         />
         <div className="flex items-center justify-end gap-2 border-t border-border/50 pt-2">

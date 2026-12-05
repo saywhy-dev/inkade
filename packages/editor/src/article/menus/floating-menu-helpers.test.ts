@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import Image from "@tiptap/extension-image";
 import NodeRange, { NodeRangeSelection } from "@tiptap/extension-node-range";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
@@ -244,5 +246,17 @@ describe("floating-menu-helpers", () => {
     withDomEditor("<p>Plain root</p>", (editor, dom) => {
       expect(resolveEditorScrollTarget(editor)).toBe(dom.window as unknown as Window);
     });
+  });
+
+  it("wires instant rAF scroll tracking and resizeDelay={0} across all 3 TipTap BubbleMenus", () => {
+    for (const file of [
+      "TableFloatingToolbar.tsx",
+      "EditorBubbleMenu.tsx",
+      "LinkBubblePopover.tsx",
+    ]) {
+      const src = readFileSync(path.resolve(import.meta.dir, file), "utf8");
+      expect(src).toContain("useInstantBubbleScrollSync");
+      expect(src).toContain("resizeDelay={0}");
+    }
   });
 });

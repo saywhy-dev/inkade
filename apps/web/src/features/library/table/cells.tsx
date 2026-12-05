@@ -400,10 +400,12 @@ export function InlineTagEditorCell({
                 setDraft("");
               }}
             >
-              <input
-                className="h-7 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs focus:outline-none"
+              <Input
+                className="min-w-0 flex-1 text-xs"
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={t("library.addTagPlaceholder")}
+                size="sm"
+                type="text"
                 value={draft}
               />
               <Button disabled={!draft.trim() || isPending} size="xs" type="submit">

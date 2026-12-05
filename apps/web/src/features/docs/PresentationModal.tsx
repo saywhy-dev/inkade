@@ -24,7 +24,21 @@ import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-gr
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
 import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
-import { Badge, Button, cn, Dialog, DialogPopup, DialogTitle, Kbd, useResolvedTheme } from "@inkade/ui";
+import {
+  Badge,
+  Button,
+  cn,
+  Dialog,
+  DialogPopup,
+  DialogTitle,
+  Kbd,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  useResolvedTheme,
+} from "@inkade/ui";
 import { hasActivePopupMenuInDom, isImeEvent } from "../../lib/shortcuts.ts";
 
 const EMPTY_WORKSPACE_DOCS: readonly ReaderWorkspaceDoc[] = [];
@@ -57,6 +71,16 @@ export interface PresentationStageProps
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
   readonly onRequestClose: () => void;
   readonly renderHeadingTitle?: ((headingText: string) => React.ReactElement) | undefined;
+}
+
+export function formatPresentationSlideLabel(rawTitle: string, idx: number): string {
+  const trimmedTitle = rawTitle.trim();
+  const slideNum = idx + 1;
+  return new RegExp(`^${slideNum}[.、)]\\s*`).test(trimmedTitle)
+    ? trimmedTitle
+    : /^\d+[.、)]\s*/.test(trimmedTitle)
+      ? `${slideNum} · ${trimmedTitle}`
+      : `${slideNum}. ${trimmedTitle}`;
 }
 
 function renderSpeakerNotesEmptyHint(rawHint: string): React.ReactNode {
@@ -500,35 +524,45 @@ export function PresentationStage({
               <span className="hidden sm:inline">{t("presentation.prevSlide")}</span>
             </Button>
 
-            {totalSlides > 0 && (
-              <select
-                aria-label={t("presentation.jumpToSlide")}
-                className="h-7 max-w-64 cursor-pointer truncate rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring sm:max-w-80"
-                data-testid="presentation-slide-select"
-                onChange={(e) => {
-                  const nextIdx = Number.parseInt(e.target.value, 10);
-                  if (Number.isFinite(nextIdx) && nextIdx >= 0 && nextIdx < totalSlides) {
-                    setCurrentSlideIndex(nextIdx);
-                  }
-                }}
-                value={safeIndex}
-              >
-                {slides.map((slide, idx) => {
-                  const trimmedTitle = slide.title.trim();
-                  const slideNum = idx + 1;
-                  const label = new RegExp(`^${slideNum}[.、)]\\s*`).test(trimmedTitle)
-                    ? trimmedTitle
-                    : /^\d+[.、)]\s*/.test(trimmedTitle)
-                      ? `${slideNum} · ${trimmedTitle}`
-                      : `${slideNum}. ${trimmedTitle}`;
-                  return (
-                    <option key={slide.index} value={idx}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-            )}
+            {totalSlides > 0 && (() => {
+              const slideItems = slides.map((slide, idx) => ({
+                value: String(idx),
+                label: formatPresentationSlideLabel(slide.title, idx),
+                key: slide.index,
+              }));
+              const activeLabel = slideItems[safeIndex]?.label ?? "";
+              return (
+                <Select
+                  onValueChange={(nextVal) => {
+                    const nextIdx = Number.parseInt(nextVal, 10);
+                    if (Number.isFinite(nextIdx) && nextIdx >= 0 && nextIdx < totalSlides) {
+                      setCurrentSlideIndex(nextIdx);
+                    }
+                  }}
+                  value={String(safeIndex)}
+                >
+                  <SelectTrigger
+                    aria-label={t("presentation.jumpToSlide")}
+                    className="h-7 max-w-64 text-xs sm:max-w-80"
+                    data-testid="presentation-slide-select"
+                    size="sm"
+                  >
+                    <SelectValue>{activeLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup
+                    align="start"
+                    portalContainer={isFullscreen ? stageRootRef : undefined}
+                    side="top"
+                  >
+                    {slideItems.map((item) => (
+                      <SelectItem key={item.key} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              );
+            })()}
 
             <Button
               aria-label={t("presentation.nextSlide")}

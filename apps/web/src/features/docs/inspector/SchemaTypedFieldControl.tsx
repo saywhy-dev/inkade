@@ -7,6 +7,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
+  DatePicker,
   DocumentKindIcon,
   Input,
   Popover,
@@ -201,11 +202,11 @@ export function SchemaTypedFieldControl({
   if (field.type === "date") {
     const dateVal = typeof value === "string" ? value.slice(0, 10) : "";
     return (
-      <Input
-        className="h-7 w-36 font-mono text-xs"
-        onChange={(e) => onChangeValue(e.target.value ? e.target.value : undefined)}
-        size="sm"
-        type="date"
+      <DatePicker
+        ariaLabel={field.label}
+        className="w-36"
+        onChange={(nextDate) => onChangeValue(nextDate ? nextDate : undefined)}
+        size="xs"
         value={dateVal}
       />
     );

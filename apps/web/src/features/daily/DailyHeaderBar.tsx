@@ -1,7 +1,7 @@
 import {
   Badge,
   Button,
-  Input,
+  DatePicker,
   Menu,
   MenuItem,
   MenuPopup,
@@ -327,10 +327,17 @@ export function DailyHeaderBar({
               </div>
 
               <div className="flex items-center gap-1.5 border-t border-border/60 pt-3">
-                <Input
-                  onChange={(e) => setDateDraft(e.target.value)}
+                <DatePicker
+                  ariaLabel={t("daily.openDayOutline")}
+                  className="flex-1"
+                  clearable={false}
+                  onChange={(nextDate) => {
+                    if (!nextDate) return;
+                    setDateDraft(nextDate);
+                    setDatePickerOpen(false);
+                    goDate(nextDate);
+                  }}
                   size="sm"
-                  type="date"
                   value={dateDraft}
                 />
                 <Button

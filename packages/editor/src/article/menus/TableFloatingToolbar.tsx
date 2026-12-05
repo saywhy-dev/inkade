@@ -29,6 +29,7 @@ import {
   getBubbleMenuPortalTarget,
   isEditorDragging,
   useEditorScrollTarget,
+  useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
 import {
   alignActiveTableColumn,
@@ -54,6 +55,7 @@ export function TableFloatingToolbar({
   const [numericStats, setNumericStats] = useState<TableNumericStats | null>(null);
   const [copiedMode, setCopiedMode] = useState<"markdown" | "csv" | null>(null);
   const scrollTarget = useEditorScrollTarget(editor);
+  useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.table, scrollTarget, !disabled);
 
   useEffect(() => {
     if (!disabled) return;
@@ -64,9 +66,10 @@ export function TableFloatingToolbar({
     () => ({
       strategy: "fixed" as const,
       placement: "top-start" as const,
-      offset: 6,
+      offset: 8,
       flip: true,
       shift: { padding: 8 },
+      hide: true,
       ...(scrollTarget ? { scrollTarget } : {}),
     }),
     [scrollTarget],
@@ -90,10 +93,23 @@ export function TableFloatingToolbar({
   useEffect(() => {
     const syncStats = (): void => {
       if (editor.isDestroyed || !editor.isActive("table")) {
-        setNumericStats(null);
+        setNumericStats((prev) => (prev === null ? prev : null));
         return;
       }
-      setNumericStats(computeActiveColumnNumericStats(editor));
+      const next = computeActiveColumnNumericStats(editor);
+      setNumericStats((prev) => {
+        if (prev === next) return prev;
+        if (
+          prev &&
+          next &&
+          prev.count === next.count &&
+          prev.sum === next.sum &&
+          prev.avg === next.avg
+        ) {
+          return prev;
+        }
+        return next;
+      });
     };
     syncStats();
     editor.on("selectionUpdate", syncStats);
@@ -144,8 +160,9 @@ export function TableFloatingToolbar({
       getReferencedVirtualElement={getTableVirtualElement}
       options={bubbleOptions}
       pluginKey={BUBBLE_MENU_PLUGIN_KEYS.table}
+      resizeDelay={0}
       shouldShow={shouldShowBubble}
-      updateDelay={80}
+      updateDelay={24}
     >
       <Toolbar
         aria-label={t("editor.tableToolbarAria")}

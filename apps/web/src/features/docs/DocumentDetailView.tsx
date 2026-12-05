@@ -373,6 +373,7 @@ function DocumentDetailStage({
       document={{ ...doc, unreadAgentUpdate: false }}
       enableKeyboardNav={!state.showAgentDiff}
       hideTitleHeader
+      hideTypographyControl
       highlightActions={{
         onAddComment: state.handleAddHighlightComment,
         onCreate: (input) =>

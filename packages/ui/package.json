@@ -26,6 +26,7 @@
     "kubai-icons-react": "^0.21.1",
     "lucide-react": "^1.87.0",
     "react": "^19.3.1",
+    "react-day-picker": "^10.0.2",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
     "react-resizable-panels": "^4.24.2",

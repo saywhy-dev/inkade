@@ -274,8 +274,19 @@ function DocumentHeaderActionRow(
         </Button>
       )}
       {doc.kind !== "outline" && !isReadOnly && !editing && (
-        <Button aria-label={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")} className="text-foreground" onClick={props.onEnterEditMode} size="icon-sm" title={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")} type="button" variant="secondary">
-          <Pen2Icon />
+        <Button
+          aria-label={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
+          className="gap-1.5 text-foreground"
+          onClick={props.onEnterEditMode}
+          size="sm"
+          title={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
+          type="button"
+          variant="secondary"
+        >
+          <Pen2Icon className="size-3.5" />
+          <span className="hidden @[36rem]/header:inline">
+            {doc.kind === "clip" ? t("editor.clipReadModePill") : t("editor.readingModePill")}
+          </span>
         </Button>
       )}
       {!isReadOnly && !props.isDraftUnmaterialized && (
@@ -330,6 +341,8 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
   );
   if (part === "bar") return barAndDialogSection;
 
+  const effectiveHeroReadOnly = props.isReadOnly || (doc.kind !== "outline" && !props.editing);
+
   const heroSection = (
     <header className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
       <InlineDocumentTitle
@@ -338,11 +351,11 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
         onCommitTitle={props.onCommitTitle}
         onDraftChange={props.onDraftTitleChange}
         onEnterToBody={
-          !props.isReadOnly && (props.editing || doc.kind === "outline")
+          !effectiveHeroReadOnly && (props.editing || doc.kind === "outline")
             ? props.onFocusEditorStart
             : undefined
         }
-        readOnly={props.isReadOnly}
+        readOnly={effectiveHeroReadOnly}
         ref={props.titleRef}
         sessionKey={props.editorSessionKey}
         title={doc.title}
@@ -350,7 +363,7 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
       <InlineDocumentMetaStrip
         activeSpaces={props.activeSpaces}
         doc={doc}
-        isReadOnly={props.isReadOnly}
+        isReadOnly={effectiveHeroReadOnly}
         onChangeSpace={props.onMoveSpace}
         onOpenDocument={props.onNavigateDocument}
         onUpdateProps={props.onUpdateProps}

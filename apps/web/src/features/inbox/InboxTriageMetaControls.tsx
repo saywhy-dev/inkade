@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Input, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
+import { Button, DatePicker, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { BellRingIcon } from "@solar-icons/react/linear/bell-ring";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { LetterIcon } from "@solar-icons/react/linear/letter";
@@ -112,23 +112,20 @@ export function InboxTriageMetaControls({
                 {nextMondayDate.slice(5)}
               </span>
             </Button>
-            <div className="mt-1 flex items-center gap-1.5 border-t border-border/60 pt-2">
-              <Input
-                aria-label={t("inbox.snoozeCustomDate")}
-                className="flex-1 text-xs"
-                onChange={(e) => onCustomSnoozeDateChange(e.target.value)}
-                size="sm"
-                type="date"
+            <div className="mt-1 border-t border-border/60 pt-2">
+              <DatePicker
+                ariaLabel={t("inbox.snoozeCustomDate")}
+                className="w-full"
+                onChange={(nextDate) => {
+                  onCustomSnoozeDateChange(nextDate);
+                  if (nextDate) {
+                    onSnooze(buildLocalPresetIso(nextDate, 9));
+                  }
+                }}
+                placeholder={t("inbox.snoozeCustomDate")}
+                size="xs"
                 value={customSnoozeDate}
               />
-              <Button
-                disabled={!customSnoozeDate}
-                onClick={() => onSnooze(buildLocalPresetIso(customSnoozeDate, 9))}
-                size="sm"
-                variant="secondary"
-              >
-                {t("common.confirm")}
-              </Button>
             </div>
           </div>
         </PopoverPopup>

@@ -623,9 +623,11 @@
   pointer-events: none;
 }
 
-/* Tiptap empty paragraph placeholder inside .inkade-prose (works on both empty doc & focused empty line) */
+/* Tiptap empty paragraph placeholder inside .inkade-prose & .inkade-composer-prose */
 .inkade-prose p.is-editor-empty:first-child::before,
-.inkade-prose p.is-empty::before {
+.inkade-prose p.is-empty::before,
+.inkade-composer-prose p.is-editor-empty:first-child::before,
+.inkade-composer-prose p.is-empty::before {
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -634,7 +636,9 @@
 }
 
 .dark .inkade-prose p.is-editor-empty:first-child::before,
-.dark .inkade-prose p.is-empty::before {
+.dark .inkade-prose p.is-empty::before,
+.dark .inkade-composer-prose p.is-editor-empty:first-child::before,
+.dark .inkade-composer-prose p.is-empty::before {
   color: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground));
 }
 
