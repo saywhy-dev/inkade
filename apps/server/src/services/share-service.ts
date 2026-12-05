@@ -9,6 +9,7 @@ import {
   INTERNAL_HIDDEN_PROPERTY_KEYS,
   isSystemInternalDocument,
   replaceInkadeArtifactFencesWithFallback,
+  resolveDocumentDisplayTitle,
   type CreateShareLinkInput,
   type DocumentId,
   type DocumentRecord,
@@ -208,7 +209,7 @@ export class ShareService {
       document: {
         id: doc.id,
         kind: doc.kind,
-        title: doc.title,
+        title: resolveDocumentDisplayTitle(doc),
         slug: doc.slug,
         dailyDate: doc.dailyDate,
         contentMarkdown: safeContentMarkdown,
@@ -274,8 +275,10 @@ export class ShareService {
             if (INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || key.startsWith("_")) continue;
             safeProperties[key] = val;
           }
+          const { triage: _omitTriage, ...candidateWithoutTriage } = candidate;
           publicDocs.push({
-            ...candidate,
+            ...candidateWithoutTriage,
+            title: resolveDocumentDisplayTitle(candidate),
             properties: safeProperties,
           });
         }

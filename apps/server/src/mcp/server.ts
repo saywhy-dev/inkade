@@ -5,6 +5,7 @@ import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   isInkadeError,
+  resolveDocumentDisplayTitle,
   todayLocalDateString,
   type AgentToolActivityPayload,
   type AuditBatchId,
@@ -429,7 +430,7 @@ export function createInkadeMcpServer(
         return {
           resources: docs.map((doc) => ({
             uri: `inkade://doc/${doc.id}`,
-            name: doc.title,
+            name: resolveDocumentDisplayTitle(doc),
             description: `${doc.kind} in ${doc.spaceId}`,
             mimeType: "application/json",
           })),

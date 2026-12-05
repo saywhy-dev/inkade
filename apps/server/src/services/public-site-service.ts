@@ -15,6 +15,7 @@ import {
   publicSiteSlugSchema,
   renderOutlineNodesToMarkdown,
   replaceInkadeArtifactFencesWithFallback,
+  resolveDocumentDisplayTitle,
   slugifyTitle,
   type CreatePublicSiteInput,
   type DocumentId,
@@ -501,8 +502,11 @@ export class PublicSiteService {
     const sanitizedSummaryDocs: DocumentSummary[] = [];
     const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
       const safeProps = sanitizeProperties(doc.properties, allowedFieldSet);
+      const { triage: _omitTriage, ...docWithoutTriage } = doc;
+      const resolvedTitle = resolveDocumentDisplayTitle(doc);
       sanitizedSummaryDocs.push({
-        ...doc,
+        ...docWithoutTriage,
+        title: resolvedTitle,
         properties: safeProps,
         pinned: false,
         unreadAgentUpdate: false,
@@ -512,7 +516,7 @@ export class PublicSiteService {
         spaceId: doc.spaceId,
         kind: doc.kind,
         slug: doc.slug,
-        title: doc.title,
+        title: resolvedTitle,
         tags: doc.tags,
         excerpt: doc.excerpt,
         sourceUrl: doc.sourceUrl,
@@ -589,7 +593,7 @@ export class PublicSiteService {
       backlinks.push({
         id: src.id,
         slug: src.slug,
-        title: src.title,
+        title: resolveDocumentDisplayTitle(src),
         excerpt: src.excerpt,
       });
     }
@@ -624,7 +628,7 @@ export class PublicSiteService {
       spaceId: doc.spaceId,
       kind: doc.kind,
       slug: doc.slug,
-      title: doc.title,
+      title: resolveDocumentDisplayTitle(doc),
       tags: doc.tags,
       excerpt: doc.excerpt,
       sourceUrl: doc.sourceUrl,
@@ -785,7 +789,7 @@ export class PublicSiteService {
       });
 
       feed.addItem({
-        title: doc.title,
+        title: resolveDocumentDisplayTitle(doc),
         id: docUrl,
         link: docUrl,
         date: new Date(doc.updatedAt),

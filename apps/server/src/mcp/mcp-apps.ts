@@ -5,6 +5,7 @@ import {
   InkadeError,
   INKADE_EMBED_PROTOCOL,
   isPlainRecord,
+  resolveDocumentDisplayTitle,
   type DocumentId,
 } from "@inkade/core";
 import { z } from "zod";
@@ -600,8 +601,9 @@ export function registerMcpAppsExtension(options: RegisterMcpAppsOptions): void 
             principal,
             parsed.documentId as DocumentId,
           );
+          const resolvedTitle = resolveDocumentDisplayTitle(doc);
           cardTitle =
-            parsed.target === "diff" ? `${doc.title} — Revision Diff` : doc.title;
+            parsed.target === "diff" ? `${resolvedTitle} — Revision Diff` : resolvedTitle;
         }
 
         const issued = await embedTickets.issueTicket(principal);
