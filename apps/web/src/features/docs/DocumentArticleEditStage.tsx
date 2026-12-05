@@ -62,6 +62,7 @@ export interface DocumentArticleEditStageProps {
   readonly onAskFromHighlight: (hl: DocumentHighlight) => void;
   readonly onBindAdeThread: (query: string) => void;
   readonly onChangeMarkdown: (next: string) => void;
+  readonly onDirtyChange?: (() => void) | undefined;
   readonly onCreateHighlight: NonNullable<React.ComponentProps<typeof ArticleEditor>["onCreateHighlight"]>;
   readonly onCreateLinkedDocument: NonNullable<React.ComponentProps<typeof ArticleEditor>["onCreateLinkedDocument"]>;
   readonly onCreateMissingDoc: (title: string) => void;
@@ -157,6 +158,7 @@ export function DocumentArticleEditStage(props: DocumentArticleEditStageProps): 
           onAskAgent={props.onAskAgent}
           onBindAdeThread={props.onBindAdeThread}
           onChangeMarkdown={props.onChangeMarkdown}
+          onDirtyChange={props.onDirtyChange}
           onCreateHighlight={props.onCreateHighlight}
           onCreateLinkedDocument={props.onCreateLinkedDocument}
           onCreateMissingDoc={props.onCreateMissingDoc}

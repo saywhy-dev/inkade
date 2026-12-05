@@ -394,4 +394,64 @@ describe("Outline editor regression guards", () => {
       env.restore();
     }
   });
+
+  it("flushes pending debounced outline edits synchronously on unmount without losing changes", async () => {
+    const env = setupDomGlobals();
+    try {
+      const container = env.dom.window.document.getElementById("outline-root")!;
+      const root = createRoot(container);
+      const docId = asDocumentId("doc_unmount_flush");
+      const todoNode = makeOutlineNode({
+        id: "nod_unmount_1",
+        contentMarkdown: "Initial task",
+        checked: false,
+      });
+
+      const capturedBatches: Array<readonly OutlineBatchOperation[]> = [];
+
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={docId}
+            nodes={[todoNode]}
+            onBatchMutate={(ops) => {
+              capturedBatches.push(ops);
+              return Promise.resolve({
+                documentId: docId,
+                tempIdMap: {},
+                created: [],
+                updated: [],
+                moved: [],
+                deletedIds: [],
+                nodes: [todoNode],
+              } satisfies BatchOutlineNodesResult);
+            }}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      const checkbox = container.querySelector<HTMLButtonElement>('[role="checkbox"]');
+      expect(checkbox).not.toBeNull();
+
+      // Mutate without waiting for the 280ms debounce timer, then immediately unmount
+      act(() => {
+        checkbox?.dispatchEvent(
+          new env.dom.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(capturedBatches.length).toBe(0);
+
+      act(() => {
+        root.unmount();
+      });
+
+      expect(capturedBatches.length).toBe(1);
+      expect(
+        capturedBatches[0]!.some((op) => op.op === "update" && op.checked === true),
+      ).toBe(true);
+    } finally {
+      env.restore();
+    }
+  });
 });

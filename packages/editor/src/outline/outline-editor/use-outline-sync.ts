@@ -28,6 +28,7 @@ import {
 } from "../outline-helpers.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import {
+  applyTempIdMapToDoc,
   applyTempIdMapToState,
   findEnclosingOutlineItem,
   findItemPosByNodeId,
@@ -42,6 +43,8 @@ import type {
   OutlineLatestState,
   PendingDeleteGuard,
 } from "./types.ts";
+
+const OUTLINE_SYNC_DEBOUNCE_OPTIONS = { maxWait: 2000 } as const;
 
 export interface UseOutlineSyncOptions {
   readonly viewRef: React.RefObject<EditorView | null>;
@@ -1085,7 +1088,116 @@ export function useOutlineSync({
     void flushChanges();
   }, [flushChanges]);
 
-  const debouncedSync = useDebounceCallback(triggerFlushChanges, 280);
+  const debouncedSync = useDebounceCallback(triggerFlushChanges, 280, OUTLINE_SYNC_DEBOUNCE_OPTIONS);
+  const lastTeardownFlushedDocRef = useRef<PMNode | null>(null);
+
+  const dispatchOutlineOpsWithHandlers = useCallback(
+    (
+      ops: readonly OutlineBatchOperation[],
+      handlers: Pick<
+        OutlineLatestState,
+        | "documentId"
+        | "onBatchMutate"
+        | "onCreateNode"
+        | "onUpdateNode"
+        | "onMoveNode"
+        | "onDeleteNode"
+      >,
+    ): void => {
+      if (ops.length === 0) return;
+      if (handlers.onBatchMutate) {
+        void Promise.resolve(handlers.onBatchMutate(ops)).catch(() => undefined);
+        return;
+      }
+      for (const op of ops) {
+        if (op.op === "create") {
+          handlers.onCreateNode?.({
+            documentId: handlers.documentId,
+            parentNodeId: op.parentNodeId ? asOutlineNodeId(op.parentNodeId) : null,
+            orderKey: op.orderKey,
+            contentMarkdown: op.contentMarkdown,
+            noteMarkdown: op.noteMarkdown,
+            checked: op.checked ?? null,
+            collapsed: op.collapsed ?? false,
+            authorType: op.authorType ?? "human",
+            sourceBindingId: op.sourceBindingId,
+            mirrorOfNodeId:
+              op.mirrorOfNodeId == null ? op.mirrorOfNodeId : asOutlineNodeId(op.mirrorOfNodeId),
+          });
+        } else if (op.op === "update") {
+          handlers.onUpdateNode?.(op.nodeId, {
+            contentMarkdown: op.contentMarkdown,
+            noteMarkdown: op.noteMarkdown,
+            checked: op.checked,
+            collapsed: op.collapsed,
+            mirrorOfNodeId:
+              op.mirrorOfNodeId == null ? op.mirrorOfNodeId : asOutlineNodeId(op.mirrorOfNodeId),
+          });
+        } else if (op.op === "move") {
+          handlers.onMoveNode?.(op.nodeId, {
+            parentNodeId:
+              op.parentNodeId === null ? null : asOutlineNodeId(op.parentNodeId),
+            orderKey: op.orderKey,
+          });
+        } else if (op.op === "delete") {
+          handlers.onDeleteNode?.(op.nodeId);
+        }
+      }
+    },
+    [],
+  );
+
+  const flushPendingSnapshot = useCallback(
+    (
+      view: EditorView | null,
+      handlers: Pick<
+        OutlineLatestState,
+        | "documentId"
+        | "readOnly"
+        | "onBatchMutate"
+        | "onCreateNode"
+        | "onUpdateNode"
+        | "onMoveNode"
+        | "onDeleteNode"
+      > | null,
+    ): void => {
+      debouncedSync.cancel();
+      if (!view || !handlers || handlers.readOnly) return;
+      const finalDoc = view.state.doc;
+      if (lastTeardownFlushedDocRef.current === finalDoc) return;
+      lastTeardownFlushedDocRef.current = finalDoc;
+
+      const scopeRoot = docScopeRootRef.current;
+      const prevSynced = lastSyncedNodesRef.current;
+      const existingInFlight = inFlightPromiseRef.current;
+      pendingFlushRef.current = false;
+
+      if (existingInFlight) {
+        void existingInFlight
+          .then((settled) => {
+            const baseNodes = settled ? settled.nodes : prevSynced;
+            const mappedDoc = settled ? applyTempIdMapToDoc(finalDoc, settled.tempIdMap) : finalDoc;
+            const remainingOps = prosemirrorToOutlineBatchOps(baseNodes, mappedDoc, scopeRoot);
+            dispatchOutlineOpsWithHandlers(remainingOps, handlers);
+          })
+          .catch(() => {
+            const fallbackOps = prosemirrorToOutlineBatchOps(prevSynced, finalDoc, scopeRoot);
+            dispatchOutlineOpsWithHandlers(fallbackOps, handlers);
+          });
+        return;
+      }
+
+      const ops = prosemirrorToOutlineBatchOps(prevSynced, finalDoc, scopeRoot);
+      dispatchOutlineOpsWithHandlers(ops, handlers);
+    },
+    [
+      debouncedSync,
+      dispatchOutlineOpsWithHandlers,
+      inFlightPromiseRef,
+      lastSyncedNodesRef,
+      pendingFlushRef,
+    ],
+  );
 
   const scheduleFlush = useCallback(
     (immediate = false) => {
@@ -1103,6 +1215,7 @@ export function useOutlineSync({
   const resetSyncScope = useCallback(
     (initialScopeRootId: OutlineNodeId | null) => {
       debouncedSync.cancel();
+      lastTeardownFlushedDocRef.current = null;
       scopeEpochRef.current += 1;
       docScopeRootRef.current = initialScopeRootId;
       pendingTargetFocusRootRef.current = initialScopeRootId;
@@ -1605,6 +1718,7 @@ export function useOutlineSync({
     debouncedSync,
     scheduleFlush,
     flushChanges,
+    flushPendingSnapshot,
     requestFocusRootChange,
     resetSyncScope,
     resolveLiveItemPos,

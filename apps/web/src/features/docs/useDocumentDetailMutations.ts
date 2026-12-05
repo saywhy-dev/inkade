@@ -264,16 +264,25 @@ export function useDocumentDetailMutations({
   });
 
   const updateTitleMutation = useMutation({
-    mutationFn: (payload: { readonly title: string; readonly syncBacklinks: boolean }) =>
-      client.documents.update(documentId, {
+    mutationFn: (payload: {
+      readonly targetDocId?: DocumentId | undefined;
+      readonly title: string;
+      readonly syncBacklinks: boolean;
+    }) => {
+      const targetId = payload.targetDocId ?? documentId;
+      return client.documents.update(targetId, {
         title: payload.title,
         syncBacklinks: payload.syncBacklinks,
-      }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(documentId), updated);
+      });
+    },
+    onSuccess: (updated, vars) => {
+      const targetId = vars.targetDocId ?? documentId;
+      queryClient.setQueryData(inkadeQueryKeys.document(targetId), updated);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(documentId) });
-      setAutosaveStatus("saved");
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(targetId) });
+      if (targetId === documentId) {
+        setAutosaveStatus("saved");
+      }
     },
     onError: (err) => inkadeNotifier.error(t("document.titleUpdateFailed"), err),
   });

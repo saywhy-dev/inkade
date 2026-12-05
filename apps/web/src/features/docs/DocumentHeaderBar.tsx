@@ -81,7 +81,7 @@ export interface DocumentHeaderBarProps {
   readonly onExportDocx: () => void;
   readonly onPrintPdf: () => void;
   readonly onTrash: () => void;
-  readonly onCommitTitle: (nextTitle: string) => void;
+  readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
   readonly onFocusEditorStart?: (() => void) | undefined;
   readonly onOpenInspectorProperties: () => void;
 }

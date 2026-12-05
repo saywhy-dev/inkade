@@ -180,6 +180,7 @@ function DocumentDetailStage({
         onAskFromHighlight={(hl) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: { quote: hl.quote }, excerpt: hl.quote, defaultTitle: t("document.askPrefix", { quote: hl.quote.slice(0, 60) }) })}
         onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
         onChangeMarkdown={(next) => { state.latestDraftRef.current = next; state.setDraftMarkdown(next); state.setIsDirty(next !== state.canonicalEditorBody); }}
+        onDirtyChange={() => { if (!state.isReadOnly) { state.setIsDirty(true); state.setAutosaveStatus("unsaved"); } }}
         onCreateHighlight={(input) =>
           state.createHighlightMutation.mutate({
             quote: input.quote,

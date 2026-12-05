@@ -296,6 +296,7 @@ export function ProseMirrorOutlineEditor({
     metaSlotEntries,
     syncMetaSlotsState,
     scheduleFlush,
+    flushPendingSnapshot,
     requestFocusRootChange,
     resetSyncScope,
     resolveLiveItemPos,
@@ -330,6 +331,16 @@ export function ProseMirrorOutlineEditor({
   setFocusRootIdImplRef.current = (nextId) => {
     void requestFocusRootChange(nextId, { notifyParent: true });
   };
+
+  const committedSessionRef = useRef<{
+    readonly documentId: DocumentId;
+    readonly readOnly: boolean;
+    readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
+    readonly onCreateNode: ProseMirrorOutlineEditorProps["onCreateNode"];
+    readonly onUpdateNode: ProseMirrorOutlineEditorProps["onUpdateNode"];
+    readonly onMoveNode: ProseMirrorOutlineEditorProps["onMoveNode"];
+    readonly onDeleteNode: ProseMirrorOutlineEditorProps["onDeleteNode"];
+  } | null>(null);
 
   const prevInitialFocusRootIdRef = useRef<OutlineNodeId | null>(initialFocusRootId);
   useEffect(() => {
@@ -543,9 +554,28 @@ export function ProseMirrorOutlineEditor({
 
     const metaSlotsMap = metaSlotsMapRef.current;
     viewRef.current = view;
+    committedSessionRef.current = {
+      documentId,
+      readOnly: latestRef.current.readOnly,
+      onBatchMutate: latestRef.current.onBatchMutate,
+      onCreateNode: latestRef.current.onCreateNode,
+      onUpdateNode: latestRef.current.onUpdateNode,
+      onMoveNode: latestRef.current.onMoveNode,
+      onDeleteNode: latestRef.current.onDeleteNode,
+    };
+    const handlePageHide = (): void => {
+      flushPendingSnapshot(view, committedSessionRef.current);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", handlePageHide);
+    }
     requestAnimationFrame(() => syncMetaSlotsState());
 
     return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", handlePageHide);
+      }
+      flushPendingSnapshot(view, committedSessionRef.current);
       resetSyncScope(latestRef.current.focusRootId);
       view.destroy();
       viewRef.current = null;
@@ -561,6 +591,7 @@ export function ProseMirrorOutlineEditor({
     executeToggleCollapse,
     executeToggleTodo,
     executeToggleTodoCheckbox,
+    flushPendingSnapshot,
     resetSyncScope,
     scheduleFlush,
     setActiveTrigger,
@@ -570,6 +601,32 @@ export function ProseMirrorOutlineEditor({
     syncMetaSlotsState,
     triggerSelectionRef,
     updateTriggerFromView,
+  ]);
+
+  useEffect(() => {
+    const current = committedSessionRef.current;
+    if (!current || current.documentId !== documentId) return;
+    if (!current.readOnly && readOnly) {
+      flushPendingSnapshot(viewRef.current, current);
+    }
+    committedSessionRef.current = {
+      documentId,
+      readOnly,
+      onBatchMutate,
+      onCreateNode,
+      onUpdateNode,
+      onMoveNode,
+      onDeleteNode,
+    };
+  }, [
+    documentId,
+    flushPendingSnapshot,
+    onBatchMutate,
+    onCreateNode,
+    onDeleteNode,
+    onMoveNode,
+    onUpdateNode,
+    readOnly,
   ]);
 
   const handleAddRootNode = (): void => {

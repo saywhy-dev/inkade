@@ -3,7 +3,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 
 export interface InlineDocumentTitleHandle {
@@ -14,7 +14,7 @@ export interface InlineDocumentTitleProps {
   readonly title: string;
   readonly documentId: string;
   readonly readOnly?: boolean | undefined;
-  readonly onCommitTitle: (nextTitle: string) => void;
+  readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
   readonly onEnterToBody?: (() => void) | undefined;
   readonly className?: string | undefined;
 }
@@ -33,41 +33,88 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
     const headingRef = useRef<HTMLHeadingElement>(null);
     const composingRef = useRef(false);
     const lastCommittedRef = useRef(title);
+    const draftTextRef = useRef<string | null>(null);
     const lastDocIdRef = useRef(documentId);
     const onCommitRef = useRef(onCommitTitle);
     onCommitRef.current = onCommitTitle;
+    const latestTitleRef = useRef(title);
+    latestTitleRef.current = title;
+    const latestReadOnlyRef = useRef(readOnly);
+    latestReadOnlyRef.current = readOnly;
+    const committedSessionRef = useRef<{
+      readonly documentId: string;
+      readonly readOnly: boolean;
+      readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string) => void;
+    }>({ documentId, readOnly, onCommitTitle });
 
     const scheduleCommit = useDebounceCallback(() => {
       const el = headingRef.current;
-      if (!el) return;
-      const cleaned = (el.textContent ?? "").replace(/\r?\n/g, " ").trim();
+      const raw = draftTextRef.current ?? el?.textContent ?? "";
+      const cleaned = raw.replace(/\r?\n/g, " ").trim();
       if (cleaned && cleaned !== lastCommittedRef.current) {
         lastCommittedRef.current = cleaned;
-        onCommitRef.current(cleaned);
+        draftTextRef.current = null;
+        committedSessionRef.current.onCommitTitle(cleaned, committedSessionRef.current.documentId);
       }
     }, 750);
 
-    // Initialize & sync DOM text before paint without letting React clobber caret while typing
+    useEffect(() => {
+      if (committedSessionRef.current.documentId === documentId) {
+        committedSessionRef.current = { documentId, readOnly, onCommitTitle };
+      }
+    }, [documentId, onCommitTitle, readOnly]);
+
+    // Initialize & sync DOM text before paint; flush pending edits on doc switch, unmount, or pagehide
     useLayoutEffect(() => {
       const el = headingRef.current;
-      const switched = lastDocIdRef.current !== documentId;
+      const currentTitle = latestTitleRef.current;
       lastDocIdRef.current = documentId;
-
-      if (switched) {
-        scheduleCommit.cancel();
-        lastCommittedRef.current = title;
-        if (el && el.textContent !== title) {
-          el.textContent = title;
-        }
-        return;
+      committedSessionRef.current = {
+        documentId,
+        readOnly: latestReadOnlyRef.current,
+        onCommitTitle: onCommitRef.current,
+      };
+      lastCommittedRef.current = currentTitle;
+      draftTextRef.current = null;
+      if (el && el.textContent !== currentTitle) {
+        el.textContent = currentTitle;
       }
 
+      const flushSessionDraft = (): void => {
+        scheduleCommit.cancel();
+        const session = committedSessionRef.current;
+        if (session.readOnly) return;
+        const raw = draftTextRef.current ?? headingRef.current?.textContent ?? "";
+        const cleaned = raw.replace(/\r?\n/g, " ").trim();
+        draftTextRef.current = null;
+        if (cleaned && cleaned !== lastCommittedRef.current) {
+          lastCommittedRef.current = cleaned;
+          session.onCommitTitle(cleaned, session.documentId);
+        }
+      };
+
+      if (typeof window !== "undefined") {
+        window.addEventListener("pagehide", flushSessionDraft);
+      }
+
+      return () => {
+        if (typeof window !== "undefined") {
+          window.removeEventListener("pagehide", flushSessionDraft);
+        }
+        flushSessionDraft();
+      };
+    }, [documentId, scheduleCommit]);
+
+    // Keep DOM synced with external title updates when not actively editing
+    useLayoutEffect(() => {
+      const el = headingRef.current;
+      if (lastDocIdRef.current !== documentId) return;
       const isFocused = typeof document !== "undefined" && document.activeElement === el;
-      if (!isFocused && el && el.textContent !== title) {
+      if (!isFocused && draftTextRef.current === null && el && el.textContent !== title) {
         lastCommittedRef.current = title;
         el.textContent = title;
       }
-    }, [documentId, scheduleCommit, title]);
+    }, [documentId, title]);
 
     useImperativeHandle(
       ref,
@@ -94,6 +141,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
       const el = headingRef.current;
       if (!el) return;
       const cleaned = (el.textContent ?? "").replace(/\r?\n/g, " ").trim();
+      draftTextRef.current = null;
       if (!cleaned) {
         // Never persist an empty title; restore last known good title on blur
         el.textContent = lastCommittedRef.current;
@@ -101,7 +149,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
       }
       if (cleaned !== lastCommittedRef.current) {
         lastCommittedRef.current = cleaned;
-        onCommitRef.current(cleaned);
+        committedSessionRef.current.onCommitTitle(cleaned, committedSessionRef.current.documentId);
       }
     };
 
@@ -118,6 +166,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         onBlur={flushCommit}
         onCompositionEnd={() => {
           composingRef.current = false;
+          draftTextRef.current = headingRef.current?.textContent ?? "";
           scheduleCommit();
         }}
         onCompositionStart={() => {
@@ -125,6 +174,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         }}
         onInput={() => {
           if (composingRef.current) return;
+          draftTextRef.current = headingRef.current?.textContent ?? "";
           scheduleCommit();
         }}
         onKeyDown={(e) => {
@@ -146,6 +196,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
           if (e.key === "Escape") {
             e.preventDefault();
             scheduleCommit.cancel();
+            draftTextRef.current = null;
             if (headingRef.current) {
               headingRef.current.textContent = lastCommittedRef.current;
               headingRef.current.blur();

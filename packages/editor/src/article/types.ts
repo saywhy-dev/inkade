@@ -103,6 +103,7 @@ export interface ArticleEditorProps {
   readonly saving?: boolean | undefined;
   readonly autosaveStatus?: "idle" | "saving" | "saved" | "unsaved" | undefined;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
+  readonly onDirtyChange?: (() => void) | undefined;
   readonly onSave?: ((markdown: string, expectedVersion: number) => void) | undefined;
   readonly onResolveConflict?: (() => void) | undefined;
   readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;

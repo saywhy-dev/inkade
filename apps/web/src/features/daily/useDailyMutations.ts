@@ -314,7 +314,7 @@ export function useDailyMutations({
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
       const targetDoc = dailyDoc;
-      const targetQueryKey = inkadeQueryKeys.dailyOutline(activeDate);
+      const targetQueryKey = inkadeQueryKeys.dailyOutline(targetDoc?.dailyDate ?? activeDate);
       if (!targetDoc) return;
       return runDailyOutlineBatchWithRecovery({
         execute: () =>

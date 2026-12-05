@@ -299,6 +299,42 @@ export function useArticleEditorSync({
     [lastEmittedMarkdownRef, onChangeMarkdown, setSourceDraft],
   );
 
+  // Flush any pending debounced rich-mode markdown serialization on pagehide, doc switch, or unmount
+  const committedArticleEmitRef = useRef<{
+    readonly docId: string;
+    readonly onChangeMarkdown: ((markdown: string) => void) | undefined;
+  }>({ docId, onChangeMarkdown });
+
+  useEffect(() => {
+    if (committedArticleEmitRef.current.docId === docId) {
+      committedArticleEmitRef.current = { docId, onChangeMarkdown };
+    }
+  }, [docId, onChangeMarkdown]);
+
+  useEffect(() => {
+    committedArticleEmitRef.current = { docId, onChangeMarkdown: onChangeMarkdownRef.current };
+    const flushPendingBeforeTeardown = (): void => {
+      if (!pendingEmitRef.current || readOnlyRef.current || !editor || editor.isDestroyed) {
+        return;
+      }
+      debouncedEmit.cancel();
+      const md = sanitizeSerializedMarkdown(editor.getMarkdown());
+      if (md !== lastEmittedMarkdownRef.current) {
+        lastEmittedMarkdownRef.current = md;
+        committedArticleEmitRef.current.onChangeMarkdown?.(md);
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushPendingBeforeTeardown);
+    }
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", flushPendingBeforeTeardown);
+      }
+      flushPendingBeforeTeardown();
+    };
+  }, [debouncedEmit, docId, editor, lastEmittedMarkdownRef, onChangeMarkdownRef]);
+
   return {
     uploading,
     debouncedEmit,

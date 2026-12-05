@@ -1,4 +1,4 @@
-import { stripLeadingDuplicateTitle } from "@inkade/core";
+import { asDocumentId, stripLeadingDuplicateTitle } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -95,8 +95,12 @@ export function selectDocumentHeaderBarProps(
     onExportDocx: () => void state.handleExportDocx(),
     onPrintPdf: state.handlePrintPdf,
     onTrash: () => state.trashMutation.mutate(),
-    onCommitTitle: (nextTitle) =>
-      state.updateTitleMutation.mutate({ title: nextTitle, syncBacklinks: state.syncBacklinks }),
+    onCommitTitle: (nextTitle, targetDocumentId) =>
+      state.updateTitleMutation.mutate({
+        targetDocId: targetDocumentId ? asDocumentId(targetDocumentId) : doc?.id,
+        title: nextTitle,
+        syncBacklinks: state.syncBacklinks,
+      }),
     onFocusEditorStart: () => state.editorRef.current?.focusStart(),
     onOpenInspectorProperties: () => state.openInspectorTarget("properties"),
   };

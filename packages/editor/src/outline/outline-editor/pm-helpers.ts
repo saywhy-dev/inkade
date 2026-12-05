@@ -1,5 +1,5 @@
 import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
+import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import type { OutlineDeferTarget } from "./types.ts";
 
@@ -190,4 +190,14 @@ export function applyTempIdMapToState(
   tr.setMeta("addToHistory", false);
   tr.setMeta("inkadeReconcile", true);
   return tr;
+}
+
+export function applyTempIdMapToDoc(
+  doc: PMNode,
+  tempIdMap: Readonly<Record<string, string>>,
+): PMNode {
+  if (Object.keys(tempIdMap).length === 0) return doc;
+  const tempState = EditorState.create({ doc });
+  const tr = applyTempIdMapToState(tempState, tempIdMap);
+  return tr ? tr.doc : doc;
 }

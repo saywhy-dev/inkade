@@ -85,6 +85,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
       saving = false,
       autosaveStatus = "idle",
       onChangeMarkdown,
+      onDirtyChange,
       onSave,
       onResolveConflict,
       onUploadFile,
@@ -199,6 +200,8 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
     const lastEmittedMarkdownRef = useRef<string>(incomingMarkdown);
     const onChangeMarkdownRef = useRef(onChangeMarkdown);
     onChangeMarkdownRef.current = onChangeMarkdown;
+    const onDirtyChangeRef = useRef(onDirtyChange);
+    onDirtyChangeRef.current = onDirtyChange;
     const onSaveRef = useRef(onSave);
     onSaveRef.current = onSave;
     const onFocusTitleRef = useRef(onFocusTitle);
@@ -459,6 +462,7 @@ export const ArticleEditor = forwardRef<ArticleEditorHandle, ExtendedArticleEdit
         onUpdate({ editor: activeEditor, transaction }) {
           updateTrigger(activeEditor);
           if (!transaction.docChanged) return;
+          onDirtyChangeRef.current?.();
           noopDebounce.current?.(activeEditor);
         },
         onSelectionUpdate({ editor: activeEditor }) {
