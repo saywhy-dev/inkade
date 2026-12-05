@@ -11,11 +11,10 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
-import { inkadeNotifier } from "../shell/notifier.ts";
+import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { setBindingInboxSnooze, setBindingInboxUnread } from "./inbox-local-state.ts";
 import { formatSnoozeUntilShort } from "./types.ts";
-import { notifyBatchRollbackOutcome } from "./useBriefingJobs.ts";
 import {
   notifyWithUndo,
   type RollbackConflictPrompt,

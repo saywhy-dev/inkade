@@ -1131,30 +1131,50 @@ export function useOutlineSync({
 
       debouncedSync.cancel();
 
-      if (view && !latestRef.current.readOnly) {
-        let drainAttempts = 0;
-        while (drainAttempts < 4) {
-          if (zoomRequestSeqRef.current !== reqSeq || viewRef.current !== view) {
-            return;
-          }
-          const currentOps = prosemirrorToOutlineBatchOps(
-            lastSyncedNodesRef.current,
-            view.state.doc,
-            docScopeRootRef.current,
-          );
-          if (
-            !pendingFlushRef.current &&
-            !inFlightBatchRef.current &&
-            currentOps.length === 0
-          ) {
-            break;
-          }
-          drainAttempts += 1;
-          await flushChanges();
-          if (!latestRef.current.onBatchMutate) {
-            break;
+      try {
+        if (view && !latestRef.current.readOnly) {
+          let drainAttempts = 0;
+          while (drainAttempts < 4) {
+            if (zoomRequestSeqRef.current !== reqSeq || viewRef.current !== view) {
+              return;
+            }
+            const currentOps = prosemirrorToOutlineBatchOps(
+              lastSyncedNodesRef.current,
+              view.state.doc,
+              docScopeRootRef.current,
+            );
+            if (
+              !pendingFlushRef.current &&
+              !inFlightBatchRef.current &&
+              currentOps.length === 0
+            ) {
+              break;
+            }
+            const hadOpsOrInFlight = currentOps.length > 0 || inFlightBatchRef.current;
+            drainAttempts += 1;
+            const batchRes = await flushChanges();
+            if (!latestRef.current.onBatchMutate) {
+              break;
+            }
+            if (hadOpsOrInFlight && !batchRes) {
+              if (
+                zoomRequestSeqRef.current === reqSeq &&
+                pendingTargetFocusRootRef.current === nextId
+              ) {
+                pendingTargetFocusRootRef.current = docScopeRootRef.current;
+              }
+              return;
+            }
           }
         }
+      } catch {
+        if (
+          zoomRequestSeqRef.current === reqSeq &&
+          pendingTargetFocusRootRef.current === nextId
+        ) {
+          pendingTargetFocusRootRef.current = docScopeRootRef.current;
+        }
+        return;
       }
 
       if (zoomRequestSeqRef.current !== reqSeq) {

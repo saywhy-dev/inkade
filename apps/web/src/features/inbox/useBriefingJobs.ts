@@ -3,14 +3,12 @@ import {
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type AuditBatchId,
-  type BatchRollbackResult,
   type BriefingJobId,
   type BriefingPresetId,
   type DocumentId,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { toastManager } from "@inkade/ui";
 import {
   useCreateBriefingJobMutation,
   useDeleteBriefingJobMutation,
@@ -27,7 +25,7 @@ import {
 } from "@inkade/sdk/react";
 import { useMemo, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
-import { inkadeNotifier } from "../shell/notifier.ts";
+import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
 import {
   buildBriefingJobPayload,
   createEmptyBriefingDraft,
@@ -38,45 +36,6 @@ import {
 } from "./briefing-draft.ts";
 
 export type { BriefingDraftState };
-
-/** Displays an honest toast matching the actual batch rollback outcome instead of unconditionally showing success. */
-export function notifyBatchRollbackOutcome(
-  result: BatchRollbackResult,
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-  successKey: "briefings.undoSuccessToast" | "inbox.undoBatchSuccess",
-): void {
-  if (result.conflicts.length > 0 && result.rolledBackCount === 0) {
-    inkadeNotifier.error(
-      t("briefings.undoBlockedByConflictsToast", { conflicts: result.conflicts.length }),
-    );
-    return;
-  }
-  if (result.conflicts.length > 0 && result.rolledBackCount > 0) {
-    toastManager.add({
-      title: t("briefings.undoPartialWithConflictsToast", {
-        rolledBack: result.rolledBackCount,
-        conflicts: result.conflicts.length,
-      }),
-      type: "warning",
-      timeout: 5000,
-    });
-    return;
-  }
-  if (result.rolledBackCount === 0) {
-    toastManager.add({
-      title:
-        result.skippedAlreadyReversedCount > 0
-          ? t("briefings.undoAlreadyReversedToast", {
-              skipped: result.skippedAlreadyReversedCount,
-            })
-          : t("briefings.undoNoChangesToast"),
-      type: "info",
-      timeout: 4000,
-    });
-    return;
-  }
-  inkadeNotifier.success(t(successKey, { count: result.rolledBackCount }));
-}
 
 function useBriefingJobActions(params: {
   readonly defaultArticleSpaceId: SpaceId | null;

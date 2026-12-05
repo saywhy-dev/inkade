@@ -28,7 +28,8 @@ import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
 import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
 import type React from "react";
 import { useRef, useState } from "react";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { notifyBatchRollbackOutcome } from "../../features/shell/notifier.ts";
+import { showErrorToast } from "../../lib/undo.ts";
 import {
   BackupImportPreviewPanel,
   BackupImportResultPanel,
@@ -133,9 +134,11 @@ export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.R
     setRollbackLoading(true);
     try {
       const rolled = await client.auditLogs.rollbackBatch(commitResult.batchId, { force: true });
-      setRolledBack(true);
+      if (rolled.rolledBackCount > 0 || rolled.conflicts.length === 0) {
+        setRolledBack(true);
+      }
       await invalidateAfterImport();
-      showSuccessToast(t("importHub.rollbackSuccessToast", { count: rolled.rolledBackCount }));
+      notifyBatchRollbackOutcome(rolled, t, "importHub.rollbackSuccessToast");
     } catch (err) {
       showErrorToast(t("importHub.rollbackFailedToast"), err);
     } finally {

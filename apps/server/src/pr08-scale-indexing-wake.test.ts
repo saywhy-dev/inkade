@@ -450,6 +450,7 @@ describe("PR-08: Semantic dirty queue, Orama rebuild safety, bounded pagination,
 
   test("4) WorkspaceStatsService aligns daily activity keys with local calendar dates around UTC midnight", async () => {
     const prevTz = process.env.TZ;
+    const prevResolvedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     process.env.TZ = "Asia/Shanghai";
     try {
       // 2026-12-04T16:30:00.000Z is 2026-12-05 00:30:00 in Asia/Shanghai (UTC+8)
@@ -494,7 +495,9 @@ describe("PR-08: Semantic dirty queue, Orama rebuild safety, bounded pagination,
       expect(todayBucket?.nodeCount).toBeGreaterThanOrEqual(1);
     } finally {
       if (prevTz === undefined) {
-        delete process.env.TZ;
+        // Deleting process.env.TZ reverts JSC to the OS timezone (e.g. Asia/Shanghai)
+        // instead of Bun test runner's startup UTC, polluting subsequent test files.
+        process.env.TZ = prevResolvedTz;
       } else {
         process.env.TZ = prevTz;
       }

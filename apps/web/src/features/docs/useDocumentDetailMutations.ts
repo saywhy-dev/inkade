@@ -44,7 +44,7 @@ import type React from "react";
 import { useCallback, useState } from "react";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
-import { inkadeNotifier } from "../shell/notifier.ts";
+import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
 
 const conflictLatestDocMap = new WeakMap<object, DocumentRecord>();
 
@@ -328,13 +328,15 @@ export function useDocumentDetailMutations({
         return;
       }
       setUndoBatchConflict(null);
-      setShowAgentDiff(false);
+      if (result.rolledBackCount > 0 || result.conflicts.length === 0) {
+        setShowAgentDiff(false);
+      }
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      inkadeNotifier.success(t("inbox.undoBatchSuccess", { count: result.rolledBackCount }));
+      notifyBatchRollbackOutcome(result, t, "inbox.undoBatchSuccess");
     },
     onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err),
   });

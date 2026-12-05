@@ -1,4 +1,5 @@
-import { t } from "@inkade/i18n";
+import type { BatchRollbackResult } from "@inkade/core";
+import { t, type useInkadeTranslation } from "@inkade/i18n";
 import { toastManager } from "@inkade/ui";
 
 export interface InkadeNotifier {
@@ -55,3 +56,47 @@ export const inkadeNotifier: InkadeNotifier = {
     });
   },
 };
+
+/** Displays an honest toast matching the actual batch rollback outcome instead of unconditionally showing success. */
+export function notifyBatchRollbackOutcome(
+  result: BatchRollbackResult,
+  translate: ReturnType<typeof useInkadeTranslation>["t"],
+  successKey:
+    | "briefings.undoSuccessToast"
+    | "inbox.undoBatchSuccess"
+    | "importHub.rollbackSuccessToast",
+): void {
+  if (result.conflicts.length > 0 && result.rolledBackCount === 0) {
+    inkadeNotifier.error(
+      translate("briefings.undoBlockedByConflictsToast", {
+        conflicts: result.conflicts.length,
+      }),
+    );
+    return;
+  }
+  if (result.conflicts.length > 0 && result.rolledBackCount > 0) {
+    toastManager.add({
+      title: translate("briefings.undoPartialWithConflictsToast", {
+        rolledBack: result.rolledBackCount,
+        conflicts: result.conflicts.length,
+      }),
+      type: "warning",
+      timeout: 5000,
+    });
+    return;
+  }
+  if (result.rolledBackCount === 0) {
+    toastManager.add({
+      title:
+        result.skippedAlreadyReversedCount > 0
+          ? translate("briefings.undoAlreadyReversedToast", {
+              skipped: result.skippedAlreadyReversedCount,
+            })
+          : translate("briefings.undoNoChangesToast"),
+      type: "info",
+      timeout: 4000,
+    });
+    return;
+  }
+  inkadeNotifier.success(translate(successKey, { count: result.rolledBackCount }));
+}

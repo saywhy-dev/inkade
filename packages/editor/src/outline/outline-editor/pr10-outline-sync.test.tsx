@@ -326,6 +326,7 @@ function createSyncHarness(
 
   return {
     getHandle: () => handle!,
+    getFocusRootId: () => currentFocus,
     rerender: (nextNodes: readonly OutlineNode[], nextFocus: OutlineNodeId | null = currentFocus) => {
       act(() => {
         renderState(nextNodes, nextFocus);
@@ -1091,6 +1092,85 @@ describe("PR-10 Outline single-writer sync fixes", () => {
             contentMarkdown: "Human node edited",
           },
         ]);
+      } finally {
+        harness.unmount();
+      }
+    } finally {
+      env.restore();
+    }
+  });
+
+  it("aborts pre-zoom flush after 1 failure (no 4x retries or scope switch) and unlocks retry after rejection", async () => {
+    const env = setupDomGlobals();
+    try {
+      const mount = getMountDiv(env.dom.window.document);
+      const nRoot = makeNode({ id: "root_a", orderKey: "a0", contentMarkdown: "Root A" });
+      const nChild = makeNode({
+        id: "child_a1",
+        parentNodeId: "root_a",
+        orderKey: "a1",
+        contentMarkdown: "Child A1",
+      });
+      const nOther = makeNode({ id: "root_b", orderKey: "a2", contentMarkdown: "Root B" });
+
+      let batchMode: "return-undefined" | "reject" | "succeed" = "return-undefined";
+      let callCount = 0;
+      const harness = createSyncHarness(mount, [nRoot, nChild, nOther], asOutlineNodeId("root_a"), async (ops) => {
+        callCount += 1;
+        await Promise.resolve();
+        if (batchMode === "return-undefined") {
+          return undefined;
+        }
+        if (batchMode === "reject") {
+          throw new Error("Simulated batch failure");
+        }
+        expect(ops).toHaveLength(1);
+        return {
+          documentId: asDocumentId("doc_pr10"),
+          tempIdMap: {},
+          created: [],
+          updated: [{ ...nChild, contentMarkdown: "Child A1 unsaved" }],
+          moved: [],
+          deletedIds: [],
+          nodes: [nRoot, { ...nChild, contentMarkdown: "Child A1 unsaved" }, nOther],
+        };
+      });
+
+      try {
+        const { view, requestFocusRootChange } = harness.getHandle();
+        const childPos = findItemPosByNodeId(view.state.doc, "child_a1")!;
+        act(() => {
+          const len = view.state.doc.nodeAt(childPos)!.child(0).content.size;
+          view.dispatch(view.state.tr.insertText(" unsaved", childPos + 2 + len));
+        });
+
+        // 1. Recovery handler returns undefined on batch failure -> MUST call once (not 4x) & keep root_a + edits
+        await act(async () => {
+          await requestFocusRootChange(null);
+        });
+        expect(callCount).toBe(1);
+        expect(harness.getFocusRootId()).toBe(asOutlineNodeId("root_a"));
+        const retainedPos = findItemPosByNodeId(harness.getHandle().view.state.doc, "child_a1")!;
+        expect(harness.getHandle().view.state.doc.nodeAt(retainedPos)!.child(0).textContent).toBe(
+          "Child A1 unsaved",
+        );
+
+        // 2. Rejecting onBatchMutate must NOT throw or permanently lock pendingTargetFocusRootRef to `null`
+        batchMode = "reject";
+        await act(async () => {
+          await requestFocusRootChange(null);
+        });
+        expect(callCount).toBe(2);
+        expect(harness.getFocusRootId()).toBe(asOutlineNodeId("root_a"));
+
+        // 3. Recovery: retrying exact same focus target `null` succeeds cleanly and switches to root
+        batchMode = "succeed";
+        await act(async () => {
+          await requestFocusRootChange(null);
+        });
+        expect(callCount).toBe(3);
+        expect(harness.getFocusRootId()).toBeNull();
+        expect(findItemPosByNodeId(harness.getHandle().view.state.doc, "root_b")).not.toBeNull();
       } finally {
         harness.unmount();
       }

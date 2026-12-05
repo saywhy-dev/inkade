@@ -4,11 +4,14 @@ import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  asAuditBatchId,
+  asAuditLogId,
   asDocumentId,
   asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
   type BatchOutlineNodesResult,
+  type BatchRollbackResult,
   type DocumentRecord,
   type OutlineBatchOperation,
   type OutlineNode,
@@ -569,6 +572,149 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       expect(retryCreates.some((op) => op.tempId === uncommittedTempId)).toBe(true);
       expect(container.querySelector('[data-node-id="node_committed_2"]')).not.toBeNull();
     } finally {
+      act(() => {
+        root.unmount();
+      });
+      cleanup();
+    }
+  });
+
+  it("routes document detail undoBatchMutation outcomes through notifyBatchRollbackOutcome cleanly", async () => {
+    const { dom, cleanup } = setupDom();
+    const container = dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+    const toastCalls: Array<{ title?: unknown; type?: unknown }> = [];
+    const origAdd = toastManager.add.bind(toastManager);
+    toastManager.add = ((opts: Parameters<typeof toastManager.add>[0]) => {
+      toastCalls.push({ title: opts.title, type: opts.type });
+      return origAdd(opts);
+    }) as typeof toastManager.add;
+
+    try {
+      const doc = makeOutlineDoc("doc_undo_detail");
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+      });
+      const batchId = asAuditBatchId("batch_detail_1");
+      let nextRollbackResult: BatchRollbackResult = {
+        batchId,
+        rolledBackCount: 0,
+        skippedAlreadyReversedCount: 2,
+        conflicts: [],
+        items: [],
+      };
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:0",
+        fetch: () => Promise.resolve(new Response("{}", { status: 200 })),
+      });
+      client.auditLogs.rollbackBatch = () => Promise.resolve(nextRollbackResult);
+
+      let capturedShowAgentDiff = true;
+      let capturedUndoMutation: ReturnType<typeof useDocumentDetailMutations>["undoBatchMutation"] | null = null;
+
+      function UndoHarness() {
+        const { t } = useInkadeTranslation();
+        const latestDraftRef = useRef("");
+        const primaryContentRef = useRef<HTMLDivElement | null>(null);
+        const [, setHasConflict] = useState(false);
+        const [, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+        const [, setIsDirty] = useState(false);
+        const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+        const [showAgentDiff, setShowAgentDiff] = useState(true);
+        const [, setUndoBatchConflict] = useState<null>(null);
+        capturedShowAgentDiff = showAgentDiff;
+
+        const mutations = useDocumentDetailMutations({
+          t,
+          documentId: doc.id,
+          doc,
+          today: "2026-12-01",
+          spaces: [],
+          splitDocId: null,
+          effectiveTheme: "light",
+          typographyPrefs: DEFAULT_TYPOGRAPHY,
+          latestDraftRef,
+          primaryContentRef,
+          setHasConflict,
+          setConflictServerDoc,
+          setIsDirty,
+          setAutosaveStatus,
+          setShowAgentDiff,
+          setUndoBatchConflict: setUndoBatchConflict as never,
+        });
+        capturedUndoMutation = mutations.undoBatchMutation;
+        return null;
+      }
+
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider>
+            <QueryClientProvider client={queryClient}>
+              <ToastProvider>
+                <InkadeSdkProvider client={client}>
+                  <UndoHarness />
+                </InkadeSdkProvider>
+              </ToastProvider>
+            </QueryClientProvider>
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+
+      // 1. force: true with conflicts and rolledBackCount === 0 -> error toast & keep agent diff drawer open
+      nextRollbackResult = {
+        batchId,
+        rolledBackCount: 0,
+        skippedAlreadyReversedCount: 0,
+        conflicts: [
+          {
+            documentId: doc.id,
+            documentTitle: doc.title,
+            conflictReason: "Locked",
+            conflictingAuditIds: [asAuditLogId("aud_lock_1")],
+            latestHumanEditAt: "2026-12-01T01:00:00.000Z",
+          },
+        ],
+        items: [],
+      };
+      await act(async () => {
+        await capturedUndoMutation!.mutateAsync({ batchId, force: true });
+      });
+      expect(toastCalls[0]?.type).toBe("error");
+      expect(toastCalls.some((c) => c.type === "success")).toBe(false);
+      expect(capturedShowAgentDiff).toBe(true);
+
+      // 2. rolledBackCount === 0 with skippedAlreadyReversedCount > 0 -> info toast, never success
+      toastCalls.length = 0;
+      nextRollbackResult = {
+        batchId,
+        rolledBackCount: 0,
+        skippedAlreadyReversedCount: 2,
+        conflicts: [],
+        items: [],
+      };
+      await act(async () => {
+        await capturedUndoMutation!.mutateAsync({ batchId });
+      });
+      expect(toastCalls[0]?.type).toBe("info");
+      expect(toastCalls.some((c) => c.type === "success")).toBe(false);
+
+      // 3. Clean rollback -> success toast & closes agent diff drawer
+      toastCalls.length = 0;
+      nextRollbackResult = {
+        batchId,
+        rolledBackCount: 2,
+        skippedAlreadyReversedCount: 0,
+        conflicts: [],
+        items: [],
+      };
+      await act(async () => {
+        await capturedUndoMutation!.mutateAsync({ batchId });
+      });
+      expect(toastCalls[0]?.type).toBe("success");
+      expect(capturedShowAgentDiff).toBe(false);
+    } finally {
+      toastManager.add = origAdd;
       act(() => {
         root.unmount();
       });
