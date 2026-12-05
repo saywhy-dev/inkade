@@ -21,7 +21,7 @@ import {
 } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTodayDailyDate } from "../shell/dates.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
@@ -91,11 +91,15 @@ function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"]) {
   );
   return {
     spaces,
+    spacesQuery,
     inboxSpaceId,
     researchSpaceId,
     targetSpaces,
     summaryQuery,
     docsQuery,
+    clipDocsQuery,
+    unreadDocsQuery,
+    inboxSpaceDocsQuery,
     bindingsQuery,
     briefingRunsQuery,
     docLatestBatchMap,
@@ -346,8 +350,45 @@ export function useInboxTriage({
     [navigation, sources.allDocs],
   );
 
+  const isQueueSourcesError =
+    sources.spacesQuery.isError ||
+    sources.docsQuery.isError ||
+    sources.clipDocsQuery.isError ||
+    sources.unreadDocsQuery.isError ||
+    sources.inboxSpaceDocsQuery.isError ||
+    sources.bindingsQuery.isError ||
+    sources.briefingRunsQuery.isError;
+  const retryQueueSources = useCallback(() => {
+    const queries = [
+      sources.spacesQuery,
+      sources.docsQuery,
+      sources.clipDocsQuery,
+      sources.unreadDocsQuery,
+      sources.inboxSpaceDocsQuery,
+      sources.bindingsQuery,
+      sources.briefingRunsQuery,
+      sources.summaryQuery,
+    ];
+    for (const q of queries) {
+      if (q.isError) void q.refetch();
+    }
+  }, [
+    sources.bindingsQuery,
+    sources.briefingRunsQuery,
+    sources.clipDocsQuery,
+    sources.docsQuery,
+    sources.inboxSpaceDocsQuery,
+    sources.spacesQuery,
+    sources.summaryQuery,
+    sources.unreadDocsQuery,
+  ]);
+
   const isLoadingAll = isQueueSourcesLoading && unifiedItems.length === 0 && snoozedItems.length === 0;
-  const isEmptyInboxZero = !isQueueSourcesLoading && unifiedItems.length === 0 && snoozedItems.length === 0;
+  const isEmptyInboxZero =
+    !isQueueSourcesLoading &&
+    !isQueueSourcesError &&
+    unifiedItems.length === 0 &&
+    snoozedItems.length === 0;
 
   return {
     t,
@@ -363,6 +404,8 @@ export function useInboxTriage({
     filteredItems,
     selectedItem,
     isLoadingAll,
+    isQueueSourcesError,
+    retryQueueSources,
     isEmptyInboxZero,
     handleOpenWikilink,
     ...sources,

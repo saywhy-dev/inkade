@@ -1,6 +1,15 @@
-import type { DocumentId, DocumentKind, DocumentSummary } from "@inkade/core";
+import type {
+  DocumentId,
+  DocumentKind,
+  DocumentSummary,
+  PaginatedDocumentListResponse,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys, isInkadeApiError, type ListDocumentsParams } from "@inkade/sdk";
+import {
+  inkadeQueryKeys,
+  isInkadeApiError,
+  type ListDocumentsParams,
+} from "@inkade/sdk";
 import {
   useDeleteDocumentMutation,
   useInkadeClient,
@@ -8,7 +17,7 @@ import {
   useInkadeWhoami,
   useRestoreDocumentMutation,
 } from "@inkade/sdk/react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { WorkspaceLayout } from "../components/shell/WorkspaceLayout.tsx";
 import { resolveWidthContainerClass } from "../features/shell/geometry.ts";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
@@ -34,15 +43,110 @@ import { LockIcon } from "@solar-icons/react/linear/lock";
 import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 
 const TRASH_PAGE_SIZE = 50;
+const MAX_REWIND_ATTEMPTS = 8;
 const TRASH_QUERY_FILTER: ListDocumentsParams = { trashedOnly: true };
+const TRASH_QUERY_KEY = [...inkadeQueryKeys.documents(TRASH_QUERY_FILTER), "infinite"] as const;
+
+interface TrashPageChunk {
+  readonly documents: readonly DocumentSummary[];
+  readonly total: number;
+  readonly hasMore: boolean;
+  readonly nextOffset: number;
+  readonly rewoundToZero: boolean;
+}
+
+/**
+ * Fetches a trash page using 1-item overlap verification and shrink-rewind recovery so
+ * local mutations or concurrent server deletions never skip boundary rows.
+ */
+async function fetchOverlapVerifiedTrashPage(params: {
+  readonly listPage: (input: ListDocumentsParams) => Promise<PaginatedDocumentListResponse>;
+  readonly pageParam: number;
+  readonly cached: InfiniteData<TrashPageChunk, number> | undefined;
+}): Promise<TrashPageChunk> {
+  const { listPage, pageParam, cached } = params;
+  if (pageParam <= 0) {
+    const res = await listPage({
+      trashedOnly: true,
+      limit: TRASH_PAGE_SIZE,
+      offset: 0,
+    });
+    return {
+      documents: res.documents,
+      total: res.total,
+      hasMore: res.hasMore,
+      nextOffset: res.documents.length,
+      rewoundToZero: false,
+    };
+  }
+
+  const existingIndex = cached?.pageParams.indexOf(pageParam) ?? -1;
+  const priorPages =
+    existingIndex >= 0
+      ? (cached?.pages.slice(0, existingIndex) ?? [])
+      : (cached?.pages ?? []);
+  const expectedTotal = priorPages[priorPages.length - 1]?.total ?? 0;
+  const seenIds = new Set<DocumentId>();
+  for (const priorPage of priorPages) {
+    for (const doc of priorPage.documents) {
+      seenIds.add(doc.id);
+    }
+  }
+
+  const initialProbeOffset = Math.max(0, pageParam - 1);
+  let probeOffset = initialProbeOffset;
+  const fetchedChunks: Array<{
+    readonly offset: number;
+    readonly page: PaginatedDocumentListResponse;
+  }> = [];
+
+  for (let attempt = 0; attempt < MAX_REWIND_ATTEMPTS; attempt += 1) {
+    const page = await listPage({
+      trashedOnly: true,
+      limit: TRASH_PAGE_SIZE,
+      offset: probeOffset,
+    });
+    fetchedChunks.push({ offset: probeOffset, page });
+
+    const firstId = page.documents[0]?.id;
+    const overlapsSeen = firstId !== undefined && seenIds.has(firstId);
+    if (probeOffset === 0 || overlapsSeen) break;
+
+    const drift = expectedTotal > page.total ? expectedTotal - page.total : 0;
+    const fallbackStep = Math.max(1, Math.min(TRASH_PAGE_SIZE, page.documents.length || 1));
+    const step = Math.max(1, drift || fallbackStep);
+    const nextProbe = Math.max(0, probeOffset - step);
+    if (nextProbe === probeOffset) break;
+    probeOffset = nextProbe;
+  }
+
+  const sorted = [...fetchedChunks].sort((a, b) => a.offset - b.offset);
+  const merged = new Map<DocumentId, DocumentSummary>();
+  for (const chunk of sorted) {
+    for (const doc of chunk.page.documents) {
+      if (!merged.has(doc.id)) {
+        merged.set(doc.id, doc);
+      }
+    }
+  }
+  const lastChunk = sorted[sorted.length - 1]!;
+  return {
+    documents: [...merged.values()],
+    total: lastChunk.page.total,
+    hasMore: lastChunk.page.hasMore,
+    nextOffset: lastChunk.offset + lastChunk.page.documents.length,
+    rewoundToZero: probeOffset === 0 && probeOffset < initialProbeOffset,
+  };
+}
 
 export function TrashPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const queryClient = useQueryClient();
 
   const kindLabels: Readonly<Record<DocumentKind, string>> = {
     outline: t("common.kindOutline"),
@@ -54,18 +158,24 @@ export function TrashPage(): React.ReactElement {
 
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
 
-  const docsQuery = useInfiniteQuery({
-    queryKey: [...inkadeQueryKeys.documents(TRASH_QUERY_FILTER), "infinite"] as const,
+  const docsQuery = useInfiniteQuery<
+    TrashPageChunk,
+    Error,
+    InfiniteData<TrashPageChunk, number>,
+    typeof TRASH_QUERY_KEY,
+    number
+  >({
+    queryKey: TRASH_QUERY_KEY,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      client.documents.listPage({
-        trashedOnly: true,
-        limit: TRASH_PAGE_SIZE,
-        offset: pageParam,
+      fetchOverlapVerifiedTrashPage({
+        listPage: (input) => client.documents.listPage(input),
+        pageParam,
+        cached: queryClient.getQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY),
       }),
-    getNextPageParam: (lastPage, allPages) => {
+    getNextPageParam: (lastPage) => {
       if (!lastPage.hasMore) return undefined;
-      return allPages.reduce((sum, page) => sum + page.documents.length, 0);
+      return lastPage.nextOffset;
     },
   });
 
@@ -78,6 +188,9 @@ export function TrashPage(): React.ReactElement {
     const pages = docsQuery.data?.pages ?? [];
     const deduped = new Map<DocumentId, DocumentSummary>();
     for (const page of pages) {
+      if (page.rewoundToZero) {
+        deduped.clear();
+      }
       for (const doc of page.documents) {
         if (!deduped.has(doc.id)) {
           deduped.set(doc.id, doc);
@@ -93,15 +206,55 @@ export function TrashPage(): React.ReactElement {
     return pages[pages.length - 1]?.total ?? trashedDocs.length;
   }, [docsQuery.data, trashedDocs.length]);
 
+  const removeDocumentFromTrashCache = useCallback(
+    (documentId: DocumentId) => {
+      queryClient.setQueryData<InfiniteData<TrashPageChunk, number>>(
+        TRASH_QUERY_KEY,
+        (old) => {
+          if (!old) return old;
+          let removedCount = 0;
+          const pagesWithRemoval = old.pages.map((page) => {
+            const filtered = page.documents.filter((doc) => doc.id !== documentId);
+            const removedInPage = page.documents.length - filtered.length;
+            if (removedInPage > 0) removedCount += removedInPage;
+            return { ...page, documents: filtered, removedInPage };
+          });
+          if (removedCount === 0) return old;
+
+          let cumulativeRemoved = 0;
+          const nextPages: TrashPageChunk[] = pagesWithRemoval.map((page, index) => {
+            cumulativeRemoved += page.removedInPage;
+            const nextTotal = Math.max(0, page.total - removedCount);
+            const nextOffset = Math.max(0, page.nextOffset - cumulativeRemoved);
+            const isLast = index === pagesWithRemoval.length - 1;
+            const hasMore =
+              isLast && nextTotal <= nextOffset ? false : page.hasMore;
+            return {
+              documents: page.documents,
+              total: nextTotal,
+              hasMore,
+              nextOffset,
+              rewoundToZero: page.rewoundToZero,
+            };
+          });
+          return { ...old, pages: nextPages };
+        },
+      );
+    },
+    [queryClient],
+  );
+
   const restoreMutation = useRestoreDocumentMutation({
     onSuccess: (restored) => {
+      removeDocumentFromTrashCache(restored.id);
       showSuccessToast(t("trash.restoredToast"), restored.title);
     },
     onError: (err) => showErrorToast(t("trash.restoreFailed"), err),
   });
 
   const hardDeleteMutationBase = useDeleteDocumentMutation({
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
+      removeDocumentFromTrashCache(variables.documentId);
       showSuccessToast(t("trash.hardDeletedToast"));
     },
     onError: (err) => {

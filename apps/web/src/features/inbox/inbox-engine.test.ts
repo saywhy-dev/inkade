@@ -355,4 +355,78 @@ describe("inbox core unification", () => {
     expect(result.counts.exceptions).toBe(4);
     expect(countUnifiedInboxBadge(options)).toBe(4);
   });
+
+  test("does not duplicate a recently approved thread binding when it later fails or completes", () => {
+    const failedAfterApproval = makeBinding({
+      id: asThreadBindingId("bnd_apr_fail"),
+      documentId: asDocumentId("doc_1"),
+      status: "failed",
+      lastSummary: "Worker crashed after approval",
+      pendingApproval: {
+        id: asApprovalId("apr_fail"),
+        action: "Apply refactor",
+        risk: "medium",
+        requestKind: "blocking_question",
+        question: "Proceed?",
+        decision: "approved",
+        decidedAt: "2026-11-24T09:30:00.000Z",
+      },
+    });
+    const completedAfterApproval = makeBinding({
+      id: asThreadBindingId("bnd_apr_done"),
+      documentId: asDocumentId("doc_2"),
+      status: "completed",
+      unreadResult: true,
+      lastSummary: "Completed cleanly",
+      pendingApproval: {
+        id: asApprovalId("apr_done"),
+        action: "Summarize",
+        risk: "low",
+        requestKind: "blocking_question",
+        question: "Summarize?",
+        decision: "approved",
+        decidedAt: "2026-11-24T09:40:00.000Z",
+      },
+    });
+    const runningAfterApproval = makeBinding({
+      id: asThreadBindingId("bnd_apr_running"),
+      documentId: asDocumentId("doc_3"),
+      status: "running",
+      pendingApproval: {
+        id: asApprovalId("apr_run"),
+        action: "Edit section",
+        risk: "low",
+        requestKind: "blocking_question",
+        question: "Edit?",
+        decision: "approved",
+        decidedAt: "2026-11-24T09:50:00.000Z",
+      },
+    });
+
+    const recentApprovalIds = new Set<string>([
+      failedAfterApproval.id,
+      completedAfterApproval.id,
+      runningAfterApproval.id,
+    ]);
+
+    const result = buildUnifiedInboxEntries({
+      docs: [
+        makeDoc({ id: asDocumentId("doc_1"), spaceId: asSpaceId("spc_research"), kind: "article" }),
+        makeDoc({ id: asDocumentId("doc_2"), spaceId: asSpaceId("spc_research"), kind: "article" }),
+        makeDoc({ id: asDocumentId("doc_3"), spaceId: asSpaceId("spc_research"), kind: "article" }),
+      ],
+      bindings: [failedAfterApproval, completedAfterApproval, runningAfterApproval],
+      recentApprovalIds,
+      nowMs: Date.parse("2026-11-24T10:00:00.000Z"),
+    });
+
+    const failIds = result.active.filter((e) => e.id.includes("bnd_apr_fail")).map((e) => e.id);
+    const doneIds = result.active.filter((e) => e.id.includes("bnd_apr_done")).map((e) => e.id);
+    const runIds = result.active.filter((e) => e.id.includes("bnd_apr_running")).map((e) => e.id);
+
+    expect(failIds).toEqual(["fail:bnd_apr_fail"]);
+    expect(doneIds).toEqual(["done:bnd_apr_done"]);
+    expect(runIds).toEqual(["apr:bnd_apr_running"]);
+    expect(result.counts.exceptions).toBe(3);
+  });
 });

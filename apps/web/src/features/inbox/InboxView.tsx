@@ -11,6 +11,7 @@ import {
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import type React from "react";
 import { useRef } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -30,12 +31,17 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const { t, navigation } = triage;
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
 
+  const hasEmptyQueueError =
+    triage.isQueueSourcesError &&
+    triage.unifiedItems.length === 0 &&
+    triage.snoozedItems.length === 0;
+
   const header = (
     <ViewHeaderBar
       actions={
         <div className="flex items-center gap-1.5">
           <Button
-            disabled={triage.isEmptyInboxZero || triage.clearReadMutation.isPending}
+            disabled={triage.isEmptyInboxZero || hasEmptyQueueError || triage.clearReadMutation.isPending}
             onClick={() => triage.clearReadMutation.mutate()}
             size="xs"
             title={t("inbox.clearReadConfirmAria")}
@@ -98,6 +104,26 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             </EmptyContent>
           </Empty>
         </div>
+      ) : hasEmptyQueueError ? (
+        <div className="mx-auto flex w-full max-w-3xl flex-1 items-center justify-center px-4 py-10">
+          <Empty
+            className="w-full rounded-lg border border-destructive/30 bg-background py-16"
+            role="alert"
+          >
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <DangerTriangleIcon className="text-destructive-text" />
+              </EmptyMedia>
+              <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
+              <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={triage.retryQueueSources} size="sm" variant="outline">
+                {t("common.retry")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <InboxQueuePane
@@ -107,11 +133,13 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             exitingItemIds={triage.exitingItemIds}
             filterText={triage.filterText}
             filteredItems={triage.filteredItems}
+            isError={triage.isQueueSourcesError}
             isLoading={triage.isLoadingAll}
             onChangeFilterText={triage.setFilterText}
             onChangeTab={triage.setActiveTab}
             onClearRead={() => triage.clearReadMutation.mutate()}
             onOpenQuickCapture={() => openQuickCapture({ target: "inbox" })}
+            onRetry={triage.retryQueueSources}
             onApproveItem={(item, decision, note) => {
               if (item.kind !== "blocking_question" || !item.binding.pendingApproval) return;
               void triage.approveBindingMutation

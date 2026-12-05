@@ -3,12 +3,14 @@ import {
   type AgentBriefingJobRecord,
   type AgentBriefingRunRecord,
   type AuditBatchId,
+  type BatchRollbackResult,
   type BriefingJobId,
   type BriefingPresetId,
   type DocumentId,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { toastManager } from "@inkade/ui";
 import {
   useCreateBriefingJobMutation,
   useDeleteBriefingJobMutation,
@@ -36,6 +38,45 @@ import {
 } from "./briefing-draft.ts";
 
 export type { BriefingDraftState };
+
+/** Displays an honest toast matching the actual batch rollback outcome instead of unconditionally showing success. */
+export function notifyBatchRollbackOutcome(
+  result: BatchRollbackResult,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  successKey: "briefings.undoSuccessToast" | "inbox.undoBatchSuccess",
+): void {
+  if (result.conflicts.length > 0 && result.rolledBackCount === 0) {
+    inkadeNotifier.error(
+      t("briefings.undoBlockedByConflictsToast", { conflicts: result.conflicts.length }),
+    );
+    return;
+  }
+  if (result.conflicts.length > 0 && result.rolledBackCount > 0) {
+    toastManager.add({
+      title: t("briefings.undoPartialWithConflictsToast", {
+        rolledBack: result.rolledBackCount,
+        conflicts: result.conflicts.length,
+      }),
+      type: "warning",
+      timeout: 5000,
+    });
+    return;
+  }
+  if (result.rolledBackCount === 0) {
+    toastManager.add({
+      title:
+        result.skippedAlreadyReversedCount > 0
+          ? t("briefings.undoAlreadyReversedToast", {
+              skipped: result.skippedAlreadyReversedCount,
+            })
+          : t("briefings.undoNoChangesToast"),
+      type: "info",
+      timeout: 4000,
+    });
+    return;
+  }
+  inkadeNotifier.success(t(successKey, { count: result.rolledBackCount }));
+}
 
 function useBriefingJobActions(params: {
   readonly defaultArticleSpaceId: SpaceId | null;
@@ -132,7 +173,7 @@ function useBriefingJobActions(params: {
     setUndoingBatchId(batchId);
     try {
       const result = await rollbackBatchMutation.mutateAsync({ batchId });
-      inkadeNotifier.success(t("briefings.undoSuccessToast", { count: result.rolledBackCount }));
+      notifyBatchRollbackOutcome(result, t, "briefings.undoSuccessToast");
     } catch (err) {
       inkadeNotifier.error(t("briefings.undoFailedToast"), err);
     } finally {

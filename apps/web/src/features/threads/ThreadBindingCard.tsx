@@ -1,4 +1,4 @@
-import type { AdeThreadBinding } from "@inkade/core";
+import { isSafeExternalDeepLink, type AdeThreadBinding } from "@inkade/core";
 import { AdeThreadChip } from "@inkade/editor/core";
 import {
   Badge,
@@ -385,7 +385,7 @@ export function ThreadBindingCard({
               {t("threads.markCompleted")}
             </Button>
           )}
-          {binding.deepLink ? (
+          {binding.deepLink && isSafeExternalDeepLink(binding.deepLink) ? (
             <Button
               className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
               render={

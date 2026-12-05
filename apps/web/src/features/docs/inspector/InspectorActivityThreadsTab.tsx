@@ -1,9 +1,10 @@
-import type {
-  ActorType,
-  AdeThreadBinding,
-  AuditLogRecord,
-  DocumentRevision,
-  ThreadBindingId,
+import {
+  isSafeExternalDeepLink,
+  type ActorType,
+  type AdeThreadBinding,
+  type AuditLogRecord,
+  type DocumentRevision,
+  type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
@@ -247,7 +248,7 @@ export function InspectorActivityThreadsTab({
                       label={t("inspector.copyThreadId")}
                       value={b.externalThreadId}
                     />
-                    {b.deepLink && (
+                    {b.deepLink && isSafeExternalDeepLink(b.deepLink) && (
                       <Button
                         render={<a href={b.deepLink} rel="noreferrer noopener" target="_blank" />}
                         size="icon-xs"

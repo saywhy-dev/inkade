@@ -1,5 +1,5 @@
 import { buildDispatchPrompt } from "@inkade/ade-kit";
-import type { AdeThreadBinding, SelectionAnchor } from "@inkade/core";
+import { isSafeExternalDeepLink, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
 import { create } from "zustand";
 import { getApiBaseUrl } from "../../lib/api.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
@@ -130,7 +130,7 @@ export function openBindingInHostOrTab(binding: AdeThreadBinding): void {
     void adapter.requestOpenThread(binding);
     return;
   }
-  if (binding.deepLink) {
+  if (binding.deepLink && isSafeExternalDeepLink(binding.deepLink)) {
     openExternalUrlWithHostFallback(binding.deepLink);
     return;
   }
@@ -154,6 +154,7 @@ export async function copyTextWithHostFallback(text: string): Promise<boolean> {
 }
 
 export function openExternalUrlWithHostFallback(url: string): void {
+  if (!isSafeExternalDeepLink(url)) return;
   const adapter = useEmbedHostBridgeStore.getState().adapter;
   if (adapter?.canOpenExternalUrl) {
     void adapter.requestOpenUrl(url);

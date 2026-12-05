@@ -22,6 +22,7 @@ import {
 } from "@inkade/ui";
 import { ClipFavicon } from "../shared/clip-media.tsx";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
@@ -48,6 +49,8 @@ export interface InboxQueuePaneProps {
   readonly snoozedCount: number;
   readonly exitingItemIds: ReadonlySet<string>;
   readonly isLoading: boolean;
+  readonly isError?: boolean | undefined;
+  readonly onRetry?: (() => void) | undefined;
   readonly clearReadPending: boolean;
   readonly onClearRead: () => void;
   readonly onOpenQuickCapture: () => void;
@@ -70,6 +73,8 @@ export function InboxQueuePane({
   snoozedCount,
   exitingItemIds,
   isLoading,
+  isError = false,
+  onRetry,
   clearReadPending: _clearReadPending,
   onClearRead: _onClearRead,
   onOpenQuickCapture: _onOpenQuickCapture,
@@ -254,6 +259,23 @@ export function InboxQueuePane({
               ))}
             </div>
           </MasterListBody>
+        ) : isError && filteredItems.length === 0 ? (
+          <Empty className="py-8" density="compact" role="alert">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <DangerTriangleIcon className="text-destructive-text" />
+              </EmptyMedia>
+              <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
+              <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
+            </EmptyHeader>
+            {onRetry ? (
+              <EmptyContent>
+                <Button onClick={onRetry} size="sm" variant="outline">
+                  {t("common.retry")}
+                </Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
         ) : filteredItems.length === 0 ? (
           <Empty className="py-8" density="compact">
             <EmptyHeader>
@@ -305,6 +327,19 @@ export function InboxQueuePane({
           </Empty>
         ) : (
           <MasterListBody>
+            {isError ? (
+              <div
+                className="mb-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs"
+                role="alert"
+              >
+                <span className="text-destructive-text">{t("inbox.loadFailedTitle")}</span>
+                {onRetry ? (
+                  <Button onClick={onRetry} size="xs" variant="outline">
+                    {t("common.retry")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <GlideHighlight
               className="relative w-full"
               highlightClassName="rounded-md bg-muted/45"

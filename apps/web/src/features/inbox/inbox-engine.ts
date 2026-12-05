@@ -264,10 +264,14 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
 
   // 1) Exceptions: Blocking human decisions from agents (or legacy pending approvals)
   for (const binding of bindings) {
+    const isTerminalStatus =
+      binding.status === "failed" ||
+      binding.status === "completed" ||
+      binding.status === "archived";
     if (
       binding.pendingApproval &&
       ((binding.status === "waiting_input" && !binding.pendingApproval.decision) ||
-        Boolean(recentApprovalIds?.has(binding.id)))
+        (!isTerminalStatus && Boolean(recentApprovalIds?.has(binding.id))))
     ) {
       const targetDoc = docsById.get(binding.documentId);
       claimedBindingIds.add(binding.id);
@@ -320,28 +324,33 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
 
   // 3) Exceptions: Failed Thread Bindings
   for (const binding of bindings) {
-    if (binding.status === "failed") {
-      claimedBindingIds.add(binding.id);
-      const targetDoc = docsById.get(binding.documentId);
-      const id = `fail:${binding.id}`;
-      pushEntry({
-        id,
-        kind: "failed",
-        bucket: "exceptions",
-        priority: 2,
-        sortAt: binding.lastSyncedAt || binding.createdAt,
-        title: binding.title || targetDoc?.title || binding.externalThreadId,
-        subtitle: binding.lastSummary || targetDoc?.title || binding.adeKind,
-        unread: resolveUnreadOverride(id, binding.id, bindingUnreadMap, true),
-        snoozedUntil: resolveNonDocSnooze(id, binding.id, bindingSnoozeMap, nowMs),
-        binding,
-      });
-    }
+    if (binding.status !== "failed" || claimedBindingIds.has(binding.id)) continue;
+    claimedBindingIds.add(binding.id);
+    const targetDoc = docsById.get(binding.documentId);
+    const id = `fail:${binding.id}`;
+    pushEntry({
+      id,
+      kind: "failed",
+      bucket: "exceptions",
+      priority: 2,
+      sortAt: binding.lastSyncedAt || binding.createdAt,
+      title: binding.title || targetDoc?.title || binding.externalThreadId,
+      subtitle: binding.lastSummary || targetDoc?.title || binding.adeKind,
+      unread: resolveUnreadOverride(id, binding.id, bindingUnreadMap, true),
+      snoozedUntil: resolveNonDocSnooze(id, binding.id, bindingSnoozeMap, nowMs),
+      binding,
+    });
   }
 
   // 3c) Exceptions: Finished runs waiting for a look, with the agent batch that backs them
   for (const binding of bindings) {
-    if (binding.status !== "completed" || !binding.unreadResult) continue;
+    if (
+      binding.status !== "completed" ||
+      !binding.unreadResult ||
+      claimedBindingIds.has(binding.id)
+    ) {
+      continue;
+    }
     claimedBindingIds.add(binding.id);
     const targetDoc = docsById.get(binding.documentId);
     const batch = docLatestBatchMap?.[binding.documentId];

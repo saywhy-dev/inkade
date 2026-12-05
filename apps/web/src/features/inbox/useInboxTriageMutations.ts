@@ -15,6 +15,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { setBindingInboxSnooze, setBindingInboxUnread } from "./inbox-local-state.ts";
 import { formatSnoozeUntilShort } from "./types.ts";
+import { notifyBatchRollbackOutcome } from "./useBriefingJobs.ts";
 import {
   notifyWithUndo,
   type RollbackConflictPrompt,
@@ -175,13 +176,41 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
       const readClips = ctx.unifiedItems.filter(
         (item): item is Extract<UnifiedInboxEntry, { kind: "clip" }> => item.kind === "clip" && !item.unread,
       );
-      const snapshots: DocumentSummary[] = [];
-      for (const entry of readClips) {
-        snapshots.push(entry.doc);
-        const targetSpaceId = entry.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : entry.doc.spaceId;
-        await client.documents.update(entry.doc.id, { spaceId: targetSpaceId, triage: { archived: true } });
+      const committedSnapshots: DocumentSummary[] = [];
+      try {
+        for (const entry of readClips) {
+          const targetSpaceId = entry.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : entry.doc.spaceId;
+          await client.documents.update(entry.doc.id, { spaceId: targetSpaceId, triage: { archived: true } });
+          committedSnapshots.push(entry.doc);
+        }
+        return committedSnapshots;
+      } catch (err) {
+        if (committedSnapshots.length > 0) {
+          const rollbackResults = await Promise.allSettled(
+            committedSnapshots.map((orig) =>
+              client.documents.update(orig.id, {
+                spaceId: orig.spaceId,
+                triage: { archived: orig.triage?.archived ?? false },
+              }),
+            ),
+          );
+          const failedRollbacks = rollbackResults.filter((r) => r.status === "rejected").length;
+          invalidateAllTriageQueries();
+          if (failedRollbacks > 0) {
+            const reason = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              t("inbox.clearReadPartialRollbackFailed", {
+                failed: failedRollbacks,
+                total: committedSnapshots.length,
+                reason,
+              }),
+            );
+          }
+        } else {
+          invalidateAllTriageQueries();
+        }
+        throw err;
       }
-      return snapshots;
     },
     onSuccess: (snapshots) => {
       if (snapshots.length === 0) {
@@ -216,7 +245,21 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
         tags: [...fullDoc.tags],
         ...(fullDoc.sourceUrl ? { sourceUrl: fullDoc.sourceUrl } : {}),
       });
-      await client.documents.trash(fullDoc.id);
+      try {
+        await client.documents.trash(fullDoc.id);
+      } catch (trashErr) {
+        try {
+          await client.documents.delete(article.id, { hard: true });
+        } catch {
+          try {
+            await client.documents.trash(article.id);
+          } catch {
+            // Best-effort cleanup; original trash failure still surfaces below.
+          }
+        }
+        invalidateAllTriageQueries(fullDoc.id);
+        throw trashErr;
+      }
       return { article, origId: fullDoc.id };
     },
     onSuccess: ({ article, origId }, v) => {
@@ -323,9 +366,11 @@ function useInboxReviewAndBatchMutations(ctx: InboxTriageMutationsOptions, helpe
         return;
       }
       ctx.setRollbackConflictPrompt(null);
-      if (v.itemId) advanceSelectionIfActive(v.itemId);
+      if (v.itemId && (result.rolledBackCount > 0 || result.conflicts.length === 0)) {
+        advanceSelectionIfActive(v.itemId);
+      }
       invalidateAllTriageQueries(v.docId);
-      inkadeNotifier.success(t("inbox.undoBatchSuccess", { count: result.rolledBackCount }));
+      notifyBatchRollbackOutcome(result, t, "inbox.undoBatchSuccess");
     },
     onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err),
   });
