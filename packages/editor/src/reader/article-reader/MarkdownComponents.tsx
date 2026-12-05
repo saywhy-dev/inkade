@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  asDocumentId,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
   parseInkadeArtifactPayload,
@@ -18,26 +19,21 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import {
-  Badge,
-  Button,
   cn,
-  DocumentKindIcon,
   PreviewCard,
   PreviewCardPopup,
   PreviewCardTrigger,
-  SpaceIcon,
-  TagPill,
 } from "@inkade/ui";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
 import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
 import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import React, { createContext, useContext, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
+import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
 import { InkadeViewBlock } from "../../core/blocks/InkadeViewBlock.tsx";
@@ -262,7 +258,6 @@ function MarkdownAnchor({
   children,
   ...rest
 }: React.ComponentPropsWithoutRef<"a">): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const ctx = useContext(MarkdownRenderContext);
 
   if (href?.startsWith("ade-thread:")) {
@@ -301,50 +296,17 @@ function MarkdownAnchor({
             {children}
           </PreviewCardTrigger>
           <PreviewCardPopup align="start" className="w-80 flex-col gap-2.5 p-3.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <DocumentKindIcon kind={matchedDoc.kind} size="xs" />
-                <span className="truncate text-sm font-semibold text-foreground">
-                  {matchedDoc.title}
-                </span>
-              </div>
-              {matchedSpace && (
-                <Badge className="shrink-0" size="sm" variant="outline">
-                  <SpaceIcon
-                    color={matchedSpace.color}
-                    icon={matchedSpace.icon}
-                    size="xs"
-                  />
-                  <span>{matchedSpace.name}</span>
-                </Badge>
-              )}
-            </div>
-
-            {matchedDoc.excerpt && (
-              <div className="max-h-36 overflow-y-auto rounded-md border bg-muted/35 p-2 text-xs leading-relaxed text-muted-foreground">
-                {matchedDoc.excerpt}
-              </div>
-            )}
-
-            {matchedDoc.tags.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {matchedDoc.tags.slice(0, 4).map((tag) => (
-                  <TagPill key={tag} size="sm" tag={tag} />
-                ))}
-              </div>
-            )}
-
-            {ctx.callbacksRef.current.onOpenWikilink && (
-              <div className="flex justify-end">
-                <Button
-                  onClick={(e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)}
-                  size="xs"
-                  variant="default"
-                >
-                  {t("reader.openDocumentAction")}
-                </Button>
-              </div>
-            )}
+            <DocumentHoverPreviewCard
+              doc={matchedDoc}
+              onOpenDocument={
+                ctx.callbacksRef.current.onOpenWikilink
+                  ? (_docId, e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)
+                  : ctx.callbacksRef.current.onOpenDocument
+                    ? (id) => ctx.callbacksRef.current.onOpenDocument?.(asDocumentId(id))
+                    : undefined
+              }
+              space={matchedSpace}
+            />
           </PreviewCardPopup>
         </PreviewCard>
       );
@@ -371,21 +333,35 @@ function MarkdownAnchor({
           {children}
         </PreviewCardTrigger>
         <PreviewCardPopup align="start" className="w-72 flex-col gap-2 p-3">
-          <p className="text-xs text-muted-foreground">
-            {t("reader.missingDocHint", { title: targetTitle })}
-          </p>
-          {ctx.callbacksRef.current.onCreateMissingDoc && (
-            <Button
-              onClick={() => ctx.callbacksRef.current.onCreateMissingDoc?.(targetTitle)}
-              size="xs"
-              variant="outline"
-            >
-              <FileAddIcon />
-              {t("reader.createMissingDoc")}
-            </Button>
-          )}
+          <DocumentHoverPreviewCard
+            compact
+            missingTargetTitle={targetTitle}
+            onCreateMissingDoc={ctx.callbacksRef.current.onCreateMissingDoc}
+          />
         </PreviewCardPopup>
       </PreviewCard>
+    );
+  }
+
+  const internalDocMatch = href
+    ? /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(href)
+    : null;
+  const internalDocId = internalDocMatch
+    ? safeDecodeUriComponent(internalDocMatch[1] ?? internalDocMatch[2] ?? "")
+    : null;
+  if (internalDocId && internalDocId !== "new" && ctx?.callbacksRef.current.onOpenDocument) {
+    return (
+      <a
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          ctx.callbacksRef.current.onOpenDocument?.(asDocumentId(internalDocId));
+        }}
+        {...rest}
+      >
+        {children}
+      </a>
     );
   }
 

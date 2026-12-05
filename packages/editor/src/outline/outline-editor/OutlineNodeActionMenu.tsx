@@ -11,7 +11,8 @@ import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import { TargetIcon } from "@solar-icons/react/linear/target";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { EditorPopoverSurface, Kbd } from "@inkade/ui";
+import { useState } from "react";
+import { EditorPopoverSurface, Input, Kbd } from "@inkade/ui";
 import type { NodeActionMenuState, OutlineDeferTarget } from "./types.ts";
 
 export interface OutlineNodeActionMenuProps {
@@ -62,6 +63,41 @@ export function OutlineNodeActionMenu({
   onClose,
 }: OutlineNodeActionMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [filterQuery, setFilterQuery] = useState("");
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const matchesAction = (label: string, keywords: string): boolean =>
+    !normalizedFilter ||
+    label.toLowerCase().includes(normalizedFilter) ||
+    keywords.toLowerCase().includes(normalizedFilter);
+
+  const showTodo = matchesAction(t("outline.toggleTodo"), "todo check task 待办");
+  const showNote = matchesAction(t("outline.addNote"), "note comment 备注");
+  const showDeferTomorrow =
+    hasDeferHandler && matchesAction(t("outline.deferTomorrow"), "defer tomorrow 明天 推迟");
+  const showDeferNextWeek =
+    hasDeferHandler && matchesAction(t("outline.deferNextMonday"), "defer monday 下周一 推迟");
+  const showDispatch = matchesAction(t("outline.dispatchNode"), "ade dispatch agent 派发");
+  const showPromote = matchesAction(t("outline.promoteToArticle"), "promote article extract 升格");
+  const showZoom = matchesAction(t("outline.zoomIntoNode"), "zoom focus 聚焦");
+  const showMirror =
+    Boolean(hasMirrorHandler && onCreateMirror) &&
+    matchesAction(t("mirrorNode.createMirrorAction"), "mirror reference 镜像 引用");
+  const showCopyLink =
+    Boolean(onCopyBlockLink) &&
+    matchesAction(t("mirrorNode.copyBlockLinkAction"), "copy link 链接 复制");
+  const showDelete = matchesAction(t("outline.deleteNode"), "delete remove 删除");
+
+  const hasVisibleAction =
+    showTodo ||
+    showNote ||
+    showDeferTomorrow ||
+    showDeferNextWeek ||
+    showDispatch ||
+    showPromote ||
+    showZoom ||
+    showMirror ||
+    showCopyLink ||
+    showDelete;
 
   return (
     <EditorPopoverSurface
@@ -80,176 +116,214 @@ export function OutlineNodeActionMenu({
         {t("outline.nodeActionsTitle")}
       </div>
 
-      <button
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onToggleTodo(target.itemPos, target.nodeId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <span className="flex items-center gap-2">
-          <CheckSquareIcon className="size-3.5 text-muted-foreground" />
-          <span>{t("outline.toggleTodo")}</span>
-        </span>
-        <Kbd className="text-[10px]">⌘↵</Kbd>
-      </button>
+      <div className="px-1.5 pb-1.5">
+        <Input
+          className="h-7 text-xs"
+          onChange={(e) => setFilterQuery(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+          placeholder={t("editor.filterActionsPlaceholder")}
+          size="sm"
+          value={filterQuery}
+        />
+      </div>
 
-      <button
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onAddOrFocusNote(target.itemPos, target.nodeId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <span className="flex items-center gap-2">
-          <ChatSquarePlusIcon className="size-3.5 text-muted-foreground" />
-          <span>{t("outline.addNote")}</span>
-        </span>
-        <Kbd className="text-[10px]">⇧↵</Kbd>
-      </button>
-
-      {hasDeferHandler && (
+      {!hasVisibleAction ? (
+        <div className="px-2 py-2 text-xs text-muted-foreground">
+          {t("editor.noMatchingActions")}
+        </div>
+      ) : (
         <>
-          <div aria-hidden="true" className="my-1 h-px bg-border/70" />
-          <div className="px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {t("outline.deferMenuTitle")}
-          </div>
-          <button
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-            onClick={() => {
-              const target = nodeMenu;
-              onClose();
-              onDefer(target.itemPos, "tomorrow", target.nodeId);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <span className="flex items-center gap-2">
-              <CalendarAddIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{t("outline.deferTomorrow")}</span>
-            </span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {tomorrowPreviewDate}
-            </span>
-          </button>
-          <button
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-            onClick={() => {
-              const target = nodeMenu;
-              onClose();
-              onDefer(target.itemPos, "next_monday", target.nodeId);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <span className="flex items-center gap-2">
-              <CalendarAddIcon className="size-3.5 text-primary" />
-              <span>{t("outline.deferNextMonday")}</span>
-            </span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {nextMondayPreviewDate}
-            </span>
-          </button>
+          {showTodo && (
+            <button
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onToggleTodo(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <span className="flex items-center gap-2">
+                <CheckSquareIcon className="size-3.5 text-muted-foreground" />
+                <span>{t("outline.toggleTodo")}</span>
+              </span>
+              <Kbd className="text-[10px]">⌘↵</Kbd>
+            </button>
+          )}
+
+          {showNote && (
+            <button
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onAddOrFocusNote(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <span className="flex items-center gap-2">
+                <ChatSquarePlusIcon className="size-3.5 text-muted-foreground" />
+                <span>{t("outline.addNote")}</span>
+              </span>
+              <Kbd className="text-[10px]">⇧↵</Kbd>
+            </button>
+          )}
+
+          {(showDeferTomorrow || showDeferNextWeek) && (
+            <>
+              <div aria-hidden="true" className="my-1 h-px bg-border/70" />
+              <div className="px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {t("outline.deferMenuTitle")}
+              </div>
+              {showDeferTomorrow && (
+                <button
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                  onClick={() => {
+                    const target = nodeMenu;
+                    onClose();
+                    onDefer(target.itemPos, "tomorrow", target.nodeId);
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span className="flex items-center gap-2">
+                    <CalendarAddIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>{t("outline.deferTomorrow")}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {tomorrowPreviewDate}
+                  </span>
+                </button>
+              )}
+              {showDeferNextWeek && (
+                <button
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+                  onClick={() => {
+                    const target = nodeMenu;
+                    onClose();
+                    onDefer(target.itemPos, "next_monday", target.nodeId);
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  <span className="flex items-center gap-2">
+                    <CalendarAddIcon className="size-3.5 text-primary" />
+                    <span>{t("outline.deferNextMonday")}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {nextMondayPreviewDate}
+                  </span>
+                </button>
+              )}
+            </>
+          )}
+
+          {(showDispatch || showPromote || showZoom || showMirror || showCopyLink) && (
+            <div aria-hidden="true" className="my-1 h-px bg-border/70" />
+          )}
+
+          {showDispatch && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onDispatchToAde(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <PlaneIcon className="size-3.5 text-muted-foreground" />
+              <span>{t("outline.dispatchNode")}</span>
+            </button>
+          )}
+
+          {showPromote && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onPromoteToArticle(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <ExportIcon className="size-3.5 text-muted-foreground" />
+              <span>{t("outline.promoteToArticle")}</span>
+            </button>
+          )}
+
+          {showZoom && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onZoomIntoNode(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <TargetIcon className="size-3.5 text-muted-foreground" />
+              <span>{t("outline.zoomIntoNode")}</span>
+            </button>
+          )}
+
+          {showMirror && onCreateMirror && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onCreateMirror(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <RepeatIcon className="size-3.5 text-teal-600 dark:text-teal-400" />
+              <span>{t("mirrorNode.createMirrorAction")}</span>
+            </button>
+          )}
+
+          {showCopyLink && onCopyBlockLink && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
+              onClick={() => {
+                const target = nodeMenu;
+                onClose();
+                onCopyBlockLink(target.itemPos, target.nodeId);
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />
+              <span>{t("mirrorNode.copyBlockLinkAction")}</span>
+            </button>
+          )}
+
+          {showDelete && (
+            <>
+              <div aria-hidden="true" className="my-1 h-px bg-border/70" />
+              <button
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-destructive-text transition-colors hover:bg-destructive/12"
+                onClick={() => {
+                  const target = nodeMenu;
+                  onClose();
+                  onDeleteNode(target.itemPos, target.nodeId, target.sourceBindingId);
+                }}
+                role="menuitem"
+                type="button"
+              >
+                <TrashBinMinimalisticIcon className="size-3.5" />
+                <span>{t("outline.deleteNode")}</span>
+              </button>
+            </>
+          )}
         </>
       )}
-
-      <div aria-hidden="true" className="my-1 h-px bg-border/70" />
-
-      <button
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onDispatchToAde(target.itemPos, target.nodeId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <PlaneIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("outline.dispatchNode")}</span>
-      </button>
-
-      <button
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onPromoteToArticle(target.itemPos, target.nodeId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <ExportIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("outline.promoteToArticle")}</span>
-      </button>
-
-      <button
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onZoomIntoNode(target.itemPos, target.nodeId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <TargetIcon className="size-3.5 text-muted-foreground" />
-        <span>{t("outline.zoomIntoNode")}</span>
-      </button>
-
-      {hasMirrorHandler && onCreateMirror && (
-        <button
-          className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-          onClick={() => {
-            const target = nodeMenu;
-            onClose();
-            onCreateMirror(target.itemPos, target.nodeId);
-          }}
-          role="menuitem"
-          type="button"
-        >
-          <RepeatIcon className="size-3.5 text-teal-600 dark:text-teal-400" />
-          <span>{t("mirrorNode.createMirrorAction")}</span>
-        </button>
-      )}
-
-      {onCopyBlockLink && (
-        <button
-          className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-accent"
-          onClick={() => {
-            const target = nodeMenu;
-            onClose();
-            onCopyBlockLink(target.itemPos, target.nodeId);
-          }}
-          role="menuitem"
-          type="button"
-        >
-          <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />
-          <span>{t("mirrorNode.copyBlockLinkAction")}</span>
-        </button>
-      )}
-
-      <div aria-hidden="true" className="my-1 h-px bg-border/70" />
-
-      <button
-        className="flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs text-destructive-text transition-colors hover:bg-destructive/12"
-        onClick={() => {
-          const target = nodeMenu;
-          onClose();
-          onDeleteNode(target.itemPos, target.nodeId, target.sourceBindingId);
-        }}
-        role="menuitem"
-        type="button"
-      >
-        <TrashBinMinimalisticIcon className="size-3.5" />
-        <span>{t("outline.deleteNode")}</span>
-      </button>
     </EditorPopoverSurface>
   );
 }

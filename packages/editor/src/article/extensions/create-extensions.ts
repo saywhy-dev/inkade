@@ -21,7 +21,7 @@ import { InkadeImageExtension } from "./image.ts";
 import { InkadeArtifactExtension } from "./inkade-artifact.ts";
 import { InkadePendingExtension } from "./inkade-pending.ts";
 import { InkadeViewExtension } from "./inkade-view.ts";
-import { InkadeMarkdownPasteExtension } from "./markdown-paste.ts";
+import { InkadeMarkdownPasteExtension } from "../../composer/InkadeSmartPasteExtension.ts";
 import { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./math.ts";
 import { InkadeNodeRangeExtension } from "./node-range.ts";
 import { InkadeSpeakerNoteExtension } from "./speaker-note.ts";
@@ -84,6 +84,7 @@ export interface CreateEditorExtensionsOptions {
   readonly getBindingById: (id: string) => AdeThreadBinding | undefined;
   readonly getHighlights?: (() => readonly DocumentHighlight[]) | undefined;
   readonly getActiveHighlightId?: (() => HighlightId | null) | undefined;
+  readonly getHoveredHighlightId?: (() => HighlightId | null) | undefined;
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
   readonly onFilesDroppedOrPasted?: ((files: File[], pos?: number) => void) | undefined;
@@ -107,6 +108,7 @@ export function createArticleEditorExtensions({
   getBindingById,
   getHighlights,
   getActiveHighlightId,
+  getHoveredHighlightId,
   onOpenBinding,
   onOpenWikilink,
   onFilesDroppedOrPasted,
@@ -198,6 +200,7 @@ export function createArticleEditorExtensions({
           InkadeHighlightsDecorationExtension.configure({
             getHighlights,
             getActiveHighlightId: getActiveHighlightId ?? (() => null),
+            getHoveredHighlightId: getHoveredHighlightId ?? (() => null),
           }),
         ]
       : []),

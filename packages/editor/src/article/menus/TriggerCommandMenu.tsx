@@ -1,6 +1,6 @@
 "use client";
 
-import type { DocumentKind } from "@inkade/core";
+import type { DocumentKind, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, DocumentKindIcon, GlideHighlight, Kbd } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -12,6 +12,8 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { useMemo } from "react";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
+import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
+import { useEditorSurface, type EditorWorkspaceDocSummary } from "../context.tsx";
 import type {
   MentionDocumentCandidate,
   SlashCommandCategory,
@@ -65,6 +67,8 @@ export interface TriggerCommandMenuProps {
   readonly selectedIdx: number;
   readonly creatingMentionDoc: boolean;
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly workspaceDocs?: readonly EditorWorkspaceDocSummary[] | undefined;
+  readonly spaces?: readonly Pick<Space, "id" | "name" | "color" | "icon">[] | undefined;
   readonly onSelectIndex: (index: number) => void;
   readonly onHoverIndex: (index: number) => void;
 }
@@ -76,10 +80,15 @@ export function TriggerCommandMenu({
   selectedIdx,
   creatingMentionDoc,
   kindLabels,
+  workspaceDocs: explicitWorkspaceDocs,
+  spaces: explicitSpaces,
   onSelectIndex,
   onHoverIndex,
 }: TriggerCommandMenuProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const surface = useEditorSurface();
+  const workspaceDocs = explicitWorkspaceDocs ?? surface.workspaceDocs;
+  const spaces = explicitSpaces ?? surface.spaces;
 
   const anchorRect = useMemo<DOMRect | null>(() => {
     try {
@@ -99,6 +108,23 @@ export function TriggerCommandMenu({
   };
 
   const clampedSelected = Math.min(selectedIdx, Math.max(0, items.length - 1));
+  const selectedItem = items[clampedSelected];
+  const previewDocId =
+    triggerMatch.kind === "wikilink" && selectedItem
+      ? (selectedItem as MentionDocumentCandidate).id
+      : triggerMatch.kind === "mention" &&
+          selectedItem &&
+          (selectedItem as MentionTriggerItem).itemKind === "doc"
+        ? (selectedItem as Extract<MentionTriggerItem, { itemKind: "doc" }>).id
+        : undefined;
+  const previewDoc = useMemo(
+    () => (previewDocId ? workspaceDocs.find((d) => d.id === previewDocId) : undefined),
+    [previewDocId, workspaceDocs],
+  );
+  const previewSpace = useMemo(
+    () => (previewDoc?.spaceId ? spaces.find((s) => s.id === previewDoc.spaceId) : undefined),
+    [previewDoc?.spaceId, spaces],
+  );
 
   const indexedItems = items.map((item, idx) => ({ item, idx }));
   const isMentionMode = triggerMatch.kind === "mention";
@@ -175,9 +201,14 @@ export function TriggerCommandMenu({
   return (
     <FloatingTriggerMenu
       anchorRect={anchorRect}
-      className="w-80"
+      className={previewDoc ? undefined : "w-80"}
       contextElement={editor.isDestroyed ? null : editor.view.dom}
       dataSlot="trigger-command-menu"
+      preview={
+        previewDoc ? (
+          <DocumentHoverPreviewCard compact doc={previewDoc} space={previewSpace} />
+        ) : undefined
+      }
       emptyState={
         <div className="px-2.5 py-4 text-center text-xs text-muted-foreground">
           {triggerMatch.kind === "slash"

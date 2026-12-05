@@ -1549,6 +1549,18 @@ export function useOutlineSync({
     const nodesPropChanged = prevNodesPropRef.current !== nodes;
     prevNodesPropRef.current = nodes;
 
+    // Item 2 lazy-materialize bridge: if the parent is transitioning `/docs/new` -> materialized `docId`
+    // while local prose is already typed or a batch mutation is pending/in-flight, never let an empty
+    // initial server snapshot (`nodes = []`) wipe out the live ProseMirror document, cursor, or IME.
+    if (
+      nodes.length === 0 &&
+      (inFlightBatchRef.current ||
+        pendingFlushRef.current ||
+        (lastSyncedNodesRef.current.length === 0 && view.state.doc.textContent.trim().length > 0))
+    ) {
+      return;
+    }
+
     const activeServerById = new Map(
       nodes.filter((n) => n.deletedAt === null).map((n) => [n.id, n]),
     );

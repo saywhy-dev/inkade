@@ -17,7 +17,10 @@ import type * as Y from "yjs";
 export type ProseMirrorWorkspaceDocSummary = Pick<
   DocumentRecord,
   "id" | "title" | "slug" | "kind" | "excerpt" | "updatedAt"
->;
+> & {
+  readonly spaceId?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+};
 
 export interface WorkspaceOutlineSearchMatch {
   readonly node: OutlineNode;
@@ -218,6 +221,7 @@ export interface OutlineLatestState {
   readonly onClickTag: ProseMirrorOutlineEditorProps["onClickTag"];
   readonly onOpenPdfCitation?: ProseMirrorOutlineEditorProps["onOpenPdfCitation"];
   readonly onOpenBlockDeepLink?: ProseMirrorOutlineEditorProps["onOpenBlockDeepLink"];
+  readonly onOpenMirroredSource?: ProseMirrorOutlineEditorProps["onOpenMirroredSource"];
   readonly onOpenMirrorPull?:
     | ((context: { readonly itemPos: number; readonly nodeId: string | null }) => void)
     | undefined;

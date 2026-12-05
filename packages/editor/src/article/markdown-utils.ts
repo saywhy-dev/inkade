@@ -1,3 +1,4 @@
+import { maskMarkdownCodeBlocksAndSpans } from "../markdown/syntax.ts";
 import type { SlashCommandItem, TriggerMatch } from "./types.ts";
 
 function countIndentColumns(line: string): number {
@@ -404,4 +405,23 @@ export function normalizeImageUrl(raw: string): string | null {
   }
   if (DANGEROUS_URL_SCHEME_REGEX.test(trimmed)) return null;
   return normalizeHttpOrHttpsUrl(trimmed);
+}
+
+/**
+ * Restores template interpolation tokens (`{{date}}`, `{{space.name}}`, `{{title}}`)
+ * escaped by rich-text Markdown serializers while keeping fenced/inline code untouched.
+ */
+export function unescapeTemplateMustaches(markdown: string): string {
+  if (!markdown.includes("\\{")) return markdown;
+  const masked = maskMarkdownCodeBlocksAndSpans(markdown);
+  const pattern = /\\\{\\?\{([a-zA-Z0-9_.-]+)\\\}\\?\}/g;
+  let result = "";
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(masked)) !== null) {
+    result += markdown.slice(lastIndex, match.index);
+    result += `{{${match[1]}}}`;
+    lastIndex = match.index + match[0].length;
+  }
+  return lastIndex === 0 ? markdown : result + markdown.slice(lastIndex);
 }

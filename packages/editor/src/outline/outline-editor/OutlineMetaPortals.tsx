@@ -97,6 +97,18 @@ export function OutlineMetaPortals({
                 )}
               </Badge>
             )}
+            {(node?.mirrorCount ?? 0) > 0 && (
+              <Badge
+                className="font-mono text-[10.5px] tabular-nums"
+                data-slot="outline-mirror-count"
+                size="sm"
+                title={t("outline.mirrorCountTitle", { count: node?.mirrorCount ?? 0 })}
+                variant="outline"
+              >
+                <RepeatIcon className="size-3 text-teal-600 dark:text-teal-400" />
+                <span>{t("outline.mirrorCountBadge", { count: node?.mirrorCount ?? 0 })}</span>
+              </Badge>
+            )}
             {node?.rolledOverToDocId && (
               <button
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/18 dark:text-amber-300"

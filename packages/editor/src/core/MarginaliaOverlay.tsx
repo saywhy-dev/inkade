@@ -62,6 +62,7 @@ export interface MarginaliaOverlayProps {
   readonly bridgeSessions?: readonly BridgeSessionRecord[] | undefined;
   readonly anchorPositions: readonly MarginaliaAnchorPosition[];
   readonly activeHighlightId?: HighlightId | null | undefined;
+  readonly hoveredHighlightId?: HighlightId | null | undefined;
   readonly statusFilter?: MarginaliaStatusFilter | undefined;
   readonly onStatusFilterChange?: ((next: MarginaliaStatusFilter) => void) | undefined;
   readonly sendingHighlightId?: HighlightId | null | undefined;
@@ -69,6 +70,7 @@ export interface MarginaliaOverlayProps {
   readonly deliveryReceipts?: Readonly<Record<string, MarginaliaDeliveryReceipt>> | undefined;
   readonly readOnly?: boolean | undefined;
   readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onHoverHighlight?: ((highlightId: HighlightId | null) => void) | undefined;
   readonly onUpdateHighlight?: ((highlightId: HighlightId, patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string }) => void) | undefined;
   readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
   readonly onAddComment?: ((highlightId: HighlightId, bodyMarkdown: string) => void | Promise<unknown>) | undefined;
@@ -183,10 +185,17 @@ function useMarginaliaCardPropsFactory(params: {
   const [replyDrafts, setReplyDrafts] = useState<Readonly<Record<string, string>>>({});
   const [expandedResolvedIds, setExpandedResolvedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionPickerHighlightId, setSessionPickerHighlightId] = useState<HighlightId | null>(null);
+  const [internalHoveredId, setInternalHoveredId] = useState<HighlightId | null>(null);
+  const effectiveHoveredId =
+    props.hoveredHighlightId !== undefined ? props.hoveredHighlightId : internalHoveredId;
+  const focusedId = effectiveHoveredId ?? props.activeHighlightId ?? null;
 
   return (hl: DocumentHighlight, style?: React.CSSProperties) => {
     const isEditing = editingId === hl.id;
     const isResolved = hl.status === "resolved";
+    const isActive = props.activeHighlightId === hl.id;
+    const isHovered = effectiveHoveredId === hl.id;
+    const isDimmed = Boolean(focusedId && focusedId !== hl.id);
     return (
       <MarginaliaHighlightCard
         bindings={props.bindings ?? []}
@@ -196,9 +205,11 @@ function useMarginaliaCardPropsFactory(params: {
         comments={(props.commentsByHighlightId ?? {})[hl.id] ?? []}
         deliveryReceipt={(props.deliveryReceipts ?? {})[hl.id]}
         highlight={hl}
-        isActive={props.activeHighlightId === hl.id}
+        isActive={isActive}
+        isDimmed={isDimmed}
         isEditing={isEditing}
         isExpanded={!isResolved || expandedResolvedIds.has(hl.id)}
+        isHovered={isHovered}
         isReplying={props.replyingHighlightId === hl.id}
         isSending={props.sendingHighlightId === hl.id}
         key={hl.id}
@@ -206,6 +217,14 @@ function useMarginaliaCardPropsFactory(params: {
         onAskFromHighlight={props.onAskFromHighlight}
         onCancelEdit={() => setEditingId(null)}
         onDeleteHighlight={props.onDeleteHighlight}
+        onHoverChange={(hovered) => {
+          const next = hovered ? hl.id : null;
+          if (props.onHoverHighlight) {
+            props.onHoverHighlight(next);
+          } else {
+            setInternalHoveredId(next);
+          }
+        }}
         onDispatchToAgent={async (options) => {
           if (!props.onSendToAgent) return;
           const draft = (replyDrafts[hl.id] ?? "").trim();

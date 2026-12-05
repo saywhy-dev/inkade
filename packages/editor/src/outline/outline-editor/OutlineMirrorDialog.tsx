@@ -8,6 +8,7 @@ import type React from "react";
 import { useEffect, useState } from "react";
 import {
   Button,
+  cn,
   Dialog,
   DialogFooter,
   DialogHeader,
@@ -58,6 +59,7 @@ export function OutlineMirrorDialog({
   const [submitting, setSubmitting] = useState(false);
   const [matches, setMatches] = useState<readonly WorkspaceOutlineSearchMatch[]>([]);
   const [searching, setSearching] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
     if (!state) {
@@ -116,6 +118,31 @@ export function OutlineMirrorDialog({
       (!query.trim() || d.title.toLowerCase().includes(query.trim().toLowerCase())),
   );
 
+  const activeListCount = state.mode === "push" ? outlineDocs.length : matches.length;
+  const clampedSelectedIdx =
+    activeListCount > 0 ? Math.max(0, Math.min(selectedIndex, activeListCount - 1)) : -1;
+
+  const confirmSelectedIndex = (idx: number): void => {
+    if (submitting || idx < 0) return;
+    if (state.mode === "push") {
+      const targetDoc = outlineDocs[idx];
+      if (!targetDoc) return;
+      setSubmitting(true);
+      void onConfirmPushMirror(state.sourceNode, targetDoc.id).finally(() => {
+        setSubmitting(false);
+        onClose();
+      });
+      return;
+    }
+    const targetMatch = matches[idx];
+    if (!targetMatch) return;
+    setSubmitting(true);
+    void onConfirmPullMirror(targetMatch).finally(() => {
+      setSubmitting(false);
+      onClose();
+    });
+  };
+
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
       <DialogPopup className="max-w-lg">
@@ -139,7 +166,30 @@ export function OutlineMirrorDialog({
           ) : null}
 
           <Input
-            onChange={(e) => setQuery(e.target.value)}
+            autoFocus
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Escape") {
+                e.preventDefault();
+                onClose();
+                return;
+              }
+              if (activeListCount === 0) return;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSelectedIndex((prev) => (prev + 1) % activeListCount);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSelectedIndex((prev) => (prev - 1 + activeListCount) % activeListCount);
+              } else if (e.key === "Enter" && clampedSelectedIdx >= 0) {
+                e.preventDefault();
+                confirmSelectedIndex(clampedSelectedIdx);
+              }
+            }}
             placeholder={t("mirrorNode.mirrorPickerSearchPlaceholder")}
             size="sm"
             startAddon={<MagnifierIcon />}
@@ -154,18 +204,17 @@ export function OutlineMirrorDialog({
                     {t("mirrorNode.mirrorPickerEmpty")}
                   </p>
                 ) : (
-                  outlineDocs.map((doc) => (
+                  outlineDocs.map((doc, idx) => (
                     <button
-                      className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                      className={cn(
+                        "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
+                        idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+                      )}
+                      data-active={idx === clampedSelectedIdx ? "true" : undefined}
                       disabled={submitting}
                       key={doc.id}
-                      onClick={() => {
-                        setSubmitting(true);
-                        void onConfirmPushMirror(state.sourceNode, doc.id).finally(() => {
-                          setSubmitting(false);
-                          onClose();
-                        });
-                      }}
+                      onClick={() => confirmSelectedIndex(idx)}
+                      onMouseEnter={() => setSelectedIndex(idx)}
                       type="button"
                     >
                       <span className="truncate font-medium text-foreground">{doc.title}</span>
@@ -184,18 +233,17 @@ export function OutlineMirrorDialog({
                   {t("mirrorNode.mirrorPickerEmpty")}
                 </p>
               ) : (
-                matches.map((m) => (
+                matches.map((m, idx) => (
                   <button
-                    className="flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors hover:bg-accent"
+                    className={cn(
+                      "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
+                      idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+                    )}
+                    data-active={idx === clampedSelectedIdx ? "true" : undefined}
                     disabled={submitting}
                     key={m.node.id}
-                    onClick={() => {
-                      setSubmitting(true);
-                      void onConfirmPullMirror(m).finally(() => {
-                        setSubmitting(false);
-                        onClose();
-                      });
-                    }}
+                    onClick={() => confirmSelectedIndex(idx)}
+                    onMouseEnter={() => setSelectedIndex(idx)}
                     type="button"
                   >
                     <span className="truncate font-medium text-foreground">
@@ -211,7 +259,8 @@ export function OutlineMirrorDialog({
           </ScrollArea>
         </DialogPanel>
 
-        <DialogFooter>
+        <DialogFooter className="items-center justify-between gap-2">
+          <span className="text-[11px] text-muted-foreground">{t("outline.mirrorDialogHint")}</span>
           <Button onClick={onClose} size="sm" type="button" variant="outline">
             {t("common.cancel")}
           </Button>

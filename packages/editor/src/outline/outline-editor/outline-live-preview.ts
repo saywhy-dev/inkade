@@ -1,11 +1,13 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { normalizeImageUrl } from "../../article/markdown-utils.ts";
 import {
   INKADE_BLOCK_REF_REGEX,
+  INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
   parseWikilinkInner,
-} from "../../core/markdown-pipeline.ts";
+} from "../../markdown/syntax.ts";
 import { getOutlineItemAttrs, type OutlineItemAttrs } from "../outline-schema.ts";
 import { findEnclosingOutlineItem, type EnclosingItemInfo } from "./pm-helpers.ts";
 
@@ -17,9 +19,12 @@ const HIDDEN_MARKDOWN_DELIMITER_CLASS =
   "text-[0px] leading-none text-transparent opacity-0 select-none pointer-events-none";
 
 const CODE_REGEX = /`([^`\n]+)`/g;
-const LINK_REGEX = /\[([^\]\n]+)\]\(((?:https?:\/\/|inkade:\/\/)[^\s)]+)\)/g;
+const IMAGE_MD_REGEX = /!\[([^\]\n]*)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g;
+const LINK_REGEX = /\[([^\]\n]+)\]\(((?:https?:\/\/|inkade:\/\/|\/docs\/)[^\s)]+)\)/g;
 const WIKILINK_REGEX = new RegExp(INKADE_WIKILINK_REGEX.source, "g");
 const BLOCK_REF_REGEX = new RegExp(INKADE_BLOCK_REF_REGEX.source, "g");
+const HIGHLIGHT_REGEX = new RegExp(INKADE_HIGHLIGHT_REGEX.source, "g");
+const INLINE_MATH_REGEX = /(^|[^\\$])\$([^\n$]{1,200}?)\$(?!\$)/g;
 const BOLD_REGEX = /\*\*([^*\n]+)\*\*/g;
 const ITALIC_REGEX = /(^|[^*])\*([^*\n]+)\*(?!\*)/g;
 const STRIKE_REGEX = /~~([^~\n]+)~~/g;
@@ -31,10 +36,21 @@ interface RelativeInlineSpec {
   readonly attrs: Record<string, string>;
 }
 
-const outsideTextDecosCache = new WeakMap<PMNode, readonly RelativeInlineSpec[]>();
+interface RelativeWidgetSpec {
+  readonly offset: number;
+  readonly imageSrc: string;
+  readonly alt: string;
+}
+
+interface ComputedInlineDecoSpecs {
+  readonly inline: readonly RelativeInlineSpec[];
+  readonly widgets: readonly RelativeWidgetSpec[];
+}
+
+const outsideTextDecosCache = new WeakMap<PMNode, ComputedInlineDecoSpecs>();
 const insideTextDecosCache = new WeakMap<
   PMNode,
-  { readonly relFrom: number; readonly relTo: number; readonly specs: readonly RelativeInlineSpec[] }
+  { readonly relFrom: number; readonly relTo: number; readonly specs: ComputedInlineDecoSpecs }
 >();
 
 export interface OutlineDecoPluginState {
@@ -63,8 +79,9 @@ function computeRelativeInlineSpecs(
   text: string,
   relSelFrom: number | null,
   relSelTo: number | null,
-): readonly RelativeInlineSpec[] {
+): ComputedInlineDecoSpecs {
   const specs: RelativeInlineSpec[] = [];
+  const widgets: RelativeWidgetSpec[] = [];
   const occupied: Array<[number, number]> = [];
   const hasActiveCursor = relSelFrom !== null && relSelTo !== null;
   const cursorInside = (s: number, e: number): boolean =>
@@ -112,6 +129,34 @@ function computeRelativeInlineSpecs(
       specs.push({ fromOffset: s, toOffset: e, attrs });
     } else {
       pushHiddenDelimited(s, e, attrs, s + 1, e - 1);
+    }
+  }
+
+  // 1b. Image Markdown ![alt](url) thumbnail widget when cursor is outside
+  IMAGE_MD_REGEX.lastIndex = 0;
+  while ((m = IMAGE_MD_REGEX.exec(text)) !== null) {
+    const s = m.index;
+    const e = s + m[0].length;
+    if (overlapsRange(occupied, s, e)) continue;
+    const safeSrc = normalizeImageUrl(m[2] ?? "");
+    if (!safeSrc) continue;
+    occupied.push([s, e]);
+    if (cursorInside(s, e)) {
+      specs.push({
+        fromOffset: s,
+        toOffset: e,
+        attrs: { class: "font-mono text-[0.9em] text-muted-foreground" },
+      });
+    } else {
+      const alt = (m[1] ?? "").trim();
+      pushHiddenDelimited(
+        s,
+        e,
+        { class: "text-[0.85em] text-muted-foreground underline decoration-dotted" },
+        s + 2,
+        s + 2 + (m[1] ?? "").length,
+      );
+      widgets.push({ offset: e, imageSrc: safeSrc, alt });
     }
   }
 
@@ -190,7 +235,42 @@ function computeRelativeInlineSpecs(
     });
   }
 
-  // 5. Bold **...**
+  // 5. Inline Highlights ==...==
+  HIGHLIGHT_REGEX.lastIndex = 0;
+  while ((m = HIGHLIGHT_REGEX.exec(text)) !== null) {
+    const s = m.index;
+    const e = s + m[0].length;
+    if (overlapsRange(occupied, s, e)) continue;
+    occupied.push([s, e]);
+    const attrs = {
+      class: "rounded-sm bg-amber-500/20 px-0.5 text-foreground dark:bg-amber-400/25",
+    };
+    if (cursorInside(s, e)) {
+      specs.push({ fromOffset: s, toOffset: e, attrs });
+    } else {
+      pushHiddenDelimited(s, e, attrs, s + 2, e - 2);
+    }
+  }
+
+  // 5b. Inline Math $...$
+  INLINE_MATH_REGEX.lastIndex = 0;
+  while ((m = INLINE_MATH_REGEX.exec(text)) !== null) {
+    const leadLen = (m[1] ?? "").length;
+    const s = m.index + leadLen;
+    const e = m.index + m[0].length;
+    if (overlapsRange(occupied, s, e)) continue;
+    occupied.push([s, e]);
+    const attrs = {
+      class: "rounded bg-muted/65 px-1 py-0.5 font-mono text-[0.88em] text-foreground",
+    };
+    if (cursorInside(s, e)) {
+      specs.push({ fromOffset: s, toOffset: e, attrs });
+    } else {
+      pushHiddenDelimited(s, e, attrs, s + 1, e - 1);
+    }
+  }
+
+  // 6. Bold **...**
   BOLD_REGEX.lastIndex = 0;
   while ((m = BOLD_REGEX.exec(text)) !== null) {
     const s = m.index;
@@ -256,7 +336,42 @@ function computeRelativeInlineSpecs(
     });
   }
 
-  return specs;
+  return { inline: specs, widgets };
+}
+
+function appendNoteStructureDecorations(
+  noteNode: PMNode,
+  noteNodePos: number,
+  out: Decoration[],
+): void {
+  const text = noteNode.textContent;
+  if (!text || !text.includes("\n")) return;
+  const textStart = noteNodePos + 1;
+  let offset = 0;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    if (/^[ \t]*> ?/.test(line)) {
+      out.push(
+        Decoration.inline(textStart + offset, textStart + offset + line.length, {
+          class: "border-l-2 border-primary/45 pl-2 italic text-muted-foreground",
+        }),
+      );
+    } else {
+      const bulletMatch = /^[ \t]*([-*] )/.exec(line);
+      if (bulletMatch?.[1]) {
+        const markerStart = offset + bulletMatch[0].indexOf(bulletMatch[1]);
+        out.push(
+          Decoration.inline(
+            textStart + markerStart,
+            textStart + markerStart + bulletMatch[1].length,
+            { class: "font-semibold text-primary" },
+          ),
+        );
+      }
+    }
+    offset += line.length + 1;
+  }
 }
 
 function appendTextNodeDecorations(
@@ -272,31 +387,48 @@ function appendTextNodeDecorations(
   const textEnd = textStart + text.length;
   const cursorIntersects = selFrom <= textEnd && selTo >= textStart;
 
-  let specs: readonly RelativeInlineSpec[];
+  let computed: ComputedInlineDecoSpecs;
   if (!cursorIntersects) {
     const cached = outsideTextDecosCache.get(node);
     if (cached) {
-      specs = cached;
+      computed = cached;
     } else {
-      specs = computeRelativeInlineSpecs(text, null, null);
-      outsideTextDecosCache.set(node, specs);
+      computed = computeRelativeInlineSpecs(text, null, null);
+      outsideTextDecosCache.set(node, computed);
     }
   } else {
     const relFrom = Math.max(0, selFrom - textStart);
     const relTo = Math.min(text.length, selTo - textStart);
     const cachedInside = insideTextDecosCache.get(node);
     if (cachedInside && cachedInside.relFrom === relFrom && cachedInside.relTo === relTo) {
-      specs = cachedInside.specs;
+      computed = cachedInside.specs;
     } else {
-      specs = computeRelativeInlineSpecs(text, relFrom, relTo);
-      insideTextDecosCache.set(node, { relFrom, relTo, specs });
+      computed = computeRelativeInlineSpecs(text, relFrom, relTo);
+      insideTextDecosCache.set(node, { relFrom, relTo, specs: computed });
     }
   }
 
-  for (let i = 0; i < specs.length; i += 1) {
-    const spec = specs[i]!;
+  for (let i = 0; i < computed.inline.length; i += 1) {
+    const spec = computed.inline[i]!;
     out.push(
       Decoration.inline(textStart + spec.fromOffset, textStart + spec.toOffset, spec.attrs),
+    );
+  }
+  for (let i = 0; i < computed.widgets.length; i += 1) {
+    const w = computed.widgets[i]!;
+    out.push(
+      Decoration.widget(
+        textStart + w.offset,
+        () => {
+          const img = document.createElement("img");
+          img.src = w.imageSrc;
+          img.alt = w.alt;
+          img.loading = "lazy";
+          img.className = "ml-1.5 inline-block h-6 w-auto rounded border border-border/70 object-cover align-middle";
+          return img;
+        },
+        { side: 1, key: `img:${textStart + w.offset}:${w.imageSrc}` },
+      ),
     );
   }
 }
@@ -393,6 +525,7 @@ function collectItemOwnDecorations(
   appendTextNodeDecorations(para, itemPos + 1, selFrom, selTo, out);
 
   if (item.childCount > 1 && item.child(1).type.name === "outlineNote") {
+    appendNoteStructureDecorations(item.child(1), afterParaPos, out);
     appendTextNodeDecorations(item.child(1), afterParaPos, selFrom, selTo, out);
   }
 }

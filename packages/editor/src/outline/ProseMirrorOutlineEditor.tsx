@@ -267,6 +267,7 @@ export function ProseMirrorOutlineEditor({
     onClickTag,
     onOpenPdfCitation,
     onOpenBlockDeepLink,
+    onOpenMirroredSource,
     onOpenMirrorPull: handleOpenMirrorPull,
     setFocusRootId,
     emptyLineHint: resolvedEmptyLineHint,
@@ -294,6 +295,7 @@ export function ProseMirrorOutlineEditor({
     onClickTag,
     onOpenPdfCitation,
     onOpenBlockDeepLink,
+    onOpenMirroredSource,
     onOpenMirrorPull: handleOpenMirrorPull,
     setFocusRootId,
     emptyLineHint: resolvedEmptyLineHint,
@@ -402,12 +404,14 @@ export function ProseMirrorOutlineEditor({
       metaSlots: metaSlotsMapRef.current,
       needsMetaSlot: (attrs) => {
         const attrNodeId = attrs.nodeId ? asOutlineNodeId(attrs.nodeId) : null;
+        const activeNode = attrNodeId ? latestRef.current.activeById.get(attrNodeId) : undefined;
         return Boolean(
           attrs.authorType === "agent" ||
             attrs.mirrorOfNodeId ||
             attrs.rolledOverToDocId ||
             (attrNodeId &&
-              (Boolean(latestRef.current.activeById.get(attrNodeId)?.rolledOverToDocId) ||
+              (Boolean(activeNode?.rolledOverToDocId) ||
+                (activeNode?.mirrorCount ?? 0) > 0 ||
                 (latestRef.current.bindingsByNode.get(attrNodeId)?.length ?? 0) > 0)),
         );
       },
@@ -986,8 +990,10 @@ export function ProseMirrorOutlineEditor({
       {activeTrigger && (
         <OutlineTriggerPopover
           activeTrigger={activeTrigger}
+          docsByKey={docsByKey}
           filteredTriggerItems={filteredTriggerItems}
           kindLabels={kindLabels}
+          onHoverIndex={setTriggerIndex}
           onSelectIndex={applyTriggerOption}
           triggerIndex={triggerIndex}
         />

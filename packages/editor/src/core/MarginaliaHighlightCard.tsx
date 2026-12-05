@@ -11,7 +11,9 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Textarea } from "@inkade/ui";
+import { Badge, Button, cn } from "@inkade/ui";
+import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
+import { InkadeRichText } from "../render/InkadeRichText.tsx";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
@@ -33,7 +35,6 @@ import {
 import {
   HighlightCommentThread,
   MarginaliaReplyComposer,
-  renderInlineCommentMarkdown,
 } from "./MarginaliaReplyComposer.tsx";
 
 export interface MarginaliaHighlightCardProps {
@@ -43,6 +44,8 @@ export interface MarginaliaHighlightCardProps {
   readonly onlineBridgeSessions: readonly BridgeSessionRecord[];
   readonly deliveryReceipt?: MarginaliaDeliveryReceipt | undefined;
   readonly isActive: boolean;
+  readonly isHovered?: boolean | undefined;
+  readonly isDimmed?: boolean | undefined;
   readonly isEditing: boolean;
   readonly isExpanded: boolean;
   readonly isSending: boolean;
@@ -54,6 +57,7 @@ export interface MarginaliaHighlightCardProps {
   readonly style?: React.CSSProperties | undefined;
   readonly cardRef?: ((node: HTMLDivElement | null) => void) | undefined;
   readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onHoverChange?: ((hovered: boolean) => void) | undefined;
   readonly onToggleEdit: () => void;
   readonly onNoteDraftChange: (next: string) => void;
   readonly onCancelEdit: () => void;
@@ -171,7 +175,16 @@ function HighlightNoteBody({
             ))}
           </div>
         )}
-        <Textarea autoFocus className="min-h-16 text-xs" onChange={(e) => onNoteDraftChange(e.target.value)} placeholder={t("reader.notePlaceholder")} value={noteDraft} />
+        <RichMarkdownComposer
+          autoFocus
+          minRows={2}
+          onCancel={onCancelEdit}
+          onChange={onNoteDraftChange}
+          onSubmit={onSaveEdit}
+          placeholder={t("reader.notePlaceholder")}
+          preset="inline"
+          value={noteDraft}
+        />
         <div className="flex justify-end gap-1">
           <Button onClick={onCancelEdit} size="xs" variant="ghost"><CloseIcon className="size-3" />{t("common.cancel")}</Button>
           <Button onClick={onSaveEdit} size="xs" variant="default"><CheckIcon className="size-3" />{t("reader.saveNote")}</Button>
@@ -180,7 +193,13 @@ function HighlightNoteBody({
     );
   }
   if (showNoteText) {
-    return <p className="min-w-0 whitespace-pre-wrap text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">{renderInlineCommentMarkdown(hl.noteMarkdown)}</p>;
+    return (
+      <InkadeRichText
+        className="text-foreground"
+        compact
+        markdown={hl.noteMarkdown}
+      />
+    );
   }
   if (!readOnly && onUpdateHighlight && !hasComments) {
     return (
@@ -194,7 +213,20 @@ function HighlightNoteBody({
 
 export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { highlight: hl, comments, bindings, deliveryReceipt, isActive, isExpanded, readOnly, style, cardRef } = props;
+  const {
+    highlight: hl,
+    comments,
+    bindings,
+    deliveryReceipt,
+    isActive,
+    isHovered = false,
+    isDimmed = false,
+    isExpanded,
+    readOnly,
+    style,
+    cardRef,
+    onHoverChange,
+  } = props;
   const isResolved = hl.status === "resolved";
   const boundThread = resolveHighlightBinding(hl, bindings);
   const receiptSummary = formatThreadReceiptInfo({ highlight: hl, comments, receipt: deliveryReceipt, bindings });
@@ -204,14 +236,18 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-colors [overflow-wrap:anywhere]",
+        "min-w-0 max-w-full rounded-lg border border-border bg-card p-2.5 text-xs text-card-foreground transition-[opacity,border-color,box-shadow] [overflow-wrap:anywhere]",
         isResolved && "opacity-80",
+        isDimmed && !isActive && !isHovered && "opacity-55",
+        isHovered && !isActive && "border-primary/45",
         isActive && "ring-2 ring-primary/40",
         style ? "absolute right-0 left-0" : "relative",
       )}
       data-highlight-status={hl.status}
       data-marginalia-card-key={style ? cardKey : undefined}
       data-marginalia-highlight-id={hl.id}
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
       ref={style ? cardRef : undefined}
       style={style}
     >

@@ -575,13 +575,15 @@ export function buildStandaloneDocumentHtml(input: StandaloneHtmlExportInput): s
 }
 
 export function triggerHtmlFileDownload(filename: string, html: string): void {
-  const safeName = filename.endsWith(".html") ? filename : `${filename}.html`;
+  const baseName = filename.trim() || translate("common.untitled");
+  const safeName = baseName.endsWith(".html") ? baseName : `${baseName}.html`;
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   saveBlob(blob, safeName);
 }
 
 export function triggerDocxFileDownload(filename: string, bytes: Uint8Array): void {
-  const safeName = filename.endsWith(".docx") ? filename : `${filename}.docx`;
+  const baseName = filename.trim() || translate("common.untitled");
+  const safeName = baseName.endsWith(".docx") ? baseName : `${baseName}.docx`;
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy], { type: DOCX_MIME_TYPE });

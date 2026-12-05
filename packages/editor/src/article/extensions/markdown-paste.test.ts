@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/react";
 import { JSDOM } from "jsdom";
 import { createArticleEditorExtensions } from "./create-extensions.ts";
-import { looksLikeBlockMarkdown } from "./markdown-paste.ts";
+import { looksLikeBlockMarkdown } from "../../composer/InkadeSmartPasteExtension.ts";
 
 let dom: JSDOM | null = null;
 const savedGlobals = new Map<string, PropertyDescriptor | undefined>();

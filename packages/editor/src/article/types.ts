@@ -117,6 +117,11 @@ export interface ArticleEditorProps {
   readonly onSubmitArtifactComment?: ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>) | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
   readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
+  readonly onExtractBlockToDocument?: ((payload: {
+    readonly markdown: string;
+    readonly titleHint: string;
+    readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
+  }) => void) | undefined;
   readonly onDispatchAde?: ((payload: {
     readonly anchor: SelectionAnchor;
     readonly instruction?: string | undefined;

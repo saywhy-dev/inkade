@@ -7,6 +7,7 @@ import {
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
+  Input,
   Menu,
   MenuItem,
   MenuPopup,
@@ -18,7 +19,7 @@ import {
 } from "@inkade/ui";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { type Editor, useEditorState } from "@tiptap/react";
+import { type Editor, type JSONContent, useEditorState } from "@tiptap/react";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
@@ -26,6 +27,7 @@ import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
 import { CodeIcon } from "@solar-icons/react/linear/code";
 import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { ExportIcon } from "@solar-icons/react/linear/export";
 import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
 import { ListIcon } from "@solar-icons/react/linear/list";
@@ -35,6 +37,7 @@ import { QuoteIcon } from "@solar-icons/react/linear/quote";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useRef, useState } from "react";
+import { sanitizeSerializedMarkdown } from "../markdown-utils.ts";
 import type { BlockTurnIntoTarget } from "../types.ts";
 import { convertArticleBlockAtPos, isConvertibleArticleBlockType } from "./block-turn-into.ts";
 import {
@@ -44,6 +47,11 @@ import {
 
 export interface EditorDragHandleProps {
   readonly editor: Editor;
+  readonly onExtractBlockToDocument?: ((payload: {
+    readonly markdown: string;
+    readonly titleHint: string;
+    readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
+  }) => void) | undefined;
 }
 
 const DRAG_HANDLE_POSITION_CONFIG = {
@@ -81,6 +89,7 @@ const DRAG_HANDLE_NESTED_CONFIG: DragHandleNestedConfig = {
 
 export function EditorDragHandle({
   editor,
+  onExtractBlockToDocument,
 }: EditorDragHandleProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [activeTarget, setActiveTarget] = useState<{
@@ -88,6 +97,7 @@ export function EditorDragHandle({
     readonly pos: number;
   } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [actionFilter, setActionFilter] = useState("");
   const hasActiveTextSelection = useEditorState({
     editor,
     selector: (ctx) => shouldHideDragHandleForSelection(ctx.editor.state.selection),
@@ -97,6 +107,9 @@ export function EditorDragHandle({
 
   const handleMenuOpenChange = (nextOpen: boolean): void => {
     setMenuOpen(nextOpen);
+    if (!nextOpen) {
+      setActionFilter("");
+    }
     try {
       editor.view.dispatch(editor.state.tr.setMeta("lockDragHandle", nextOpen));
     } catch {
@@ -144,17 +157,39 @@ export function EditorDragHandle({
     }
   };
 
-  const insertBlockBelowAndSlash = (): void => {
+  const insertBlockAdjacentAndSlash = (placement: "below" | "above"): void => {
     if (!activeTarget) return;
     const node = editor.state.doc.nodeAt(activeTarget.pos);
     if (!node) return;
-    const { insertPos } = resolveBlockInsertPos(activeTarget.pos, node);
+    const { insertPos, nodePos } = resolveBlockInsertPos(activeTarget.pos, node);
+    const targetPos = placement === "above" ? nodePos : insertPos;
     editor
       .chain()
       .focus()
-      .insertContentAt(insertPos, { type: "paragraph", content: [{ type: "text", text: "/" }] })
-      .setTextSelection(Math.min(insertPos + 2, editor.state.doc.content.size + 5))
+      .insertContentAt(targetPos, { type: "paragraph", content: [{ type: "text", text: "/" }] })
+      .setTextSelection(Math.min(targetPos + 2, editor.state.doc.content.size + 5))
       .run();
+  };
+
+  const extractBlockToDocument = (): void => {
+    if (!activeTarget || !onExtractBlockToDocument) return;
+    const topPos = resolveTopLevelPos(activeTarget.pos);
+    const topNode = editor.state.doc.nodeAt(topPos);
+    if (!topNode) return;
+    const blockJson = topNode.toJSON() as JSONContent;
+    const rawMd = editor.markdown?.serialize({
+      type: "doc",
+      content: [blockJson],
+    });
+    const markdown = (rawMd ? sanitizeSerializedMarkdown(rawMd) : topNode.textContent).trim();
+    const firstLine = (topNode.textContent.split("\n")[0] ?? "").trim().replace(/^#+\s*/, "");
+    const titleHint = firstLine.slice(0, 80);
+    handleMenuOpenChange(false);
+    onExtractBlockToDocument({
+      markdown: markdown || titleHint,
+      titleHint,
+      replaceRange: { from: topPos, to: topPos + topNode.nodeSize },
+    });
   };
 
   const moveBlockDirection = (direction: "up" | "down"): void => {
@@ -298,8 +333,9 @@ export function EditorDragHandle({
         <Button
           aria-label={t("editor.blockHandleInsertAria")}
           className="size-5 text-muted-foreground/75 hover:text-foreground"
-          onClick={insertBlockBelowAndSlash}
+          onClick={(e) => insertBlockAdjacentAndSlash(e.altKey ? "above" : "below")}
           size="icon-xs"
+          title={`${t("editor.blockHandleInsertAria")} · ${t("editor.insertBlockAbove")}`}
           type="button"
           variant="ghost"
         >
@@ -343,122 +379,194 @@ export function EditorDragHandle({
               tabIndex={-1}
             />
             <MenuPopup align="start">
-            <MenuItem onClick={() => moveBlockDirection("up")}>
-              <ArrowUpIcon />
-              {t("editor.blockMoveUp")}
-            </MenuItem>
-            <MenuItem onClick={() => moveBlockDirection("down")}>
-              <ArrowDownIcon />
-              {t("editor.blockMoveDown")}
-            </MenuItem>
-            <MenuSeparator />
-            {canTurnBlockInto ? (
-              <MenuSub>
-                <MenuSubTrigger>
-                  <ParagraphIcon />
-                  {t("editor.blockTurnInto")}
-                </MenuSubTrigger>
-                <MenuSubPopup>
-                  <MenuItem onClick={() => turnBlockInto("paragraph")}>
-                    <ParagraphIcon />
-                    {t("editor.slashParagraph")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("h1")}>
-                    <Heading1Icon />
-                    {t("editor.slashHeading1")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("h2")}>
-                    <Heading2Icon />
-                    {t("editor.slashHeading2")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("h3")}>
-                    <Heading3Icon />
-                    {t("editor.slashHeading3")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("bullet")}>
-                    <ListIcon />
-                    {t("editor.slashBulletList")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("ordered")}>
-                    <ListOrderedIcon />
-                    {t("editor.slashOrderedList")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("task")}>
-                    <CheckSquareIcon />
-                    {t("editor.slashTaskList")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("blockquote")}>
-                    <QuoteIcon />
-                    {t("editor.blockquote")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("code")}>
-                    <CodeIcon />
-                    {t("editor.slashCodeBlock")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("callout")}>
-                    <InfoCircleIcon />
-                    {t("editor.slashCalloutNote")}
-                  </MenuItem>
-                  <MenuItem onClick={() => turnBlockInto("toggle")}>
-                    <AltArrowRightIcon />
-                    {t("editor.slashToggle")}
-                  </MenuItem>
-                </MenuSubPopup>
-              </MenuSub>
-            ) : null}
-            <MenuItem
-              onClick={() => {
-                if (!activeTarget) return;
-                const node = editor.state.doc.nodeAt(activeTarget.pos);
-                if (!node) return;
-                const { insertPos } = resolveBlockInsertPos(activeTarget.pos, node);
-                editor
-                  .chain()
-                  .focus()
-                  .insertContentAt(insertPos, {
-                    type: "inkadeCallout",
-                    attrs: { kind: "note" },
-                    content: [{ type: "paragraph" }],
-                  })
-                  .run();
-              }}
-            >
-              <InfoCircleIcon />
-              {t("editor.blockInsertCalloutBelow")}
-            </MenuItem>
-            <MenuItem
-              onClick={() => {
-                if (!activeTarget) return;
-                const node = editor.state.doc.nodeAt(activeTarget.pos);
-                if (!node) return;
-                const { insertPos } = resolveBlockInsertPos(activeTarget.pos, node);
-                editor
-                  .chain()
-                  .focus()
-                  .insertContentAt(insertPos, {
-                    type: "inkadeToggle",
-                    attrs: { summary: "", open: true },
-                    content: [{ type: "paragraph" }],
-                  })
-                  .run();
-              }}
-            >
-              <AltArrowRightIcon />
-              {t("editor.blockInsertToggleBelow")}
-            </MenuItem>
-            <MenuItem onClick={duplicateBlock}>
-              <CopyIcon />
-              {t("editor.blockDuplicate")}
-            </MenuItem>
-            <MenuItem onClick={copyBlockText}>
-              <CopyIcon />
-              {t("editor.blockCopyLink")}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem onClick={deleteBlock} variant="destructive">
-              <TrashBinMinimalisticIcon />
-              {t("editor.blockDelete")}
-            </MenuItem>
+            <div className="p-1.5 pb-1">
+              <Input
+                className="h-7 text-xs"
+                onChange={(e) => setActionFilter(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder={t("editor.filterActionsPlaceholder")}
+                size="sm"
+                value={actionFilter}
+              />
+            </div>
+            {(() => {
+              const q = actionFilter.trim().toLowerCase();
+              const matches = (label: string, keywords: string) =>
+                !q || label.toLowerCase().includes(q) || keywords.toLowerCase().includes(q);
+              const showMoveUp = matches(t("editor.blockMoveUp"), "move up 上移");
+              const showMoveDown = matches(t("editor.blockMoveDown"), "move down 下移");
+              const showTurnInto =
+                canTurnBlockInto && matches(t("editor.blockTurnInto"), "turn into heading list quote code callout toggle 转换");
+              const showCallout = matches(t("editor.blockInsertCalloutBelow"), "callout alert 提示");
+              const showToggle = matches(t("editor.blockInsertToggleBelow"), "toggle collapse 折叠");
+              const showDuplicate = matches(t("editor.blockDuplicate"), "duplicate copy 复制");
+              const showCopy = matches(t("editor.blockCopyLink"), "copy text 复制");
+              const showExtract =
+                Boolean(onExtractBlockToDocument) &&
+                matches(t("editor.extractToDocument"), "extract split document 拆出 独立文档");
+              const showDelete = matches(t("editor.blockDelete"), "delete remove 删除");
+              const anyVisible =
+                showMoveUp ||
+                showMoveDown ||
+                showTurnInto ||
+                showCallout ||
+                showToggle ||
+                showDuplicate ||
+                showCopy ||
+                showExtract ||
+                showDelete;
+
+              if (!anyVisible) {
+                return (
+                  <div className="px-2.5 py-2 text-xs text-muted-foreground">
+                    {t("editor.noMatchingActions")}
+                  </div>
+                );
+              }
+
+              return (
+                <>
+                  {showMoveUp && (
+                    <MenuItem onClick={() => moveBlockDirection("up")}>
+                      <ArrowUpIcon />
+                      {t("editor.blockMoveUp")}
+                    </MenuItem>
+                  )}
+                  {showMoveDown && (
+                    <MenuItem onClick={() => moveBlockDirection("down")}>
+                      <ArrowDownIcon />
+                      {t("editor.blockMoveDown")}
+                    </MenuItem>
+                  )}
+                  {(showMoveUp || showMoveDown) && <MenuSeparator />}
+                  {showTurnInto ? (
+                    <MenuSub>
+                      <MenuSubTrigger>
+                        <ParagraphIcon />
+                        {t("editor.blockTurnInto")}
+                      </MenuSubTrigger>
+                      <MenuSubPopup>
+                        <MenuItem onClick={() => turnBlockInto("paragraph")}>
+                          <ParagraphIcon />
+                          {t("editor.slashParagraph")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("h1")}>
+                          <Heading1Icon />
+                          {t("editor.slashHeading1")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("h2")}>
+                          <Heading2Icon />
+                          {t("editor.slashHeading2")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("h3")}>
+                          <Heading3Icon />
+                          {t("editor.slashHeading3")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("bullet")}>
+                          <ListIcon />
+                          {t("editor.slashBulletList")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("ordered")}>
+                          <ListOrderedIcon />
+                          {t("editor.slashOrderedList")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("task")}>
+                          <CheckSquareIcon />
+                          {t("editor.slashTaskList")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("blockquote")}>
+                          <QuoteIcon />
+                          {t("editor.blockquote")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("code")}>
+                          <CodeIcon />
+                          {t("editor.slashCodeBlock")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("callout")}>
+                          <InfoCircleIcon />
+                          {t("editor.slashCalloutNote")}
+                        </MenuItem>
+                        <MenuItem onClick={() => turnBlockInto("toggle")}>
+                          <AltArrowRightIcon />
+                          {t("editor.slashToggle")}
+                        </MenuItem>
+                      </MenuSubPopup>
+                    </MenuSub>
+                  ) : null}
+                  {showCallout && (
+                    <MenuItem
+                      onClick={() => {
+                        if (!activeTarget) return;
+                        const node = editor.state.doc.nodeAt(activeTarget.pos);
+                        if (!node) return;
+                        const { insertPos } = resolveBlockInsertPos(activeTarget.pos, node);
+                        editor
+                          .chain()
+                          .focus()
+                          .insertContentAt(insertPos, {
+                            type: "inkadeCallout",
+                            attrs: { kind: "note" },
+                            content: [{ type: "paragraph" }],
+                          })
+                          .run();
+                      }}
+                    >
+                      <InfoCircleIcon />
+                      {t("editor.blockInsertCalloutBelow")}
+                    </MenuItem>
+                  )}
+                  {showToggle && (
+                    <MenuItem
+                      onClick={() => {
+                        if (!activeTarget) return;
+                        const node = editor.state.doc.nodeAt(activeTarget.pos);
+                        if (!node) return;
+                        const { insertPos } = resolveBlockInsertPos(activeTarget.pos, node);
+                        editor
+                          .chain()
+                          .focus()
+                          .insertContentAt(insertPos, {
+                            type: "inkadeToggle",
+                            attrs: { summary: "", open: true },
+                            content: [{ type: "paragraph" }],
+                          })
+                          .run();
+                      }}
+                    >
+                      <AltArrowRightIcon />
+                      {t("editor.blockInsertToggleBelow")}
+                    </MenuItem>
+                  )}
+                  {showDuplicate && (
+                    <MenuItem onClick={duplicateBlock}>
+                      <CopyIcon />
+                      {t("editor.blockDuplicate")}
+                    </MenuItem>
+                  )}
+                  {showCopy && (
+                    <MenuItem onClick={copyBlockText}>
+                      <CopyIcon />
+                      {t("editor.blockCopyLink")}
+                    </MenuItem>
+                  )}
+                  {showExtract && (
+                    <MenuItem onClick={extractBlockToDocument}>
+                      <ExportIcon />
+                      {t("editor.extractToDocument")}
+                    </MenuItem>
+                  )}
+                  {showDelete && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem onClick={deleteBlock} variant="destructive">
+                        <TrashBinMinimalisticIcon />
+                        {t("editor.blockDelete")}
+                      </MenuItem>
+                    </>
+                  )}
+                </>
+              );
+            })()}
           </MenuPopup>
         </Menu>
         </div>

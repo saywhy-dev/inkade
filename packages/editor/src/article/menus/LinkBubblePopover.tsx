@@ -1,7 +1,8 @@
 "use client";
 
+import { asDocumentId, resolveDocumentDisplayTitle, safeDecodeUriComponent } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, EditorPopoverSurface, Input } from "@inkade/ui";
+import { Badge, Button, EditorPopoverSurface, Input } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { CheckIcon } from "@solar-icons/react/linear/check";
@@ -12,6 +13,7 @@ import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
+import { useEditorSurface } from "../context.tsx";
 import { normalizeExternalUrl } from "../markdown-utils.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
@@ -31,6 +33,7 @@ export function LinkBubblePopover({
   disabled = false,
 }: LinkBubblePopoverProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { onOpenDocument, workspaceDocs } = useEditorSurface();
   const [editing, setEditing] = useState(false);
   const [hrefDraft, setHrefDraft] = useState("");
   const [hrefError, setHrefError] = useState<string | null>(null);
@@ -79,6 +82,21 @@ export function LinkBubblePopover({
     },
     [disabled],
   );
+
+  const internalDocMatch = href
+    ? /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(href)
+    : null;
+  const internalDocIdRaw = internalDocMatch
+    ? safeDecodeUriComponent(internalDocMatch[1] ?? internalDocMatch[2] ?? "")
+    : null;
+  const internalDocId = internalDocIdRaw && internalDocIdRaw !== "new" ? internalDocIdRaw : null;
+  const matchedInternalDoc = useMemo(
+    () => (internalDocId ? workspaceDocs.find((d) => d.id === internalDocId) : undefined),
+    [internalDocId, workspaceDocs],
+  );
+  const internalDocLabel = matchedInternalDoc
+    ? resolveDocumentDisplayTitle(matchedInternalDoc, t("common.untitled"))
+    : href;
 
   const handleCopy = async (): Promise<void> => {
     if (!href) return;
@@ -159,6 +177,62 @@ export function LinkBubblePopover({
               <p className="text-xs text-destructive-text">{hrefError}</p>
             )}
           </form>
+        ) : internalDocId ? (
+          <>
+            <Badge className="shrink-0" size="sm" variant="secondary">
+              {t("editor.internalDocBadge")}
+            </Badge>
+            <button
+              className="max-w-52 cursor-pointer truncate px-1 text-left text-xs font-medium text-primary hover:underline"
+              onClick={() => onOpenDocument?.(asDocumentId(internalDocId))}
+              type="button"
+            >
+              {internalDocLabel}
+            </button>
+            <Button
+              aria-label={t("editor.openInternalDoc")}
+              disabled={!onOpenDocument}
+              onClick={() => onOpenDocument?.(asDocumentId(internalDocId))}
+              size="icon-xs"
+              title={t("editor.openInternalDoc")}
+              type="button"
+              variant="ghost"
+            >
+              <SquareTopDownIcon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("editor.copyInternalDocLink")}
+              onClick={() => void handleCopy()}
+              size="icon-xs"
+              title={t("editor.copyInternalDocLink")}
+              type="button"
+              variant="ghost"
+            >
+              {copied ? <CheckIcon className="size-3.5 text-success-text" /> : <CopyIcon className="size-3.5" />}
+            </Button>
+            <Button
+              aria-label={t("editor.linkEditAria")}
+              onClick={() => {
+                setHrefDraft(href);
+                setHrefError(null);
+                setEditing(true);
+              }}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <Pen2Icon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("editor.bubbleRemoveLink")}
+              onClick={() => editor.chain().focus().extendMarkRange("link").unsetLink().run()}
+              size="icon-xs"
+              type="button"
+              variant="ghost"
+            >
+              <UnlinkIcon className="size-3.5 text-destructive-text" />
+            </Button>
+          </>
         ) : (
           <>
             <a
