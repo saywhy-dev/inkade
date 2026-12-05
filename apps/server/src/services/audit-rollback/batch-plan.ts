@@ -27,7 +27,11 @@ export type BatchRollbackPlanResult =
     }
   | { readonly kind: "ready"; readonly plan: BatchRollbackPlan };
 
-const IMPORT_CREATE_ACTIONS = new Set(["import.document.create", "briefing.document.create"]);
+const IMPORT_CREATE_ACTIONS = new Set([
+  "import.document.create",
+  "briefing.document.create",
+  "maintenance.document.create",
+]);
 
 function isCreatedImportEntry(entry: AuditLogRecord): boolean {
   return IMPORT_CREATE_ACTIONS.has(entry.action) && entry.beforeRevisionId == null;

@@ -9,7 +9,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, cn } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -34,13 +34,22 @@ export interface VoiceCaptureBarProps {
   readonly className?: string | undefined;
 }
 
+export interface StandaloneVoiceCaptureBarProps extends VoiceCaptureBarProps {
+  readonly client: InkadeClient;
+  readonly onInvalidateDocuments?: ((docId?: DocumentId) => void) | undefined;
+  readonly onInvalidateDaily?: ((today: string) => void) | undefined;
+}
+
 function formatDuration(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function VoiceCaptureBar({
+export function StandaloneVoiceCaptureBar({
+  client,
+  onInvalidateDocuments,
+  onInvalidateDaily,
   target = "clip",
   spaceId,
   targetDocumentId,
@@ -49,10 +58,8 @@ export function VoiceCaptureBar({
   onTranscribed,
   onClose,
   className,
-}: VoiceCaptureBarProps): React.ReactElement {
+}: StandaloneVoiceCaptureBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
   const recorder = useVoiceRecorder("auto");
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -76,12 +83,7 @@ export function VoiceCaptureBar({
           ...(spaceId ? { spaceId } : {}),
           ...(targetDocumentId ? { targetDocumentId, target: "document" } : { target }),
         });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-        if (result.document) {
-          void queryClient.invalidateQueries({
-            queryKey: inkadeQueryKeys.document(result.document.id),
-          });
-        }
+        onInvalidateDocuments?.(result.document?.id);
         if (result.suggestedActionItems && result.suggestedActionItems.length > 0) {
           setSuggestedItems(result.suggestedActionItems);
         }
@@ -96,8 +98,8 @@ export function VoiceCaptureBar({
     [
       client.ingestAudio,
       mergeWithNotes,
+      onInvalidateDocuments,
       onTranscribed,
-      queryClient,
       recorder.languageHint,
       spaceId,
       t,
@@ -125,7 +127,7 @@ export function VoiceCaptureBar({
         contentMarkdown: text,
         checked: false,
       });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+      onInvalidateDaily?.(today);
       setAddedItems((prev) => new Set([...prev, text]));
       showSuccessToast(t("voice.addedActionItemToast"));
     } catch (err) {
@@ -354,5 +356,36 @@ export function VoiceCaptureBar({
         </div>
       )}
     </div>
+  );
+}
+
+export function VoiceCaptureBar(props: VoiceCaptureBarProps): React.ReactElement {
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
+
+  const onInvalidateDocuments = useCallback(
+    (docId?: DocumentId) => {
+      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      if (docId) {
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
+      }
+    },
+    [queryClient],
+  );
+
+  const onInvalidateDaily = useCallback(
+    (today: string) => {
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
+    },
+    [queryClient],
+  );
+
+  return (
+    <StandaloneVoiceCaptureBar
+      {...props}
+      client={client}
+      onInvalidateDaily={onInvalidateDaily}
+      onInvalidateDocuments={onInvalidateDocuments}
+    />
   );
 }

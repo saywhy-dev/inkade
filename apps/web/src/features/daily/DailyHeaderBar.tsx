@@ -200,6 +200,18 @@ export function DailyHeaderBar({
             />
           </div>
 
+          <Button
+            aria-label={t("daily.focusRailToggleAria")}
+            aria-pressed={focusRailOpen}
+            className="hidden @[27rem]/header:inline-flex"
+            onClick={() => setFocusRailOpen((prev) => !prev)}
+            size="icon-sm"
+            title={t("daily.focusRailToggleAria")}
+            variant={focusRailOpen ? "secondary" : "ghost"}
+          >
+            <PanelRightOpenIcon />
+          </Button>
+
           <Menu>
             <MenuTrigger
               render={

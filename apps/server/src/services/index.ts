@@ -47,6 +47,7 @@ import {
   resolveSandboxRuntimeConfig,
   type SandboxRuntimeConfig,
 } from "./artifact-service.ts";
+import { WorkspaceHealthService } from "./workspace-health-service.ts";
 import { WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 export interface InkadeServices {
@@ -86,6 +87,7 @@ export interface InkadeServices {
   readonly ingest: IngestService;
   readonly briefing: BriefingService;
   readonly publicSite: PublicSiteService;
+  readonly workspaceHealth: WorkspaceHealthService;
 }
 
 export interface CreateInkadeServicesDeps {
@@ -481,6 +483,12 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     },
   );
 
+  const workspaceHealth = new WorkspaceHealthService({
+    documentService: document,
+    revisionLinkRepo: deps.repos.revisionLink,
+    auditService: audit,
+  });
+
   return {
     artifact,
     space,
@@ -518,6 +526,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     ingest,
     briefing,
     publicSite,
+    workspaceHealth,
   };
 }
 
@@ -558,6 +567,7 @@ export {
   ViewQueryService,
   ViewerContextStore,
   WakeService,
+  WorkspaceHealthService,
   WorkspaceStatsService,
 };
 export type { BriefingServiceTransport } from "./briefing-service.ts";

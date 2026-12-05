@@ -63,6 +63,10 @@ export function useContextualResurfacing({
     return [...new Set(ids)];
   }, [text, workspaceDocs]);
 
+  const linkedDocIdsKey = linkedDocIds.join(",");
+  const linkedDocIdsRef = useRef(linkedDocIds);
+  linkedDocIdsRef.current = linkedDocIds;
+
   useEffect(() => {
     if (!enabled) {
       setRawHits([]);
@@ -82,13 +86,14 @@ export function useContextualResurfacing({
     const timer = window.setTimeout(() => {
       const seq = ++reqSeqRef.current;
       lastQueriedTextRef.current = trimmed;
+      const currentLinked = linkedDocIdsRef.current;
       setLoading(true);
       void client.search
         .contextualRelated({
           text: trimmed.slice(-3000),
           ...(title?.trim() ? { title: title.trim() } : {}),
           ...(currentDocId ? { excludeDocumentId: currentDocId } : {}),
-          ...(linkedDocIds.length > 0 ? { excludeLinkedIds: linkedDocIds } : {}),
+          ...(currentLinked.length > 0 ? { excludeLinkedIds: currentLinked } : {}),
           limit: 3,
         })
         .then((res) => {
@@ -106,7 +111,7 @@ export function useContextualResurfacing({
     }, debounceMs);
 
     return () => window.clearTimeout(timer);
-  }, [client.search, currentDocId, debounceMs, enabled, linkedDocIds, text, title]);
+  }, [client.search, currentDocId, debounceMs, enabled, linkedDocIdsKey, text, title]);
 
   const dismissHit = useCallback((docId: DocumentId) => {
     setDismissedIds((prev) => {

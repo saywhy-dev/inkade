@@ -1,5 +1,6 @@
 import {
   asSpaceId,
+  asWorkspaceId,
   buildOutlineBatchOpsFromMarkdown,
   DEFAULT_SERVER_URL,
   parseIndentedMarkdownToOutlineEntries,
@@ -17,17 +18,25 @@ import {
   useInkadeLocale,
   useInkadeTranslation,
 } from "@inkade/i18n";
-import { createInkadeClient } from "@inkade/sdk";
-import { Button, cn, Input } from "@inkade/ui";
+import { createInkadeClient, isInkadeApiError } from "@inkade/sdk";
+import {
+  enqueueOfflineMutationWithCache,
+  flushOfflineMutationQueue,
+  type OfflineCacheBackend,
+  type OfflineQueuedMutation,
+} from "@inkade/sdk/offline";
+import { Badge, Button, cn, Input } from "@inkade/ui";
 import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { TranslateIcon } from "@solar-icons/react/linear/translate";
 import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StandaloneVoiceCaptureBar } from "../components/VoiceCaptureBar.tsx";
 import {
   DESKTOP_SERVER_URL_KEY,
   DESKTOP_SPACE_ID_KEY,
@@ -47,7 +56,87 @@ const STORAGE_KEYS = {
   serverUrl: DESKTOP_SERVER_URL_KEY,
   token: DESKTOP_TOKEN_STORAGE_KEY,
   spaceId: DESKTOP_SPACE_ID_KEY,
+  cachedSpaces: "inkade:qc-cached-spaces:v1",
+  offlineQueue: "inkade:qc-offline-queue:v1",
 } as const;
+
+function readCachedSpaces(): readonly Space[] {
+  const raw = readStorage(STORAGE_KEYS.cachedSpaces, "");
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Space[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedSpaces(nextSpaces: readonly Space[]): void {
+  if (typeof globalThis.localStorage === "undefined") return;
+  try {
+    if (nextSpaces.length === 0) {
+      globalThis.localStorage.removeItem(STORAGE_KEYS.cachedSpaces);
+    } else {
+      globalThis.localStorage.setItem(STORAGE_KEYS.cachedSpaces, JSON.stringify(nextSpaces));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function createQuickCaptureOfflineBackend(): OfflineCacheBackend {
+  const readList = (): OfflineQueuedMutation[] => {
+    const raw = readStorage(STORAGE_KEYS.offlineQueue, "");
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as OfflineQueuedMutation[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const writeList = (items: readonly OfflineQueuedMutation[]): void => {
+    if (typeof globalThis.localStorage === "undefined") return;
+    try {
+      if (items.length === 0) {
+        globalThis.localStorage.removeItem(STORAGE_KEYS.offlineQueue);
+      } else {
+        globalThis.localStorage.setItem(STORAGE_KEYS.offlineQueue, JSON.stringify(items));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+  return {
+    getDocument: () => Promise.resolve(null),
+    listDocuments: () => Promise.resolve([]),
+    putDocument: () => Promise.resolve(),
+    deleteDocument: () => Promise.resolve(),
+    listMutations: () => Promise.resolve(readList()),
+    putMutation: (mutation) => {
+      const current = readList().filter((m) => m.id !== mutation.id);
+      current.push(mutation);
+      writeList(current);
+      return Promise.resolve();
+    },
+    deleteMutation: (id) => {
+      writeList(readList().filter((m) => m.id !== id));
+      return Promise.resolve();
+    },
+    clearMutations: () => {
+      writeList([]);
+      return Promise.resolve();
+    },
+  };
+}
+
+function isNetworkLikeError(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+  if (isInkadeApiError(error)) {
+    return error.status === 0 || error.status >= 502;
+  }
+  return error instanceof TypeError;
+}
 
 function readStorage(key: string, fallback = ""): string {
   if (typeof globalThis.localStorage === "undefined") return fallback;
@@ -104,10 +193,16 @@ export function QuickCapturePage({
   const spaceIdRef = useRef(spaceId);
   spaceIdRef.current = spaceId;
 
-  const [spaces, setSpaces] = useState<readonly Space[]>([]);
+  const [spaces, setSpaces] = useState<readonly Space[]>(() => {
+    const initialToken = readStorage(STORAGE_KEYS.token, "") || getStoredBearerToken() || "";
+    return initialToken ? readCachedSpaces() : [];
+  });
   const [showSettings, setShowSettings] = useState(
     () => !(readStorage(STORAGE_KEYS.token, "") || getStoredBearerToken()),
   );
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+  const offlineBackend = useMemo(() => createQuickCaptureOfflineBackend(), []);
 
   const [mode, setMode] = useState<QuickCaptureMode>("note");
   const [title, setTitle] = useState("");
@@ -128,6 +223,46 @@ export function QuickCapturePage({
     [serverUrl, token],
   );
 
+  const refreshPendingOfflineCount = useCallback(async () => {
+    const items = await offlineBackend.listMutations();
+    setPendingOfflineCount(items.length);
+  }, [offlineBackend]);
+
+  const flushOfflineQueue = useCallback(async () => {
+    if (!serverUrl.trim() || !token.trim()) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const pending = await offlineBackend.listMutations();
+    if (pending.length === 0) {
+      setPendingOfflineCount(0);
+      return;
+    }
+    try {
+      const res = await flushOfflineMutationQueue(offlineBackend, client, {
+        respectBackoff: false,
+        maxRetryAttempts: 6,
+      });
+      await refreshPendingOfflineCount();
+      if (res.applied.length > 0) {
+        setStatus({
+          kind: "success",
+          text: t("desktop.offlineFlushedStatus", { count: res.applied.length }),
+        });
+      }
+    } catch {
+      // keep items queued for the next reconnect
+    }
+  }, [client, offlineBackend, refreshPendingOfflineCount, serverUrl, t, token]);
+
+  useEffect(() => {
+    void refreshPendingOfflineCount();
+    void flushOfflineQueue();
+    const onOnline = () => {
+      void flushOfflineQueue();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [flushOfflineQueue, refreshPendingOfflineCount]);
+
   useEffect(() => {
     if (!serverUrl.trim() || !token.trim()) {
       setSpaces([]);
@@ -140,13 +275,14 @@ export function QuickCapturePage({
         if (cancelled) return;
         const visible = whoami.visibleSpaces.filter((s) => s.archivedAt === null);
         setSpaces(visible);
+        writeCachedSpaces(visible);
         if (!spaceIdRef.current && visible[0]) {
           const inbox = visible.find((s) => s.slug === "inbox") ?? visible[0];
           setSpaceId(inbox.id);
           writeStorage(STORAGE_KEYS.spaceId, inbox.id);
         }
       } catch {
-        // leave offline/unconfigured state cleanly
+        // leave cached spaces intact for offline-first capture
       }
     })();
     return () => {
@@ -159,6 +295,7 @@ export function QuickCapturePage({
       if (event.key === null) {
         setToken("");
         setSpaces([]);
+        writeCachedSpaces([]);
         setSpaceId("");
         setShowSettings(true);
         return;
@@ -168,6 +305,7 @@ export function QuickCapturePage({
         if (!nextDesktopToken) {
           setToken("");
           setSpaces([]);
+          writeCachedSpaces([]);
           setSpaceId("");
           setShowSettings(true);
         } else {
@@ -179,6 +317,7 @@ export function QuickCapturePage({
         if (!nextDesktopToken && !nextAuthToken) {
           setToken("");
           setSpaces([]);
+          writeCachedSpaces([]);
           setSpaceId("");
           setShowSettings(true);
         }
@@ -240,6 +379,64 @@ export function QuickCapturePage({
     setSubmitting(true);
     setStatus(null);
     const tags = parseTags(tagsCsv);
+
+    const queueLocally = async (): Promise<boolean> => {
+      const mutationId = `qc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      if (mode === "daily") {
+        await enqueueOfflineMutationWithCache(
+          offlineBackend,
+          {
+            kind: "daily_append",
+            workspaceId: asWorkspaceId("ws_default"),
+            date: todayLocalDateString(),
+            input: { contentMarkdown: rawContent },
+          },
+          mutationId,
+        );
+        await refreshPendingOfflineCount();
+        setStatus({ kind: "success", text: t("desktop.offlineQueuedStatus") });
+        setTitle("");
+        setContent("");
+        setTagsCsv("");
+        return true;
+      }
+      if (mode === "note") {
+        const targetSpaceId = spaceId || spaces[0]?.id;
+        if (!targetSpaceId) return false;
+        const inferredTitle =
+          title.trim() ||
+          rawContent.split(/\r?\n/)[0]?.replace(/^#+\s*/, "").slice(0, 80) ||
+          t("common.untitled");
+        await enqueueOfflineMutationWithCache(
+          offlineBackend,
+          {
+            kind: "create_document",
+            workspaceId: asWorkspaceId("ws_default"),
+            input: {
+              spaceId: targetSpaceId,
+              kind: "clip",
+              title: inferredTitle,
+              contentMarkdown: rawContent,
+              tags,
+            },
+          },
+          mutationId,
+        );
+        await refreshPendingOfflineCount();
+        setStatus({ kind: "success", text: t("desktop.offlineQueuedStatus") });
+        setTitle("");
+        setContent("");
+        setTagsCsv("");
+        return true;
+      }
+      return false;
+    };
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      const queued = await queueLocally();
+      setSubmitting(false);
+      if (queued) return;
+    }
 
     try {
       if (mode === "clip-url") {
@@ -303,6 +500,10 @@ export function QuickCapturePage({
       setContent("");
       setTagsCsv("");
     } catch (error) {
+      if (isNetworkLikeError(error)) {
+        const queued = await queueLocally();
+        if (queued) return;
+      }
       setStatus({
         kind: "error",
         text: t("desktop.captureFailed", {
@@ -533,9 +734,32 @@ export function QuickCapturePage({
           ) : null}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-muted-foreground">
-              {t("desktop.quickCaptureSubtitle")}
-            </span>
+            <div className="flex min-w-0 items-center gap-2">
+              <Button
+                aria-expanded={voiceOpen}
+                data-testid="quick-capture-page-voice-toggle"
+                onClick={() => setVoiceOpen((prev) => !prev)}
+                size="xs"
+                type="button"
+                variant={voiceOpen ? "secondary" : "ghost"}
+              >
+                <Microphone3Icon className="size-3.5" />
+                <span>{t("voice.quickCaptureVoiceBtn")}</span>
+              </Button>
+              {pendingOfflineCount > 0 ? (
+                <Badge
+                  data-testid="qc-offline-queued-badge"
+                  size="sm"
+                  variant="warning"
+                >
+                  {t("desktop.offlinePendingCount", { count: pendingOfflineCount })}
+                </Badge>
+              ) : (
+                <span className="truncate text-[11px] text-muted-foreground">
+                  {t("desktop.quickCaptureSubtitle")}
+                </span>
+              )}
+            </div>
             <Button
               disabled={submitting || !content.trim()}
               size="sm"
@@ -548,6 +772,26 @@ export function QuickCapturePage({
               </span>
             </Button>
           </div>
+          {voiceOpen && (
+            <StandaloneVoiceCaptureBar
+              client={client}
+              onClose={() => setVoiceOpen(false)}
+              onTranscribed={(res) => {
+                if (res.document) {
+                  setStatus({
+                    kind: "success",
+                    text: t("desktop.captureSuccessDoc", { title: res.document.title }),
+                  });
+                } else if (res.text) {
+                  setContent((prev) => (prev ? `${prev}\n\n${res.text}` : res.text));
+                }
+              }}
+              spaceId={spaceId || spaces[0]?.id}
+              target={mode === "daily" ? "daily" : "clip"}
+              title={title}
+              userNotesMarkdown={content}
+            />
+          )}
         </form>
 
         {status ? (

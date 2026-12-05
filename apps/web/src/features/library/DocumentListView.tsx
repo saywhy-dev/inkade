@@ -32,6 +32,7 @@ import { FileSendIcon } from "@solar-icons/react/linear/file-send";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { StructureIcon } from "@solar-icons/react/linear/structure";
@@ -53,6 +54,7 @@ import { DocumentDetailView } from "../docs/DocumentDetailView.tsx";
 import { LibraryBoardMode } from "./LibraryBoardMode.tsx";
 import { LibraryBulkActionBar } from "./LibraryBulkActionBar.tsx";
 import { LibraryGridMode } from "./LibraryGridMode.tsx";
+import { LibraryHealthAuditDrawer } from "./LibraryHealthAuditDrawer.tsx";
 import { LibraryHighlightsMode } from "./LibraryHighlightsMode.tsx";
 import { LibraryListMode } from "./LibraryListMode.tsx";
 import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
@@ -73,6 +75,7 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
   const studioScrollRef = useRef<HTMLDivElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false);
+  const [healthAuditOpen, setHealthAuditOpen] = useState(false);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [surfaceTab, setSurfaceTab] = useState<"documents" | "highlights">("documents");
   const [savingPack, setSavingPack] = useState(false);
@@ -442,6 +445,15 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
                   <SparklesIcon />
                   <span>{t("library.askCurrentView")}</span>
                 </MenuItem>
+                {!isReadOnly && (
+                  <MenuItem
+                    data-testid="library-menu-health-audit"
+                    onClick={() => setHealthAuditOpen(true)}
+                  >
+                    <ShieldCheckIcon />
+                    <span>{t("library.healthAuditMenu")}</span>
+                  </MenuItem>
+                )}
                 {!isReadOnly && (
                   <MenuItem
                     disabled={uploadingPdf}
@@ -910,6 +922,16 @@ export function DocumentListView(props: DocumentListViewProps = {}): React.React
           readOnly={isReadOnly}
           spaceId={activeSpace.id}
           spaceName={activeSpace.name}
+        />
+      )}
+
+      {!isReadOnly && (
+        <LibraryHealthAuditDrawer
+          onOpenChange={setHealthAuditOpen}
+          onOpenDocument={(docId) => navigation.openDocument(docId)}
+          open={healthAuditOpen}
+          spaceId={activeSpace?.id}
+          spaceName={activeSpace?.name}
         />
       )}
 

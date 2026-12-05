@@ -512,36 +512,104 @@ export class SemanticSearchService {
     });
 
     const docHits = deduplicateChunksToDocHits(chunkHits, 12);
-    const results: ContextualRelatedHit[] = [];
-    for (const hit of docHits) {
-      if (results.length >= input.limit) break;
-      if (excludedIds.has(hit.documentId)) continue;
-      if (hit.score < input.minScore) continue;
-      const excerpt =
-        cleanDisplaySnippet(hit.snippet, {
+    const byDocId = new Map<string, ContextualRelatedHit>();
+
+    const recordHits = (hits: readonly ReturnType<typeof deduplicateChunksToDocHits>[number][]) => {
+      for (const hit of hits) {
+        if (excludedIds.has(hit.documentId)) continue;
+        if (hit.score < input.minScore) continue;
+        const existing = byDocId.get(hit.documentId);
+        if (existing && existing.score >= hit.score) continue;
+        const excerpt =
+          cleanDisplaySnippet(hit.snippet, {
+            title: hit.title,
+            headingPath: hit.headingPath,
+            maxLength: 180,
+          }) || hit.title;
+        byDocId.set(hit.documentId, {
+          documentId: hit.documentId,
           title: hit.title,
-          headingPath: hit.headingPath,
-          maxLength: 180,
-        }) || hit.title;
-      results.push({
-        documentId: hit.documentId,
-        title: hit.title,
-        spaceId: hit.spaceId,
-        kind: hit.kind,
-        matchedExcerpt: excerpt,
-        matchReason:
-          hit.matchSource === "semantic"
-            ? "semantic"
-            : hit.matchSource === "keyword"
-              ? "keyword"
-              : (hit.semanticScore ?? 0) >= (hit.keywordScore ?? 0)
-                ? "semantic"
-                : "keyword",
-        score: hit.score,
-        updatedAt: hit.updatedAt,
-      });
+          spaceId: hit.spaceId,
+          kind: hit.kind,
+          matchedExcerpt: excerpt,
+          matchReason:
+            hit.matchSource === "semantic"
+              ? "semantic"
+              : hit.matchSource === "keyword"
+                ? "keyword"
+                : (hit.semanticScore ?? 0) >= (hit.keywordScore ?? 0)
+                  ? "semantic"
+                  : "keyword",
+          score: hit.score,
+          updatedAt: hit.updatedAt,
+        });
+      }
+    };
+
+    recordHits(docHits);
+
+    // Fallback for long natural-language drafts when local FTS5 AND-query on the full paragraph
+    // misses notes that share specific key terms or headings.
+    if (byDocId.size < input.limit) {
+      const terms = extractDistinctiveContextualTerms(querySeed, 5);
+      for (const term of terms) {
+        if (byDocId.size >= input.limit * 2) break;
+        const termChunks = await this.searchChunks(principal, {
+          q: term,
+          mode: "keyword",
+          limit: 8,
+        });
+        recordHits(deduplicateChunksToDocHits(termChunks, 6));
+      }
     }
+
+    const results = [...byDocId.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, input.limit);
 
     return { hits: results };
   }
+}
+
+const CONTEXTUAL_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "have", "will", "into",
+  "about", "your", "their", "what", "when", "where", "which", "while", "then",
+  "http", "https", "www", "com", "org", "true", "false", "null", "undefined",
+]);
+
+function extractDistinctiveContextualTerms(seed: string, maxTerms: number): string[] {
+  const cleaned = seed
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[`#*>\[\]()_~]/g, " ");
+  const freq = new Map<string, { raw: string; count: number; weight: number }>();
+
+  const latinMatches = cleaned.match(/[A-Za-z][A-Za-z0-9_-]{3,40}/g) ?? [];
+  for (const token of latinMatches) {
+    const key = token.toLowerCase();
+    if (CONTEXTUAL_STOP_WORDS.has(key)) continue;
+    const isSpecificIdentifier = /[A-Z].*[A-Z]|\d|[_-]/.test(token);
+    const weight = (isSpecificIdentifier ? 3 : 1) + Math.min(token.length, 16) / 8;
+    const cur = freq.get(key);
+    if (cur) {
+      cur.count += 1;
+    } else {
+      freq.set(key, { raw: token, count: 1, weight });
+    }
+  }
+
+  const cjkRuns = cleaned.match(/[\u4e00-\u9fff]{2,12}/g) ?? [];
+  for (const run of cjkRuns) {
+    const token = run.length > 6 ? run.slice(0, 6) : run;
+    const cur = freq.get(token);
+    if (cur) {
+      cur.count += 1;
+    } else {
+      freq.set(token, { raw: token, count: 1, weight: 1 + token.length / 6 });
+    }
+  }
+
+  return [...freq.values()]
+    .sort((a, b) => b.weight * Math.log2(b.count + 1) - a.weight * Math.log2(a.count + 1))
+    .slice(0, maxTerms)
+    .map((entry) => entry.raw);
 }

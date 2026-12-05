@@ -368,7 +368,10 @@ export function ThreadsView(props: ThreadsViewProps = {}): React.ReactElement {
                           ) : null}
                         </PopoverTrigger>
                         <PopoverPopup align="end" className="w-60" viewportClassName="p-3">
-                          <div className="flex flex-col gap-3">
+                          <div
+                            className="flex flex-col gap-3"
+                            data-testid="threads-filter-popover"
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-foreground">
                                 {t("threads.filterPopoverTitle")}
