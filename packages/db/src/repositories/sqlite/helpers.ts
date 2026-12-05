@@ -22,6 +22,21 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+/**
+ * SQLite caps bound variables per statement (32,766 on modern builds), so `inArray` with a large
+ * id list crashes with "too many SQL variables". 500 keeps batches far below the cap.
+ */
+export const IN_ARRAY_CHUNK_SIZE = 500;
+
+export function chunkIdsForInArray(ids: readonly string[]): string[][] {
+  if (ids.length === 0) return [];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += IN_ARRAY_CHUNK_SIZE) {
+    chunks.push(ids.slice(i, i + IN_ARRAY_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
 export function syncToPromise<T>(fn: () => T): Promise<T> {
   try {
     return Promise.resolve(fn());
@@ -37,11 +52,9 @@ export function loadTagsForDocumentsSync(
   const map = new Map<string, string[]>();
   if (docIds.length === 0) return map;
 
-  const rows = db
-    .select()
-    .from(documentTags)
-    .where(inArray(documentTags.documentId, [...docIds]))
-    .all();
+  const rows = chunkIdsForInArray([...new Set(docIds)]).flatMap((chunk) =>
+    db.select().from(documentTags).where(inArray(documentTags.documentId, chunk)).all(),
+  );
 
   for (const row of rows) {
     const list = map.get(row.documentId);
@@ -58,11 +71,9 @@ export function loadTriageForDocumentsSync(
   const map = new Map<string, DocumentTriageState>();
   if (docIds.length === 0) return map;
 
-  const rows = db
-    .select()
-    .from(documentTriage)
-    .where(inArray(documentTriage.documentId, [...docIds]))
-    .all();
+  const rows = chunkIdsForInArray([...new Set(docIds)]).flatMap((chunk) =>
+    db.select().from(documentTriage).where(inArray(documentTriage.documentId, chunk)).all(),
+  );
 
   for (const row of rows) {
     map.set(row.documentId, {

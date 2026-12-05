@@ -55,11 +55,12 @@ export class SqliteSearchFtsRepo implements SearchFtsRepo {
       const whereClauses: string[] = ["workspace_id = ?", "search_fts MATCH ?"];
       const params: Array<string | number> = [query.trim(), workspaceId, ftsQuery];
 
-      if (!options?.includeSystem) {
-        whereClauses.push(
-          "EXISTS (SELECT 1 FROM documents d WHERE d.id = search_fts.document_id AND d.trashed_at IS NULL AND d.visibility = 'user')",
-        );
-      }
+      // Orphaned FTS rows (parent document missing or trashed) must never leak, even for system docs.
+      whereClauses.push(
+        options?.includeSystem
+          ? "EXISTS (SELECT 1 FROM documents d WHERE d.id = search_fts.document_id AND d.trashed_at IS NULL)"
+          : "EXISTS (SELECT 1 FROM documents d WHERE d.id = search_fts.document_id AND d.trashed_at IS NULL AND d.visibility = 'user')",
+      );
 
       if (options?.spaceIds && options.spaceIds.length > 0) {
         whereClauses.push(`space_id IN (${options.spaceIds.map(() => "?").join(", ")})`);

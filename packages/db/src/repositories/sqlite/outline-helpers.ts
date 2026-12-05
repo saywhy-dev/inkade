@@ -5,6 +5,7 @@ import {
   extractInlineTags,
   ID_PREFIXES,
   InkadeError,
+  isValidOrderKey,
   type ActorType,
   type AuditBatchId,
   type ExecutionMode,
@@ -223,7 +224,15 @@ export function resolveOutlineOrderKeySync(
   parentNodeId: string | null,
   options?: ResolveOrderKeyOptions,
 ): string {
-  if (options?.explicitOrderKey) return options.explicitOrderKey;
+  if (options?.explicitOrderKey) {
+    if (!isValidOrderKey(options.explicitOrderKey)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Invalid explicit orderKey "${options.explicitOrderKey}"`,
+      );
+    }
+    return options.explicitOrderKey;
+  }
   const siblings = ctx.db
     .select({ id: outlineNodes.id, orderKey: outlineNodes.orderKey })
     .from(outlineNodes)

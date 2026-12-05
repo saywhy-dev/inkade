@@ -14,5 +14,9 @@ export interface SpaceRepo {
   ): Promise<Space>;
   updateSpace(workspaceId: string, spaceId: string, input: UpdateSpaceInput): Promise<Space>;
   archiveSpace(workspaceId: string, spaceId: string): Promise<Space>;
+  /**
+   * Deletes a leaf space only: returns `false` when the space still has documents or child spaces,
+   * so callers must delete or re-parent those first.
+   */
   deleteSpaceIfEmpty(workspaceId: string, spaceId: string): Promise<boolean>;
 }

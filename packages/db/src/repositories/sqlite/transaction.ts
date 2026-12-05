@@ -10,6 +10,26 @@ export interface SqliteTransactionRunnerOptions {
 
 const DEFAULT_SLOW_TX_THRESHOLD_MS = 250;
 
+function isThenable(value: unknown): boolean {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
+/**
+ * A sync transaction callback must never hand back a promise: the savepoint/BEGIN would be
+ * released while the async body keeps writing on the same connection (savepoint corruption).
+ */
+function assertNotThenable(value: unknown, api: "runAtomic" | "runSyncAtomic"): void {
+  if (isThenable(value)) {
+    throw new Error(
+      `Invariant violation: ${api} callback returned a thenable; use tx.runInTx for async work`,
+    );
+  }
+}
+
 function isTestRuntime(): boolean {
   if (process.env.NODE_ENV === "test" || process.env.BUN_ENV === "test") {
     return true;
@@ -62,16 +82,17 @@ export class SqliteTransactionRunner implements TransactionRunner {
   private runSavepointSync<T>(
     depth: number,
     fn: () => T,
-    kind: "runInTx" | "runAtomic",
+    api: "runAtomic" | "runSyncAtomic",
   ): T {
     const savepoint = this.nextSavepointName("sp_sync", depth);
     const txStart = performance.now();
     this.sqlite.exec(`SAVEPOINT ${savepoint};`);
     try {
       const result = this.txDepthStorage.run(depth + 1, fn);
+      assertNotThenable(result, api);
       this.sqlite.exec(`RELEASE SAVEPOINT ${savepoint};`);
       this.emitMetrics({
-        kind,
+        kind: "runAtomic",
         depth,
         queuedMs: 0,
         txDurationMs: Number((performance.now() - txStart).toFixed(3)),
@@ -86,7 +107,7 @@ export class SqliteTransactionRunner implements TransactionRunner {
         // ignore cleanup failure after inner error
       }
       this.emitMetrics({
-        kind,
+        kind: "runAtomic",
         depth,
         queuedMs: 0,
         txDurationMs: Number((performance.now() - txStart).toFixed(3)),
@@ -148,8 +169,17 @@ export class SqliteTransactionRunner implements TransactionRunner {
 
     const txStart = performance.now();
     const queuedMs = Number((txStart - enqueueAt).toFixed(3));
+    let began = false;
     try {
+      if (this.sqlite.inTransaction) {
+        // A detached async continuation leaked a transaction; ROLLBACK here would destroy work
+        // that is not ours, so fail fast instead.
+        throw new Error(
+          "Invariant violation: write mutex acquired while another SQLite transaction is still open; a detached async callback likely escaped its transaction",
+        );
+      }
       this.sqlite.exec("BEGIN IMMEDIATE;");
+      began = true;
       const result = await this.txDepthStorage.run(1, fn);
       this.sqlite.exec("COMMIT;");
       this.emitMetrics({
@@ -161,10 +191,12 @@ export class SqliteTransactionRunner implements TransactionRunner {
       });
       return result;
     } catch (err) {
-      try {
-        this.sqlite.exec("ROLLBACK;");
-      } catch {
-        // ignore if already rolled back
+      if (began) {
+        try {
+          this.sqlite.exec("ROLLBACK;");
+        } catch {
+          // ignore if already rolled back
+        }
       }
       this.emitMetrics({
         kind,
@@ -196,7 +228,11 @@ export class SqliteTransactionRunner implements TransactionRunner {
         return Promise.reject(err instanceof Error ? err : new Error(String(err)));
       }
     }
-    return this.runInTxInternal(() => Promise.resolve(fn()), "runAtomic");
+    return this.runInTxInternal(() => {
+      const result = fn();
+      assertNotThenable(result, "runAtomic");
+      return Promise.resolve(result);
+    }, "runAtomic");
   }
 
   /**
@@ -208,13 +244,19 @@ export class SqliteTransactionRunner implements TransactionRunner {
   runSyncAtomic<T>(fn: () => T): T {
     const depth = this.txDepthStorage.getStore() ?? 0;
     if (depth > 0) {
-      return this.runSavepointSync(depth, fn, "runAtomic");
+      return this.runSavepointSync(depth, fn, "runSyncAtomic");
     }
     if (this.sqlite.inTransaction) {
       throw new Error(
         "Invariant violation: runSyncAtomic called outside active tx context while another transaction is in flight; use tx.runInTx/runAtomic",
       );
     }
-    return this.txDepthStorage.run(1, () => this.sqlite.transaction(fn)());
+    return this.txDepthStorage.run(1, () =>
+      this.sqlite.transaction(() => {
+        const result = fn();
+        assertNotThenable(result, "runSyncAtomic");
+        return result;
+      })(),
+    );
   }
 }

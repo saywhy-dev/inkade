@@ -12,7 +12,7 @@ import type {
   IndexedDocumentTaskRow,
   ListDocumentTasksFilter,
 } from "../ports/outline.port.ts";
-import { loadTagsForDocumentsSync, type SqliteRepoContext } from "./helpers.ts";
+import { chunkIdsForInArray, loadTagsForDocumentsSync, type SqliteRepoContext } from "./helpers.ts";
 import { mapDocumentTaskRow } from "./mappers.ts";
 
 export function isDocRowIndexableForTasks(
@@ -31,7 +31,9 @@ export function deleteOutlineNodeTasksSync(
   nodeIds: readonly string[],
 ): void {
   if (nodeIds.length === 0) return;
-  ctx.db.delete(documentTasks).where(inArray(documentTasks.id, [...nodeIds])).run();
+  for (const chunk of chunkIdsForInArray([...nodeIds])) {
+    ctx.db.delete(documentTasks).where(inArray(documentTasks.id, chunk)).run();
+  }
 }
 
 export function updateDocumentTasksMetadataSync(
@@ -96,7 +98,9 @@ function upsertDocumentTasksDiffSync(
   const desiredIdSet = new Set(desiredRows.map((r) => r.id));
   const staleIds = existingIds.filter((id) => !desiredIdSet.has(id));
   if (staleIds.length > 0) {
-    ctx.db.delete(documentTasks).where(inArray(documentTasks.id, staleIds)).run();
+    for (const chunk of chunkIdsForInArray(staleIds)) {
+      ctx.db.delete(documentTasks).where(inArray(documentTasks.id, chunk)).run();
+    }
   }
   for (const row of desiredRows) {
     ctx.db
@@ -224,12 +228,15 @@ export function syncDocumentTasksForDocumentSync(
 
   const usedExistingIds = new Set<string>();
   const existingByBlockKey = new Map(existingRows.map((r) => [r.blockKey, r]));
-  const existingByLineIndex = new Map<number, typeof documentTasks.$inferSelect>();
+  // Several existing rows can share a lineIndex; queue them so each row is consumed at most once.
+  const existingByLineIndex = new Map<number, (typeof documentTasks.$inferSelect)[]>();
   for (const r of existingRows) {
-    if (r.lineIndex !== null && !existingByLineIndex.has(r.lineIndex)) {
-      existingByLineIndex.set(r.lineIndex, r);
-    }
+    if (r.lineIndex === null) continue;
+    const queue = existingByLineIndex.get(r.lineIndex);
+    if (queue) queue.push(r);
+    else existingByLineIndex.set(r.lineIndex, [r]);
   }
+  for (const queue of existingByLineIndex.values()) queue.sort((a, b) => a.id.localeCompare(b.id));
 
   const assignedIds: string[] = Array.from({ length: extracted.length }, () => "");
   for (let i = 0; i < extracted.length; i++) {
@@ -243,8 +250,16 @@ export function syncDocumentTasksForDocumentSync(
   for (let i = 0; i < extracted.length; i++) {
     if (assignedIds[i]) continue;
     const item = extracted[i]!;
-    const lineMatch = existingByLineIndex.get(item.lineIndex);
-    if (lineMatch && !usedExistingIds.has(lineMatch.id)) {
+    const queue = existingByLineIndex.get(item.lineIndex);
+    let lineMatch: (typeof documentTasks.$inferSelect) | undefined;
+    while (queue && queue.length > 0) {
+      const candidate = queue.shift()!;
+      if (!usedExistingIds.has(candidate.id)) {
+        lineMatch = candidate;
+        break;
+      }
+    }
+    if (lineMatch) {
       assignedIds[i] = lineMatch.id;
       usedExistingIds.add(lineMatch.id);
     } else {

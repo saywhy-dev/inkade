@@ -221,6 +221,12 @@ export class SqliteSpaceRepo implements SpaceRepo {
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.spaceId, spaceId)))
         .get();
       if (hasDocs) return false;
+      const hasChildSpaces = this.ctx.db
+        .select({ id: spaces.id })
+        .from(spaces)
+        .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.parentId, spaceId)))
+        .get();
+      if (hasChildSpaces) return false;
       this.ctx.db
         .delete(spaces)
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
