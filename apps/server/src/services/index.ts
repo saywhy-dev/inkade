@@ -172,6 +172,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.document,
     deps.repos.space,
     deps.dataDir,
+    {
+      searchFtsRepo: deps.repos.searchFts,
+      onDocumentChanged: notifyDocumentChanged,
+    },
   );
   const document = new DocumentService(
     {
@@ -425,6 +429,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
       documentService: document,
       outlineService: outline,
       attachmentService: attachment,
+      aiRewriteService: aiRewrite,
       auditService: audit,
       sseHub: deps.sseHub,
       onDocumentChanged: notifyDocumentChanged,

@@ -29,6 +29,7 @@ import { useEmbedConfig } from "../lib/embed-config.ts";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
 import { ShellShortcutsBridge } from "./shell/ShellShortcutsBridge.tsx";
+import { UniversalDropzoneProvider } from "./shell/UniversalDropzoneProvider.tsx";
 import { useAppShellLifecycle } from "./shell/useAppShellLifecycle.ts";
 import { ViewErrorBoundary } from "./shell/ViewErrorBoundary.tsx";
 import { WorkspaceLayout } from "./shell/WorkspaceLayout.tsx";
@@ -222,7 +223,11 @@ function AppShellInner(): React.ReactElement {
   );
 
   return (
-    <>
+    <UniversalDropzoneProvider
+      disabled={embedConfig.embed || embedConfig.readonly}
+      onOpenDocument={(docId) => navigation.openDocument(docId)}
+      spaces={spaces}
+    >
       <PreferencesServerSyncBridge />
       <div
         className={cn(
@@ -408,6 +413,6 @@ function AppShellInner(): React.ReactElement {
           />
         </Suspense>
       ) : null}
-    </>
+    </UniversalDropzoneProvider>
   );
 }

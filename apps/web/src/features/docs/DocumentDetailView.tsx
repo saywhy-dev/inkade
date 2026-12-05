@@ -492,7 +492,14 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                       onImportFile={(file) => void state.handleStarterImportFile(file)}
                       onSelectBlankArticle={state.handleStarterSelectBlankArticle}
                       onSelectOutline={state.handleStarterSelectOutline}
+                      onVoiceTranscribed={(res) => {
+                        if (res.document) {
+                          navigation.openDocument(res.document.id);
+                        }
+                      }}
+                      spaceId={doc.spaceId}
                       templates={state.allTemplatesQuery.data ?? []}
+                      userNotesMarkdown={state.draftMarkdown}
                     />
                   )}
                   <DocumentReviewPanels {...selectDocumentReviewPanelsProps(state)} />

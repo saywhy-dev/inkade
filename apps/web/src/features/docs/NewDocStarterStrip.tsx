@@ -1,4 +1,4 @@
-import type { DocumentTemplate, TemplateId } from "@inkade/core";
+import type { AudioTranscribeResult, DocumentTemplate, SpaceId, TemplateId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Button,
@@ -14,20 +14,25 @@ import { CloseIcon } from "@solar-icons/react/linear/close";
 import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
 import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
 import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
 import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
 import type React from "react";
 import { useRef, useState } from "react";
+import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
 
 export interface NewDocStarterStripProps {
   readonly activeKind: "article" | "outline";
   readonly templates: readonly DocumentTemplate[];
   readonly busy: boolean;
   readonly initialStarterAction?: "clip" | "import" | undefined;
+  readonly spaceId?: SpaceId | undefined;
+  readonly userNotesMarkdown?: string | undefined;
   readonly onSelectBlankArticle: () => void;
   readonly onSelectOutline: () => void;
   readonly onApplyTemplate: (templateId: TemplateId) => void;
   readonly onClipUrl: (url: string) => void;
   readonly onImportFile: (file: File) => void;
+  readonly onVoiceTranscribed?: ((result: AudioTranscribeResult) => void) | undefined;
 }
 
 export function NewDocStarterStrip({
@@ -35,14 +40,18 @@ export function NewDocStarterStrip({
   templates,
   busy,
   initialStarterAction,
+  spaceId,
+  userNotesMarkdown,
   onSelectBlankArticle,
   onSelectOutline,
   onApplyTemplate,
   onClipUrl,
   onImportFile,
+  onVoiceTranscribed,
 }: NewDocStarterStripProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [clipInputOpen, setClipInputOpen] = useState(initialStarterAction === "clip");
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [clipUrl, setClipUrl] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -173,7 +182,44 @@ export function NewDocStarterStrip({
           <PaperclipIcon className="size-3.5 text-muted-foreground" />
           <span>{t("document.starterImportFile")}</span>
         </Button>
+
+        <Button
+          aria-expanded={voiceOpen}
+          className={cn(
+            "h-7 gap-1.5 rounded-full px-2.5 text-xs",
+            voiceOpen && "border-primary/40 bg-accent/60 text-foreground",
+          )}
+          data-testid="starter-voice-capture"
+          disabled={busy}
+          onClick={() => {
+            setVoiceOpen((prev) => {
+              const next = !prev;
+              if (next) setClipInputOpen(false);
+              return next;
+            });
+          }}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          <Microphone3Icon className="size-3.5 text-muted-foreground" />
+          <span>{t("document.starterVoiceCapture")}</span>
+        </Button>
       </div>
+
+      {voiceOpen && (
+        <VoiceCaptureBar
+          className="max-w-2xl"
+          onClose={() => setVoiceOpen(false)}
+          onTranscribed={(result) => {
+            setVoiceOpen(false);
+            onVoiceTranscribed?.(result);
+          }}
+          spaceId={spaceId}
+          target="clip"
+          userNotesMarkdown={userNotesMarkdown}
+        />
+      )}
 
       {clipInputOpen && (
         <form

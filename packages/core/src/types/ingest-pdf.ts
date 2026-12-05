@@ -385,15 +385,27 @@ export interface WebhookIngestResult {
 export const audioTranscribeTargetSchema = z.enum(["clip", "daily", "document"]);
 export type AudioTranscribeTarget = z.infer<typeof audioTranscribeTargetSchema>;
 
+export const AUDIO_TRANSCRIBE_MODES = ["raw_only", "merge_notes"] as const;
+export type AudioTranscribeMode = (typeof AUDIO_TRANSCRIBE_MODES)[number];
+export const audioTranscribeModeSchema = z.enum(AUDIO_TRANSCRIBE_MODES);
+
+export const AUDIO_LANGUAGE_HINTS = ["auto", "zh-en", "zh", "en"] as const;
+export type AudioLanguageHint = (typeof AUDIO_LANGUAGE_HINTS)[number];
+export const audioLanguageHintSchema = z.enum(AUDIO_LANGUAGE_HINTS);
+
 export const audioTranscribeJsonInputSchema = z.object({
   filename: z.string().trim().min(1).max(255).default("voice-memo.webm"),
   mimeType: z.string().trim().min(1).max(120).default("audio/webm"),
   contentBase64: z.string().min(1).max(40_000_000),
   language: z.string().trim().max(24).optional(),
+  languageHint: audioLanguageHintSchema.optional(),
+  mode: audioTranscribeModeSchema.default("raw_only"),
+  userNotesMarkdown: z.string().max(100_000).optional(),
   title: z.string().trim().max(300).optional(),
   spaceId: spaceIdSchema.optional(),
   target: audioTranscribeTargetSchema.default("clip"),
   documentId: documentIdSchema.optional(),
+  targetDocumentId: documentIdSchema.optional(),
   dailyDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   transcriptionModel: z.string().trim().max(120).optional(),
@@ -406,6 +418,9 @@ export interface AudioTranscribeResult {
   readonly durationSec: number | null;
   readonly attachmentId: AttachmentId;
   readonly assetId: DocumentAssetId;
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly suggestedActionItems?: readonly string[] | undefined;
+  readonly batchId?: AuditBatchId | undefined;
   readonly document?: DocumentRecord | null | undefined;
   readonly node?: OutlineNode | null | undefined;
 }

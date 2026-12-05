@@ -31,7 +31,9 @@ import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalist
 import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
+import { useState } from "react";
 import type { useQuickCaptureIngest } from "./useQuickCaptureIngest.ts";
+import { VoiceCaptureBar } from "./VoiceCaptureBar.tsx";
 
 export function QuickCaptureUrlBanner({
   ingest,
@@ -111,12 +113,19 @@ function QuickCaptureThoughtField({
   ingest,
   urlFieldVisible,
   tagsFieldVisible,
+  onNavigateDoc,
 }: {
   readonly ingest: ReturnType<typeof useQuickCaptureIngest>;
   readonly urlFieldVisible: boolean;
   readonly tagsFieldVisible: boolean;
+  readonly onNavigateDoc: (docId: string) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const voiceTargetSpaceId =
+    ingest.watchedTarget === "space" && ingest.watchedSpaceId
+      ? asSpaceId(ingest.watchedSpaceId)
+      : ingest.defaultInboxSpaceId;
   return (
     <FormField
       control={ingest.form.control}
@@ -166,12 +175,34 @@ function QuickCaptureThoughtField({
               <Button onClick={() => ingest.setShowTagsField((prev) => !prev)} size="xs" type="button" variant={tagsFieldVisible ? "secondary" : "ghost"}>
                 <HashtagIcon className="size-3" /><span>{t("dialogs.addTagsToggle")}</span>
               </Button>
-              <input accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) ingest.onTranscribeAudio(file); }} ref={ingest.audioInputRef} type="file" />
-              <Button disabled={ingest.transcribingAudio} loading={ingest.transcribingAudio} onClick={() => ingest.audioInputRef.current?.click()} size="xs" type="button" variant="ghost">
-                <Microphone3Icon className="size-3" /><span>{ingest.transcribingAudio ? t("ingestHub.audioUploadingBtn") : t("ingestHub.audioUploadBtn")}</span>
+              <Button
+                aria-expanded={voiceOpen}
+                data-testid="quick-capture-voice-toggle"
+                onClick={() => setVoiceOpen((prev) => !prev)}
+                size="xs"
+                type="button"
+                variant={voiceOpen ? "secondary" : "ghost"}
+              >
+                <Microphone3Icon className="size-3" /><span>{t("voice.quickCaptureVoiceBtn")}</span>
               </Button>
             </div>
           </div>
+          {voiceOpen && (
+            <VoiceCaptureBar
+              className="mt-1.5"
+              onClose={() => setVoiceOpen(false)}
+              onTranscribed={(res) => {
+                if (res.document && ingest.watchedTarget !== "daily") {
+                  onNavigateDoc(res.document.id);
+                } else if (res.text) {
+                  field.onChange(field.value ? `${field.value}\n\n${res.text}` : res.text);
+                }
+              }}
+              spaceId={voiceTargetSpaceId}
+              target={ingest.watchedTarget === "daily" ? "daily" : "clip"}
+              userNotesMarkdown={field.value}
+            />
+          )}
           <FormMessage />
         </FormItem>
       )}
@@ -233,7 +264,7 @@ export function QuickCaptureFormFields({
           </Select>
         )}
       </div>
-      <QuickCaptureThoughtField ingest={ingest} tagsFieldVisible={tagsFieldVisible} urlFieldVisible={urlFieldVisible} />
+      <QuickCaptureThoughtField ingest={ingest} onNavigateDoc={onNavigateDoc} tagsFieldVisible={tagsFieldVisible} urlFieldVisible={urlFieldVisible} />
       {(urlFieldVisible || tagsFieldVisible) && (
         <div className={`grid grid-cols-1 gap-3 ${urlFieldVisible && tagsFieldVisible ? "sm:grid-cols-2" : ""}`}>
           {urlFieldVisible && (

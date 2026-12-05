@@ -1,5 +1,7 @@
 import type {
+  AudioLanguageHint,
   AudioTranscribeJsonInput,
+  AudioTranscribeMode,
   AudioTranscribeResult,
   AudioTranscribeTarget,
   CreateIngestWebhookInput,
@@ -51,10 +53,14 @@ export interface AudioTranscribeMultipartInput {
   readonly file: Blob;
   readonly filename?: string | undefined;
   readonly language?: string | undefined;
+  readonly languageHint?: AudioLanguageHint | undefined;
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly userNotesMarkdown?: string | undefined;
   readonly title?: string | undefined;
   readonly spaceId?: SpaceId | undefined;
   readonly target?: AudioTranscribeTarget | undefined;
   readonly documentId?: DocumentId | undefined;
+  readonly targetDocumentId?: DocumentId | undefined;
   readonly dailyDate?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly transcriptionModel?: string | undefined;
@@ -293,10 +299,16 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
         fd.set("file", input.file, input.filename ?? "voice-memo.webm");
         if (input.filename) fd.set("filename", input.filename);
         if (input.language) fd.set("language", input.language);
+        if (input.languageHint) fd.set("languageHint", input.languageHint);
+        if (input.mode) fd.set("mode", input.mode);
+        if (input.userNotesMarkdown !== undefined) {
+          fd.set("userNotesMarkdown", input.userNotesMarkdown);
+        }
         if (input.title) fd.set("title", input.title);
         if (input.spaceId) fd.set("spaceId", input.spaceId);
         if (input.target) fd.set("target", input.target);
         if (input.documentId) fd.set("documentId", input.documentId);
+        if (input.targetDocumentId) fd.set("targetDocumentId", input.targetDocumentId);
         if (input.dailyDate) fd.set("dailyDate", input.dailyDate);
         if (input.tags && input.tags.length > 0) fd.set("tags", JSON.stringify(input.tags));
         if (input.transcriptionModel) fd.set("transcriptionModel", input.transcriptionModel);
