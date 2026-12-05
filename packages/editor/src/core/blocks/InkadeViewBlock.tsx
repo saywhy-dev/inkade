@@ -198,10 +198,13 @@ function renderDynamicCellValue(
   return <span className="text-xs text-foreground">{formatPropertyScalar(raw)}</span>;
 }
 
+const EMPTY_WORKSPACE_DOCS: readonly EditorWorkspaceDocSummary[] = [];
+const EMPTY_SPACES: readonly Pick<Space, "id" | "name" | "color" | "icon">[] = [];
+
 export function InkadeViewBlock({
   rawYaml,
-  workspaceDocs = [],
-  spaces = [],
+  workspaceDocs = EMPTY_WORKSPACE_DOCS,
+  spaces = EMPTY_SPACES,
   onQueryInkadeView,
   embeddedSnapshot,
   onOpenDocument,
@@ -357,9 +360,15 @@ export function InkadeViewBlock({
     });
   }, [columnKeys, handleOpenDocItem, schemaByKey, t]);
 
+  const tableData = useMemo(
+    () => [...effectiveResponse.documents],
+    [effectiveResponse.documents],
+  );
+
   const table = useReactTable({
-    data: [...effectiveResponse.documents],
+    data: tableData,
     columns: tableColumns,
+    autoResetPageIndex: false,
     state: { sorting },
     onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
@@ -459,22 +468,22 @@ export function InkadeViewBlock({
         <div className="flex flex-wrap items-center gap-1.5">
           <SegmentedControl size="sm">
             <SegmentedControlItem
-              data-pressed={displayMode === "table" ? "" : undefined}
               onClick={() => setDisplayMode("table")}
+              pressed={displayMode === "table"}
             >
               <TableIcon className="size-3" />
               <span>{t("inkadeView.modeTable")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-pressed={displayMode === "cards" ? "" : undefined}
               onClick={() => setDisplayMode("cards")}
+              pressed={displayMode === "cards"}
             >
               <Grid2x2Icon className="size-3" />
               <span>{t("inkadeView.modeCards")}</span>
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-pressed={displayMode === "board" ? "" : undefined}
               onClick={() => setDisplayMode("board")}
+              pressed={displayMode === "board"}
             >
               <KanbanSquareIcon className="size-3" />
               <span>{t("inkadeView.modeBoard")}</span>

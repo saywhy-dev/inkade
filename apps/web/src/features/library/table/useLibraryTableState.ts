@@ -279,6 +279,7 @@ export function useLibraryTableState({
   const table = useReactTable({
     data: tableData,
     columns,
+    autoResetPageIndex: false,
     autoResetExpanded: false,
     state: { sorting, grouping, expanded, columnVisibility, columnSizing },
     enableColumnResizing: true,

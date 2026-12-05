@@ -6,6 +6,9 @@ import { Editor } from "@tiptap/react";
 import { TableKit } from "@tiptap/extension-table";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
+import { Profiler } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeCodeBlockExtension } from "../../article/extensions/code-block.ts";
 import { InkadeTableCell, InkadeTableHeader } from "../../article/extensions/create-extensions.ts";
@@ -128,6 +131,103 @@ describe("Phase 42 UI: InkadeView extension, InkadeViewBlock & TableFloatingTool
       </InkadeI18nProvider>,
     );
     expect(badHtml).toContain("inkade-view-invalid");
+  });
+
+  it("mounts InkadeViewBlock in table mode without triggering TanStack Table v8 microtask commit storms", async () => {
+    const dom = new JSDOM("<!doctype html><body><div id='root'></div></body>");
+    const prevGlobals = {
+      window: globalThis.window,
+      document: globalThis.document,
+      Node: globalThis.Node,
+      Element: globalThis.Element,
+      HTMLElement: globalThis.HTMLElement,
+      SVGElement: globalThis.SVGElement,
+      MutationObserver: globalThis.MutationObserver,
+      ResizeObserver: globalThis.ResizeObserver,
+      getComputedStyle: globalThis.getComputedStyle,
+      requestAnimationFrame: globalThis.requestAnimationFrame,
+      cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    };
+    Object.assign(globalThis, {
+      window: dom.window,
+      document: dom.window.document,
+      Node: dom.window.Node,
+      Element: dom.window.Element,
+      HTMLElement: dom.window.HTMLElement,
+      SVGElement: dom.window.SVGElement,
+      MutationObserver: dom.window.MutationObserver,
+      ResizeObserver: class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+      requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
+      cancelAnimationFrame: (id: number) => clearTimeout(id),
+    });
+
+    const response: ViewQueryResponse = {
+      documents: [
+        {
+          id: asDocumentId("doc_live_1"),
+          workspaceId: asWorkspaceId("ws_default"),
+          spaceId: asSpaceId("spc_research"),
+          kind: "article",
+          title: "Stable Table Doc",
+          slug: "stable-table-doc",
+          dailyDate: null,
+          excerpt: "Should settle in <= 6 commits",
+          tags: ["perf"],
+          properties: { status: "done" },
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-05T00:00:00.000Z",
+          publicShareToken: null,
+        },
+      ],
+      totalCount: 1,
+      limit: 20,
+      offset: 0,
+      schemaFields: [],
+      numericAggregates: [],
+    };
+
+    let commitCount = 0;
+    const container = dom.window.document.getElementById("root")!;
+    const root = createRoot(container);
+    try {
+      root.render(
+        <InkadeI18nProvider>
+          <Profiler
+            id="inkade-view-table-stability"
+            onRender={() => {
+              commitCount += 1;
+            }}
+          >
+            <InkadeViewBlock
+              onQueryInkadeView={() => Promise.resolve(response)}
+              rawYaml={"mode: table\nlimit: 10"}
+            />
+          </Profiler>
+        </InkadeI18nProvider>,
+      );
+
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(container.textContent).toContain("Stable Table Doc");
+      expect(commitCount).toBeGreaterThan(0);
+      expect(commitCount).toBeLessThanOrEqual(6);
+    } finally {
+      flushSync(() => {
+        root.unmount();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      Object.assign(globalThis, prevGlobals);
+      dom.window.close();
+    }
   });
 
   it("sorts, aligns, highlights, summarizes numeric columns, and exports Markdown/CSV on ProseMirror tables", () => {

@@ -556,5 +556,114 @@ export const inkadeArchitecturePlugin = {
         };
       },
     },
+    "no-unstable-react-table-data": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Require memoized data/columns references and explicit autoResetPageIndex: false on non-paginated useReactTable calls to prevent TanStack Table v8 microtask render loops.",
+        },
+        schema: [],
+        messages: {
+          unstableProp:
+            "Pass a useMemo-stabilized reference to useReactTable({ {{prop}} }) instead of an inline allocating expression; unstable references trigger TanStack Table v8 microtask render storms.",
+          missingAutoResetPageIndex:
+            "Pass autoResetPageIndex: false to useReactTable(...) unless getPaginationRowModel is configured, preventing TanStack Table v8 RowPagination microtask re-render loops.",
+        },
+      },
+      create(context) {
+        const ALLOCATING_ARRAY_METHODS = new Set([
+          "map",
+          "filter",
+          "slice",
+          "concat",
+          "flat",
+          "flatMap",
+          "toSorted",
+          "toReversed",
+          "from",
+          "values",
+          "keys",
+          "entries",
+        ]);
+
+        const isUnstableExpression = (expr) => {
+          if (!expr) return false;
+          if (expr.type === "TSAsExpression" || expr.type === "TSSatisfiesExpression" || expr.type === "TSNonNullExpression") {
+            return isUnstableExpression(expr.expression);
+          }
+          if (expr.type === "ArrayExpression" || expr.type === "ObjectExpression") {
+            return true;
+          }
+          if (expr.type === "LogicalExpression") {
+            return isUnstableExpression(expr.left) || isUnstableExpression(expr.right);
+          }
+          if (expr.type === "ConditionalExpression") {
+            return isUnstableExpression(expr.consequent) || isUnstableExpression(expr.alternate);
+          }
+          if (expr.type === "CallExpression") {
+            if (
+              expr.callee?.type === "MemberExpression" &&
+              expr.callee.property?.type === "Identifier" &&
+              ALLOCATING_ARRAY_METHODS.has(expr.callee.property.name)
+            ) {
+              return true;
+            }
+          }
+          return false;
+        };
+
+        return {
+          CallExpression(node) {
+            const isReactTableCall =
+              (node.callee?.type === "Identifier" && node.callee.name === "useReactTable") ||
+              (node.callee?.type === "MemberExpression" &&
+                node.callee.property?.type === "Identifier" &&
+                node.callee.property.name === "useReactTable");
+            if (!isReactTableCall) return;
+
+            const config = node.arguments?.[0];
+            if (!config || config.type !== "ObjectExpression") return;
+
+            let hasPaginationModel = false;
+            let hasExplicitAutoResetFalse = false;
+
+            for (const prop of config.properties ?? []) {
+              if (prop.type !== "Property" || prop.computed) continue;
+              const keyName =
+                prop.key?.type === "Identifier"
+                  ? prop.key.name
+                  : prop.key?.type === "Literal"
+                    ? String(prop.key.value)
+                    : null;
+              if (!keyName) continue;
+
+              if ((keyName === "data" || keyName === "columns") && isUnstableExpression(prop.value)) {
+                context.report({
+                  node: prop.value,
+                  messageId: "unstableProp",
+                  data: { prop: keyName },
+                });
+              } else if (keyName === "getPaginationRowModel") {
+                hasPaginationModel = true;
+              } else if (
+                keyName === "autoResetPageIndex" &&
+                prop.value?.type === "Literal" &&
+                prop.value.value === false
+              ) {
+                hasExplicitAutoResetFalse = true;
+              }
+            }
+
+            if (!hasPaginationModel && !hasExplicitAutoResetFalse) {
+              context.report({
+                node: config,
+                messageId: "missingAutoResetPageIndex",
+              });
+            }
+          },
+        };
+      },
+    },
   },
 };

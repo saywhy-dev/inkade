@@ -102,4 +102,36 @@ describe("eslint-plugin-inkade-architecture", () => {
     );
     expect(good).toEqual([]);
   });
+
+  it("enforces no-unstable-react-table-data on useReactTable calls", async () => {
+    const inlineSpread = await lintSnippet(
+      "inkade-arch/no-unstable-react-table-data",
+      `export function T({ rows, cols }: any) { return useReactTable({ data: [...rows], columns: cols, autoResetPageIndex: false }); }\n`,
+      "packages/editor/src/core/blocks/BadTable.tsx",
+    );
+    expect(inlineSpread.length).toBe(1);
+    expect(inlineSpread[0]).toContain("useMemo-stabilized");
+
+    const fallbackArray = await lintSnippet(
+      "inkade-arch/no-unstable-react-table-data",
+      `export function T({ rows, cols }: any) { return useReactTable({ data: rows ?? [], columns: cols, autoResetPageIndex: false }); }\n`,
+      "packages/editor/src/core/blocks/BadFallback.tsx",
+    );
+    expect(fallbackArray.length).toBe(1);
+
+    const missingAutoReset = await lintSnippet(
+      "inkade-arch/no-unstable-react-table-data",
+      `export function T({ rows, cols }: any) { return useReactTable({ data: rows, columns: cols }); }\n`,
+      "packages/editor/src/core/blocks/MissingAutoReset.tsx",
+    );
+    expect(missingAutoReset.length).toBe(1);
+    expect(missingAutoReset[0]).toContain("autoResetPageIndex: false");
+
+    const valid = await lintSnippet(
+      "inkade-arch/no-unstable-react-table-data",
+      `export function T({ rows, cols }: any) { return useReactTable({ data: rows, columns: cols, autoResetPageIndex: false }); }\n`,
+      "packages/editor/src/core/blocks/GoodTable.tsx",
+    );
+    expect(valid).toEqual([]);
+  });
 });
