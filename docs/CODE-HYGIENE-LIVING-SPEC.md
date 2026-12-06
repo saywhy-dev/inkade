@@ -1,0 +1,87 @@
+# Inkade Code Hygiene & Architecture Living Spec
+
+> Canonical Living Spec for `/z2o-slice-delivery` zero-shim full-repo architecture convergence on branch `refactor/full-repo-hygiene` (branched from `main@366cab1`). Updated in place as each vertical slice merges and clears all anti-rot gates.
+
+## Purpose & Primitives
+
+Converge Inkade's full non-test codebase (1,013 files / 263,345 lines) onto highest-discipline architecture, zero compatibility shims, clear module boundaries, and machine-enforced anti-rot guardrails without regressing any existing product capability, open-host contract (`/mcp`, `?embed=1`, `@inkade/sdk`), or bundle/license constraint.
+
+Core architectural primitives established and enforced by this Living Spec:
+
+1. **Core Pure Primitives (`@inkade/core`)**:
+   - `format.ts`: `formatBytes`, `formatDurationMs`, `formatClockSeconds` (zero heavy deps, zero i18n deps).
+   - `text.ts`: `truncateText`, `normalizeLineEndings`, `computeReadingStats`, `stripMarkdownToExcerpt`, `containsCjk`.
+   - `normalizers.ts`: `stripTagPrefix`, `normalizeTagKey`, `parseTagListInput`, `normalizedTagSchema`, `normalizedTagsArraySchema`, `coercedBooleanSchema`.
+   - `deep-link.ts`: `InkadeDeepLinkRoute`, `parseInkadeDeepLink`, `formatInkadeDeepLink`, `parseInternalDocumentHref`, `sanitizeRelativeWebPath`, `DistributiveOmit`.
+   - `document-kind-registry.ts`: `DOCUMENT_KIND_CAPABILITIES` (`Record<DocumentKind, DocumentKindCapabilities>`) + `getDocumentKindCapabilities`.
+   - `markdown/fence.ts`: `INKADE_FENCE_LANGS`, `classifyInkadeFenceLang`, `parseFenceYamlOrKv`, `extractTypedFenceBlocks`.
+   - Pure `packages/core/src/types/` contract layer (zero runtime algorithm engines inside `types/`).
+2. **Offline & Sync Decoupling (`@inkade/sdk/offline`)**:
+   - Zero-DOM / zero-`yjs` / zero-`idb` offline queue engine with Discriminated Union `OfflineQueuedMutation` (`pending | retry_wait | dead_letter | evicted`), `OfflineMutationGateway` narrow port, strategy handler map, single-flight serialization, and configurable `401` pause/retry policy.
+3. **Declarative Registries & Two-Layer Config Architecture**:
+   - `DocumentKind Capability Registry` (Core capabilities + Server strategies + Web UI registry, retiring 67-file / 178-branch scattered `kind` checks and 21 duplicate label maps).
+   - `Settings` Two-Layer Hybrid Architecture (Single `SETTINGS_SECTION_REGISTRY` + 80% homogeneous `PreferenceSettingDescriptor` driving render & search from one source + 20% rich interactive CRUD sub-modules without JSON-form over-abstraction).
+   - `WorkspaceNav & Command Registry` (single source for Sidebar, Breadcrumb, Mobile switcher, Shortcuts bridge, Shortcuts dialog, Command Palette) + store-backed `ShellDialogsRegistry`.
+   - `UnifiedInbox` 8-kind Registry + shared `<InboxDetailShell>`.
+   - Runtime-active `*_MCP_FIELD_POLICY` projection engine (`apps/server/src/mcp/projections.ts`) + unified `application/audit-runner.ts` + Zod-validated route params.
+   - Strict unidirectional `packages/editor` internal DAG (`markdown -> core -> render -> composer -> article`) + unified block/callout/highlight/slash/preview/find-engine registries.
+4. **Zero-Shim & Anti-Rot Discipline**:
+   - Every deprecated API, dead tombstone, passthrough wrapper, duplicate toast facade (`lib/undo.ts`), sentinel string (`"__none__"`/`"__all__"` in business code), and raw `data-pressed` escape is migrated and deleted atomically — zero legacy shims left behind.
+   - Every recurring defect family is encoded into permanent ESLint, `dependency-cruiser`, TypeScript, Knip, or CI static checks and documented in `docs/DEVELOPMENT-STANDARDS.md` & `AGENTS.md`.
+
+## Behavior & Edge Cases
+
+- **Security & Data Integrity Invariants**:
+  - External ICS / calendar fetches use `safeFetchExternal` (DNS pinning, no TOCTOU).
+  - Webhook rate limiting uses bounded/evicting structures; scope checks return explicit booleans rather than swallowing unexpected errors into `false`.
+  - Yjs `flushRoom` reschedules persist retry on transient DB error; incoming WS JSON frames pass Zod validation; `yjsHub` is injected explicitly without global `WeakMap`.
+  - Branded IDs (`DocumentId`, `OutlineNodeId`, `SpaceId`, etc.) are validated at every boundary (`briefing.ts`, REST route params via `zValidate("param", ...)`, deep-link parsers).
+  - Invalid calendar dates (`2026-02-30`) are rejected uniformly by `dailyDateSchema` / `isValidDailyDate`.
+  - Download `Content-Disposition` headers strip `\r\n` and emit RFC 5987 UTF-8 `filename*`; public/export origins use `resolveForwardedOrigin`.
+  - `formatRelativeTime` guards invalid locales with `try/catch` fallback and bounded cache size (32).
+- **UI & Concurrency Invariants**:
+  - `ArticleReader` does not hijack scroll on unrelated re-renders when `controlledActiveHighlightId` is set.
+  - Outline Zoom scope transitions serialize flush/drain before incrementing epoch; `highlightedNodeId` scrolls only on highlight identity change, not every SSE `nodes` update.
+  - Clipboard writes flow through host-aware `copyTextWithHostFallback` (awaiting result before showing success toast).
+  - Clipper reader toggle never performs async fetches inside a React `setState` updater; popup draft clear cancels pending debounced writes; Clipper offline queue serializes RMW operations via a mutex.
+  - All `<SegmentedControlItem>` usages pass `pressed={boolean}`, never raw `data-checked` or `data-pressed`.
+  - Mobile `inkade://` deep links share `@inkade/core/deep-link.ts` (zero double-encoding `%2520`, full route parity).
+  - Clipper bundle remains lean (`<= 480 KB` CSS, no `yjs`/`idb`/`tiptap` in content scripts).
+- **Anti-Over-Abstraction Guardrails (Explicitly Rejected)**:
+  - Keep `packages/db/src/schema/sqlite.ts` as a single declarative table file (add Drizzle `text({ enum })`, do not splinter across 10 files).
+  - Keep semantic color unions (`HIGHLIGHT_COLORS`, `HOST_BADGE_TONES`, `PROPERTY_OPTION_COLORS`) distinct in `@inkade/core`; share only the UI visual palette map.
+  - Keep MCP tool outer JSON Schema as flat `object` for broad host compatibility while validating strict `discriminatedUnion` rules at handler boundary.
+  - Keep heterogeneous CRUD forms (`ScopeRules`, `Tokens`, `Templates`, `TemplateEditorForm`, `AuthGate`) as explicit typed React components, never a JSON form engine.
+  - Keep `DocumentKindIcon` / `AdePlatformBadge` accessible to `packages/editor` & `apps/clipper` without introducing `@inkade/ui -> @inkade/core` circularity.
+
+## Verification Contract
+
+Before any slice merges into `refactor/full-repo-hygiene` (and after every merge commit):
+
+1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero dead tombstones, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
+2. **Stage 2 Anti-Rot Gates** (all must exit `0`):
+   - `bun run check:static` (`licenses`, `i18n`, `motion`, `css-tokens`, `knip`, `deps`, plus new `check:mcp-ssot` in Wave 4)
+   - `bun run lint` (uncached full workspace)
+   - `bun run typecheck` (all packages + scripts + e2e)
+   - `bun run test` (unit/integration + isolated perf)
+   - Surface builds at milestone boundaries: `bun run build:web`, `bun run scripts/check-web-bundle-budget.ts`, `apps/clipper` build + `verify-bundles.ts`, `bun run test:e2e`.
+
+## Decision Log & Slice Delivery Tracker
+
+| Batch / Slice | Branch | Exclusive Write Scope | Status | Verification |
+| :--- | :--- | :--- | :---: | :--- |
+| Setup | `refactor/full-repo-hygiene` | `docs/CODE-HYGIENE-LIVING-SPEC.md` | `in_progress` | Base `556d97c` `check:static` PASS |
+| Batch 1 · `W0A` | `refactor/hyg-w0a-core` | `packages/core/**` | `pending` | — |
+| Batch 1 · `W0B` | `refactor/hyg-w0b-server-p0` | `apps/server/**` (P0 security/realtime/io/scope) | `pending` | — |
+| Batch 1 · `W0C` | `refactor/hyg-w0c-ui-i18n` | `packages/ui/**`, `packages/i18n/**` | `pending` | — |
+| Batch 1 · `W0D` | `refactor/hyg-w0d-editor-or` | `packages/editor/src/{outline,reader}/**`, `DiffViewer`/`ReviewHeaderBar` | `pending` | — |
+| Batch 2 · `W1-DB-SDK-CLI` | `refactor/hyg-w1-db-sdk-cli` | `packages/{db,sdk,cli,ade-kit}/**` | `pending` | — |
+| Batch 2 · `W1-Editor-CA` | `refactor/hyg-w1-editor-ca` | `packages/editor/src/{markdown,core,render,composer,article}/**` | `pending` | — |
+| Batch 2 · `W2-Server` | `refactor/hyg-w2-server` | `apps/server/**` (MCP/routes/4×1000L services) | `pending` | — |
+| Batch 2 · `W2-Clipper` | `refactor/hyg-w2-clipper` | `apps/clipper/**`, `packages/clipper-core/**` | `pending` | — |
+| Batch 2 · `W2-Mobile-Desktop` | `refactor/hyg-w2-mobile-desktop` | `apps/mobile/**`, `apps/desktop/**` | `pending` | — |
+| Batch 3A · `W3-Web-Shell-Settings` | `refactor/hyg-w3-web-shell-settings` | `apps/web/src/{features/shell,lib,pages/settings,router.tsx,routes}/**` | `pending` | — |
+| Batch 3B · `W3-Web-DDI` | `refactor/hyg-w3-web-ddi` | `apps/web/src/features/{docs,daily,inbox}/**` | `pending` | — |
+| Batch 3B · `W3-Web-TLAK` | `refactor/hyg-w3-web-tlak` | `apps/web/src/features/{tasks,library,agents,threads,kanban,shared}/**` | `pending` | — |
+| Batch 3B · `W3-Web-CP` | `refactor/hyg-w3-web-cp` | `apps/web/src/{components,pages}/**` (excl. `pages/settings`) | `pending` | — |
+| Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `pending` | — |
