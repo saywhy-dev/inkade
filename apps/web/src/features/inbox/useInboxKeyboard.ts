@@ -11,6 +11,7 @@ import {
   isTextEditableEventTarget,
 } from "../../lib/shortcuts.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
+import { isArchivableBindingInboxItem } from "./inbox-kind-registry.ts";
 
 interface InboxKeyboardDeps {
   readonly isReadOnly: boolean;
@@ -260,10 +261,7 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
     if (!deps.toggleUnreadMutation.isPending && !deps.isReadOnly) deps.toggleUnreadMutation.mutate(item);
     return;
   }
-  if (
-    lowerKey === "e" &&
-    (item.kind === "failed" || item.kind === "completed" || item.kind === "attention")
-  ) {
+  if (lowerKey === "e" && isArchivableBindingInboxItem(item)) {
     event.preventDefault();
     if (!deps.archiveBindingMutation.isPending && !deps.isReadOnly) {
       deps.archiveBindingMutation.mutate(item.binding.id);

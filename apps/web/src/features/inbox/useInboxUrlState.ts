@@ -1,9 +1,14 @@
 import { extractSourceDomain, inboxTabSchema } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
-import { getInboxItemSubtitle, type InboxFilterTab, type InboxViewProps } from "./types.ts";
+import {
+  getInboxItemSubtitle,
+  isDocBackedInboxItem,
+  isExceptionInboxItem,
+} from "./inbox-kind-registry.ts";
+import type { InboxFilterTab, InboxViewProps } from "./types.ts";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 
@@ -19,28 +24,17 @@ export function filterInboxEntries(
   const baseList = activeTab === "snoozed" ? snoozedItems : unifiedItems;
   return baseList
     .filter((item) => {
-      if (activeTab === "exceptions") {
-        return (
-          item.kind === "blocking_question" ||
-          item.kind === "conflict" ||
-          item.kind === "failed" ||
-          item.kind === "briefing_failed" ||
-          item.kind === "completed" ||
-          item.kind === "attention"
-        );
-      }
-      return activeTab === "digest"
-        ? item.kind === "digest"
-        : activeTab === "clips"
-          ? item.kind === "clip"
-          : true;
+      if (activeTab === "exceptions") return isExceptionInboxItem(item);
+      if (activeTab === "digest") return item.kind === "digest";
+      if (activeTab === "clips") return item.kind === "clip";
+      return true;
     })
     .filter((item) => {
       if (!q) return true;
       if (item.title.toLowerCase().includes(q) || getInboxItemSubtitle(item, t).toLowerCase().includes(q)) {
         return true;
       }
-      if (item.kind === "clip" || item.kind === "digest") {
+      if (isDocBackedInboxItem(item)) {
         const domain = extractSourceDomain(item.doc.sourceUrl) ?? "";
         return domain.toLowerCase().includes(q) || item.doc.tags.some((tag) => tag.toLowerCase().includes(q));
       }
@@ -86,7 +80,9 @@ export function useInboxUrlState({
     : localSelectedItemId;
 
   const selectedItemIdRef = useRef<string | null>(selectedItemId);
-  selectedItemIdRef.current = selectedItemId;
+  useLayoutEffect(() => {
+    selectedItemIdRef.current = selectedItemId;
+  }, [selectedItemId]);
 
   const setSelectedItemId = useCallback(
     (itemId: string | null) => {

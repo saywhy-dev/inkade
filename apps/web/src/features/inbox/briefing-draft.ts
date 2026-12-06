@@ -1,5 +1,6 @@
 import {
   BRIEFING_PRESET_TEMPLATES,
+  parseTagListInput,
   type AgentBriefingJobRecord,
   type ApiTokenId,
   type BriefingExecutionPath,
@@ -129,10 +130,7 @@ export function buildBriefingJobPayload(
   const parsedDays = Number.parseInt(draft.includeClipsLastDays, 10);
   const includeClipsLastDays =
     Number.isFinite(parsedDays) && parsedDays >= 0 ? Math.min(365, parsedDays) : 1;
-  const tags = draft.tagsText
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const tags = parseTagListInput(draft.tagsText);
 
   return {
     name: draft.name.trim(),

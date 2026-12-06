@@ -13,8 +13,9 @@ import type React from "react";
 import { useCallback } from "react";
 import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
+import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { setBindingInboxSnooze, setBindingInboxUnread } from "./inbox-local-state.ts";
-import { formatSnoozeUntilShort } from "./types.ts";
+import { formatSnoozeUntilShort } from "./inbox-presenter.ts";
 import {
   notifyWithUndo,
   type RollbackConflictPrompt,
@@ -127,7 +128,7 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
 
   const snoozeItemBase = useMutation({
     mutationFn: async (v: { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string }) => {
-      if (v.item.kind === "clip" || v.item.kind === "digest") {
+      if (isDocBackedInboxItem(v.item)) {
         await client.documents.update(v.item.doc.id, { triage: { snoozedUntil: v.untilIso } });
       } else {
         setBindingInboxSnooze(v.item.id, v.untilIso);
@@ -137,7 +138,7 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
     onSuccess: ({ item, untilIso, itemId }) => {
       ctx.setSnoozePopoverOpen(false);
       advanceSelectionIfActive(itemId);
-      if (item.kind === "clip" || item.kind === "digest") animateTriageExit(itemId, item.doc.id);
+      if (isDocBackedInboxItem(item)) animateTriageExit(itemId, item.doc.id);
       inkadeNotifier.success(
         untilIso ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) }) : t("inbox.wokenToast"),
       );
@@ -156,7 +157,7 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
   const toggleUnreadMutation = useMutation({
     mutationFn: async (item: UnifiedInboxEntry) => {
       const nextUnread = !item.unread;
-      if (item.kind === "clip" || item.kind === "digest") {
+      if (isDocBackedInboxItem(item)) {
         await client.documents.update(item.doc.id, { triage: { markedUnread: nextUnread } });
         return { nextUnread, docId: item.doc.id };
       }
@@ -346,7 +347,8 @@ function useInboxReviewAndBatchMutations(ctx: InboxTriageMutationsOptions, helpe
   const applyReviewMutation = useBoundItemMutation(applyReviewBase, resolveApplyReview);
 
   const markReadBase = useMutation({
-    mutationFn: (v: { readonly docId: DocumentId; readonly itemId: string }) => client.documents.acknowledgeSilent(v.docId),
+    mutationFn: (v: { readonly docId: DocumentId; readonly itemId: string }) =>
+      client.documents.markAgentUpdateRead(v.docId),
     onSuccess: (updated, v) => {
       advanceSelectionIfActive(v.itemId);
       invalidateAllTriageQueries(updated.id);
@@ -435,11 +437,11 @@ export function useInboxTriageMutations(ctx: InboxTriageMutationsOptions) {
   );
   const resolveDocItemId = useCallback(
     (docId: DocumentId, fallbackPrefix: "clip" | "rev" = "clip"): string => {
-      if (selectedItem && (selectedItem.kind === "clip" || selectedItem.kind === "digest") && selectedItem.doc.id === docId) {
+      if (isDocBackedInboxItem(selectedItem) && selectedItem.doc.id === docId) {
         return selectedItem.id;
       }
       for (const list of [filteredItems, unifiedItems, snoozedItems]) {
-        const match = list.find((e) => (e.kind === "clip" || e.kind === "digest") && e.doc.id === docId);
+        const match = list.find((e) => isDocBackedInboxItem(e) && e.doc.id === docId);
         if (match) return match.id;
       }
       return `${fallbackPrefix}:${docId}`;

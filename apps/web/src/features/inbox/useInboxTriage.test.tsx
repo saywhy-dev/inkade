@@ -523,7 +523,6 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
       await handle.rerender(
         <InboxQueuePane
           activeTab="exceptions"
-          clearReadPending={false}
           exitingItemIds={new Set()}
           filterText=""
           filteredItems={[]}
@@ -531,8 +530,6 @@ describe("Inbox & Briefings rollback, error states & mutation compensation", () 
           isLoading={false}
           onChangeFilterText={() => {}}
           onChangeTab={() => {}}
-          onClearRead={() => {}}
-          onOpenQuickCapture={() => {}}
           onRetry={() => {
             retriedStandalone = true;
           }}
