@@ -7,56 +7,43 @@ import {
 
 test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
   test("G1 batch marginalia, G2A/G2B global highlights & strict-grounded Ask, and G4 quiet contextual resurfacing", async ({
+    context,
     page,
     request,
+    seeder,
   }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const suffix = uniqueSuffix("uniprim1");
     const sharedTerm = `HeliosVectorSync${suffix}`;
     const doc1Title = `分布式增量索引笔记-${suffix}`;
     const doc2Title = `本地优先同步架构参考-${suffix}`;
 
-    const doc1Res = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: doc1Title,
-          contentMarkdown: [
-            `# ${doc1Title}`,
-            "",
-            `${sharedTerm} 采用 SQLite WAL 与本地增量同步队列，确保断网速记零丢稿。`,
-            "",
-            `第二段进一步说明 ${sharedTerm} 在跨文档引用和划线聚合中的作用域隔离原则。`,
-          ].join("\n"),
-          tags: ["primitives", `topic-${suffix}`],
-        },
-      },
-    );
-    expect(doc1Res.status).toBe(201);
-    const doc1Id = doc1Res.body.document.id;
+    const doc1 = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: doc1Title,
+      contentMarkdown: [
+        `# ${doc1Title}`,
+        "",
+        `${sharedTerm} 采用 SQLite WAL 与本地增量同步队列，确保断网速记零丢稿。`,
+        "",
+        `第二段进一步说明 ${sharedTerm} 在跨文档引用和划线聚合中的作用域隔离原则。`,
+      ].join("\n"),
+      tags: ["primitives", `topic-${suffix}`],
+    });
+    const doc1Id = doc1.id;
 
-    const doc2Res = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: doc2Title,
-          contentMarkdown: [
-            `# ${doc2Title}`,
-            "",
-            `关于 ${sharedTerm} 的对照分析：与 CRDT 及本地优先检索索引的协同设计。`,
-          ].join("\n"),
-          tags: ["primitives", `topic-${suffix}`],
-        },
-      },
-    );
-    expect(doc2Res.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: doc2Title,
+      contentMarkdown: [
+        `# ${doc2Title}`,
+        "",
+        `关于 ${sharedTerm} 的对照分析：与 CRDT 及本地优先检索索引的协同设计。`,
+      ].join("\n"),
+      tags: ["primitives", `topic-${suffix}`],
+    });
 
     const hl1Res = await apiJson<{ highlight: { id: string } }>(
       request,
@@ -88,7 +75,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     expect(hl2Res.status).toBe(201);
     const hl2Id = hl2Res.body.highlight.id;
 
-    // 1. G1 Batch Marginalia + G4 Quiet Contextual Resurfacing on Document Detail
+    // 1. G1 Batch Marginalia (real copy feedback + send menu) + G4 Quiet Contextual Resurfacing
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${doc1Id}`);
 
@@ -100,8 +87,22 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await selectHl2.click();
 
     await expect(page.locator('[data-testid="marginalia-batch-bar"]').first()).toBeVisible();
-    await expect(page.locator('[data-testid="marginalia-batch-copy-btn"]').first()).toBeVisible();
-    await expect(page.locator('[data-testid="marginalia-batch-send-trigger"]').first()).toBeVisible();
+    const batchCopyBtn = page.locator('[data-testid="marginalia-batch-copy-btn"]').first();
+    await expect(batchCopyBtn).toBeVisible();
+    await batchCopyBtn.click();
+    await expect(batchCopyBtn).toContainText(/已复制/);
+    const copiedMarkdown = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copiedMarkdown).toContain(`${sharedTerm} 采用 SQLite WAL`);
+    expect(copiedMarkdown).toContain(`${sharedTerm} 在跨文档引用和划线聚合中的作用域隔离原则`);
+
+    const batchSendTrigger = page.locator('[data-testid="marginalia-batch-send-trigger"]').first();
+    await expect(batchSendTrigger).toBeVisible();
+    await batchSendTrigger.click();
+    const batchSendMenu = page.locator('[role="menu"]').first();
+    await expect(batchSendMenu).toBeVisible();
+    expect(await batchSendMenu.getByRole("menuitem").count()).toBeGreaterThan(0);
+    await page.keyboard.press("Escape");
+    await expect(batchSendMenu).toBeHidden();
 
     // G4 quiet badge in status bar (zero extra bottom bar)
     const contextualBadge = page.locator('[data-testid="doc-contextual-related-badge"]');
@@ -112,7 +113,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await expect(contextualPopover).toContainText(doc2Title);
     await page.keyboard.press("Escape");
 
-    // 2. G2B Global Highlights Feed + G2A Strict-Grounded Ask Prefill
+    // 2. G2B Global Highlights Feed + G2A Strict-Grounded Ask Prefill & Real Submission
     await page.goto("/library");
     await expect(page.locator('[data-testid="library-surface-highlights"]')).toBeVisible();
     await page.locator('[data-testid="library-surface-highlights"]').click();
@@ -133,55 +134,72 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await expect(bulkAskBtn).toBeVisible();
     await bulkAskBtn.click();
 
-    await expect(page.locator('[data-testid="ask-strict-grounded-switch"]')).toBeVisible();
+    const strictSwitch = page.locator('[data-testid="ask-strict-grounded-switch"]');
+    await expect(strictSwitch).toBeVisible();
+    if ((await strictSwitch.getAttribute("aria-checked")) !== "true") {
+      await strictSwitch.click();
+    }
+    await expect(strictSwitch).toHaveAttribute("aria-checked", "true");
     await expect(page.locator('[data-testid="ask-depth-control"]')).toBeVisible();
     await expect(page.locator('[data-testid="ask-highlight-scope-badge"]')).toBeVisible();
-    await expect(page.locator('[data-testid="ask-synthesis-templates"]')).toBeVisible();
+
+    const synthesisTemplates = page.locator('[data-testid="ask-synthesis-templates"]');
+    await expect(synthesisTemplates).toBeVisible();
+    const firstTemplateBtn = synthesisTemplates.locator("button").first();
+    await expect(firstTemplateBtn).toBeVisible();
+
+    const [askRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/v1/ask") && res.request().method() === "POST",
+      ),
+      firstTemplateBtn.click(),
+    ]);
+    expect(askRes.status(), await askRes.text()).toBe(200);
+    const askReqPayload = askRes.request().postDataJSON() as {
+      readonly strictGrounded?: boolean;
+      readonly highlightIds?: readonly string[];
+    };
+    expect(askReqPayload.strictGrounded).toBe(true);
+    expect(askReqPayload.highlightIds).toEqual(expect.arrayContaining([hl1Id, hl2Id]));
+    const askResText = (await askRes.body()).toString("utf8");
+    expect(askResText.length).toBeGreaterThan(0);
+    expect(askResText).toContain(doc1Id);
+    expect(askResText).toContain(sharedTerm);
+    expect(askResText).toContain('"citations"');
+    await expect(page.getByText(doc1Title).first()).toBeVisible();
+    await expect(page.getByText(sharedTerm).first()).toBeVisible();
   });
 
   test("G5A transparent context packs, G5B rollbackable library health audit, G3 voice starter, and G6B quick capture", async ({
     page,
     request,
+    seeder,
+    baseURL,
   }) => {
     const suffix = uniqueSuffix("uniprim2");
     const dupUrl = `https://example.org/inkade-health-${suffix}`;
     const originalPrimaryMd = `# 重复剪藏主本-${suffix}\n\n原始内容保持完整。`;
     const originalSecondaryMd = `重复剪藏副本补充段落-${suffix}。`;
 
-    const dup1Res = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "clip",
-          title: `重复剪藏主本-${suffix}`,
-          sourceUrl: `${dupUrl}?utm_source=feed`,
-          contentMarkdown: originalPrimaryMd,
-          tags: [`health-${suffix}`],
-        },
-      },
-    );
-    expect(dup1Res.status).toBe(201);
-    const dup1Id = dup1Res.body.document.id;
+    const dup1 = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "clip",
+      title: `重复剪藏主本-${suffix}`,
+      sourceUrl: `${dupUrl}?utm_source=feed`,
+      contentMarkdown: originalPrimaryMd,
+      tags: [`health-${suffix}`],
+    });
+    const dup1Id = dup1.id;
 
-    const dup2Res = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "clip",
-          title: `重复剪藏副本-${suffix}`,
-          sourceUrl: dupUrl,
-          contentMarkdown: originalSecondaryMd,
-          tags: [`health-${suffix}`],
-        },
-      },
-    );
-    expect(dup2Res.status).toBe(201);
+    const dup2 = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "clip",
+      title: `重复剪藏副本-${suffix}`,
+      sourceUrl: dupUrl,
+      contentMarkdown: originalSecondaryMd,
+      tags: [`health-${suffix}`],
+    });
+    const dup2Id = dup2.id;
 
     const packRes = await apiJson<{ pack: { id: string; name: string; slug: string } }>(
       request,
@@ -199,8 +217,12 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
       },
     );
     expect(packRes.status).toBe(201);
+    const packId = packRes.body.pack.id;
+    seeder.onCleanup(async () => {
+      await apiJson(request, "DELETE", `/api/v1/context-packs/${packId}`);
+    });
 
-    // 1. G5A Transparent Context Pack budget meter & per-doc breakdown
+    // 1. G5A Transparent Context Pack budget meter & per-doc breakdown updates with pinned docs
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/connect");
     const packBtn = page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) });
@@ -208,10 +230,29 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await packBtn.click();
 
     await expect(page.locator('[data-testid="context-pack-preview"]')).toBeVisible();
-    await expect(page.locator('[data-testid="context-pack-budget-meter"]')).toBeVisible();
-    await expect(page.locator('[data-testid="context-pack-breakdown-list"]')).toBeVisible();
+    const budgetMeter = page.locator('[data-testid="context-pack-budget-meter"]');
+    const breakdownList = page.locator('[data-testid="context-pack-breakdown-list"]');
+    await expect(budgetMeter).toBeVisible();
+    await expect(breakdownList).toBeVisible();
+    await expect(breakdownList).toContainText(`重复剪藏主本-${suffix}`);
+    await expect(budgetMeter).toContainText(/\d+%/);
 
-    // 2. G5B On-Demand Rollbackable Library Health Audit
+    // Pin a second document and verify rendered breakdown reflects the added doc
+    const patchPackRes = await apiJson(request, "PATCH", `/api/v1/context-packs/${packId}`, {
+      data: {
+        rules: {
+          pinnedDocIds: [dup1Id, dup2Id],
+          excludeSystem: true,
+        },
+      },
+    });
+    expect(patchPackRes.status).toBe(200);
+    await page.reload();
+    await page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) }).click();
+    await expect(breakdownList).toContainText(`重复剪藏主本-${suffix}`);
+    await expect(breakdownList).toContainText(`重复剪藏副本-${suffix}`);
+
+    // 2. G5B On-Demand Rollbackable Library Health Audit: prove Apply mutates, then Undo restores
     await page.goto("/library");
     await page.locator('[data-testid="library-header"]').getByRole("button", { name: "更多操作" }).click();
     const healthMenu = page.locator('[data-testid="library-menu-health-audit"]');
@@ -230,6 +271,22 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
 
     const undoBtn = auditDrawer.locator('[data-testid="health-audit-undo-btn"]');
     await expect(undoBtn).toBeVisible({ timeout: 10_000 });
+
+    // Assert Apply genuinely mutated primary/duplicate docs before clicking Undo
+    const dup1AfterApply = await apiJson<{ document: { contentMarkdown: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/${dup1Id}`,
+    );
+    const dup2AfterApply = await apiJson<{
+      document: { contentMarkdown: string; triage?: { archived?: boolean } | null };
+    }>(request, "GET", `/api/v1/documents/${dup2Id}`);
+    expect(dup1AfterApply.status).toBe(200);
+    expect(dup2AfterApply.status).toBe(200);
+    expect(dup1AfterApply.body.document.contentMarkdown).toContain(originalSecondaryMd);
+    expect(dup2AfterApply.body.document.triage?.archived).toBe(true);
+    expect(dup2AfterApply.body.document.contentMarkdown).toContain(`[[重复剪藏主本-${suffix}]]`);
+
     await undoBtn.click();
     await expect(undoBtn).toHaveCount(0, { timeout: 10_000 });
 
@@ -238,8 +295,13 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
       "GET",
       `/api/v1/documents/${dup1Id}`,
     );
+    const dup2AfterUndo = await apiJson<{
+      document: { contentMarkdown: string; triage?: { archived?: boolean } | null };
+    }>(request, "GET", `/api/v1/documents/${dup2Id}`);
     expect(docAfterUndo.status).toBe(200);
     expect(docAfterUndo.body.document.contentMarkdown).toBe(originalPrimaryMd);
+    expect(dup2AfterUndo.status).toBe(200);
+    expect(dup2AfterUndo.body.document.contentMarkdown).toBe(originalSecondaryMd);
 
     // 3. G3 New Doc Voice Starter Strip
     await page.goto("/docs/new");
@@ -251,12 +313,55 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await expect(page.locator('[data-testid="voice-language-toggle"]')).toBeVisible();
     await expect(page.locator('[data-testid="voice-merge-mode-toggle"]')).toBeVisible();
 
-    // 4. G6B Standalone Chromeless Quick Capture Shell
+    // 4. G6B Standalone Chromeless Quick Capture Shell: voice toggle + real capture submit & persistence
+    const qcToken = await seeder.createToken({
+      name: `qc-shell-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+    const targetServerUrl = baseURL ?? "http://127.0.0.1:3457";
+    await page.evaluate(
+      ({ url, tok }) => {
+        window.localStorage.setItem("inkade:desktop:serverUrl", url);
+        window.localStorage.setItem("inkade:desktop:token", tok);
+        window.localStorage.setItem("inkade:desktop:spaceId", "spc_inbox");
+      },
+      { url: targetServerUrl, tok: qcToken.rawToken },
+    );
+
     await page.goto("/quick-capture?chromeless=1");
-    await expect(page.locator('[data-testid="quick-capture-page-composer"]')).toBeVisible();
+    const qcComposer = page.locator('[data-testid="quick-capture-page-composer"]');
+    await expect(qcComposer).toBeVisible();
     const qcVoiceToggle = page.locator('[data-testid="quick-capture-page-voice-toggle"]');
     await expect(qcVoiceToggle).toBeVisible();
     await qcVoiceToggle.click();
     await expect(page.locator('[data-testid="voice-capture-bar"]')).toBeVisible();
+    await qcVoiceToggle.click();
+    await expect(page.locator('[data-testid="voice-capture-bar"]')).toHaveCount(0);
+
+    const captureText = `无边框快记落库验证-${suffix}`;
+    const qcEditor = qcComposer.locator(".ProseMirror");
+    await expect(qcEditor).toBeVisible();
+    await qcEditor.click();
+    await page.keyboard.insertText(captureText);
+
+    const qcSubmitBtn = page.locator('button[type="submit"]').first();
+    await expect(qcSubmitBtn).toBeEnabled();
+    const [qcCreateRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().endsWith("/api/v1/documents") && res.request().method() === "POST",
+      ),
+      qcSubmitBtn.click(),
+    ]);
+    expect(qcCreateRes.status(), await qcCreateRes.text()).toBe(201);
+    const qcCreatedBody = (await qcCreateRes.json()) as {
+      readonly document: { readonly id: string; readonly contentMarkdown: string };
+    };
+    seeder.trackDocument(qcCreatedBody.document.id);
+    expect(qcCreatedBody.document.contentMarkdown).toContain(captureText);
   });
 });

@@ -1,5 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
-import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+import { expect, test, uniqueSuffix } from "./fixtures.ts";
+import { gotoAndWaitReady, selectSkin, setColorScheme, waitForVisualSettle } from "./helpers/ui.ts";
+
+test.use({ disableAnimations: true });
 
 interface FormattedViolation {
   readonly id: string;
@@ -28,28 +31,6 @@ function summarizeViolations(
   }));
 }
 
-async function setColorScheme(page: import("@playwright/test").Page, dark: boolean): Promise<void> {
-  await page.evaluate((isDark) => {
-    document.documentElement.classList.toggle("dark", isDark);
-    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
-  }, dark);
-  await page.waitForTimeout(150);
-}
-
-async function selectSkin(page: import("@playwright/test").Page, skin: string): Promise<void> {
-  const trigger = page.getByTestId("ui-skin-select-trigger");
-  await expect(trigger).toBeVisible();
-  await trigger.click();
-  const popup = page.getByTestId("ui-skin-select-popup");
-  await expect(popup).toBeVisible();
-  const option = popup.locator(`[data-skin-option="${skin}"]`);
-  await option.scrollIntoViewIfNeeded();
-  await option.click();
-  await expect(popup).toBeHidden();
-  await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", skin);
-  await page.waitForTimeout(150);
-}
-
 /**
  * Ratchet-only ceiling for remaining non-sidebar `label-content-name-mismatch`
  * buttons combining visible text + badge/shortcut where E2E locators match aria-label.
@@ -65,25 +46,17 @@ const RATCHET_RULE_CAPS: Readonly<Record<string, { readonly routes?: readonly st
 test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwright)", () => {
   test("core workspace routes have zero critical/serious WCAG 2.1 AA regressions in light and dark modes", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("a11y");
-    const doc = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `A11y Audit ${suffix}`,
-          contentMarkdown:
-            "# Contrast Gate\n\nBody paragraph verifying readable WCAG AA contrast.\n\n- [ ] Action item\n",
-        },
-      },
-    );
-    expect(doc.status).toBe(201);
-    const docId = doc.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `A11y Audit ${suffix}`,
+      contentMarkdown:
+        "# Contrast Gate\n\nBody paragraph verifying readable WCAG AA contrast.\n\n- [ ] Action item\n",
+    });
+    const docId = doc.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -105,9 +78,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     const failures: Array<{ route: string; theme: string; violations: FormattedViolation[] }> = [];
 
     for (const route of routes) {
-      await page.goto(route, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector("[data-skin]", { timeout: 10_000 });
-      await page.waitForTimeout(450);
+      await gotoAndWaitReady(page, route, page.locator("[data-skin] main").first());
 
       for (const dark of [false, true]) {
         await setColorScheme(page, dark);
@@ -143,9 +114,10 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForSelector('[data-testid="ui-skin-select-trigger"]', { timeout: 10_000 });
-    await page.waitForTimeout(450);
+    const trigger = page.getByTestId("ui-skin-select-trigger");
+    await gotoAndWaitReady(page, "/settings/appearance", trigger);
+    await expect(trigger).toBeEnabled();
+    await waitForVisualSettle(page);
 
     const auditedSkins = ["inkade", "refined", "modern-apple", "linear", "cuicui", "sketch"] as const;
     const failures: Array<{ skin: string; theme: string; violations: FormattedViolation[] }> = [];

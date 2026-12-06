@@ -29,6 +29,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
   test("1. Outline Zoom+Flush, SSE caret preservation, menu nodeId pinning & recursive paste", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p15-outline");
     const docTitle = `大纲回归-${suffix}`;
@@ -39,20 +40,12 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     const textBUpdated = `兄弟B并发更新-${suffix}`;
 
     // Seed Outline document with Parent A -> Child A-1, and Sibling B
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "outline",
-          title: docTitle,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "outline",
+      title: docTitle,
+    });
+    const docId = doc.id;
 
     const nodeARes = await apiJson<{ node: OutlineNodeDto }>(
       request,
@@ -166,8 +159,22 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       outliner.locator(`[data-outline-item][data-node-id="${nodeA1Id}"]`),
     ).toContainText("-光标前-续写");
 
-    // Wait for A-1 edit flush to settle before menu test
-    await page.waitForTimeout(500);
+    // Wait for A-1 edit flush to settle on server before menu test
+    await expect
+      .poll(
+        async () => {
+          const nodesRes = await apiJson<{ nodes: OutlineNodeDto[] }>(
+            request,
+            "GET",
+            `/api/v1/documents/${docId}/nodes`,
+          );
+          return (
+            nodesRes.body.nodes.find((n) => n.id === nodeA1Id)?.contentMarkdown ?? ""
+          );
+        },
+        { timeout: 10_000 },
+      )
+      .toContain("-光标前-续写");
 
     // 1c. Node menu nodeId pinning: open menu on B, externally insert node before B, then toggle todo
     const liveItemB = outliner.locator(`[data-outline-item][data-node-id="${nodeBId}"]`);
@@ -286,6 +293,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
   test("2. Article dirty-draft 409 conflict guard, upload failure toast, toggle </details> code mask, columns & leading --- export", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p15-article");
     const docTitle = `文章回归-${suffix}`;
@@ -323,21 +331,13 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       "",
     ].join("\n");
 
-    const createRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: initialMarkdown,
-        },
-      },
-    );
-    expect(createRes.status).toBe(201);
-    const docId = createRes.body.document.id;
+    const createdDoc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: initialMarkdown,
+    });
+    const docId = createdDoc.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);
@@ -469,6 +469,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
   test("3. Tasks Daily->Anytime badge, Board overdue dueDate column & recurring toggle idempotency", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p15-tasks");
     const today = getTodayLocalDate();
@@ -502,6 +503,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     );
     expect(dailyTaskRes.status).toBe(201);
     const movedNodeId = dailyTaskRes.body.node.id;
+    seeder.trackOutlineNode(movedNodeId);
 
     const patchAnytimeRes = await apiJson<{ node: OutlineNodeDto }>(
       request,
@@ -527,6 +529,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
       },
     );
     expect(overdueRes.status).toBe(201);
+    seeder.trackOutlineNode(overdueRes.body.node.id);
 
     // 3c. Seed a daily recurring task scheduled for today
     const recurRes = await apiJson<{ node: OutlineNodeDto }>(
@@ -544,6 +547,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     );
     expect(recurRes.status).toBe(201);
     const recurNodeId = recurRes.body.node.id;
+    seeder.trackOutlineNode(recurNodeId);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -586,6 +590,9 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
         item.node.checked === false,
     );
     expect(successorsAfterFirst).toHaveLength(1);
+    if (successorsAfterFirst[0]) {
+      seeder.trackOutlineNode(successorsAfterFirst[0].node.id);
+    }
     expect(successorsAfterFirst[0]?.node.scheduledDate).toBe(tomorrow);
 
     // Switch to 已完成 to uncheck original task, then switch back to 未完成 / 全部 and re-check
@@ -626,6 +633,7 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
   test("4. Daily approval 500 rollback, Inbox error vs Inbox Zero, deepLink sanitization & Trash lossless pagination", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p15-ctrl");
     const today = getTodayLocalDate();
@@ -639,28 +647,20 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
     expect(dailyRes.status).toBe(200);
     const dailyDocId = dailyRes.body.document.id;
 
-    const approvalBindingRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: dailyDocId,
-          adeKind: "bb",
-          externalThreadId: `ext-apr500-${suffix}`,
-          title: `审批回滚验证-${suffix}`,
-          status: "waiting_input",
-          pendingApproval: {
-            id: `apr500-${suffix}`,
-            action: `执行高风险变更-${suffix}`,
-            risk: "medium",
-            expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-          },
-        },
+    const approvalBinding = await seeder.createBinding({
+      documentId: dailyDocId,
+      adeKind: "bb",
+      externalThreadId: `ext-apr500-${suffix}`,
+      title: `审批回滚验证-${suffix}`,
+      status: "waiting_input",
+      pendingApproval: {
+        id: `apr500-${suffix}`,
+        action: `执行高风险变更-${suffix}`,
+        risk: "medium",
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
       },
-    );
-    expect(approvalBindingRes.status).toBe(201);
-    const approvalBindingId = approvalBindingRes.body.binding.id;
+    });
+    const approvalBindingId = approvalBinding.id;
 
     try {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -805,108 +805,102 @@ test.describe("PR-15: Wave 1-4 Core Remediation E2E Regressions", () => {
 
     await page.unroute("**/api/v1/thread-bindings*");
 
-    // 4d. Trash lossless pagination across restore (4 items, pageSize 2: t1 restored -> Load More -> t2, t3, t4 all present)
-    const makeTrashedDoc = (idx: number) => ({
-      id: `doc_trash_${idx}_${suffix}`,
-      spaceId: "spc_research",
-      kind: "article",
-      title: `废纸篓文档-${idx}-${suffix}`,
-      slug: `trash-${idx}-${suffix}`,
-      excerpt: "",
-      tags: [],
-      properties: {},
-      pinned: false,
-      unreadAgentUpdate: false,
-      dailyDate: null,
-      version: 1,
-      trashedAt: nowIso,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    });
-    let trashedStore = [
-      makeTrashedDoc(1),
-      makeTrashedDoc(2),
-      makeTrashedDoc(3),
-      makeTrashedDoc(4),
+    // 4d. Trash lossless pagination across restore using real seeded SQLite documents and real backend pagination
+    const seededTrashIds = new Set<string>();
+    for (let idx = 1; idx <= 4; idx += 1) {
+      const created = await seeder.createDocument({
+        spaceId: "spc_research",
+        kind: "article",
+        title: `废纸篓文档-${idx}-${suffix}`,
+        contentMarkdown: `# 废纸篓文档-${idx}-${suffix}\n\n验证真实后端分页与无损恢复。`,
+      });
+      const trashRes = await apiJson(request, "POST", `/api/v1/documents/${created.id}/trash`);
+      expect(trashRes.status).toBe(200);
+      seededTrashIds.add(created.id);
+    }
+
+    // Read real backend ordering (trashedAt DESC, id ASC) so assertions match SQLite's exact pages
+    const orderedTrashRes = await apiJson<{
+      documents: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+    }>(request, "GET", "/api/v1/documents?trashedOnly=true&limit=20&offset=0");
+    expect(orderedTrashRes.status).toBe(200);
+    const orderedSeeded = orderedTrashRes.body.documents.filter((d) => seededTrashIds.has(d.id));
+    expect(orderedSeeded).toHaveLength(4);
+    const [firstTrash, secondTrash, thirdTrash, fourthTrash] = orderedSeeded as [
+      { readonly id: string; readonly title: string },
+      { readonly id: string; readonly title: string },
+      { readonly id: string; readonly title: string },
+      { readonly id: string; readonly title: string },
     ];
 
-    await page.route(/\/api\/v1\/documents(?:\/|\?|$)/, async (route) => {
+    // Clamp only `limit=2` on the live backend query so real SQLite pagination + overlap rewind execute end-to-end
+    await page.route(/\/api\/v1\/documents(?:\?|$)/, async (route) => {
       const reqUrl = new URL(route.request().url());
       if (route.request().method() === "GET" && reqUrl.searchParams.get("trashedOnly") === "true") {
-        const offset = Number(reqUrl.searchParams.get("offset") ?? "0");
-        const pageSlice = trashedStore.slice(offset, offset + 2);
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            documents: pageSlice,
-            total: trashedStore.length,
-            hasMore: offset + pageSlice.length < trashedStore.length,
-          }),
-        });
-      }
-      if (
-        route.request().method() === "POST" &&
-        reqUrl.pathname.endsWith("/restore")
-      ) {
-        const restoredId = reqUrl.pathname.split("/").slice(-2, -1)[0] ?? "";
-        const targetDoc = trashedStore.find((d) => d.id === restoredId);
-        trashedStore = trashedStore.filter((d) => d.id !== restoredId);
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            document: { ...(targetDoc ?? makeTrashedDoc(1)), trashedAt: null },
-          }),
-        });
+        reqUrl.searchParams.set("limit", "2");
+        return route.continue({ url: reqUrl.toString() });
       }
       return route.continue();
     });
 
-    await page.goto("/trash");
-    const trashContainer = page.getByTestId("trash-body-container");
-    await expect(trashContainer.getByText(`废纸篓文档-1-${suffix}`)).toBeVisible();
-    await expect(trashContainer.getByText(`废纸篓文档-2-${suffix}`)).toBeVisible();
-    await expect(trashContainer.getByText(`废纸篓文档-3-${suffix}`)).toHaveCount(0);
+    try {
+      await page.goto("/trash");
+      const trashContainer = page.getByTestId("trash-body-container");
+      await expect(trashContainer.getByText(firstTrash.title)).toBeVisible();
+      await expect(trashContainer.getByText(secondTrash.title)).toBeVisible();
+      await expect(trashContainer.getByText(thirdTrash.title)).toHaveCount(0);
 
-    // Restore t1
-    const t1Row = trashContainer.locator("div.rounded-lg", { hasText: `废纸篓文档-1-${suffix}` }).first();
-    await t1Row.getByRole("button", { name: "恢复" }).click();
-    await expect(trashContainer.getByText(`废纸篓文档-1-${suffix}`)).toHaveCount(0);
+      // Restore firstTrash against the real backend
+      const t1Row = trashContainer
+        .locator("div")
+        .filter({ hasText: firstTrash.title })
+        .filter({ has: page.getByRole("button", { name: "恢复" }) })
+        .last();
+      const [restoreRes] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url().includes(`/api/v1/documents/${firstTrash.id}/restore`) &&
+            r.request().method() === "POST",
+        ),
+        t1Row.getByRole("button", { name: "恢复" }).click(),
+      ]);
+      expect(restoreRes.status()).toBe(200);
+      await expect(trashContainer.getByText(firstTrash.title)).toHaveCount(0);
 
-    // Load more -> t2, t3, and t4 are all present without skipping boundary rows
-    await page.getByRole("button", { name: "加载更多" }).click();
-    await expect(trashContainer.getByText(`废纸篓文档-2-${suffix}`)).toBeVisible();
-    await expect(trashContainer.getByText(`废纸篓文档-3-${suffix}`)).toBeVisible();
-    await expect(trashContainer.getByText(`废纸篓文档-4-${suffix}`)).toBeVisible();
+      const restoredCheck = await apiJson<{ document: { trashedAt: string | null } }>(
+        request,
+        "GET",
+        `/api/v1/documents/${firstTrash.id}`,
+      );
+      expect(restoredCheck.status).toBe(200);
+      expect(restoredCheck.body.document.trashedAt).toBeNull();
 
-    await page.unroute(/\/api\/v1\/documents(?:\/|\?|$)/);
+      // Load more -> real backend pagination returns remaining rows without skipping boundary row (thirdTrash)
+      await page.getByRole("button", { name: "加载更多" }).click();
+      await expect(trashContainer.getByText(secondTrash.title)).toBeVisible();
+      await expect(trashContainer.getByText(thirdTrash.title)).toBeVisible();
+      await expect(trashContainer.getByText(fourthTrash.title)).toBeVisible();
+    } finally {
+      await page.unroute(/\/api\/v1\/documents(?:\?|$)/);
+    }
   });
 
   test("5. ViewErrorBoundary resets when URL query parameters change on the same pathname", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p15-eb");
     const okTag = `oktag-${suffix}`;
     const crashTag = `crashtag-${suffix}`;
     const okDocTitle = `正常文档-${suffix}`;
 
-    const okDocRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: okDocTitle,
-          tags: [okTag],
-          contentMarkdown: `# ${okDocTitle}\n\n恢复后正常渲染内容。`,
-        },
-      },
-    );
-    expect(okDocRes.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: okDocTitle,
+      tags: [okTag],
+      contentMarkdown: `# ${okDocTitle}\n\n恢复后正常渲染内容。`,
+    });
 
     // Trigger a genuine render error inside LibraryView only when querying crashTag
     await page.route(/\/api\/v1\/documents(?:\?|$)/, (route) => {

@@ -10,6 +10,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
   test("1. Daily Studio: AwaySummaryCard, ConflictRadarBanner, ApprovalCard + Undo, Agent Steering & AgentComposerPanel", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("daily-v35");
     const today = getTodayLocalDate();
@@ -24,116 +25,77 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const dailyDocId = dailyRes.body.document.id;
 
     // Seed an article to test @ mention pills inside AgentComposerPanel
-    const refDocRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `架构上下文-${suffix}`,
-          contentMarkdown: `# 架构上下文-${suffix}\n\n用于验证 @ 引用胶囊与派发预览。`,
-        },
-      },
-    );
-    expect(refDocRes.status).toBe(201);
-    const refDocId = refDocRes.body.document.id;
+    const refDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `架构上下文-${suffix}`,
+      contentMarkdown: `# 架构上下文-${suffix}\n\n用于验证 @ 引用胶囊与派发预览。`,
+    });
+    const refDocId = refDoc.id;
 
     // Seed waiting_input (with pendingApproval), running (same doc -> triggers ConflictRadarBanner),
     // failed, and completed bindings so AwaySummaryCard renders all categories cleanly.
     const approvalExpires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-    const waitRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: dailyDocId,
-          adeKind: "paseo",
-          externalThreadId: `ext-wait-${suffix}`,
-          title: `同步主题令牌至移动端-${suffix}`,
-          status: "waiting_input",
-          pendingApproval: {
-            id: `apr-${suffix}`,
-            action: `写入主色板与间距令牌-${suffix}`,
-            risk: "medium",
-            diffPreview: {
-              oldSnippet: "--surface-dim: #F2EFEA",
-              newSnippet: "--surface-dim: #ECEAE4",
-            },
-            expiresAt: approvalExpires,
-          },
+    const waitBinding = await seeder.createBinding({
+      documentId: dailyDocId,
+      adeKind: "paseo",
+      externalThreadId: `ext-wait-${suffix}`,
+      title: `同步主题令牌至移动端-${suffix}`,
+      status: "waiting_input",
+      pendingApproval: {
+        id: `apr-${suffix}`,
+        action: `写入主色板与间距令牌-${suffix}`,
+        risk: "medium",
+        diffPreview: {
+          oldSnippet: "--surface-dim: #F2EFEA",
+          newSnippet: "--surface-dim: #ECEAE4",
         },
+        expiresAt: approvalExpires,
       },
-    );
-    expect(waitRes.status).toBe(201);
-    const waitBindingId = waitRes.body.binding.id;
+    });
+    const waitBindingId = waitBinding.id;
 
-    const runRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: dailyDocId,
-          adeKind: "bb",
-          externalThreadId: `ext-run-${suffix}`,
-          title: `校对流式排版动效-${suffix}`,
-          status: "running",
-          progressSteps: [
-            {
-              id: `stp1-${suffix}`,
-              label: "扫描动效 Token 定义",
-              status: "completed",
-              durationMs: 180,
-              sources: [{ label: "CSS", kind: "style" }],
-            },
-            {
-              id: `stp2-${suffix}`,
-              label: "核查滚动渐隐层次",
-              status: "running",
-              sources: [{ label: "TSX", kind: "code" }],
-            },
-          ],
-        },
-      },
-    );
-    expect(runRes.status).toBe(201);
-
-    const failRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: refDocId,
-          adeKind: "cindy",
-          externalThreadId: `ext-fail-${suffix}`,
-          title: `剪藏解析超时-${suffix}`,
-          status: "failed",
-          lastSummary: "网页抓取超时",
-        },
-      },
-    );
-    expect(failRes.status).toBe(201);
-
-    const doneRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: refDocId,
-          adeKind: "bb",
-          externalThreadId: `ext-done-${suffix}`,
-          title: `摘要梳理完成-${suffix}`,
+    const runBinding = await seeder.createBinding({
+      documentId: dailyDocId,
+      adeKind: "bb",
+      externalThreadId: `ext-run-${suffix}`,
+      title: `校对流式排版动效-${suffix}`,
+      status: "running",
+      progressSteps: [
+        {
+          id: `stp1-${suffix}`,
+          label: "扫描动效 Token 定义",
           status: "completed",
-          lastSummary: "已完成结构化输出",
+          durationMs: 180,
+          sources: [{ label: "CSS", kind: "style" }],
         },
-      },
-    );
-    expect(doneRes.status).toBe(201);
+        {
+          id: `stp2-${suffix}`,
+          label: "核查滚动渐隐层次",
+          status: "running",
+          sources: [{ label: "TSX", kind: "code" }],
+        },
+      ],
+    });
+    const runBindingId = runBinding.id;
+
+    await seeder.createBinding({
+      documentId: refDocId,
+      adeKind: "cindy",
+      externalThreadId: `ext-fail-${suffix}`,
+      title: `剪藏解析超时-${suffix}`,
+      status: "failed",
+      lastSummary: "网页抓取超时",
+    });
+
+    await seeder.createBinding({
+      documentId: refDocId,
+      adeKind: "bb",
+      externalThreadId: `ext-done-${suffix}`,
+      title: `摘要梳理完成-${suffix}`,
+      status: "completed",
+      lastSummary: "已完成结构化输出",
+    });
 
     // Pre-seed last-visit timestamp to 2 hours ago before opening /daily
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
@@ -190,10 +152,28 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(composerInput).toBeVisible();
     await composerInput.click();
     await page.keyboard.insertText(`梳理本次控制面板结构-${suffix}`);
-    await composer.getByRole("button", { name: /派发线程/ }).click();
+    const [dispatchRes] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().endsWith("/api/v1/thread-bindings") && r.request().method() === "POST",
+      ),
+      composer.getByRole("button", { name: /派发线程/ }).click(),
+    ]);
+    expect(dispatchRes.status(), await dispatchRes.text()).toBe(201);
+    const dispatchBody = (await dispatchRes.json()) as {
+      readonly binding: {
+        readonly id: string;
+        readonly documentId: string;
+        readonly title: string;
+        readonly lastSummary: string | null;
+      };
+    };
+    seeder.trackBinding(dispatchBody.binding.id);
+    expect([dailyDocId, refDocId]).toContain(dispatchBody.binding.documentId);
+    expect(dispatchBody.binding.title).toContain(`梳理本次控制面板结构-${suffix}`);
+    expect(dispatchBody.binding.lastSummary ?? "").toContain(`架构上下文-${suffix}`);
     await expect(composerInput).toHaveText(/^\s*$/);
 
-    // 5) Toggle Focus Rail -> Agent Steering queued submission on running binding
+    // 5) Toggle Focus Rail -> Agent Steering queued submission on running binding + reload persistence
     await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
     const focusRail = page.getByTestId("daily-focus-rail");
     await expect(focusRail).toBeVisible();
@@ -202,11 +182,30 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     const steerInput = focusRail.getByPlaceholder("发送引导指令给运行中的 Agent…").first();
     await expect(steerInput).toBeVisible();
     await steerInput.fill(`优先验证微脉冲降级-${suffix}`);
-    await focusRail.getByRole("button", { name: "发送" }).first().click();
+    const [steerRes] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().includes(`/api/v1/thread-bindings/${runBindingId}/steer`) &&
+          r.request().method() === "POST",
+      ),
+      focusRail.getByRole("button", { name: "发送" }).first().click(),
+    ]);
+    expect(steerRes.status(), await steerRes.text()).toBe(200);
     await expect(focusRail).toContainText(`优先验证微脉冲降级-${suffix}`);
 
+    // Verify both dispatched binding and steering note persisted in backend and survive page reload
+    await page.reload();
+    await expect(page.locator(".inkade-pm-outliner .ProseMirror")).toBeVisible();
+    const persistedDispatch = await apiJson<{
+      binding: { id: string; documentId: string; title: string; lastSummary: string | null };
+    }>(request, "GET", `/api/v1/thread-bindings/${dispatchBody.binding.id}`);
+    expect(persistedDispatch.status).toBe(200);
+    expect(persistedDispatch.body.binding.lastSummary ?? "").toContain(`架构上下文-${suffix}`);
+    // daily.focusRailOpen persists across reload, so Focus Rail stays open automatically
+    await expect(page.getByTestId("daily-focus-rail")).toContainText(`优先验证微脉冲降级-${suffix}`);
+
     // 6) Navigate from Quiet Triage Strip to Unified Linear Inbox -> Approval + Undo & Conflict Radar
-    await quietStrip.getByRole("button", { name: "去 Inbox 处理" }).click();
+    await page.getByTestId("daily-quiet-triage-strip").getByRole("button", { name: "去 Inbox 处理" }).click();
     await expect(page).toHaveURL(/\/inbox/);
 
     const approvalQueueRow = page
@@ -239,56 +238,36 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
       .first();
     await expect(failedQueueRow).toBeVisible();
 
-    // Clean up seeded active conflict bindings so subsequent tests stay crisp
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${waitBindingId}`, {
-      data: { status: "archived" },
-    });
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${runRes.body.binding.id}`, {
-      data: { status: "archived" },
-    });
+    // Verify seeded wait binding exists cleanly; seeder deletes all bindings automatically in finally
+    expect(waitBindingId).toMatch(/^bnd_/);
   });
 
   test("2. Threads Control Room Conflict Mode & Cross-Document Review Center (J/K/Y/N/Z)", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("review-threads");
 
     // Create scoped agent token to produce genuine agent-authored revisions (`unreadAgentUpdate = true`)
-    const tokenRes = await apiJson<{ rawToken: string; token: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/tokens",
-      {
-        data: {
-          name: `Agent Review Bot-${suffix}`,
-          scope: {
-            permission: "write",
-            spaceIds: ["spc_research"],
-            includeDescendants: true,
-            denyHardDelete: true,
-          },
-        },
+    const tokenCreated = await seeder.createToken({
+      name: `Agent Review Bot-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
-    );
-    expect(tokenRes.status).toBe(201);
-    const agentSecret = tokenRes.body.rawToken;
+    });
+    const agentSecret = tokenCreated.rawToken;
 
-    const docRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `跨文档审阅样本-${suffix}`,
-          contentMarkdown: `# 审阅标题\n\n原始段落一 alpha。\n\n原始段落二 beta。`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `跨文档审阅样本-${suffix}`,
+      contentMarkdown: `# 审阅标题\n\n原始段落一 alpha。\n\n原始段落二 beta。`,
+    });
+    const docId = doc.id;
 
     // Agent updates doc producing v2 + unreadAgentUpdate: true
     const patchRes = await apiJson<{ document: { version: number; unreadAgentUpdate: boolean } }>(
@@ -299,7 +278,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
         token: agentSecret,
         data: {
           contentMarkdown: `# 审阅标题\n\nAgent 建议段落一 alpha-updated。\n\nAgent 建议段落二 beta-updated。`,
-          baseVersion: docRes.body.document.version,
+          baseVersion: doc.version,
           changeSummary: `Agent 优化表述-${suffix}`,
         },
       },
@@ -308,26 +287,20 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     expect(patchRes.body.document.unreadAgentUpdate).toBe(true);
 
     // Seed two active bindings on the same document so /threads Conflict Radar displays conflict
-    const b1 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
-      data: {
-        documentId: docId,
-        adeKind: "bb",
-        externalThreadId: `conflict-1-${suffix}`,
-        title: `并发线程 A-${suffix}`,
-        status: "running",
-      },
+    await seeder.createBinding({
+      documentId: docId,
+      adeKind: "bb",
+      externalThreadId: `conflict-1-${suffix}`,
+      title: `并发线程 A-${suffix}`,
+      status: "running",
     });
-    const b2 = await apiJson<{ binding: { id: string } }>(request, "POST", "/api/v1/thread-bindings", {
-      data: {
-        documentId: docId,
-        adeKind: "paseo",
-        externalThreadId: `conflict-2-${suffix}`,
-        title: `并发线程 B-${suffix}`,
-        status: "waiting_input",
-      },
+    await seeder.createBinding({
+      documentId: docId,
+      adeKind: "paseo",
+      externalThreadId: `conflict-2-${suffix}`,
+      title: `并发线程 B-${suffix}`,
+      status: "waiting_input",
     });
-    expect(b1.status).toBe(201);
-    expect(b2.status).toBe(201);
 
     await page.setViewportSize({ width: 1440, height: 920 });
     await page.goto("/threads");
@@ -358,58 +331,35 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await page.keyboard.press("z");
     await page.keyboard.press("n");
     await page.getByRole("button", { name: "标为已阅并继续" }).click();
-
-    // Clean up bindings
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${b1.body.binding.id}`, {
-      data: { status: "archived" },
-    });
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${b2.body.binding.id}`, {
-      data: { status: "archived" },
-    });
   });
 
   test("3. Settings Governance: Typeset & Motion persistence, BucketMeter, AutonomyDial, AgentLedgerRow rollback & HoldConfirmButton", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("gov-v35");
 
     // Seed an article with multiple revisions by a write token so AgentLedgerRow shows v1->v2 and v2->v3 cascade
-    const tokRes = await apiJson<{ rawToken: string; token: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/tokens",
-      {
-        data: {
-          name: `Governance Token-${suffix}`,
-          scope: {
-            permission: "write",
-            spaceIds: ["spc_research"],
-            includeDescendants: true,
-            denyHardDelete: true,
-          },
-        },
+    const tokCreated = await seeder.createToken({
+      name: `Governance Token-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
-    );
-    expect(tokRes.status).toBe(201);
-    const tokenSecret = tokRes.body.rawToken;
-    const tokenId = tokRes.body.token.id;
+    });
+    const tokenSecret = tokCreated.rawToken;
+    const tokenId = tokCreated.token.id;
 
-    const docRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `可逆账本演示文档-${suffix}`,
-          contentMarkdown: `# 初始版本 v1\n\n第一版基础段落。`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `可逆账本演示文档-${suffix}`,
+      contentMarkdown: `# 初始版本 v1\n\n第一版基础段落。`,
+    });
+    const docId = doc.id;
 
     const p2 = await apiJson<{ document: { version: number } }>(
       request,
@@ -419,7 +369,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
         token: tokenSecret,
         data: {
           contentMarkdown: `# 修订版本 v2\n\n新增中间件结构定义。`,
-          baseVersion: docRes.body.document.version,
+          baseVersion: doc.version,
           changeSummary: `v2 结构定义-${suffix}`,
         },
       },
@@ -517,14 +467,18 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(targetHoldBtn).toBeVisible();
     // Scroll into vertical center so fixed bottom-right toasts cannot occlude pointer hits
     await targetHoldBtn.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.clock.install();
     const box = await targetHoldBtn.boundingBox();
     expect(box).not.toBeNull();
     if (box) {
-      // Early release after 300ms must cancel cleanly
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.waitForTimeout(300);
-      await page.mouse.up();
+      // Early release after 300ms (<1500ms) must cancel cleanly
+      await targetHoldBtn.focus();
+      await page.keyboard.down("Space");
+      await expect(targetHoldBtn).toHaveAttribute("data-holding", "true");
+      await page.clock.runFor(300);
+      await page.keyboard.up("Space");
+      await page.clock.runFor(400);
+      await expect(targetHoldBtn).not.toHaveAttribute("data-holding", "true");
       const stillActive = await apiJson<{ tokens: Array<{ id: string; revokedAt: string | null }> }>(
         request,
         "GET",
@@ -534,13 +488,13 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
       expect(tokenRow?.revokedAt).toBeNull();
 
       // Hold past 1500ms triggers actual revocation
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await targetHoldBtn.focus();
       const [revokeRes] = await Promise.all([
         page.waitForResponse((r) => r.url().includes(`/api/v1/tokens/${tokenId}/revoke`)),
         (async () => {
-          await page.mouse.down();
-          await page.waitForTimeout(1750);
-          await page.mouse.up();
+          await page.keyboard.down("Space");
+          await page.clock.runFor(1650);
+          await page.keyboard.up("Space");
         })(),
       ]);
       expect(revokeRes.status()).toBe(200);
@@ -557,45 +511,39 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
   test("4. PublicSharePage: reading progress bar and heading TOC navigation", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("share-v35");
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `公开分享阅读节奏-${suffix}`,
-          contentMarkdown: [
-            `# 公开分享阅读节奏-${suffix}`,
-            "",
-            "## 第一章 背景与动机",
-            "第一章节长文内容。".repeat(30),
-            "",
-            "## 第二章 流式安全排版",
-            "第二章节长文内容。".repeat(30),
-            "",
-            "## 第三章 收尾验证",
-            "第三章节长文内容。".repeat(30),
-          ].join("\n"),
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `公开分享阅读节奏-${suffix}`,
+      contentMarkdown: [
+        `# 公开分享阅读节奏-${suffix}`,
+        "",
+        "## 第一章 背景与动机",
+        "第一章节长文内容。".repeat(30),
+        "",
+        "## 第二章 流式安全排版",
+        "第二章节长文内容。".repeat(30),
+        "",
+        "## 第三章 收尾验证",
+        "第三章节长文内容。".repeat(30),
+      ].join("\n"),
+    });
 
-    const shareRes = await apiJson<{ shareLink: { token: string } }>(
+    const shareRes = await apiJson<{ shareLink: { id: string; token: string } }>(
       request,
       "POST",
       "/api/v1/share-links",
       {
         data: {
-          documentId: docRes.body.document.id,
+          documentId: doc.id,
         },
       },
     );
     expect(shareRes.status).toBe(201);
+    seeder.trackShare(shareRes.body.shareLink.id);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(`/share/${shareRes.body.shareLink.token}`);
@@ -612,15 +560,17 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
   test("5. Quiet Autonomy: Tasks Inbox isolation, Digest Undo Batch & Blocking Question", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("p40-ui");
     const taskTitle = `静默自治待办验证-${suffix}`;
 
     // 1) Create a task so Tasks Inbox backing document is ensured, then verify system doc isolation
-    const taskRes = await apiJson(request, "POST", "/api/v1/tasks", {
+    const taskRes = await apiJson<{ node: { id: string } }>(request, "POST", "/api/v1/tasks", {
       data: { title: taskTitle, priority: "p2" },
     });
     expect(taskRes.status).toBe(201);
+    seeder.trackOutlineNode(taskRes.body.node.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -636,36 +586,25 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     await expect(page.locator("aside")).not.toContainText("Tasks Inbox");
 
     // 2) Agent writes quietly under shared X-Inkade-Batch-Id -> Digest card supports 1-click Undo Batch
-    const tokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `quiet-e2e-${suffix}`,
-        scope: {
-          permission: "write",
-          spaceIds: ["spc_research"],
-          includeDescendants: true,
-          denyHardDelete: true,
-        },
+    const agentTok = await seeder.createToken({
+      name: `quiet-e2e-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
     });
-    expect(tokenRes.status).toBe(201);
-    const agentToken = tokenRes.body.rawToken;
+    const agentToken = agentTok.rawToken;
 
     const targetTitle = `静默整批测试-${suffix}`;
-    const docRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: targetTitle,
-          contentMarkdown: `# ${targetTitle}\n\n原始内容基线 alpha。\n`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: targetTitle,
+      contentMarkdown: `# ${targetTitle}\n\n原始内容基线 alpha。\n`,
+    });
+    const docId = doc.id;
 
     const batchId = `bat_e2e_${suffix}`;
     const patchRes = await request.patch(`/api/v1/documents/${docId}`, {
@@ -675,7 +614,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
       },
       data: {
         contentMarkdown: `# ${targetTitle}\n\nAgent 静默写入内容 beta。\n`,
-        expectedVersion: docRes.body.document.version,
+        expectedVersion: doc.version,
         changeSummary: `Quiet batch write ${suffix}`,
       },
     });
@@ -712,6 +651,7 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
     });
     expect(decisionRes.status()).toBe(201);
     const decisionBody = (await decisionRes.json()) as { binding: { id: string } };
+    seeder.trackBinding(decisionBody.binding.id);
 
     await page.goto("/inbox?tab=exceptions");
     const qRow = page
@@ -734,9 +674,5 @@ test.describe("Phase 17-20: V3.5 Agent Control Plane, Motion & Governance", () =
         return res.body.binding.pendingApproval?.decision ?? null;
       })
       .toBe("approved");
-
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${decisionBody.binding.id}`, {
-      data: { status: "archived" },
-    });
   });
 });

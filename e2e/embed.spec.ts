@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+import { waitForTwoFrames } from "./helpers/ui.ts";
 
 let cachedEmbedHostBundle: string | null = null;
 function getEmbedHostBundle(): string {
@@ -195,24 +196,18 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
   test("1. Chrome trimming URL params, dark/compact/readonly modes, session persistence across navigation, and ?embed=0 reset", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("emb");
     const docTitle = `EmbedTrimDoc-${suffix}`;
-    const createRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: `# ${docTitle}\n\nParagraph for embed verification.\n`,
-        },
-      },
-    );
-    expect(createRes.status).toBe(201);
-    const docId = createRes.body.document.id;
+    const originalBody = `# ${docTitle}\n\nParagraph for embed verification.\n`;
+    const createdDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: originalBody,
+    });
+    const docId = createdDoc.id;
 
     await page.setViewportSize({ width: 1366, height: 860 });
     await page.goto("/library?embed=1&hide=sidebar,topbar,mobileNav");
@@ -230,12 +225,41 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
     await expect(page.locator('[data-slot="app-topbar"]')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.embed)).toBe("true");
 
-    // chrome=none + theme=dark + density=compact + readonly=1
-    await page.goto(`/docs/${docId}?embed=1&chrome=none&theme=dark&density=compact&readonly=1`);
-    await expect(page.getByText("Paragraph for embed verification.")).toBeVisible();
-    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
-    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.density)).toBe("compact");
-    await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
+    // chrome=none + theme=dark + density=compact + readonly=1: verify editor is non-editable and emits zero PATCHes
+    let readonlyPatchCount = 0;
+    const onRequest = (req: import("@playwright/test").Request) => {
+      if (req.method() === "PATCH" && req.url().includes(`/api/v1/documents/${docId}`)) {
+        readonlyPatchCount += 1;
+      }
+    };
+    page.on("request", onRequest);
+    try {
+      await page.goto(`/docs/${docId}?embed=1&chrome=none&theme=dark&density=compact&readonly=1`);
+      const readonlyParagraph = page.getByText("Paragraph for embed verification.");
+      await expect(readonlyParagraph).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(true);
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.density)).toBe("compact");
+      await expect(page.locator('[data-slot="app-inspector"]')).toHaveCount(0);
+
+      // Must not mount any writable contenteditable editor or save button
+      await expect(page.locator('.ProseMirror[contenteditable="true"]')).toHaveCount(0);
+      await expect(page.locator('[data-testid="document-inline-title"][contenteditable="true"]')).toHaveCount(0);
+      await readonlyParagraph.click();
+      await page.keyboard.type("RO_MUTATION_SHOULD_FAIL");
+      await waitForTwoFrames(page);
+      await expect(page.locator("body")).not.toContainText("RO_MUTATION_SHOULD_FAIL");
+      expect(readonlyPatchCount).toBe(0);
+
+      const serverDoc = await apiJson<{ document: { contentMarkdown: string } }>(
+        request,
+        "GET",
+        `/api/v1/documents/${docId}`,
+      );
+      expect(serverDoc.status).toBe(200);
+      expect(serverDoc.body.document.contentMarkdown).not.toContain("RO_MUTATION_SHOULD_FAIL");
+    } finally {
+      page.off("request", onRequest);
+    }
 
     // chrome=minimal -> sidebar hidden, topbar visible
     await page.goto("/daily?embed=1&chrome=minimal&theme=dark");
@@ -252,6 +276,7 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
   test("2. Reverse proxy /proxy/inkade subpath, X-Forwarded-Prefix, zero SW registration, and embedTicket single-use exchange", async ({
     page,
     request,
+    seeder,
     baseURL,
   }) => {
     const suffix = uniqueSuffix("proxy");
@@ -263,30 +288,22 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
     });
 
     try {
-      const tokenRes = await apiJson<{ rawToken: string }>(
-        request,
-        "POST",
-        "/api/v1/tokens",
-        {
-          data: {
-            name: `Proxy Embed ${suffix}`,
-            scope: {
-              permission: "write",
-              spaceIds: "*",
-              includeDescendants: true,
-              denyHardDelete: true,
-            },
-          },
+      const tokenCreated = await seeder.createToken({
+        name: `Proxy Embed ${suffix}`,
+        scope: {
+          permission: "write",
+          spaceIds: "*",
+          includeDescendants: true,
+          denyHardDelete: true,
         },
-      );
-      expect(tokenRes.status).toBe(201);
+      });
 
       const ticketRes = await apiJson<{ ticket: string }>(
         request,
         "POST",
         "/api/v1/auth/embed-ticket",
         {
-          token: tokenRes.body.rawToken,
+          token: tokenCreated.rawToken,
         },
       );
       expect(ticketRes.status).toBe(201);
@@ -324,26 +341,18 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
 
   test("3. Iframe postMessage inkade.embed.v1 handshake, host.navigate, host.theme_changed, and spawn_thread delegation", async ({
     page,
-    request,
+    seeder,
     baseURL,
   }) => {
     const suffix = uniqueSuffix("bridge");
     const docTitle = `BridgeDoc-${suffix}`;
-    const createRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: `# ${docTitle}\n\nHost bridge dispatch body.\n`,
-        },
-      },
-    );
-    expect(createRes.status).toBe(201);
-    const docId = createRes.body.document.id;
+    const createdDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: `# ${docTitle}\n\nHost bridge dispatch body.\n`,
+    });
+    const docId = createdDoc.id;
 
     const appOrigin = baseURL ?? "http://127.0.0.1:3457";
     const host = await startHostFrameServer(

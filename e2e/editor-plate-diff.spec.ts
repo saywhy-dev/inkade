@@ -1,64 +1,50 @@
 import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { selectTextRange } from "./helpers/ui.ts";
 
 test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & Agent Diff", () => {
   test("Modeless direct editing, seamless inline title, categorized Slash menu, Table/Mermaid/Math/Toggle roundtrip, Floating BubbleMenu, Cmd+J ADE dispatch, Agent Diff, and Split Pane", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("ed");
     const mainTitle = `企业级编辑器测试-${suffix}`;
     const updatedTitle = `原地编辑新标题-${suffix}`;
     const refTitle = `分屏参考文档-${suffix}`;
 
-    const refDoc = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: refTitle,
-          contentMarkdown: `# ${refTitle}\n\n这是右侧分屏对照的参考资料段落。\n`,
-          tags: ["ref"],
-        },
-      },
-    );
-    expect(refDoc.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: refTitle,
+      contentMarkdown: `# ${refTitle}\n\n这是右侧分屏对照的参考资料段落。\n`,
+      tags: ["ref"],
+    });
 
-    const mainDoc = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: mainTitle,
-          contentMarkdown: [
-            `# ${mainTitle}`,
-            "",
-            "## Executive Summary",
-            "",
-            "这里是一段用于选中测试的原始正文内容。",
-            "",
-            "block-slot-1",
-            "",
-            "block-slot-2",
-            "",
-            "block-slot-3",
-            "",
-            "block-slot-4",
-            "",
-            "block-slot-5",
-            "",
-          ].join("\n"),
-          tags: ["editor"],
-        },
-      },
-    );
-    expect(mainDoc.status).toBe(201);
-    const mainDocId = mainDoc.body.document.id;
+    const mainDoc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: mainTitle,
+      contentMarkdown: [
+        `# ${mainTitle}`,
+        "",
+        "## Executive Summary",
+        "",
+        "这里是一段用于选中测试的原始正文内容。",
+        "",
+        "block-slot-1",
+        "",
+        "block-slot-2",
+        "",
+        "block-slot-3",
+        "",
+        "block-slot-4",
+        "",
+        "block-slot-5",
+        "",
+      ].join("\n"),
+      tags: ["editor"],
+    });
+    const mainDocId = mainDoc.id;
 
     await page.goto(`/docs/${mainDocId}`);
 
@@ -126,20 +112,11 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
 
     // 4. Selection Floating BubbleMenu + static toolbar toggle + Cmd+J honest ADE dispatch menu
     const selectTargetPhrase = async () => {
-      await pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first().evaluate((p) => {
-        const textNode = p.firstChild;
-        if (!textNode) throw new Error("No text node in paragraph");
-        const text = textNode.textContent ?? "";
-        const start = text.indexOf("选中测试");
-        const range = document.createRange();
-        range.setStart(textNode, Math.max(0, start));
-        range.setEnd(textNode, Math.max(4, start + 4));
-        const sel = window.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(range);
-      });
+      await selectTextRange(
+        pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first(),
+        "选中测试",
+      );
       await pm.focus();
-      await pm.dispatchEvent("mouseup");
     };
     await selectTargetPhrase();
 
@@ -181,19 +158,16 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
     await expect(pm.locator("table")).toBeVisible();
 
     // 5. Agent-authored revision via Scoped Agent Token + /mcp patch_document_section
-    const tokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `diff-agent-${suffix}`,
-        scope: {
-          permission: "write",
-          spaceIds: ["spc_research"],
-          includeDescendants: true,
-          denyHardDelete: true,
-        },
+    const agentTok = await seeder.createToken({
+      name: `diff-agent-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
     });
-    expect(tokenRes.status).toBe(201);
-    const agentToken = tokenRes.body.rawToken;
+    const agentToken = agentTok.rawToken;
 
     const latestDoc = await apiJson<{ document: { version: number } }>(
       request,

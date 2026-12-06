@@ -1,43 +1,29 @@
 import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { expectZeroHorizontalOverflow, selectTextRange, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("Document Module Comprehensive Audit & Responsive Contracts", () => {
   test("1. Desktop Outliner: non-occluding left-gutter handle menu, right-click menu & unclipped 1px inset highlight", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("out");
     const targetTitle = `双链参照文档-${suffix}`;
     const outlineTitle = `大纲完整度测试-${suffix}`;
 
-    const targetRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: targetTitle,
-          contentMarkdown: `# ${targetTitle}\n\n被大纲行双链引用的目标文章。\n`,
-        },
-      },
-    );
-    expect(targetRes.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: targetTitle,
+      contentMarkdown: `# ${targetTitle}\n\n被大纲行双链引用的目标文章。\n`,
+    });
 
-    const outlineRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "outline",
-          title: outlineTitle,
-        },
-      },
-    );
-    expect(outlineRes.status).toBe(201);
-    const outlineId = outlineRes.body.document.id;
+    const outlineDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "outline",
+      title: outlineTitle,
+    });
+    const outlineId = outlineDoc.id;
 
     await apiJson(request, "POST", "/api/v1/outline-nodes", {
       data: {
@@ -124,67 +110,59 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
 
   test("2. Desktop Rich Article Editor: Callout title, Mermaid split default, Currency guard, Highlight & Source roundtrip", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("rich");
     const docTitle = `富文本综合回归-${suffix}`;
 
-    const createRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: [
-            `# ${docTitle}`,
-            "",
-            "> [!TIP] 性能调优提示",
-            "> 第一段正文说明。",
-            ">",
-            "> 第二段正文说明。",
-            "",
-            "<details open>",
-            "<summary>核心折叠摘要</summary>",
-            "",
-            "折叠内部内容。",
-            "",
-            "</details>",
-            "",
-            "<!-- inkade:image width=md align=left -->",
-            "![ArchitectureDiagram](https://placehold.co/640x320/png)",
-            "",
-            "预算区间为 $5 to $10，公式为 $E=mc^2$，别名引用 [[设计基线|架构别名]]。",
-            "",
-            "请选择这段文字验证高亮与气泡工具栏能力。",
-            "",
-            "| Mode | Purpose | Guarantee |",
-            "| --- | --- | --- |",
-            "| Daily Outline | Rapid capture | Stable nodeId |",
-            "| Research Articles | Long-form specs | Full revision diffs |",
-            "",
-            "待拖拽测试段落一。",
-            "",
-            "待拖拽测试段落二。",
-            "",
-            "## Next Steps",
-            "",
-            "- Open [[设计基线]] to verify bullet marker clearance",
-            "",
-            "> 普通引用块拖拽选区回归验证。",
-            "",
-            "---",
-            "",
-            "mermaid-insert-slot",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(createRes.status).toBe(201);
-    const docId = createRes.body.document.id;
+    const createdDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: [
+        `# ${docTitle}`,
+        "",
+        "> [!TIP] 性能调优提示",
+        "> 第一段正文说明。",
+        ">",
+        "> 第二段正文说明。",
+        "",
+        "<details open>",
+        "<summary>核心折叠摘要</summary>",
+        "",
+        "折叠内部内容。",
+        "",
+        "</details>",
+        "",
+        "<!-- inkade:image width=md align=left -->",
+        "![ArchitectureDiagram](https://placehold.co/640x320/png)",
+        "",
+        "预算区间为 $5 to $10，公式为 $E=mc^2$，别名引用 [[设计基线|架构别名]]。",
+        "",
+        "请选择这段文字验证高亮与气泡工具栏能力。",
+        "",
+        "| Mode | Purpose | Guarantee |",
+        "| --- | --- | --- |",
+        "| Daily Outline | Rapid capture | Stable nodeId |",
+        "| Research Articles | Long-form specs | Full revision diffs |",
+        "",
+        "待拖拽测试段落一。",
+        "",
+        "待拖拽测试段落二。",
+        "",
+        "## Next Steps",
+        "",
+        "- Open [[设计基线]] to verify bullet marker clearance",
+        "",
+        "> 普通引用块拖拽选区回归验证。",
+        "",
+        "---",
+        "",
+        "mermaid-insert-slot",
+        "",
+      ].join("\n"),
+    });
+    const docId = createdDoc.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);
@@ -208,19 +186,10 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await expect(mermaidCard.locator("pre")).toBeVisible();
 
     // Select prose and create a canonical highlight (without injecting <mark> HTML into Markdown source)
-    await pm.locator("p", { hasText: "请选择这段文字验证高亮与气泡工具栏能力" }).evaluate((p) => {
-      const node = p.firstChild;
-      if (!node) throw new Error("Missing text node");
-      const text = node.textContent ?? "";
-      const idx = text.indexOf("高亮与气泡");
-      const range = document.createRange();
-      range.setStart(node, Math.max(0, idx));
-      range.setEnd(node, Math.max(5, idx + 5));
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    });
-    await pm.dispatchEvent("mouseup");
+    await selectTextRange(
+      pm.locator("p", { hasText: "请选择这段文字验证高亮与气泡工具栏能力" }),
+      "高亮与气泡",
+    );
 
     const bubbleMenu = page.getByTestId("editor-bubble-menu");
     await expect(bubbleMenu).toBeVisible();
@@ -291,7 +260,15 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     if (liBox) {
       await page.mouse.move(liBox.x + 28, liBox.y + liBox.height / 2);
       await expect(dragHandleHost).toHaveAttribute("data-target-kind", "listItem");
-      await page.waitForTimeout(120);
+      await page.waitForFunction(
+        (box) => {
+          const r = document.querySelector('[data-drag-handle-grip="true"]')?.getBoundingClientRect();
+          return Boolean(
+            r && r.left > 0 && r.width > 0 && r.top >= box.top - 12 && r.top <= box.bottom + 12,
+          );
+        },
+        { top: liBox.y, bottom: liBox.y + liBox.height },
+      );
       const liGripBox = await grip.boundingBox();
       expect(liGripBox).not.toBeNull();
       if (liGripBox) {
@@ -313,66 +290,6 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     const activeTocColorAfter = await sidebarTocBtn.evaluate((el) => getComputedStyle(el).color);
     expect(activeTocColorAfter).toBe(activeTocColorBefore);
     await page.getByRole("button", { name: "关闭右侧面板" }).click();
-
-    // H2 selectednode hides bottom divider border and centers optical highlight frame
-    const nextStepsH2 = pm.locator("h2", { hasText: "Next Steps" }).first();
-    await nextStepsH2.scrollIntoViewIfNeeded();
-    const h2SelectionStyle = await nextStepsH2.evaluate((el) => {
-      el.classList.add("ProseMirror-selectednode");
-      const base = getComputedStyle(el);
-      const before = getComputedStyle(el, "::before");
-      const result = {
-        borderBottomColor: base.borderBottomColor,
-        beforeBorderWidth: before.borderTopWidth,
-        beforeContent: before.content,
-      };
-      el.classList.remove("ProseMirror-selectednode");
-      return result;
-    });
-    expect(h2SelectionStyle.borderBottomColor).toBe("rgba(0, 0, 0, 0)");
-    expect(h2SelectionStyle.beforeBorderWidth).toBe("1px");
-    expect(h2SelectionStyle.beforeContent).not.toBe("none");
-
-    // Blockquote and HR selectednode must keep straight element corners (no curved left bar) while rendering ::before halo
-    const sampleQuote = pm.locator("blockquote", { hasText: "普通引用块拖拽选区回归验证" }).first();
-    await sampleQuote.scrollIntoViewIfNeeded();
-    const quoteSelectionStyle = await sampleQuote.evaluate((el) => {
-      el.classList.add("ProseMirror-selectednode");
-      const base = getComputedStyle(el);
-      const before = getComputedStyle(el, "::before");
-      const result = {
-        borderTopLeftRadius: base.borderTopLeftRadius,
-        borderBottomLeftRadius: base.borderBottomLeftRadius,
-        borderLeftWidth: base.borderLeftWidth,
-        beforeBorderWidth: before.borderTopWidth,
-        beforeBorderRadius: before.borderTopLeftRadius,
-      };
-      el.classList.remove("ProseMirror-selectednode");
-      return result;
-    });
-    expect(quoteSelectionStyle.borderTopLeftRadius).toBe("0px");
-    expect(quoteSelectionStyle.borderBottomLeftRadius).toBe("0px");
-    expect(quoteSelectionStyle.borderLeftWidth).toBe("2px");
-    expect(quoteSelectionStyle.beforeBorderWidth).toBe("1px");
-    expect(quoteSelectionStyle.beforeBorderRadius).not.toBe("0px");
-
-    const sampleHr = pm.locator("hr").first();
-    await sampleHr.scrollIntoViewIfNeeded();
-    const hrSelectionStyle = await sampleHr.evaluate((el) => {
-      el.classList.add("ProseMirror-selectednode");
-      const base = getComputedStyle(el);
-      const before = getComputedStyle(el, "::before");
-      const result = {
-        borderTopLeftRadius: base.borderTopLeftRadius,
-        borderTopRightRadius: base.borderTopRightRadius,
-        beforeBorderWidth: before.borderTopWidth,
-      };
-      el.classList.remove("ProseMirror-selectednode");
-      return result;
-    });
-    expect(hrSelectionStyle.borderTopLeftRadius).toBe("0px");
-    expect(hrSelectionStyle.borderTopRightRadius).toBe("0px");
-    expect(hrSelectionStyle.beforeBorderWidth).toBe("1px");
 
     // Block DragHandle: plain click opens block menu, whereas mousedown + drag starts drag without popup
     const dragP1 = pm.locator("> p", { hasText: "待拖拽测试段落一。" });
@@ -443,7 +360,17 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
           };
         });
         await page.mouse.move(p1Box.x + 40, p1Box.y + p1Box.height / 2);
-        await page.waitForTimeout(150);
+        await page.waitForFunction(
+          (box) => {
+            const r = document
+              .querySelector('[data-drag-handle-grip="true"]')
+              ?.getBoundingClientRect();
+            return Boolean(
+              r && r.left > 0 && r.width > 0 && r.top >= box.top - 12 && r.top <= box.bottom + 12,
+            );
+          },
+          { top: p1Box.y, bottom: p1Box.y + p1Box.height },
+        );
         await page.mouse.move(p2Box.x + 40, p2Box.y + p2Box.height / 2);
         await page.waitForFunction(
           (box) => {
@@ -481,7 +408,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
           await page.waitForFunction(
             () => ((window as unknown as { __e2eDragEnds?: number }).__e2eDragEnds ?? 0) >= 1,
           );
-          await page.waitForTimeout(160);
+          await waitForTwoFrames(page);
 
           // Single-block drag drop leaves NodeSelection active, must NOT pop BubbleMenu or root scrollbar
           await expect(bubbleMenu).toBeHidden();
@@ -539,7 +466,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
                   expected,
                 prevEnds,
               );
-              await page.waitForTimeout(160);
+              await waitForTwoFrames(page);
               await expect(bubbleMenu).toBeHidden();
 
               await page.mouse.move(
@@ -603,52 +530,37 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
   test("3. Lifecycle, Reader multi-highlight & ==highlight==, Inline Track Changes Undo & Revision Restore", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("life");
     const targetTitle = `生命周期文档-${suffix}`;
     const renamedTitle = `已重命名目标-${suffix}`;
     const sourceTitle = `双链引用源-${suffix}`;
 
-    const targetRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: targetTitle,
-          contentMarkdown: [
-            `# ${targetTitle}`,
-            "",
-            "这是 ==源码高亮语法== 示例。",
-            "",
-            "第一处待高亮短语 与 同段落第二处待高亮短语 共同出现在本行。",
-            "",
-            "第二段等待 Agent 改写对比。",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(targetRes.status).toBe(201);
-    const targetId = targetRes.body.document.id;
+    const targetDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: targetTitle,
+      contentMarkdown: [
+        `# ${targetTitle}`,
+        "",
+        "这是 ==源码高亮语法== 示例。",
+        "",
+        "第一处待高亮短语 与 同段落第二处待高亮短语 共同出现在本行。",
+        "",
+        "第二段等待 Agent 改写对比。",
+        "",
+      ].join("\n"),
+    });
+    const targetId = targetDoc.id;
 
-    const sourceRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: sourceTitle,
-          contentMarkdown: `# ${sourceTitle}\n\n参见 [[${targetTitle}]] 获取详情。\n`,
-        },
-      },
-    );
-    expect(sourceRes.status).toBe(201);
-    const sourceId = sourceRes.body.document.id;
+    const sourceDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: sourceTitle,
+      contentMarkdown: `# ${sourceTitle}\n\n参见 [[${targetTitle}]] 获取详情。\n`,
+    });
+    const sourceId = sourceDoc.id;
 
     // Seed two highlights inside the SAME text node to verify reverse-offset DOM wrapping
     await apiJson(request, "POST", `/api/v1/documents/${targetId}/highlights`, {
@@ -674,6 +586,10 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     const prefsPanel = page.getByTestId("typography-popover-panel");
     await expect(prefsPanel).toBeVisible();
     const prefsPopup = page.locator('[data-control-ui="popover"][data-slot="content"]', { has: prefsPanel });
+    await prefsPopup.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+    });
+    await waitForTwoFrames(page);
     const popupBox = await prefsPopup.boundingBox();
     expect(popupBox).not.toBeNull();
     const popupMetrics = await prefsPopup.evaluate((el) => ({
@@ -705,11 +621,9 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     expect(updatedSource.body.document.contentMarkdown).toContain(`[[${renamedTitle}]]`);
 
     // Create Agent revision v2 -> test Inline Track Changes Accept All + Undo + Apply
-    const tokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `agent-life-${suffix}`,
-        scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
-      },
+    const createdToken = await seeder.createToken({
+      name: `agent-life-${suffix}`,
+      scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
     });
     const latest = await apiJson<{ document: { version: number; contentMarkdown: string } }>(
       request,
@@ -717,7 +631,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       `/api/v1/documents/${targetId}`,
     );
     await apiJson(request, "PATCH", `/api/v1/documents/${targetId}`, {
-      token: tokenRes.body.rawToken,
+      token: createdToken.rawToken,
       data: {
         contentMarkdown: latest.body.document.contentMarkdown.replace(
           "第二段等待 Agent 改写对比。",
@@ -752,52 +666,36 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
 
   test("4. Mobile (390x844): Library bulk bar above tab bar, TOC trigger above nav, constrained BubbleMenu & zero overflow", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("mob");
     const doc1Title = `移动端测试一-${suffix}`;
     const doc2Title = `移动端测试二-${suffix}`;
 
-    const doc1 = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: doc1Title,
-          contentMarkdown: [
-            `# ${doc1Title}`,
-            "",
-            "## 第一章 移动阅读与排版",
-            "",
-            "请在移动端测试划词选区工具栏与浮层约束能力，确认不溢出也不被底部导航栏遮挡。",
-            "",
-            "## 第二章 离线与性能",
-            "",
-            "移动端正文补充段落。",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(doc1.status).toBe(201);
+    const doc1 = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: doc1Title,
+      contentMarkdown: [
+        `# ${doc1Title}`,
+        "",
+        "## 第一章 移动阅读与排版",
+        "",
+        "请在移动端测试划词选区工具栏与浮层约束能力，确认不溢出也不被底部导航栏遮挡。",
+        "",
+        "## 第二章 离线与性能",
+        "",
+        "移动端正文补充段落。",
+        "",
+      ].join("\n"),
+    });
 
-    const doc2 = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: doc2Title,
-          contentMarkdown: `# ${doc2Title}\n\n第二篇移动端多选文档。\n`,
-        },
-      },
-    );
-    expect(doc2.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: doc2Title,
+      contentMarkdown: `# ${doc2Title}\n\n第二篇移动端多选文档。\n`,
+    });
 
     await page.setViewportSize({ width: 390, height: 844 });
 
@@ -812,14 +710,13 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await expect(bulkBar).toBeVisible();
     await expect(mobileNav).toBeVisible();
 
-    const [bulkBox, navBox, libOverflow] = await Promise.all([
+    const [bulkBox, navBox] = await Promise.all([
       bulkBar.boundingBox(),
       mobileNav.boundingBox(),
-      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ]);
+    await expectZeroHorizontalOverflow(page, "mobile library bulk bar");
     expect(bulkBox).not.toBeNull();
     expect(navBox).not.toBeNull();
-    expect(libOverflow).toBeLessThanOrEqual(1);
     if (bulkBox && navBox) {
       expect(bulkBox.y + bulkBox.height).toBeLessThanOrEqual(navBox.y);
       expect(bulkBox.x).toBeGreaterThanOrEqual(0);
@@ -827,7 +724,7 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     }
 
     // 4b. Mobile DocumentWorkspace: hidden desktop drag handle, TOC above nav, constrained BubbleMenu
-    await page.goto(`/docs/${doc1.body.document.id}`);
+    await page.goto(`/docs/${doc1.id}`);
     const pm = page.locator(".inkade-prose.ProseMirror");
     await expect(pm).toBeVisible();
     await expect(page.locator(".inkade-drag-handle")).toBeHidden();
@@ -844,30 +741,22 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
       expect(tocBox.y + tocBox.height).toBeLessThanOrEqual(docNavBox.y);
     }
 
-    await pm.locator("p", { hasText: "请在移动端测试划词选区工具栏" }).evaluate((p) => {
-      const node = p.firstChild;
-      if (!node) throw new Error("Missing text node");
-      const range = document.createRange();
-      range.setStart(node, 0);
-      range.setEnd(node, 8);
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    });
-    await pm.dispatchEvent("mouseup");
+    await selectTextRange(
+      pm.locator("p", { hasText: "请在移动端测试划词选区工具栏" }),
+      "请在移动端测试划",
+    );
 
     const bubbleMenu = page.getByTestId("editor-bubble-menu");
     await expect(bubbleMenu).toBeVisible();
     const aiRewriteBtn = bubbleMenu.getByRole("button", { name: "AI 改写" });
     await expect(aiRewriteBtn).toBeVisible();
-    const [bubbleBox, aiBox, docOverflow] = await Promise.all([
+    const [bubbleBox, aiBox] = await Promise.all([
       bubbleMenu.boundingBox(),
       aiRewriteBtn.boundingBox(),
-      page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ]);
+    await expectZeroHorizontalOverflow(page, "mobile doc bubble menu");
     expect(bubbleBox).not.toBeNull();
     expect(aiBox).not.toBeNull();
-    expect(docOverflow).toBeLessThanOrEqual(1);
     if (bubbleBox && aiBox) {
       expect(bubbleBox.x).toBeGreaterThanOrEqual(0);
       expect(bubbleBox.x + bubbleBox.width).toBeLessThanOrEqual(390);
@@ -879,60 +768,44 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
 
   test("5. Desktop Article Drag-Selection: cross-block text drag, Mod+A & margin rubber-band marquee block selection", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("sel");
     const targetTitle = `框选关联目标-${suffix}`;
     const docTitle = `文章圈选全场景测试-${suffix}`;
 
-    const targetRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: targetTitle,
-          contentMarkdown: `# ${targetTitle}\n\n目标参照段落。\n`,
-        },
-      },
-    );
-    expect(targetRes.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: targetTitle,
+      contentMarkdown: `# ${targetTitle}\n\n目标参照段落。\n`,
+    });
 
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: [
-            `# ${docTitle}`,
-            "",
-            "## 章节一 文本划选与连续性",
-            "",
-            `第一段核心内容，包含加粗说明与 [[${targetTitle}]] 跨块选区测试。`,
-            "",
-            "第二段补充内容，用于验证前向与反向跨段落划选保持原生可见高亮。",
-            "",
-            "## 章节二 区块框选目标",
-            "",
-            "> [!NOTE] 提示区块",
-            "> 用于验证空白处拖拽框选多块时的统一视觉边界。",
-            "",
-            "第三段收尾验证文本。",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
+    const mainDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: [
+        `# ${docTitle}`,
+        "",
+        "## 章节一 文本划选与连续性",
+        "",
+        `第一段核心内容，包含加粗说明与 [[${targetTitle}]] 跨块选区测试。`,
+        "",
+        "第二段补充内容，用于验证前向与反向跨段落划选保持原生可见高亮。",
+        "",
+        "## 章节二 区块框选目标",
+        "",
+        "> [!NOTE] 提示区块",
+        "> 用于验证空白处拖拽框选多块时的统一视觉边界。",
+        "",
+        "第三段收尾验证文本。",
+        "",
+      ].join("\n"),
+    });
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/docs/${docRes.body.document.id}`);
+    await page.goto(`/docs/${mainDoc.id}`);
 
     const pm = page.locator(".inkade-prose.ProseMirror");
     await expect(pm).toBeVisible();

@@ -92,6 +92,7 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
   test("2. 3-tier persistence survives page.reload(), clean route navigation, and syncs to GET /api/v1/preferences", async ({
     page,
     request,
+    seeder,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -199,13 +200,11 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
     await expect(page.locator("table")).toBeVisible();
 
     // --- /inbox: Seed a clip so Inbox queue renders tabs, verify tab written to URL & persisted across reload ---
-    await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_inbox",
-        kind: "clip",
-        title: "V56 Inbox Tab Persist Clip",
-        contentMarkdown: "Inbox clip body for persistence test",
-      },
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: "V56 Inbox Tab Persist Clip",
+      contentMarkdown: "Inbox clip body for persistence test",
     });
     await page.goto("/inbox");
     const clipsTab = page.getByRole("tab", { name: /待归档捕获/ });
@@ -238,23 +237,16 @@ test.describe("V5.6 Layout Width Unification & 3-Tier View Persistence", () => {
   test("3. Document 'full' reader measure & Settings Appearance width controls work cleanly", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v56-full");
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `V56-FullWidth-${suffix}`,
-          contentMarkdown: `# V56 Full Width Measure\n\nThis long paragraph checks whether enabling the full-width reading and editing measure expands the canvas beyond 88ch cleanly without artificial horizontal constraints.`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `V56-FullWidth-${suffix}`,
+      contentMarkdown: `# V56 Full Width Measure\n\nThis long paragraph checks whether enabling the full-width reading and editing measure expands the canvas beyond 88ch cleanly without artificial horizontal constraints.`,
+    });
+    const docId = doc.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);

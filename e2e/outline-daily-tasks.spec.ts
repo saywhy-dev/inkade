@@ -1,9 +1,20 @@
-import { apiJson, expect, getTodayLocalDate, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import {
+  apiJson,
+  expect,
+  getTodayLocalDate,
+  MOD_KEY,
+  shiftDateString,
+  test,
+  uniqueSuffix,
+} from "./fixtures.ts";
 
 test.describe("Outline, Daily & Global Tasks", () => {
   test("CJK IME composition guard, Chinese outline indent/outdent, and checkbox completion", async ({
     page,
+    request,
+    seeder,
   }) => {
+    const today = getTodayLocalDate();
     const parentText = `中文父节点-${uniqueSuffix("ime")}`;
     const childText = `中文子节点-${uniqueSuffix("child")}`;
 
@@ -72,7 +83,44 @@ test.describe("Outline, Daily & Global Tasks", () => {
 
     // Wait for debounced batch save to flush child creation + indent + checked state to server
     await expect(nestedChild).toHaveAttribute("data-node-id", /^nod_/);
-    await page.waitForTimeout(600);
+    const parentNodeId = (await parentItem.getAttribute("data-node-id")) ?? "";
+    const childNodeId = (await nestedChild.getAttribute("data-node-id")) ?? "";
+    expect(parentNodeId).toMatch(/^nod_/);
+    expect(childNodeId).toMatch(/^nod_/);
+    seeder.trackOutlineNode(childNodeId);
+    seeder.trackOutlineNode(parentNodeId);
+
+    const dailyRes = await apiJson<{ document: { id: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/daily/${today}`,
+    );
+    expect(dailyRes.status).toBe(200);
+    const dailyDocId = dailyRes.body.document.id;
+
+    await expect
+      .poll(
+        async () => {
+          const nodesRes = await apiJson<{
+            nodes: ReadonlyArray<{
+              readonly id: string;
+              readonly parentNodeId: string | null;
+              readonly contentMarkdown: string;
+              readonly checked: boolean | null;
+            }>;
+          }>(request, "GET", `/api/v1/documents/${dailyDocId}/nodes`);
+          const child = nodesRes.body.nodes.find((n) => n.id === childNodeId);
+          return child
+            ? {
+                parentNodeId: child.parentNodeId,
+                checked: child.checked,
+                hasText: child.contentMarkdown.includes(childText),
+              }
+            : null;
+        },
+        { timeout: 10_000 },
+      )
+      .toEqual({ parentNodeId, checked: true, hasText: true });
 
     // Reload and verify server-persisted tree + checked state
     await page.reload();
@@ -91,6 +139,7 @@ test.describe("Outline, Daily & Global Tasks", () => {
   test("Polymorphic views (Outline / Board / Focus Tasks), Mini Calendar Heatmap, Daily Stream, and /tasks", async ({
     page,
     request,
+    seeder,
   }) => {
     const today = getTodayLocalDate();
     const taskTitle = `全局待办验证-${uniqueSuffix("task")}`;
@@ -104,31 +153,44 @@ test.describe("Outline, Daily & Global Tasks", () => {
     );
     expect(todayDaily.status).toBe(200);
 
-    const createdTodo = await apiJson<{ id: string }>(request, "POST", "/api/v1/outline-nodes", {
-      data: {
-        documentId: todayDaily.body.document.id,
-        parentNodeId: null,
-        contentMarkdown: `${taskTitle} #e2e`,
-        checked: false,
+    const createdTodo = await apiJson<{ node: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: todayDaily.body.document.id,
+          parentNodeId: null,
+          contentMarkdown: `${taskTitle} #e2e`,
+          checked: false,
+        },
       },
-    });
+    );
     expect(createdTodo.status).toBe(201);
+    seeder.trackOutlineNode(createdTodo.body.node.id);
 
-    const prevDate = "2026-11-10";
+    const prevDate = shiftDateString(today, -2);
     const prevDaily = await apiJson<{ document: { id: string } }>(
       request,
       "GET",
       `/api/v1/documents/daily/${prevDate}`,
     );
     expect(prevDaily.status).toBe(200);
-    await apiJson(request, "POST", "/api/v1/outline-nodes", {
-      data: {
-        documentId: prevDaily.body.document.id,
-        parentNodeId: null,
-        contentMarkdown: yesterdayNote,
-        checked: false,
+    const prevNodeRes = await apiJson<{ node: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/outline-nodes",
+      {
+        data: {
+          documentId: prevDaily.body.document.id,
+          parentNodeId: null,
+          contentMarkdown: yesterdayNote,
+          checked: false,
+        },
       },
-    });
+    );
+    expect(prevNodeRes.status).toBe(201);
+    seeder.trackOutlineNode(prevNodeRes.body.node.id);
 
     await page.goto("/daily");
     await expect(page.locator(".inkade-pm-outliner")).toContainText(taskTitle);

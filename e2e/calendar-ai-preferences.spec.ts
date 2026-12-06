@@ -9,40 +9,34 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+import { expectZeroHorizontalOverflow, selectTextRange } from "./helpers/ui.ts";
 
 test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", () => {
   test("1. P0 Visuals: Opaque Cmd+K dialog, 4-theme SegmentedControl contrast, Dark Mermaid readability & ampersand diff integrity", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-p0");
     const docTitle = `V5-P0-视觉与Diff-${suffix}`;
 
-    const docRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: [
-            `# ${docTitle}`,
-            "",
-            "Initial R&D notes for Alpha & Beta.",
-            "",
-            "```mermaid",
-            "flowchart LR",
-            "  AlphaNode --> BetaNode",
-            "```",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: [
+        `# ${docTitle}`,
+        "",
+        "Initial R&D notes for Alpha & Beta.",
+        "",
+        "```mermaid",
+        "flowchart LR",
+        "  AlphaNode --> BetaNode",
+        "```",
+        "",
+      ].join("\n"),
+    });
+    const docId = doc.id;
 
     // 1) Command Palette opens with opaque surface (no translucent bleed-through)
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -69,7 +63,8 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
     const mermaidCard = page.locator('[data-type="inkade-code-block"][data-language="mermaid"]');
     await expect(mermaidCard).toBeVisible();
-    const mermaidSvg = mermaidCard.locator("svg").first();
+    // Target the rendered Mermaid diagram SVG rather than toolbar Lucide icon SVGs.
+    const mermaidSvg = mermaidCard.locator('svg[id^="inkade-ed-mermaid-"]').first();
     await expect(mermaidSvg).toBeVisible();
 
     const darkSvgTextColor = await mermaidSvg.evaluate((svg) => {
@@ -78,6 +73,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       const cs = getComputedStyle(label);
       return `${cs.color}|${cs.fill}`;
     });
+    expect(
+      darkSvgTextColor.length,
+      "Expected Mermaid SVG to contain a visible text/label element",
+    ).toBeGreaterThan(0);
     expect(darkSvgTextColor).not.toContain("rgb(0, 0, 0)");
 
     // 3) SegmentedControl active indicator contrast check in dark & light on /library
@@ -99,13 +98,10 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.keyboard.press("Escape");
 
     // 4) Ampersand roundtrip without `&amp;` entity leakage
-    const tokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `amp-agent-${suffix}`,
-        scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
-      },
+    const ampToken = await seeder.createToken({
+      name: `amp-agent-${suffix}`,
+      scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
     });
-    expect(tokenRes.status).toBe(201);
 
     const latestRes = await apiJson<{ document: { version: number; contentMarkdown: string } }>(
       request,
@@ -113,7 +109,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       `/api/v1/documents/${docId}`,
     );
     await apiJson(request, "PATCH", `/api/v1/documents/${docId}`, {
-      token: tokenRes.body.rawToken,
+      token: ampToken.rawToken,
       data: {
         contentMarkdown: latestRes.body.document.contentMarkdown.replace(
           "Initial R&D notes for Alpha & Beta.",
@@ -136,40 +132,32 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
 
   test("2. Editor Slash Rank (/col), /toggle & /math Focus, @Today Sticky Footer, Cmd+F Find/Replace, Craft Sepia Sheet & HTML Export", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-ed");
     const today = getTodayLocalDate();
     const title = `V5编辑器能力-${suffix}`;
 
-    const created = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title,
-          contentMarkdown: [
-            `# ${title}`,
-            "",
-            "slot-col",
-            "",
-            "slot-toggle",
-            "",
-            "slot-math",
-            "",
-            "slot-mention",
-            "",
-            "find-target-token one and find-target-token two.",
-            "",
-          ].join("\n"),
-        },
-      },
-    );
-    expect(created.status).toBe(201);
-    const docId = created.body.document.id;
+    const created = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title,
+      contentMarkdown: [
+        `# ${title}`,
+        "",
+        "slot-col",
+        "",
+        "slot-toggle",
+        "",
+        "slot-math",
+        "",
+        "slot-mention",
+        "",
+        "find-target-token one and find-target-token two.",
+        "",
+      ].join("\n"),
+    });
+    const docId = created.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/docs/${docId}`);
@@ -272,6 +260,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
   test("3. Enterprise Todo Multi-View (/tasks List, Board, Agenda), Quick Syntax, Recurring Spawn+Undo & Non-Destructive Reschedule", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-todo");
     const today = getTodayLocalDate();
@@ -301,23 +290,16 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     expect(boundTaskRes.status).toBe(201);
     const boundNodeId = boundTaskRes.body.node.id;
     expect(boundNodeId).toBeTruthy();
+    seeder.trackOutlineNode(boundNodeId);
 
-    const bindingRes = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: dailyDocId,
-          nodeId: boundNodeId,
-          adeKind: "bb",
-          externalThreadId: `ext-resched-${suffix}`,
-          title: `Reschedule Keeper ${suffix}`,
-          status: "waiting_input",
-        },
-      },
-    );
-    expect(bindingRes.status).toBe(201);
+    const boundThread = await seeder.createBinding({
+      documentId: dailyDocId,
+      nodeId: boundNodeId,
+      adeKind: "bb",
+      externalThreadId: `ext-resched-${suffix}`,
+      title: `Reschedule Keeper ${suffix}`,
+      status: "waiting_input",
+    });
 
     // Seed weekly recurring task due today
     const recurTitle = `每周例会总结-${suffix}`;
@@ -335,6 +317,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       },
     );
     expect(recurRes.status).toBe(201);
+    seeder.trackOutlineNode(recurRes.body.node.id);
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/tasks");
@@ -419,22 +402,24 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     );
     expect(
       preservedBindings.body.bindings.some(
-        (b) => b.id === bindingRes.body.binding.id && b.nodeId === boundNodeId,
+        (b) => b.id === boundThread.id && b.nodeId === boundNodeId,
       ),
     ).toBe(true);
-
-    // Archive synthetic binding to keep workspace quiet
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${bindingRes.body.binding.id}`, {
-      data: { status: "archived" },
-    });
   });
 
   test("4. AI Gateway Settings + Streaming Cmd+J SSE Rewrite + Outliner / & @ Parity + SplitPane Dedupe", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-ai");
     const articleTitle = `AI流式改写文章-${suffix}`;
+
+    seeder.onCleanup(async () => {
+      await apiJson(request, "PUT", "/api/v1/ai/settings", {
+        data: { enabled: false, clearApiKey: true },
+      });
+    });
 
     // 1) Configure AI Gateway on /settings/rag -> saves & masks API key
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -474,35 +459,17 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       });
     });
 
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: articleTitle,
-          contentMarkdown: `# ${articleTitle}\n\n这是一句等待流式 AI 重写的原始文本段落。\n`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: articleTitle,
+      contentMarkdown: `# ${articleTitle}\n\n这是一句等待流式 AI 重写的原始文本段落。\n`,
+    });
 
-    await page.goto(`/docs/${docRes.body.document.id}`);
+    await page.goto(`/docs/${doc.id}`);
     const pm = page.locator(".ProseMirror");
     await expect(pm).toBeVisible();
-    await pm.locator("p", { hasText: "等待流式 AI 重写" }).first().evaluate((p) => {
-      const node = p.firstChild;
-      if (!node) return;
-      const range = document.createRange();
-      range.setStart(node, 0);
-      range.setEnd(node, Math.min(8, node.textContent?.length ?? 0));
-      const sel = window.getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(range);
-    });
-    await pm.dispatchEvent("mouseup");
+    await selectTextRange(pm.locator("p", { hasText: "等待流式 AI 重写" }).first(), "这是一句等待流式");
     await page.keyboard.press(`${MOD_KEY}+j`);
     const aiMenu = page.getByTestId("editor-ade-action-menu");
     await expect(aiMenu).toBeVisible();
@@ -530,39 +497,34 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.keyboard.type("@今天");
     await expect(page.locator("[data-inkade-ui-overlay]")).toContainText("今天");
     await page.keyboard.press("Escape");
-
-    // Clean up AI config key after test
-    await apiJson(request, "PUT", "/api/v1/ai/settings", {
-      data: { enabled: false, clearApiKey: true },
-    });
   });
 
   test("5. Phase 34 Polish: Library Empty Dailies Hiding + Inline Tags/Priority, Rich Clip Cards, Cmd+K Tab Lock & ThinkingIndicator Live Timer", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-p34");
     const articleTitle = `PowerTable文档-${suffix}`;
+    const emptyDailyDate = shiftDateString(getTodayLocalDate(), -30);
 
     // Ensure an empty past Daily exists to prove /library hides empty Dailies by default
-    await apiJson(request, "GET", "/api/v1/documents/daily/2026-11-01");
-
-    const articleRes = await apiJson<{ document: { id: string } }>(
+    const emptyDailyRes = await apiJson<{ document: { id: string } }>(
       request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: articleTitle,
-          contentMarkdown: `# ${articleTitle}\n\nPower table inline metadata editing test.`,
-          pinned: true,
-        },
-      },
+      "GET",
+      `/api/v1/documents/daily/${emptyDailyDate}`,
     );
-    expect(articleRes.status).toBe(201);
-    const articleId = articleRes.body.document.id;
+    expect(emptyDailyRes.status).toBe(200);
+    seeder.trackDocument(emptyDailyRes.body.document.id);
+
+    const article = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: articleTitle,
+      contentMarkdown: `# ${articleTitle}\n\nPower table inline metadata editing test.`,
+      pinned: true,
+    });
+    const articleId = article.id;
 
     // Ingest rich clip with favicon & cover image via fixture URL
     const clipIngestRes = await apiJson<{
@@ -571,6 +533,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
       data: { url: E2E_FIXTURE_URL, tags: ["rich-clip"] },
     });
     expect(clipIngestRes.status).toBe(201);
+    seeder.trackDocument(clipIngestRes.body.document.id);
     const faviconUrl = clipIngestRes.body.document.sourceMeta?.faviconUrl;
     const coverImageUrl = clipIngestRes.body.document.sourceMeta?.coverImageUrl;
     expect(typeof faviconUrl === "string" ? faviconUrl : "").toContain("favicon.png");
@@ -580,14 +543,14 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await page.goto("/library");
     await expect(page.getByText(articleTitle).first()).toBeVisible();
 
-    // Empty Daily 2026-11-01 hidden by default -> toggle button reveals & hides cleanly
-    await expect(page.getByText("2026-11-01")).toHaveCount(0);
+    // Empty past Daily hidden by default -> toggle button reveals & hides cleanly
+    await expect(page.getByText(emptyDailyDate)).toHaveCount(0);
     const toggleEmptyBtn = page.getByTestId("library-toggle-empty-dailies");
     await expect(toggleEmptyBtn).toBeVisible();
     await toggleEmptyBtn.click();
-    await expect(page.getByText("2026-11-01").first()).toBeVisible();
+    await expect(page.getByText(emptyDailyDate).first()).toBeVisible();
     await page.getByTestId("library-toggle-empty-dailies").click();
-    await expect(page.getByText("2026-11-01")).toHaveCount(0);
+    await expect(page.getByText(emptyDailyDate)).toHaveCount(0);
 
     // Switch to Table view -> inline edit Priority + Tags Popover & verify persistence across reload
     await page.getByRole("button", { name: "属性表" }).click();
@@ -640,118 +603,99 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(lockPill).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    // ThinkingIndicator live server timer using runningSince >= 75s ago
+    // ThinkingIndicator live server timer using runningSince >= 75s ago (asserts server-backed initial elapsed + live tick)
     const runningSinceIso = new Date(Date.now() - 75_000).toISOString();
-    const timerBinding = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: articleId,
-          adeKind: "bb",
-          externalThreadId: `ext-timer-${suffix}`,
-          title: `Live Timer Agent ${suffix}`,
-          status: "running",
-          runningSince: runningSinceIso,
-        },
-      },
-    );
-    expect(timerBinding.status).toBe(201);
+    await seeder.createBinding({
+      documentId: articleId,
+      adeKind: "bb",
+      externalThreadId: `ext-timer-${suffix}`,
+      title: `Live Timer Agent ${suffix}`,
+      status: "running",
+      runningSince: runningSinceIso,
+    });
 
     await page.goto("/threads");
     const timerEl = page.locator('[data-slot="thinking-indicator-timer"]').first();
     await expect(timerEl).toBeVisible();
-    await expect(timerEl).toHaveText(/^01:1[4-9]|01:2[0-9]/);
-
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${timerBinding.body.binding.id}`, {
-      data: { status: "completed" },
-    });
+    const parseMmSs = (raw: string): number => {
+      const m = /^(\d{2}):(\d{2})$/.exec(raw.trim());
+      if (!m) return -1;
+      return Number.parseInt(m[1]!, 10) * 60 + Number.parseInt(m[2]!, 10);
+    };
+    await expect(timerEl).toHaveText(/^\d{2}:\d{2}$/);
+    const initialSeconds = parseMmSs((await timerEl.textContent()) ?? "");
+    expect(
+      initialSeconds,
+      "ThinkingIndicator timer should reflect server runningSince (~75s ago)",
+    ).toBeGreaterThanOrEqual(70);
+    expect(initialSeconds).toBeLessThanOrEqual(180);
+    await expect
+      .poll(async () => parseMmSs((await timerEl.textContent()) ?? ""), { timeout: 5_000 })
+      .toBeGreaterThan(initialSeconds);
   });
 
   test("6. Blind Spots: ApprovalCard, InlineTrackChangesViewer, PublicShare, Scope Guard, FocusRail Amie & Mobile 390x844", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v5-bs");
     const docTitle = `盲区闭环验证-${suffix}`;
 
-    const docRes = await apiJson<{ document: { id: string; version: number } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: docTitle,
-          contentMarkdown: `# ${docTitle}\n\n第一行原始内容。\n\n第二行原始内容。\n`,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
-    const docId = docRes.body.document.id;
+    const doc = await seeder.createDocument<{ id: string; version: number }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: docTitle,
+      contentMarkdown: `# ${docTitle}\n\n第一行原始内容。\n\n第二行原始内容。\n`,
+    });
+    const docId = doc.id;
 
     // 1) Scoped read-only token blocked by server on Tasks write & AI settings admin write (403)
-    const roTokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `ro-scope-${suffix}`,
-        scope: { permission: "read", spaceIds: ["spc_research"], denyHardDelete: true },
-      },
+    const roToken = await seeder.createToken({
+      name: `ro-scope-${suffix}`,
+      scope: { permission: "read", spaceIds: ["spc_research"], denyHardDelete: true },
     });
-    expect(roTokenRes.status).toBe(201);
 
     const deniedTask = await apiJson(request, "POST", "/api/v1/tasks", {
-      token: roTokenRes.body.rawToken,
+      token: roToken.rawToken,
       data: { title: "Should Be Blocked", documentId: docId },
     });
     expect(deniedTask.status).toBe(403);
 
     const deniedAi = await apiJson(request, "PUT", "/api/v1/ai/settings", {
-      token: roTokenRes.body.rawToken,
+      token: roToken.rawToken,
       data: { enabled: true },
     });
     expect(deniedAi.status).toBe(403);
 
     // 2) Scoped write token creates Agent revision + ApprovalCard binding for /inbox closure
-    const wrTokenRes = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `wr-scope-${suffix}`,
-        scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
-      },
+    const wrToken = await seeder.createToken({
+      name: `wr-scope-${suffix}`,
+      scope: { permission: "write", spaceIds: ["spc_research"], denyHardDelete: true },
     });
-    expect(wrTokenRes.status).toBe(201);
 
     await apiJson(request, "PATCH", `/api/v1/documents/${docId}`, {
-      token: wrTokenRes.body.rawToken,
+      token: wrToken.rawToken,
       data: {
         contentMarkdown: `# ${docTitle}\n\n第一行被 Agent 优化。\n\n第二行被 Agent 改写。\n`,
-        expectedVersion: docRes.body.document.version,
+        expectedVersion: doc.version,
         changeSummary: `Agent multi-hunk update ${suffix}`,
       },
     });
 
-    const apprBinding = await apiJson<{ binding: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/thread-bindings",
-      {
-        data: {
-          documentId: docId,
-          adeKind: "paseo",
-          externalThreadId: `ext-appr-${suffix}`,
-          title: `审批闭环-${suffix}`,
-          status: "waiting_input",
-          pendingApproval: {
-            id: `apr-${suffix}`,
-            action: `写入生产配置-${suffix}`,
-            risk: "medium",
-            expiresAt: new Date(Date.now() + 600_000).toISOString(),
-          },
-        },
+    await seeder.createBinding({
+      documentId: docId,
+      adeKind: "paseo",
+      externalThreadId: `ext-appr-${suffix}`,
+      title: `审批闭环-${suffix}`,
+      status: "waiting_input",
+      pendingApproval: {
+        id: `apr-${suffix}`,
+        action: `写入生产配置-${suffix}`,
+        risk: "medium",
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
       },
-    );
-    expect(apprBinding.status).toBe(201);
+    });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/inbox");
@@ -778,44 +722,29 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     await expect(inlineDiff).toHaveCount(0);
 
     // 3) PublicSharePage read-only snapshot route
-    const shareRes = await apiJson<{ shareLink: { token: string } }>(
+    const shareRes = await apiJson<{ shareLink: { id: string; token: string } }>(
       request,
       "POST",
       "/api/v1/share-links",
       { data: { documentId: docId } },
     );
     expect(shareRes.status).toBe(201);
+    seeder.trackShare(shareRes.body.shareLink.id);
     await page.goto(`/share/${shareRes.body.shareLink.token}`);
     await expect(page.getByText("只读公开快照")).toBeVisible();
     await expect(page.getByRole("heading", { name: docTitle })).toBeVisible();
 
-    // 4) Daily Focus Rail Amie scheduling & IME guard
+    // 4) Daily Focus Rail Amie scheduling
     const today = getTodayLocalDate();
     const focusTaskTitle = `Focus时间块任务-${suffix}`;
-    await apiJson(request, "POST", "/api/v1/tasks", {
+    const focusTaskRes = await apiJson<{ node: { id: string } }>(request, "POST", "/api/v1/tasks", {
       data: { title: focusTaskTitle, scheduledDate: today },
     });
+    expect(focusTaskRes.status).toBe(201);
+    seeder.trackOutlineNode(focusTaskRes.body.node.id);
     await page.goto("/daily");
     const dailyProse = page.locator(".inkade-pm-outliner .ProseMirror");
     await expect(dailyProse).toBeVisible();
-
-    // IME composition guard on /daily prevents accidental node split
-    const beforeImeNodes = await dailyProse.locator("[data-outline-item]").count();
-    await dailyProse.evaluate((el) => {
-      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "ceshi" }));
-      el.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Enter",
-          code: "Enter",
-          keyCode: 229,
-          isComposing: true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-      el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
-    });
-    expect(await dailyProse.locator("[data-outline-item]").count()).toBe(beforeImeNodes);
 
     await page.getByRole("button", { name: "展开 / 收起今日焦点面板" }).click();
     const rail = page.getByTestId("daily-focus-rail");
@@ -838,14 +767,7 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     for (const [route, readyLoc] of mobileChecks) {
       await page.goto(route);
       await expect(readyLoc.first()).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow, `Mobile overflow detected on ${route}`).toBeLessThanOrEqual(1);
+      await expectZeroHorizontalOverflow(page, `Mobile V5 ${route}`);
     }
-
-    await apiJson(request, "PATCH", `/api/v1/thread-bindings/${apprBinding.body.binding.id}`, {
-      data: { status: "archived" },
-    });
   });
 });

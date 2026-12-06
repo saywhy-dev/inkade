@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
+import { resolveCachedChromiumExecutable } from "./helpers/chromium.ts";
 
 function createPngChunk(type: string, data: Uint8Array): Buffer {
   const buf = Buffer.alloc(12 + data.length);
@@ -52,58 +53,6 @@ function createSolidPng(width: number, height: number): Buffer {
 }
 
 const DIAGRAM_PNG_BYTES = createSolidPng(120, 80);
-
-function resolveCachedChromiumExecutable(): string | undefined {
-  const defaultPath = chromium.executablePath();
-  if (defaultPath && existsSync(defaultPath)) {
-    return undefined;
-  }
-
-  const cacheRoots = [
-    process.env.PLAYWRIGHT_BROWSERS_PATH,
-    join(homedir(), "Library", "Caches", "ms-playwright"),
-    join(homedir(), ".cache", "ms-playwright"),
-  ].filter((p): p is string => Boolean(p));
-
-  for (const root of cacheRoots) {
-    if (!existsSync(root)) continue;
-    const dirs = readdirSync(root)
-      .filter((name) => name.startsWith("chromium-"))
-      .sort()
-      .reverse();
-
-    for (const dir of dirs) {
-      const candidates = [
-        join(
-          root,
-          dir,
-          "chrome-mac-arm64",
-          "Google Chrome for Testing.app",
-          "Contents",
-          "MacOS",
-          "Google Chrome for Testing",
-        ),
-        join(
-          root,
-          dir,
-          "chrome-mac",
-          "Google Chrome for Testing.app",
-          "Contents",
-          "MacOS",
-          "Google Chrome for Testing",
-        ),
-        join(root, dir, "chrome-linux", "chrome"),
-      ];
-      for (const candidate of candidates) {
-        if (existsSync(candidate)) {
-          return candidate;
-        }
-      }
-    }
-  }
-
-  return undefined;
-}
 
 async function startMockWebpageServer(title: string, highlightQuote: string): Promise<{
   readonly port: number;

@@ -287,27 +287,20 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
   test("T41: Bidirectional Article task sync, Schedule x Deadline drawer, FullCalendar Agenda & read-only ICS overlay", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t41");
     const today = getTodayLocalDate();
     const taskTitle = `T41双向任务-${suffix}`;
     const proseLine = `正文保留段落-${suffix}`;
 
-    const article = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `T41-Article-${suffix}`,
-          contentMarkdown: `# Task Sync Note\n\n- [ ] ${taskTitle}\n\n${proseLine}\n`,
-        },
-      },
-    );
-    expect(article.status).toBe(201);
+    const articleDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `T41-Article-${suffix}`,
+      contentMarkdown: `# Task Sync Note\n\n- [ ] ${taskTitle}\n\n${proseLine}\n`,
+    });
+    const article = { body: { document: articleDoc } };
 
     // Toggle task completion inside /tasks -> verify reflected in source Article with prose preserved
     await page.goto("/tasks");
@@ -412,7 +405,12 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       (res) => res.url().includes("/api/v1/calendar-subscriptions") && res.status() === 201,
     );
     await page.getByRole("button", { name: "订阅", exact: true }).click();
-    await subResp;
+    const subCreated = (await (await subResp).json()) as {
+      readonly subscription?: { readonly id: string };
+    };
+    if (subCreated.subscription?.id) {
+      seeder.trackCalendarSubscription(subCreated.subscription.id);
+    }
     await page.keyboard.press("Escape");
 
     const externalEvent = agendaView.locator(".inkade-fc-external-event", {
@@ -426,31 +424,27 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
   test("T42: Space schema builder, @tanstack/react-table inline editing, Board DnD & ```inkade-view``` + YAML export", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t42");
-    const docA = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `SchemaDocA-${suffix}`,
-          contentMarkdown: "Body A for schema table and board",
-        },
-      },
-    );
-    expect(docA.status).toBe(201);
-    const docB = await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `SchemaDocB-${suffix}`,
-        contentMarkdown: "Body B for inkade-view",
-      },
+    seeder.onCleanup(async () => {
+      await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
+        data: { fields: [] },
+      });
     });
-    expect(docB.status).toBe(201);
+    const docADoc = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `SchemaDocA-${suffix}`,
+      contentMarkdown: "Body A for schema table and board",
+    });
+    const docA = { body: { document: docADoc } };
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `SchemaDocB-${suffix}`,
+      contentMarkdown: "Body B for inkade-view",
+    });
 
     await page.goto("/spaces/spc_research?view=table");
     await page.getByRole("button", { name: "字段 Schema" }).click();
@@ -589,36 +583,21 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
   test("T43: /settings/intelligence UI, /ask Orama citations jump & /connect host switcher + Context Pack TokenScope", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t43");
-    const researchDoc = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `OramaRagArchitecture-${suffix}`,
-          contentMarkdown: `Inkade V6 OramaRetrievalAnchor${suffix} enforces TokenScope SQL pushdown and bracket citations.`,
-        },
-      },
-    );
-    expect(researchDoc.status).toBe(201);
-    const inboxSecret = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_inbox",
-          kind: "article",
-          title: `InboxClassifiedSecret-${suffix}`,
-          contentMarkdown: `TOP_SECRET_INBOX_${suffix} confidential memo.`,
-        },
-      },
-    );
-    expect(inboxSecret.status).toBe(201);
+    const researchDoc = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `OramaRagArchitecture-${suffix}`,
+      contentMarkdown: `Inkade V6 OramaRetrievalAnchor${suffix} enforces TokenScope SQL pushdown and bracket citations.`,
+    });
+    const inboxSecret = await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "article",
+      title: `InboxClassifiedSecret-${suffix}`,
+      contentMarkdown: `TOP_SECRET_INBOX_${suffix} confidential memo.`,
+    });
     const reindexRes = await apiJson(request, "POST", "/api/v1/search/reindex");
     expect(reindexRes.status).toBe(200);
 
@@ -627,11 +606,13 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(page.getByRole("button", { name: "测试 Embedding 连通性" })).toBeVisible();
     const saveAiBtn = page.getByRole("button", { name: "保存网关配置" });
     await expect(saveAiBtn).toBeVisible();
-    const saveAiResp = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
-    );
-    await saveAiBtn.click();
-    await saveAiResp;
+    const [saveAiResp] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().includes("/api/v1/ai/settings") && res.request().method() === "PUT",
+      ),
+      saveAiBtn.click(),
+    ]);
+    expect(saveAiResp.status()).toBe(200);
 
     // /ask grounded question -> [1] citation -> jump to source document
     await page.goto("/ask");
@@ -657,7 +638,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       .click();
     await expect(page.getByText(`OramaRagArchitecture-${suffix}`).first()).toBeVisible();
     await page.getByText("打开原文", { exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/docs/${researchDoc.body.document.id}`));
+    await expect(page).toHaveURL(new RegExp(`/docs/${researchDoc.id}`));
 
     // /connect host switcher + Context Pack UI & TokenScope isolation
     await page.goto("/connect");
@@ -679,23 +660,28 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       (res) => res.url().includes("/api/v1/context-packs") && res.status() === 201,
     );
     await page.getByRole("button", { name: "保存 Context Pack" }).click();
-    await savePackResp;
+    const savedPackBody = (await (await savePackResp).json()) as {
+      readonly pack?: { readonly id: string };
+    };
+    if (savedPackBody.pack?.id) {
+      const packId = savedPackBody.pack.id;
+      seeder.onCleanup(async () => {
+        await apiJson(request, "DELETE", `/api/v1/context-packs/${packId}`);
+      });
+    }
     await expect(page.getByText(`Pack-${suffix}`).first()).toBeVisible();
 
-    const scopedToken = await apiJson<{ rawToken: string }>(request, "POST", "/api/v1/tokens", {
-      data: {
-        name: `t43-pack-reader-${suffix}`,
-        scope: {
-          permission: "read",
-          spaceIds: ["spc_research"],
-          includeDescendants: true,
-          denyHardDelete: true,
-        },
+    const scopedToken = await seeder.createToken({
+      name: `t43-pack-reader-${suffix}`,
+      scope: {
+        permission: "read",
+        spaceIds: ["spc_research"],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
     });
-    expect(scopedToken.status).toBe(201);
     const scopedPackResp = await request.get(`/api/v1/context-packs/${packSlug}`, {
-      headers: { authorization: `Bearer ${scopedToken.body.rawToken}` },
+      headers: { authorization: `Bearer ${scopedToken.rawToken}` },
     });
     expect(scopedPackResp.status()).toBe(200);
     const scopedPackJson = (await scopedPackResp.json()) as {
@@ -706,8 +692,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(scopedPackJson.renderedMarkdown).toContain(`OramaRagArchitecture-${suffix}`);
     expect(scopedPackJson.renderedMarkdown).not.toContain(`TOP_SECRET_INBOX_${suffix}`);
 
-    const crossSpaceResp = await request.get(`/api/v1/documents/${inboxSecret.body.document.id}`, {
-      headers: { authorization: `Bearer ${scopedToken.body.rawToken}` },
+    const crossSpaceResp = await request.get(`/api/v1/documents/${inboxSecret.id}`, {
+      headers: { authorization: `Bearer ${scopedToken.rawToken}` },
     });
     expect(crossSpaceResp.status()).toBe(403);
   });
@@ -715,6 +701,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
   test("T44: Obsidian Import Hub Dry-Run/Commit/Rollback, PDF upload/FTS/coordinate highlight & Outline Mirror sync", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t44");
 
@@ -787,6 +774,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       document: { id: string };
       asset: { id: string };
     };
+    seeder.trackDocument(uploadedPdfJson.document.id);
     await expect(page).toHaveURL(new RegExp(`/docs/${uploadedPdfJson.document.id}`));
 
     const pdfSearchRes = await apiJson<{ hits: Array<{ documentId: string }> }>(
@@ -822,30 +810,18 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(page.locator("[data-pdf-annotation-id]").first()).toBeVisible();
 
     // 3) Outline Mirror cross-document bidirectional sync
-    const mirrorSrc = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "outline",
-          title: `MirrorSource-${suffix}`,
-        },
-      },
-    );
-    const mirrorHost = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "outline",
-          title: `MirrorHost-${suffix}`,
-        },
-      },
-    );
+    const mirrorSrcDoc = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "outline",
+      title: `MirrorSource-${suffix}`,
+    });
+    const mirrorHostDoc = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "outline",
+      title: `MirrorHost-${suffix}`,
+    });
+    const mirrorSrc = { body: { document: mirrorSrcDoc } };
+    const mirrorHost = { body: { document: mirrorHostDoc } };
     const sourceNodeText = `MirrorSourceLine-${suffix}`;
     await apiJson(request, "POST", "/api/v1/outline-nodes", {
       data: {
@@ -889,36 +865,28 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     browser,
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t45");
     await page.setViewportSize({ width: 1440, height: 900 });
+    seeder.onCleanup(async () => {
+      await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
+        data: { fields: [] },
+      });
+    });
 
-    const docA = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `SplitTabAlpha-${suffix}`,
-          contentMarkdown: `Alpha panel content ${suffix}`,
-        },
-      },
-    );
-    const docB = await apiJson<{ document: { id: string; title: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `SplitTabBeta-${suffix}`,
-          contentMarkdown: `Beta panel content ${suffix}`,
-        },
-      },
-    );
+    const docA = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `SplitTabAlpha-${suffix}`,
+      contentMarkdown: `Alpha panel content ${suffix}`,
+    });
+    const docB = await seeder.createDocument<{ id: string; title: string }>({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `SplitTabBeta-${suffix}`,
+      contentMarkdown: `Beta panel content ${suffix}`,
+    });
 
     // Enable Desktop Workspace Multi-Tab Strip
     await page.goto("/settings/appearance");
@@ -929,9 +897,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     }
 
     // Open Doc A then Doc B -> Multi-Tab Strip appears & switches cleanly
-    await page.goto(`/docs/${docA.body.document.id}`);
+    await page.goto(`/docs/${docA.id}`);
     await expect(page.getByText(`Alpha panel content ${suffix}`)).toBeVisible();
-    await page.goto(`/docs/${docB.body.document.id}`);
+    await page.goto(`/docs/${docB.id}`);
     await expect(page.getByText(`Beta panel content ${suffix}`)).toBeVisible();
 
     const tablist = page.getByRole("tablist", { name: "工作区多标签页" });
@@ -942,7 +910,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(tabB).toBeVisible();
 
     await tabA.click();
-    await expect(page).toHaveURL(new RegExp(`/docs/${docA.body.document.id}`));
+    await expect(page).toHaveURL(new RegExp(`/docs/${docA.id}`));
 
     // Open Split View side-by-side via Document Header More menu
     await page.getByRole("button", { name: "更多文档操作" }).click();
@@ -956,7 +924,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(splitAside).toContainText(`Beta panel content ${suffix}`);
     await expect(page.getByText(`Alpha panel content ${suffix}`)).toBeVisible();
 
-    // Global Knowledge Graph /graph WebGL Sigma canvas mounts + filter controls
+    // Global Knowledge Graph /graph WebGL Sigma canvas mounts + isolated node toggle updates graph query & state
     await page.goto("/graph");
     const canvas = page.locator("canvas").first();
     await expect(canvas).toBeVisible();
@@ -965,7 +933,26 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     expect(canvasBox!.width).toBeGreaterThan(100);
     expect(canvasBox!.height).toBeGreaterThan(100);
 
-    await page.getByRole("switch", { name: "显示孤立节点" }).click();
+    const isolatedSwitch = page.getByRole("switch", { name: "显示孤立节点" });
+    await expect(isolatedSwitch).toBeVisible();
+    await expect(isolatedSwitch).toHaveAttribute("aria-checked", "true");
+    const [hideIsolatedResp] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/workspace/graph") &&
+          res.request().method() === "GET" &&
+          new URL(res.url()).searchParams.get("includeIsolated") === "false",
+      ),
+      isolatedSwitch.click(),
+    ]);
+    expect(hideIsolatedResp.status()).toBe(200);
+    const hiddenGraph = (await hideIsolatedResp.json()) as { nodes: readonly unknown[] };
+    expect(Array.isArray(hiddenGraph.nodes)).toBe(true);
+    await expect(isolatedSwitch).toHaveAttribute("aria-checked", "false");
+
+    await isolatedSwitch.click();
+    await expect(isolatedSwitch).toHaveAttribute("aria-checked", "true");
+    await expect(canvas).toBeVisible();
 
     // Digital Garden publishing + unauthenticated /site/:slug + /site/:slug/feed.xml isolation
     await apiJson(request, "PUT", "/api/v1/spaces/spc_research/schema", {
@@ -992,25 +979,21 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
         ],
       },
     });
-    await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `GardenPublicDoc-${suffix}`,
-        contentMarkdown: `Public garden note body ${suffix}`,
-        properties: {
-          public_badge: `ALLOWED_FIELD_${suffix}`,
-          internal_note: `PRIVATE_FIELD_LEAK_${suffix}`,
-        },
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `GardenPublicDoc-${suffix}`,
+      contentMarkdown: `Public garden note body ${suffix}`,
+      properties: {
+        public_badge: `ALLOWED_FIELD_${suffix}`,
+        internal_note: `PRIVATE_FIELD_LEAK_${suffix}`,
       },
     });
-    await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_inbox",
-        kind: "article",
-        title: `GardenPrivateInboxDoc-${suffix}`,
-        contentMarkdown: `HIDDEN_INBOX_CONTENT_${suffix}`,
-      },
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "article",
+      title: `GardenPrivateInboxDoc-${suffix}`,
+      contentMarkdown: `HIDDEN_INBOX_CONTENT_${suffix}`,
     });
 
     await page.goto("/settings/share-links");
@@ -1029,7 +1012,12 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       (res) => res.url().includes("/api/v1/public-sites") && res.status() === 201,
     );
     await page.getByRole("button", { name: "保存并发布" }).click();
-    await createSiteResp;
+    const createdSiteJson = (await (await createSiteResp).json()) as {
+      readonly site?: { readonly id: string };
+    };
+    if (createdSiteJson.site?.id) {
+      seeder.trackPublicSite(createdSiteJson.site.id);
+    }
 
     const guestContext = await browser.newContext({ locale: "zh-CN" });
     try {
@@ -1058,15 +1046,14 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
   test("T46: Scheduled Agent Briefing cron nextRunAt, silent Daily write + rollback & Exceptions dismissal", async ({
     page,
     request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("t46");
-    await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `BriefingSourceNote-${suffix}`,
-        contentMarkdown: `Key briefing research update ${suffix}.`,
-      },
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `BriefingSourceNote-${suffix}`,
+      contentMarkdown: `Key briefing research update ${suffix}.`,
     });
 
     await page.goto("/connect");
@@ -1091,6 +1078,9 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const createdJob = (await (await createJobResp).json()) as {
       job: { id: string; nextRunAt: string | null };
     };
+    seeder.onCleanup(async () => {
+      await apiJson(request, "DELETE", `/api/v1/briefings/jobs/${createdJob.job.id}`);
+    });
     expect(createdJob.job.nextRunAt).toBeTruthy();
 
     const jobCard = briefingsPanel

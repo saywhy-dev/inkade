@@ -1,8 +1,10 @@
 import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { expectZeroHorizontalOverflow } from "./helpers/ui.ts";
 
 test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", () => {
   test("Settings dual-column appearance presets, locale toggle, tokens & scope-rules live matcher", async ({
     page,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("set");
     const rulePattern = `inkade-repo-${suffix}`;
@@ -87,7 +89,19 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await page.getByRole("button", { name: "创建 Token" }).click();
     const tokenNameInput = page.getByPlaceholder("例如：Cursor Agent - Research Only");
     await tokenNameInput.fill(tokenName);
-    await tokenNameInput.press("Enter");
+    const [createTokenRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().endsWith("/api/v1/tokens") && res.request().method() === "POST",
+      ),
+      tokenNameInput.press("Enter"),
+    ]);
+    expect(createTokenRes.status()).toBe(201);
+    const createdTokenJson = (await createTokenRes.json()) as {
+      readonly token?: { readonly id: string };
+    };
+    if (createdTokenJson.token?.id) {
+      seeder.trackToken(createdTokenJson.token.id);
+    }
     await expect(page.getByText(`Token 已创建：${tokenName}`)).toBeVisible();
     await page.getByRole("button", { name: "我已保存" }).click();
     await expect(page.getByText(tokenName).first()).toBeVisible();
@@ -103,7 +117,19 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
       .first()
       .getByRole("checkbox")
       .click();
-    await page.getByRole("button", { name: "保存规则" }).click();
+    const [createRuleRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().endsWith("/api/v1/scope-rules") && res.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "保存规则" }).click(),
+    ]);
+    expect(createRuleRes.status()).toBe(201);
+    const createdRuleJson = (await createRuleRes.json()) as {
+      readonly rule?: { readonly id: string };
+    };
+    if (createdRuleJson.rule?.id) {
+      seeder.trackScopeRule(createdRuleJson.rule.id);
+    }
     await expect(page.locator("code", { hasText: rulePattern }).first()).toBeVisible();
 
     const liveInput = page.getByLabel("实时匹配测试器（Live Match Tester）");
@@ -166,10 +192,7 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     ] as const) {
       await page.goto(route);
       await expect(readyLocator).toBeVisible();
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow, `Expected zero horizontal overflow on ${route}`).toBeLessThanOrEqual(1);
+      await expectZeroHorizontalOverflow(page, `Mobile PWA ${route}`);
     }
 
     await page.goto("/daily");
@@ -180,9 +203,15 @@ test.describe("Settings Dual-Column, Chrome Ergonomics & Mobile PWA Viewport", (
     await expect(mobileNav.getByText("知识库")).toBeVisible();
     await expect(mobileNav.getByText("会话")).toBeVisible();
 
-    // Floating Quick Capture button
+    // Floating Quick Capture button opens Quick Capture drawer/dialog cleanly
     const fab = page.getByRole("button", { name: "快速记录" });
     await expect(fab).toBeVisible();
+    await fab.click();
+    const mobileCaptureDialog = page.getByRole("dialog").first();
+    await expect(mobileCaptureDialog).toBeVisible();
+    await expect(mobileCaptureDialog.getByTestId("quick-capture-composer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(mobileCaptureDialog).toBeHidden();
 
     // Open mobile navigation drawer
     await page.getByRole("button", { name: "打开导航菜单" }).click();
