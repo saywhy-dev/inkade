@@ -91,8 +91,8 @@ bun run check:motion    # Verify UI motion primitive usage
 bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
 bun run check:knip      # Tiered Knip gate: error on unlisted/unresolved/binaries; warn (exit 0) on unused files/deps
 bun run check:deps      # Enforce zero runtime cycles, layer boundaries, and MPL-2.0 isolation
-bun run lint            # Full uncached ESLint across workspace (adaptive multi-worker concurrency)
-bun run lint:fast       # Cached ESLint for rapid local iteration (re-run `bun run lint` before handoff)
+bun run lint            # Full uncached ESLint across workspace (adaptive concurrency; supports `-- <paths/flags>`)
+bun run lint:fast       # Cached ESLint for rapid local iteration (`-- <paths>`; re-run `bun run lint` before handoff)
 bun run lint:changed    # Lint only git-modified and untracked JS/TS files
 bun run typecheck       # Incremental TS check across workspaces, scripts, and e2e concurrently
 bun run test            # Sharded parallel test runner + isolated CPU-sensitive perf suite
@@ -105,10 +105,12 @@ bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 
 ## Fast Verification & Execution Hygiene
 
+- **Never bypass repo wrappers with bare `bunx eslint` / `eslint` / uncached `tsc`**: Always run ESLint through `bun run lint` (supports parameter passthrough such as `bun run lint -- <paths> --rule '...'` while keeping adaptive 4-worker concurrency), `bun run lint:fast -- <paths>`, or `bun run lint:changed`, and run TypeScript checks through `bun run typecheck` (or `bun run --filter <pkg> typecheck`) so `.tsbuildinfo` and `.eslintcache` stay active.
 - **Iterate targeted, gate globally**: During active edits, run `bun run lint:changed`, `bun run check:static`, targeted `bun test <file>`, or targeted `bunx playwright test <spec>` instead of re-running all 14 full-repo gates on every small edit. Reserve full `bun run lint` + `bun run typecheck` + `bun run test` + `bun run test:e2e` for milestone handoffs.
-- **No `eslint --cache` for cross-file API verification**: `bun run lint:fast` is content-hashed per file and can miss transitive type breakages; always verify cross-package changes with uncached `bun run lint`.
+- **No `eslint --cache` for cross-file API verification or `--rule` overrides**: `bun run lint:fast` is content-hashed per file and can miss transitive type breakages or CLI `--rule` flags; use uncached `bun run lint` (with `-- <paths> --rule '...'` if scoped) for cross-package changes and single-rule sweeps.
 - **Keep perf assertions isolated**: Latency-asserting tests (`perf-1000-docs.test.ts`) run in Phase B of `bun run test` without parallel CPU load; avoid running heavy builds or E2E suites concurrently when executing `perf-1000-docs.test.ts`.
-- **Never block foreground turns on servers or poll loops**: Start dev/test servers as daemons/terminals rather than foreground shell calls, never use shell `sleep` loops for readiness, and rely on reactive wakeups instead of serializing `bbtools_thread_wait` calls.
+- **Hard ban on foreground blocking servers, `sleep` loops, and serialized `bbtools_thread_wait`**: Start dev/test servers as daemons/terminals rather than foreground shell calls and never poll with shell `sleep`. After spawning parallel subthreads (`bbtools_thread_spawn`), **never** serialize `bbtools_thread_wait` calls across workers or poll with `bbtools_thread_get` / recurring `schedule` timers — end the turn immediately so BB's reactive wakeup delivers child completions without burning turns.
+- **Parallelize isolated browser probe/repro batches (override sequential loops)**: When verifying multiple isolated Playwright scripts or `repro-*.ts` suites (`port: 0` + isolated temp dataDir/DB), run them with bounded concurrency (`maxConcurrency: 4` via `scripts/lib/exec-parallel.ts` `runParallelSteps`, or `bun run test:e2e`) rather than a sequential shell `for` loop — even if a generic workflow skill suggests sequential re-runs.
 - **Keep coordinator contexts lean**: Delegate heavy file scans and browser/screenshot QA to read-only subagents so main threads avoid repeated context compactions and TTFT cliffs.
 
 ## Documentation Discipline
