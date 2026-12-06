@@ -178,8 +178,12 @@ export function useInboxTriage({
   onUrlStateChange,
   onClearShareTarget,
   scrollToIndexRef,
+  clockNow = Date.now,
+  snoozeCheckIntervalMs = 60_000,
 }: InboxViewProps & {
   readonly scrollToIndexRef: React.RefObject<((index: number) => void) | null>;
+  readonly clockNow?: (() => number) | undefined;
+  readonly snoozeCheckIntervalMs?: number | undefined;
 }) {
   const { t } = useInkadeTranslation();
   const navigation = useAppNavigation();
@@ -205,11 +209,11 @@ export function useInboxTriage({
   const sources = useInboxSources(t);
 
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => clockNow());
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    const timer = window.setInterval(() => setNowMs(clockNow()), snoozeCheckIntervalMs);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [clockNow, snoozeCheckIntervalMs]);
 
   const { active: unifiedItems, snoozed: snoozedItems, counts: rawTabCounts } = useMemo(
     () =>

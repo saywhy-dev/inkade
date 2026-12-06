@@ -422,11 +422,16 @@ export const inkadeQueries = {
       queryFn: () => client.publicSites.list(),
     }),
 
-  publicSite: (client: InkadeClient, slug: string) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.publicSite(slug),
-      queryFn: () => client.publicSites.getPublic(slug),
-    }),
+  publicSite: (client: InkadeClient, slug: string | undefined) => {
+    const cleanSlug = slug?.trim() ?? "";
+    return queryOptions<PublicSitePayload>({
+      queryKey: inkadeQueryKeys.publicSite(cleanSlug || "__none__"),
+      queryFn: () =>
+        cleanSlug
+          ? client.publicSites.getPublic(cleanSlug)
+          : Promise.reject(new Error("slug is required")),
+    });
+  },
 
   publicSiteDoc: (client: InkadeClient, slug: string, docSlug: string) =>
     queryOptions({
@@ -1051,7 +1056,7 @@ export function useInkadePublicSite(
   const client = useInkadeClient();
   const cleanSlug = slug?.trim() ?? "";
   return useQuery({
-    ...inkadeQueries.publicSite(client, cleanSlug),
+    ...inkadeQueries.publicSite(client, cleanSlug || undefined),
     enabled: Boolean(cleanSlug) && (options?.enabled ?? true),
     ...(options?.staleTime !== undefined ? { staleTime: options.staleTime } : {}),
     ...(options?.refetchInterval !== undefined ? { refetchInterval: options.refetchInterval } : {}),

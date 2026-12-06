@@ -129,6 +129,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     onFindOpenChange,
     collaborativeDoc,
     syncFragmentName = "outline",
+    syncDebounceMs,
     className,
   },
   ref,
@@ -346,6 +347,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     syncFragmentName,
     onCommitFocusRootId: commitFocusRootId,
     isComposingIme,
+    syncDebounceMs,
   });
 
   setFocusRootIdImplRef.current = (nextId) => {

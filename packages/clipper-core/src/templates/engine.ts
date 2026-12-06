@@ -175,6 +175,21 @@ function readMetaContent(doc: Document, metaKey: string): string {
   return "";
 }
 
+function flattenSchemaItems(schemaData: unknown): unknown[] {
+  if (!schemaData) return [];
+  if (Array.isArray(schemaData)) {
+    return schemaData.flatMap((entry) => flattenSchemaItems(entry));
+  }
+  if (typeof schemaData === "object") {
+    const record = schemaData as Record<string, unknown>;
+    if (Array.isArray(record["@graph"])) {
+      return [record, ...flattenSchemaItems(record["@graph"])];
+    }
+    return [record];
+  }
+  return [];
+}
+
 function resolveDynamicLookup(expr: string, ctx?: TemplateRenderContext): unknown {
   if (!ctx) return "";
   const trimmed = expr.trim();
@@ -212,13 +227,12 @@ function resolveDynamicLookup(expr: string, ctx?: TemplateRenderContext): unknow
 
   if (trimmed.startsWith("schema:")) {
     const rawPath = trimmed.slice("schema:".length).trim();
-    const schemaData = ctx.article.meta.schemaOrgData;
+    const schemaItems = flattenSchemaItems(ctx.article.meta.schemaOrgData);
     const typedMatch = /^@([^.]+)\.(.+)$/.exec(rawPath);
     if (typedMatch) {
       const targetType = typedMatch[1]!.toLowerCase();
       const nestedPath = typedMatch[2]!;
-      const items = Array.isArray(schemaData) ? schemaData : schemaData ? [schemaData] : [];
-      for (const item of items) {
+      for (const item of schemaItems) {
         if (!item || typeof item !== "object") continue;
         const rawType = (item as Record<string, unknown>)["@type"];
         const types = Array.isArray(rawType) ? rawType : rawType ? [rawType] : [];
@@ -229,14 +243,11 @@ function resolveDynamicLookup(expr: string, ctx?: TemplateRenderContext): unknow
       }
       return "";
     }
-    if (Array.isArray(schemaData)) {
-      for (const item of schemaData) {
-        const val = getNestedValue(item, rawPath);
-        if (val !== undefined) return val;
-      }
-      return "";
+    for (const item of schemaItems) {
+      const val = getNestedValue(item, rawPath);
+      if (val !== undefined) return val;
     }
-    return getNestedValue(schemaData, rawPath) ?? "";
+    return "";
   }
 
   return "";

@@ -66,6 +66,7 @@ export interface UseOutlineSyncOptions {
     | ((nextId: OutlineNodeId | null, notifyParent: boolean) => void)
     | undefined;
   readonly isComposingIme?: boolean | undefined;
+  readonly syncDebounceMs?: number | undefined;
 }
 
 interface PmItemSnapshot {
@@ -852,6 +853,7 @@ export function useOutlineSync({
   syncFragmentName,
   onCommitFocusRootId,
   isComposingIme = false,
+  syncDebounceMs = 280,
 }: UseOutlineSyncOptions) {
   const [deleteGuard, setDeleteGuard] = useState<PendingDeleteGuard | null>(null);
   const [metaSlotEntries, setMetaSlotEntries] = useState<
@@ -1088,7 +1090,11 @@ export function useOutlineSync({
     void flushChanges();
   }, [flushChanges]);
 
-  const debouncedSync = useDebounceCallback(triggerFlushChanges, 280, OUTLINE_SYNC_DEBOUNCE_OPTIONS);
+  const debouncedSync = useDebounceCallback(
+    triggerFlushChanges,
+    syncDebounceMs,
+    syncDebounceMs > 0 ? OUTLINE_SYNC_DEBOUNCE_OPTIONS : undefined,
+  );
   const lastTeardownFlushedDocRef = useRef<PMNode | null>(null);
 
   const dispatchOutlineOpsWithHandlers = useCallback(

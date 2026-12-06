@@ -14,12 +14,13 @@ import type {
 import type { InkadeClient } from "./client.ts";
 import type { FetchCredentials, FetchLike } from "./http-transport.ts";
 import {
+  compareOfflineQueuedMutations,
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
   MemoryOfflineCacheBackend,
+  type FlushOfflineQueueOptions,
   type FlushOfflineQueueResult,
   type OfflineCacheBackend,
-  type OfflineMutationConflict,
   type OfflineMutationPayload,
   type OfflineQueuedMutation,
 } from "./offline-queue.ts";
@@ -83,7 +84,7 @@ export class IndexedDbOfflineCacheBackend implements OfflineCacheBackend {
   async listMutations(): Promise<readonly OfflineQueuedMutation[]> {
     const db = await this.openDb();
     const res = await db.getAll("mutations");
-    return res.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+    return res.sort(compareOfflineQueuedMutations);
   }
 
   async putMutation(mutation: OfflineQueuedMutation): Promise<void> {
@@ -172,7 +173,7 @@ export class InkadeOfflineSyncAdapter implements SyncAdapter {
     return enqueueOfflineMutationWithCache(
       this.backend,
       payload,
-      `mut_${Date.now()}_${++this.mutationSeq}`,
+      `mut_${Date.now()}_${String(++this.mutationSeq).padStart(6, "0")}`,
     );
   }
 
@@ -186,9 +187,7 @@ export class InkadeOfflineSyncAdapter implements SyncAdapter {
 
   flushOfflineQueue(
     client: InkadeClient,
-    options?: {
-      readonly onConflict?: ((conflict: OfflineMutationConflict) => void) | undefined;
-    },
+    options?: FlushOfflineQueueOptions,
   ): Promise<FlushOfflineQueueResult> {
     return flushOfflineMutationQueue(this.backend, client, options);
   }

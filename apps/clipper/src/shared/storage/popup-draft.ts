@@ -10,11 +10,11 @@ import type { PopupDraft } from "./types.ts";
 
 const POPUP_DRAFT_TTL_MS = 10 * 60 * 1000;
 
-function normalizeDraft(raw: unknown, url: string): PopupDraft | null {
+function normalizeDraft(raw: unknown, url: string, nowMs: number = Date.now()): PopupDraft | null {
   if (!raw || typeof raw !== "object") return null;
   const d = raw as Partial<PopupDraft>;
   if (typeof d.url !== "string" || d.url !== url || typeof d.savedAt !== "number") return null;
-  if (Date.now() - d.savedAt > POPUP_DRAFT_TTL_MS) return null;
+  if (nowMs - d.savedAt > POPUP_DRAFT_TTL_MS) return null;
   return {
     url: d.url,
     title: typeof d.title === "string" ? d.title : "",
@@ -26,14 +26,20 @@ function normalizeDraft(raw: unknown, url: string): PopupDraft | null {
   };
 }
 
-export async function savePopupDraft(draft: Omit<PopupDraft, "savedAt">): Promise<void> {
-  const full: PopupDraft = { ...draft, savedAt: Date.now() };
+export async function savePopupDraft(
+  draft: Omit<PopupDraft, "savedAt">,
+  nowMs: number = Date.now(),
+): Promise<void> {
+  const full: PopupDraft = { ...draft, savedAt: nowMs };
   await writeStored(getSessionOrLocalArea(), CLIPPER_POPUP_DRAFT_KEY, full);
 }
 
-export async function loadPopupDraft(url: string): Promise<PopupDraft | null> {
+export async function loadPopupDraft(
+  url: string,
+  nowMs: number = Date.now(),
+): Promise<PopupDraft | null> {
   return readStored(getSessionOrLocalArea(), CLIPPER_POPUP_DRAFT_KEY, (raw) =>
-    normalizeDraft(raw, url),
+    normalizeDraft(raw, url, nowMs),
   );
 }
 

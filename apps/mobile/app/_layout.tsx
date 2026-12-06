@@ -12,6 +12,7 @@ import {
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
+import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
 import { readKvString } from "../src/storage/kv.ts";
 import { loadCachedWhoami, useAppStore } from "../src/store/app-store.ts";
@@ -44,54 +45,41 @@ function AppRuntimeBootstrap(): React.ReactElement {
     let active = true;
     const bootstrap = async () => {
       try {
-        const creds = await loadCredentials();
-        if (!active) return;
-        if (!creds) {
-          useAppStore.getState().setConnectionUnconfigured();
-          return;
-        }
-        useAppStore
-          .getState()
-          .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
-        const client = createConfiguredInkadeClient(
-          creds.baseUrl,
-          creds.authMode,
-          creds.token,
-        );
-        try {
-          const whoami = await client.auth.whoami();
-          if (!active) return;
-          useAppStore.getState().setConnectionReady({
-            baseUrl: creds.baseUrl,
-            authMode: creds.authMode,
-            token: creds.token,
-            whoami,
-          });
-        } catch (error) {
-          if (!active) return;
-          // Allow entering the thin shell with offline fallback when credentials exist locally.
-          const isAuthReject =
-            typeof error === "object" &&
-            error !== null &&
-            "status" in error &&
-            ((error as { status: number }).status === 401 ||
-              (error as { status: number }).status === 403);
-          if (isAuthReject) {
+        await runMobileAppBootstrap({
+          loadCredentials,
+          loadCachedWhoami,
+          fetchWhoami: (creds) =>
+            createConfiguredInkadeClient(creds.baseUrl, creds.authMode, creds.token).auth.whoami(),
+          onUnconfigured: () => {
+            useAppStore.getState().setConnectionUnconfigured();
+          },
+          onConnecting: (creds) => {
             useAppStore
               .getState()
-              .setConnectionError(
-                error instanceof Error ? error.message : t("common.unknownError"),
-              );
-          } else {
-            const cachedWhoami = loadCachedWhoami();
+              .setConnectionConnecting(creds.baseUrl, creds.authMode, creds.token);
+          },
+          onConnected: (creds, whoami) => {
+            useAppStore.getState().setConnectionReady({
+              baseUrl: creds.baseUrl,
+              authMode: creds.authMode,
+              token: creds.token,
+              whoami,
+            });
+          },
+          onAuthError: (message) => {
+            useAppStore.getState().setConnectionError(message);
+          },
+          onOfflineFallback: (cachedWhoami) => {
             useAppStore.setState({
               connectionStatus: "connected",
               connectionError: null,
               isOnline: false,
               ...(cachedWhoami ? { whoami: cachedWhoami } : {}),
             });
-          }
-        }
+          },
+          fallbackErrorMessage: t("common.unknownError"),
+          isActive: () => active,
+        });
       } finally {
         void SplashScreen.hideAsync().catch(() => {});
       }

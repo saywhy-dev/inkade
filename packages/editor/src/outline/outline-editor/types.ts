@@ -100,6 +100,7 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onFindOpenChange?: ((open: boolean) => void) | undefined;
   readonly collaborativeDoc?: Y.Doc | undefined;
   readonly syncFragmentName?: string | undefined;
+  readonly syncDebounceMs?: number | undefined;
   readonly className?: string | undefined;
 }
 

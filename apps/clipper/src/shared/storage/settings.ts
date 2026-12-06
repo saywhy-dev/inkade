@@ -60,7 +60,21 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
 };
 
 export function normalizeServerUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, "");
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    if (!parsed.host) {
+      return "";
+    }
+    const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
+    return `${parsed.protocol}//${parsed.host}${pathname}`.replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
 }
 
 export function resolveWebAppBaseUrl(
@@ -76,6 +90,7 @@ export function resolveWebAppDocUrl(
   docId: string,
 ): string {
   const base = resolveWebAppBaseUrl(settings);
+  if (!base) return "";
   return `${base}/docs/${encodeURIComponent(docId)}`;
 }
 
@@ -104,13 +119,12 @@ function sanitizeAiProvider(
     raw?.kind === "anthropic" || raw?.kind === "gemini" || raw?.kind === "openai-compatible"
       ? raw.kind
       : DEFAULT_AI_PROVIDER.kind;
+  const normalizedBaseUrl =
+    typeof raw?.baseUrl === "string" ? normalizeServerUrl(raw.baseUrl) : "";
   return {
     enabled: Boolean(raw?.enabled),
     kind,
-    baseUrl:
-      typeof raw?.baseUrl === "string" && raw.baseUrl.trim()
-        ? normalizeServerUrl(raw.baseUrl)
-        : DEFAULT_AI_PROVIDER.baseUrl,
+    baseUrl: normalizedBaseUrl || DEFAULT_AI_PROVIDER.baseUrl,
     model:
       typeof raw?.model === "string" && raw.model.trim()
         ? raw.model.trim()
@@ -171,11 +185,11 @@ function sanitizeSettings(
       ? Math.max(13, Math.min(24, Math.round(raw.readerFontSize)))
       : DEFAULT_CLIPPER_SETTINGS.readerFontSize;
 
+  const normalizedServerUrl =
+    typeof raw.serverUrl === "string" ? normalizeServerUrl(raw.serverUrl) : "";
+
   return {
-    serverUrl:
-      typeof raw.serverUrl === "string" && raw.serverUrl.trim()
-        ? normalizeServerUrl(raw.serverUrl)
-        : DEFAULT_CLIPPER_SETTINGS.serverUrl,
+    serverUrl: normalizedServerUrl || DEFAULT_CLIPPER_SETTINGS.serverUrl,
     webAppUrl: typeof raw.webAppUrl === "string" ? normalizeServerUrl(raw.webAppUrl) : "",
     token:
       typeof raw.token === "string" && raw.token.trim()

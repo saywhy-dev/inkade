@@ -247,7 +247,7 @@ interface GraphEdgeAttr {
   gapSize: number;
 }
 
-function buildGraphologyInstance(
+export function buildGraphologyInstance(
   nodes: readonly WorkspaceGraphNode[],
   edges: readonly WorkspaceGraphEdge[],
   palette: GraphThemePalette,

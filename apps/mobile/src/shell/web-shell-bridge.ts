@@ -114,9 +114,10 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
 
   const pathPart = withoutScheme.split(/[?#]/, 1)[0] ?? "";
   const full = pathPart.replace(/^\/+|\/+$/g, "");
+  const lowerFull = full.toLowerCase();
   const qp = parseQueryParamsFromUrl(trimmed);
 
-  if (full === "web") {
+  if (lowerFull === "web") {
     const rawTargetPath = (qp["path"] ?? "/daily").trim();
     const safePath =
       rawTargetPath.startsWith("/") &&
@@ -127,7 +128,11 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     return { kind: "web_path", path: safePath };
   }
 
-  if (full === "capture" || qp["text"] || qp["url"]) {
+  if (
+    lowerFull === "capture" ||
+    lowerFull === "share" ||
+    (lowerFull === "" && Boolean(qp["text"] || qp["url"]))
+  ) {
     const rawTarget = qp["target"];
     const target =
       rawTarget === "daily" || rawTarget === "inbox" || rawTarget === "clip"
@@ -144,18 +149,18 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     };
   }
 
-  if (full === "shell") {
+  if (lowerFull === "shell") {
     return { kind: "shell" };
   }
-  if (full === "connect") {
+  if (lowerFull === "connect") {
     return { kind: "connect" };
   }
 
-  if (full.startsWith("doc/")) {
+  if (lowerFull.startsWith("doc/")) {
     const id = full.slice("doc/".length).split("/")[0];
     return id ? { kind: "web_path", path: `/docs/${encodeURIComponent(id)}` } : null;
   }
-  if (full.startsWith("daily/")) {
+  if (lowerFull.startsWith("daily/")) {
     const date = full.slice("daily/".length).split("/")[0];
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return { kind: "web_path", path: `/daily/${date}` };
@@ -163,14 +168,14 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     return { kind: "web_path", path: "/daily" };
   }
   if (
-    full === "daily" ||
-    full === "inbox" ||
-    full === "library" ||
-    full === "tasks" ||
-    full === "threads" ||
-    full === "settings"
+    lowerFull === "daily" ||
+    lowerFull === "inbox" ||
+    lowerFull === "library" ||
+    lowerFull === "tasks" ||
+    lowerFull === "threads" ||
+    lowerFull === "settings"
   ) {
-    return { kind: "web_path", path: `/${full}` };
+    return { kind: "web_path", path: `/${lowerFull}` };
   }
 
   return null;

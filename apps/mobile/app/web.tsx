@@ -1,4 +1,3 @@
-import { parseMobileShellWebMessage } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -32,6 +31,7 @@ import {
   triggerOutcomeHaptic,
   triggerSelectionHaptic,
 } from "../src/lib/haptics.ts";
+import { handleMobileWebShellMessage } from "../src/shell/bootstrap-logic.ts";
 import {
   buildWebShellBootstrapScript,
   classifyWebViewNavigation,
@@ -153,69 +153,61 @@ export default function WebWorkspaceScreen(): React.ReactElement {
   );
 
   const handleWebMessage = async (event: WebViewMessageEvent): Promise<void> => {
-    const msg = parseMobileShellWebMessage(event.nativeEvent.data);
-    if (!msg) return;
-
-    switch (msg.kind) {
-      case "ready":
-        setWebError(null);
-        setWebReady(true);
-        useAppStore.getState().setIsOnline(true);
-        return;
-      case "server_unreachable":
-        setWebReady(false);
-        setWebError({ message: msg.message || t("mobile.offline.bannerOffline") });
-        useAppStore.getState().setIsOnline(false);
-        return;
-      case "theme_sync":
-        setWebSurfaceTheme(msg.isDark, msg.backgroundColor);
-        if (msg.surface) setSurfacePreference(msg.surface);
-        if (msg.accent) setAccentPreset(msg.accent);
-        return;
-      case "open_native_capture":
-        void triggerImpactHaptic(hapticsEnabled, "light");
-        router.push({
-          pathname: "/capture",
-          params: {
-            ...(msg.target ? { target: msg.target } : {}),
-            ...(msg.text ? { text: msg.text } : {}),
-            ...(msg.url ? { url: msg.url } : {}),
-            ...(msg.title ? { title: msg.title } : {}),
-          },
-        });
-        return;
-      case "open_shell_settings":
-        void triggerSelectionHaptic(hapticsEnabled);
-        router.push("/shell");
-        return;
-      case "sign_out":
-        try {
-          await clearCredentials();
-        } catch {
-          // Proceed clearing session even if credential cleanup fails.
-        }
-        mobileQueryClient.clear();
-        useAppStore.getState().clearConnection();
-        router.replace("/connect");
-        return;
-      case "open_external_url":
-        if (/^https?:\/\//i.test(msg.url)) {
-          try {
-            await Linking.openURL(msg.url);
-          } catch {
-            // Ignore blocked or unsupported external URLs.
-          }
-        }
-        return;
-      case "haptic":
-        if (msg.style === "selection") {
-          void triggerSelectionHaptic(hapticsEnabled);
-        } else if (msg.style === "light") {
+    try {
+      await handleMobileWebShellMessage(event.nativeEvent.data, {
+        onReady: () => {
+          setWebError(null);
+          setWebReady(true);
+          useAppStore.getState().setIsOnline(true);
+        },
+        onServerUnreachable: (message) => {
+          setWebReady(false);
+          setWebError({ message });
+          useAppStore.getState().setIsOnline(false);
+        },
+        onThemeSync: (payload) => {
+          setWebSurfaceTheme(payload.isDark, payload.backgroundColor);
+          if (payload.surface) setSurfacePreference(payload.surface);
+          if (payload.accent) setAccentPreset(payload.accent);
+        },
+        onOpenNativeCapture: (params) => {
           void triggerImpactHaptic(hapticsEnabled, "light");
-        } else {
-          void triggerOutcomeHaptic(hapticsEnabled, msg.style);
-        }
-        return;
+          router.push({
+            pathname: "/capture",
+            params: {
+              ...(params.target ? { target: params.target } : {}),
+              ...(params.text ? { text: params.text } : {}),
+              ...(params.url ? { url: params.url } : {}),
+              ...(params.title ? { title: params.title } : {}),
+            },
+          });
+        },
+        onOpenShellSettings: () => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          router.push("/shell");
+        },
+        clearCredentials,
+        onSignOutComplete: () => {
+          mobileQueryClient.clear();
+          useAppStore.getState().clearConnection();
+          router.replace("/connect");
+        },
+        openExternalUrl: async (url) => {
+          await Linking.openURL(url);
+        },
+        onHaptic: (style) => {
+          if (style === "selection") {
+            void triggerSelectionHaptic(hapticsEnabled);
+          } else if (style === "light") {
+            void triggerImpactHaptic(hapticsEnabled, "light");
+          } else {
+            void triggerOutcomeHaptic(hapticsEnabled, style);
+          }
+        },
+        offlineFallbackMessage: t("mobile.offline.bannerOffline"),
+      });
+    } catch {
+      // Ignore unexpected bridge dispatch errors from untrusted WebView messages.
     }
   };
 

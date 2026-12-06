@@ -417,18 +417,12 @@ export function prosemirrorToOutlineBatchOps(
   }
   for (const prevNode of prevScoped) {
     if (!deletedSet.has(prevNode.id)) continue;
-    let hasDeletedAncestor = false;
-    let cursor = prevNode.parentNodeId;
-    const seen = new Set<OutlineNodeId>([prevNode.id]);
-    while (cursor && !seen.has(cursor)) {
-      seen.add(cursor);
-      if (deletedSet.has(cursor)) {
-        hasDeletedAncestor = true;
-        break;
-      }
-      cursor = prevById.get(cursor)?.parentNodeId ?? null;
-    }
-    if (!hasDeletedAncestor) {
+    // Only skip deleting when the immediate parent is also deleted: a surviving
+    // intermediate ancestor is reparented out during `moveOps` before `deleteOps` run,
+    // so deleting a higher deleted ancestor will no longer cascade to this node.
+    const hasDeletedDirectParent =
+      prevNode.parentNodeId !== null && deletedSet.has(prevNode.parentNodeId);
+    if (!hasDeletedDirectParent) {
       deleteOps.push({
         op: "delete",
         nodeId: prevNode.id,

@@ -8,7 +8,6 @@ import {
 import {
   discardDeadLetterMutation,
   enqueueOfflineMutationWithCache,
-  flushOfflineMutationQueue,
   formatDeadLetterAsMarkdown,
   listDeadLetterMutations,
   retryDeadLetterMutation,
@@ -24,8 +23,12 @@ import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { isLikelyNetworkError } from "../lib/text-format.ts";
 import { SqliteOfflineCacheBackend } from "../storage/sqlite-offline-backend.ts";
 import { useAppStore } from "../store/app-store.ts";
+import {
+  countOfflineMutationBuckets,
+  createOfflineSyncController,
+} from "./offline-sync-controller.ts";
 
-export { isLikelyNetworkError };
+export { countOfflineMutationBuckets, isLikelyNetworkError };
 
 export const mobileQueryClient = new QueryClient({
   defaultOptions: {
@@ -76,18 +79,6 @@ export function useInkadeClient(): InkadeClient | null {
 }
 
 let mutationCounter = 0;
-let activeFlushPromise: Promise<void> | null = null;
-
-export function countOfflineMutationBuckets(
-  mutations: readonly OfflineQueuedMutation[],
-): { readonly pendingCount: number; readonly deadLetterCount: number } {
-  const deadLetterCount = mutations.filter((m) => m.status === "dead_letter").length;
-  const evictedCount = mutations.filter((m) => m.status === "evicted").length;
-  return {
-    pendingCount: mutations.length - deadLetterCount - evictedCount,
-    deadLetterCount,
-  };
-}
 
 export async function refreshPendingMutationCount(
   backend: OfflineMutationQueueBackend = mobileOfflineBackend,
@@ -144,73 +135,51 @@ export async function discardMobileDeadLetterMutation(
   return removed;
 }
 
+const defaultOfflineSyncController = createOfflineSyncController({
+  backend: mobileOfflineBackend,
+  getConnection: () => useAppStore.getState(),
+  createClient: createConfiguredInkadeClient,
+  setSyncState: (syncing, pendingCount, deadLetterCount) => {
+    useAppStore.getState().setSyncState(syncing, pendingCount, deadLetterCount);
+  },
+  onApplied: async (res, { silent }) => {
+    await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+    useAppStore.getState().bumpWebRefresh();
+    if (!silent) {
+      void triggerOutcomeHaptic(useAppStore.getState().hapticsEnabled, "success");
+      useAppStore.getState().showToast({
+        message: inkadeT("mobile.offline.flushedToast", { applied: res.applied.length }),
+        tone: "success",
+      });
+    }
+  },
+  onConflicts: async (res) => {
+    await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
+    useAppStore.getState().showToast({
+      message: inkadeT("mobile.offline.conflictToast", { count: res.conflicts.length }),
+      tone: "warning",
+    });
+  },
+  onDeadLetters: (nonConflictDeadCount) => {
+    useAppStore.getState().showToast({
+      message: inkadeT("mobile.offline.deadLetterToast", { count: nonConflictDeadCount }),
+      tone: "error",
+    });
+  },
+  onRetryableFailure: () => {
+    useAppStore.getState().showToast({
+      message: inkadeT("mobile.offline.bannerOffline"),
+      tone: "warning",
+    });
+  },
+});
+
 /**
  * Flushes pending offline mutations with a module-level single-flight lock so reconnect events,
  * foreground transitions, and manual sync taps never race against duplicate replays.
  */
-export async function flushOfflineQueueNow(silent = false): Promise<void> {
-  const { baseUrl, authMode, token, connectionStatus } = useAppStore.getState();
-  if (!baseUrl || connectionStatus !== "connected") return;
-  if (activeFlushPromise) {
-    return activeFlushPromise;
-  }
-
-  const run = async () => {
-    const all = await mobileOfflineBackend.listMutations();
-    const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(all);
-    useAppStore.getState().setSyncState(false, pendingCount, deadLetterCount);
-    if (pendingCount === 0) return;
-
-    const client = createConfiguredInkadeClient(baseUrl, authMode, token);
-    useAppStore.getState().setSyncState(true, pendingCount, deadLetterCount);
-    try {
-      const res = await flushOfflineMutationQueue(mobileOfflineBackend, client, {
-        respectBackoff: true,
-      });
-      useAppStore.getState().setSyncState(false, res.remaining, res.deadLetterCount);
-
-      if (res.applied.length > 0) {
-        await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
-        useAppStore.getState().bumpWebRefresh();
-        if (!silent) {
-          void triggerOutcomeHaptic(useAppStore.getState().hapticsEnabled, "success");
-          useAppStore.getState().showToast({
-            message: inkadeT("mobile.offline.flushedToast", { applied: res.applied.length }),
-            tone: "success",
-          });
-        }
-      }
-      if (res.conflicts.length > 0) {
-        await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
-        useAppStore.getState().showToast({
-          message: inkadeT("mobile.offline.conflictToast", { count: res.conflicts.length }),
-          tone: "warning",
-        });
-      }
-      const nonConflictDeadCount = res.deadLetters.length - res.conflicts.length;
-      if (nonConflictDeadCount > 0) {
-        useAppStore.getState().showToast({
-          message: inkadeT("mobile.offline.deadLetterToast", { count: nonConflictDeadCount }),
-          tone: "error",
-        });
-      }
-      if (res.failed.some((f) => f.retryable) && !silent && res.applied.length === 0) {
-        useAppStore.getState().showToast({
-          message: inkadeT("mobile.offline.bannerOffline"),
-          tone: "warning",
-        });
-      }
-    } finally {
-      const after = await mobileOfflineBackend.listMutations().catch(() => []);
-      const counts = countOfflineMutationBuckets(after);
-      useAppStore.getState().setSyncState(false, counts.pendingCount, counts.deadLetterCount);
-    }
-  };
-
-  activeFlushPromise = run().finally(() => {
-    activeFlushPromise = null;
-  });
-  return activeFlushPromise;
+export function flushOfflineQueueNow(silent = false): Promise<void> {
+  return defaultOfflineSyncController.flushOfflineQueueNow(silent);
 }
 
 /**

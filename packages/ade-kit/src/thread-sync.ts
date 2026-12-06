@@ -484,7 +484,7 @@ function sanitizeSteeringAttr(value: string): string {
 
 function sanitizeSteeringBody(value: string): string {
   return stripControlChars(value, true).replace(
-    /<\/?\s*user_steering_message\b[^>]*>/gi,
+    /<\/?\s*user_steering_message\b[^<>]*>?/gi,
     (match) => match.replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   );
 }
