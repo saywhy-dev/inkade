@@ -649,6 +649,7 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     await expect(preBlock).toContainText("mcp_servers");
     await page.getByRole("button", { name: "Claude Code" }).click();
 
+    await page.locator('[data-connect-tab="packs"]').click();
     await page.getByRole("button", { name: "新建 Context Pack" }).click();
     await page.getByPlaceholder("例如：Core Architecture Context").fill(`Pack-${suffix}`);
     const packSlug = `pack-${suffix}`;
@@ -1056,12 +1057,15 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
       contentMarkdown: `Key briefing research update ${suffix}.`,
     });
 
-    await page.goto("/connect");
+    await page.goto("/threads");
+    await page.getByRole("button", { name: "简报任务" }).click();
     const briefingsPanel = page.getByTestId("briefings-panel");
     await expect(briefingsPanel).toBeVisible();
 
     await briefingsPanel.getByRole("button", { name: "新建简报任务" }).click();
-    const jobDialog = page.getByRole("dialog");
+    const jobDialog = page
+      .getByRole("dialog")
+      .filter({ has: page.getByPlaceholder("例如：每日 AI 与剪藏晨报") });
     await expect(jobDialog).toBeVisible();
 
     const jobName = `E2E晨报-${suffix}`;

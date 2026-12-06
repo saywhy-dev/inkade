@@ -286,24 +286,32 @@ async function captureConnectShot(browser: Browser, baseUrl: string, outPath: st
   await ctx.close();
 }
 
-function allocateFreePort(): Promise<number> {
+function tryBindPort(port: number): Promise<number> {
   return new Promise((resolvePort, rejectPort) => {
     const srv = createServer();
     srv.unref();
     srv.on("error", rejectPort);
-    srv.listen(0, "127.0.0.1", () => {
+    srv.listen(port, "127.0.0.1", () => {
       const address = srv.address();
       if (!address || typeof address === "string") {
-        srv.close(() => rejectPort(new Error("Failed to allocate an ephemeral localhost port.")));
+        srv.close(() => rejectPort(new Error("Failed to allocate a localhost port.")));
         return;
       }
-      const { port } = address;
+      const boundPort = address.port;
       srv.close((err) => {
         if (err) rejectPort(err);
-        else resolvePort(port);
+        else resolvePort(boundPort);
       });
     });
   });
+}
+
+async function allocateFreePort(preferredPort = 3456): Promise<number> {
+  try {
+    return await tryBindPort(preferredPort);
+  } catch {
+    return tryBindPort(0);
+  }
 }
 
 async function waitForServerHealth(baseUrl: string, timeoutMs = 15000): Promise<void> {

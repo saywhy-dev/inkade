@@ -101,7 +101,7 @@ export function ContextPackSection({
 
   const { draft } = editorState;
   return (
-    <section className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]">
+    <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">

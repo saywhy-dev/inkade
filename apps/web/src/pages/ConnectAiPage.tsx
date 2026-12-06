@@ -4,27 +4,41 @@ import {
   buildHostConnectConfig,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSpaces, useInkadeWhoami } from "@inkade/sdk/react";
 import {
-  HostBrandIcon,
-  Input,
-  MonoPreviewBlock,
-  cn,
-} from "@inkade/ui";
-import { CodeSquareIcon, PlugIcon, ShieldCheckIcon } from "@inkade/ui/icons";
+  useInkadeBridgeSessions,
+  useInkadeConnectStatus,
+  useInkadeContextPacks,
+  useInkadeSpaces,
+  useInkadeWhoami,
+} from "@inkade/sdk/react";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@inkade/ui";
+import { PlugIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useActiveWorkspaceDocuments } from "../components/shell/workspace-documents.ts";
-import { BriefingsPanel } from "../features/inbox/BriefingsPanel.tsx";
 import { getApiBaseUrl } from "../lib/api.ts";
 import { BridgeDiagnosticsSection } from "./connect-ai/BridgeDiagnosticsSection.tsx";
 import { ContextPackSection } from "./connect-ai/ContextPackSection.tsx";
 import { TokenPresetSection } from "./connect-ai/TokenPresetSection.tsx";
 
+type ConnectTabId = "connect" | "packs" | "diagnostics";
+
+function readInitialConnectTab(): ConnectTabId {
+  if (typeof window === "undefined") return "connect";
+  const raw = new URLSearchParams(window.location.search).get("tab");
+  if (raw === "packs" || raw === "diagnostics" || raw === "connect") {
+    return raw;
+  }
+  return "connect";
+}
+
 export function ConnectAiPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const whoamiQuery = useInkadeWhoami();
   const spacesQuery = useInkadeSpaces();
+  const statusQuery = useInkadeConnectStatus();
+  const packsQuery = useInkadeContextPacks();
+  const bridgeSessionsQuery = useInkadeBridgeSessions({ includeOffline: true });
   const { activeDocs: docs } = useActiveWorkspaceDocuments();
 
   const spaces = useMemo(
@@ -32,11 +46,29 @@ export function ConnectAiPage(): React.ReactElement {
     [spacesQuery.data],
   );
   const isAdmin = (whoamiQuery.data?.scope.permission ?? "admin") === "admin";
+  const packsCount = packsQuery.data?.length ?? 0;
+  const onlineBridgeCount = useMemo(
+    () => (bridgeSessionsQuery.data ?? []).filter((s) => s.status === "online").length,
+    [bridgeSessionsQuery.data],
+  );
 
+  const [activeTab, setActiveTabState] = useState<ConnectTabId>(readInitialConnectTab);
   const [issuedSecret, setIssuedSecret] = useState<string>("");
   const [manualToken, setManualToken] = useState<string>("");
   const [selectedHost, setSelectedHost] = useState<ConnectHostKind>("claude_code");
   const [serverAlias, setServerAlias] = useState("inkade");
+
+  const setActiveTab = useCallback((next: ConnectTabId) => {
+    setActiveTabState(next);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (next === "connect") {
+      url.searchParams.delete("tab");
+    } else {
+      url.searchParams.set("tab", next);
+    }
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, []);
 
   const hostLabelMap: Readonly<Record<ConnectHostKind, string>> = useMemo(
     () => ({
@@ -67,99 +99,97 @@ export function ConnectAiPage(): React.ReactElement {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
-      <header className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <PlugIcon className="size-4.5 text-primary" duotone />
-          <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-            {t("connect.pageTitle")}
-          </h1>
-        </div>
-        <p className="text-xs text-muted-foreground">{t("connect.pageSubtitle")}</p>
-        <div className="flex items-start gap-2 rounded-[var(--radius-control)] border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs text-foreground">
-          <ShieldCheckIcon className="mt-0.5 size-3.5 shrink-0 text-primary" />
-          <span>{t("connect.quietAutonomyBanner")}</span>
-        </div>
-      </header>
-
-      <TokenPresetSection
-        isAdmin={isAdmin}
-        issuedSecret={issuedSecret}
-        manualToken={manualToken}
-        onIssuedSecretChange={setIssuedSecret}
-        onManualTokenChange={setManualToken}
-        spaces={spaces}
-      />
-
-      <section className="flex flex-col gap-1.5 rounded-[var(--radius-panel)] border bg-card p-2 shadow-[var(--shadow-card)]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-col gap-0.5">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-              <CodeSquareIcon className="size-4 text-muted-foreground" />
-              <span>{t("connect.step2Title")}</span>
-            </h2>
-            <p className="text-xs text-muted-foreground">{t("connect.step2Desc")}</p>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-7 sm:px-6">
+      <header className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <PlugIcon className="size-5 text-primary" duotone />
+            <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+              {t("connect.pageTitle")}
+            </h1>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t("connect.serverNameLabel")}</span>
-            <Input
-              aria-label={t("connect.serverNameLabel")}
-              className="w-32"
-              onChange={(e) => setServerAlias(e.target.value)}
-              size="sm"
-              value={serverAlias}
-            />
-          </div>
-        </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {CONNECT_HOST_KINDS.map((host) => (
+          {statusQuery.data?.ok ? (
             <button
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-medium transition-colors duration-[var(--duration-micro)]",
-                selectedHost === host
-                  ? "border-foreground bg-foreground text-background"
-                  : "border-border bg-background text-muted-foreground hover:text-foreground",
-              )}
-              key={host}
-              onClick={() => setSelectedHost(host)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-border/80 bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground"
+              onClick={() => setActiveTab("diagnostics")}
               type="button"
             >
-              <HostBrandIcon
-                className="size-3.5 shrink-0"
-                kind={host}
-                variant={selectedHost === host ? "mono" : "color"}
-              />
-              <span>{hostLabelMap[host]}</span>
+              <span aria-hidden="true" className="size-2 rounded-full bg-success" />
+              <span>{t("connect.statusHealthy")}</span>
+              <span aria-hidden="true" className="text-muted-foreground/45">
+                ·
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                {t("connect.endpointSummaryBadge", { tools: statusQuery.data.totalTools })}
+              </span>
             </button>
-          ))}
+          ) : null}
+        </div>
+        <p className="text-sm text-muted-foreground">{t("connect.pageSubtitle")}</p>
+      </header>
+
+      <Tabs
+        className="flex flex-col gap-6"
+        onValueChange={(value) => {
+          if (value === "connect" || value === "packs" || value === "diagnostics") {
+            setActiveTab(value);
+          }
+        }}
+        value={activeTab}
+      >
+        <div className="border-b border-border/70">
+          <TabsList className="gap-6" size="sm" variant="underline">
+            <TabsTab className="px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="connect" value="connect">
+              {t("connect.tabs.quickConnect")}
+            </TabsTab>
+            <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="packs" value="packs">
+              <span>{t("connect.tabs.contextPacks")}</span>
+              {packsCount > 0 ? (
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {packsCount}
+                </span>
+              ) : null}
+            </TabsTab>
+            <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="diagnostics" value="diagnostics">
+              <span>{t("connect.tabs.bridgeDiagnostics")}</span>
+              {onlineBridgeCount > 0 ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+              ) : null}
+            </TabsTab>
+          </TabsList>
         </div>
 
-        <MonoPreviewBlock
-          content={snippetText}
-          copiedLabel={t("connect.copiedConfigToast", {
-            host: hostLabelMap[selectedHost],
-          })}
-          copyLabel={t("connect.copyConfigBtn")}
-          title={
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-muted-foreground">
-              <HostBrandIcon className="size-3.5 shrink-0" kind={selectedHost} variant="color" />
-              <span>{hostLabelMap[selectedHost]}</span>
-            </span>
-          }
-          wrap
-        />
-      </section>
+        <TabsPanel value="connect">
+          <TokenPresetSection
+            hostKinds={CONNECT_HOST_KINDS}
+            hostLabelMap={hostLabelMap}
+            isAdmin={isAdmin}
+            issuedSecret={issuedSecret}
+            manualToken={manualToken}
+            onIssuedSecretChange={setIssuedSecret}
+            onManualTokenChange={setManualToken}
+            onSelectHost={setSelectedHost}
+            onServerAliasChange={setServerAlias}
+            selectedHost={selectedHost}
+            serverAlias={serverAlias}
+            snippetText={snippetText}
+            spaces={spaces}
+          />
+        </TabsPanel>
 
-      <BridgeDiagnosticsSection
-        baseUrl={baseUrl}
-        hostLabelMap={hostLabelMap}
-        selectedHost={selectedHost}
-      />
+        <TabsPanel value="packs">
+          <ContextPackSection docs={docs} isAdmin={isAdmin} spaces={spaces} />
+        </TabsPanel>
 
-      <ContextPackSection docs={docs} isAdmin={isAdmin} spaces={spaces} />
-
-      <BriefingsPanel />
+        <TabsPanel value="diagnostics">
+          <BridgeDiagnosticsSection
+            baseUrl={baseUrl}
+            hostLabelMap={hostLabelMap}
+            selectedHost={selectedHost}
+          />
+        </TabsPanel>
+      </Tabs>
     </div>
   );
 }

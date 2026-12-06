@@ -225,6 +225,7 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     // 1. G5A Transparent Context Pack budget meter & per-doc breakdown updates with pinned docs
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/connect");
+    await page.locator('[data-connect-tab="packs"]').click();
     const packBtn = page.getByRole("button", { name: new RegExp(`透明预算包-${suffix}`) });
     await expect(packBtn).toBeVisible();
     await packBtn.click();

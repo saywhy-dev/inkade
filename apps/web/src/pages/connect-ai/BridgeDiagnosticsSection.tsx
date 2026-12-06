@@ -39,18 +39,14 @@ export function BridgeDiagnosticsSection({
     [selectedHost],
   );
   const cleanBase = useMemo(() => normalizeBaseUrl(baseUrl), [baseUrl]);
-  const buildPluginsCommand = "bun run build:plugins";
-  const companionInstallCommand = useMemo(() => {
-    const bundlePath =
-      selectedHarnessName === "any"
-        ? "packages/cli/dist/inkade-bridge.mjs"
-        : `dist/ade-plugins/${selectedHarnessName}/skills/inkade/bin/inkade-bridge.mjs`;
-    return `node ${bundlePath} mcp --harness ${selectedHarnessName} --url ${cleanBase}`;
-  }, [cleanBase, selectedHarnessName]);
+  const companionInstallCommand = useMemo(
+    () => `inkade mcp --harness ${selectedHarnessName} --url ${cleanBase}`,
+    [cleanBase, selectedHarnessName],
+  );
   const doctorCommand = useMemo(() => {
     const harnessFlag =
       selectedHarnessName === "any" ? "" : ` --harness ${selectedHarnessName}`;
-    return `node packages/cli/dist/inkade-bridge.mjs doctor${harnessFlag} --url ${cleanBase} --json`;
+    return `inkade doctor${harnessFlag} --url ${cleanBase} --json`;
   }, [cleanBase, selectedHarnessName]);
 
   const isLoopbackOrigin = useMemo(() => {
@@ -106,36 +102,21 @@ export function BridgeDiagnosticsSection({
   };
 
   return (
-    <>
-      <BridgeCompanionSection
-        buildPluginsCommand={buildPluginsCommand}
-        companionInstallCommand={companionInstallCommand}
-        doctorCommand={doctorCommand}
-        downloadingBundle={downloadingBundle}
-        hostLabelMap={hostLabelMap}
-        isLoopbackOrigin={isLoopbackOrigin}
-        onDownloadBundle={() => void handleDownloadBundle()}
-        selectedHost={selectedHost}
-      />
-
-      <BridgeSessionsSection
-        bridgeSessions={bridgeSessions}
-        isFetching={bridgeSessionsQuery.isFetching}
-        onRefresh={() => void bridgeSessionsQuery.refetch()}
-        onlineBridgeCount={onlineBridgeCount}
-      />
-
-      <section className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]">
+    <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <PulseIcon className="size-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">{t("connect.step3Title")}</h2>
+            <h2 className="text-sm font-semibold text-foreground">{t("connect.telemetryTitle")}</h2>
             {statusQuery.data?.ok ? (
               <Badge size="sm" variant="success">
                 <CheckCircleIcon className="size-3" />
                 {t("connect.statusHealthy")}
               </Badge>
             ) : null}
+            <Badge size="sm" variant={isLoopbackOrigin ? "secondary" : "warning"}>
+              {isLoopbackOrigin ? t("connect.sandboxPostureLoopback") : t("connect.sandboxPostureRemote")}
+            </Badge>
           </div>
           <Button loading={statusQuery.isFetching} onClick={() => void pingEndpoint()} size="sm" variant="outline">
             <RefreshIcon className={statusQuery.isFetching ? "animate-spin" : undefined} />
@@ -145,25 +126,25 @@ export function BridgeDiagnosticsSection({
 
         {statusQuery.data ? (
           <div className="grid gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border bg-background p-2.5">
+            <div className="rounded-xl border bg-background p-3">
               <div className="text-[11px] text-muted-foreground">{t("connect.statEndpoint")}</div>
               <div className="truncate font-mono text-xs font-medium text-foreground">
                 {statusQuery.data.mcpEndpoint}
               </div>
             </div>
-            <div className="rounded-lg border bg-background p-2.5">
+            <div className="rounded-xl border bg-background p-3">
               <div className="text-[11px] text-muted-foreground">{t("connect.statTools")}</div>
               <div className="font-heading text-base font-semibold tabular-nums text-foreground">
                 {statusQuery.data.totalTools}
               </div>
             </div>
-            <div className="rounded-lg border bg-background p-2.5">
+            <div className="rounded-xl border bg-background p-3">
               <div className="text-[11px] text-muted-foreground">{t("connect.statTokens")}</div>
               <div className="font-heading text-base font-semibold tabular-nums text-foreground">
                 {statusQuery.data.activeTokensCount}
               </div>
             </div>
-            <div className="rounded-lg border bg-background p-2.5">
+            <div className="rounded-xl border bg-background p-3">
               <div className="text-[11px] text-muted-foreground">{t("connect.statPacks")}</div>
               <div className="font-heading text-base font-semibold tabular-nums text-foreground">
                 {statusQuery.data.contextPacksCount}
@@ -172,12 +153,12 @@ export function BridgeDiagnosticsSection({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <h3 className="text-xs font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
           {statusQuery.data && statusQuery.data.recentMcpCalls.length > 0 ? (
-            <div className="divide-y rounded-lg border bg-background">
+            <div className="divide-y rounded-xl border bg-background">
               {statusQuery.data.recentMcpCalls.map((call) => (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs" key={call.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs" key={call.id}>
                   <div className="flex min-w-0 items-center gap-2">
                     <Badge size="sm" variant={call.decision === "allowed" ? "success" : "destructive"}>
                       {call.decision}
@@ -185,7 +166,7 @@ export function BridgeDiagnosticsSection({
                     <span className="font-mono font-medium text-foreground">{call.action}</span>
                     <span className="truncate text-muted-foreground">{call.resource}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+                  <div className="flex items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
                     {call.tokenName ? <span>{call.tokenName}</span> : null}
                     <span>{formatTimestamp(call.createdAt)}</span>
                   </div>
@@ -197,6 +178,22 @@ export function BridgeDiagnosticsSection({
           )}
         </div>
       </section>
-    </>
+
+      <BridgeSessionsSection
+        bridgeSessions={bridgeSessions}
+        isFetching={bridgeSessionsQuery.isFetching}
+        onRefresh={() => void bridgeSessionsQuery.refetch()}
+        onlineBridgeCount={onlineBridgeCount}
+      />
+
+      <BridgeCompanionSection
+        companionInstallCommand={companionInstallCommand}
+        doctorCommand={doctorCommand}
+        downloadingBundle={downloadingBundle}
+        hostLabelMap={hostLabelMap}
+        onDownloadBundle={() => void handleDownloadBundle()}
+        selectedHost={selectedHost}
+      />
+    </div>
   );
 }
