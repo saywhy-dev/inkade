@@ -51,7 +51,7 @@
 1. **双引擎内容模型**：**稳定 `nodeId` 每日大纲树**（`fractional-indexing`）+ **纯净 Markdown 长文与网页剪藏**（`remark` AST 章节级 Patch、修订快照与行内 Track Changes），彻底杜绝人类编辑与 Agent 写入互相覆盖或破坏引用。
 2. **服务端 SQL 级硬边界与可逆自治**：按 `Space` 目录继承、标签白名单、文档类型与权限级别（默认锁定 `denyHardDelete: true`）在 REST、原生 **Streamable HTTP `/mcp`**、FTS5 检索、SSE 实时流、Embed 通道与帧限幅 Yjs WebSocket 间统一生效，并配有可一键整批撤回的 **Quiet Autonomy 审计账本（`rollbackBatch`）**。
 3. **宿主中立协同与双源沙盒**：原生 **MCP V2**（36 个高内聚工具、7 工具集 / 4 预设分片与标准投影 Resources）、`?embed=1` 宿主内嵌协议（`inkade.embed.v1`）、无 DOM `@inkade/sdk/react`，以及运行于无 Cookie 隔离域名（`*.sandbox`）并实时同步 Light/Dark 令牌的**双源交互式沙盒（Dual-Origin Artifacts）**。
-4. **克制且可切换的现代界面**：基于 Control UI + Base UI + Tailwind v4 + Solar Icons 构建，内置 **10 套纯 CSS 皮肤**（`inkade`、`refined`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）与 100% 键对称中英双语。
+4. **克制且可切换的现代界面**：基于 Control UI + Base UI + Tailwind v4 与语义图标引擎构建，内置 **10 套纯 CSS 皮肤**（`inkade`、`refined`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）、**5 套开放许可图标包**（`Solar Linear`、`Solar Duotone`、`Lucide`、`Phosphor`、`Pixelarticons`，支持随皮肤自动联动与手动锁定）以及 100% 键对称中英双语。
 
 ---
 
@@ -110,10 +110,12 @@
 
 ---
 
-### 8. 可组合多主题引擎与 10 套纯 CSS 皮肤
-在不破坏布局几何契约、无需刷新页面的前提下，自由切换工作台视觉语言。将 **10 套纯 CSS Control UI 皮肤**（`inkade`、`refined`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）与 **4 档表面明暗**（浅色、暖象牙柔光、暗色、柔雾石板）、**4 种强调色**（墨靛、森绿、暖陶、石墨纯素）、**暖纸阅读模式（Sepia）**及 `Inset` / `Flush` 壳层风格正交组合，并在 **设置 → 外观（`/settings/appearance`）** 中支持悬停与方向键实时预览。
+### 8. 可组合多主题引擎、10 套纯 CSS 皮肤与 5 套可切换图标包
+在不破坏布局几何契约、无需刷新页面的前提下，自由切换工作台视觉语言。将 **10 套纯 CSS Control UI 皮肤**（`inkade`、`refined`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）、**5 套开放许可语义图标包**（`Solar Linear`、`Solar Duotone`、`Lucide`、`Phosphor`、`Pixelarticons`，242 个语义图标 100% 键对称，非默认包按需懒加载 + `CacheFirst` 缓存，支持 `Auto` 随皮肤自动匹配与手动锁定）与 **4 档表面明暗**（浅色、暖象牙柔光、暗色、柔雾石板）、**4 种强调色**（墨靛、森绿、暖陶、石墨纯素）、**暖纸阅读模式（Sepia）**及 `Inset` / `Flush` 壳层风格正交组合，并在 **设置 → 外观（`/settings/appearance`）** 中支持悬停与方向键实时预览。
 
-<img alt="Inkade 2×2 多皮肤主题实景对比：Modern Apple、Linear 深色、Sketch 手绘与 Windows 98 复古" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+<img alt="Inkade 2×2 多皮肤与自动匹配图标包实景对比：Modern Apple + Solar Duotone、Linear 深色 + Lucide、Sketch 手绘 + Phosphor、Windows 98 + Pixelarticons" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+
+<img alt="Inkade 5 套可切换语义图标包实景对比与外观设置悬停实时预览：Solar Linear、Solar Duotone、Lucide、Phosphor 与 Pixelarticons" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
 
 ---
 
@@ -128,7 +130,7 @@
 | **交互式沙盒** | **双源无 Cookie 域名 + CSP + 主题令牌同步** | 无或同域弱隔离 | 受限本地脚本 |
 | **Agent 会话同步** | **行内 `AdeThreadBinding` + 防抖唤醒 + Context Packs** | 非原生能力 | 非原生能力 |
 | **网页剪藏** | **官方 MIT MV3 扩展（Chrome / Edge / Firefox）+ 防盗链图片镜像** | 支持不一 | 社区 / 闭源插件 |
-| **多主题与换肤** | **10 套纯 CSS 皮肤 × 4 档明暗 × 4 强调色 + 暖纸阅读 + 实时预览** | 仅基础浅色 / 深色 | 依赖社区主题 / CSS 片段 |
+| **多主题与换肤** | **10 套纯 CSS 皮肤 × 5 套语义图标包（Auto 联动）× 4 档明暗 × 4 强调色 + 实时预览** | 仅基础浅色 / 深色 | 依赖社区主题 / CSS 片段 |
 
 ---
 
@@ -242,7 +244,7 @@ curl -fsS http://127.0.0.1:3456/api/v1/health
 项目全量门禁覆盖许可证合规、国际化对称性、架构边界、代码变异测试、无障碍对比度与真实端到端验证：
 
 ```bash
-bun run check:static       # 8 项并发静态门禁：licenses、i18n、motion、css-tokens、test-hygiene、mcp-ssot、knip、deps
+bun run check:static       # 9 项并发静态门禁：licenses、i18n、motion、css-tokens、icons、test-hygiene、mcp-ssot、knip、deps
 bun run lint               # 全仓 ESLint（自定义 inkade-arch/* 架构规则 + 零硬编码 UI 文案拦截）
 bun run typecheck          # 全仓增量 TypeScript 严格检查（含 workspaces、scripts、e2e）
 bun run test               # 6 分片并行单测 + 4 项 CPU 隔离性能基准测试

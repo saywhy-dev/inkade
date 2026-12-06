@@ -51,7 +51,7 @@ AI-assisted research and engineering workflows currently live in two disconnecte
 1. **Dual-Engine Content Model**: A **node-stable Daily Outliner** (`fractional-indexing`) + **canonical Markdown Articles & Web Clips** (`remark` AST section patches, revision snapshots, and inline Track Changes) so human and agent edits never clobber each other or break thread references.
 2. **Server-Enforced Scoped Security**: Least-privilege `TokenScope` rules (`spaceIds` inheritance, `tagAllowlist`, `allowedKinds`, `permission`, `denyHardDelete: true`) enforced identically across REST, **Streamable HTTP `/mcp`**, SQLite FTS5 pushdown, SSE streams, Embed channels, and bounded-frame Yjs WebSocket sync — paired with a reversible **Quiet Autonomy Audit Ledger (`rollbackBatch`)**.
 3. **Host-Neutral Collaboration & Interactive Sandboxes**: Native **MCP V2** (36 high-cohesion tools across 7 toolsets / 4 profiles + projected Resources), `?embed=1` iframe bridge (`inkade.embed.v1`), zero-DOM `@inkade/sdk/react`, and **Dual-Origin Interactive Artifacts** rendered inside cookie-stripped sandbox subdomains synced live with your workspace Light/Dark theme.
-4. **Customizable Calm UI**: Built on Control UI + Base UI + Tailwind v4 + Solar Icons with **10 switchable pure-CSS skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) and full `en-US` / `zh-CN` i18n parity.
+4. **Customizable Calm UI**: Built on Control UI + Base UI + Tailwind v4 and a switchable semantic icon engine featuring **10 pure-CSS skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`), **5 open-licensed icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` with skin-linked `Auto` defaults and manual overrides), and full `en-US` / `zh-CN` i18n parity.
 
 ---
 
@@ -110,10 +110,12 @@ Mint least-privilege tokens (`read` / `append` / `write` / `admin`) scoped by Sp
 
 ---
 
-### 8. Composable Multi-Theme Engine & 10 Pure-CSS Skins
-Adapt Inkade's visual identity without breaking layout invariants or triggering reloads. Compose **10 switchable pure-CSS Control UI skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) independently with **4 surface modes** (`Light`, `Light Dimmed`, `Dark`, `Dark Dimmed`), **4 accent presets** (`Ink Indigo`, `Sage Forest`, `Terracotta`, `Mono Graphite`), warm **Sepia Paper** reading mode, and `Inset` / `Flush` shell styles — with live hover-and-arrow preview inside **Settings → Appearance (`/settings/appearance`)**.
+### 8. Composable Multi-Theme Engine, 10 Pure-CSS Skins & 5 Switchable Icon Packs
+Adapt Inkade's visual identity without breaking layout invariants or triggering reloads. Compose **10 switchable pure-CSS Control UI skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) and **5 open-licensed semantic icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` — 242 key-symmetric semantic glyphs, lazy-loaded non-default packs with `CacheFirst` caching, skin-linked `Auto` defaults, and manual overrides) independently with **4 surface modes** (`Light`, `Light Dimmed`, `Dark`, `Dark Dimmed`), **4 accent presets** (`Ink Indigo`, `Sage Forest`, `Terracotta`, `Mono Graphite`), warm **Sepia Paper** reading mode, and `Inset` / `Flush` shell styles — with live hover-and-arrow preview inside **Settings → Appearance (`/settings/appearance`)**.
 
-<img alt="Inkade 2x2 Multi-Skin Theme Showcase: Modern Apple, Linear Dark, Sketch Hand-Drawn, and Windows 98" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+<img alt="Inkade 2x2 Multi-Skin & Auto Icon Pack Showcase: Modern Apple + Solar Duotone, Linear Dark + Lucide, Sketch + Phosphor, and Windows 98 + Pixelarticons" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+
+<img alt="Inkade 5 Switchable Semantic Icon Packs & Live Hover Preview Showcase: Solar Linear, Solar Duotone, Lucide, Phosphor, and Pixelarticons" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
 
 ---
 
@@ -128,7 +130,7 @@ Adapt Inkade's visual identity without breaking layout invariants or triggering 
 | **Interactive Sandbox** | **Dual-origin cookie-stripped iframe + CSP + theme bridge** | None or same-origin | Limited local scripts |
 | **Agent Thread Sync** | **Node-bound `AdeThreadBinding` + wake coalescing + Context Packs** | Not native | Not native |
 | **Web Clipper** | **First-party MIT MV3 extension (Chrome / Edge / Firefox) + Referer-safe image mirroring** | Varies / partial | Community / proprietary |
-| **Theming & Skins** | **10 pure-CSS skins × 4 surfaces × 4 accents + Sepia reader + live preview** | Light / Dark only | Community themes / CSS snippets |
+| **Theming & Skins** | **10 pure-CSS skins × 5 semantic icon packs (Auto sync) × 4 surfaces × 4 accents + live preview** | Light / Dark only | Community themes / CSS snippets |
 
 ---
 
@@ -242,7 +244,7 @@ Read the complete production runbook (Caddy/Nginx templates, Cloudflare Tunnel c
 Inkade enforces strict architecture, license, i18n, mutation, accessibility, and end-to-end gates in CI:
 
 ```bash
-bun run check:static       # 8 concurrent static gates: licenses, i18n, motion, css-tokens, test-hygiene, mcp-ssot, knip & deps
+bun run check:static       # 9 concurrent static gates: licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip & deps
 bun run lint               # Full workspace ESLint (custom inkade-arch/* rules & zero hardcoded UI strings)
 bun run typecheck          # Incremental TypeScript checks across workspaces, scripts & e2e
 bun run test               # Sharded parallel unit/integration suite + 4 isolated performance benchmarks
