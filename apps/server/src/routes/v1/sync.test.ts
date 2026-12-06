@@ -3,10 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  asDocumentId,
+  computeScopeHash,
   createClientDeterministicId,
   ID_PREFIXES,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  type TokenScope,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
@@ -44,7 +47,7 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     return { instance, client };
   }
 
-  test("YjsSyncHub does not hijack /api/v1/sync/*; push, pull bootstrap/delta/CVR, checksums, and oversize blob chunks work end-to-end", async () => {
+  test("HTTP /api/v1/sync/* push, pull bootstrap/delta/CVR, checksums, and oversize blob chunks work end-to-end", async () => {
     const { instance, client } = startInProcessApp();
     await instance.ready;
 
@@ -175,5 +178,155 @@ describe("HTTP /api/v1/sync/* end-to-end protocol integration (SDK <-> Server)",
     });
     expect(checksumRes.stale).toBe(false);
     expect(checksumRes.buckets.length).toBeGreaterThan(0);
+  });
+
+  test("computeScopeHash distinguishes spaceIds, tagAllowlist, and allowedKinds across wildcard and distinct sets", async () => {
+    const { instance } = startInProcessApp();
+    await instance.ready;
+    const adminClient = createInkadeClient({
+      baseUrl: "http://inkade.test",
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        return instance.fetch(req);
+      },
+    });
+
+    const baseScope: TokenScope = {
+      permission: "read",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: true,
+    };
+    const spaceResearchScope: TokenScope = {
+      ...baseScope,
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+    };
+    const spaceInboxScope: TokenScope = {
+      ...baseScope,
+      spaceIds: [DEFAULT_SPACE_IDS.inbox],
+    };
+    const tagAlphaScope: TokenScope = {
+      ...baseScope,
+      tagAllowlist: ["alpha"],
+    };
+    const tagBetaScope: TokenScope = {
+      ...baseScope,
+      tagAllowlist: ["beta"],
+    };
+    const kindArticleScope: TokenScope = {
+      ...baseScope,
+      allowedKinds: ["article"],
+    };
+    const kindClipScope: TokenScope = {
+      ...baseScope,
+      allowedKinds: ["clip"],
+    };
+
+    expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(spaceResearchScope));
+    expect(computeScopeHash(spaceResearchScope)).not.toBe(computeScopeHash(spaceInboxScope));
+    expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(tagAlphaScope));
+    expect(computeScopeHash(tagAlphaScope)).not.toBe(computeScopeHash(tagBetaScope));
+    expect(computeScopeHash(baseScope)).not.toBe(computeScopeHash(kindArticleScope));
+    expect(computeScopeHash(kindArticleScope)).not.toBe(computeScopeHash(kindClipScope));
+
+    const [{ rawToken: tokA }, { rawToken: tokB }] = await Promise.all([
+      adminClient.tokens.create({ name: "scope-hash-a", scope: spaceResearchScope }),
+      adminClient.tokens.create({ name: "scope-hash-b", scope: spaceInboxScope }),
+    ]);
+
+    const makePullClient = (token: string) =>
+      createInkadeClient({
+        baseUrl: "http://inkade.test",
+        token,
+        fetch: (input: string | URL | Request, init?: RequestInit) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          return instance.fetch(req);
+        },
+      });
+
+    const [pullA, pullB] = await Promise.all([
+      makePullClient(tokA).sync.pull({
+        clientId: "cli_scope_a",
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
+        mode: "delta",
+        lastSyncSeq: 0,
+      }),
+      makePullClient(tokB).sync.pull({
+        clientId: "cli_scope_b",
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
+        mode: "delta",
+        lastSyncSeq: 0,
+      }),
+    ]);
+
+    expect(pullA.scopeHash).toBe(computeScopeHash(spaceResearchScope));
+    expect(pullB.scopeHash).toBe(computeScopeHash(spaceInboxScope));
+    expect(pullA.scopeHash).not.toBe(pullB.scopeHash);
+  });
+
+  test("HTTP /api/v1/sync/push enforces the 16-char deterministic suffix floor for document.create", async () => {
+    const { instance, client } = startInProcessApp();
+    await instance.ready;
+
+    const exact16Id = asDocumentId("doc_0123456789abcdef");
+    const short15Id = asDocumentId("doc_0123456789abcde");
+    const now = new Date().toISOString();
+
+    const res = await client.sync.push({
+      clientId: "cli_det_id_boundary",
+      mutations: [
+        {
+          mutationId: "mut_det_exact_16",
+          clientId: "cli_det_id_boundary",
+          clientSeq: 1,
+          partitionKey: `doc:${exact16Id}`,
+          createdAt: now,
+          op: {
+            kind: "document.create",
+            entityId: exact16Id,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.inbox,
+              kind: "clip",
+              title: "Exact 16-char suffix",
+              contentMarkdown: "Valid deterministic ID boundary",
+              tags: [],
+              pinned: false,
+            },
+          },
+        },
+        {
+          mutationId: "mut_det_short_15",
+          clientId: "cli_det_id_boundary",
+          clientSeq: 2,
+          partitionKey: `doc:${short15Id}`,
+          createdAt: now,
+          op: {
+            kind: "document.create",
+            entityId: short15Id,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.inbox,
+              kind: "clip",
+              title: "Short 15-char suffix",
+              contentMarkdown: "Rejected deterministic ID boundary",
+              tags: [],
+              pinned: false,
+            },
+          },
+        },
+      ],
+    });
+
+    expect(res.results).toHaveLength(2);
+    expect(res.results[0]).toMatchObject({
+      mutationId: "mut_det_exact_16",
+      status: "applied",
+    });
+    expect(res.results[1]).toMatchObject({
+      mutationId: "mut_det_short_15",
+      status: "rejected",
+      errorCode: "VALIDATION_ERROR",
+    });
   });
 });

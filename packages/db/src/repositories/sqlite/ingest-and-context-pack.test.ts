@@ -8,11 +8,10 @@ import {
 import { DEFAULT_SPACE_IDS } from "../../index.ts";
 import {
   expectInkadeError,
-  seedTestDocument,
   withTestDb,
 } from "../../test-helpers/sqlite-harness.ts";
 
-describe("SqliteIngestRepo, SqliteContextPackRepo, SqlitePropertySchemaRepo & SqliteYjsStateRepo", () => {
+describe("SqliteIngestRepo, SqliteContextPackRepo & SqlitePropertySchemaRepo", () => {
   test("SqliteIngestRepo supports RSS/Webhook CRUD, token-hash lookup, lastUsed touch, and workspace isolation", async () => {
     await withTestDb(async (ctx) => {
       const { repos, workspace } = ctx;
@@ -290,53 +289,6 @@ describe("SqliteIngestRepo, SqliteContextPackRepo, SqlitePropertySchemaRepo & Sq
           })
         )?.fields.map((f) => f.key),
       ).toEqual(["rating"]);
-    });
-  });
-
-  test("SqliteYjsStateRepo returns null for empty docs and losslessly overwrites binary Uint8Array payloads", async () => {
-    await withTestDb(async (ctx) => {
-      const { repos, workspace } = ctx;
-      const otherWs = await repos.workspace.ensureWorkspace({
-        slug: "other-yjs-ws",
-        name: "Other Yjs WS",
-        ownerUserId: "usr_other",
-      });
-      const doc = await seedTestDocument(ctx, { title: "Yjs Realtime Doc" });
-
-      expect(await repos.yjsState.getDocumentYjsState(workspace.id, doc.id)).toBeNull();
-
-      // Round-trip full 0x00..0xFF byte spectrum
-      const firstBytes = Uint8Array.from({ length: 256 }, (_, idx) => idx);
-      await repos.yjsState.upsertDocumentYjsState(
-        workspace.id,
-        doc.id,
-        Buffer.from(firstBytes).toString("base64"),
-      );
-      const storedFirst = await repos.yjsState.getDocumentYjsState(workspace.id, doc.id);
-      expect(storedFirst).not.toBeNull();
-      expect(new Uint8Array(Buffer.from(storedFirst!, "base64"))).toEqual(firstBytes);
-
-      // Workspace isolation on read
-      expect(await repos.yjsState.getDocumentYjsState(otherWs.id, doc.id)).toBeNull();
-
-      // Overwrite with updated binary state and empty byte stream boundary
-      const secondBytes = Uint8Array.from([0xde, 0xad, 0xbe, 0xef, 0x00, 0x7f]);
-      await repos.yjsState.upsertDocumentYjsState(
-        workspace.id,
-        doc.id,
-        Buffer.from(secondBytes).toString("base64"),
-      );
-      const storedSecond = await repos.yjsState.getDocumentYjsState(workspace.id, doc.id);
-      expect(new Uint8Array(Buffer.from(storedSecond!, "base64"))).toEqual(secondBytes);
-
-      await repos.yjsState.upsertDocumentYjsState(
-        workspace.id,
-        doc.id,
-        Buffer.from(new Uint8Array(0)).toString("base64"),
-      );
-      const storedEmpty = await repos.yjsState.getDocumentYjsState(workspace.id, doc.id);
-      expect(storedEmpty).toBe("");
-      expect(new Uint8Array(Buffer.from(storedEmpty!, "base64"))).toEqual(new Uint8Array(0));
     });
   });
 });

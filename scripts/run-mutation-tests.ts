@@ -129,21 +129,18 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 50,
   },
   {
-    file: "apps/server/src/realtime/yjs-authz.ts",
+    file: "packages/core/src/sync/scope-hash.ts",
     tests: [
-      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
-      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
-      "apps/server/src/security/egress-realtime-http-boundaries.test.ts",
+      "packages/core/src/sync/sync-core.test.ts",
+      "apps/server/src/routes/v1/sync.test.ts",
     ],
     minKillRatePct: 85,
-    sampleLimit: 50,
   },
   {
-    file: "apps/server/src/realtime/yjs-protocol.ts",
+    file: "packages/core/src/sync/deterministic-ids.ts",
     tests: [
-      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
-      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
-      "apps/server/src/security/pre-launch-regression-gates.test.ts",
+      "packages/core/src/sync/sync-core.test.ts",
+      "apps/server/src/routes/v1/sync.test.ts",
     ],
     minKillRatePct: 85,
     sampleLimit: 50,

@@ -26,7 +26,6 @@ import { SqliteTokenRuleRepo } from "./token-rule.repo.ts";
 import { SqliteTransactionRunner } from "./transaction.ts";
 import { SqliteWakeRepo } from "./wake.repo.ts";
 import { SqliteWorkspaceRepo } from "./workspace.repo.ts";
-import { SqliteYjsStateRepo } from "./yjs-state.repo.ts";
 
 /**
  * Instantiates all narrow domain SQLite repositories plus the reentrant TransactionRunner.
@@ -58,7 +57,6 @@ export function createSqliteRepositories(
     attachment: new SqliteAttachmentRepo(ctx),
     searchFts: new SqliteSearchFtsRepo(ctx),
     ragIndex: new SqliteRagIndexRepo(ctx),
-    yjsState: new SqliteYjsStateRepo(ctx),
     aiConfig: new SqliteAiConfigRepo(ctx),
     preferences: new SqlitePreferencesRepo(ctx),
     calendar: new SqliteCalendarRepo(ctx),
@@ -91,4 +89,3 @@ export * from "./thread-binding.repo.ts";
 export * from "./token-rule.repo.ts";
 export * from "./wake.repo.ts";
 export * from "./workspace.repo.ts";
-export * from "./yjs-state.repo.ts";

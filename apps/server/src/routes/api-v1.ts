@@ -9,7 +9,6 @@ import {
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
-import type { YjsSyncHub } from "../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
 import { zValidate } from "./validation.ts";
@@ -50,7 +49,6 @@ export interface ApiV1RouterDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets: EmbedTicketManager;
   readonly sseHub: SseHub;
-  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
@@ -151,7 +149,6 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,
     embedTickets: deps.embedTickets,
-    yjsHub: deps.yjsHub,
     services,
     dispatcher,
   });

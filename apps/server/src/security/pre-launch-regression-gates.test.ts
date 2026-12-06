@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as encoding from "lib0/encoding";
-import * as Y from "yjs";
 import {
   asDocumentId,
   asSpaceId,
@@ -19,23 +17,6 @@ import {
   authorizeEmbedMessageTarget,
   extractEmbedMessageTarget,
 } from "../auth/embed-session-guard.ts";
-import {
-  dispatchYjsPeerMessage,
-  MAX_YJS_FRAME_BYTES,
-  MAX_YJS_JSON_MESSAGE_CHARS,
-  MAX_YJS_WS_PAYLOAD_BYTES,
-  YJS_MSG_ERROR,
-  YJS_MSG_UPDATE,
-  decodeYjsSyncMessage,
-} from "../realtime/yjs-protocol.ts";
-import { Awareness } from "y-protocols/awareness";
-
-function encodeBinaryMsg(msgType: number, payload: Uint8Array): Uint8Array {
-  const enc = encoding.createEncoder();
-  encoding.writeVarUint(enc, msgType);
-  encoding.writeVarUint8Array(enc, payload);
-  return encoding.toUint8Array(enc);
-}
 
 async function mcpRpc(
   baseUrl: string,
@@ -94,8 +75,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: (req, srv) => inkade.fetch(req, srv),
-      websocket: inkade.websocket,
+      fetch: (req) => inkade.fetch(req),
     });
     baseUrl = `http://127.0.0.1:${server.port}`;
 
@@ -537,50 +517,6 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       expect(text).not.toContain('"workspaceId"');
       expect(text).not.toContain('"contentText"');
     }
-  });
-
-  test("L5-06: Yjs protocol rejects oversized JSON and binary frames cleanly without mutating ydoc", async () => {
-    expect(inkade.websocket.maxPayloadLength).toBe(MAX_YJS_WS_PAYLOAD_BYTES);
-
-    const ydoc = new Y.Doc();
-    const awareness = new Awareness(ydoc);
-    const texts: string[] = [];
-    const binaries: Uint8Array[] = [];
-    const target = {
-      peerId: "peer_size_guard",
-      ydoc,
-      awareness,
-      ensureCanRead: () => Promise.resolve(true),
-      ensureCanWrite: () => Promise.resolve(true),
-      awaitBroadcast: () => Promise.resolve(),
-      sendText: (t: string) => { texts.push(t); },
-      sendBinary: (b: Uint8Array) => { binaries.push(b); },
-      markPrefersJson: () => {},
-    };
-
-    // 1) Oversized JSON envelope (> MAX_YJS_JSON_MESSAGE_CHARS)
-    await dispatchYjsPeerMessage(target, "x".repeat(MAX_YJS_JSON_MESSAGE_CHARS + 1));
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("VALIDATION_ERROR");
-
-    // 2) Oversized JSON base64 update (> MAX_YJS_FRAME_BYTES decoded)
-    const oversizedBytes = new Uint8Array(MAX_YJS_FRAME_BYTES + 16);
-    const oversizedJson = JSON.stringify({
-      type: "update",
-      updateBase64: Buffer.from(oversizedBytes).toString("base64"),
-    });
-    await dispatchYjsPeerMessage(target, oversizedJson);
-    expect(texts).toHaveLength(2);
-    expect(texts[1]).toContain("VALIDATION_ERROR");
-
-    // 3) Oversized binary frame (> MAX_YJS_FRAME_BYTES)
-    const oversizedBinary = encodeBinaryMsg(YJS_MSG_UPDATE, oversizedBytes);
-    await dispatchYjsPeerMessage(target, oversizedBinary);
-    expect(binaries).toHaveLength(1);
-    const decodedErr = decodeYjsSyncMessage(binaries[0]!);
-    expect(decodedErr?.msgType).toBe(YJS_MSG_ERROR);
-    expect(ydoc.getText("markdown").toJSON()).toBe("");
-    ydoc.destroy();
   });
 
   test("L5-07: idSchema enforces anchored safe charset & maxLength; multipart uploads reject invalid ID prefixes with 400", async () => {

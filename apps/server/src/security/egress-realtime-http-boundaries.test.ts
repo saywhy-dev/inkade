@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as Y from "yjs";
 import {
   ADMIN_USER_SCOPE,
   asUserId,
@@ -10,9 +9,7 @@ import {
 } from "@inkade/core";
 import { createSqliteDatabase, createSqliteRepositories, DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID, seedDefaultWorkspace } from "@inkade/db";
 import { createInkadeApp } from "../app.ts";
-import { createInkadeAuth } from "../auth/better-auth.ts";
 import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
-import { YjsSyncHub } from "../realtime/yjs-sync.ts";
 import { SseHub } from "../realtime/sse-hub.ts";
 import { buildDownloadHeaders, parseOptionalJsonBody } from "../routes/http-io.ts";
 import { validateAiEndpointUrl } from "../services/ai-provider-factory.ts";
@@ -235,215 +232,6 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
     expect((feedErr as Error).message).toContain("SQLITE_CORRUPT");
   });
 
-  test("YjsSyncHub retries flushRoom after transient DB failure and emits VALIDATION_ERROR on malformed WS JSON", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-w0b-yjs-"));
-    const bundle = createSqliteDatabase(join(dir, "yjs.db"));
-    const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
-    await seedDefaultWorkspace(repos);
-    const auth = createInkadeAuth({ db: bundle.db });
-
-    const doc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Yjs Retry & Validation Doc",
-      contentMarkdown: "",
-      tags: [],
-      pinned: false,
-    });
-
-    let failFirstPersist = true;
-    let persistAttempts = 0;
-    let persistedCount = 0;
-    const errorLogs: unknown[] = [];
-
-    const flakeyYjsRepo = {
-      ...repos.yjsState,
-      getDocumentYjsState: (wsId: string, docId: string) =>
-        repos.yjsState.getDocumentYjsState(wsId, docId),
-      upsertDocumentYjsState: async (wsId: string, docId: string, stateBase64: string) => {
-        persistAttempts++;
-        if (failFirstPersist) {
-          failFirstPersist = false;
-          throw new Error("SQLITE_BUSY: transient write failure");
-        }
-        persistedCount++;
-        await repos.yjsState.upsertDocumentYjsState(wsId, docId, stateBase64);
-      },
-    };
-
-    const yjsHub = new YjsSyncHub({
-      documentRepo: repos.document,
-      yjsStateRepo: flakeyYjsRepo,
-      spaceRepo: repos.space,
-      tokenRuleRepo: repos.tokenRule,
-      principalDeps: {
-        tokenRuleRepo: repos.tokenRule,
-        auth,
-        defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
-        localAutoAuth: true,
-      },
-      logger: {
-        error: (...args: unknown[]) => errorLogs.push(args),
-        warn: () => {},
-        info: () => {},
-        debug: () => {},
-      } as never,
-      persistDebounceMs: 25,
-      persistMaxWaitMs: 60,
-    });
-
-    cleanups.push(async () => {
-      await yjsHub.close();
-      bundle.sqlite.close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-
-    const ownerId = asUserId("usr_local_owner");
-    const ownerPrincipal = {
-      kind: "user" as const,
-      userId: ownerId,
-      workspaceId: DEFAULT_WORKSPACE_ID,
-      scope: ADMIN_USER_SCOPE,
-      actorType: "human" as const,
-      actorId: ownerId,
-    };
-
-    const receivedTexts: string[] = [];
-    const peer = await yjsHub.connectProgrammaticPeer(ownerPrincipal, doc.id, {
-      onBinary: () => {},
-      onText: (t) => receivedTexts.push(t),
-    });
-
-    // 1) Malformed JSON and schema-invalid JSON return VALIDATION_ERROR without throwing
-    await peer.send("{not-valid-json");
-    await peer.send(JSON.stringify({ type: "update" })); // missing required updateBase64
-    await peer.send(JSON.stringify({ type: "unknown-frame", payload: 123 }));
-
-    expect(receivedTexts).toHaveLength(3);
-    for (const raw of receivedTexts) {
-      const parsed = JSON.parse(raw) as { type: string; code: string };
-      expect(parsed.type).toBe("error");
-      expect(parsed.code).toBe("VALIDATION_ERROR");
-    }
-
-    // 2) Valid update triggers flushRoom -> fails once, logs error, reschedules retry, and succeeds
-    const clientDoc = new Y.Doc();
-    clientDoc.getText("markdown").insert(0, "RETRY_PERSIST_OK");
-    const updateB64 = Buffer.from(Y.encodeStateAsUpdate(clientDoc)).toString("base64");
-    clientDoc.destroy();
-
-    await peer.send(JSON.stringify({ type: "update", updateBase64: updateB64 }));
-
-    const deadline = Date.now() + 2000;
-    while (persistedCount === 0 && Date.now() < deadline) {
-      await Bun.sleep(20);
-    }
-
-    expect(persistAttempts).toBeGreaterThanOrEqual(2);
-    expect(persistedCount).toBe(1);
-    expect(errorLogs.length).toBeGreaterThanOrEqual(1);
-
-    const saved = await repos.yjsState.getDocumentYjsState(DEFAULT_WORKSPACE_ID, doc.id);
-    expect(saved).toBeTruthy();
-    const verifyDoc = new Y.Doc();
-    Y.applyUpdate(verifyDoc, Buffer.from(saved!, "base64"));
-    expect(verifyDoc.getText("markdown").toJSON()).toBe("RETRY_PERSIST_OK");
-    verifyDoc.destroy();
-  });
-
-  test("ensurePeerCanWrite does not perform a second DB read query on write rejection for read-only peer", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-w0b-ro-"));
-    const bundle = createSqliteDatabase(join(dir, "ro.db"));
-    const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
-    await seedDefaultWorkspace(repos);
-    const auth = createInkadeAuth({ db: bundle.db });
-
-    const doc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Readonly Peer Doc",
-      contentMarkdown: "",
-      tags: [],
-      pinned: false,
-    });
-
-    const token = await repos.tokenRule.createApiToken(DEFAULT_WORKSPACE_ID, {
-      name: "readonly-yjs-peer",
-      tokenHash: "hash_ro_peer_test",
-      tokenPrefix: "ink_ro",
-      scope: {
-        permission: "read",
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-        includeDescendants: true,
-        denyHardDelete: true,
-      },
-    });
-
-    let getDocCalls = 0;
-    const countedDocRepo = {
-      ...repos.document,
-      getDocumentById: async (wsId: typeof DEFAULT_WORKSPACE_ID, docId: typeof doc.id) => {
-        getDocCalls++;
-        return repos.document.getDocumentById(wsId, docId);
-      },
-    };
-
-    const yjsHub = new YjsSyncHub({
-      documentRepo: countedDocRepo,
-      yjsStateRepo: repos.yjsState,
-      spaceRepo: repos.space,
-      tokenRuleRepo: repos.tokenRule,
-      principalDeps: {
-        tokenRuleRepo: repos.tokenRule,
-        auth,
-        defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
-        localAutoAuth: false,
-      },
-    });
-
-    cleanups.push(async () => {
-      await yjsHub.close();
-      bundle.sqlite.close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-
-    const texts: string[] = [];
-    const peer = await yjsHub.connectProgrammaticPeer(
-      {
-        kind: "token",
-        tokenId: token.id,
-        tokenName: token.name,
-        workspaceId: DEFAULT_WORKSPACE_ID,
-        scope: token.scope,
-        actorType: "agent",
-        actorId: token.id,
-      },
-      doc.id,
-      {
-        onBinary: () => {},
-        onText: (t) => texts.push(t),
-      },
-    );
-
-    const callsAfterConnect = getDocCalls;
-    // connectProgrammaticPeer + handlePeerOpen should issue 2 authz checks (not 3)
-    expect(callsAfterConnect).toBe(2);
-
-    const clientDoc = new Y.Doc();
-    clientDoc.getText("markdown").insert(0, "FORBIDDEN_WRITE");
-    const updateB64 = Buffer.from(Y.encodeStateAsUpdate(clientDoc)).toString("base64");
-    clientDoc.destroy();
-
-    await peer.send(JSON.stringify({ type: "update", updateBase64: updateB64 }));
-
-    // Write rejection reuses in-memory scope/doc: exactly 1 DB getDocumentById call (not 2)
-    expect(getDocCalls - callsAfterConnect).toBe(1);
-    expect(texts).toHaveLength(1);
-    const errFrame = JSON.parse(texts[0]!) as { type: string; code: string };
-    expect(errFrame.type).toBe("error");
-    expect(errFrame.code).toBe("FORBIDDEN");
-  });
-
   test("buildDownloadHeaders strips CR/LF injection chars and encodes UTF-8 filename per RFC 5987", () => {
     const headers = buildDownloadHeaders({
       filename: '中文报告\r\nX-Injected: evil"\x00.pdf',
@@ -473,7 +261,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
     expect(thrown).toBeInstanceOf(InkadeError);
   });
 
-  test("explicit yjsHub injection works without WeakMap and /embed/command enforces underlying token revocation", async () => {
+  test("/embed/command enforces underlying token revocation and /audit/batches/:batchId/rollback rejects malformed JSON", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-w0b-app-"));
     const instance = createInkadeApp({
       dbPath: join(dir, "app.db"),
@@ -488,11 +276,6 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
 
     await instance.ready;
 
-    // 1) Confirm WeakMap global bindings are completely removed from yjs-sync module
-    const yjsModule = await import("../realtime/yjs-sync.ts");
-    expect("bindYjsSyncHub" in yjsModule).toBe(false);
-    expect("resolveYjsSyncHub" in yjsModule).toBe(false);
-
     const ownerId = asUserId("usr_local_owner");
     const adminPrincipal = {
       kind: "user" as const,
@@ -506,7 +289,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
     const doc = await instance.services.document.createDocument(adminPrincipal, {
       spaceId: DEFAULT_SPACE_IDS.inbox,
       kind: "article",
-      title: "Explicit YjsHub Doc",
+      title: "Embed Revoke Boundary Doc",
       contentMarkdown: "# Hi",
     });
 
@@ -520,14 +303,7 @@ describe("server egress, realtime sync & HTTP boundary hardening", () => {
       },
     });
 
-    // 2) Explicit yjsHub issues sync ticket via REST route
-    const ticketRes = await instance.app.request(`/api/v1/sync/${doc.id}/ticket`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${rawToken}` },
-    });
-    expect(ticketRes.status).toBe(201);
-
-    // 3) Create embed session, then revoke underlying token -> POST /embed/command must return 401
+    // 1) Create embed session, then revoke underlying token -> POST /embed/command must return 401
     const embedTicketRes = await instance.app.request("/api/v1/auth/embed-ticket", {
       method: "POST",
       headers: { authorization: `Bearer ${rawToken}` },
