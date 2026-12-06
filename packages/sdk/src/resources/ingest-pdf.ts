@@ -29,7 +29,7 @@ import type {
   UpdatePdfAnnotationInput,
   UploadPdfWorkspaceResult,
 } from "@inkade/core";
-import type { InkadeHttpTransport } from "../http-transport.ts";
+import { buildMultipartBody, type InkadeHttpTransport } from "../http-transport.ts";
 
 export interface ImportMultipartInput {
   readonly format: ImportFormat;
@@ -67,16 +67,21 @@ export interface AudioTranscribeMultipartInput {
 }
 
 function buildImportFormData(input: ImportMultipartInput): FormData {
-  const fd = new FormData();
-  fd.set("format", input.format);
-  fd.set("file", input.file, input.filename ?? "import.bin");
-  if (input.filename) fd.set("filename", input.filename);
-  if (input.targetSpaceId) fd.set("targetSpaceId", input.targetSpaceId);
-  if (input.conflictPolicy) fd.set("conflictPolicy", input.conflictPolicy);
-  if (input.defaultTags && input.defaultTags.length > 0) {
-    fd.set("defaultTags", JSON.stringify(input.defaultTags));
-  }
-  return fd;
+  return buildMultipartBody(
+    {
+      file: {
+        data: input.file,
+        filename: input.filename ?? "import.bin",
+      },
+    },
+    {
+      format: input.format,
+      filename: input.filename,
+      targetSpaceId: input.targetSpaceId,
+      conflictPolicy: input.conflictPolicy,
+      defaultTags: input.defaultTags,
+    },
+  );
 }
 
 export interface ImportResource {
@@ -134,13 +139,21 @@ export interface PdfResource {
 export function createPdfResource(transport: InkadeHttpTransport): PdfResource {
   return {
     upload(input) {
-      const fd = new FormData();
-      fd.set("file", input.file, input.filename ?? "document.pdf");
-      if (input.filename) fd.set("filename", input.filename);
-      if (input.spaceId) fd.set("spaceId", input.spaceId);
-      if (input.title) fd.set("title", input.title);
-      if (input.documentId) fd.set("documentId", input.documentId);
-      if (input.tags && input.tags.length > 0) fd.set("tags", JSON.stringify(input.tags));
+      const fd = buildMultipartBody(
+        {
+          file: {
+            data: input.file,
+            filename: input.filename ?? "document.pdf",
+          },
+        },
+        {
+          filename: input.filename,
+          spaceId: input.spaceId,
+          title: input.title,
+          documentId: input.documentId,
+          tags: input.tags,
+        },
+      );
       return transport.requestJson<UploadPdfWorkspaceResult>("/api/v1/pdf/upload", {
         method: "POST",
         body: fd,
@@ -295,23 +308,29 @@ export function createIngestAudioResource(transport: InkadeHttpTransport): Inges
   return {
     transcribe(input) {
       if ("file" in input) {
-        const fd = new FormData();
-        fd.set("file", input.file, input.filename ?? "voice-memo.webm");
-        if (input.filename) fd.set("filename", input.filename);
-        if (input.language) fd.set("language", input.language);
-        if (input.languageHint) fd.set("languageHint", input.languageHint);
-        if (input.mode) fd.set("mode", input.mode);
-        if (input.userNotesMarkdown !== undefined) {
-          fd.set("userNotesMarkdown", input.userNotesMarkdown);
-        }
-        if (input.title) fd.set("title", input.title);
-        if (input.spaceId) fd.set("spaceId", input.spaceId);
-        if (input.target) fd.set("target", input.target);
-        if (input.documentId) fd.set("documentId", input.documentId);
-        if (input.targetDocumentId) fd.set("targetDocumentId", input.targetDocumentId);
-        if (input.dailyDate) fd.set("dailyDate", input.dailyDate);
-        if (input.tags && input.tags.length > 0) fd.set("tags", JSON.stringify(input.tags));
-        if (input.transcriptionModel) fd.set("transcriptionModel", input.transcriptionModel);
+        const fd = buildMultipartBody(
+          {
+            file: {
+              data: input.file,
+              filename: input.filename ?? "voice-memo.webm",
+            },
+          },
+          {
+            filename: input.filename,
+            language: input.language,
+            languageHint: input.languageHint,
+            mode: input.mode,
+            userNotesMarkdown: input.userNotesMarkdown,
+            title: input.title,
+            spaceId: input.spaceId,
+            target: input.target,
+            documentId: input.documentId,
+            targetDocumentId: input.targetDocumentId,
+            dailyDate: input.dailyDate,
+            tags: input.tags,
+            transcriptionModel: input.transcriptionModel,
+          },
+        );
         return transport.requestJson<AudioTranscribeResult>("/api/v1/ingest/audio", {
           method: "POST",
           body: fd,

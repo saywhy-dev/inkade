@@ -18,6 +18,8 @@ import {
 import {
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
+  InkadeOfflineSyncAdapter,
+  isLikelyNetworkError,
   MemoryOfflineCacheBackend,
   type OfflineMutationConflict,
 } from "./offline.ts";
@@ -320,5 +322,36 @@ describe("packages/sdk root & offline entrypoints", () => {
     expect((await backend.getDocument(asDocumentId("doc_daily_2026_11_24")))?.dailyDate).toBe(
       "2026-11-24",
     );
+  });
+
+  test("@inkade/sdk/offline bundles cleanly with zero yjs/idb/lib0 imports and exposes InkadeOfflineSyncAdapter and isLikelyNetworkError", async () => {
+    const built = await Bun.build({
+      entrypoints: [resolve(import.meta.dir, "offline.ts")],
+      target: "bun",
+      external: ["@inkade/core"],
+    });
+    expect(built.success).toBe(true);
+    const code = await built.outputs[0]!.text();
+    for (const pattern of [
+      /from\s+["'](?:yjs|y-indexeddb|y-protocols|lib0|idb)(?:\/|["'])/,
+      /require\(["'](?:yjs|y-indexeddb|y-protocols|lib0|idb)/,
+      /y-indexeddb/,
+      /y-protocols/,
+      /\blib0\b/,
+      /IndexeddbPersistence/,
+      /indexedDB/,
+      /Y\.Doc/,
+      /encodeStateVector/,
+      /"idb"|'idb'|"yjs"|'yjs'/,
+    ]) {
+      expect(pattern.test(code)).toBe(false);
+    }
+
+    const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
+    await adapter.connect(asWorkspaceId("ws_default"));
+    expect(adapter.connectedWorkspaceId).toBe(asWorkspaceId("ws_default"));
+    expect(isLikelyNetworkError(new TypeError("Failed to fetch"))).toBe(true);
+    expect(isLikelyNetworkError(new InkadeApiError(503, "UNAVAILABLE", "down"))).toBe(true);
+    expect(isLikelyNetworkError(new InkadeApiError(400, "BAD_REQUEST", "bad"))).toBe(false);
   });
 });

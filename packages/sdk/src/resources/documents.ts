@@ -23,7 +23,7 @@ import type {
   UpdateViewerContextInput,
   ViewerContextSnapshot,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import { buildMultipartBody, buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 import type { DocumentListFilter } from "../query-keys.ts";
 
 export interface ListDocumentsParams extends DocumentListFilter {
@@ -353,15 +353,21 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
 
     importDocx(input) {
       if ("file" in input) {
-        const fd = new FormData();
-        fd.set("file", input.file, input.filename ?? "document.docx");
-        if (input.filename) fd.set("filename", input.filename);
-        if (input.spaceId) fd.set("spaceId", input.spaceId);
-        if (input.title) fd.set("title", input.title);
-        if (input.conflictPolicy) fd.set("conflictPolicy", input.conflictPolicy);
-        if (input.tags && input.tags.length > 0) {
-          fd.set("tags", JSON.stringify(input.tags));
-        }
+        const fd = buildMultipartBody(
+          {
+            file: {
+              data: input.file,
+              filename: input.filename ?? "document.docx",
+            },
+          },
+          {
+            filename: input.filename,
+            spaceId: input.spaceId,
+            title: input.title,
+            conflictPolicy: input.conflictPolicy,
+            tags: input.tags,
+          },
+        );
         return transport.requestJson<ImportDocxResponse>("/api/v1/documents/import-docx", {
           method: "POST",
           body: fd,

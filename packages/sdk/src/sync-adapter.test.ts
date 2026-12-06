@@ -15,7 +15,7 @@ import {
   YJS_SYNC_MSG_STEP_2,
   YJS_SYNC_MSG_UPDATE,
   YjsDocumentSyncClient,
-} from "./sync-adapter.ts";
+} from "./sync.ts";
 
 function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
   const now = "2026-11-24T00:00:00.000Z";
@@ -361,5 +361,36 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     await clientA.disconnect();
     await clientB.disconnect();
     expect(clientA.getStatus()).toBe("disconnected");
+  });
+
+  test("InkadeOfflineSyncAdapter.flushOfflineQueue forwards full FlushOfflineQueueOptions including maxRetryAttempts and onDeadLetter", async () => {
+    const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
+    await adapter.enqueueMutation({
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-06",
+      input: { contentMarkdown: "Retry capped item" },
+    });
+
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456///",
+      fetch: () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: { code: "SERVER_ERROR", message: "boom" } }), {
+            status: 503,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+    });
+
+    const deadIds: string[] = [];
+    const res = await adapter.flushOfflineQueue(client, {
+      maxRetryAttempts: 1,
+      respectBackoff: false,
+      onDeadLetter: (m) => deadIds.push(m.id),
+    });
+    expect(deadIds).toHaveLength(1);
+    expect(res.deadLetterCount).toBe(1);
+    expect(res.remaining).toBe(0);
   });
 });

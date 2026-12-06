@@ -92,10 +92,7 @@ export function createBriefingsResource(transport: InkadeHttpTransport): Briefin
       const qs = buildQuery({
         jobId: params.jobId,
         status: params.status,
-        undismissedOnly:
-          params.undismissedOnly !== undefined
-            ? String(params.undismissedOnly)
-            : undefined,
+        undismissedOnly: params.undismissedOnly,
         limit: params.limit,
         offset: params.offset,
       });

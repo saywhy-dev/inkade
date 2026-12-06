@@ -84,12 +84,20 @@ export class OutlineBatchChunkError extends Error {
   }
 }
 
+const OUTLINE_BATCH_REF_FIELDS = [
+  "nodeId",
+  "parentNodeId",
+  "afterNodeId",
+  "beforeNodeId",
+  "mirrorOfNodeId",
+] as const;
+
 function rewriteOutlineBatchOp(
   op: BatchOutlineNodesRequestInput["operations"][number],
   tempIdMap: Readonly<Record<string, OutlineNodeId>>,
 ): BatchOutlineNodesRequestInput["operations"][number] {
   const rewritten: Record<string, unknown> = { ...op };
-  for (const key of ["nodeId", "parentNodeId", "afterNodeId", "beforeNodeId", "mirrorOfNodeId"]) {
+  for (const key of OUTLINE_BATCH_REF_FIELDS) {
     const ref = rewritten[key];
     if (typeof ref === "string") {
       rewritten[key] = tempIdMap[ref] ?? ref;

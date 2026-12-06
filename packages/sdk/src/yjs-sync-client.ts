@@ -1,198 +1,21 @@
-import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { IndexeddbPersistence } from "y-indexeddb";
 import * as ySyncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
-import type {
-  DocumentId,
-  DocumentKind,
-  DocumentRecord,
-  SpaceId,
-  WorkspaceId,
-} from "@inkade/core";
-import type { InkadeClient } from "./client.ts";
-import type { FetchCredentials, FetchLike } from "./http-transport.ts";
+import type { DocumentId } from "@inkade/core";
 import {
-  enqueueOfflineMutationWithCache,
-  flushOfflineMutationQueue,
-  MemoryOfflineCacheBackend,
-  type FlushOfflineQueueResult,
-  type OfflineCacheBackend,
-  type OfflineMutationConflict,
-  type OfflineMutationPayload,
-  type OfflineQueuedMutation,
-} from "./offline-queue.ts";
+  computeExponentialBackoffMs,
+  normalizeBaseUrl,
+  parseApiErrorFromResponse,
+  type FetchCredentials,
+  type FetchLike,
+} from "./http-transport.ts";
 
 export const YJS_SYNC_MSG_STEP_1 = ySyncProtocol.messageYjsSyncStep1;
 export const YJS_SYNC_MSG_STEP_2 = ySyncProtocol.messageYjsSyncStep2;
 export const YJS_SYNC_MSG_UPDATE = ySyncProtocol.messageYjsUpdate;
 export const YJS_SYNC_MSG_AWARENESS = 3;
-
-interface InkadeOfflineDbSchema extends DBSchema {
-  documents: {
-    key: DocumentId;
-    value: DocumentRecord;
-  };
-  mutations: {
-    key: string;
-    value: OfflineQueuedMutation;
-  };
-}
-
-export class IndexedDbOfflineCacheBackend implements OfflineCacheBackend {
-  private dbPromise: Promise<IDBPDatabase<InkadeOfflineDbSchema>> | null = null;
-
-  constructor(private readonly dbName = "inkade-offline-cache") {}
-
-  private openDb(): Promise<IDBPDatabase<InkadeOfflineDbSchema>> {
-    if (this.dbPromise) return this.dbPromise;
-    this.dbPromise = openDB<InkadeOfflineDbSchema>(this.dbName, 1, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains("documents")) {
-          db.createObjectStore("documents", { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains("mutations")) {
-          db.createObjectStore("mutations", { keyPath: "id" });
-        }
-      },
-    });
-    return this.dbPromise;
-  }
-
-  async getDocument(documentId: DocumentId): Promise<DocumentRecord | null> {
-    const db = await this.openDb();
-    return (await db.get("documents", documentId)) ?? null;
-  }
-
-  async putDocument(document: DocumentRecord): Promise<void> {
-    const db = await this.openDb();
-    await db.put("documents", document);
-  }
-
-  async listDocuments(): Promise<readonly DocumentRecord[]> {
-    const db = await this.openDb();
-    return db.getAll("documents");
-  }
-
-  async deleteDocument(documentId: DocumentId): Promise<void> {
-    const db = await this.openDb();
-    await db.delete("documents", documentId);
-  }
-
-  async listMutations(): Promise<readonly OfflineQueuedMutation[]> {
-    const db = await this.openDb();
-    const res = await db.getAll("mutations");
-    return res.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
-  }
-
-  async putMutation(mutation: OfflineQueuedMutation): Promise<void> {
-    const db = await this.openDb();
-    await db.put("mutations", mutation);
-  }
-
-  async deleteMutation(mutationId: string): Promise<void> {
-    const db = await this.openDb();
-    await db.delete("mutations", mutationId);
-  }
-
-  async clearMutations(): Promise<void> {
-    const db = await this.openDb();
-    await db.clear("mutations");
-  }
-}
-
-export function createDefaultOfflineCacheBackend(dbName?: string): OfflineCacheBackend {
-  if (typeof globalThis.indexedDB !== "undefined") {
-    return new IndexedDbOfflineCacheBackend(dbName);
-  }
-  return new MemoryOfflineCacheBackend();
-}
-
-export interface SyncAdapter {
-  readonly kind: "sse-optimistic" | "yjs-indexeddb";
-  connect(workspaceId: WorkspaceId): Promise<void>;
-  disconnect(): Promise<void>;
-}
-
-export class InkadeOfflineSyncAdapter implements SyncAdapter {
-  readonly kind = "yjs-indexeddb" as const;
-  private workspaceId: WorkspaceId | null = null;
-  private mutationSeq = 0;
-
-  constructor(private readonly backend: OfflineCacheBackend = createDefaultOfflineCacheBackend()) {}
-
-  connect(workspaceId: WorkspaceId): Promise<void> {
-    this.workspaceId = workspaceId;
-    return Promise.resolve();
-  }
-
-  disconnect(): Promise<void> {
-    this.workspaceId = null;
-    return Promise.resolve();
-  }
-
-  get connectedWorkspaceId(): WorkspaceId | null {
-    return this.workspaceId;
-  }
-
-  async cacheDocument(doc: DocumentRecord): Promise<void> {
-    await this.backend.putDocument(doc);
-  }
-
-  async cacheDocuments(docs: readonly DocumentRecord[]): Promise<void> {
-    for (const doc of docs) {
-      await this.backend.putDocument(doc);
-    }
-  }
-
-  getCachedDocument(documentId: DocumentId): Promise<DocumentRecord | null> {
-    return this.backend.getDocument(documentId);
-  }
-
-  async listCachedDocuments(filter?: {
-    readonly workspaceId?: WorkspaceId | undefined;
-    readonly spaceId?: SpaceId | undefined;
-    readonly kind?: DocumentKind | undefined;
-  }): Promise<readonly DocumentRecord[]> {
-    const docs = await this.backend.listDocuments();
-    return docs.filter((doc) => {
-      if (filter?.workspaceId && doc.workspaceId !== filter.workspaceId) return false;
-      if (filter?.spaceId && doc.spaceId !== filter.spaceId) return false;
-      if (filter?.kind && doc.kind !== filter.kind) return false;
-      return true;
-    });
-  }
-
-  removeCachedDocument(documentId: DocumentId): Promise<void> {
-    return this.backend.deleteDocument(documentId);
-  }
-
-  enqueueMutation(payload: OfflineMutationPayload): Promise<OfflineQueuedMutation> {
-    return enqueueOfflineMutationWithCache(
-      this.backend,
-      payload,
-      `mut_${Date.now()}_${++this.mutationSeq}`,
-    );
-  }
-
-  listQueuedMutations(): Promise<readonly OfflineQueuedMutation[]> {
-    return this.backend.listMutations();
-  }
-
-  clearQueuedMutations(): Promise<void> {
-    return this.backend.clearMutations();
-  }
-
-  flushOfflineQueue(
-    client: InkadeClient,
-    options?: {
-      readonly onConflict?: ((conflict: OfflineMutationConflict) => void) | undefined;
-    },
-  ): Promise<FlushOfflineQueueResult> {
-    return flushOfflineMutationQueue(this.backend, client, options);
-  }
-}
 
 export type YjsSyncConnectionStatus = "disconnected" | "connecting" | "connected" | "offline";
 
@@ -227,18 +50,14 @@ function encodeSyncUpdate(update: Uint8Array): Uint8Array {
 }
 
 function toHttpBaseUrl(baseUrl: string): string {
-  const cleanBase = baseUrl.replace(/\/+$/, "");
-  if (cleanBase.startsWith("wss://")) {
-    return `https://${cleanBase.slice("wss://".length)}`;
-  }
-  if (cleanBase.startsWith("ws://")) {
-    return `http://${cleanBase.slice("ws://".length)}`;
-  }
+  const cleanBase = normalizeBaseUrl(baseUrl);
+  if (cleanBase.startsWith("wss://")) return `https://${cleanBase.slice("wss://".length)}`;
+  if (cleanBase.startsWith("ws://")) return `http://${cleanBase.slice("ws://".length)}`;
   return cleanBase;
 }
 
 function toWebSocketSyncUrl(baseUrl: string, docId: DocumentId, ticket: string): string {
-  const cleanBase = baseUrl.replace(/\/+$/, "");
+  const cleanBase = normalizeBaseUrl(baseUrl);
   const wsBase = cleanBase.startsWith("https://")
     ? `wss://${cleanBase.slice("https://".length)}`
     : cleanBase.startsWith("http://")
@@ -247,6 +66,9 @@ function toWebSocketSyncUrl(baseUrl: string, docId: DocumentId, ticket: string):
   return `${wsBase}/api/v1/sync/${encodeURIComponent(docId)}?ticket=${encodeURIComponent(ticket)}`;
 }
 
+/**
+ * Stateful Yjs collaborative WebSocket & IndexedDB persistence sync client (`@inkade/sdk/sync` only).
+ */
 export class YjsDocumentSyncClient {
   readonly docId: DocumentId;
   readonly ydoc: Y.Doc;
@@ -283,7 +105,7 @@ export class YjsDocumentSyncClient {
   constructor(options: YjsDocumentSyncClientOptions) {
     this.docId = options.docId;
     this.ydoc = options.ydoc ?? new Y.Doc();
-    this.baseUrl = options.baseUrl;
+    this.baseUrl = options.baseUrl ? normalizeBaseUrl(options.baseUrl) : undefined;
     this.token = options.token;
     this.credentials = options.credentials;
     this.fetchFn =
@@ -343,7 +165,10 @@ export class YjsDocumentSyncClient {
 
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer) return;
-    const delay = Math.min(this.initialRetryDelayMs * 2 ** this.attempt, this.maxRetryDelayMs);
+    const delay = computeExponentialBackoffMs(this.attempt + 1, {
+      initialDelayMs: this.initialRetryDelayMs,
+      maxDelayMs: this.maxRetryDelayMs,
+    });
     this.attempt++;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
@@ -373,18 +198,11 @@ export class YjsDocumentSyncClient {
         },
       );
       if (!response.ok) {
-        let code = "HTTP_ERROR";
-        let message = `Sync ticket request failed with status ${response.status}`;
-        try {
-          const parsed = (await response.json()) as {
-            error?: { code?: string; message?: string };
-          };
-          if (parsed.error?.code) code = parsed.error.code;
-          if (parsed.error?.message) message = parsed.error.message;
-        } catch {
-          // ignore non-json error body
-        }
-        this.onErrorCallback?.({ code, message });
+        const apiErr = await parseApiErrorFromResponse(
+          response,
+          `Sync ticket request failed with status ${response.status}`,
+        );
+        this.onErrorCallback?.({ code: apiErr.code, message: apiErr.message });
         const permanentAuthFailure =
           response.status === 401 || response.status === 403 || response.status === 404;
         return { ticket: null, retryable: !permanentAuthFailure };
@@ -420,9 +238,7 @@ export class YjsDocumentSyncClient {
     }
     if (!ticket) {
       this.setStatus("offline");
-      if (retryable) {
-        this.scheduleReconnect();
-      }
+      if (retryable) this.scheduleReconnect();
       return;
     }
 
@@ -470,7 +286,7 @@ export class YjsDocumentSyncClient {
               });
             }
           } catch {
-            // ignore non-json text
+            // Non-JSON text frames (e.g. plain heartbeat acks) are ignored intentionally.
           }
           return;
         }
@@ -486,9 +302,7 @@ export class YjsDocumentSyncClient {
         try {
           const decoder = decoding.createDecoder(bytes);
           const msgType = decoding.peekVarUint(decoder);
-          if (msgType === YJS_SYNC_MSG_AWARENESS) {
-            return;
-          }
+          if (msgType === YJS_SYNC_MSG_AWARENESS) return;
           const replyEncoder = encoding.createEncoder();
           const handledType = ySyncProtocol.readSyncMessage(
             decoder,
@@ -507,30 +321,24 @@ export class YjsDocumentSyncClient {
             this.onSyncCallback?.();
           }
         } catch {
-          // ignore malformed sync frame
+          // Malformed binary frames must not wedge the active socket loop.
         }
       });
 
       socket.addEventListener("error", () => {
-        if (!this.closed) {
-          this.setStatus("offline");
-        }
+        if (!this.closed) this.setStatus("offline");
         finish();
       });
 
       socket.addEventListener("close", (evt) => {
-        if (this.ws === socket) {
-          this.ws = null;
-        }
+        if (this.ws === socket) this.ws = null;
         finish();
         if (this.closed) {
           this.setStatus("disconnected");
           return;
         }
         this.setStatus("offline");
-        if (evt.code === 4001 || evt.code === 4003) {
-          return;
-        }
+        if (evt.code === 4001 || evt.code === 4003) return;
         this.scheduleReconnect();
       });
     });
@@ -547,7 +355,7 @@ export class YjsDocumentSyncClient {
       try {
         this.ws.close();
       } catch {
-        // ignore
+        // WebSocket may already be closed/closing during unmount teardown.
       }
       this.ws = null;
     }
