@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@inkade/core": "workspace:*",
+    "@inkade/sync-engine": "workspace:*",
     "eventsource-parser": "^4.1.3",
     "idb": "^8.0.4",
     "lib0": "^0.2.120",
