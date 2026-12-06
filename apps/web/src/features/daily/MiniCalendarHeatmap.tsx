@@ -5,7 +5,7 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, cn } from "@inkade/ui";
 
 export type DailyActivityEntry = WorkspaceSummary["dailyActivity"][number];
@@ -55,14 +55,17 @@ export function MiniCalendarHeatmap({
   const { locale } = useInkadeLocale();
 
   const initial = parseYearMonth(activeDate);
-  const [viewYear, setViewYear] = useState(initial.year);
-  const [viewMonth, setViewMonth] = useState(initial.month);
-
-  useEffect(() => {
-    const next = parseYearMonth(activeDate);
-    setViewYear(next.year);
-    setViewMonth(next.month);
-  }, [activeDate]);
+  const [viewYmState, setViewYmState] = useState<{
+    readonly forDate: string;
+    readonly year: number;
+    readonly month: number;
+  }>(() => ({
+    forDate: activeDate,
+    year: initial.year,
+    month: initial.month,
+  }));
+  const viewYear = viewYmState.forDate === activeDate ? viewYmState.year : initial.year;
+  const viewMonth = viewYmState.forDate === activeDate ? viewYmState.month : initial.month;
 
   const activityByDate = useMemo(() => {
     const map = new Map<string, DailyActivityEntry>();
@@ -114,8 +117,11 @@ export function MiniCalendarHeatmap({
 
   const shiftMonth = (delta: number): void => {
     const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
-    setViewYear(next.getUTCFullYear());
-    setViewMonth(next.getUTCMonth());
+    setViewYmState({
+      forDate: activeDate,
+      year: next.getUTCFullYear(),
+      month: next.getUTCMonth(),
+    });
   };
 
   return (

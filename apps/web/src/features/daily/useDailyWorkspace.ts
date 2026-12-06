@@ -23,7 +23,9 @@ import {
 } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useDocumentSplitAndPromote } from "../shell/useDocumentSplitAndPromote.tsx";
-import { findPrevRolloverDocId, type DailyOutlineViewProps } from "./types.ts";
+import { markRolloverDismissedForDoc } from "./daily-storage.ts";
+import { findPrevRolloverDocId } from "./selectors.ts";
+import type { DailyOutlineViewProps } from "./types.ts";
 import { useDailyEffectsAndNav } from "./useDailyEffectsAndNav.ts";
 import { useDailyInteractionState } from "./useDailyInteractionState.ts";
 import { useDailyMutations } from "./useDailyMutations.ts";
@@ -124,7 +126,7 @@ export function useDailyWorkspace({
   const dismissRollover = useCallback((): void => {
     if (!queries.dailyDoc) return;
     interactions.setDismissedRolloverDocIds((prev) => new Set(prev).add(queries.dailyDoc!.id));
-    try { window.localStorage.setItem(`inkade:rollover-dismissed:${queries.dailyDoc.id}`, "1"); } catch { /* ignore */ }
+    markRolloverDismissedForDoc(queries.dailyDoc.id);
   }, [queries.dailyDoc, interactions]);
 
   const mutations = useDailyMutations({

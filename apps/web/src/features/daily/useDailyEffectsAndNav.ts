@@ -1,4 +1,12 @@
-import type { DocumentId, DocumentRecord, DocumentSummary, OutlineNode, TemplateId } from "@inkade/core";
+import {
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type OutlineNode,
+  resolveDocumentDisplayTitle,
+  type TemplateId,
+} from "@inkade/core";
+import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -8,6 +16,7 @@ import type { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { hasAppliedDailyTemplate } from "./daily-storage.ts";
 import type { DailyViewMode } from "./types.ts";
 
 function useDailyKeyboardShortcuts(params: {
@@ -73,7 +82,7 @@ export function useDailyEffectsAndNav(params: {
   useEffect(() => {
     if (!dailyCreated || !dailyDoc || !defaultDailyTemplateId || activeNodes.length > 0) return;
     if (autoAppliedDocsRef.current.has(dailyDoc.id)) return;
-    try { if (window.localStorage.getItem(`inkade:daily-tpl-applied:${dailyDoc.id}`) === "1") return; } catch { /* ignore */ }
+    if (hasAppliedDailyTemplate(dailyDoc.id)) return;
     autoAppliedDocsRef.current.add(dailyDoc.id);
     applyTemplateMutate(defaultDailyTemplateId);
   }, [activeNodes.length, applyTemplateMutate, dailyDoc, dailyCreated, defaultDailyTemplateId]);
@@ -99,15 +108,24 @@ export function useDailyEffectsAndNav(params: {
     if (dailySerendipitySeq === lastSerendipitySeqRef.current) return;
     lastSerendipitySeqRef.current = dailySerendipitySeq;
     setFocusRailOpen(true);
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => serendipitySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+    let timeoutId: number | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      timeoutId = window.setTimeout(
+        () => serendipitySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+        60,
+      );
     });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    };
   }, [dailySerendipitySeq, serendipitySectionRef, setFocusRailOpen]);
 
   const handleOpenDocument = useCallback(
     (docIdOrSlug: string): void => {
-      const clean = docIdOrSlug.split("#")[0]?.trim().toLowerCase() ?? "";
-      const matched = allDocs.find((d) => d.id.toLowerCase() === clean || d.slug.toLowerCase() === clean || d.title.toLowerCase() === clean);
+      const matched = findWorkspaceDocByTarget(allDocs, docIdOrSlug, (doc) =>
+        resolveDocumentDisplayTitle(doc),
+      );
       if (matched) navigation.openDocument(matched.id);
       else inkadeNotifier.error(t("daily.docNotFound", { target: docIdOrSlug }));
     },

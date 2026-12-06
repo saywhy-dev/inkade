@@ -4,7 +4,7 @@ import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
 import type React from "react";
 import { useMemo } from "react";
-import { shiftDailyDate } from "../shell/dates.ts";
+import { formatTimestamp, shiftDailyDate } from "../shell/dates.ts";
 
 export interface DailyInlineWeekStripProps {
   readonly activeDate: string;
@@ -109,7 +109,9 @@ export function DailyInlineWeekStrip({
           size="xs"
           title={
             reviewedAt
-              ? t("daily.reviewedAtTooltip", { time: reviewedAt.slice(0, 16).replace("T", " ") })
+              ? t("daily.reviewedAtTooltip", {
+                  time: formatTimestamp(reviewedAt, { variant: "iso-full" }),
+                })
               : t("daily.markReviewedLabel")
           }
           type="button"

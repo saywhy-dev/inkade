@@ -107,7 +107,7 @@ export function StreamDayCard({
       },
       onPartialOrSuccessInvalidate: () => {
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
       },
       onFullFailureInvalidate: () => {
         void queryClient.invalidateQueries({ queryKey: dayQueryKey });
