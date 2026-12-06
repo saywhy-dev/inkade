@@ -1,50 +1,11 @@
+import {
+  ANTI_HOTLINK_HOST_PERMISSIONS,
+  buildManifestCommands,
+} from "../src/shared/extension-manifest-meta.ts";
+
 export type ClipperBrowserTarget = "chrome" | "firefox";
 
-const ANTI_HOTLINK_HOST_PERMISSIONS = [
-  "http://127.0.0.1/*",
-  "http://localhost/*",
-  "https://mmbiz.qpic.cn/*",
-  "https://*.doubanio.com/*",
-  "https://cdnfile.sspai.com/*",
-  "https://*.zhimg.com/*",
-  "https://*.xhscdn.com/*",
-  "https://*.hdslb.com/*",
-  "https://pbs.twimg.com/*",
-] as const;
-
-const COMMON_COMMANDS = {
-  _execute_action: {
-    suggested_key: {
-      default: "Ctrl+Shift+K",
-      mac: "Command+Shift+K",
-    },
-    description: "Open Inkade Web Clipper",
-  },
-  "quick-clip": {
-    suggested_key: {
-      default: "Alt+Shift+C",
-      mac: "Alt+Shift+C",
-    },
-    description: "Quick clip active page to Inkade",
-  },
-  "clip-selection": {
-    suggested_key: {
-      default: "Alt+Shift+H",
-      mac: "Alt+Shift+H",
-    },
-    description: "Save highlighted text to Inkade",
-  },
-  "toggle-region-picker": {
-    suggested_key: {
-      default: "Alt+Shift+S",
-      mac: "Alt+Shift+S",
-    },
-    description: "Select a webpage region to clip",
-  },
-  "toggle-reader": {
-    description: "Toggle Inkade Reader View",
-  },
-} as const;
+const COMMON_COMMANDS = buildManifestCommands();
 
 const SHARED_ICONS = {
   "16": "icons/icon-16.png",

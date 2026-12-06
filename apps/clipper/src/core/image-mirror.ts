@@ -2,8 +2,6 @@ import { inferClipImageFilename } from "@inkade/clipper-core";
 import type { AttachmentId, DocumentId } from "@inkade/core";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 
-export { inferClipImageFilename };
-
 export const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_TOTAL_MIRROR_BYTES = 60 * 1024 * 1024;

@@ -13,9 +13,9 @@ import {
   clearOfflineQueue,
   enqueueOfflineAction,
   flushOfflineQueue,
-  isRetryableNetworkError,
   removeOfflineQueueItem,
 } from "./offline-queue.ts";
+import { isRetryableNetworkError } from "./offline-queue-policy.ts";
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import { renderClipTemplate } from "@inkade/clipper-core/templates";
 import { clipperTemplateSchema } from "@inkade/core";
@@ -360,7 +360,6 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
       payload: {
         title: "Doc Two",
         url: "https://example.com/2",
-        documentId: "doc_2",
         date: "2026-11-24",
       },
     });

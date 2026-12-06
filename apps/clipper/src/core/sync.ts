@@ -1,4 +1,8 @@
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import {
+  formatMarkdownBlockquote,
+  inferClipImageFilename,
+  type ExtractedArticle,
+} from "@inkade/clipper-core/extractor";
 import type {
   AdeKind,
   AdeThreadBinding,
@@ -16,9 +20,6 @@ import {
   lookupClipState,
   resolveTargetSpaceId,
 } from "./connection.ts";
-import { inferClipImageFilename } from "./image-mirror.ts";
-
-export { inferClipImageFilename };
 
 export interface SyncHighlightInput {
   readonly url: string;
@@ -109,7 +110,7 @@ export async function syncHighlightToInkade(
         spaceId,
         kind: "clip",
         title: fallbackTitle,
-        contentMarkdown: `> ${input.anchor.quote.replace(/\n/g, "\n> ")}`,
+        contentMarkdown: formatMarkdownBlockquote(input.anchor.quote),
         tags: [...(input.tags ?? [])],
         sourceUrl: input.url,
         sourceMeta: {
@@ -279,7 +280,7 @@ export async function dispatchClipToAde(
     } else {
       const spaceId = await resolveTargetSpaceId(client, input.spaceId);
       const quoteBlock = input.selectionAnchor?.quote
-        ? `\n\n> ${input.selectionAnchor.quote.replace(/\n/g, "\n> ")}`
+        ? `\n\n${formatMarkdownBlockquote(input.selectionAnchor.quote)}`
         : "";
       doc = await client.documents.create({
         spaceId,
@@ -309,7 +310,6 @@ export async function dispatchClipToAde(
     ? await appendClipToDailySafely(client, {
         title: doc.title,
         url: input.url,
-        documentId: doc.id,
         customMarkdown: `[[${doc.title}]] — ${input.prompt.trim()}`,
       })
     : undefined;

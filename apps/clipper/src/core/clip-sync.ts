@@ -166,7 +166,6 @@ async function ingestClipViaServer(
     ? await appendClipToDaily(client, {
         title: ingested.document.title,
         url: input.extracted.url,
-        documentId: ingested.document.id,
         customMarkdown: input.dailyLineOverride,
       })
     : undefined;
@@ -217,7 +216,6 @@ export async function syncClipPage(
       ? await appendClipToDailySafely(client, {
           title: doc.title,
           url: input.extracted.url,
-          documentId: doc.id,
           customMarkdown: input.dailyLineOverride,
         })
       : undefined;
@@ -244,7 +242,6 @@ export async function syncClipPage(
     ? await appendClipToDailySafely(client, {
         title: doc.title,
         url: input.extracted.url,
-        documentId: doc.id,
         customMarkdown: input.dailyLineOverride,
       })
     : undefined;

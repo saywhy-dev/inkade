@@ -77,7 +77,6 @@ export async function appendClipToDaily(
   input: {
     readonly title: string;
     readonly url: string;
-    readonly documentId: string;
     readonly customMarkdown?: string | undefined;
     readonly date?: string | undefined;
   },

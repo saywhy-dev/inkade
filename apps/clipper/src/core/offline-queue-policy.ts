@@ -1,0 +1,220 @@
+import { isInkadeApiError } from "@inkade/sdk";
+import {
+  classifyOfflineMutationError,
+  computeOfflineNextRetryAt,
+  DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS,
+  DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS,
+  isRetryableOfflineStatus,
+} from "@inkade/sdk/offline";
+import type {
+  ClipperOfflineQueueItem,
+  ClipperOfflineQueueItemBase,
+  ClipperOfflineQueueItemError,
+  ClipperOfflineQueueItemStatus,
+  SaveOfflineQueueError,
+  SaveOfflineQueueResult,
+} from "../shared/storage/types.ts";
+import { getWebExt } from "../shared/webext.ts";
+
+export const MAX_OFFLINE_QUEUE_ITEMS = 100;
+export const MAX_DEAD_LETTER_ITEMS = DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
+
+export interface OfflineFlushOptions {
+  readonly respectBackoff?: boolean | undefined;
+  readonly maxDeadLetterItems?: number | undefined;
+  readonly now?: number | undefined;
+}
+
+export interface OfflineFlushResult {
+  readonly synced: number;
+  readonly remaining: number;
+  readonly deadLetterCount?: number | undefined;
+  readonly lastError?: string | undefined;
+}
+
+export interface OfflineRetryItemResult {
+  readonly synced: boolean;
+  readonly remaining: number;
+  readonly deadLetterCount: number;
+  readonly status?: ClipperOfflineQueueItemStatus | undefined;
+  readonly error?: string | undefined;
+}
+
+export class OfflineQueueStorageError extends Error {
+  readonly code: SaveOfflineQueueError;
+
+  constructor(code: SaveOfflineQueueError) {
+    super(
+      code === "quota_exceeded"
+        ? "Offline queue storage quota exceeded"
+        : "Failed to persist offline queue",
+    );
+    this.name = "OfflineQueueStorageError";
+    this.code = code;
+  }
+}
+
+export function assertSavedOfflineQueue(result: SaveOfflineQueueResult): void {
+  if (!result.ok) throw new OfflineQueueStorageError(result.error);
+}
+
+export function countClipperQueueBuckets(items: readonly ClipperOfflineQueueItem[]): {
+  readonly activeCount: number;
+  readonly deadLetterCount: number;
+  readonly evictedCount: number;
+  readonly deadLetterItems: readonly ClipperOfflineQueueItem[];
+} {
+  const deadLetterItems = items.filter((item) => item.status === "dead_letter");
+  const evictedCount = items.filter((item) => item.status === "evicted").length;
+  return {
+    activeCount: items.length - deadLetterItems.length - evictedCount,
+    deadLetterCount: deadLetterItems.length,
+    evictedCount,
+    deadLetterItems,
+  };
+}
+
+export function getOfflineQueueBadgeCount(items: readonly ClipperOfflineQueueItem[]): number {
+  const counts = countClipperQueueBuckets(items);
+  return counts.activeCount + counts.deadLetterCount;
+}
+
+/**
+ * Caps active and dead-letter buckets independently. Overflow dead-letter items transition
+ * to `"evicted"` instead of deletion so user-captured content stays intact for recovery.
+ */
+export function capClipperQueueItems(
+  items: readonly ClipperOfflineQueueItem[],
+  maxDeadLetterItems: number = MAX_DEAD_LETTER_ITEMS,
+): ClipperOfflineQueueItem[] {
+  const effectiveMaxDead = maxDeadLetterItems > 0 ? maxDeadLetterItems : MAX_DEAD_LETTER_ITEMS;
+  const active = items.filter((item) => item.status !== "dead_letter" && item.status !== "evicted");
+  const dead = items.filter((item) => item.status === "dead_letter");
+  const dropActiveIds = new Set(
+    active.slice(0, Math.max(0, active.length - MAX_OFFLINE_QUEUE_ITEMS)).map((item) => item.id),
+  );
+  const evictDeadIds = new Set(
+    dead.length > effectiveMaxDead
+      ? [...dead]
+          .sort((a, b) =>
+            (a.lastError?.at ?? a.createdAt).localeCompare(b.lastError?.at ?? b.createdAt),
+          )
+          .slice(0, dead.length - effectiveMaxDead)
+          .map((item) => item.id)
+      : [],
+  );
+  if (dropActiveIds.size === 0 && evictDeadIds.size === 0) return [...items];
+  return items.flatMap((item) => {
+    if (dropActiveIds.has(item.id)) return [];
+    if (evictDeadIds.has(item.id)) return [{ ...item, status: "evicted" as const }];
+    return [item];
+  });
+}
+
+const NETWORK_ERROR_RE =
+  /failed to fetch|networkerror|network request failed|fetch failed|econnrefused|enotfound|etimedout|timeout|offline/i;
+
+export function isRetryableNetworkError(error: unknown): boolean {
+  if (isInkadeApiError(error)) return isRetryableOfflineStatus(error.status);
+  if (error instanceof TypeError) return true;
+  const msg = error instanceof Error ? error.message : String(error);
+  return NETWORK_ERROR_RE.test(msg) || (typeof navigator !== "undefined" && navigator.onLine === false);
+}
+
+export function buildInitialQueueError(
+  err: unknown,
+  at: string,
+): ClipperOfflineQueueItemError | null {
+  if (err === undefined || err === null) return null;
+  const classified = classifyOfflineMutationError(err);
+  return {
+    ...(classified.status !== undefined ? { status: classified.status } : {}),
+    ...(classified.code !== undefined ? { code: classified.code } : {}),
+    message: classified.message,
+    at,
+  };
+}
+
+export function buildFailedQueueItemPatch(
+  item: ClipperOfflineQueueItem,
+  err: unknown,
+  nowMs: number,
+): ClipperOfflineQueueItem {
+  const classified = classifyOfflineMutationError(err);
+  const nextAttempts = item.attempts + 1;
+  const at = new Date(nowMs).toISOString();
+  const lastError: ClipperOfflineQueueItemError = {
+    ...(classified.status !== undefined ? { status: classified.status } : {}),
+    ...(classified.code !== undefined ? { code: classified.code } : {}),
+    message: classified.message,
+    at,
+  };
+  const isDead =
+    classified.classification === "dead_letter" || nextAttempts >= DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS;
+  const status: ClipperOfflineQueueItemStatus = isDead ? "dead_letter" : "retry_wait";
+
+  return {
+    ...item,
+    attempts: nextAttempts,
+    status,
+    nextRetryAt: isDead ? null : computeOfflineNextRetryAt(nextAttempts, nowMs),
+    lastError,
+  };
+}
+
+/** Single canonical formatter for offline queue item error banners and Markdown exports. */
+export function formatQueueItemErrorText(
+  item: Pick<ClipperOfflineQueueItemBase, "lastError">,
+  options?: { readonly includeHttpPrefix?: boolean | undefined; readonly includeCode?: boolean | undefined },
+): string | null {
+  const err = item.lastError;
+  if (!err) return null;
+  const statusPart =
+    err.status !== undefined ? (options?.includeHttpPrefix ? `HTTP ${err.status}` : String(err.status)) : null;
+  const parts = [statusPart, options?.includeCode ? err.code : null, err.message].filter(
+    (part): part is string => Boolean(part),
+  );
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+export function combineQueueErrors(
+  actionError: string | undefined,
+  storageError: string | undefined,
+): string | undefined {
+  if (!storageError) return actionError;
+  return actionError ? `${actionError}; ${storageError}` : storageError;
+}
+
+export async function updateOfflineBadge(count: number): Promise<void> {
+  const action = getWebExt()?.action;
+  if (!action) return;
+  try {
+    if (count > 0) {
+      await action.setBadgeBackgroundColor({ color: "#d97706" });
+      await action.setBadgeText({ text: String(count) });
+    } else {
+      await action.setBadgeText({ text: "" });
+    }
+  } catch {
+    // ignore badge errors in headless/test environments
+  }
+}
+
+export async function finalizeQueueSave(
+  prevItems: readonly ClipperOfflineQueueItem[],
+  nextItems: readonly ClipperOfflineQueueItem[],
+  saveRes: SaveOfflineQueueResult,
+): Promise<{ readonly saved: boolean; readonly remaining: number; readonly deadLetterCount: number; readonly storageError?: string }> {
+  if (!saveRes.ok) {
+    const prev = countClipperQueueBuckets(prevItems);
+    return {
+      saved: false,
+      remaining: prev.activeCount,
+      deadLetterCount: prev.deadLetterCount,
+      storageError: new OfflineQueueStorageError(saveRes.error).message,
+    };
+  }
+  await updateOfflineBadge(getOfflineQueueBadgeCount(nextItems));
+  const counts = countClipperQueueBuckets(nextItems);
+  return { saved: true, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
+}

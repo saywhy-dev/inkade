@@ -1,20 +1,46 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
+import { buildManifestForTarget } from "../../scripts/manifests.ts";
+import {
+  ACCENT_PRESETS,
+  AI_PROVIDERS,
+  AI_PROVIDER_REGISTRY,
+  CLIP_MODES,
+  CLIPPER_READER_FONT_SIZE,
+  clampReaderFontSize,
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_COLOR_ORDER,
+  READER_THEMES,
+  SURFACE_THEMES,
+} from "../shared/clipper-catalog.ts";
+import {
+  ANTI_HOTLINK_CDN_SPECS,
+  ANTI_HOTLINK_HOST_PERMISSIONS,
+  EXTENSION_COMMAND_SPECS,
+} from "../shared/extension-manifest-meta.ts";
 import { CLIPPER_OFFLINE_QUEUE_KEY } from "../shared/storage/area.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
-  countClipperQueueBuckets,
+  formatClipperQueueItemAsMarkdown,
+  OFFLINE_ACTION_REGISTRY,
+  VALID_QUEUE_KINDS,
+} from "./offline-action-registry.ts";
+import {
   discardClipperDeadLetterItem,
   enqueueOfflineAction,
   flushOfflineQueue,
-  formatClipperQueueItemAsMarkdown,
-  isRetryableNetworkError,
   listClipperDeadLetterItems,
   listClipperEvictedItems,
   retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "./offline-queue.ts";
+import {
+  countClipperQueueBuckets,
+  formatQueueItemErrorText,
+  isRetryableNetworkError,
+} from "./offline-queue-policy.ts";
 
 let memoryStore: Record<string, unknown> = {};
 
@@ -291,5 +317,96 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
     // Non-positive caps normalize to default instead of dropping or uncapping items.
     await flushOfflineQueue(throttledClient, { maxDeadLetterItems: 0, now: 1 });
     expect((await listClipperDeadLetterItems()).map((item) => item.label)).toEqual(["Dead 3"]);
+  });
+
+  test("concurrent enqueueOfflineAction + flushOfflineQueue serialize via single-flight mutex without losing writes", async () => {
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "First",
+      payload: { url: "https://example.com/first", tags: [] },
+    });
+
+    let releaseFirstRequest: (() => void) | undefined;
+    const firstRequestStarted = new Promise<void>((resolve) => {
+      releaseFirstRequest = resolve;
+    });
+    let resolveFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const slowClient = {
+      clips: {
+        async ingestUrl() {
+          releaseFirstRequest?.();
+          await fetchGate;
+          return { document: { id: "doc_first" } };
+        },
+      },
+    } as unknown as InkadeClient;
+
+    const flushPromise = flushOfflineQueue(slowClient);
+    await firstRequestStarted;
+
+    // Concurrent enqueue while flush is mid-flight waits for the lock before reading & saving.
+    const enqueuePromise = enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Second",
+      payload: { url: "https://example.com/second", tags: [] },
+    });
+    resolveFetch();
+
+    const [flushResult, secondItem] = await Promise.all([flushPromise, enqueuePromise]);
+    expect(flushResult.synced).toBe(1);
+    expect(secondItem.status).toBe("pending");
+    const stored = await loadOfflineQueueItems();
+    expect(stored.map((item) => item.label)).toEqual(["Second"]);
+  });
+
+  test("OFFLINE_ACTION_REGISTRY derives VALID_QUEUE_KINDS and formats errors consistently", async () => {
+    expect([...VALID_QUEUE_KINDS].map(String).sort()).toEqual(
+      Object.keys(OFFLINE_ACTION_REGISTRY).sort(),
+    );
+    const item = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Err",
+      payload: { url: "https://example.com/err" },
+      error: new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied"),
+    });
+    expect(item.status).toBe("pending");
+    expect(item.lastError).toMatchObject({ status: 403, code: "SCOPE_FORBIDDEN", message: "Space denied" });
+    expect(formatQueueItemErrorText(item)).toBe("403 · Space denied");
+    expect(formatQueueItemErrorText(item, { includeHttpPrefix: true, includeCode: true })).toBe(
+      "HTTP 403 · SCOPE_FORBIDDEN · Space denied",
+    );
+  });
+
+  test("clipper-catalog AI_PROVIDER_REGISTRY & extension-manifest-meta stay consistent with manifest & DNR rules", () => {
+    expect(CLIP_MODES.map((m) => m.id)).toEqual(["client-dom", "server-ingest"]);
+    expect(READER_THEMES.map((r) => r.id)).toEqual(["light", "sepia", "dark"]);
+    expect(SURFACE_THEMES.map((s) => s.id)).toContain("dark-dimmed");
+    expect(ACCENT_PRESETS.map((a) => a.id)).toContain("terracotta");
+    expect(HIGHLIGHT_COLORS.map((c) => c.id)).toEqual([...HIGHLIGHT_COLOR_ORDER]);
+    expect(clampReaderFontSize(99)).toBe(CLIPPER_READER_FONT_SIZE.max);
+    expect(clampReaderFontSize(5)).toBe(CLIPPER_READER_FONT_SIZE.min);
+    expect(clampReaderFontSize(Number.NaN)).toBe(CLIPPER_READER_FONT_SIZE.default);
+
+    expect(AI_PROVIDERS.map((p) => String(p.id))).toEqual(Object.keys(AI_PROVIDER_REGISTRY));
+    const req = AI_PROVIDER_REGISTRY.anthropic.buildRequest({
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-3-5-haiku-latest",
+      apiKey: "sk-ant",
+      systemText: "sys",
+      userText: "usr",
+    });
+    expect(req.endpoint).toBe("https://api.anthropic.com/v1/messages");
+    expect(AI_PROVIDER_REGISTRY.anthropic.extractText({ content: [{ type: "text", text: "ok" }] })).toBe("ok");
+
+    const chromeManifest = buildManifestForTarget("chrome", "0.1.0");
+    expect(chromeManifest.host_permissions).toEqual([...ANTI_HOTLINK_HOST_PERMISSIONS]);
+    expect(Object.keys(chromeManifest.commands as Record<string, unknown>)).toEqual(
+      EXTENSION_COMMAND_SPECS.map((c) => c.name),
+    );
+    expect(buildAntiHotlinkDnrRules()).toHaveLength(ANTI_HOTLINK_CDN_SPECS.length);
   });
 });

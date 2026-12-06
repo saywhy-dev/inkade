@@ -83,6 +83,9 @@ const SAMPLE_QUEUE_ITEM: ClipperOfflineQueueItem = {
   label: "Example",
   createdAt: "2026-12-01T00:00:00.000Z",
   attempts: 0,
+  status: "pending",
+  nextRetryAt: null,
+  lastError: null,
   payload: {
     url: "https://example.com/article",
     tags: ["reading"],
@@ -388,11 +391,33 @@ describe("@inkade/clipper shared storage", () => {
 
     localArea.store[CLIPPER_OFFLINE_QUEUE_KEY] = [
       SAMPLE_QUEUE_ITEM,
+      {
+        id: "oq_legacy",
+        kind: "ingest-url",
+        label: "Legacy",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        attempts: 1,
+        lastError: "Network timeout",
+        payload: { url: "https://example.com/legacy", tags: [] },
+      },
       { id: "bad", kind: "unknown-kind", payload: {} },
       null,
     ];
     const loaded = await loadOfflineQueueItems();
-    expect(loaded).toEqual([SAMPLE_QUEUE_ITEM]);
+    expect(loaded).toEqual([
+      SAMPLE_QUEUE_ITEM,
+      {
+        id: "oq_legacy",
+        kind: "ingest-url",
+        label: "Legacy",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        attempts: 1,
+        status: "pending",
+        nextRetryAt: null,
+        lastError: { message: "Network timeout", at: "2026-12-01T00:00:00.000Z" },
+        payload: { url: "https://example.com/legacy", tags: [] },
+      },
+    ]);
   });
 
   test("saveOfflineQueueItems returns quota_exceeded when extension area.set hits quota", async () => {
