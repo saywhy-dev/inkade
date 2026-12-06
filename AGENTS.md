@@ -54,14 +54,16 @@ Never import `apps/*` from `packages/*`.
   the npm package (`inkade` is built-in). `data-skin` is applied only to the app content subtree by
   `<InkadeSkinBoundary>`, never to `<html>`, and the skin object never carries `colorScheme` or
   `motion`.
+- `src/icons/` — switchable semantic icon engine (`@inkade/ui/icons` for 242 semantic proxy icons + static default `solar-linear` pack; `@inkade/ui/icons/packs` for `IconPackProvider` + lazy-loaded `solar-duotone`, `lucide`, `phosphor`, and `pixel` packs; `SKIN_DEFAULT_ICON_PACKS` links `"auto"` mode to all 10 Control UI skins with live hover preview and manual override). `BrandIcons` (9 AI host marks), `SpaceIcon` (`kubai-icons-react`), and `apps/mobile` (`@solar-icons/react-native`) stay decoupled.
 - `patches/@ctrl-ui+react@0.15.0.patch` (with root `package.json` `patchedDependencies`) strips
-  `lucide-react` fallbacks from Control UI; `INKADE_SKIN_ICONS` covers 100% of the consumed keys.
+  `lucide-react` fallbacks from Control UI; `INKADE_SKIN_ICONS` delegates all 89 consumed keys to semantic `@inkade/ui/icons` proxies so Control UI overlays switch packs in sync with the workspace.
 
 ## UI Architecture Invariants & Enforcement
 
 | Invariant | Single Source of Truth | Automated Enforcement |
 | :--- | :--- | :--- |
 | Split-pane views never wrap in `workspaceCanvasWidth` or show fake width toggles | `WidthScope` + `resolveWidthContainerClass` (`apps/web/src/features/shell/geometry.ts`) & `ViewDisplayWidthControl` | ESLint `inkade-arch/no-canvas-width-on-split` + E2E `layout-craft-gates.spec.ts` |
+| Semantic icon pack isolation & 100% 5-pack symmetry (`solar-linear`, `solar-duotone`, `lucide`, `phosphor`, `pixel`) | `packages/ui/src/icons/catalog.ts` + `packages/ui/src/icons/packs/*.ts` | ESLint `inkade-arch/no-direct-icon-library-import` + `bun run check:icons` + Clipper `verify-bundles.ts` |
 | L1 shell geometry tokens (`--inkade-*`, `--z-graph-legend`) locked against skin overrides | `packages/ui/src/theme/tokens.css` | `bun run check:css-tokens` |
 | `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` or raw `data-pressed` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
 | Pure boundary contracts (`types/` no runtime fns, `db/` no `/api/v1/`, REST `:id` Zod params, `mcp` SSOT parity) | `packages/core/src/mcp/tools/*`, `ID_PREFIXES`, `routes/v1/**` | ESLint `inkade-arch/{no-runtime-in-types-file,no-http-path-in-db,require-zod-route-params}` + `bun run check:mcp-ssot` |
@@ -86,11 +88,12 @@ Never import `apps/*` from `packages/*`.
 
 ```bash
 bun install             # Install workspace dependencies
-bun run check:static    # Run 8 static gates concurrently (licenses, i18n, motion, css-tokens, test-hygiene, mcp-ssot, knip & deps)
+bun run check:static    # Run 9 static gates concurrently (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip & deps)
 bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage
 bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
+bun run check:icons     # Verify 5-pack semantic icon symmetry, lazy isolation, & zero direct third-party icon imports
 bun run check:test-hygiene # Enforce test naming & ban E2E waitForTimeout / bun -e subproc tests
 bun run check:mcp-ssot  # Verify 1:1 MCP tool/handler parity, parameter .describe(), & ID_PREFIXES consistency
 bun run check:knip      # Tiered Knip gate: error on unlisted/unresolved/binaries; warn (exit 0) on unused files/deps

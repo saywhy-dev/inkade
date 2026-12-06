@@ -332,4 +332,44 @@ export const boundaryRules: Record<string, EslintRuleModule> = {
       };
     },
   },
+
+  "no-direct-icon-library-import": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow importing raw third-party icon libraries outside packages/ui/src/icons/packs/** and apps/mobile/**.",
+      },
+      schema: [],
+      messages: {
+        directIconImport:
+          'Direct icon library import "{{source}}" is forbidden outside packages/ui/src/icons/packs/**; import semantic icons from "@inkade/ui/icons" instead.',
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (
+        /(?:^|\/)packages\/ui\/src\/icons\/packs\//.test(normalized) ||
+        /(?:^|\/)apps\/mobile\//.test(normalized)
+      ) {
+        return {};
+      }
+      const FORBIDDEN_ICON_LIB_RE =
+        /^(?:@solar-icons\/react|lucide-react|@phosphor-icons\/react|pixelarticons)(?:\/|$)/;
+
+      return {
+        ImportDeclaration(node: AstNodeLike) {
+          const source = node.source as AstNodeLike | undefined;
+          if (source?.type !== "Literal" || typeof source.value !== "string") return;
+          if (FORBIDDEN_ICON_LIB_RE.test(source.value)) {
+            context.report({
+              node: source,
+              messageId: "directIconImport",
+              data: { source: source.value },
+            });
+          }
+        },
+      };
+    },
+  },
 };

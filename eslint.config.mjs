@@ -127,6 +127,7 @@ export default [
       "inkade-arch/no-runtime-in-types-file": "error",
       "inkade-arch/no-http-path-in-db": "error",
       "inkade-arch/require-zod-route-params": "error",
+      "inkade-arch/no-direct-icon-library-import": "error",
       "inkade-arch/no-render-ref-write": "error",
       "inkade-arch/no-jsx-iife": "error",
       "inkade-arch/no-raw-sentinel-literals": "error",

@@ -962,4 +962,58 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(formGap).toBeGreaterThanOrEqual(12);
     await page.keyboard.press("Escape");
   });
+
+  test("icon pack engine links auto mode to skins, supports live hover preview, manual override, and persists across reload", async ({
+    page,
+  }) => {
+    await gotoAndWaitReady(page, "/settings/appearance", page.getByTestId("icon-pack-select-trigger"));
+
+    const boundary = page.locator("[data-skin]").first();
+    const iconTrigger = page.getByTestId("icon-pack-select-trigger");
+    await expect(boundary).toHaveAttribute("data-skin", "inkade");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
+    await expect(iconTrigger.locator("svg.inkade-icon--solar-linear").first()).toBeVisible();
+
+    // 1. Auto mode tracks skin switches: linear -> lucide, windows-98 -> pixel
+    await selectSkin(page, "linear");
+    await expect(boundary).toHaveAttribute("data-skin", "linear");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "lucide");
+    await expect(iconTrigger.locator("svg.inkade-icon--lucide").first()).toBeVisible();
+
+    await selectSkin(page, "windows-98");
+    await expect(boundary).toHaveAttribute("data-skin", "windows-98");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "pixel");
+    await expect(
+      iconTrigger.locator('svg.inkade-icon--pixel[shape-rendering="crispEdges"]').first(),
+    ).toBeVisible();
+
+    // 2. Open icon pack dropdown, hover to preview Phosphor live, then lock Solar Duotone explicitly
+    await iconTrigger.click();
+    const iconPopup = page.getByTestId("icon-pack-select-popup");
+    await expect(iconPopup).toBeVisible();
+
+    await iconPopup.locator('[data-icon-pack-option="phosphor"]').hover();
+    await expect(page.getByTestId("icon-pack-preview-badge")).toBeVisible();
+    await expect(boundary).toHaveAttribute("data-icon-pack", "phosphor");
+    await expect(page.locator("main svg.inkade-icon--phosphor").first()).toBeVisible();
+
+    await iconPopup.locator('[data-icon-pack-option="solar-duotone"]').click();
+    await expect(iconPopup).toBeHidden();
+    await expect(boundary).toHaveAttribute("data-icon-pack", "solar-duotone");
+    await expect(page.locator("main svg.inkade-icon--solar-duotone").first()).toBeVisible();
+
+    // 3. Reload persists manual override even while windows-98 skin is active
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(iconTrigger).toBeVisible();
+    await expect(boundary).toHaveAttribute("data-skin", "windows-98");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "solar-duotone");
+    await expect(page.locator("main svg.inkade-icon--solar-duotone").first()).toBeVisible();
+
+    // 4. Restore auto + inkade default
+    await iconTrigger.click();
+    await page.getByTestId("icon-pack-select-popup").locator('[data-icon-pack-option="auto"]').click();
+    await expect(boundary).toHaveAttribute("data-icon-pack", "pixel");
+    await selectSkin(page, "inkade");
+    await expect(boundary).toHaveAttribute("data-icon-pack", "solar-linear");
+  });
 });

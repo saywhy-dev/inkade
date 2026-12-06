@@ -106,16 +106,17 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   const errors: string[] = [];
 
   // 1. Verify all registered non-inkade skins are imported in control-ui.css
+  const skinIdsPath = path.join(repoRoot, "packages/ui/src/control-ui/skin-ids.ts");
   const skinTsxPath = path.join(repoRoot, "packages/ui/src/control-ui/skin.tsx");
   const controlUiCssPath = path.join(repoRoot, "packages/ui/src/control-ui/control-ui.css");
-  const skinTsx = readOptionalFile(skinTsxPath);
+  const skinSource = readOptionalFile(skinIdsPath) ?? readOptionalFile(skinTsxPath);
   const controlUiCss = readOptionalFile(controlUiCssPath);
-  if (skinTsx === null) {
+  if (skinSource === null) {
     errors.push("Missing packages/ui/src/control-ui/skin.tsx");
   } else if (controlUiCss === null) {
     errors.push("Missing packages/ui/src/control-ui/control-ui.css");
   } else {
-    const skinIds = parseSkinIdsFromSource(skinTsx);
+    const skinIds = parseSkinIdsFromSource(skinSource);
     if (!skinIds || skinIds.length === 0) {
       errors.push("Could not parse INKADE_SKIN_IDS in packages/ui/src/control-ui/skin.tsx");
     } else {

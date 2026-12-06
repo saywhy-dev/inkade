@@ -33,6 +33,7 @@
     "check:licenses": "bun run scripts/check-licenses.ts",
     "check:motion": "bun run scripts/check-motion.ts",
     "check:css-tokens": "bun run scripts/check-css-tokens.ts",
+    "check:icons": "bun run scripts/check-icons.ts",
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
     "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",
     "check:coverage": "bun run scripts/check-coverage-ratchet.ts",

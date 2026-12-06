@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { buildHealthReport, SIZE_EXEMPT_FILES } from "./check-code-health.ts";
 import { auditLcovRatchet, DEFAULT_COVERAGE_THRESHOLDS } from "./check-coverage-ratchet.ts";
 import { auditCssTokens } from "./check-css-tokens.ts";
+import { auditIcons } from "./check-icons.ts";
 import { auditLicenses } from "./check-licenses.ts";
 import { auditMcpSsot } from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
@@ -493,5 +494,43 @@ export function check(a: number, b: number, items: number[]): boolean {
 
     const staleReport = buildHealthReport(undefined, new Set(["packages/core/src/does-not-exist.ts"]));
     expect(staleReport.staleExemptFiles).toEqual(["packages/core/src/does-not-exist.ts"]);
+  });
+
+  test("check-icons passes symmetric packs and catches missing keys, lazy leaks, and direct icon imports", () => {
+    const repo = createTempRepo();
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/skin-ids.ts",
+      'export const INKADE_SKIN_IDS = ["inkade", "linear"] as const;\n',
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/icons/catalog.ts",
+      'export const INKADE_ICON_NAMES = ["check", "search"] as const;\n',
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/icons/icon-packs-meta.ts",
+      `export const INKADE_ICON_PACK_IDS = ["solar-linear", "lucide"] as const;
+export const SKIN_DEFAULT_ICON_PACKS = { inkade: "solar-linear", linear: "lucide" } as const;
+`,
+    );
+    writeRepoFile(repo, "packages/ui/src/icons/index.ts", 'export * from "./semantic-icons.ts";\n');
+    writeRepoFile(repo, "packages/ui/src/icons/context.tsx", 'import { solarLinearPack } from "./packs/solar-linear.ts";\nexport const p = solarLinearPack;\n');
+    writeRepoFile(repo, "packages/ui/src/icons/semantic-icons.ts", "export const CheckIcon = () => null;\n");
+    writeRepoFile(repo, "packages/ui/src/icons/packs/solar-linear.ts", 'const ICONS = { check: () => null, search: () => null } as const;\nexport const solarLinearPack = { id: "solar-linear", icons: ICONS };\n');
+    writeRepoFile(repo, "packages/ui/src/icons/packs/lucide.ts", 'const ICONS = { check: () => null, search: () => null } as const;\nexport const lucidePack = { id: "lucide", icons: ICONS };\n');
+
+    expect(auditIcons(repo).errors).toEqual([]);
+
+    // Inject all 3 failure classes
+    writeRepoFile(repo, "packages/ui/src/icons/packs/lucide.ts", 'const ICONS = { check: () => null } as const;\nexport const lucidePack = { id: "lucide", icons: ICONS };\n');
+    writeRepoFile(repo, "packages/ui/src/icons/index.ts", 'export { lucidePack } from "./packs/lucide.ts";\n');
+    writeRepoFile(repo, "apps/web/src/BadIconUsage.tsx", 'import { Search } from "lucide-react";\nexport const x = Search;\n');
+
+    const failed = auditIcons(repo).errors;
+    expect(failed.some((e) => e.includes('missing semantic key "search"'))).toBe(true);
+    expect(failed.some((e) => e.includes("must not statically import lazy icon packs"))).toBe(true);
+    expect(failed.some((e) => e.includes("BadIconUsage.tsx"))).toBe(true);
   });
 });

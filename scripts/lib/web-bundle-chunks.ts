@@ -13,6 +13,10 @@ export const FORBIDDEN_INITIAL_CHUNKS = [
   "vendor-tokenizer",
   "vendor-graph",
   "vendor-pdf",
+  "icon-pack-solar-duotone",
+  "icon-pack-lucide",
+  "icon-pack-phosphor",
+  "icon-pack-pixel",
 ] as const;
 
 export const FORBIDDEN_INITIAL_CSS_CHUNKS = [
@@ -34,6 +38,7 @@ export const FORBIDDEN_PRECACHE_PATTERNS: readonly RegExp[] = [
   /vendor-graph/i,
   /vendor-pdf/i,
   /vendor-shiki-/i,
+  /icon-pack-/i,
   /pdf\.worker/i,
   /KaTeX_.*\.woff2$/i,
 ];
