@@ -47,6 +47,7 @@ import type { AiRewriteService } from "./ai-rewrite-service.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
 import { parseClipHtml } from "../lib/clip-html-parser.ts";
+import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import {
   applySafeFetchTransport,
   assertSafeExternalUrl,
@@ -59,7 +60,12 @@ import {
 } from "../lib/ssrf-fetch.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertScope,
+  getAllWorkspaceSpaces,
+  hasScopeAccess,
+} from "./scope-guard.ts";
 import {
   publishSpaceEntityChanged,
   publishWorkspaceEntityChanged,
@@ -193,7 +199,12 @@ function extractFeedEntries(rawFeedText: string, feedUrl: string): {
 
 export class IngestService {
   private readonly transport: SafeFetchTransport;
-  private readonly webhookRateBuckets = new Map<string, number[]>();
+  private readonly webhookRateLimiter = new SlidingWindowRateLimiter({
+    maxRequests: WEBHOOK_RATE_LIMIT,
+    windowMs: WEBHOOK_RATE_WINDOW_MS,
+    errorCode: "FORBIDDEN",
+    message: "Webhook rate limit exceeded; retry in 60 seconds",
+  });
 
   constructor(
     private readonly deps: {
@@ -338,18 +349,6 @@ export class IngestService {
     });
   }
 
-  private enforceWebhookRateLimit(webhookId: string): void {
-    const now = Date.now();
-    const bucket = (this.webhookRateBuckets.get(webhookId) ?? []).filter(
-      (ts) => now - ts < WEBHOOK_RATE_WINDOW_MS,
-    );
-    if (bucket.length >= WEBHOOK_RATE_LIMIT) {
-      throw new InkadeError("FORBIDDEN", "Webhook rate limit exceeded; retry in 60 seconds");
-    }
-    bucket.push(now);
-    this.webhookRateBuckets.set(webhookId, bucket);
-  }
-
   async ingestByWebhookToken(
     rawToken: string,
     payload: ParsedWebhookIngestPayload,
@@ -368,7 +367,7 @@ export class IngestService {
       throw new InkadeError("UNAUTHORIZED", "Invalid or disabled webhook token");
     }
 
-    this.enforceWebhookRateLimit(webhook.id);
+    this.webhookRateLimiter.consume(webhook.id);
 
     const scopedPrincipal: Principal = {
       kind: "token",
@@ -513,14 +512,14 @@ export class IngestService {
       principal.workspaceId,
     );
     const feeds = await this.deps.ingestRepo.listRssFeeds(principal.workspaceId);
-    return feeds.filter((f) => {
-      try {
-        assertScope(principal.scope, "read", { spaceId: f.targetSpaceId, resourceType: "space" }, allSpaces);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    return feeds.filter((f) =>
+      hasScopeAccess(
+        principal.scope,
+        "read",
+        { spaceId: f.targetSpaceId, resourceType: "space" },
+        allSpaces,
+      ),
+    );
   }
 
   async createFeed(principal: Principal, input: CreateRssFeedInput): Promise<RssFeedRecord> {

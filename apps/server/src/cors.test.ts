@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInkadeApp, isAllowedCorsOrigin } from "./app.ts";
+import { createInkadeApp } from "./app.ts";
+import { isAllowedCorsOrigin } from "./auth/origin-policy.ts";
 
 describe("Server CORS allowlist security", () => {
   const tempDirs: string[] = [];

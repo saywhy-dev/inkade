@@ -26,12 +26,12 @@ import {
   type SafeFetchTestTransport,
   type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
+import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import {
   assertAdminPrincipal,
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   resolvePrincipalActorKey,
-  SlidingWindowRateLimiter,
 } from "./scope-guard.ts";
 
 export const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;

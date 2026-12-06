@@ -1,9 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { asDocumentId, embedCommandInputSchema, InkadeError } from "@inkade/core";
+import { asDocumentId, embedCommandInputSchema } from "@inkade/core";
 import type { StorageDialect, TokenRuleRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
+import { resolveAuthorizedEmbedSessionId } from "../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
+import type { YjsSyncHub } from "../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
 import { zValidate } from "./validation.ts";
@@ -12,21 +14,24 @@ import { registerAiRoutes } from "./v1/ai.ts";
 import { registerArtifactRoutes } from "./v1/artifacts.ts";
 import { registerAttachmentRoutes } from "./v1/attachments.ts";
 import { createRestAuditMiddleware } from "./v1/audit-middleware.ts";
+import { registerAudioIngestRoutes } from "./v1/audio-ingest.ts";
 import {
   registerAuthenticatedWorkspaceRoutes,
   registerPublicBootstrapRoutes,
 } from "./v1/bootstrap.ts";
-import { registerClipRoutes } from "./v1/clips.ts";
 import { registerBriefingRoutes } from "./v1/briefings.ts";
+import { registerClipRoutes } from "./v1/clips.ts";
 import { registerContextPackRoutes } from "./v1/context-packs.ts";
 import { registerDocumentRoutes } from "./v1/documents.ts";
 import { registerHighlightRoutes } from "./v1/highlights.ts";
+import { registerImportHubRoutes } from "./v1/import-hub.ts";
 import {
-  registerIngestAndPdfRoutes,
+  registerIngestFeedsAndWebhooksRoutes,
   registerPublicIngestRoutes,
-} from "./v1/ingest-pdf.ts";
+} from "./v1/ingest-feeds-webhooks.ts";
 import { registerMaintenanceRoutes } from "./v1/maintenance.ts";
 import { registerOutlineRoutes } from "./v1/outline.ts";
+import { registerPdfRoutes } from "./v1/pdf.ts";
 import { registerPreferencesRoutes } from "./v1/preferences.ts";
 import { registerRealtimeRoutes } from "./v1/realtime.ts";
 import { registerSearchRoutes } from "./v1/search.ts";
@@ -40,6 +45,7 @@ export interface ApiV1RouterDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets: EmbedTicketManager;
   readonly sseHub: SseHub;
+  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
@@ -65,25 +71,13 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
     async (c) => {
       const body = c.req.valid("json");
       const principal = c.get("principal");
-      let resolvedEmbedSessionId: string | null = c.get("embedSessionId") ?? null;
-
-      if (body.embedSessionId) {
-        const session = deps.embedTickets.resolveSessionById(body.embedSessionId);
-        if (!session) {
-          throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
-        }
-        if (session.principal.workspaceId !== principal.workspaceId) {
-          throw new InkadeError("FORBIDDEN", "Embed session belongs to another workspace");
-        }
-        if (
-          principal.kind === "token" &&
-          (session.principal.kind !== "token" ||
-            session.principal.tokenId !== principal.tokenId)
-        ) {
-          throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
-        }
-        resolvedEmbedSessionId = session.embedSessionId;
-      }
+      const resolvedEmbedSessionId = await resolveAuthorizedEmbedSessionId({
+        embedTickets: deps.embedTickets,
+        tokenRuleRepo: deps.tokenRuleRepo,
+        principal,
+        authenticatedEmbedSessionId: c.get("embedSessionId") ?? null,
+        requestedEmbedSessionId: body.embedSessionId,
+      });
 
       const rawDocId =
         body.message.type === "host.goto_anchor" ? body.message.payload.documentId : null;
@@ -138,12 +132,16 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerContextPackRoutes(router, services, dispatcher);
   registerBriefingRoutes(router, services);
   registerPreferencesRoutes(router, services);
-  registerIngestAndPdfRoutes(router, services);
+  registerImportHubRoutes(router, services);
+  registerPdfRoutes(router, services);
+  registerIngestFeedsAndWebhooksRoutes(router, services);
+  registerAudioIngestRoutes(router, services);
   registerMaintenanceRoutes(router, services);
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,
     embedTickets: deps.embedTickets,
+    yjsHub: deps.yjsHub,
     services,
     dispatcher,
   });

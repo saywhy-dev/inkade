@@ -1,0 +1,104 @@
+import type { Context, Hono } from "hono";
+import {
+  asSpaceId,
+  importCommitInputSchema,
+  importConflictPolicySchema,
+  importFormatSchema,
+  importPreviewInputSchema,
+  InkadeError,
+} from "@inkade/core";
+import type { InkadeServices } from "../../services/index.ts";
+import type { InkadeAppEnv } from "../../types.ts";
+import { parseJsonBodyOrThrow, readMultipartFile } from "../http-io.ts";
+import { multipartTagsFieldSchema } from "./schemas.ts";
+
+async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
+  const contentType = c.req.header("content-type") ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    const fd = await c.req.formData();
+    const rawFormat = fd.get("format") ?? fd.get("sourceType");
+    const formatParsed = importFormatSchema.safeParse(rawFormat);
+    if (!formatParsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Valid import format is required");
+    }
+
+    const fileEntry = fd.get("file");
+    const payloadTextEntry = fd.get("payloadText");
+    let payloadBase64: string | undefined;
+    let payloadText: string | undefined;
+    let filename: string | undefined;
+
+    if (fileEntry instanceof Blob) {
+      const file = await readMultipartFile(fd, {
+        defaultFilename: "upload",
+        defaultMimeType: "application/octet-stream",
+      });
+      payloadBase64 = Buffer.from(file.bytes).toString("base64");
+      filename = file.filename;
+    } else if (typeof payloadTextEntry === "string" && payloadTextEntry.trim()) {
+      payloadText = payloadTextEntry;
+    } else {
+      throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" or "payloadText" is required');
+    }
+
+    const spaceIdRaw = fd.get("targetSpaceId");
+    const conflictRaw = fd.get("conflictPolicy");
+    const conflictPolicy =
+      typeof conflictRaw === "string" && conflictRaw.trim()
+        ? importConflictPolicySchema.parse(conflictRaw.trim())
+        : "rename";
+    const defaultTags = multipartTagsFieldSchema.parse(fd.get("defaultTags"));
+
+    return importPreviewInputSchema.parse({
+      format: formatParsed.data,
+      ...(filename ? { filename } : {}),
+      ...(payloadBase64 ? { payloadBase64 } : {}),
+      ...(payloadText ? { payloadText } : {}),
+      ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
+        ? { targetSpaceId: asSpaceId(spaceIdRaw.trim()) }
+        : {}),
+      conflictPolicy,
+      ...(defaultTags ? { defaultTags } : {}),
+    });
+  }
+
+  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req);
+  const normalizedJson =
+    rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
+      ? {
+          ...(rawJson as Record<string, unknown>),
+          format:
+            (rawJson as Record<string, unknown>).format ??
+            (rawJson as Record<string, unknown>).sourceType,
+        }
+      : rawJson;
+  const parsed = importPreviewInputSchema.safeParse(normalizedJson);
+  if (!parsed.success) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid import payload", {
+      issues: parsed.error.issues,
+    });
+  }
+  return parsed.data;
+}
+
+export function registerImportHubRoutes(
+  router: Hono<InkadeAppEnv>,
+  services: InkadeServices,
+): void {
+  router.post("/import/preview", async (c) => {
+    const input = await parseImportMultipartOrJson(c);
+    const preview = await services.importHub.previewImport(c.get("principal"), input);
+    return c.json(preview);
+  });
+
+  router.post("/import/commit", async (c) => {
+    const input = await parseImportMultipartOrJson(c);
+    const parsed = importCommitInputSchema.parse(input);
+    const result = await services.importHub.commitImport(
+      c.get("principal"),
+      parsed,
+      c.get("execCtx"),
+    );
+    return c.json(result, 201);
+  });
+}

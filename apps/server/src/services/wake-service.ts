@@ -37,12 +37,12 @@ import type {
   WakeRepo,
 } from "@inkade/db";
 import type { BridgeRequestContext } from "../application/execution-context.ts";
+import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
-  resolveTransactionRunner,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 
@@ -58,7 +58,7 @@ const WAKE_TRASHED_SWEEP_LIMIT = 200;
 const BRIDGE_TOKEN_CAPABILITY_KEY = "inkadeTokenId";
 
 export interface WakeServiceRepos {
-  readonly tx?: TransactionRunner | undefined;
+  readonly tx: TransactionRunner;
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly wakeRepo: WakeRepo;
   readonly documentRepo: DocumentRepo;
@@ -107,7 +107,11 @@ function readHeaderValue(
 }
 
 export class WakeService {
-  private readonly recentDispatchMsByTarget = new Map<string, number[]>();
+  private readonly rateLimiter = new SlidingWindowRateLimiter({
+    maxRequests: WAKE_RATE_LIMIT_MAX_PER_MIN,
+    windowMs: WAKE_RATE_LIMIT_WINDOW_MS,
+    message: `Wake rate limit exceeded (max ${WAKE_RATE_LIMIT_MAX_PER_MIN} per minute). Please wait before sending again.`,
+  });
   private readonly workspaceWaiters = new Map<string, Set<() => void>>();
 
   constructor(
@@ -119,18 +123,8 @@ export class WakeService {
     return { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo };
   }
 
-  private get tx(): TransactionRunner | undefined {
-    return resolveTransactionRunner(
-      this.repos.tx,
-      this.repos.wakeRepo,
-      this.repos.threadBindingRepo,
-      this.repos.documentRepo,
-    );
-  }
-
   private runInTx<T>(fn: () => Promise<T>): Promise<T> {
-    const runner = this.tx;
-    return runner ? runner.runInTx(fn) : fn();
+    return this.repos.tx.runInTx(fn);
   }
 
   parseBridgeHeaders(
@@ -195,29 +189,6 @@ export class WakeService {
     return ownerTokenId !== null && ownerTokenId !== principal.tokenId;
   }
 
-  private pruneAndCountMemoryDispatches(key: string, nowMs: number): number {
-    const cutoff = nowMs - WAKE_RATE_LIMIT_WINDOW_MS;
-    const entries = this.recentDispatchMsByTarget.get(key);
-    if (!entries || entries.length === 0) return 0;
-    const recent = entries.filter((ts) => ts >= cutoff);
-    if (recent.length === 0) {
-      this.recentDispatchMsByTarget.delete(key);
-      return 0;
-    }
-    if (recent.length !== entries.length) {
-      this.recentDispatchMsByTarget.set(key, recent);
-    }
-    return recent.length;
-  }
-
-  private recordMemoryDispatch(key: string, nowMs: number): void {
-    const cutoff = nowMs - WAKE_RATE_LIMIT_WINDOW_MS;
-    const existing = this.recentDispatchMsByTarget.get(key) ?? [];
-    const recent = existing.filter((ts) => ts >= cutoff);
-    recent.push(nowMs);
-    this.recentDispatchMsByTarget.set(key, recent);
-  }
-
   async assertRateLimitAvailable(
     workspaceId: WorkspaceId,
     target: {
@@ -227,7 +198,7 @@ export class WakeService {
     nowMs: number = Date.now(),
   ): Promise<void> {
     const key = this.rateLimitKey(workspaceId, target.bindingId, target.documentId);
-    const memoryCount = this.pruneAndCountMemoryDispatches(key, nowMs);
+    const memoryCount = this.rateLimiter.count(key, nowMs);
     if (memoryCount >= WAKE_RATE_LIMIT_MAX_PER_MIN) {
       throw new InkadeError(
         "RATE_LIMITED",
@@ -486,7 +457,7 @@ export class WakeService {
       };
     });
 
-    this.recordMemoryDispatch(rateKey, nowMs);
+    this.rateLimiter.record(rateKey, nowMs);
     this.publishWakeEnqueued(doc, principal, wake);
     return wake;
   }

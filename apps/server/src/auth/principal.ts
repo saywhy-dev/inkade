@@ -9,13 +9,17 @@ import {
 import type { TokenRuleRepo } from "@inkade/db";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
+import { assertEmbedPrincipalActive } from "./embed-session-guard.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
 import { sha256Hex } from "./tokens.ts";
 
 const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
-const lastTouchedByTokenId = new Map<string, number>();
 
-function shouldTouchLastUsed(tokenId: string): boolean {
+function shouldTouchLastUsed(
+  lastTouchedByTokenId: Map<string, number> | undefined,
+  tokenId: string,
+): boolean {
+  if (!lastTouchedByTokenId) return true;
   const now = Date.now();
   const prev = lastTouchedByTokenId.get(tokenId) ?? 0;
   if (now - prev < LAST_USED_TOUCH_INTERVAL_MS) {
@@ -33,6 +37,7 @@ export interface PrincipalResolverDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly auth: InkadeAuth;
   readonly embedTickets?: EmbedTicketManager | undefined;
+  readonly lastTouchedByTokenId?: Map<string, number> | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
 }
@@ -42,7 +47,7 @@ export interface PrincipalResolutionResult {
   readonly embedSessionId?: string | null | undefined;
 }
 
-function parseBearerHeader(authorization: string | null): string | null {
+export function parseBearerHeader(authorization: string | null | undefined): string | null {
   if (!authorization) return null;
   const trimmed = authorization.trim();
   if (!trimmed) return null;
@@ -75,29 +80,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!details) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session token");
       }
-      const embedPrincipal = details.principal;
-      if (embedPrincipal.kind === "token") {
-        const latest = await deps.tokenRuleRepo.getApiTokenById(
-          embedPrincipal.workspaceId,
-          embedPrincipal.tokenId,
-        );
-        if (
-          !latest ||
-          latest.revokedAt !== null ||
-          (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now())
-        ) {
-          throw new InkadeError("UNAUTHORIZED", "Underlying API token is no longer active");
-        }
-        return {
-          principal: {
-            ...embedPrincipal,
-            scope: latest.scope,
-          },
-          embedSessionId: details.embedSessionId,
-        };
-      }
+      const activePrincipal = await assertEmbedPrincipalActive(
+        details.principal,
+        deps.tokenRuleRepo,
+      );
       return {
-        principal: embedPrincipal,
+        principal: activePrincipal,
         embedSessionId: details.embedSessionId,
       };
     }
@@ -115,7 +103,7 @@ export async function resolvePrincipalContextFromRequest(
       throw new InkadeError("UNAUTHORIZED", "API token has expired");
     }
 
-    if (shouldTouchLastUsed(token.id)) {
+    if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
       void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch(() => {});
     }
 
@@ -161,8 +149,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!embedSession) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
       }
+      const activePrincipal = await assertEmbedPrincipalActive(
+        embedSession.principal,
+        deps.tokenRuleRepo,
+      );
       return {
-        principal: embedSession.principal,
+        principal: activePrincipal,
         embedSessionId: embedSession.embedSessionId,
       };
     }
@@ -183,17 +175,6 @@ export async function resolvePrincipalContextFromRequest(
   }
 
   throw new InkadeError("UNAUTHORIZED", "Authentication required");
-}
-
-/**
- * Resolves the authenticated Principal directly from SQLite/session/embed state.
- */
-export async function resolvePrincipalFromRequest(
-  req: Request,
-  deps: PrincipalResolverDeps,
-): Promise<Principal> {
-  const resolved = await resolvePrincipalContextFromRequest(req, deps);
-  return resolved.principal;
 }
 
 /**

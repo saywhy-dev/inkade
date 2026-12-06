@@ -17,8 +17,10 @@ import {
   viewQueryRequestSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { buildDownloadHeaders } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 import {
   listSpacesQuerySchema,
@@ -226,7 +228,7 @@ export function registerSpaceRoutes(
   });
 
   router.get("/public-sites/:id/export.zip", async (c) => {
-    const origin = new URL(c.req.url).origin;
+    const origin = resolveForwardedOrigin(c.req.raw);
     const { filename, bytes } = await services.publicSite.exportPublicSiteZip(
       c.get("principal"),
       asPublicSiteId(c.req.param("id")),
@@ -236,10 +238,13 @@ export function registerSpaceRoutes(
     body.set(bytes);
     return new Response(body, {
       status: 200,
-      headers: {
-        "content-type": "application/zip",
-        "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"`,
-      },
+      headers: buildDownloadHeaders({
+        filename,
+        mimeType: "application/zip",
+        byteLength: bytes.byteLength,
+        disposition: "attachment",
+        fallbackFilename: "site-export.zip",
+      }),
     });
   });
 }
