@@ -2,6 +2,7 @@ import tsParser from "@typescript-eslint/parser";
 import { describe, expect, it } from "bun:test";
 import { ESLint } from "eslint";
 import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
+import { inkadeI18nPlugin } from "./eslint-plugins/i18n.ts";
 
 function createTestLinter(ruleName: string): ESLint {
   return new ESLint({
@@ -19,6 +20,7 @@ function createTestLinter(ruleName: string): ESLint {
         },
         plugins: {
           "inkade-arch": inkadeArchitecturePlugin as never,
+          "inkade-i18n": inkadeI18nPlugin as never,
         },
         rules: {
           [ruleName]: "error",
@@ -87,13 +89,20 @@ describe("eslint-plugin-inkade-architecture", () => {
     expect(masterListViewportClampOk).toEqual([]);
   });
 
-  it("enforces no-segmented-data-checked on SegmentedControlItem", async () => {
+  it("enforces no-segmented-data-checked on SegmentedControlItem for both data-checked and data-pressed", async () => {
     const bad = await lintSnippet(
       "inkade-arch/no-segmented-data-checked",
       `export function Tabs() { return <SegmentedControlItem data-checked="" />; }\n`,
       "apps/web/src/pages/settings/BadSeg.tsx",
     );
     expect(bad.length).toBe(1);
+
+    const badPressed = await lintSnippet(
+      "inkade-arch/no-segmented-data-checked",
+      `export function Tabs() { return <SegmentedControlItem data-pressed={true} />; }\n`,
+      "apps/web/src/pages/settings/BadSegPressed.tsx",
+    );
+    expect(badPressed.length).toBe(1);
 
     const good = await lintSnippet(
       "inkade-arch/no-segmented-data-checked",
@@ -156,5 +165,111 @@ describe("eslint-plugin-inkade-architecture", () => {
       "apps/web/src/features/tasks/GoodMutate.tsx",
     );
     expect(mutateCall).toEqual([]);
+  });
+
+  it("enforces boundary rules: no-runtime-in-types-file, no-http-path-in-db, require-zod-route-params", async () => {
+    expect(
+      (await lintSnippet("inkade-arch/no-runtime-in-types-file", `export function helper() { return 1; }\n`, "packages/core/src/types/bad.ts")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-runtime-in-types-file", `export type Shape = { readonly id: string };\n`, "packages/core/src/types/good.ts"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-http-path-in-db", `export const p = "/api/v1/documents";\n`, "packages/db/src/bad.ts")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-http-path-in-db", `export const p = "/api/v1/documents";\n`, "packages/sdk/src/good.ts"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/require-zod-route-params", `app.get("/docs/:id", (c: any) => c.text("ok"));\n`, "apps/server/src/routes/v1/bad.ts")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/require-zod-route-params", `app.get("/docs/:id", zValidate("param", schema), (c: any) => c.text("ok"));\n`, "apps/server/src/routes/v1/good.ts"),
+    ).toEqual([]);
+  });
+
+  it("enforces React rules: no-render-ref-write and no-jsx-iife", async () => {
+    expect(
+      (await lintSnippet("inkade-arch/no-render-ref-write", `export function C({ v }: any) { const ref = useRef(v); ref.current = v; return null; }\n`, "apps/web/src/components/BadRef.tsx")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-render-ref-write", `export function C({ v }: any) { const ref = useRef(v); useLayoutEffect(() => { ref.current = v; }); return null; }\n`, "apps/web/src/components/GoodRef.tsx"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-jsx-iife", `export function C() { return <div>{(() => <span />)()}</div>; }\n`, "apps/web/src/components/BadIife.tsx")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-jsx-iife", `export function C() { return <div>{items.map((x: string) => x)}</div>; }\n`, "apps/web/src/components/GoodJsx.tsx"),
+    ).toEqual([]);
+  });
+
+  it("enforces hygiene & control-flow rules: sentinels, storage/undo, iso slice, clipper keys, silent catch, deep/nested ternary", async () => {
+    expect(
+      (await lintSnippet("inkade-arch/no-raw-sentinel-literals", `export const s = "__none__";\n`, "apps/clipper/src/ui/BadSentinel.tsx")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-raw-sentinel-literals", `export const s = "__none__";\n`, "packages/ui/src/composites/optional-select.tsx"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-raw-storage-or-undo", `import { pushUndo } from "../../lib/undo";\nlocalStorage.getItem("k");\n`, "apps/web/src/features/tasks/BadStorage.tsx")).length,
+    ).toBe(2);
+    expect(
+      await lintSnippet("inkade-arch/no-raw-storage-or-undo", `export const v = localStorage.getItem("k");\n`, "apps/web/src/lib/storage.ts"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-inline-iso-slice", `export const d = new Date().toISOString().slice(0, 10) + isoDate.slice(0, 10);\n`, "apps/web/src/features/daily/BadDate.tsx")).length,
+    ).toBe(2);
+    expect(
+      await lintSnippet("inkade-arch/no-inline-iso-slice", `export const b = audit.batchId.slice(0, 10);\n`, "apps/web/src/features/docs/GoodSlice.tsx"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-raw-clipper-keys", `export const k = "inkade:clipper:draft";\n`, "apps/clipper/src/ui/BadKey.tsx")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-raw-clipper-keys", `export const k = "inkade:clipper:draft";\n`, "apps/clipper/src/shared/storage/area.ts"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-silent-catch", `try { a(); } catch {}\np.catch(() => {});\n`, "apps/web/src/lib/BadCatch.ts")).length,
+    ).toBe(2);
+    expect(
+      await lintSnippet("inkade-arch/no-silent-catch", `try { a(); } catch { /* intentional noop */ }\np.catch(() => { /* best effort */ });\n`, "apps/web/src/lib/GoodCatch.ts"),
+    ).toEqual([]);
+
+    expect(
+      (await lintSnippet("inkade-arch/no-deep-ternary", `export const x = (a: number) => a === 1 ? 1 : a === 2 ? 2 : a === 3 ? 3 : a === 4 ? 4 : 5;\n`, "apps/web/src/lib/Deep.ts")).length,
+    ).toBe(1);
+    expect(
+      await lintSnippet("inkade-arch/no-deep-ternary", `export const x = (a: number) => a === 1 ? 1 : a === 2 ? 2 : a === 3 ? 3 : 4;\n`, "apps/web/src/lib/Shallow.ts"),
+    ).toEqual([]);
+    expect(
+      (await lintSnippet("no-nested-ternary", `export const x = (a: number) => a === 1 ? 1 : a === 2 ? 2 : 3;\n`, "scripts/Sample.ts")).length,
+    ).toBe(1);
+  });
+
+  it("enforces upgraded inkade-i18n JSXText, React Native accessibility attributes, and toast/notifier literals", async () => {
+    const violations = await lintSnippet(
+      "inkade-i18n/no-hardcoded-ui-string",
+      `export function Demo({ t }: any) {
+  showToast({ message: "Saved item" });
+  inkadeNotifier.withUndo({ title: "Removed item", description: "Undo deletion" });
+  return (
+    <View accessibilityLabel="Close sheet" accessibilityHint="Dismisses panel" holdingLabel="Syncing">
+      <button>Save changes</button>
+      <code>/mcp</code>
+      <Kbd>Esc</Kbd>
+      <span>{t("ok")}</span>
+    </View>
+  );
+}\n`,
+      "apps/mobile/src/Demo.tsx",
+    );
+    expect(violations).toHaveLength(7);
   });
 });

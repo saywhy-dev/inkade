@@ -65,6 +65,10 @@ export function parseBooleanLike(raw: unknown): boolean | undefined {
   return undefined;
 }
 
+export function emptyStringToUndefined(val: unknown): unknown {
+  return typeof val === "string" && val.trim().length === 0 ? undefined : val;
+}
+
 export const coercedBooleanSchema = z.preprocess((val) => {
   const parsed = parseBooleanLike(val);
   return parsed !== undefined ? parsed : val;

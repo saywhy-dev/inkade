@@ -6,198 +6,193 @@ import {
   unwrapExpr,
 } from "./ast-utils.ts";
 
-function inspectVoidChain(expr: AstNodeLike | null | undefined): {
-  readonly sawCatch: boolean;
-  readonly sawThen: boolean;
-  readonly sawMutateAsync: boolean;
-} {
-  let curr = unwrapExpr(expr);
-  let sawCatch = false;
-  let sawThen = false;
-  let sawMutateAsync = false;
-  while (curr) {
-    const callee = curr.callee as AstNodeLike | undefined;
-    const prop = callee?.property as AstNodeLike | undefined;
-    if (
-      curr.type === "CallExpression" &&
-      callee?.type === "MemberExpression" &&
-      prop?.type === "Identifier" &&
-      typeof prop.name === "string"
-    ) {
-      const name = prop.name;
-      if (name === "catch") {
-        sawCatch = true;
-      } else if (name === "then") {
-        sawThen = true;
-        const args = curr.arguments as unknown[] | undefined;
-        if ((args?.length ?? 0) >= 2) {
-          sawCatch = true;
-        }
-      } else if (name === "mutateAsync") {
-        sawMutateAsync = true;
-      }
-      curr = unwrapExpr(callee.object as AstNodeLike | undefined);
-      continue;
-    }
-    break;
-  }
-  return { sawCatch, sawThen, sawMutateAsync };
-}
-
-function hasUnguardedAwait(node: AstNodeLike | null | undefined, insideTry = false): boolean {
-  if (!node || typeof node !== "object") return false;
-  if (node.type === "AwaitExpression") {
-    return !insideTry;
-  }
-  // Do not descend into nested functions
-  if (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  ) {
-    return false;
-  }
-  if (node.type === "TryStatement") {
-    const guardedByCatch = Boolean(node.handler);
-    if (hasUnguardedAwait(node.block as AstNodeLike | undefined, insideTry || guardedByCatch)) {
-      return true;
-    }
-    const handler = node.handler as AstNodeLike | undefined;
-    if (handler && hasUnguardedAwait(handler.body as AstNodeLike | undefined, insideTry)) {
-      return true;
-    }
-    if (node.finalizer && hasUnguardedAwait(node.finalizer as AstNodeLike | undefined, insideTry)) {
-      return true;
-    }
-    return false;
-  }
-  for (const key of Object.keys(node)) {
-    if (key === "parent") continue;
-    const val = node[key];
-    if (Array.isArray(val)) {
-      for (const item of val) {
-        if (item && typeof item === "object" && hasUnguardedAwait(item as AstNodeLike, insideTry)) {
-          return true;
-        }
-      }
-    } else if (val && typeof val === "object" && typeof (val as AstNodeLike).type === "string") {
-      if (hasUnguardedAwait(val as AstNodeLike, insideTry)) return true;
-    }
-  }
-  return false;
-}
-
-function isInsideJsxEventAttribute(node: AstNodeLike): boolean {
-  let curr = node.parent ?? null;
-  while (curr) {
-    const nameNode = curr.name as AstNodeLike | undefined;
-    if (
-      curr.type === "JSXAttribute" &&
-      nameNode?.type === "JSXIdentifier" &&
-      typeof nameNode.name === "string" &&
-      /^on[A-Z]/.test(nameNode.name)
-    ) {
-      return true;
-    }
-    curr = curr.parent ?? null;
-  }
-  return false;
-}
-
 export const hygieneRules: Record<string, EslintRuleModule> = {
-  "no-unhandled-mutate-async": {
+  "no-raw-sentinel-literals": {
     meta: {
       type: "problem",
       docs: {
         description:
-          "Disallow `void ...mutateAsync(...)`, `void ...then(...)` without `.catch(...)`, and JSX event handlers calling `void asyncFn()` whose body has unguarded `await` expressions.",
+          'Disallow magic UI sentinel strings ("__none__", "__all__", "__unassigned__", "__unspecified__") outside OptionalSelect/FilterSelect.',
       },
       schema: [],
       messages: {
-        unhandledMutateAsync:
-          "Do not discard a `.mutateAsync(...)` promise with `void` without `.catch(...)`; use `.mutate(...)` for fire-and-forget mutations or attach `.catch(...)`.",
-        unhandledVoidThen:
-          "Do not discard a `void ...then(...)` chain without `.catch(...)` or a rejection handler, which leaks unhandledrejection/pageerror on failure.",
-        unhandledVoidAsyncHandler:
-          "Do not call `void {{name}}(...)` from a JSX handler when `{{name}}` is an async function with unguarded `await`; wrap its body in try/catch or attach `.catch(...)`.",
+        rawSentinel:
+          'Do not duplicate magic sentinel string "{{value}}"; use OptionalSelect or FilterSelect from @inkade/ui/composites instead.',
       },
     },
     create(context: EslintRuleContext) {
       const normalized = normalizePath(getContextFilename(context));
-      if (isTestFilePath(normalized)) {
+      if (isTestFilePath(normalized) || normalized.endsWith("packages/ui/src/composites/optional-select.tsx")) {
         return {};
       }
-
-      const unguardedAsyncFnNames = new Set<string>();
-      const pendingVoidIdentCalls: Array<{ readonly node: AstNodeLike; readonly name: string }> = [];
-
-      const recordAsyncFnIfUnguarded = (name: string | null, fnNode: AstNodeLike | undefined) => {
-        if (!name || !fnNode?.async || !fnNode.body) return;
-        if (hasUnguardedAwait(fnNode.body as AstNodeLike, false)) {
-          unguardedAsyncFnNames.add(name);
-        }
-      };
-
+      const SENTINELS = new Set(["__none__", "__all__", "__unassigned__", "__unspecified__"]);
       return {
-        FunctionDeclaration(node: AstNodeLike) {
-          const idNode = node.id as AstNodeLike | undefined;
-          if (idNode?.type === "Identifier" && typeof idNode.name === "string") {
-            recordAsyncFnIfUnguarded(idNode.name, node);
+        Literal(node: AstNodeLike) {
+          if (typeof node.value === "string" && SENTINELS.has(node.value)) {
+            context.report({ node, messageId: "rawSentinel", data: { value: node.value } });
           }
         },
-        VariableDeclarator(node: AstNodeLike) {
-          const idNode = node.id as AstNodeLike | undefined;
-          if (idNode?.type !== "Identifier" || typeof idNode.name !== "string" || !node.init) {
-            return;
+        TemplateLiteral(node: AstNodeLike) {
+          const exprs = (node.expressions as unknown[] | undefined) ?? [];
+          if (exprs.length > 0) return;
+          const quasis = (node.quasis as AstNodeLike[] | undefined) ?? [];
+          const val = quasis.map((q) => ((q.value as { cooked?: string; raw?: string })?.cooked ?? "")).join("");
+          if (SENTINELS.has(val)) {
+            context.report({ node, messageId: "rawSentinel", data: { value: val } });
           }
-          let init = unwrapExpr(node.init as AstNodeLike);
-          const initCallee = init?.callee as AstNodeLike | undefined;
-          const initArgs = init?.arguments as AstNodeLike[] | undefined;
+        },
+      };
+    },
+  },
+
+  "no-raw-storage-or-undo": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow importing deleted lib/undo or directly accessing localStorage outside apps/web/src/lib/storage.ts and preferences-store.ts.",
+      },
+      schema: [],
+      messages: {
+        noLegacyUndo: "Do not import deleted lib/undo; use toastManager / UndoToast primitives from @inkade/ui or features/shell/notifier.ts.",
+        noRawStorage: "Do not access localStorage directly; use typed helpers in apps/web/src/lib/storage.ts.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (
+        !/(?:^|\/)apps\/web\/src\//.test(normalized) ||
+        isTestFilePath(normalized) ||
+        normalized.endsWith("/apps/web/src/lib/storage.ts") ||
+        normalized.endsWith("/apps/web/src/features/shell/preferences-store.ts")
+      ) {
+        return {};
+      }
+      const STORAGE_METHODS = new Set(["getItem", "setItem", "removeItem", "clear"]);
+      return {
+        ImportDeclaration(node: AstNodeLike) {
+          const src = (node.source as AstNodeLike | undefined)?.value;
+          if (typeof src === "string" && /(?:^|\/)lib\/undo(?:\.ts)?$/.test(src)) {
+            context.report({ node: node.source ?? node, messageId: "noLegacyUndo" });
+          }
+        },
+        MemberExpression(node: AstNodeLike) {
+          const prop = node.property as AstNodeLike | undefined;
+          const obj = node.object as AstNodeLike | undefined;
+          if (node.computed || prop?.type !== "Identifier" || typeof prop.name !== "string") return;
+          if (!STORAGE_METHODS.has(prop.name)) return;
+          const isDirectLocalStorage = obj?.type === "Identifier" && obj.name === "localStorage";
+          const isWindowLocalStorage =
+            obj?.type === "MemberExpression" &&
+            (obj.object as AstNodeLike | undefined)?.type === "Identifier" &&
+            ((obj.object as AstNodeLike).name === "window" || (obj.object as AstNodeLike).name === "globalThis") &&
+            (obj.property as AstNodeLike | undefined)?.name === "localStorage";
+          if (isDirectLocalStorage || isWindowLocalStorage) {
+            context.report({ node, messageId: "noRawStorage" });
+          }
+        },
+      };
+    },
+  },
+
+  "no-inline-iso-slice": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow inline .toISOString().slice(0, 10) or date .slice(0, 10) outside features/shell/dates.ts.",
+      },
+      schema: [],
+      messages: {
+        noInlineIsoSlice:
+          "Do not slice ISO dates inline with .slice(0, 10); use formatLocalIsoDate/todayLocalDateString from @inkade/core or formatTimestamp from features/shell/dates.ts.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (
+        (!/(?:^|\/)apps\/web\/src\//.test(normalized) && !/(?:^|\/)apps\/clipper\/src\//.test(normalized)) ||
+        isTestFilePath(normalized) ||
+        normalized.endsWith("/apps/web/src/features/shell/dates.ts")
+      ) {
+        return {};
+      }
+      const DATE_IDENT_RE =
+        /^(?:iso|date|day|timestamp|(?:iso|date|day|time|created|updated|start|started|end|ended|due|scheduled)(?:Date|Iso|Day|At|Timestamp|String|[A-Z0-9_].*)?|(?:[a-z][a-zA-Z0-9]*)(?:Date|Iso|Timestamp|At))$/;
+      const resolveIdentName = (target: AstNodeLike): string | null => {
+        if (target.type === "Identifier" && typeof target.name === "string") {
+          return target.name;
+        }
+        const prop = target.property as AstNodeLike | undefined;
+        if (target.type === "MemberExpression" && typeof prop?.name === "string") {
+          return prop.name;
+        }
+        return null;
+      };
+      const isSliceTen = (callNode: AstNodeLike): AstNodeLike | null => {
+        const callee = callNode.callee as AstNodeLike | undefined;
+        const prop = callee?.property as AstNodeLike | undefined;
+        if (callee?.type !== "MemberExpression" || prop?.type !== "Identifier" || prop.name !== "slice") return null;
+        const args = (callNode.arguments as AstNodeLike[] | undefined) ?? [];
+        if (args.length !== 2 || args[0]?.type !== "Literal" || args[0].value !== 0 || args[1]?.type !== "Literal" || args[1].value !== 10) {
+          return null;
+        }
+        return (callee.object as AstNodeLike | undefined) ?? null;
+      };
+      return {
+        CallExpression(node: AstNodeLike) {
+          const target = unwrapExpr(isSliceTen(node));
+          if (!target) return;
           if (
-            init?.type === "CallExpression" &&
-            initCallee?.type === "Identifier" &&
-            initCallee.name === "useCallback" &&
-            initArgs?.[0]
+            target.type === "CallExpression" &&
+            (target.callee as AstNodeLike | undefined)?.type === "MemberExpression" &&
+            ((target.callee as AstNodeLike).property as AstNodeLike | undefined)?.name === "toISOString"
           ) {
-            init = unwrapExpr(initArgs[0]);
-          }
-          if (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression") {
-            recordAsyncFnIfUnguarded(idNode.name, init);
-          }
-        },
-        UnaryExpression(node: AstNodeLike) {
-          if (node.operator !== "void") return;
-          const argExpr = node.argument as AstNodeLike | undefined;
-          const { sawCatch, sawThen, sawMutateAsync } = inspectVoidChain(argExpr);
-          if (sawMutateAsync && !sawCatch) {
-            context.report({ node, messageId: "unhandledMutateAsync" });
+            context.report({ node, messageId: "noInlineIsoSlice" });
             return;
           }
-          if (sawThen && !sawCatch) {
-            context.report({ node, messageId: "unhandledVoidThen" });
-            return;
-          }
-          const arg = unwrapExpr(argExpr);
-          const callee = arg?.callee as AstNodeLike | undefined;
-          if (
-            !sawCatch &&
-            arg?.type === "CallExpression" &&
-            callee?.type === "Identifier" &&
-            typeof callee.name === "string" &&
-            isInsideJsxEventAttribute(node)
-          ) {
-            pendingVoidIdentCalls.push({ node, name: callee.name });
+          const identName = resolveIdentName(target);
+          if (identName && DATE_IDENT_RE.test(identName)) {
+            context.report({ node, messageId: "noInlineIsoSlice" });
           }
         },
-        "Program:exit"() {
-          for (const entry of pendingVoidIdentCalls) {
-            if (unguardedAsyncFnNames.has(entry.name)) {
-              context.report({
-                node: entry.node,
-                messageId: "unhandledVoidAsyncHandler",
-                data: { name: entry.name },
-              });
-            }
+      };
+    },
+  },
+
+  "no-raw-clipper-keys": {
+    meta: {
+      type: "problem",
+      docs: {
+        description: 'Disallow hardcoded "inkade:clipper:*" storage key literals outside apps/clipper/src/shared/storage/area.ts.',
+      },
+      schema: [],
+      messages: {
+        rawClipperKey:
+          'Do not hardcode "inkade:clipper:*" storage keys; define and import them from apps/clipper/src/shared/storage/area.ts.',
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (
+        !/(?:^|\/)apps\/clipper\/src\//.test(normalized) ||
+        isTestFilePath(normalized) ||
+        normalized.endsWith("/apps/clipper/src/shared/storage/area.ts")
+      ) {
+        return {};
+      }
+      const KEY_PREFIX = "inkade:clipper:";
+      return {
+        Literal(node: AstNodeLike) {
+          if (typeof node.value === "string" && node.value.startsWith(KEY_PREFIX)) {
+            context.report({ node, messageId: "rawClipperKey" });
+          }
+        },
+        TemplateLiteral(node: AstNodeLike) {
+          const quasis = (node.quasis as AstNodeLike[] | undefined) ?? [];
+          const first = ((quasis[0]?.value as { cooked?: string; raw?: string })?.cooked ?? "");
+          if (first.startsWith(KEY_PREFIX)) {
+            context.report({ node, messageId: "rawClipperKey" });
           }
         },
       };

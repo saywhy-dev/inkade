@@ -208,6 +208,62 @@ module.exports = {
         path: "^packages/editor/src/article/node-views/",
       },
     },
+    {
+      name: "sdk-offline-zero-heavy-deps",
+      severity: "error",
+      comment:
+        "@inkade/sdk/offline modules stay pure of heavyweight CRDT/storage dependencies (yjs, idb, lib0).",
+      from: {
+        path: "^packages/sdk/src/offline",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "node_modules/(?:yjs|idb|lib0)(?:/|$)",
+      },
+    },
+    {
+      name: "web-features-no-kanban-or-tsx-util-cross-import",
+      severity: "error",
+      comment:
+        "Web features must not reach into kanban internals (except OutlineKanbanBoard.tsx) or cross-import another feature's lowercase *.tsx helpers (move shared UI helpers into features/shared/ or features/shell/).",
+      from: {
+        path: "^apps/web/src/features/([^/]+)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^apps/web/src/features/kanban/(?!OutlineKanbanBoard\\.tsx$)",
+          "^apps/web/src/features/(?!shared/|shell/useDocumentSplitAndPromote\\.tsx$)[^/]+/(?:[a-z][^/]*|[^/]+/[a-z][^/]*)\\.tsx$",
+        ],
+        pathNot: "^apps/web/src/features/$1/",
+      },
+    },
+    {
+      name: "server-services-no-codec-libs",
+      severity: "error",
+      comment:
+        "apps/server/src/services/** must consume normalized domain codecs from apps/server/src/lib/* instead of importing docx/linkedom/shiki/remark/rehype/yaml libraries directly.",
+      from: {
+        path: "^apps/server/src/services/",
+        pathNot: "\\.(test|spec)\\.ts$",
+      },
+      to: {
+        path: "node_modules/(?:docx|fast-xml-parser|linkedom|shiki|unified|remark-[^/]+|rehype-[^/]+|mdast-util-to-string|yaml)(?:/|$)",
+      },
+    },
+    {
+      name: "server-codec-libs-no-reverse-coupling",
+      severity: "error",
+      comment:
+        "Pure codec modules under apps/server/src/lib/* must not import @inkade/db, services/, or routes/.",
+      from: {
+        path: "^apps/server/src/lib/(?:docx|garden-export|safe-unzip|clip-html-parser|wikilink-ast)(?:/|\\.ts$)",
+        pathNot: "\\.(test|spec)\\.ts$",
+      },
+      to: {
+        path: ["^packages/db/", "^apps/server/src/(?:services|routes)/"],
+      },
+    },
   ],
   options: {
     doNotFollow: {

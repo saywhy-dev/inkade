@@ -39,7 +39,7 @@ export async function pushHighlightsToTab(
       documentId,
       highlights,
     })
-    .catch(() => {});
+    .catch(() => { /* tab content receiver may have been torn down */ });
   await updateTabClipBadge(tabId, { found: true, highlights });
 }
 

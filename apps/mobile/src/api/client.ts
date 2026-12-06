@@ -15,7 +15,7 @@ import {
 import { router } from "expo-router";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Network from "expo-network";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import { clearCredentials, type MobileAuthMode } from "../storage/credentials.ts";
@@ -193,7 +193,9 @@ export function flushOfflineQueueNow(silent = false): Promise<void> {
 export function useOfflineSyncController(): void {
   const client = useInkadeClient();
   const clientRef = useRef(client);
-  clientRef.current = client;
+  useLayoutEffect(() => {
+    clientRef.current = client;
+  });
 
   const networkState = Network.useNetworkState();
   const online =

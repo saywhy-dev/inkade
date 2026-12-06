@@ -276,7 +276,7 @@ export function PresentationStage({
       if (event.key === "Escape") {
         event.preventDefault();
         if (typeof document !== "undefined" && document.fullscreenElement) {
-          void document.exitFullscreen().catch(() => {});
+          void document.exitFullscreen().catch(() => { /* best-effort fullscreen exit */ });
           setFullscreenState(false);
         }
         onRequestClose();

@@ -47,27 +47,26 @@ export function resolveTaskMutationFields(input: CreateTaskInput): ResolvedTaskF
     ? parseQuickTaskSyntax(rawText, parseIsoToLocalCalendarDate(input.referenceDate))
     : { title: rawText };
 
-  const scheduledDate =
-    input.scheduledDate !== undefined ? input.scheduledDate : (parsed.scheduledDate ?? null);
-  const scheduledStartMin =
-    input.scheduledStartMin !== undefined
-      ? input.scheduledStartMin
-      : parsed.scheduledStartMin !== undefined
-        ? parsed.scheduledStartMin
-        : input.scheduledSlot
-          ? defaultStartMinForSlot(input.scheduledSlot)
-          : parsed.scheduledSlot
-            ? defaultStartMinForSlot(parsed.scheduledSlot)
-            : null;
+  const scheduledDate = input.scheduledDate !== undefined ? input.scheduledDate : (parsed.scheduledDate ?? null);
+  let scheduledStartMin: number | null = null;
+  if (input.scheduledStartMin !== undefined) {
+    scheduledStartMin = input.scheduledStartMin;
+  } else if (parsed.scheduledStartMin !== undefined) {
+    scheduledStartMin = parsed.scheduledStartMin;
+  } else if (input.scheduledSlot) {
+    scheduledStartMin = defaultStartMinForSlot(input.scheduledSlot);
+  } else if (parsed.scheduledSlot) {
+    scheduledStartMin = defaultStartMinForSlot(parsed.scheduledSlot);
+  }
   const priority = input.priority !== undefined ? input.priority : (parsed.priority ?? null);
-  const scheduledSlot =
-    input.scheduledSlot !== undefined
-      ? input.scheduledSlot
-      : parsed.scheduledSlot !== undefined
-        ? parsed.scheduledSlot
-        : scheduledStartMin !== null
-          ? slotForScheduledStartMin(scheduledStartMin)
-          : null;
+  let scheduledSlot: CreateTaskInput["scheduledSlot"] | null = null;
+  if (input.scheduledSlot !== undefined) {
+    scheduledSlot = input.scheduledSlot;
+  } else if (parsed.scheduledSlot !== undefined) {
+    scheduledSlot = parsed.scheduledSlot;
+  } else if (scheduledStartMin !== null) {
+    scheduledSlot = slotForScheduledStartMin(scheduledStartMin);
+  }
   const durationMin =
     input.durationMin !== undefined ? input.durationMin : (parsed.durationMin ?? null);
   const dueDate = input.dueDate !== undefined ? input.dueDate : (parsed.dueDate ?? null);

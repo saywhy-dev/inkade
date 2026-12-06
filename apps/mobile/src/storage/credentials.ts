@@ -125,7 +125,7 @@ export async function saveCredentials(
 export async function clearCredentials(adapters?: CredentialsStorageAdapters): Promise<void> {
   const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
-    await secure.deleteItemAsync(MOBILE_KV_KEYS.credentials).catch(() => {});
+    await secure.deleteItemAsync(MOBILE_KV_KEYS.credentials).catch(() => { /* best-effort SecureStore key cleanup */ });
   }
   if (adapters?.kv) {
     adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);

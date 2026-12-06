@@ -91,16 +91,11 @@ export function pickDailySerendipityDocs<TDoc extends SerendipityDocCandidate>(
           ? normalizedHints.filter((hint) => haystack.includes(hint)).length
           : 0;
 
-      const reason: SerendipityReason =
-        thematicMatches > 0
-          ? "thematic"
-          : doc.pinned
-            ? "pinned"
-            : ageDays >= 3
-              ? "aged"
-              : doc.tags.length > 0
-                ? "tagged"
-                : "random";
+      let reason: SerendipityReason = "random";
+      if (thematicMatches > 0) reason = "thematic";
+      else if (doc.pinned) reason = "pinned";
+      else if (ageDays >= 3) reason = "aged";
+      else if (doc.tags.length > 0) reason = "tagged";
 
       const affinityBoost =
         (thematicMatches > 0 ? Math.min(0.6, 0.35 + thematicMatches * 0.1) : 0) +

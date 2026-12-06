@@ -536,7 +536,7 @@ export async function safeFetchExternal(
 
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel().catch(() => { /* best-effort response drain before redirect */ });
       if (!location) {
         throw new InkadeError(
           "VALIDATION_ERROR",
@@ -616,7 +616,7 @@ export function createPinnedFetchForTransport(
       redirect: "manual",
     });
     if (rejectRedirects && REDIRECT_STATUSES.has(res.status)) {
-      await res.body?.cancel().catch(() => {});
+      await res.body?.cancel().catch(() => { /* best-effort body cancel on rejected redirect */ });
       throw new InkadeError("FORBIDDEN", `Redirect (${res.status}) blocked by SSRF policy`);
     }
     return res;
@@ -655,7 +655,7 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
     if (value) {
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+        await reader.cancel().catch(() => { /* best-effort body cancel after maxBytes cap */ });
         throw new InkadeError(
           "VALIDATION_ERROR",
           `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,

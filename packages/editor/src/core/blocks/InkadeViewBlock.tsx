@@ -117,6 +117,50 @@ export function InkadeViewBlock({
 
   const cardFields = effectiveResponse.schemaFields.filter((f) => f.showInCard).slice(0, 3);
 
+  const renderStageBody = (): React.ReactNode => {
+    if (loading) {
+      return (
+        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+          {t("inkadeView.loading")}
+        </div>
+      );
+    }
+    if (queryError) {
+      return <div className="px-4 py-4 text-xs text-destructive-text">{queryError}</div>;
+    }
+    if (effectiveResponse.documents.length === 0) {
+      return (
+        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+          {t("inkadeView.empty")}
+        </div>
+      );
+    }
+    if (displayMode === "table") {
+      return (
+        <InkadeViewTable
+          columnKeys={columnKeys}
+          documents={effectiveResponse.documents}
+          numericAggregates={effectiveResponse.numericAggregates}
+          onOpenDocItem={handleOpenDocItem}
+          onSortingChange={setSorting}
+          schemaByKey={schemaByKey}
+          sorting={sorting}
+        />
+      );
+    }
+    if (displayMode === "cards") {
+      return (
+        <InkadeViewCards
+          cardFields={cardFields}
+          documents={effectiveResponse.documents}
+          onOpenDocItem={handleOpenDocItem}
+          spaceById={spaceById}
+        />
+      );
+    }
+    return <InkadeViewBoard groups={boardGroups} onOpenDocItem={handleOpenDocItem} />;
+  };
+
   return (
     <div
       className={cn(
@@ -167,39 +211,7 @@ export function InkadeViewBlock({
         </div>
       </div>
 
-      {loading ? (
-        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-          {t("inkadeView.loading")}
-        </div>
-      ) : queryError ? (
-        <div className="px-4 py-4 text-xs text-destructive-text">{queryError}</div>
-      ) : effectiveResponse.documents.length === 0 ? (
-        <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-          {t("inkadeView.empty")}
-        </div>
-      ) : displayMode === "table" ? (
-        <InkadeViewTable
-          columnKeys={columnKeys}
-          documents={effectiveResponse.documents}
-          numericAggregates={effectiveResponse.numericAggregates}
-          onOpenDocItem={handleOpenDocItem}
-          onSortingChange={setSorting}
-          schemaByKey={schemaByKey}
-          sorting={sorting}
-        />
-      ) : displayMode === "cards" ? (
-        <InkadeViewCards
-          cardFields={cardFields}
-          documents={effectiveResponse.documents}
-          onOpenDocItem={handleOpenDocItem}
-          spaceById={spaceById}
-        />
-      ) : (
-        <InkadeViewBoard
-          groups={boardGroups}
-          onOpenDocItem={handleOpenDocItem}
-        />
-      )}
+      {renderStageBody()}
 
       {displayMode !== "table" && effectiveResponse.numericAggregates.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/25 px-3 py-1.5 text-[11px] text-muted-foreground">

@@ -1,5 +1,6 @@
 import { asSpaceId, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { OptionalSelect } from "@inkade/ui/composites";
 import {
   Field,
   FieldLabel,
@@ -10,8 +11,7 @@ import {
   SelectValue,
   SpaceIcon,
 } from "@inkade/ui/primitives";
-
-const SPACE_UNSPECIFIED_VALUE = "__unspecified__";
+import { useMemo } from "react";
 
 export interface SpaceSelectFieldProps {
   readonly id: string;
@@ -38,54 +38,69 @@ export function SpaceSelectField({
   const selectedSpace = value ? spaces.find((s) => s.id === value) : undefined;
   const emptyFallback =
     includeUnspecified || showUnspecifiedLabelWhenEmpty ? t("common.unspecified") : "";
+  const spaceOptions = useMemo(
+    () =>
+      spaces.map((space) => ({
+        value: space.id,
+        label: (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <SpaceIcon color={space.color} icon={space.icon} size="xs" tone="mono" />
+            <span className="truncate">{space.name}</span>
+          </span>
+        ),
+      })),
+    [spaces],
+  );
 
   return (
     <Field className="w-full min-w-0">
       <FieldLabel className={labelClassName} htmlFor={id}>
         {label}
       </FieldLabel>
-      <Select<string>
-        onValueChange={(next) => {
-          if (next === null) return;
-          if (includeUnspecified && next === SPACE_UNSPECIFIED_VALUE) {
-            onChange("");
-            return;
-          }
-          onChange(next ? asSpaceId(next) : "");
-        }}
-        value={includeUnspecified ? value || SPACE_UNSPECIFIED_VALUE : value}
-      >
-        <SelectTrigger className="w-full min-w-0" id={id} size="sm">
-          <SelectValue className="min-w-0 truncate">
-            {selectedSpace ? (
-              <span className="flex min-w-0 items-center gap-1.5">
-                <SpaceIcon
-                  color={selectedSpace.color}
-                  icon={selectedSpace.icon}
-                  size="xs"
-                  tone="mono"
-                />
-                <span className="truncate">{selectedSpace.name}</span>
-              </span>
-            ) : (
-              emptyFallback
-            )}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          {includeUnspecified ? (
-            <SelectItem value={SPACE_UNSPECIFIED_VALUE}>{t("common.unspecified")}</SelectItem>
-          ) : null}
-          {spaces.map((space) => (
-            <SelectItem key={space.id} value={space.id}>
-              <span className="flex min-w-0 items-center gap-1.5">
-                <SpaceIcon color={space.color} icon={space.icon} size="xs" tone="mono" />
-                <span className="truncate">{space.name}</span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+      {includeUnspecified ? (
+        <OptionalSelect<SpaceId>
+          className="w-full min-w-0"
+          emptyLabel={t("common.unspecified")}
+          id={id}
+          onValueChange={(next) => onChange(next ?? "")}
+          options={spaceOptions}
+          size="sm"
+          value={value ? asSpaceId(value) : null}
+        />
+      ) : (
+        <Select<string>
+          onValueChange={(next) => {
+            if (next === null) return;
+            onChange(next ? asSpaceId(next) : "");
+          }}
+          value={value}
+        >
+          <SelectTrigger className="w-full min-w-0" id={id} size="sm">
+            <SelectValue className="min-w-0 truncate">
+              {selectedSpace ? (
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <SpaceIcon
+                    color={selectedSpace.color}
+                    icon={selectedSpace.icon}
+                    size="xs"
+                    tone="mono"
+                  />
+                  <span className="truncate">{selectedSpace.name}</span>
+                </span>
+              ) : (
+                emptyFallback
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {spaceOptions.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      )}
     </Field>
   );
 }

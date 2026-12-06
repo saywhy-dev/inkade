@@ -15,7 +15,7 @@ import {
   type SelectionAnchor,
 } from "@inkade/core";
 import { usePreferencesStore } from "../features/shell/preferences-store.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getEmbedSessionId, getInkadeClient } from "./api.ts";
 import { getAppBasePath } from "./base-path.ts";
 
@@ -121,12 +121,13 @@ export function useEmbedBridge(options: {
   const lockedOriginRef = useRef<string | null>(null);
   const pendingRequestsRef = useRef<Map<string, PendingRequest>>(new Map());
   const navigateRef = useRef(onNavigatePath);
-  navigateRef.current = onNavigatePath;
   const gotoAnchorRef = useRef(onGotoAnchor);
-  gotoAnchorRef.current = onGotoAnchor;
-
   const currentPathRef = useRef(currentPath);
-  currentPathRef.current = currentPath;
+  useLayoutEffect(() => {
+    navigateRef.current = onNavigatePath;
+    gotoAnchorRef.current = onGotoAnchor;
+    currentPathRef.current = currentPath;
+  });
 
   const embedSessionId = enabled ? getEmbedSessionId() : null;
   const isTopLevelTicketMode =
@@ -149,7 +150,7 @@ export function useEmbedBridge(options: {
           embedSessionId: activeSessionId,
           message: msg,
         })
-        .catch(() => {});
+        .catch(() => { /* best-effort embed event mirror */ });
       return true;
     }
     const targetOrigin = lockedOriginRef.current;

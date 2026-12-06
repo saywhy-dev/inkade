@@ -152,7 +152,7 @@ export async function safeFetchFeed(
   }
 
   if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
+    await res.body?.cancel().catch(() => { /* best-effort response drain on non-OK feed status */ });
     throw new InkadeError("VALIDATION_ERROR", `Feed fetch failed with HTTP ${res.status}`);
   }
 

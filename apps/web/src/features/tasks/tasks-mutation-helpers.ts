@@ -56,24 +56,16 @@ export function buildQuickAddCreateInput(options: {
 
   const refDate = parseIsoToLocalCalendarDate(todayStr);
   const parsed = parseQuickTaskSyntax(rawText, refDate);
-  const effectiveScheduledDate =
-    scheduledDate !== undefined
-      ? scheduledDate
-      : parsed.scheduledDate !== undefined
-        ? parsed.scheduledDate
-        : quickAddPreset === "tomorrow"
-          ? tomorrowStr
-          : quickAddPreset === "anytime"
-            ? null
-            : todayStr;
-  const effectiveSlot =
-    parsed.scheduledSlot !== undefined
-      ? parsed.scheduledSlot
-      : scheduledSlot !== undefined
-        ? scheduledSlot
-        : quickAddPreset === "tonight" && effectiveScheduledDate === todayStr
-          ? "evening"
-          : undefined;
+  let effectiveScheduledDate: string | null = todayStr;
+  if (scheduledDate !== undefined) effectiveScheduledDate = scheduledDate;
+  else if (parsed.scheduledDate !== undefined) effectiveScheduledDate = parsed.scheduledDate;
+  else if (quickAddPreset === "tomorrow") effectiveScheduledDate = tomorrowStr;
+  else if (quickAddPreset === "anytime") effectiveScheduledDate = null;
+
+  let effectiveSlot = parsed.scheduledSlot ?? scheduledSlot;
+  if (effectiveSlot === undefined && quickAddPreset === "tonight" && effectiveScheduledDate === todayStr) {
+    effectiveSlot = "evening";
+  }
 
   return {
     title: rawText,

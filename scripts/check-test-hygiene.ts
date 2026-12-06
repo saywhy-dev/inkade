@@ -10,7 +10,7 @@ export interface TestHygieneViolation {
 }
 
 const ARCHAEOLOGY_TEST_NAME_RE =
-  /(?:^|\/)(?:(?:pr|phase)\d+[-_].*|.*-v\d+)\.(?:test|spec)\.tsx?$/i;
+  /(?:^|\/)(?:(?:pr|phase|w)\d+[a-z]?[-_].*|hygiene[-_].*|.*-v\d+)\.(?:test|spec)\.tsx?$/i;
 
 const E2E_WAIT_FOR_TIMEOUT_RE = /\bwaitForTimeout\s*\(/;
 const BUN_E_SUBPROCESS_RE = /Bun\.spawnSync\s*\(\s*\[\s*["']bun["']\s*,\s*["']-e["']/;

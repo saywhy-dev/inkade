@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
+import { DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS } from "@inkade/sdk/offline";
 import { buildManifestForTarget } from "../../scripts/manifests.ts";
 import {
   ACCENT_PRESETS,
@@ -28,6 +29,9 @@ import {
   VALID_QUEUE_KINDS,
 } from "./offline-action-registry.ts";
 import {
+  buildFailedQueueItemPatch,
+  buildInitialQueueError,
+  capClipperQueueItems,
   countClipperQueueBuckets,
   formatQueueItemErrorText,
   isRetryableNetworkError,
@@ -713,5 +717,86 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     });
     expect(ingestFallbackMd).toContain("# https://example.com/fallback-title");
     expect(ingestFallbackMd).not.toContain("- Tags:");
+  });
+
+  test("preserves sibling queue items on single retry success, falls back default dead cap on <= 0, and respects retry_wait cutoff", async () => {
+    const client = {
+      documents: {
+        getDaily: () => Promise.resolve({ document: { id: "doc_daily" } }),
+      },
+      outlineNodes: {
+        create: (input: { documentId: string; contentMarkdown: string }) =>
+          Promise.resolve({ id: "node_1", ...input }),
+      },
+    } as unknown as InkadeClient;
+
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "First",
+      payload: { date: "2026-12-01", title: "A", url: "https://a.test" },
+    });
+    const second = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Second",
+      payload: { date: "2026-12-01", title: "B", url: "https://b.test" },
+    });
+
+    const retried = await retryOfflineQueueItem(client, second.id);
+    expect(retried.synced).toBe(true);
+    expect(retried.remaining).toBe(1);
+    expect(retried.deadLetterCount).toBe(0);
+
+    const remaining = await loadOfflineQueueItems();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.label).toBe("First");
+
+    // Backoff at exact boundary `nextRetryAt <= nowMs` is due immediately; default dead cap > 0
+    await saveOfflineQueueItems([
+      {
+        ...remaining[0]!,
+        status: "retry_wait",
+        nextRetryAt: new Date(10_000).toISOString(),
+      },
+    ]);
+    const flushed = await flushOfflineQueue(client, { now: 10_000, maxDeadLetterItems: 0 });
+    expect(flushed.synced).toBe(1);
+    expect(flushed.remaining).toBe(0);
+    expect("deadLetterCount" in flushed).toBe(false);
+
+    // Direct policy edge boundaries
+    expect(buildInitialQueueError(undefined, "2026-12-01T00:00:00.000Z")).toBeNull();
+    expect(buildInitialQueueError(null, "2026-12-01T00:00:00.000Z")).toBeNull();
+    expect(buildInitialQueueError("network timeout", "2026-12-01T00:00:00.000Z")?.message).toContain(
+      "network timeout",
+    );
+
+    const sampleItem = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Policy Check",
+      payload: { url: "https://policy.test", tags: [] },
+    });
+    const plainFail = buildFailedQueueItemPatch(
+      { ...sampleItem, attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 2 },
+      new TypeError("Failed to fetch"),
+      50_000,
+    );
+    expect(plainFail.status).toBe("retry_wait");
+    expect(plainFail.lastError).toBeTruthy();
+    expect("code" in (plainFail.lastError ?? {})).toBe(false);
+
+    const boundaryDead = buildFailedQueueItemPatch(
+      { ...sampleItem, attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 1 },
+      new TypeError("Failed to fetch"),
+      50_000,
+    );
+    expect(boundaryDead.status).toBe("dead_letter");
+    expect(boundaryDead.nextRetryAt).toBeNull();
+
+    expect(
+      formatQueueItemErrorText({ lastError: { message: "", at: "2026-12-01T00:00:00.000Z" } }),
+    ).toBeNull();
+    expect(
+      capClipperQueueItems([boundaryDead], 1).map((item) => item.status),
+    ).toEqual(["dead_letter"]);
   });
 });

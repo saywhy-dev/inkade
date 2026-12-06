@@ -4,7 +4,7 @@ import { GripHorizontalIcon } from "@solar-icons/react/linear/grip-horizontal";
 import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocalStorage } from "usehooks-ts";
+import { useIsomorphicLayoutEffect, useLocalStorage } from "usehooks-ts";
 import { tryReleasePointerCapture, trySetPointerCapture } from "../lib/pointer-capture.ts";
 import { clamp, cn } from "../lib/utils.ts";
 
@@ -124,8 +124,10 @@ export function ResizeHandle({
   const onResizeDeltaRef = useRef(onResizeDelta);
   const onResizeEndRef = useRef(onResizeEnd);
 
-  onResizeDeltaRef.current = onResizeDelta;
-  onResizeEndRef.current = onResizeEnd;
+  useIsomorphicLayoutEffect(() => {
+    onResizeDeltaRef.current = onResizeDelta;
+    onResizeEndRef.current = onResizeEnd;
+  });
 
   const isVertical = orientation === "vertical";
 

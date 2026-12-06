@@ -1,5 +1,5 @@
 import { useMutation, type UseMutationOptions, type UseMutationResult } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { inkadeNotifier } from "./notifier.ts";
 
 export interface UseBoundMutationOptions<
@@ -52,14 +52,16 @@ export function useBoundMutation<
     onSuccess,
     onError,
   });
-  latestRef.current = {
-    bound,
-    mutationFn,
-    successTitle,
-    errorTitle,
-    onSuccess,
-    onError,
-  };
+  useLayoutEffect(() => {
+    latestRef.current = {
+      bound,
+      mutationFn,
+      successTitle,
+      errorTitle,
+      onSuccess,
+      onError,
+    };
+  });
 
   return useMutation<TData, TError, TInput, TContext>({
     ...rest,

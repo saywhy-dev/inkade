@@ -212,12 +212,12 @@ export const reactRules: Record<string, EslintRuleModule> = {
       type: "problem",
       docs: {
         description:
-          "Disallow legacy data-checked on SegmentedControlItem; require explicit pressed prop so data-pressed and aria-pressed stay in sync.",
+          "Disallow legacy data-checked or manual data-pressed on SegmentedControlItem; require explicit pressed prop so data-pressed and aria-pressed stay in sync.",
       },
       schema: [],
       messages: {
         noSegmentedDataChecked:
-          "Use the explicit pressed={boolean} prop on <SegmentedControlItem> instead of data-checked so data-pressed and aria-pressed stay synchronized.",
+          "Use the explicit pressed={boolean} prop on <SegmentedControlItem> instead of {{attr}} so data-pressed and aria-pressed stay synchronized.",
       },
     },
     create(context: EslintRuleContext) {
@@ -232,9 +232,15 @@ export const reactRules: Record<string, EslintRuleModule> = {
           if (nameNode?.type !== "JSXIdentifier" || nameNode.name !== "SegmentedControlItem") {
             return;
           }
-          const attr = getJsxAttr(node, "data-checked");
-          if (attr) {
-            context.report({ node: attr, messageId: "noSegmentedDataChecked" });
+          for (const attrName of ["data-checked", "data-pressed"] as const) {
+            const attr = getJsxAttr(node, attrName);
+            if (attr) {
+              context.report({
+                node: attr,
+                messageId: "noSegmentedDataChecked",
+                data: { attr: attrName },
+              });
+            }
           }
         },
       };
@@ -366,6 +372,150 @@ export const reactRules: Record<string, EslintRuleModule> = {
             if (tag === "input" && !isFileOnly && !isAllowedCanvasInput) {
               context.report({ node, messageId: "noRawInput" });
             }
+          }
+        },
+      };
+    },
+  },
+
+  "no-render-ref-write": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow writing to ref.current directly inside React component/hook render bodies; move sync assignments into useLayoutEffect/useEffect or event handlers.",
+      },
+      schema: [],
+      messages: {
+        noRenderRefWrite:
+          "Do not write {{target}}.current during render; wrap latest-ref synchronization in useLayoutEffect(() => { ... }) or move it into an effect/event callback.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (isTestFilePath(normalized)) return {};
+      const isTsx = normalized.endsWith(".tsx");
+      const base = normalized.split("/").pop() ?? "";
+      if (!isTsx && !/^use[A-Za-z0-9_-]*\.ts$/.test(base)) return {};
+
+      interface FnScope {
+        readonly isReactRenderFn: boolean;
+        readonly insideNestedFn: boolean;
+        readonly refNames: Set<string>;
+      }
+      const scopeStack: FnScope[] = [];
+
+      const resolveFnName = (fnNode: AstNodeLike): string | null => {
+        const id = fnNode.id as AstNodeLike | undefined;
+        if (id?.type === "Identifier" && typeof id.name === "string") return id.name;
+        const parent = fnNode.parent;
+        const parentId = parent?.id as AstNodeLike | undefined;
+        if (parent?.type === "VariableDeclarator" && parentId?.type === "Identifier" && typeof parentId.name === "string") {
+          return parentId.name;
+        }
+        if (parent?.type === "CallExpression") {
+          const pCallee = parent.callee as AstNodeLike | undefined;
+          const pProp = pCallee?.property as AstNodeLike | undefined;
+          let cName: unknown = null;
+          if (pCallee?.type === "Identifier") {
+            cName = pCallee.name;
+          } else if (pProp?.type === "Identifier") {
+            cName = pProp.name;
+          }
+          if (cName === "forwardRef" || cName === "memo") {
+            const grandId = parent.parent?.id as AstNodeLike | undefined;
+            return grandId?.type === "Identifier" && typeof grandId.name === "string" ? grandId.name : "WrappedComponent";
+          }
+        }
+        return null;
+      };
+
+      const enterFn = (node: AstNodeLike) => {
+        const enclosing = scopeStack[scopeStack.length - 1];
+        if (!enclosing || !enclosing.isReactRenderFn) {
+          const fnName = resolveFnName(node);
+          const isHook = Boolean(fnName && /^use[A-Z0-9]/.test(fnName));
+          const isComp = Boolean(isTsx && fnName && /^[A-Z]/.test(fnName));
+          scopeStack.push({ isReactRenderFn: isHook || isComp, insideNestedFn: false, refNames: new Set() });
+        } else {
+          scopeStack.push({ isReactRenderFn: true, insideNestedFn: true, refNames: enclosing.refNames });
+        }
+      };
+      const exitFn = () => {
+        scopeStack.pop();
+      };
+
+      return {
+        FunctionDeclaration: enterFn,
+        "FunctionDeclaration:exit": exitFn,
+        FunctionExpression: enterFn,
+        "FunctionExpression:exit": exitFn,
+        ArrowFunctionExpression: enterFn,
+        "ArrowFunctionExpression:exit": exitFn,
+        VariableDeclarator(node: AstNodeLike) {
+          const active = scopeStack[scopeStack.length - 1];
+          if (!active || !active.isReactRenderFn || active.insideNestedFn) return;
+          const id = node.id as AstNodeLike | undefined;
+          const init = node.init as AstNodeLike | undefined;
+          if (id?.type !== "Identifier" || typeof id.name !== "string" || init?.type !== "CallExpression") return;
+          const callee = init.callee as AstNodeLike | undefined;
+          const prop = callee?.property as AstNodeLike | undefined;
+          if ((callee?.type === "Identifier" && callee.name === "useRef") || (callee?.type === "MemberExpression" && prop?.type === "Identifier" && prop.name === "useRef")) {
+            active.refNames.add(id.name);
+          }
+        },
+        AssignmentExpression(node: AstNodeLike) {
+          const active = scopeStack[scopeStack.length - 1];
+          if (!active || !active.isReactRenderFn || active.insideNestedFn) return;
+          const left = node.left as AstNodeLike | undefined;
+          const prop = left?.property as AstNodeLike | undefined;
+          const obj = left?.object as AstNodeLike | undefined;
+          if (
+            left?.type === "MemberExpression" &&
+            !left.computed &&
+            prop?.type === "Identifier" &&
+            prop.name === "current" &&
+            obj?.type === "Identifier" &&
+            typeof obj.name === "string" &&
+            (active.refNames.has(obj.name) || /Ref$/.test(obj.name))
+          ) {
+            context.report({
+              node,
+              messageId: "noRenderRefWrite",
+              data: { target: obj.name },
+            });
+          }
+        },
+      };
+    },
+  },
+
+  "no-jsx-iife": {
+    meta: {
+      type: "problem",
+      docs: {
+        description: "Disallow inline IIFE expressions inside JSX expressions; extract a render helper or component instead.",
+      },
+      schema: [],
+      messages: {
+        noJsxIife:
+          "Avoid inline IIFE calls inside JSX ({(() => ...)()}); extract a small render helper function or child component before return.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      const normalized = normalizePath(getContextFilename(context));
+      if (!normalized.endsWith(".tsx") || isTestFilePath(normalized)) return {};
+      return {
+        JSXExpressionContainer(node: AstNodeLike) {
+          if (node.parent?.type === "JSXAttribute") return;
+          const expr = node.expression as AstNodeLike | undefined;
+          if (expr?.type !== "CallExpression") return;
+          let callee = expr.callee as AstNodeLike | undefined;
+          while (callee?.type === "ParenthesizedExpression") {
+            callee = callee.expression as AstNodeLike | undefined;
+          }
+          if (callee?.type === "ArrowFunctionExpression" || callee?.type === "FunctionExpression") {
+            context.report({ node: expr, messageId: "noJsxIife" });
           }
         },
       };

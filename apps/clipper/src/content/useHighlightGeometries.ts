@@ -1,6 +1,6 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
 import type { DocumentHighlight } from "@inkade/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   computeHighlightGeometries,
   type HighlightOverlayGeometry,
@@ -135,7 +135,9 @@ export function useHighlightGeometries({
     [measured, scrollOffset],
   );
   const geometriesRef = useRef<readonly HighlightOverlayGeometry[]>(geometries);
-  geometriesRef.current = geometries;
+  useLayoutEffect(() => {
+    geometriesRef.current = geometries;
+  });
 
   useEffect(() => {
     if (typeof document === "undefined") return;

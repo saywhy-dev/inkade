@@ -48,7 +48,7 @@ export function InkadeMobileThemeProvider({
       .then((enabled) => {
         if (active) setSystemReduceMotion(enabled);
       })
-      .catch(() => {});
+      .catch(() => { /* AccessibilityInfo reduceMotion query unsupported on some platforms */ });
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
       setSystemReduceMotion(enabled);
     });
@@ -75,7 +75,7 @@ export function InkadeMobileThemeProvider({
   );
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(theme.colors.ground).catch(() => {});
+    void SystemUI.setBackgroundColorAsync(theme.colors.ground).catch(() => { /* native root background sync is best-effort */ });
   }, [theme.colors.ground]);
 
   const createPrefSetter = useCallback(

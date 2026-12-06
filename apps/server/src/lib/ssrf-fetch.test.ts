@@ -4,9 +4,12 @@ import https from "node:https";
 import { describe, expect, test } from "bun:test";
 import {
   applySafeFetchTransport,
+  assertNoCloudMetadataAddress,
+  cleanIpLiteral,
   createPinnedFetchForTransport,
   createSafeFetchTransport,
   hasCustomFetchTransport,
+  isPrivateOrReservedIp,
   pinnedNodeFetch,
   readBytesWithLimit,
   safeFetchExternal,
@@ -384,6 +387,7 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
     interface CapturedNodeRequest {
       readonly protocol: "http" | "https";
       readonly options: http.RequestOptions & { readonly servername?: string };
+      readonly writes: unknown[];
     }
     const captured: CapturedNodeRequest[] = [];
 
@@ -393,16 +397,20 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
         options: http.RequestOptions & { readonly servername?: string },
         cb?: (res: http.IncomingMessage) => void,
       ): http.ClientRequest => {
-        captured.push({ protocol, options });
+        const entry: CapturedNodeRequest = { protocol, options, writes: [] };
+        captured.push(entry);
         const req = new EventEmitter() as unknown as http.ClientRequest;
-        req.write = () => true;
+        req.write = (chunk: unknown) => {
+          entry.writes.push(chunk);
+          return true;
+        };
         req.destroy = () => req;
         req.end = () => {
           queueMicrotask(() => {
             const res = new EventEmitter() as unknown as http.IncomingMessage;
             res.statusCode = 200;
             res.statusMessage = "OK";
-            res.headers = { "content-type": "text/plain" };
+            res.headers = { "content-type": "text/plain", "x-omit": undefined };
             res.resume = () => res;
             res.destroy = () => res;
             cb?.(res);
@@ -428,6 +436,8 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
         ["93.184.216.34", "2606:4700:4700::1111"],
       );
       expect(await dualRes.text()).toBe("pinned-transport-ok");
+      expect(dualRes.headers.get("content-type")).toBe("text/plain");
+      expect(dualRes.headers.has("x-omit")).toBe(false);
       const dualCap = captured.at(-1)!;
       expect(dualCap.protocol).toBe("https");
       expect(dualCap.options.port).toBe(443);
@@ -436,11 +446,13 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
 
       const lookupFn = dualCap.options.lookup as unknown as (
         host: string,
-        opts: { readonly family?: number; readonly all?: boolean },
+        opts: { readonly family?: number; readonly all?: boolean } | number | undefined,
         cb: (err: Error | null, addr: unknown, family?: number) => void,
       ) => void;
 
-      const invokeLookup = (opts: { readonly family?: number; readonly all?: boolean }) => {
+      const invokeLookup = (
+        opts: { readonly family?: number; readonly all?: boolean } | number | undefined,
+      ) => {
         let out: { readonly addr: unknown; readonly family: number | undefined } | null = null;
         lookupFn("dual-stack.example", opts, (_err, addr, family) => {
           out = { addr, family };
@@ -449,6 +461,7 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
       };
 
       expect(invokeLookup({ family: 4 })).toEqual({ addr: "93.184.216.34", family: 4 });
+      expect(invokeLookup(4)).toEqual({ addr: "93.184.216.34", family: 4 });
       expect(invokeLookup({ family: 6 })).toEqual({ addr: "2606:4700:4700::1111", family: 6 });
       expect(invokeLookup({ family: 6, all: true })?.addr).toEqual([
         { address: "2606:4700:4700::1111", family: 6 },
@@ -478,9 +491,80 @@ describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit str
       });
       expect(captured.length).toBe(countBefore + 1);
       expect(await safeRes.response.text()).toBe("pinned-transport-ok");
+
+      // 3e. Empty body omits req.write; non-empty body writes payload; pinned wrapper handles string/URL and blocks invalid resolved IPs
+      await pinnedNodeFetch(new URL("https://pinned-empty.example/post"), ["93.184.216.34"], {
+        method: "POST",
+        body: new Uint8Array(0),
+      });
+      expect(captured.at(-1)?.writes).toHaveLength(0);
+
+      await pinnedNodeFetch(new URL("https://pinned-body.example/post"), ["93.184.216.34"], {
+        method: "POST",
+        body: "hi",
+      });
+      expect(captured.at(-1)?.writes).toHaveLength(1);
+
+      const pinnedLoopbackFetch = createPinnedFetchForTransport(
+        createSafeFetchTransport({ resolveDns: () => Promise.resolve(["127.0.0.1"]) }),
+        { allowPrivateLoopback: true },
+      );
+      expect(await (await pinnedLoopbackFetch("http://localhost:11434/api/tags")).text()).toBe(
+        "pinned-transport-ok",
+      );
+      expect(await (await pinnedLoopbackFetch(new URL("http://localhost:11434/api/tags"))).text()).toBe(
+        "pinned-transport-ok",
+      );
+
+      const badDnsPinnedFetch = createPinnedFetchForTransport(
+        createSafeFetchTransport({ resolveDns: () => Promise.resolve(["not-an-ip"]) }),
+        { allowPrivateLoopback: true },
+      );
+      await expectInkadeError(badDnsPinnedFetch("http://local-bad-dns.test/api"), {
+        code: "FORBIDDEN",
+      });
     } finally {
       (http as { request: unknown }).request = origHttpRequest;
       (https as { request: unknown }).request = origHttpsRequest;
     }
+  });
+
+  test("enforces cleanIpLiteral zones, NAT64/invalid ranges in isPrivateOrReservedIp, and cloud metadata boundaries", async () => {
+    expect(cleanIpLiteral(" [fe80::1%eth0] ")).toBe("fe80::1");
+    expect(cleanIpLiteral("%eth0")).toBe("");
+    expect(cleanIpLiteral("93.184.216.34")).toBe("93.184.216.34");
+
+    expect(isPrivateOrReservedIp("")).toBe(true);
+    expect(isPrivateOrReservedIp("not-an-ip")).toBe(true);
+    expect(isPrivateOrReservedIp("64:ff9b::10.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("64:ff9b:1::93.184.216.34")).toBe(true);
+    expect(isPrivateOrReservedIp("93.184.216.34")).toBe(false);
+
+    await expectInkadeError(
+      Promise.resolve().then(() => assertNoCloudMetadataAddress("")),
+      { code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      Promise.resolve().then(() => assertNoCloudMetadataAddress("meta.internal")),
+      { code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      Promise.resolve().then(() => assertNoCloudMetadataAddress("::ffff:169.254.169.254")),
+      { code: "FORBIDDEN" },
+    );
+    await expectInkadeError(
+      Promise.resolve().then(() => assertNoCloudMetadataAddress("64:ff9b::169.254.169.254")),
+      { code: "FORBIDDEN" },
+    );
+    expect(() => assertNoCloudMetadataAddress("192.168.1.50")).not.toThrow();
+
+    const loopFetch = createPinnedFetchForTransport(
+      createSafeFetchTransport({
+        resolveDns: () => Promise.resolve(["127.0.0.1"]),
+        fetchFn: () => Promise.resolve(new Response("ok")),
+      }),
+      { allowPrivateLoopback: true },
+    );
+    expect(await (await loopFetch(new URL("http://localhost:11434/api/tags"))).text()).toBe("ok");
   });
 });

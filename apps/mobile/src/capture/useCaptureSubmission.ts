@@ -260,7 +260,7 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
           setClipboardUrl(clean);
         }
       })
-      .catch(() => {});
+      .catch(() => { /* initial shared payload hydration is optional on startup */ });
     return () => {
       active = false;
     };

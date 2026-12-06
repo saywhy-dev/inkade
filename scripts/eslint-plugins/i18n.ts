@@ -148,7 +148,12 @@ function collectHardcodedStrings(expr: AstNodeLike | null | undefined, out: Hard
     const quasis = (expr.quasis as AstNodeLike[] | undefined) ?? [];
     for (const quasi of quasis) {
       const val = quasi.value as { cooked?: unknown; raw?: unknown } | undefined;
-      const text = typeof val?.cooked === "string" ? val.cooked : typeof val?.raw === "string" ? val.raw : "";
+      let text = "";
+      if (typeof val?.cooked === "string") {
+        text = val.cooked;
+      } else if (typeof val?.raw === "string") {
+        text = val.raw;
+      }
       if (isMeaningfulHumanText(text)) {
         out.push({ node: expr, value: text });
         return;
@@ -198,12 +203,12 @@ function collectObjectStringHits(
   for (const prop of props) {
     if (prop.type !== "Property" || prop.computed) continue;
     const keyNode = prop.key as AstNodeLike | undefined;
-    const keyName =
-      keyNode?.type === "Identifier" && typeof keyNode.name === "string"
-        ? keyNode.name
-        : keyNode?.type === "Literal" && typeof keyNode.value === "string"
-          ? keyNode.value
-          : null;
+    let keyName: string | null = null;
+    if (keyNode?.type === "Identifier" && typeof keyNode.name === "string") {
+      keyName = keyNode.name;
+    } else if (keyNode?.type === "Literal" && typeof keyNode.value === "string") {
+      keyName = keyNode.value;
+    }
     if (keyName && allowedKeys.has(keyName)) {
       collectHardcodedStrings(prop.value as AstNodeLike | undefined, out);
     }

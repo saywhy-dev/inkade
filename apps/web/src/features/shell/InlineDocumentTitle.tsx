@@ -66,17 +66,19 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
     const draftTextRef = useRef<string | null>(null);
     const lastSessionKeyRef = useRef(effectiveSessionKey);
     const onCommitRef = useRef(onCommitTitle);
-    onCommitRef.current = onCommitTitle;
     const onDraftChangeRef = useRef(onDraftChange);
-    onDraftChangeRef.current = onDraftChange;
     const latestDocIdRef = useRef(documentId);
-    latestDocIdRef.current = documentId;
     const latestTitleRef = useRef(title);
-    latestTitleRef.current = title;
     const latestReadOnlyRef = useRef(readOnly);
-    latestReadOnlyRef.current = readOnly;
     const latestAllowEmptyRef = useRef(allowEmpty);
-    latestAllowEmptyRef.current = allowEmpty;
+    useLayoutEffect(() => {
+      onCommitRef.current = onCommitTitle;
+      onDraftChangeRef.current = onDraftChange;
+      latestDocIdRef.current = documentId;
+      latestTitleRef.current = title;
+      latestReadOnlyRef.current = readOnly;
+      latestAllowEmptyRef.current = allowEmpty;
+    });
     const committedSessionRef = useRef<{
       readonly sessionKey: string;
       readonly documentId: string;

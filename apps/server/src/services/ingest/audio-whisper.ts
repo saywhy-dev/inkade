@@ -128,7 +128,7 @@ export async function requestWhisperTranscript(params: {
   });
   if (!response.ok) {
     // Never surface upstream (possibly internal) response bodies to the client.
-    await response.body?.cancel().catch(() => {});
+    await response.body?.cancel().catch(() => { /* best-effort response drain after failed upstream call */ });
     console.warn(
       JSON.stringify({
         event: "ingest.audio.transcription_gateway_error",

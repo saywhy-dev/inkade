@@ -28,7 +28,7 @@ import {
 import { useAppStore } from "../src/store/app-store.ts";
 import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
-void SplashScreen.preventAutoHideAsync().catch(() => {});
+void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
 function readStoredLocale(): InkadeLocale | undefined {
   const raw = readKvString(MOBILE_KV_KEYS.locale);
@@ -90,7 +90,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
           isActive: () => active,
         });
       } finally {
-        void SplashScreen.hideAsync().catch(() => {});
+        void SplashScreen.hideAsync().catch(() => { /* splash screen may already be dismissed */ });
       }
     };
 

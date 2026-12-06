@@ -34,6 +34,7 @@
     "check:motion": "bun run scripts/check-motion.ts",
     "check:css-tokens": "bun run scripts/check-css-tokens.ts",
     "check:test-hygiene": "bun run scripts/check-test-hygiene.ts",
+    "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",
     "check:coverage": "bun run scripts/check-coverage-ratchet.ts",
     "check:health": "bun run scripts/check-code-health.ts",
     "check:knip": "bunx knip --include files,dependencies,unlisted,binaries,unresolved",

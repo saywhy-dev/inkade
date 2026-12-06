@@ -81,7 +81,7 @@ export class ClipperService {
     });
 
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel().catch(() => { /* best-effort response drain on HTTP error */ });
       throw new InkadeError(
         "VALIDATION_ERROR",
         `Failed to fetch URL (${response.status} ${response.statusText})`,

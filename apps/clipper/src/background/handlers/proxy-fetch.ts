@@ -22,13 +22,13 @@ async function readResponseBodyCapped(res: Response, maxBytes: number): Promise<
       if (!value) continue;
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+        await reader.cancel().catch(() => { /* best-effort stream abort after byte cap exceeded */ });
         return null;
       }
       chunks.push(value);
     }
   } catch (err) {
-    await reader.cancel().catch(() => {});
+    await reader.cancel().catch(() => { /* best-effort stream abort on read failure */ });
     throw err;
   }
 

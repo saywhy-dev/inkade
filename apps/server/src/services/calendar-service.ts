@@ -464,7 +464,7 @@ export class CalendarService {
       }
 
       if (response.status === 304) {
-        await response.body?.cancel().catch(() => {});
+        await response.body?.cancel().catch(() => { /* best-effort response drain on 304 Not Modified */ });
         const updated = await this.repos.calendarRepo.updateCalendarSubscription(
           principal.workspaceId,
           sub.id,
@@ -478,7 +478,7 @@ export class CalendarService {
       }
 
       if (!response.ok) {
-        await response.body?.cancel().catch(() => {});
+        await response.body?.cancel().catch(() => { /* best-effort response drain on non-OK calendar response */ });
         throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       }
 
