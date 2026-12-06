@@ -13,6 +13,19 @@ export {
 } from "./SyncGuardBanners.tsx";
 export { SyncStatusPill } from "./SyncStatusPill.tsx";
 export {
+  useOfflineSyncControlProps,
+  useOptionalWebSyncContext,
+  WebSyncProvider,
+  type WebSyncContextValue,
+  type WebSyncProviderProps,
+} from "./WebSyncProvider.tsx";
+export {
+  ConnectedSyncStatusPill,
+  WorkspaceSyncOverlays,
+  type ConnectedSyncStatusPillProps,
+  type WorkspaceSyncOverlaysProps,
+} from "./WorkspaceSyncOverlays.tsx";
+export {
   buildManualMergeTemplate,
   EMPTY_BROWSER_STORAGE_HEALTH,
   formatConflictReason,

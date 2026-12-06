@@ -1,5 +1,6 @@
 import {
   computeRevisionDiff,
+  sha256Hex,
   stripLeadingDuplicateTitle,
   type DocumentHighlight,
   type DocumentId,
@@ -8,6 +9,10 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ArticleEditorHandle, MarginaliaAnchorPosition } from "@inkade/editor";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import { useRegisterActiveEditorRebase } from "@inkade/sdk/react";
+import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
@@ -92,6 +97,7 @@ export function useDocumentDraftAndAutosave({
   autosaveDebounceMs = 1500,
 }: UseDocumentDraftAndAutosaveOptions) {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const [editorAnchorPositions, setEditorAnchorPositions] = useState<MarginaliaAnchorPosition[]>(
     [],
   );
@@ -520,6 +526,53 @@ export function useDocumentDraftAndAutosave({
       debouncedAutosave.cancel();
     };
   }, [debouncedAutosave, documentId]);
+
+  useRegisterActiveEditorRebase(
+    documentId,
+    useCallback(
+      (event: ActiveEditorRebaseEvent) => {
+        if (!documentId || event.documentId !== documentId) {
+          return { applied: false };
+        }
+        const currentMd = editorRef.current?.flushMarkdown() ?? latestDraftRef.current;
+        const currentSha = sha256Hex(currentMd);
+        if (currentSha !== event.expectedBaseSha256) {
+          return { applied: false, currentSha256: currentSha };
+        }
+        debouncedAutosave.cancel();
+        latestDraftRef.current = event.mergedContentMarkdown;
+        setDraftMarkdown(event.mergedContentMarkdown);
+        flightRef.current.state.latestAckVersion = Math.max(
+          flightRef.current.state.latestAckVersion,
+          event.mergedVersion,
+        );
+        setIsDirty(false);
+        setAutosaveStatus("saved");
+        queryClient.setQueryData<DocumentRecord | undefined>(
+          inkadeQueryKeys.document(documentId),
+          (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  contentMarkdown: event.mergedContentMarkdown,
+                  version: event.mergedVersion,
+                }
+              : prev,
+        );
+        return { applied: true, currentSha256: sha256Hex(event.mergedContentMarkdown) };
+      },
+      [
+        debouncedAutosave,
+        documentId,
+        editorRef,
+        latestDraftRef,
+        queryClient,
+        setAutosaveStatus,
+        setDraftMarkdown,
+        setIsDirty,
+      ],
+    ),
+  );
 
   const handleImmediateSave = useCallback(
     (markdown: string, expectedVersion: number) => {

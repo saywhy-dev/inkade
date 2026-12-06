@@ -292,8 +292,11 @@ function createInitialMeta(): ReplicaSyncMeta {
 
 function resolveInitialOnline(explicitOnline: boolean | undefined): boolean {
   if (explicitOnline !== undefined) return explicitOnline;
-  if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
-    return navigator.onLine;
+  if (typeof navigator !== "undefined") {
+    const maybeOnline = (navigator as { readonly onLine?: unknown }).onLine;
+    if (typeof maybeOnline === "boolean") {
+      return maybeOnline;
+    }
   }
   return true;
 }

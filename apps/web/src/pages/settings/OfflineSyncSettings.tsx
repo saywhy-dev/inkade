@@ -44,6 +44,7 @@ import {
   rebuildReplicaIndexedDbOnly,
   runSyncCallback,
   sliceLatestDiagnostics,
+  useOfflineSyncControlProps,
 } from "../../features/sync/index.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
@@ -79,8 +80,10 @@ export interface OfflineSyncSettingsProps {
 }
 
 export function OfflineSyncSettings({
-  syncProps,
+  syncProps: explicitSyncProps,
 }: OfflineSyncSettingsProps = {}): React.ReactElement {
+  const liveSyncProps = useOfflineSyncControlProps();
+  const syncProps = explicitSyncProps ?? liveSyncProps;
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const client = useInkadeClient();

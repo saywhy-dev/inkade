@@ -19,6 +19,7 @@ import {
 } from "@inkade/ui";
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
+import { ConnectedSyncStatusPill } from "../features/sync/index.ts";
 import {
   ArrowLeftIcon,
   ChevronsUpDownIcon,
@@ -62,6 +63,7 @@ export interface TopHeaderBarProps {
   readonly onToggleInspector: () => void;
   readonly onToggleRightRail?: ((kind: WorkspaceRightRailKind) => void) | undefined;
   readonly onBackToWorkspace: () => void;
+  readonly onOpenSyncSettings?: (() => void) | undefined;
 }
 
 export function TopHeaderBar({
@@ -90,6 +92,7 @@ export function TopHeaderBar({
   onToggleInspector,
   onToggleRightRail,
   onBackToWorkspace,
+  onOpenSyncSettings,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
@@ -252,6 +255,7 @@ export function TopHeaderBar({
         <div className="flex shrink-0 items-center gap-1">
           {isSettingsRoute ? (
             <>
+              <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
               <ActiveAgentActivityBadge
                 activeAgentTools={activeAgentTools}
                 activeRunCount={activeRunCount}
@@ -292,6 +296,7 @@ export function TopHeaderBar({
                   className="mx-1 hidden h-4 w-px shrink-0 bg-border @[36rem]/topbar:inline-block"
                 />
               )}
+              <ConnectedSyncStatusPill onOpenSyncSettings={onOpenSyncSettings} />
               <ActiveAgentActivityBadge
                 activeAgentTools={activeAgentTools}
                 activeRunCount={activeRunCount}

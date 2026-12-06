@@ -1,5 +1,7 @@
 import {
+  markdownToPlainText,
   resolveDocumentDisplayTitle,
+  sha256Hex,
   stripLeadingDuplicateTitle,
   type BatchOutlineNodesResult,
   type DocumentId,
@@ -9,7 +11,13 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  isOfflineOrNetworkFailure,
+  useInkadeClient,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
+import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -81,6 +89,8 @@ export function useDocumentSaveAndOutlineMutations({
   onSaveSuccess,
 }: UseDocumentSaveAndOutlineMutationsOptions) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const navigation = useAppNavigation();
   const queryClient = useQueryClient();
 
@@ -90,15 +100,41 @@ export function useDocumentSaveAndOutlineMutations({
       if (!documentId) onOutlineDraftSnapshot?.(operations);
       const resolvedDocId = documentId ?? (await ensureMaterializedDoc?.({ kind: "outline" }))?.id;
       if (!resolvedDocId) return;
-      return runDocOutlineBatch({
-        execute: () => client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...operations] }),
-        applyNodesToCache: (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
-        onPartialOrSuccessInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
-        onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
-        t,
-      });
+      const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {
+        const res = await localOutlineBatch.mutateAsync({
+          documentId: resolvedDocId,
+          operations,
+        });
+        queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), res.nodes);
+        return {
+          documentId: resolvedDocId,
+          tempIdMap: res.tempIdMap,
+          created: [],
+          updated: [],
+          moved: [],
+          deletedIds: [],
+          nodes: res.nodes,
+        };
+      };
+      if (syncCtx?.engine && syncCtx.engine.getState().online === false) {
+        return runOfflineBatch();
+      }
+      try {
+        return await runDocOutlineBatch({
+          execute: () => client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...operations] }),
+          applyNodesToCache: (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
+          onPartialOrSuccessInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
+          onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
+          t,
+        });
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          return runOfflineBatch();
+        }
+        throw err;
+      }
     },
-    [client.outlineNodes, doc, documentId, ensureMaterializedDoc, onOutlineDraftSnapshot, queryClient, t],
+    [client.outlineNodes, doc, documentId, ensureMaterializedDoc, localOutlineBatch, onOutlineDraftSnapshot, queryClient, syncCtx?.engine, t],
   );
 
   const handleSplitOutlineBatch = useCallback(
@@ -121,12 +157,62 @@ export function useDocumentSaveAndOutlineMutations({
       readonly expectedVersion: number;
       readonly silent?: boolean;
     }) => {
+      const queueOfflineContentSave = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const referencedAttachmentIds = extractReferencedAttachmentIds(payload.markdown);
+        await syncCtx.engine.enqueueMutation({
+          kind: "document.update_content",
+          entityId: payload.targetDocId,
+          baseVersion: payload.expectedVersion,
+          contentMarkdown: payload.markdown,
+          contentSha256: sha256Hex(payload.markdown),
+          ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+        });
+        const cached =
+          queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(payload.targetDocId)) ??
+          (doc && doc.id === payload.targetDocId ? doc : null);
+        if (!cached) return null;
+        const nowIso = new Date().toISOString();
+        const optimistic: DocumentRecord = {
+          ...cached,
+          contentMarkdown: payload.markdown,
+          contentText: markdownToPlainText(payload.markdown),
+          updatedAt: nowIso,
+        };
+        if (syncCtx.replicaStore) {
+          const existing = await syncCtx.replicaStore.getEntity("document", payload.targetDocId);
+          await syncCtx.replicaStore.applyEntriesMonotonic([
+            {
+              key: `document:${payload.targetDocId}`,
+              entityType: "document",
+              entityId: payload.targetDocId,
+              spaceId: optimistic.spaceId,
+              documentId: optimistic.id,
+              syncSeq: existing?.syncSeq ?? 0,
+              version: optimistic.version,
+              updatedAt: nowIso,
+              data: optimistic,
+            },
+          ]);
+        }
+        return optimistic;
+      };
+
+      if (syncCtx?.engine && syncCtx.engine.getState().online === false) {
+        const queued = await queueOfflineContentSave();
+        if (queued) return queued;
+      }
+
       try {
         return await client.documents.update(payload.targetDocId, {
           contentMarkdown: payload.markdown,
           expectedVersion: payload.expectedVersion,
         });
       } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          const queued = await queueOfflineContentSave();
+          if (queued) return queued;
+        }
         if (err instanceof InkadeApiError && (err.status === 409 || err.code === "VERSION_CONFLICT")) {
           const latest = await client.documents.get(payload.targetDocId).catch(() => null);
           if (latest) {

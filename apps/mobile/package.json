@@ -19,6 +19,7 @@
     "@inkade/core": "workspace:*",
     "@inkade/i18n": "workspace:*",
     "@inkade/sdk": "workspace:*",
+    "@inkade/sync-engine": "workspace:*",
     "@tanstack/react-query": "^5.75.0",
     "expo": "~58.0.26",
     "expo-clipboard": "~58.0.4",
