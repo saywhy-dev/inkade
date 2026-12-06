@@ -28,6 +28,7 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/server/src/realtime/", minLinePct: 85 },
   { prefix: "packages/clipper-core/src/", minLinePct: 80 },
   { prefix: "apps/mobile/src/", minLinePct: 80 },
+  { prefix: "packages/sync-engine/src/core/", minLinePct: 75 },
 ];
 
 export function auditLcovRatchet(
@@ -104,5 +105,5 @@ if (import.meta.main) {
     console.error("[check:coverage] FAIL: One or more core modules fell below coverage ratchet floor.");
     process.exit(1);
   }
-  console.log("[check:coverage] PASS: All 7 core coverage ratchet baselines satisfied.");
+  console.log(`[check:coverage] PASS: All ${results.length} core coverage ratchet baselines satisfied.`);
 }

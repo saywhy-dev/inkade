@@ -15,7 +15,6 @@ export * from "./types.ts";
 export * from "./app.ts";
 export * from "./services/index.ts";
 export * from "./realtime/sse-hub.ts";
-export * from "./realtime/yjs-sync.ts";
 export * from "./sidecar-runtime.ts";
 
 const isMainModule =
@@ -50,8 +49,7 @@ async function runStandardServer(): Promise<void> {
   const server = Bun.serve({
     port,
     hostname: host,
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
+    fetch: (req) => instance.fetch(req),
     idleTimeout: 120,
   });
 
@@ -69,11 +67,6 @@ async function runStandardServer(): Promise<void> {
       await server.stop(false);
     } catch {
       // Ignore server stop errors during teardown
-    }
-    try {
-      await instance.yjsHub.close();
-    } catch {
-      // Best-effort Yjs persistence flush and teardown
     }
     instance.close();
     process.exit(0);
@@ -138,14 +131,6 @@ async function runSidecarServer(): Promise<void> {
         /* ignore server stop errors during sidecar shutdown */
       }
     }
-    if (instance) {
-      try {
-        await instance.yjsHub.close();
-      } catch {
-        /* best-effort Yjs persistence flush and teardown */
-      }
-    }
-
     removeLocalServerDiscoveryFile(process.pid, configDir);
     instance?.close();
     sidecarLock?.release();
@@ -180,8 +165,8 @@ async function runSidecarServer(): Promise<void> {
     );
     const activeInstance = instance;
     server = bindSidecarServer(
-      (req, bunServer) => activeInstance.fetch(req, bunServer),
-      activeInstance.websocket,
+      (req) => activeInstance.fetch(req),
+      undefined,
       preferredPort,
     );
 

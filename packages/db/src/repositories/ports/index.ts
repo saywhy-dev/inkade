@@ -22,7 +22,6 @@ export * from "./thread-binding.port.ts";
 export * from "./token-rule.port.ts";
 export * from "./wake.port.ts";
 export * from "./workspace.port.ts";
-export * from "./yjs-state.port.ts";
 
 import type { AiConfigRepo } from "./ai-config.port.ts";
 import type { AttachmentRepo } from "./attachment.port.ts";
@@ -48,7 +47,6 @@ import type { TokenRuleRepo } from "./token-rule.port.ts";
 import type { StorageDialect, TransactionRunner } from "./transaction.ts";
 import type { WakeRepo } from "./wake.port.ts";
 import type { WorkspaceRepo } from "./workspace.port.ts";
-import type { YjsStateRepo } from "./yjs-state.port.ts";
 
 /**
  * Typed collection of narrow domain repository ports + TransactionRunner.
@@ -75,7 +73,6 @@ export interface InkadeRepositories {
   readonly attachment: AttachmentRepo;
   readonly searchFts: SearchFtsRepo;
   readonly ragIndex: RagIndexRepo;
-  readonly yjsState: YjsStateRepo;
   readonly aiConfig: AiConfigRepo;
   readonly preferences: PreferencesRepo;
   readonly calendar: CalendarRepo;

@@ -182,8 +182,7 @@ async function main(): Promise<void> {
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
+    fetch: (req) => instance.fetch(req),
     idleTimeout: 120,
   });
 
@@ -202,11 +201,6 @@ async function main(): Promise<void> {
     }
     try {
       await mockFixtureServer.stop(true);
-    } catch {
-      // ignore
-    }
-    try {
-      await instance.yjsHub.flushAllRooms();
     } catch {
       // ignore
     }

@@ -1434,12 +1434,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "POST /sync/:docId/ticket for secret article",
-        method: "POST",
-        path: `/api/v1/sync/${secretArticle.id}/ticket`,
-        actors: ALL_ACTORS,
-      },
-      {
         name: "PATCH /tasks/:taskId on secret node",
         method: "PATCH",
         path: `/api/v1/tasks/${secretNode.id}`,

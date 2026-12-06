@@ -165,8 +165,7 @@ export async function startTestServer(
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
+    fetch: (req) => instance.fetch(req),
     idleTimeout: 30,
   });
 
@@ -175,7 +174,6 @@ export async function startTestServer(
     if (cleaned) return;
     cleaned = true;
     activeCleanups.delete(cleanup);
-    await instance.yjsHub.close();
     let stopTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

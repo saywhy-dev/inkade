@@ -1,14 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as Y from "yjs";
-import { asWorkspaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import {
-  YJS_SYNC_MSG_STEP_1,
-  YJS_SYNC_MSG_STEP_2,
-  YJS_SYNC_MSG_UPDATE,
-  YjsDocumentSyncClient,
-} from "@inkade/sdk/sync";
 import type { EmbeddingProvider } from "./services/semantic-search-service.ts";
 import {
   connectMcpClient,
@@ -16,13 +8,11 @@ import {
   readMcpToolText,
   registerAutoCleanup,
   startTestServer,
-  waitForCondition,
 } from "./test/harness.ts";
-import { connectYjsWsClient } from "./test/yjs-client.ts";
 
 registerAutoCleanup();
 
-describe("Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
+describe("Hybrid Semantic RAG", () => {
   test("Hybrid semantic search, related docs, reindex, scope boundary, audit logs, and MCP search_documents", async () => {
     const { baseUrl } = await startTestServer({ prefix: "inkade-semantic-rag-test-" });
     const adminSdk = createInkadeClient({ baseUrl });
@@ -198,198 +188,5 @@ describe("Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
     expect(res.provider).toBe("openai");
     expect(res.model).toBe("mock-embed-3");
     expect(res.hits[0]?.documentId).toBe(quantumDoc.id);
-  });
-
-  test("WebSocket /api/v1/sync/:docId enforces auth, scope, read-only write-gate, CRDT broadcast, and snapshot persistence", async () => {
-    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-yjs-collab-test-" });
-    const adminSdk = createInkadeClient({ baseUrl });
-
-    const article = await adminSdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Collaborative Spec",
-      contentMarkdown: "# Collaborative Spec",
-      tags: ["collab"],
-    });
-
-    const secretDoc = await adminSdk.documents.create({
-      spaceId: DEFAULT_SPACE_IDS.inbox,
-      kind: "clip",
-      title: "Private Inbox Item",
-      contentMarkdown: "Secret",
-      tags: ["private"],
-    });
-
-    const daily = await adminSdk.documents.getDaily("2026-11-24");
-    const outlineNode = await adminSdk.outlineNodes.create({
-      documentId: daily.document.id,
-      contentMarkdown: "Keep stable nodeId",
-    });
-    const binding = await adminSdk.threadBindings.upsert({
-      documentId: daily.document.id,
-      nodeId: outlineNode.id,
-      adeKind: "bb",
-      externalThreadId: "thr_p12_keep",
-      title: "Keep binding",
-    });
-
-    const { rawToken: readToken } = await adminSdk.tokens.create({
-      name: "ws-readonly",
-      scope: {
-        permission: "read",
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-        includeDescendants: true,
-        denyHardDelete: true,
-      },
-    });
-    const { rawToken: writeToken } = await adminSdk.tokens.create({
-      name: "ws-writer",
-      scope: {
-        permission: "write",
-        spaceIds: [DEFAULT_SPACE_IDS.research],
-        includeDescendants: true,
-        denyHardDelete: true,
-      },
-    });
-
-    // 1. Direct ?token= on WS upgrade rejected 401
-    expect(
-      (
-        await fetch(`${baseUrl}/api/v1/sync/${article.id}?token=ink_invalid_xyz`, {
-          headers: { upgrade: "websocket" },
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await fetch(
-          `${baseUrl}/api/v1/sync/${article.id}?token=${encodeURIComponent(writeToken)}`,
-          { headers: { upgrade: "websocket" } },
-        )
-      ).status,
-    ).toBe(401);
-
-    // 2. Token outside document scope rejected 403 on ticket issuance and Authorization upgrade
-    expect(
-      (
-        await fetch(`${baseUrl}/api/v1/sync/${secretDoc.id}/ticket`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${writeToken}` },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await fetch(`${baseUrl}/api/v1/sync/${secretDoc.id}`, {
-          headers: { authorization: `Bearer ${writeToken}`, upgrade: "websocket" },
-        })
-      ).status,
-    ).toBe(403);
-
-    // 3. Two write-authorized clients collaborate via YjsDocumentSyncClient
-    const docClient1 = new YjsDocumentSyncClient({
-      docId: article.id,
-      baseUrl,
-      token: writeToken,
-      enableIndexedDb: false,
-    });
-    const docClient2 = new YjsDocumentSyncClient({
-      docId: article.id,
-      baseUrl,
-      token: writeToken,
-      enableIndexedDb: false,
-    });
-
-    try {
-      await docClient1.connect();
-      await docClient2.connect();
-      await waitForCondition(() => docClient1.synced && docClient2.synced, {
-        label: "two Yjs clients synced",
-      });
-
-      docClient1.ydoc.getText("markdown").insert(0, "Hello ");
-      await waitForCondition(() => docClient2.ydoc.getText("markdown").toJSON() === "Hello ", {
-        label: "docClient2 received Hello",
-      });
-
-      docClient2.ydoc.getText("markdown").insert(6, "Inkade!");
-      await waitForCondition(
-        () => docClient1.ydoc.getText("markdown").toJSON() === "Hello Inkade!",
-        { label: "docClient1 received Hello Inkade!" },
-      );
-
-      // 4. Read-only WebSocket client obtains single-use ticket, receives state, and mutations are rejected
-      const readSdk = createInkadeClient({ baseUrl, token: readToken });
-      const { ticket: readTicket } = await readSdk.realtime.requestSyncTicket(article.id);
-      const readWs = await connectYjsWsClient(
-        `${baseUrl.replace("http://", "ws://")}/api/v1/sync/${article.id}?ticket=${encodeURIComponent(readTicket)}`,
-      );
-      const readClientDoc = new Y.Doc();
-      const evilDoc = new Y.Doc();
-      try {
-        readWs.sendFrame(YJS_SYNC_MSG_STEP_1, Y.encodeStateVector(readClientDoc));
-        const syncMsg = await readWs.waitForBinary(
-          (m) => m.msgType === YJS_SYNC_MSG_STEP_2 || m.msgType === YJS_SYNC_MSG_UPDATE,
-        );
-        Y.applyUpdate(readClientDoc, syncMsg.payload);
-        expect(readClientDoc.getText("markdown").toJSON()).toBe("Hello Inkade!");
-
-        // Attempt mutation from read-only client -> rejected FORBIDDEN and never reaches docClient1
-        Y.applyUpdate(evilDoc, Y.encodeStateAsUpdate(readClientDoc));
-        let capturedEvilUpdate: Uint8Array | null = null;
-        evilDoc.on("update", (u) => {
-          capturedEvilUpdate = u;
-        });
-        evilDoc.getText("markdown").insert(0, "UNAUTHORIZED ");
-        readWs.sendFrame(YJS_SYNC_MSG_UPDATE, capturedEvilUpdate!);
-
-        const errText = await readWs.waitForError();
-        const errObserved = JSON.parse(errText) as { type?: string; code?: string };
-        expect(errObserved.type).toBe("error");
-        expect(errObserved.code).toBe("FORBIDDEN");
-
-        // Deterministically flush room broadcast with a valid canary write from docClient2 (no sleep)
-        docClient2.ydoc.getText("markdown").insert(13, " OK");
-        await waitForCondition(
-          () => docClient1.ydoc.getText("markdown").toJSON() === "Hello Inkade! OK",
-          { label: "docClient1 received canary OK" },
-        );
-        expect(docClient1.ydoc.getText("markdown").toJSON()).not.toContain("UNAUTHORIZED");
-      } finally {
-        readWs.close();
-        readClientDoc.destroy();
-        evilDoc.destroy();
-      }
-    } finally {
-      await docClient1.disconnect();
-      await docClient2.disconnect();
-    }
-
-    // 5. Persisted Yjs snapshot survives room eviction / new client reconnect
-    const persistedBase64 = await waitForCondition(
-      () => instance.repos.yjsState.getDocumentYjsState(asWorkspaceId("ws_default"), article.id),
-      { label: "persisted Yjs snapshot" },
-    );
-    expect(persistedBase64.length).toBeGreaterThan(0);
-
-    const docClient3 = new YjsDocumentSyncClient({
-      docId: article.id,
-      baseUrl,
-      token: writeToken,
-      enableIndexedDb: false,
-    });
-    try {
-      await docClient3.connect();
-      await waitForCondition(() => docClient3.synced, { label: "docClient3 reconnected" });
-      expect(docClient3.ydoc.getText("markdown").toJSON()).toBe("Hello Inkade! OK");
-    } finally {
-      await docClient3.disconnect();
-    }
-
-    // 6. Dual-Engine Write Integrity: outline node & thread binding untouched
-    const nodesAfter = await adminSdk.outlineNodes.list(daily.document.id);
-    const bindingsAfter = await adminSdk.threadBindings.list({ documentId: daily.document.id });
-    expect(nodesAfter.some((n) => n.id === outlineNode.id)).toBe(true);
-    expect(bindingsAfter.some((b) => b.id === binding.id)).toBe(true);
   });
 });

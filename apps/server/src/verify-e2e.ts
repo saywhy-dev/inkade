@@ -80,7 +80,6 @@ async function runE2E(): Promise<void> {
     port: 0,
     hostname: "127.0.0.1",
     fetch: (req, bunServer) => instance.fetch(req, bunServer),
-    websocket: instance.websocket,
     idleTimeout: 30,
   });
   const baseUrl = `http://127.0.0.1:${server.port}`;

@@ -22,7 +22,6 @@ import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import {
   buildCorsOriginAllowlist,
   isAllowedCorsOrigin,
-  isSameWebSocketOrigin,
 } from "./auth/origin-policy.ts";
 import {
   createPrincipalMiddleware,
@@ -33,11 +32,6 @@ import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
-import {
-  parseSyncRouteDocumentId,
-  YjsSyncHub,
-  type BunWebSocketUpgradeServer,
-} from "./realtime/yjs-sync.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
 import {
   constantTimeSecretMatch,
@@ -55,7 +49,7 @@ import type { CreateInkadeAppOptions, InkadeAppEnv } from "./types.ts";
 
 export interface InkadeAppFetch {
   (req: Request): Promise<Response>;
-  (req: Request, server?: BunWebSocketUpgradeServer): Promise<Response | undefined>;
+  (req: Request, _server?: unknown): Promise<Response>;
 }
 
 export interface InkadeAppInstance {
@@ -64,12 +58,10 @@ export interface InkadeAppInstance {
   readonly repos: InkadeRepositories;
   readonly auth: InkadeAuth;
   readonly sseHub: SseHub;
-  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly logger: ServerLogger;
   readonly ready: Promise<void>;
   readonly fetch: InkadeAppFetch;
-  readonly websocket: ReturnType<YjsSyncHub["createBunWebSocketHandlers"]>;
   close(): void;
 }
 
@@ -190,40 +182,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     localAutoAuth,
   };
   const principalMiddleware = createPrincipalMiddleware(principalDeps);
-  const yjsHub = new YjsSyncHub({
-    documentRepo: repos.document,
-    yjsStateRepo: repos.yjsState,
-    spaceRepo: repos.space,
-    tokenRuleRepo: repos.tokenRule,
-    principalDeps,
-    logger,
-    now: options.now,
-    isAllowedOrigin: (origin, req) =>
-      isAllowedCorsOrigin(origin, corsAllowlist) || isSameWebSocketOrigin(origin, req),
-    onUpgradeAudit: (evt) => {
-      void services.audit
-        .recordPrincipalEvent(evt.principal, {
-          transport: "rest",
-          action: evt.action,
-          resource: evt.resource,
-          spaceId: evt.spaceId,
-          documentId: evt.documentId,
-          decision: evt.decision,
-          reason: evt.reason ?? null,
-          summary: evt.summary,
-          reversible: false,
-          irreversibleReason: evt.decision === "denied" ? "Access denied" : null,
-        })
-        .catch((err: unknown) => {
-          logger.warn({ err, action: evt.action }, "Failed to persist Yjs upgrade audit event");
-        });
-    },
-  });
-  const unsubscribeYjsSseRevalidation = yjsHub.observeSseEvents(sseHub);
-  const unsubscribeYjsTokenWatcher = services.token.onTokenChanged((tokenId) =>
-    yjsHub.revalidatePeers(tokenId),
-  );
-  const websocket = yjsHub.createBunWebSocketHandlers();
 
   const app = new Hono<InkadeAppEnv>();
   app.use("*", createRequestLoggerMiddleware(logger));
@@ -435,7 +393,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tokenRuleRepo: repos.tokenRule,
     embedTickets,
     sseHub,
-    yjsHub,
     services,
     dispatcher,
     principalMiddleware,
@@ -472,28 +429,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   function fetchHandler(req: Request): Promise<Response>;
-  function fetchHandler(
-    req: Request,
-    server?: BunWebSocketUpgradeServer,
-  ): Promise<Response | undefined>;
-  async function fetchHandler(
-    req: Request,
-    server?: BunWebSocketUpgradeServer,
-  ): Promise<Response | undefined> {
+  function fetchHandler(req: Request, _server?: unknown): Promise<Response>;
+  async function fetchHandler(req: Request): Promise<Response> {
     await ready;
-    const upgradeResponse = await yjsHub.handleHttpUpgrade(req, server);
-    if (upgradeResponse) {
-      return upgradeResponse;
-    }
-    if (
-      req.method.toUpperCase() === "GET" &&
-      req.headers.get("upgrade")?.trim().toLowerCase() === "websocket" &&
-      parseSyncRouteDocumentId(new URL(req.url).pathname) &&
-      server
-    ) {
-      // Upgraded successfully by Bun; return undefined so Bun completes the 101 handshake.
-      return undefined;
-    }
     return app.fetch(req);
   }
 
@@ -503,21 +441,16 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     repos,
     auth,
     sseHub,
-    yjsHub,
     services,
     logger,
     ready,
     fetch: fetchHandler,
-    websocket,
     close: () => {
       closed = true;
-      unsubscribeYjsSseRevalidation();
-      unsubscribeYjsTokenWatcher();
       lastTouchedByTokenId.clear();
       services.briefing.stopScheduler();
       services.semanticSearch.dispose();
       services.wake.dispose();
-      void yjsHub.close();
       if (ownsSqlite) {
         try {
           bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");

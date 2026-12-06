@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { sha256Hex } from "../packages/core/src/sync/hash.ts";
 import {
   apiJson,
   expect,
@@ -9,24 +8,6 @@ import {
   uniqueSuffix,
 } from "./fixtures.ts";
 import { waitForTwoFrames } from "./helpers/ui.ts";
-
-let cachedYjsBrowserBundle: string | null = null;
-function getYjsBrowserBundle(): string {
-  if (!cachedYjsBrowserBundle) {
-    cachedYjsBrowserBundle = execFileSync(
-      "bun",
-      [
-        "build",
-        "--target=browser",
-        "--format=esm",
-        "--minify",
-        resolve(process.cwd(), "packages/sdk/src/sync.ts"),
-      ],
-      { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-    );
-  }
-  return cachedYjsBrowserBundle;
-}
 
 interface OutlineNodeDto {
   readonly id: string;
@@ -45,22 +26,26 @@ interface ThreadBindingDto {
   readonly status: string;
 }
 
-test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Yjs, Offline Replay, Outline Bindings & Embed Security", () => {
-  test("1. Dual-BrowserContext realtime Yjs WS /sync/:docId collaboration + 4001 token revocation eviction", async ({
+test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline Replay, Outline Bindings & Embed Security", () => {
+  test("1. Dual-BrowserContext SSE sync.poke + /api/v1/sync/push propagation + 401 TOKEN_REVOKED eviction", async ({
     browser,
     request,
     seeder,
     baseURL,
   }) => {
     const appOrigin = baseURL ?? "http://127.0.0.1:3457";
-    const suffix = uniqueSuffix("yjs-rt");
-    const docTitle = `RealtimeCollab-${suffix}`;
-    const yjsLiveMarker = `YjsLivePayload-${suffix}`;
+    const suffix = uniqueSuffix("sync-rt");
+    const docTitle = `RealtimeSyncPoke-${suffix}`;
+    const initialBody = "Initial collaborative paragraph.";
+    const syncLiveMarker = `SyncPokePayload-${suffix}`;
+    const updatedMarkdown = `# ${docTitle}\n\n${initialBody}\n\n${syncLiveMarker}\n`;
+    const updatedSha256 = sha256Hex(updatedMarkdown);
+
     const doc = await seeder.createDocument({
       spaceId: "spc_research",
       kind: "article",
       title: docTitle,
-      contentMarkdown: `# ${docTitle}\n\nInitial collaborative paragraph.\n`,
+      contentMarkdown: `# ${docTitle}\n\n${initialBody}\n`,
     });
 
     const tokenA = await seeder.createToken({
@@ -91,126 +76,90 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Yjs, Offline Replay
       await resetClientAppearanceAndLocale(pageA);
       await resetClientAppearanceAndLocale(pageB);
 
-      // Pin each isolated BrowserContext to its own scoped API token and hook WebSocket close tracking
-      const installTokenAndWsSpy = async (
+      const installToken = async (
         targetPage: import("@playwright/test").Page,
         rawToken: string,
       ) => {
         await targetPage.addInitScript((tok) => {
           window.localStorage.setItem("inkade:auth-token", tok);
-          const wsCloses: Array<{ readonly url: string; readonly code: number; readonly reason: string }> = [];
-          (window as unknown as { __e2eWsCloses: typeof wsCloses }).__e2eWsCloses = wsCloses;
-          const NativeWs = window.WebSocket;
-          class TrackedWebSocket extends NativeWs {
-            constructor(url: string | URL, protocols?: string | string[]) {
-              super(url, protocols);
-              this.addEventListener("close", (evt) => {
-                wsCloses.push({
-                  url: String(url),
-                  code: evt.code,
-                  reason: evt.reason,
-                });
-              });
-            }
-          }
-          Object.defineProperty(window, "WebSocket", {
-            value: TrackedWebSocket,
-            configurable: true,
-            writable: true,
-          });
         }, rawToken);
       };
 
-      await installTokenAndWsSpy(pageA, tokenA.rawToken);
-      await installTokenAndWsSpy(pageB, tokenB.rawToken);
+      await installToken(pageA, tokenA.rawToken);
+      await installToken(pageB, tokenB.rawToken);
+
+      const peerBSseOpen = pageB.waitForResponse(
+        (res) => res.url().includes("/api/v1/events") && res.status() === 200,
+      );
+      const peerBInitialPull = pageB.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/sync/pull") &&
+          res.request().method() === "POST" &&
+          res.status() === 200,
+      );
 
       await Promise.all([pageA.goto(`/docs/${doc.id}`), pageB.goto(`/docs/${doc.id}`)]);
-      await expect(pageA.getByText("Initial collaborative paragraph.")).toBeVisible();
-      await expect(pageB.getByText("Initial collaborative paragraph.")).toBeVisible();
+      await expect(pageA.getByText(initialBody)).toBeVisible();
+      await expect(pageB.getByText(initialBody)).toBeVisible();
+      await Promise.all([peerBSseOpen, peerBInitialPull]);
+      await expect(pageB.locator('[data-testid="sync-status-pill"][data-sync-quiet="true"]')).toBeVisible();
 
-      // Serve the real @inkade/sdk/sync ESM bundle from the same origin so strict CSP `script-src 'self'` allows it
-      const syncBundle = getYjsBrowserBundle();
-      const registerSyncRoute = async (targetPage: import("@playwright/test").Page) => {
-        await targetPage.route(`${appOrigin}/__e2e_yjs_sync.js`, (route) =>
-          route.fulfill({
-            status: 200,
-            contentType: "application/javascript; charset=utf-8",
-            body: syncBundle,
-          }),
-        );
-      };
-      await Promise.all([registerSyncRoute(pageA), registerSyncRoute(pageB)]);
+      // Context A pushes document.update_content via /api/v1/sync/push -> server publishes SSE sync.poke -> Context B pulls and renders update
+      const peerAPokePull = pageB.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/sync/pull") &&
+          res.request().method() === "POST" &&
+          res.status() === 200,
+      );
 
-      // Connect both BrowserContexts to the live Yjs WS /api/v1/sync/:docId endpoint via single-use tickets
-      const connectPeer = async (
-        targetPage: import("@playwright/test").Page,
-        rawToken: string,
-      ) => {
-        await targetPage.evaluate(
-          async ({ docId, origin, token }) => {
-            const mod = (await import(`${origin}/__e2e_yjs_sync.js`)) as {
-              YjsDocumentSyncClient: new (opts: Record<string, unknown>) => {
-                connect(): Promise<void>;
-                disconnect(): Promise<void>;
-                getStatus(): string;
-                ydoc: { getText(name: string): { insert(idx: number, text: string): void; toString(): string } };
-              };
-            };
-            const client = new mod.YjsDocumentSyncClient({
-              docId,
-              baseUrl: origin,
-              token,
-              enableIndexedDb: false,
-            });
-            (window as unknown as { __e2eYjsClient: typeof client }).__e2eYjsClient = client;
-            await client.connect();
-          },
-          { docId: doc.id, origin: appOrigin, token: rawToken },
-        );
-      };
+      const pushOutcome = await pageA.evaluate(
+        async ({ origin, token, docId, markdown, sha256, unique }) => {
+          const res = await fetch(`${origin}/api/v1/sync/push`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              clientId: `cli_e2e_${unique}`,
+              minProtocolVersion: 1,
+              maxProtocolVersion: 1,
+              mutations: [
+                {
+                  mutationId: `mut_e2e_${unique}`,
+                  clientId: `cli_e2e_${unique}`,
+                  clientSeq: 1,
+                  partitionKey: `doc:${docId}`,
+                  createdAt: new Date().toISOString(),
+                  op: {
+                    kind: "document.update_content",
+                    entityId: docId,
+                    baseVersion: 1,
+                    contentMarkdown: markdown,
+                    contentSha256: sha256,
+                  },
+                },
+              ],
+            }),
+          });
+          return { status: res.status, body: (await res.json()) as { results?: Array<{ status: string }> } };
+        },
+        {
+          origin: appOrigin,
+          token: tokenA.rawToken,
+          docId: doc.id,
+          markdown: updatedMarkdown,
+          sha256: updatedSha256,
+          unique: suffix,
+        },
+      );
+      expect(pushOutcome.status).toBe(200);
+      expect(pushOutcome.body.results?.[0]?.status).toBe("applied");
 
-      await Promise.all([connectPeer(pageA, tokenA.rawToken), connectPeer(pageB, tokenB.rawToken)]);
+      await peerAPokePull;
+      await expect(pageB.getByText(syncLiveMarker)).toBeVisible();
 
-      await expect
-        .poll(() =>
-          pageA.evaluate(
-            () => (window as unknown as { __e2eYjsClient: { getStatus(): string } }).__e2eYjsClient.getStatus(),
-          ),
-        )
-        .toBe("connected");
-      await expect
-        .poll(() =>
-          pageB.evaluate(
-            () => (window as unknown as { __e2eYjsClient: { getStatus(): string } }).__e2eYjsClient.getStatus(),
-          ),
-        )
-        .toBe("connected");
-
-      // Mutate Yjs document in Context A -> must sync in realtime over /api/v1/sync/:docId to Context B
-      await pageA.evaluate((marker) => {
-        const client = (
-          window as unknown as {
-            __e2eYjsClient: { ydoc: { getText(name: string): { insert(idx: number, text: string): void } } };
-          }
-        ).__e2eYjsClient;
-        client.ydoc.getText("content").insert(0, marker);
-      }, yjsLiveMarker);
-
-      await expect
-        .poll(() =>
-          pageB.evaluate(() =>
-            (
-              window as unknown as {
-                __e2eYjsClient: { ydoc: { getText(name: string): { toString(): string } } };
-              }
-            ).__e2eYjsClient.ydoc
-              .getText("content")
-              .toString(),
-          ),
-        )
-        .toContain(yjsLiveMarker);
-
-      // Revoke Peer B's scoped API token -> server must evict active Yjs peer immediately with close code 4001
+      // Revoke Peer B's scoped API token -> next sync pull receives 401 TOKEN_REVOKED, wipes replica IDB, and evicts to AuthGate
       const revokeRes = await apiJson<{ ok: boolean }>(
         request,
         "POST",
@@ -218,36 +167,52 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Yjs, Offline Replay
       );
       expect(revokeRes.status).toBe(200);
 
-      await expect
-        .poll(() =>
-          pageB.evaluate(() => {
-            const closes = (
-              window as unknown as {
-                __e2eWsCloses: Array<{ readonly url: string; readonly code: number; readonly reason: string }>;
-              }
-            ).__e2eWsCloses;
-            return closes.find((c) => c.url.includes("/api/v1/sync/")) ?? null;
-          }),
-        )
-        .toMatchObject({ code: 4001 });
+      const revokedPullPromise = pageB.waitForResponse(
+        (res) =>
+          res.url().includes("/api/v1/sync/pull") &&
+          res.request().method() === "POST" &&
+          res.status() === 401,
+      );
+      await pageB.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      const revokedPullRes = await revokedPullPromise;
+      const revokedPullBody = (await revokedPullRes.json()) as { error?: { code?: string } };
+      expect(revokedPullBody.error?.code).toBe("TOKEN_REVOKED");
 
-      await expect
-        .poll(() =>
-          pageB.evaluate(
-            () => (window as unknown as { __e2eYjsClient: { getStatus(): string } }).__e2eYjsClient.getStatus(),
-          ),
-        )
-        .toBe("offline");
-
-      // Peer B reloading the document after token revocation must be blocked by AuthGate (no document content)
-      await pageB.reload();
-      await expect(pageB.getByText("Initial collaborative paragraph.")).toHaveCount(0);
+      await expect(pageB.getByText(syncLiveMarker)).toHaveCount(0);
       await expect(pageB.getByRole("button", { name: /登录|使用令牌进入|Sign in/i }).first()).toBeVisible();
 
-      // Cleanup live Yjs client handles
-      await pageA.evaluate(() =>
-        (window as unknown as { __e2eYjsClient?: { disconnect(): Promise<void> } }).__e2eYjsClient?.disconnect(),
-      );
+      // Verify Peer B's inkade_replica_* IndexedDB entity store was wiped clean on TOKEN_REVOKED
+      const replicaEntityCount = await pageB.evaluate(async () => {
+        const dbs = await indexedDB.databases();
+        let count = 0;
+        for (const info of dbs) {
+          if (!info.name?.startsWith("inkade_replica_")) continue;
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open(info.name!);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error ?? new Error("Failed to open IndexedDB replica"));
+          });
+          if (db.objectStoreNames.contains("entities")) {
+            count += await new Promise<number>((resolve, reject) => {
+              const tx = db.transaction("entities", "readonly");
+              const req = tx.objectStore("entities").count();
+              req.onsuccess = () => resolve(req.result);
+              req.onerror = () => reject(req.error ?? new Error("Failed to count replica entities"));
+            });
+          }
+          db.close();
+        }
+        return count;
+      });
+      expect(replicaEntityCount).toBe(0);
+
+      // Peer B reloading the document after token revocation must remain blocked by AuthGate (no document content)
+      await pageB.reload();
+      await expect(pageB.getByText(initialBody)).toHaveCount(0);
+      await expect(pageB.getByText(syncLiveMarker)).toHaveCount(0);
+      await expect(pageB.getByRole("button", { name: /登录|使用令牌进入|Sign in/i }).first()).toBeVisible();
     } finally {
       await ctxA.close();
       await ctxB.close();

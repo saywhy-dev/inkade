@@ -9,10 +9,6 @@ import {
   isPrivateOrReservedIp,
   resolveSafeExternalUrl,
 } from "../lib/ssrf-fetch.ts";
-import {
-  decodeYjsSyncMessage,
-  encodeYjsSyncMessage,
-} from "../realtime/yjs-sync.ts";
 import { renderGardenMarkdownToHtml } from "../lib/garden-export/index.ts";
 
 const FC_OPTS = { seed: 42, numRuns: 100 } as const;
@@ -366,25 +362,6 @@ describe("server security boundaries (property-based)", () => {
           expect(once.startsWith("/")).toBe(true);
           expect(once.endsWith("/")).toBe(false);
         }
-      }),
-      FC_OPTS,
-    );
-  });
-
-  test("yjs-sync: decodeYjsSyncMessage(encodeYjsSyncMessage(type, payload)) round-trips identically", () => {
-    const msgTypeArb = fc.oneof(
-      fc.integer({ min: 0, max: 16 }),
-      fc.integer({ min: 17, max: 0x0fffffff }),
-    );
-    const payloadArb = fc.uint8Array({ minLength: 0, maxLength: 512 });
-
-    fc.assert(
-      fc.property(msgTypeArb, payloadArb, (msgType, payload) => {
-        const encoded = encodeYjsSyncMessage(msgType, payload);
-        const decoded = decodeYjsSyncMessage(encoded);
-        expect(decoded).not.toBeNull();
-        expect(decoded!.msgType).toBe(msgType);
-        expect(Buffer.compare(decoded!.payload, payload)).toBe(0);
       }),
       FC_OPTS,
     );

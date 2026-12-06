@@ -357,12 +357,11 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "DELETE /api/v1/ingest-webhooks/:id": { status: "rest_only", reason: "Owner inbound webhook credential console" },
   "POST /api/v1/ingest/audio": { status: "rest_only", reason: "Binary voice-memo audio upload & Whisper pipeline" },
 
-  // Realtime, Yjs & Embed v1 transports
+  // Realtime & Embed v1 transports
   "GET /api/v1/viewer-context": REST_OP_MCP_COVERAGE.get_viewer_context,
   "POST /api/v1/viewer-context": { status: "rest_only", reason: "Web/Desktop UI heartbeat reporting active document" },
   "POST /api/v1/embed/command": { status: "exposed", mcpTool: SHOW_INKADE_VIEW_TOOL_NAME, note: "ADE host-to-WebView navigation command relay" },
   "POST /api/v1/embed/shell-event": { status: "rest_only", reason: "Embedded WebView-to-host shell event relay" },
-  "POST /api/v1/sync/:docId/ticket": { status: "rest_only", reason: "Yjs CRDT WebSocket synchronization ticket" },
   "POST /api/v1/sync/push": { status: "rest_only", reason: "Client offline sync engine batched mutation push transport" },
   "POST /api/v1/sync/pull": { status: "rest_only", reason: "Client offline sync engine bootstrap, delta, and CVR pull transport" },
   "POST /api/v1/sync/checksums": { status: "rest_only", reason: "Client offline sync engine bucket checksum reconciliation" },
