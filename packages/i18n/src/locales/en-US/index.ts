@@ -6,6 +6,7 @@ import { enUSControlUi } from "./control-ui.ts";
 import { enUSEditor } from "./editor.ts";
 import { mobileEnUS } from "./mobile.ts";
 import { enUSSettings } from "./settings.ts";
+import { enUSSync } from "./sync.ts";
 import { enUSWorkspace } from "./workspace.ts";
 
 export const enUS: InkadeTranslationSchema = {
@@ -13,6 +14,7 @@ export const enUS: InkadeTranslationSchema = {
   ...enUSWorkspace,
   ...enUSEditor,
   ...enUSSettings,
+  ...enUSSync,
   ...enUSAgent,
   ...enUSClipper,
   ...enUSControlUi,

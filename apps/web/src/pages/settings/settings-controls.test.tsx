@@ -542,11 +542,12 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     expect(deleteRuleCall).toBeDefined();
   });
 
-  it("OfflineSyncSettings deletes ONLY inkade-yjs:* IndexedDB stores and leaves unrelated databases untouched", async () => {
+  it("OfflineSyncSettings deletes ONLY inkade_replica_* IndexedDB stores and preserves inkade_outbox_* and unrelated databases", async () => {
     const deletedNames: string[] = [];
     let currentDbs = [
-      { name: "inkade-yjs:doc_alpha" },
-      { name: "inkade-yjs:doc_beta" },
+      { name: "inkade_replica_ns_alpha" },
+      { name: "inkade_replica_ns_beta" },
+      { name: "inkade_outbox_ns_alpha" },
       { name: "other-app-store" },
       { name: "auth-session-db" },
     ];
@@ -611,6 +612,8 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
     await flushUi(8);
 
+    expect(container.textContent).not.toContain("inkade-yjs:");
+
     const holdClearBtn = container.querySelector<HTMLButtonElement>(
       'button[data-slot="hold-confirm-button"]',
     );
@@ -618,8 +621,12 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     await triggerHoldConfirm(holdClearBtn!);
     await flushUi(8);
 
-    expect(deletedNames).toEqual(["inkade-yjs:doc_alpha", "inkade-yjs:doc_beta"]);
-    expect(currentDbs.map((d) => d.name)).toEqual(["other-app-store", "auth-session-db"]);
+    expect(deletedNames).toEqual(["inkade_replica_ns_alpha", "inkade_replica_ns_beta"]);
+    expect(currentDbs.map((d) => d.name)).toEqual([
+      "inkade_outbox_ns_alpha",
+      "other-app-store",
+      "auth-session-db",
+    ]);
   });
 
   it("BackupImportTab auto-detects .docx uploads, commits import, and triggers forced batch rollback", async () => {
