@@ -35,6 +35,14 @@ export interface InlineDocumentTitleProps {
  * Preserves true semantic heading role, zero layout shift on click, direct caret placement
  * where clicked, CJK IME safety, debounced auto-save, and smooth Enter/ArrowDown flow into body.
  */
+function collapseTitleNewlines(raw: string): string {
+  return raw.replace(/\r?\n/g, " ");
+}
+
+function cleanTitleText(raw: string): string {
+  return collapseTitleNewlines(raw).trim();
+}
+
 export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineDocumentTitleProps>(
   function InlineDocumentTitle(
     {
@@ -82,8 +90,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
 
     const scheduleCommit = useDebounceCallback(() => {
       const el = headingRef.current;
-      const raw = draftTextRef.current ?? el?.textContent ?? "";
-      const cleaned = raw.replace(/\r?\n/g, " ").trim();
+      const cleaned = cleanTitleText(draftTextRef.current ?? el?.textContent ?? "");
       const canPersist = latestAllowEmptyRef.current ? true : cleaned.length > 0;
       if (canPersist && cleaned !== lastCommittedRef.current) {
         lastCommittedRef.current = cleaned;
@@ -124,8 +131,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         scheduleCommit.cancel();
         const session = committedSessionRef.current;
         if (session.readOnly) return;
-        const raw = draftTextRef.current ?? headingRef.current?.textContent ?? "";
-        const cleaned = raw.replace(/\r?\n/g, " ").trim();
+        const cleaned = cleanTitleText(draftTextRef.current ?? headingRef.current?.textContent ?? "");
         draftTextRef.current = null;
         const canPersist = latestAllowEmptyRef.current ? true : cleaned.length > 0;
         if (canPersist && cleaned !== lastCommittedRef.current) {
@@ -191,7 +197,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
       scheduleCommit.cancel();
       const el = headingRef.current;
       if (!el) return;
-      const cleaned = (el.textContent ?? "").replace(/\r?\n/g, " ").trim();
+      const cleaned = cleanTitleText(el.textContent ?? "");
       draftTextRef.current = null;
       if (!cleaned && !latestAllowEmptyRef.current) {
         // Never persist an empty title unless allowEmpty is enabled; restore last known good title on blur
@@ -219,7 +225,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
           composingRef.current = false;
           const next = headingRef.current?.textContent ?? "";
           draftTextRef.current = next;
-          onDraftChangeRef.current?.(next.replace(/\r?\n/g, " ").trim());
+          onDraftChangeRef.current?.(cleanTitleText(next));
           scheduleCommit();
         }}
         onCompositionStart={() => {
@@ -229,7 +235,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
           if (composingRef.current) return;
           const next = headingRef.current?.textContent ?? "";
           draftTextRef.current = next;
-          onDraftChangeRef.current?.(next.replace(/\r?\n/g, " ").trim());
+          onDraftChangeRef.current?.(cleanTitleText(next));
           scheduleCommit();
         }}
         onKeyDown={(e) => {
@@ -261,7 +267,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         onPaste={(e) => {
           if (readOnly) return;
           e.preventDefault();
-          const plain = e.clipboardData.getData("text/plain").replace(/\r?\n/g, " ");
+          const plain = collapseTitleNewlines(e.clipboardData.getData("text/plain"));
           document.execCommand("insertText", false, plain);
         }}
         ref={headingRef}

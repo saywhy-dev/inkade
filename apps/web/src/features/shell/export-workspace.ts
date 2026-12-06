@@ -1,8 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { saveBlob } from "@inkade/ui";
 import { useCallback, useState } from "react";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { downloadBinaryFile } from "../../lib/download.ts";
+import { formatTimestamp } from "./dates.ts";
+import { inkadeNotifier } from "./notifier.ts";
 
 export interface UseExportWorkspaceZipOptions {
   readonly successMessage?: string | undefined;
@@ -31,13 +32,14 @@ export function useExportWorkspaceZip(
     setIsExporting(true);
     try {
       const bytes = await client.workspace.exportZip();
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const blob = new Blob([copy], { type: "application/zip" });
-      saveBlob(blob, `inkade-workspace-${new Date().toISOString().slice(0, 10)}.zip`);
-      showSuccessToast(successMessage);
+      downloadBinaryFile(
+        bytes,
+        `inkade-workspace-${formatTimestamp(new Date().toISOString(), { variant: "iso-date" })}.zip`,
+        "application/zip",
+      );
+      inkadeNotifier.success(successMessage);
     } catch (err) {
-      showErrorToast(errorMessage, err);
+      inkadeNotifier.error(errorMessage, err);
     } finally {
       setIsExporting(false);
     }

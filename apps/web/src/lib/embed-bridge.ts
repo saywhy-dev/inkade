@@ -222,27 +222,22 @@ export function useEmbedBridge(options: {
       return;
     }
 
+    const buildReadyMessage = (): InkadeToHostMessage => ({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.ready",
+      payload: {
+        version: "0.1.0",
+        currentPath: currentPathRef.current,
+      },
+    });
+
     const sendReady = (): void => {
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.ready",
-        payload: {
-          version: "0.1.0",
-          currentPath: currentPathRef.current,
-        },
-      });
+      postToHost(buildReadyMessage());
     };
 
     if (window.parent === window) {
       if (!embedSessionId) return;
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.ready",
-        payload: {
-          version: "0.1.0",
-          currentPath: currentPathRef.current,
-        },
-      });
+      sendReady();
       return;
     }
 
@@ -325,52 +320,36 @@ export function useEmbedBridge(options: {
     [enabled, postToHost],
   );
 
-  const emitRouteChanged = useCallback(
-    (payload: InkadeRouteChangedPayload) => {
-      if (!enabled) return;
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.route_changed",
-        payload,
-      });
-    },
+  const createEmitter = useCallback(
+    <TType extends "inkade.route_changed" | "inkade.status_changed" | "inkade.save_state_changed" | "inkade.place_changed">(
+      type: TType,
+    ) =>
+      (payload: Extract<InkadeToHostMessage, { readonly type: TType }>["payload"]) => {
+        if (!enabled) return;
+        postToHost({
+          protocol: INKADE_EMBED_PROTOCOL,
+          type,
+          payload,
+        } as Extract<InkadeToHostMessage, { readonly type: TType }>);
+      },
     [enabled, postToHost],
   );
 
-  const emitStatusChanged = useCallback(
-    (payload: InkadeStatusChangedPayload) => {
-      if (!enabled) return;
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.status_changed",
-        payload,
-      });
-    },
-    [enabled, postToHost],
+  const emitRouteChanged = useMemo(
+    () => createEmitter("inkade.route_changed"),
+    [createEmitter],
   );
-
-  const emitSaveStateChanged = useCallback(
-    (payload: InkadeSaveStateChangedPayload) => {
-      if (!enabled) return;
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.save_state_changed",
-        payload,
-      });
-    },
-    [enabled, postToHost],
+  const emitStatusChanged = useMemo(
+    () => createEmitter("inkade.status_changed"),
+    [createEmitter],
   );
-
-  const emitPlaceChanged = useCallback(
-    (payload: InkadePlaceChangedPayload) => {
-      if (!enabled) return;
-      postToHost({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "inkade.place_changed",
-        payload,
-      });
-    },
-    [enabled, postToHost],
+  const emitSaveStateChanged = useMemo(
+    () => createEmitter("inkade.save_state_changed"),
+    [createEmitter],
+  );
+  const emitPlaceChanged = useMemo(
+    () => createEmitter("inkade.place_changed"),
+    [createEmitter],
   );
 
   const capabilitiesSet = useMemo(

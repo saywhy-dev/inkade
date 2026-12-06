@@ -1,15 +1,66 @@
 import type { BatchRollbackResult } from "@inkade/core";
 import { t, type useInkadeTranslation } from "@inkade/i18n";
 import { toastManager } from "@inkade/ui";
+import type React from "react";
+
+export interface UndoToastActionOptions {
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly onUndo: () => Promise<void> | void;
+  readonly undoLabel?: string | undefined;
+  readonly undoErrorTitle?: string | undefined;
+  readonly timeout?: number | undefined;
+}
+
+export interface ActionAndUndoToastOptions {
+  readonly title: string;
+  readonly description?:
+    | React.ReactNode
+    | ((helpers: { readonly close: () => void }) => React.ReactNode)
+    | undefined;
+  readonly onUndo: () => Promise<void> | void;
+  readonly undoLabel?: string | undefined;
+  readonly undoErrorTitle?: string | undefined;
+  readonly timeout?: number | undefined;
+}
 
 export interface InkadeNotifier {
   success(title: string, description?: string): void;
   error(title: string, error?: unknown): void;
-  withUndo(options: {
-    readonly title: string;
-    readonly description?: string | undefined;
-    readonly onUndo: () => Promise<void> | void;
-  }): void;
+  withUndo(options: UndoToastActionOptions): void;
+  withActionAndUndo(options: ActionAndUndoToastOptions): void;
+}
+
+function addUndoToast(options: ActionAndUndoToastOptions): void {
+  const { title, description, onUndo, undoLabel, undoErrorTitle, timeout = 5000 } = options;
+  let toastId = "";
+  const close = () => {
+    if (toastId) {
+      toastManager.close(toastId);
+    }
+  };
+  const resolvedDescription =
+    typeof description === "function" ? description({ close }) : description;
+  toastId = toastManager.add({
+    title,
+    ...(resolvedDescription !== undefined ? { description: resolvedDescription } : {}),
+    type: "info",
+    timeout,
+    actionProps: {
+      children: undoLabel ?? t("common.undo"),
+      onClick: () => {
+        close();
+        void Promise.resolve(onUndo()).catch((err: unknown) => {
+          toastManager.add({
+            title: undoErrorTitle ?? t("common.undoFailed"),
+            description: err instanceof Error ? err.message : t("common.pleaseRetry"),
+            type: "error",
+            timeout: 4000,
+          });
+        });
+      },
+    },
+  });
 }
 
 export const inkadeNotifier: InkadeNotifier = {
@@ -30,30 +81,11 @@ export const inkadeNotifier: InkadeNotifier = {
       timeout: 5000,
     });
   },
-  withUndo: ({ title, description, onUndo }) => {
-    let toastId = "";
-    toastId = toastManager.add({
-      title,
-      ...(description ? { description } : {}),
-      type: "info",
-      timeout: 5000,
-      actionProps: {
-        children: t("common.undo"),
-        onClick: () => {
-          if (toastId) {
-            toastManager.close(toastId);
-          }
-          void Promise.resolve(onUndo()).catch((err: unknown) => {
-            toastManager.add({
-              title: t("common.undoFailed"),
-              description: err instanceof Error ? err.message : t("common.pleaseRetry"),
-              type: "error",
-              timeout: 4000,
-            });
-          });
-        },
-      },
-    });
+  withUndo: (options) => {
+    addUndoToast(options);
+  },
+  withActionAndUndo: (options) => {
+    addUndoToast(options);
   },
 };
 

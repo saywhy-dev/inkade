@@ -1,3 +1,4 @@
+import { normalizeBaseUrl } from "@inkade/core";
 import { createInkadeClient, InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { getAppBasePath, withBasePath } from "./base-path.ts";
@@ -7,6 +8,7 @@ import {
   isNativeMobileShell,
   postToNativeShell,
 } from "./mobile-shell.ts";
+import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
 export const DESKTOP_TOKEN_STORAGE_KEY = "inkade:desktop:token";
@@ -17,26 +19,6 @@ export const EMBED_SESSION_ID_KEY = "inkade:embed:session_id";
 
 let inMemoryEmbedToken: string | null = null;
 let inMemoryEmbedSessionId: string | null = null;
-
-function readStorageValue(storage: Storage | undefined, key: string): string | null {
-  if (!storage) return null;
-  try {
-    const val = storage.getItem(key);
-    if (val && val.trim().length > 0) return val.trim();
-  } catch {
-    // ignore storage errors
-  }
-  return null;
-}
-
-function removeStorageKey(storage: Storage | undefined, key: string): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(key);
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function clearQueryClientCache(queryClient?: QueryClient): void {
   if (!queryClient) return;
@@ -57,7 +39,7 @@ function clearAllAuthStorage(): void {
 
 function resolveDesktopApiUrl(path: string, desktopServerUrl: string | null): string {
   if (desktopServerUrl && /^https?:\/\//i.test(desktopServerUrl)) {
-    return `${desktopServerUrl.replace(/\/+$/, "")}${path}`;
+    return `${normalizeBaseUrl(desktopServerUrl)}${path}`;
   }
   return withBasePath(path);
 }
@@ -118,53 +100,38 @@ export function getApiBaseUrl(): string {
   return `${window.location.origin}${getAppBasePath()}`;
 }
 
-export function setEmbedSessionId(sessionId: string | null): void {
-  const cleaned = sessionId && sessionId.trim().length > 0 ? sessionId.trim() : null;
-  inMemoryEmbedSessionId = cleaned;
+function syncSessionStorageToken(key: string, value: string | null): string | null {
+  const cleaned = value && value.trim().length > 0 ? value.trim() : null;
   if (typeof window !== "undefined") {
-    try {
-      if (cleaned) {
-        window.sessionStorage.setItem(EMBED_SESSION_ID_KEY, cleaned);
-      } else {
-        window.sessionStorage.removeItem(EMBED_SESSION_ID_KEY);
-      }
-    } catch {
-      // ignore storage errors
+    if (cleaned) {
+      writeStorageString(window.sessionStorage, key, cleaned);
+    } else {
+      removeStorageKey(window.sessionStorage, key);
     }
   }
+  return cleaned;
+}
+
+export function setEmbedSessionId(sessionId: string | null): void {
+  inMemoryEmbedSessionId = syncSessionStorageToken(EMBED_SESSION_ID_KEY, sessionId);
 }
 
 export function getEmbedSessionId(): string | null {
   if (inMemoryEmbedSessionId) return inMemoryEmbedSessionId;
   if (typeof window === "undefined") return null;
-  try {
-    const val = window.sessionStorage.getItem(EMBED_SESSION_ID_KEY);
-    if (val && val.trim().length > 0) {
-      inMemoryEmbedSessionId = val.trim();
-      return inMemoryEmbedSessionId;
-    }
-  } catch {
-    // ignore storage errors
+  const val = readStorageString(window.sessionStorage, EMBED_SESSION_ID_KEY);
+  if (val) {
+    inMemoryEmbedSessionId = val;
+    return val;
   }
   return null;
 }
 
 export function setEmbedAccessToken(token: string | null): void {
-  const cleaned = token && token.trim().length > 0 ? token.trim() : null;
+  const cleaned = syncSessionStorageToken(EMBED_SESSION_TOKEN_KEY, token);
   inMemoryEmbedToken = cleaned;
   if (!cleaned) {
     setEmbedSessionId(null);
-  }
-  if (typeof window !== "undefined") {
-    try {
-      if (cleaned) {
-        window.sessionStorage.setItem(EMBED_SESSION_TOKEN_KEY, cleaned);
-      } else {
-        window.sessionStorage.removeItem(EMBED_SESSION_TOKEN_KEY);
-      }
-    } catch {
-      // ignore storage errors
-    }
   }
   resetInkadeClient();
 }
@@ -172,17 +139,13 @@ export function setEmbedAccessToken(token: string | null): void {
 export function getStoredBearerToken(): string | undefined {
   if (inMemoryEmbedToken) return inMemoryEmbedToken;
   if (typeof window === "undefined") return undefined;
-  try {
-    const embedSession = window.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY);
-    if (embedSession && embedSession.trim().length > 0) {
-      inMemoryEmbedToken = embedSession.trim();
-      return inMemoryEmbedToken;
-    }
-    const val = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (val && val.trim().length > 0) return val.trim();
-  } catch {
-    // ignore storage errors
+  const embedSession = readStorageString(window.sessionStorage, EMBED_SESSION_TOKEN_KEY);
+  if (embedSession) {
+    inMemoryEmbedToken = embedSession;
+    return embedSession;
   }
+  const val = readStorageString(window.localStorage, TOKEN_STORAGE_KEY);
+  if (val) return val;
   return getMobileShellInjectedToken();
 }
 
@@ -192,18 +155,15 @@ export function setStoredBearerToken(token: string | null): void {
     inMemoryEmbedSessionId = null;
   }
   if (typeof window === "undefined") return;
-  try {
-    if (token === null) {
-      window.sessionStorage.removeItem(EMBED_SESSION_TOKEN_KEY);
-      window.sessionStorage.removeItem(EMBED_SESSION_ID_KEY);
-    }
-    if (token && token.trim().length > 0) {
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
-    } else {
-      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // ignore storage errors
+  if (token === null) {
+    removeStorageKey(window.sessionStorage, EMBED_SESSION_TOKEN_KEY);
+    removeStorageKey(window.sessionStorage, EMBED_SESSION_ID_KEY);
+  }
+  const trimmed = token?.trim();
+  if (trimmed) {
+    writeStorageString(window.localStorage, TOKEN_STORAGE_KEY, trimmed);
+  } else {
+    removeStorageKey(window.localStorage, TOKEN_STORAGE_KEY);
   }
   resetInkadeClient();
 }
@@ -237,23 +197,37 @@ export function resetInkadeClient(): void {
   }
 }
 
+async function submitEmailAuthRequest(
+  path: string,
+  payload: Record<string, string>,
+  fallbackLabel: string,
+  queryClient?: QueryClient,
+): Promise<void> {
+  const res = await fetch(withBasePath(path), {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { message?: string } | null;
+    throw new Error(data?.message ?? `${fallbackLabel} (${res.status})`);
+  }
+  clearQueryClientCache(queryClient);
+  setStoredBearerToken(null);
+}
+
 export async function signInWithEmail(
   email: string,
   password: string,
   queryClient?: QueryClient,
 ): Promise<void> {
-  const res = await fetch(withBasePath("/api/auth/sign-in/email"), {
-    method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(data?.message ?? `Sign-in failed (${res.status})`);
-  }
-  clearQueryClientCache(queryClient);
-  setStoredBearerToken(null);
+  return submitEmailAuthRequest(
+    "/api/auth/sign-in/email",
+    { email, password },
+    "Sign-in failed",
+    queryClient,
+  );
 }
 
 export async function signUpWithEmail(
@@ -262,31 +236,25 @@ export async function signUpWithEmail(
   password: string,
   queryClient?: QueryClient,
 ): Promise<void> {
-  const res = await fetch(withBasePath("/api/auth/sign-up/email"), {
-    method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name, email, password }),
-  });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new Error(data?.message ?? `Sign-up failed (${res.status})`);
-  }
-  clearQueryClientCache(queryClient);
-  setStoredBearerToken(null);
+  return submitEmailAuthRequest(
+    "/api/auth/sign-up/email",
+    { name, email, password },
+    "Sign-up failed",
+    queryClient,
+  );
 }
 
 export async function signOutSession(queryClient?: QueryClient): Promise<void> {
   const desktopToken =
     typeof window !== "undefined"
-      ? readStorageValue(window.localStorage, DESKTOP_TOKEN_STORAGE_KEY)
+      ? readStorageString(window.localStorage, DESKTOP_TOKEN_STORAGE_KEY)
       : null;
   const desktopServerUrl =
     typeof window !== "undefined"
-      ? readStorageValue(window.localStorage, DESKTOP_SERVER_URL_KEY)
+      ? readStorageString(window.localStorage, DESKTOP_SERVER_URL_KEY)
       : null;
   const sessionBearerToken =
-    typeof window !== "undefined" ? readStorageValue(window.localStorage, TOKEN_STORAGE_KEY) : null;
+    typeof window !== "undefined" ? readStorageString(window.localStorage, TOKEN_STORAGE_KEY) : null;
 
   try {
     if (desktopToken) {

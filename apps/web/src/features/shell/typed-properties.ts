@@ -1,5 +1,6 @@
 import {
   extractSourceDomain,
+  truncateText,
   type DocumentKind,
   type DocumentRecord,
   type LibrarySortField,
@@ -394,9 +395,6 @@ export function getDocumentExcerpt(
   }
   if (!clean) clean = firstNonEmpty;
   if (!clean) return "";
-  if (maxLen <= 0) return "";
-  if (clean.length <= maxLen) return clean;
-  if (maxLen === 1) return "…";
-  const slice = clean.slice(0, maxLen - 1).trimEnd();
-  return `${slice}…`;
+  if (maxLen === 1) return clean.length <= 1 ? clean : "…";
+  return truncateText(clean, maxLen);
 }

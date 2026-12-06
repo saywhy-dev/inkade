@@ -50,6 +50,7 @@ import { buildDispatchPrompt } from "@inkade/ade-kit";
 import {
   copyTextWithHostFallback,
   openExternalUrlWithHostFallback,
+  resolveThreadDispatchDefaultTitle,
 } from "./embed-host-bridge.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import type { DispatchThreadTarget } from "./workspace-shell-store.ts";
@@ -125,14 +126,8 @@ export function DispatchAdeDialog({
 
   useEffect(() => {
     if (!target) return;
-    const baseTitle =
-      target.defaultTitle?.trim() ||
-      (target.nodeId || target.selectionAnchor
-        ? target.excerpt.replace(/\s+/g, " ").trim().slice(0, 80)
-        : "") ||
-      target.documentTitle;
     resetDispatchForm({
-      title: baseTitle,
+      title: resolveThreadDispatchDefaultTitle(target),
       deepLink: "",
     });
     setCopied(false);

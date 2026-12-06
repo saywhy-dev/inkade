@@ -84,6 +84,16 @@ export function useReadOnlyMode(override?: boolean): boolean {
   return resolveReadOnlyMode(override, environment.readonly);
 }
 
+export function resolveThreadDispatchDefaultTitle(target: DispatchThreadTarget): string {
+  return (
+    target.defaultTitle?.trim() ||
+    (target.nodeId || target.selectionAnchor
+      ? target.excerpt.replace(/\s+/g, " ").trim().slice(0, 80)
+      : "") ||
+    target.documentTitle
+  );
+}
+
 export function dispatchOrOpenThreadDialog(
   target: DispatchThreadTarget,
   openDialog: (target: DispatchThreadTarget) => void,
@@ -103,12 +113,7 @@ export function dispatchOrOpenThreadDialog(
       selectionAnchor: target.selectionAnchor,
       excerpt: target.excerpt,
     });
-    const title =
-      target.defaultTitle?.trim() ||
-      (target.nodeId || target.selectionAnchor
-        ? target.excerpt.replace(/\s+/g, " ").trim().slice(0, 80)
-        : "") ||
-      target.documentTitle;
+    const title = resolveThreadDispatchDefaultTitle(target);
     void adapter.requestSpawnThread({
       documentId: target.documentId,
       documentTitle: target.documentTitle,
