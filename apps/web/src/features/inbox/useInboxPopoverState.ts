@@ -1,7 +1,7 @@
 import type { AuditBatchId, BatchRollbackConflict, DocumentId } from "@inkade/core";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useQueryClient, type UseMutationResult } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
@@ -38,15 +38,15 @@ export function useInboxQueryInvalidator() {
   const queryClient = useQueryClient();
   return useCallback(
     (docId?: DocumentId) => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
       if (docId) {
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(docId) });
       }
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "audit-batches"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingJobs() });
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "briefing-runs"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.briefingRunsPrefix() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
     },
     [queryClient],
@@ -75,11 +75,23 @@ export function useInboxPopoverState({
   const [rollbackConflictPrompt, setRollbackConflictPrompt] =
     useState<RollbackConflictPrompt | null>(null);
   const [exitingItemIds, setExitingItemIds] = useState<ReadonlySet<string>>(() => new Set());
+  const exitTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = exitTimersRef.current;
+    return () => {
+      for (const timerId of timers) {
+        window.clearTimeout(timerId);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const animateTriageExit = useCallback(
     (itemId: string, docId?: DocumentId) => {
       setExitingItemIds((prev) => new Set(prev).add(itemId));
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        exitTimersRef.current.delete(timerId);
         setExitingItemIds((prev) => {
           const next = new Set(prev);
           next.delete(itemId);
@@ -87,6 +99,7 @@ export function useInboxPopoverState({
         });
         invalidateAllTriageQueries(docId);
       }, 150);
+      exitTimersRef.current.add(timerId);
     },
     [invalidateAllTriageQueries],
   );

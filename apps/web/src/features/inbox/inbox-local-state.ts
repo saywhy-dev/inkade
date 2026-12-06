@@ -1,6 +1,8 @@
-import { isSnoozeActive } from "./inbox-engine.ts";
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useEventListener } from "usehooks-ts";
+import { useEffect } from "react";
+import { readStorageJson, writeStorageJson } from "../../lib/storage.ts";
+import { isSnoozeActive } from "./inbox-engine.ts";
 
 const SNOOZE_STORAGE_KEY = "inkade:inbox:binding-snooze:v1";
 const UNREAD_STORAGE_KEY = "inkade:inbox:binding-unread:v1";
@@ -19,17 +21,14 @@ export interface InboxLocalState {
   readonly unreadMap: Readonly<Record<string, boolean>>;
 }
 
+function getInboxStorage(): Storage | undefined {
+  return typeof window !== "undefined" ? window.localStorage : undefined;
+}
+
 function readJsonRecord<T>(key: string): Record<string, T> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as Record<string, T>;
-  } catch {
-    return {};
-  }
+  const parsed = readStorageJson<unknown>(getInboxStorage(), key);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+  return parsed as Record<string, T>;
 }
 
 export function readInboxLocalState(nowMs: number = Date.now()): InboxLocalState {
@@ -43,12 +42,8 @@ export function readInboxLocalState(nowMs: number = Date.now()): InboxLocalState
       pruned = true;
     }
   }
-  if (pruned && typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(SNOOZE_STORAGE_KEY, JSON.stringify(snoozeMap));
-    } catch {
-      // ignore storage errors
-    }
+  if (pruned) {
+    writeStorageJson(getInboxStorage(), SNOOZE_STORAGE_KEY, snoozeMap);
   }
   const unreadMap = readJsonRecord<boolean>(UNREAD_STORAGE_KEY);
   return { snoozeMap, unreadMap };
@@ -61,49 +56,37 @@ function notifyInboxLocalStateChange(): void {
 }
 
 export function setBindingInboxSnooze(id: string, snoozedUntil: string | null): void {
-  if (typeof window === "undefined") return;
+  const storage = getInboxStorage();
+  if (!storage) return;
   const current = readJsonRecord<string>(SNOOZE_STORAGE_KEY);
   if (snoozedUntil) {
     current[id] = snoozedUntil;
   } else {
     delete current[id];
   }
-  try {
-    window.localStorage.setItem(SNOOZE_STORAGE_KEY, JSON.stringify(current));
-  } catch {
-    // ignore storage errors
-  }
+  writeStorageJson(storage, SNOOZE_STORAGE_KEY, current);
   notifyInboxLocalStateChange();
 }
 
 export function setBindingInboxUnread(id: string, unread: boolean): void {
-  if (typeof window === "undefined") return;
+  const storage = getInboxStorage();
+  if (!storage) return;
   const current = readJsonRecord<boolean>(UNREAD_STORAGE_KEY);
   current[id] = unread;
-  try {
-    window.localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(current));
-  } catch {
-    // ignore storage errors
-  }
+  writeStorageJson(storage, UNREAD_STORAGE_KEY, current);
   notifyInboxLocalStateChange();
 }
 
-export function useInboxLocalState(): InboxLocalState {
-  const [state, setState] = useState<InboxLocalState>(() => readInboxLocalState());
-  const sync = useCallback(() => {
-    setState(readInboxLocalState());
-  }, []);
+export function useInboxLocalState(clockTickMs?: number): InboxLocalState {
+  const [revision, setRevision] = useState(0);
 
-  useEventListener("storage", sync);
+  const bumpRevision = () => setRevision((prev) => prev + 1);
+  useEventListener("storage", bumpRevision);
 
-  useEffect(() => {
-    const unsubscribe = subscribeInboxLocalState(sync);
-    const timer = window.setInterval(sync, 60_000);
-    return () => {
-      unsubscribe();
-      window.clearInterval(timer);
-    };
-  }, [sync]);
+  useEffect(() => subscribeInboxLocalState(bumpRevision), []);
 
-  return state;
+  return useMemo(() => {
+    void revision;
+    return readInboxLocalState(clockTickMs);
+  }, [clockTickMs, revision]);
 }

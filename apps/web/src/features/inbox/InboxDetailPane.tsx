@@ -4,6 +4,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton 
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import React, { useCallback } from "react";
 import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
+import { isExceptionInboxItem } from "./inbox-kind-registry.ts";
 import { InboxDocumentDetail } from "./InboxDocumentDetail.tsx";
 import { InboxThreadDetail } from "./InboxThreadDetail.tsx";
 import { InboxTriageMetaControls } from "./InboxTriageMetaControls.tsx";
@@ -91,14 +92,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
     />
   );
 
-  if (
-    selectedItem.kind === "blocking_question" ||
-    selectedItem.kind === "conflict" ||
-    selectedItem.kind === "failed" ||
-    selectedItem.kind === "briefing_failed" ||
-    selectedItem.kind === "completed" ||
-    selectedItem.kind === "attention"
-  ) {
+  if (isExceptionInboxItem(selectedItem)) {
     return (
       <InboxThreadDetail
         approvePending={triage.approveBindingMutation.isPending}

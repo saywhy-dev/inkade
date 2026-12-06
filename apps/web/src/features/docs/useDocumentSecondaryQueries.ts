@@ -23,7 +23,9 @@ import {
 } from "@inkade/sdk/react";
 import { useMemo } from "react";
 import { buildPublicShareUrl as buildCanonicalPublicShareUrl } from "../../lib/public-urls.ts";
+import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
+import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_DOCS, EMPTY_HIGHLIGHTS, EMPTY_SPACES } from "./types.ts";
 
 export interface UseDocumentSecondaryQueriesOptions {
@@ -74,12 +76,13 @@ export function useDocumentSecondaryQueries({
     () => spaceSchemaQuery.data?.fields ?? [],
     [spaceSchemaQuery.data],
   );
+  const kindCaps = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities : null;
   const editing =
-    isReadOnly || doc === null || doc.kind === "outline"
+    isReadOnly || !kindCaps?.supportsDirectMarkdownEdit
       ? false
       : viewModeOverride !== null
         ? viewModeOverride === "edit"
-        : doc.kind === "article";
+        : kindCaps.supportsYjs;
 
   const activeHighlights = highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
   const commentThreadsQuery = useInkadeCommentThreads(documentId, "all");
@@ -113,7 +116,7 @@ export function useDocumentSecondaryQueries({
     documentId && doc?.kind === "outline" ? documentId : undefined,
   );
   const revisionsQuery = useInkadeRevisions(documentId);
-  const shareLinksQuery = useInkadeShareLinks(documentId ?? ("" as DocumentId), {
+  const shareLinksQuery = useInkadeShareLinks(documentId, {
     enabled: Boolean(documentId && shareOpen),
   });
   const agentDiffQuery = useInkadeRevisionDiff(
@@ -147,7 +150,10 @@ export function useDocumentSecondaryQueries({
           !(doc.dailyDate && d.dailyDate === doc.dailyDate),
       )
     : EMPTY_DOCS;
-  const activeShareLinks = (shareLinksQuery.data ?? []).filter((link) => !link.revokedAt);
+  const activeShareLinks = useMemo(
+    () => filterActiveShareLinks(shareLinksQuery.data),
+    [shareLinksQuery.data],
+  );
   const buildPublicShareUrl = (token: string): string => {
     const base =
       environment.documentBaseUrl ?? client.getConnectionConfig().baseUrl ?? "";

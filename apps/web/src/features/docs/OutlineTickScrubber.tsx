@@ -2,7 +2,7 @@ import type { TocEntry } from "@inkade/core";
 import { cn, GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { memo, useSyncExternalStore } from "react";
-import type { ActiveHeadingStore } from "./types.ts";
+import type { ActiveHeadingStore } from "./active-heading-store.ts";
 
 export const OutlineTickScrubber = memo(function OutlineTickScrubber({
   store,

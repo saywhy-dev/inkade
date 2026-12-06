@@ -1,35 +1,26 @@
-import {
-  resolveDocumentDisplayTitle,
-  type DocumentId,
-  type DocumentRecord,
-  type DocumentSummary,
-  type PropertyFieldDefinition,
-  type Space,
-  type SpaceId,
+import type {
+  DocumentId,
+  DocumentRecord,
+  DocumentSummary,
+  PropertyFieldDefinition,
+  Space,
+  SpaceId,
 } from "@inkade/core";
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, Popover, PopoverPopup, SpaceIcon } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { Book2Icon } from "@solar-icons/react/linear/book-2";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
+import { Popover, PopoverPopup } from "@inkade/ui";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
-import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import type React from "react";
 import { useRef } from "react";
+import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import {
   InlineDocumentTitle,
   type InlineDocumentTitleCommitOptions,
   type InlineDocumentTitleHandle,
 } from "../shell/InlineDocumentTitle.tsx";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
-import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
+import { DocumentHeaderActionRow } from "./DocumentHeaderActionRow.tsx";
+import { DocumentHeaderTitle } from "./DocumentHeaderTitle.tsx";
 import { InlineDocumentMetaStrip } from "./InlineDocumentMetaStrip.tsx";
 import { getMissingRequiredSchemaFields } from "./inspector/helpers.ts";
 import type { SplitMode } from "./types.ts";
@@ -37,339 +28,159 @@ import type { SplitMode } from "./types.ts";
 export interface DocumentHeaderBarProps {
   readonly part?: "all" | "bar" | "hero" | undefined;
   readonly doc: DocumentRecord | null;
-  readonly spaceObj: Space | null;
-  readonly spaceName: string;
-  readonly activeSpaces: readonly Space[];
-  readonly spaceSchemaFields: readonly PropertyFieldDefinition[];
-  readonly workspaceDocs: readonly DocumentSummary[];
-  readonly editorSessionKey?: string | undefined;
-  readonly isDraftUnmaterialized?: boolean | undefined;
-  readonly isReadOnly: boolean;
-  readonly embeddedInList: boolean;
-  readonly listPaneHidden: boolean;
-  readonly hideHeaderActions: boolean;
-  readonly editing: boolean;
-  readonly editorMode: "rich" | "source";
-  readonly showFormatBar: boolean;
-  readonly showAgentDiff: boolean;
-  readonly isDirty: boolean;
-  readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
-  readonly hasConflict: boolean;
-  readonly savePending: boolean;
-  readonly isLgUp: boolean;
-  readonly splitMode: SplitMode;
-  readonly syncBacklinks: boolean;
-  readonly shareViewerContext: boolean;
-  readonly tocCount: number;
-  readonly typographyPrefs: ReaderTypographyPrefs;
-  readonly typographyOpen: boolean;
-  readonly titleRef: React.RefObject<InlineDocumentTitleHandle | null>;
-  readonly onNavigateLibrary: () => void;
-  readonly onBackToList?: (() => void) | undefined;
-  readonly onNavigateSpace: (spaceId: SpaceId) => void;
-  readonly onToggleListPane?: (() => void) | undefined;
-  readonly onToggleAgentDiff: () => void;
-  readonly onOpenMobileToc: () => void;
-  readonly onSetEditorMode: (next: "rich" | "source") => void;
-  readonly onToggleFormatBar: () => void;
-  readonly onImmediateSave: () => void;
-  readonly onLockReadMode: () => void;
-  readonly onEnterEditMode: () => void;
-  readonly onTogglePin: () => void;
-  readonly onOpenDispatch: () => void;
-  readonly onTypographyOpenChange: (open: boolean) => void;
-  readonly onChangeTypography: (next: ReaderTypographyPrefs) => void;
-  readonly onToggleFind: () => void;
-  readonly onOpenPresentation: () => void;
-  readonly onToggleShareViewerContext: () => void;
-  readonly onToggleSyncBacklinks: () => void;
-  readonly onToggleSplitPane: () => void;
-  readonly onOpenShare: () => void;
-  readonly onMoveSpace: (spaceId: SpaceId) => void;
-  readonly onUpdateTags: (nextTags: readonly string[]) => void;
-  readonly onUpdateProps: (next: Record<string, unknown> | null) => void;
-  readonly onNavigateDocument: (docId: DocumentId) => void;
-  readonly onExportMd: () => void;
-  readonly onExportHtml: () => void;
-  readonly onExportDocx: () => void;
-  readonly onPrintPdf: () => void;
-  readonly onTrash: () => void;
-  readonly onDraftTitleChange?: ((nextTitle: string) => void) | undefined;
-  readonly onCommitTitle: (
-    nextTitle: string,
-    targetDocumentId?: string,
-    options?: InlineDocumentTitleCommitOptions,
-  ) => void;
-  readonly onFocusEditorStart?: (() => void) | undefined;
-  readonly onOpenInspectorProperties: () => void;
-}
-
-function DocumentHeaderTitle({
-  doc,
-  spaceObj,
-  spaceName,
-  embeddedInList,
-  listPaneHidden,
-  editing,
-  autosaveStatus,
-  onToggleListPane,
-  onBackToList,
-  onNavigateLibrary,
-  onNavigateSpace,
-}: Pick<
-  DocumentHeaderBarProps,
-  | "spaceObj"
-  | "spaceName"
-  | "embeddedInList"
-  | "listPaneHidden"
-  | "editing"
-  | "autosaveStatus"
-  | "onToggleListPane"
-  | "onBackToList"
-  | "onNavigateLibrary"
-  | "onNavigateSpace"
-> & { readonly doc: DocumentRecord }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 text-xs">
-      {embeddedInList && onBackToList && (
-        <Button
-          aria-label={t("library.backToList")}
-          className="shrink-0 md:hidden"
-          onClick={onBackToList}
-          size="icon-xs"
-          title={t("library.backToList")}
-          variant="ghost"
-        >
-          <ArrowLeftIcon />
-        </Button>
-      )}
-      {embeddedInList && onToggleListPane && (
-        <Button
-          aria-label={listPaneHidden ? t("library.expandListPane") : t("library.collapseListPane")}
-          className="hidden shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
-          data-testid="toggle-list-pane-btn"
-          onClick={onToggleListPane}
-          size="icon-sm"
-          title={listPaneHidden ? t("library.expandListPane") : t("library.collapseListPane")}
-          variant="ghost"
-        >
-          {listPaneHidden ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />}
-        </Button>
-      )}
-      {!embeddedInList && (
-        <Button
-          aria-label={t("nav.library")}
-          className="shrink-0 md:hidden"
-          onClick={onNavigateLibrary}
-          size="icon-xs"
-          title={t("nav.library")}
-          variant="ghost"
-        >
-          <ArrowLeftIcon />
-        </Button>
-      )}
-      <button
-        className={cn(
-          "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-          embeddedInList && !onToggleListPane && "-ml-1.5",
-        )}
-        onClick={() => onNavigateSpace(doc.spaceId)}
-        type="button"
-      >
-        {spaceObj ? <SpaceIcon color={spaceObj.color} icon={spaceObj.icon} size="xs" /> : null}
-        <span className="max-w-28 truncate">{spaceName}</span>
-      </button>
-      <span aria-hidden="true" className="hidden text-muted-foreground/50 md:inline">/</span>
-      <span className="hidden min-w-0 truncate font-medium text-foreground md:inline">
-        {resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"))}
-      </span>
-      {editing && autosaveStatus !== "idle" && (
-        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground" data-testid="document-autosave-status">
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 rounded-full",
-              autosaveStatus === "saving" ? "animate-pulse bg-info" : autosaveStatus === "saved" ? "bg-success" : "bg-warning",
-            )}
-          />
-          <span className="hidden sm:inline">
-            {autosaveStatus === "saving" ? t("editor.autosaveSaving") : autosaveStatus === "saved" ? t("editor.autosaveSaved") : t("editor.autosaveUnsaved")}
-          </span>
-        </span>
-      )}
-    </div>
-  );
-}
-
-function DocumentHeaderActionRow(
-  props: Omit<DocumentHeaderBarProps, "part" | "doc"> & {
-    readonly doc: DocumentRecord;
-    readonly anchorRef: React.RefObject<HTMLDivElement | null>;
-  },
-): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { doc, isReadOnly, editing, editorMode, showFormatBar, showAgentDiff, isDirty, hasConflict, savePending, tocCount } = props;
-
-  const menuProps: DocumentHeaderMenuProps = {
-    doc,
-    isReadOnly,
-    editing,
-    editorMode,
-    showFormatBar,
-    isLgUp: props.isLgUp,
-    splitMode: props.splitMode,
-    syncBacklinks: props.syncBacklinks,
-    shareViewerContext: props.shareViewerContext,
-    activeSpaces: props.activeSpaces,
-    onOpenTypography: () => props.onTypographyOpenChange(true),
-    onToggleFind: props.onToggleFind,
-    onToggleAgentDiff: props.onToggleAgentDiff,
-    onOpenPresentation: props.onOpenPresentation,
-    onToggleShareViewerContext: props.onToggleShareViewerContext,
-    onToggleFormatBar: props.onToggleFormatBar,
-    onToggleEditorMode: () => props.onSetEditorMode(editorMode === "rich" ? "source" : "rich"),
-    onToggleSyncBacklinks: props.onToggleSyncBacklinks,
-    onToggleSplitPane: props.onToggleSplitPane,
-    onOpenShare: props.onOpenShare,
-    onTogglePin: props.onTogglePin,
-    onMoveSpace: props.onMoveSpace,
-    onExportMd: props.onExportMd,
-    onExportHtml: props.onExportHtml,
-    onExportDocx: props.onExportDocx,
-    onPrintPdf: props.onPrintPdf,
-    onTrash: props.onTrash,
+  readonly space: {
+    readonly current: Space | null;
+    readonly name: string;
+    readonly activeSpaces: readonly Space[];
+    readonly schemaFields: readonly PropertyFieldDefinition[];
+    readonly workspaceDocs: readonly DocumentSummary[];
   };
-
-  return (
-    <div
-      className="flex shrink-0 items-center gap-0.5 text-muted-foreground"
-      data-testid="document-header-actions"
-      ref={props.anchorRef}
-    >
-      {doc.version > 1 && (doc.unreadAgentUpdate || showAgentDiff) && (
-        <Button aria-label={t("reader.viewDiff")} aria-pressed={showAgentDiff} className="text-muted-foreground hover:text-foreground" onClick={props.onToggleAgentDiff} size="icon-sm" title={t("reader.viewDiff")} type="button" variant={showAgentDiff ? "secondary" : "ghost"}>
-          <GitDiffIcon />
-        </Button>
-      )}
-      {doc.kind !== "outline" && tocCount > 0 && (
-        <Button aria-label={t("document.tocAria")} className="text-muted-foreground hover:text-foreground lg:hidden" onClick={props.onOpenMobileToc} size="icon-sm" title={t("document.tocAria")} type="button" variant="ghost">
-          <ListIcon />
-        </Button>
-      )}
-      {doc.kind !== "outline" && !isReadOnly && editing && editorMode === "source" && (
-        <Button aria-label={t("editor.richModeToggle")} className="text-foreground" onClick={() => props.onSetEditorMode("rich")} size="icon-sm" title={t("editor.richModeToggle")} type="button" variant="secondary">
-          <Code2Icon />
-        </Button>
-      )}
-      {doc.kind !== "outline" && !isReadOnly && editing && isDirty && !props.isDraftUnmaterialized && (
-        <Button aria-label={t("common.save")} className="text-foreground" disabled={hasConflict} loading={savePending} onClick={props.onImmediateSave} size="icon-sm" title={t("common.save")} type="button" variant="secondary">
-          <DisketteIcon />
-        </Button>
-      )}
-      {doc.kind !== "outline" && !isReadOnly && editing && !props.isDraftUnmaterialized && (
-        <Button aria-label={t("editor.readingLockMode")} className="text-muted-foreground hover:text-foreground" onClick={props.onLockReadMode} size="icon-sm" title={t("editor.readingLockMode")} type="button" variant="ghost">
-          <Book2Icon />
-        </Button>
-      )}
-      {doc.kind !== "outline" && !isReadOnly && !editing && (
-        <Button
-          aria-label={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-          className="gap-1.5 text-foreground"
-          onClick={props.onEnterEditMode}
-          size="sm"
-          title={doc.kind === "clip" ? t("editor.clipUnlockEdit") : t("editor.resumeDirectEdit")}
-          type="button"
-          variant="secondary"
-        >
-          <Pen2Icon className="size-3.5" />
-          <span className="hidden @[36rem]/header:inline">
-            {doc.kind === "clip" ? t("editor.clipReadModePill") : t("editor.readingModePill")}
-          </span>
-        </Button>
-      )}
-      {!isReadOnly && !props.isDraftUnmaterialized && (
-        <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={props.onOpenDispatch} size="sm" title={t("document.dispatchAde")} type="button" variant="ghost">
-          <PlaneIcon className="size-3.5" />
-          <span className="hidden @[44rem]/header:inline">{t("document.dispatchAde")}</span>
-        </Button>
-      )}
-      {!props.isDraftUnmaterialized && <DocumentHeaderMenu {...menuProps} />}
-    </div>
-  );
+  readonly draft: {
+    readonly sessionKey?: string | undefined;
+    readonly isUnmaterialized?: boolean | undefined;
+    readonly titleRef: React.RefObject<InlineDocumentTitleHandle | null>;
+    readonly onDraftTitleChange?: ((nextTitle: string) => void) | undefined;
+    readonly onCommitTitle: (nextTitle: string, targetDocumentId?: string, options?: InlineDocumentTitleCommitOptions) => void;
+  };
+  readonly view: {
+    readonly isReadOnly: boolean;
+    readonly embeddedInList: boolean;
+    readonly listPaneHidden: boolean;
+    readonly hideHeaderActions: boolean;
+    readonly editing: boolean;
+    readonly editorMode: "rich" | "source";
+    readonly showFormatBar: boolean;
+    readonly showAgentDiff: boolean;
+    readonly isLgUp: boolean;
+    readonly splitMode: SplitMode;
+    readonly tocCount: number;
+    readonly shareViewerContext: boolean;
+  };
+  readonly save: {
+    readonly isDirty: boolean;
+    readonly autosaveStatus: "idle" | "saving" | "saved" | "unsaved";
+    readonly hasConflict: boolean;
+    readonly pending: boolean;
+    readonly syncBacklinks: boolean;
+  };
+  readonly typography: {
+    readonly prefs: ReaderTypographyPrefs;
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+    readonly onChange: (next: ReaderTypographyPrefs) => void;
+  };
+  readonly navActions: {
+    readonly onNavigateLibrary: () => void;
+    readonly onBackToList?: (() => void) | undefined;
+    readonly onNavigateSpace: (spaceId: SpaceId) => void;
+    readonly onNavigateDocument: (docId: DocumentId) => void;
+    readonly onToggleListPane?: (() => void) | undefined;
+    readonly onOpenMobileToc: () => void;
+    readonly onOpenInspectorProperties: () => void;
+    readonly onFocusEditorStart?: (() => void) | undefined;
+  };
+  readonly docActions: {
+    readonly onToggleAgentDiff: () => void;
+    readonly onSetEditorMode: (next: "rich" | "source") => void;
+    readonly onToggleFormatBar: () => void;
+    readonly onImmediateSave: () => void;
+    readonly onLockReadMode: () => void;
+    readonly onEnterEditMode: () => void;
+    readonly onTogglePin: () => void;
+    readonly onOpenDispatch: () => void;
+    readonly onToggleFind: () => void;
+    readonly onOpenPresentation: () => void;
+    readonly onToggleShareViewerContext: () => void;
+    readonly onToggleSyncBacklinks: () => void;
+    readonly onToggleSplitPane: () => void;
+    readonly onOpenShare: () => void;
+    readonly onMoveSpace: (spaceId: SpaceId) => void;
+    readonly onUpdateTags: (nextTags: readonly string[]) => void;
+    readonly onUpdateProps: (next: Record<string, unknown> | null) => void;
+    readonly onExportMd: () => void;
+    readonly onExportHtml: () => void;
+    readonly onExportDocx: () => void;
+    readonly onPrintPdf: () => void;
+    readonly onTrash: () => void;
+  };
 }
 
-export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactElement | null {
+export function DocumentHeaderBar({
+  part = "all",
+  doc,
+  space,
+  draft,
+  view,
+  save,
+  typography,
+  navActions,
+  docActions,
+}: DocumentHeaderBarProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const actionsAnchorRef = useRef<HTMLDivElement | null>(null);
-  const { doc, part = "all" } = props;
   if (!doc) return null;
 
-  const missingRequiredFields = getMissingRequiredSchemaFields(doc, props.spaceSchemaFields);
-  const headerTitle = <DocumentHeaderTitle {...props} doc={doc} />;
-  const headerActions = !props.hideHeaderActions ? (
-    <DocumentHeaderActionRow {...props} anchorRef={actionsAnchorRef} doc={doc} />
+  const missingRequiredFields = getMissingRequiredSchemaFields(doc, space.schemaFields);
+  const headerTitle = <DocumentHeaderTitle doc={doc} navActions={navActions} save={save} space={space} view={view} />;
+  const headerActions = !view.hideHeaderActions ? (
+    <DocumentHeaderActionRow
+      anchorRef={actionsAnchorRef}
+      doc={doc}
+      docActions={docActions}
+      draftIsUnmaterialized={draft.isUnmaterialized}
+      navActions={navActions}
+      onOpenTypography={() => typography.onOpenChange(true)}
+      save={save}
+      space={space}
+      view={view}
+    />
   ) : null;
 
   const barAndDialogSection = (
     <>
-      {props.embeddedInList ? (
-        <div
-          className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3 lg:px-4"
-          data-testid="document-header"
-        >
+      {view.embeddedInList ? (
+        <div className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] px-3 lg:px-4" data-testid="document-header">
           {headerTitle}
           {headerActions}
         </div>
       ) : (
         <ViewHeaderBar actions={headerActions} testId="document-header" title={headerTitle} />
       )}
-      <Popover onOpenChange={props.onTypographyOpenChange} open={props.typographyOpen}>
-        <PopoverPopup
-          align="end"
-          anchor={actionsAnchorRef}
-          className="w-[min(22rem,calc(100vw-1.5rem))] p-4"
-          collisionPadding={12}
-          side="bottom"
-          sideOffset={8}
-        >
-          <TypographySettingsPanel onChange={props.onChangeTypography} value={props.typographyPrefs} />
+      <Popover onOpenChange={typography.onOpenChange} open={typography.open}>
+        <PopoverPopup align="end" anchor={actionsAnchorRef} className="w-[min(22rem,calc(100vw-1.5rem))] p-4" collisionPadding={12} side="bottom" sideOffset={8}>
+          <TypographySettingsPanel onChange={typography.onChange} value={typography.prefs} />
         </PopoverPopup>
       </Popover>
     </>
   );
   if (part === "bar") return barAndDialogSection;
 
-  const effectiveHeroReadOnly = props.isReadOnly || (doc.kind !== "outline" && !props.editing);
+  const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
+  const effectiveHeroReadOnly = view.isReadOnly || (supportsDirectMarkdown && !view.editing);
 
   const heroSection = (
     <header className="flex flex-col gap-2 border-b border-[var(--inkade-divider)] pb-3" data-testid="document-hero">
       <InlineDocumentTitle
         allowEmpty={!doc.dailyDate}
         documentId={doc.id}
-        onCommitTitle={props.onCommitTitle}
-        onDraftChange={props.onDraftTitleChange}
-        onEnterToBody={
-          !effectiveHeroReadOnly && (props.editing || doc.kind === "outline")
-            ? props.onFocusEditorStart
-            : undefined
-        }
+        onCommitTitle={draft.onCommitTitle}
+        onDraftChange={draft.onDraftTitleChange}
+        onEnterToBody={!effectiveHeroReadOnly && (view.editing || !supportsDirectMarkdown) ? navActions.onFocusEditorStart : undefined}
         readOnly={effectiveHeroReadOnly}
-        ref={props.titleRef}
-        sessionKey={props.editorSessionKey}
+        ref={draft.titleRef}
+        sessionKey={draft.sessionKey}
         title={doc.title}
       />
       <InlineDocumentMetaStrip
-        activeSpaces={props.activeSpaces}
+        activeSpaces={space.activeSpaces}
         doc={doc}
         isReadOnly={effectiveHeroReadOnly}
-        onChangeSpace={props.onMoveSpace}
-        onOpenDocument={props.onNavigateDocument}
-        onUpdateProps={props.onUpdateProps}
-        onUpdateTags={props.onUpdateTags}
-        spaceSchemaFields={props.spaceSchemaFields}
-        workspaceDocs={props.workspaceDocs}
+        onChangeSpace={docActions.onMoveSpace}
+        onOpenDocument={navActions.onNavigateDocument}
+        onUpdateProps={docActions.onUpdateProps}
+        onUpdateTags={docActions.onUpdateTags}
+        spaceSchemaFields={space.schemaFields}
+        workspaceDocs={space.workspaceDocs}
       />
       {missingRequiredFields.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text" data-testid="hero-required-props-banner">
@@ -378,7 +189,7 @@ export function DocumentHeaderBar(props: DocumentHeaderBarProps): React.ReactEle
             <span className="truncate">{t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}</span>
             <span className="hidden truncate opacity-80 sm:inline">{missingRequiredFields.map((f) => f.label).join(", ")}</span>
           </span>
-          <button className="shrink-0 cursor-pointer font-medium underline underline-offset-2 transition-colors hover:text-foreground" onClick={props.onOpenInspectorProperties} type="button">
+          <button className="shrink-0 cursor-pointer font-medium underline underline-offset-2 transition-colors hover:text-foreground" onClick={navActions.onOpenInspectorProperties} type="button">
             {t("inspector.fillInProperties")}
           </button>
         </div>

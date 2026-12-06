@@ -13,6 +13,7 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { getPropertyPresets } from "../../shell/typed-properties.ts";
 import { SchemaTypedFieldControl } from "./SchemaTypedFieldControl.tsx";
+import { isSchemaFieldValueMissing } from "./helpers.ts";
 
 export interface InspectorSchemaPropertiesSectionProps {
   readonly doc: DocumentRecord;
@@ -73,11 +74,7 @@ export function InspectorSchemaPropertiesSection({
           {schemaFields.map((field) => {
             const currentVal = doc.properties?.[field.key];
             const isMissingRequired =
-              field.requiredByAgent &&
-              (currentVal === undefined ||
-                currentVal === null ||
-                currentVal === "" ||
-                (Array.isArray(currentVal) && currentVal.length === 0));
+              field.requiredByAgent && isSchemaFieldValueMissing(field, doc.properties);
 
             return (
               <div

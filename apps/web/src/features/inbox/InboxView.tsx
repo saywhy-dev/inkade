@@ -129,7 +129,6 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           <InboxQueuePane
             activeTab={triage.activeTab}
             approvePending={triage.approveBindingMutation.isPending}
-            clearReadPending={triage.clearReadMutation.isPending}
             exitingItemIds={triage.exitingItemIds}
             filterText={triage.filterText}
             filteredItems={triage.filteredItems}
@@ -137,8 +136,6 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             isLoading={triage.isLoadingAll}
             onChangeFilterText={triage.setFilterText}
             onChangeTab={triage.setActiveTab}
-            onClearRead={() => triage.clearReadMutation.mutate()}
-            onOpenQuickCapture={() => openQuickCapture({ target: "inbox" })}
             onRetry={triage.retryQueueSources}
             onApproveItem={(item, decision, note) => {
               if (item.kind !== "blocking_question" || !item.binding.pendingApproval) return;

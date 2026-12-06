@@ -1,8 +1,10 @@
-import type {
-  DocumentId,
-  DocumentSummary,
-  OutlineNodeId,
+import {
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentSummary,
+  type OutlineNodeId,
 } from "@inkade/core";
+import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useCallback } from "react";
@@ -60,12 +62,9 @@ export function useDocumentMirrorAndLinks({
 
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string, event?: React.MouseEvent): void => {
-      const clean = targetSlugOrTitle.split("#")[0]?.trim().toLowerCase() ?? "";
-      const matched = workspaceDocs.find(
-        (d) =>
-          d.id.toLowerCase() === clean ||
-          d.slug.toLowerCase() === clean ||
-          d.title.toLowerCase() === clean,
+      const clean = targetSlugOrTitle.split("#")[0]?.trim() ?? "";
+      const matched = findWorkspaceDocByTarget(workspaceDocs, clean, (d) =>
+        resolveDocumentDisplayTitle(d),
       );
       if (matched) {
         if (event && (event.metaKey || event.ctrlKey) && isLgUp) {

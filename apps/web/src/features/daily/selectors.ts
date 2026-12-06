@@ -1,0 +1,70 @@
+import type { DocumentId, Space, SpaceId, TaskScheduleSlot } from "@inkade/core";
+import type { DailyFocusRailTaskEntry } from "./types.ts";
+
+export interface VisibleScheduleGroup {
+  readonly slot: TaskScheduleSlot;
+  readonly entries: readonly DailyFocusRailTaskEntry[];
+}
+
+export type DailyScheduleSlotLabelKey =
+  | "daily.scheduleSlotMorning"
+  | "daily.scheduleSlotAfternoon"
+  | "daily.scheduleSlotEvening"
+  | "daily.scheduleSlotToday";
+
+export const DAILY_SCHEDULE_SLOT_LABEL_KEYS: Readonly<Record<TaskScheduleSlot, DailyScheduleSlotLabelKey>> = {
+  morning: "daily.scheduleSlotMorning",
+  afternoon: "daily.scheduleSlotAfternoon",
+  evening: "daily.scheduleSlotEvening",
+  today: "daily.scheduleSlotToday",
+};
+
+export function getDailyScheduleSlotLabelKey(slot: TaskScheduleSlot): DailyScheduleSlotLabelKey {
+  return DAILY_SCHEDULE_SLOT_LABEL_KEYS[slot];
+}
+
+const DAILY_SLOT_ORDER: readonly TaskScheduleSlot[] = ["morning", "afternoon", "evening", "today"];
+
+/**
+ * Finds the most recent non-trashed outline document strictly preceding `currentDate`.
+ */
+export function findPrevRolloverDocId(
+  outlineDocs: readonly { id: DocumentId; dailyDate: string | null; trashedAt: string | null }[],
+  currentDate: string,
+): DocumentId | null {
+  const candidates = outlineDocs
+    .filter((d) => d.trashedAt === null && d.dailyDate !== null && d.dailyDate < currentDate)
+    .sort((a, b) => (b.dailyDate ?? "").localeCompare(a.dailyDate ?? ""));
+  return candidates[0]?.id ?? null;
+}
+
+/**
+ * Pre-slices focus rail tasks across schedule slots up to `limit` without mutating counters during render.
+ */
+export function buildVisibleScheduleGroups(
+  scheduleBuckets: Readonly<Record<TaskScheduleSlot, readonly DailyFocusRailTaskEntry[]>>,
+  hasScheduledBlocks: boolean,
+  limit = 10,
+): readonly VisibleScheduleGroup[] {
+  const visibleSlots: readonly TaskScheduleSlot[] = hasScheduledBlocks
+    ? DAILY_SLOT_ORDER.filter((slot) => scheduleBuckets[slot].length > 0)
+    : ["today"];
+
+  const groups: VisibleScheduleGroup[] = [];
+  let remaining = limit;
+  for (const slot of visibleSlots) {
+    if (remaining <= 0) break;
+    const sliced = scheduleBuckets[slot].slice(0, remaining);
+    if (sliced.length === 0) continue;
+    remaining -= sliced.length;
+    groups.push({ slot, entries: sliced });
+  }
+  return groups;
+}
+
+/**
+ * Indexes workspace spaces by ID for O(1) lookup inside list/rail rows.
+ */
+export function indexSpacesById(spaces: readonly Space[]): ReadonlyMap<SpaceId, Space> {
+  return new Map(spaces.map((space) => [space.id, space]));
+}

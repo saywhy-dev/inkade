@@ -1,4 +1,4 @@
-import type { AttachmentRecord, ShareLink, ShareLinkId } from "@inkade/core";
+import { formatBytes, type AttachmentRecord, type ShareLink, type ShareLinkId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -21,9 +21,15 @@ import type React from "react";
 import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
 import {
   buildAttachmentDownloadUrl,
-  formatAttachmentSize,
   type ShareExpiryPreset,
 } from "./helpers.ts";
+
+const SHARE_EXPIRY_LABEL_KEYS = {
+  never: "inspector.shareExpiryNever",
+  "24h": "inspector.shareExpiry24h",
+  "7d": "inspector.shareExpiry7d",
+  "30d": "inspector.shareExpiry30d",
+} as const satisfies Readonly<Record<ShareExpiryPreset, string>>;
 
 export interface InspectorAttachmentsAndShareSectionProps {
   readonly isReadOnly: boolean;
@@ -97,15 +103,7 @@ export function InspectorAttachmentsAndShareSection({
                     value={shareExpiry}
                   >
                     <SelectTrigger className="flex-1" size="sm">
-                      <SelectValue>
-                        {shareExpiry === "24h"
-                          ? t("inspector.shareExpiry24h")
-                          : shareExpiry === "7d"
-                            ? t("inspector.shareExpiry7d")
-                            : shareExpiry === "30d"
-                              ? t("inspector.shareExpiry30d")
-                              : t("inspector.shareExpiryNever")}
-                      </SelectValue>
+                      <SelectValue>{t(SHARE_EXPIRY_LABEL_KEYS[shareExpiry])}</SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
                       <SelectItem value="never">{t("inspector.shareExpiryNever")}</SelectItem>
@@ -196,7 +194,7 @@ export function InspectorAttachmentsAndShareSection({
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                            {formatAttachmentSize(att.byteSize)}
+                            {formatBytes(att.byteSize)}
                           </span>
                           <span className="max-w-32 truncate font-mono text-[11px] text-muted-foreground">
                             {att.mimeType}

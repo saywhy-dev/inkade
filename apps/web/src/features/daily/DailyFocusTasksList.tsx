@@ -18,6 +18,7 @@ import {
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
 } from "../kanban/task-styles.ts";
+import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
@@ -164,11 +165,7 @@ export function DailyFocusTasksList({
                   )}
                   {effectiveSlot && effectiveSlot !== "today" && (
                     <Badge size="sm" variant="secondary">
-                      {effectiveSlot === "morning"
-                        ? t("tasks.slotMorning")
-                        : effectiveSlot === "afternoon"
-                          ? t("tasks.slotAfternoon")
-                          : t("tasks.slotEvening")}
+                      {t(getDailyScheduleSlotLabelKey(effectiveSlot))}
                     </Badge>
                   )}
                   {effectiveDuration !== null && effectiveDuration > 0 && (

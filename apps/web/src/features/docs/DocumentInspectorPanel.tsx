@@ -139,7 +139,6 @@ export function DocumentInspectorPanel({
                   backlinksError={data.backlinksQuery.isError}
                   backlinksPending={data.backlinksQuery.isPending}
                   backlinksView={data.backlinksView}
-                  doc={doc}
                   graphData={data.graphQuery.data}
                   graphDepth={data.graphDepth}
                   graphPending={data.graphQuery.isPending}
@@ -153,12 +152,10 @@ export function DocumentInspectorPanel({
                   onNavigateDoc={data.handleNavigateDoc}
                   onOpenRelatedDoc={data.handleOpenRelatedDoc}
                   onRetryBacklinks={() => void data.backlinksQuery.refetch()}
-                  onSelectGraphDoc={(targetDocId) =>
-                    data.navigation.openDocument(targetDocId as DocumentId)
-                  }
+                  onSelectGraphDoc={(targetDocId) => data.navigation.openDocument(targetDocId)}
+                  outboundRelations={data.outboundRelations}
                   relatedDocs={data.relatedDocs}
                   relatedPending={data.relatedQuery.isPending}
-                  schemaFields={data.schemaFields}
                   spaces={data.spacesQuery.data ?? []}
                   unlinkedMentions={data.unlinkedMentionsQuery.data ?? []}
                 />

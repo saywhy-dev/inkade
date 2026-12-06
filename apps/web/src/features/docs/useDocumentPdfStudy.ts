@@ -1,9 +1,14 @@
-import { parsePdfCitationUri, type CreatePdfAnnotationInput, type DocumentId } from "@inkade/core";
+import {
+  parsePdfCitationUri,
+  type CreatePdfAnnotationInput,
+  type DocumentAsset,
+  type DocumentId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { nullableIdQuery, useInkadeClient } from "@inkade/sdk/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 
@@ -23,30 +28,39 @@ export function useDocumentPdfStudy({
   const navigation = useAppNavigation();
   const queryClient = useQueryClient();
 
-  const pdfAssetQuery = useQuery({
-    queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId ?? ("__none__" as DocumentId)),
-    queryFn: async () => {
-      if (!documentId) return null;
-      const res = await client.pdf.getByDocument(documentId);
-      return res.asset;
-    },
-    enabled: Boolean(documentId),
-    staleTime: 30_000,
-  });
-  const pdfAsset = pdfAssetQuery.data ?? null;
-  const [activePdfPage, setActivePdfPage] = useState<number | null>(focusPage ?? null);
-  const [activePdfAnnotationId, setActivePdfAnnotationId] = useState<string | null>(
-    focusAnnotationId ?? null,
+  const pdfAssetQuery = useQuery<DocumentAsset | null>(
+    nullableIdQuery<DocumentAsset | null, DocumentId>(
+      documentId,
+      inkadeQueryKeys.pdfAssetByDocumentPrefix(),
+      "documentId is required",
+      (docId) => ({
+        queryKey: inkadeQueryKeys.pdfAssetByDocument(docId),
+        queryFn: async () => {
+          const res = await client.pdf.getByDocument(docId);
+          return res.asset;
+        },
+      }),
+      { staleTime: 30_000 },
+    ),
   );
+  const pdfAsset = pdfAssetQuery.data ?? null;
+  const focusPageKey = `${documentId ?? ""}:${focusPage ?? ""}`;
+  const focusAnnotationKey = `${documentId ?? ""}:${focusAnnotationId ?? ""}`;
+  const [pageOverride, setPageOverride] = useState<{
+    readonly key: string;
+    readonly value: number | null;
+  } | null>(null);
+  const [annotationOverride, setAnnotationOverride] = useState<{
+    readonly key: string;
+    readonly value: string | null;
+  } | null>(null);
+  const activePdfPage =
+    pageOverride?.key === focusPageKey ? pageOverride.value : (focusPage ?? null);
+  const activePdfAnnotationId =
+    annotationOverride?.key === focusAnnotationKey
+      ? annotationOverride.value
+      : (focusAnnotationId ?? null);
   const [distillingPdfPage, setDistillingPdfPage] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (focusPage) setActivePdfPage(focusPage);
-  }, [focusPage]);
-
-  useEffect(() => {
-    if (focusAnnotationId) setActivePdfAnnotationId(focusAnnotationId);
-  }, [focusAnnotationId]);
 
   const fetchPdfBytes = useCallback(
     (assetIdToFetch: NonNullable<typeof pdfAsset>["id"]) => client.pdf.fetchBytes(assetIdToFetch),
@@ -62,14 +76,14 @@ export function useDocumentPdfStudy({
           queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.pdfAssetByDocument(documentId) }),
           queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(documentId) }),
         ]);
-        setActivePdfPage(input.page);
-        setActivePdfAnnotationId(res.annotation.id);
+        setPageOverride({ key: focusPageKey, value: input.page });
+        setAnnotationOverride({ key: focusAnnotationKey, value: res.annotation.id });
         inkadeNotifier.success(t("pdfStudy.annotationAddedToast", { page: input.page }));
       } catch (err) {
         inkadeNotifier.error(t("pdfStudy.annotationAddFailedToast"), err);
       }
     },
-    [client, documentId, pdfAsset, queryClient, t],
+    [client, documentId, focusAnnotationKey, focusPageKey, pdfAsset, queryClient, t],
   );
 
   const handleDeletePdfAnnotation = useCallback(
@@ -113,7 +127,7 @@ export function useDocumentPdfStudy({
       const parsed = parsePdfCitationUri(uri);
       if (!parsed) return;
       if (parsed.docId === documentId) {
-        setActivePdfPage(parsed.page);
+        setPageOverride({ key: focusPageKey, value: parsed.page });
         const targetRect = parsed.rect;
         const matchingAnn = pdfAsset?.annotations.find(
           (ann) =>
@@ -125,13 +139,13 @@ export function useDocumentPdfStudy({
               )),
         );
         if (matchingAnn) {
-          setActivePdfAnnotationId(matchingAnn.id);
+          setAnnotationOverride({ key: focusAnnotationKey, value: matchingAnn.id });
         }
         return;
       }
       navigation.openDocument(parsed.docId, { page: parsed.page });
     },
-    [documentId, navigation, pdfAsset?.annotations],
+    [documentId, focusAnnotationKey, focusPageKey, navigation, pdfAsset?.annotations],
   );
 
   return {

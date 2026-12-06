@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { asDocumentId, asLinkId, asSpaceId, type DocumentGraph } from "@inkade/core";
+import { SEMANTIC_PALETTE } from "@inkade/ui";
 import { buildLocalGraphSimulationData } from "./LocalGraphPanel.tsx";
 
 describe("LocalGraphPanel graph projection", () => {
@@ -59,12 +60,12 @@ describe("LocalGraphPanel graph projection", () => {
     expect(nodes).toHaveLength(3);
     const center = nodes.find((n) => n.id === "doc_center");
     expect(center?.isCenter).toBe(true);
-    expect(center?.colorHex).toBe("#10b981");
+    expect(center?.colorHex).toBe(SEMANTIC_PALETTE.emerald.oklchBase);
     expect(center?.degree).toBe(2);
 
     const hop1 = nodes.find((n) => n.id === "doc_hop1");
     expect(hop1?.isCenter).toBe(false);
-    expect(hop1?.colorHex).toBe("#f59e0b");
+    expect(hop1?.colorHex).toBe(SEMANTIC_PALETTE.amber.oklchBase);
 
     // Dangling edges targeting missing nodes are filtered out safely
     expect(links).toHaveLength(1);

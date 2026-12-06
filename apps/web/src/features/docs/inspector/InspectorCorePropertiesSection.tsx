@@ -1,22 +1,19 @@
 import type { DocumentRecord, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Button,
   DocumentKindIcon,
-  Input,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
   SpaceIcon,
-  TagPill,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { TagIcon } from "@solar-icons/react/linear/tag";
 import type React from "react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import type { DocumentReadingStats } from "../../shell/daily-studio.ts";
+import { getDocumentKindLabel } from "../../shell/document-kind-ui-registry.ts";
+import { InlineTagPillEditor } from "../InlineTagPillEditor.tsx";
 import { formatInspectorTimestamp } from "./helpers.ts";
 
 export interface InspectorCoreMetadataSectionProps {
@@ -35,38 +32,13 @@ export function InspectorCoreMetadataSection({
   onUpdateTags,
 }: InspectorCoreMetadataSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [tagInputOpen, setTagInputOpen] = useState(false);
-  const [tagInput, setTagInput] = useState("");
-  const tagInputRef = useRef<HTMLInputElement>(null);
-  const tagCommittedRef = useRef(false);
-  const tagComposingRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!tagInputOpen) return;
-    tagCommittedRef.current = false;
-    tagInputRef.current?.focus();
-  }, [tagInputOpen]);
 
   const activeSpaces = useMemo(() => spaces.filter((s) => s.archivedAt === null), [spaces]);
   const docSpace = useMemo(
     () => spaces.find((s) => s.id === doc.spaceId) ?? null,
     [doc.spaceId, spaces],
   );
-  const kindLabel =
-    doc.kind === "outline"
-      ? t("common.kindOutline")
-      : doc.kind === "clip"
-        ? t("common.kindClip")
-        : t("common.kindArticle");
-
-  const commitInlineTag = (): void => {
-    const clean = tagInput.trim().replace(/^#+/, "");
-    if (clean && !doc.tags.includes(clean)) {
-      onUpdateTags?.([...doc.tags, clean]);
-    }
-    setTagInput("");
-    setTagInputOpen(false);
-  };
+  const kindLabel = getDocumentKindLabel(doc.kind, t);
 
   return (
     <>
@@ -124,80 +96,13 @@ export function InspectorCoreMetadataSection({
         <span className="w-24 shrink-0 pt-1 text-muted-foreground">
           {t("inspector.tagsLabel")}
         </span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
-          {doc.tags.map((tag) => (
-            <span
-              className="group/tag inline-flex items-center rounded-sm bg-muted/70 pr-0.5"
-              key={tag}
-            >
-              <TagPill className="bg-transparent" size="sm" tag={tag} />
-              {!isReadOnly && onUpdateTags && (
-                <button
-                  aria-label={t("document.removeTagAria", { tag })}
-                  className="relative inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground opacity-65 transition-opacity after:absolute after:-inset-1 after:content-[''] hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
-                  onClick={() => onUpdateTags(doc.tags.filter((item) => item !== tag))}
-                  type="button"
-                >
-                  <CloseIcon className="size-2.5" />
-                </button>
-              )}
-            </span>
-          ))}
-
-          {!isReadOnly &&
-            onUpdateTags &&
-            (tagInputOpen ? (
-              <Input
-                autoFocus
-                className="h-6 w-24 text-xs"
-                onBlur={() => {
-                  if (tagCommittedRef.current || tagComposingRef.current) return;
-                  tagCommittedRef.current = true;
-                  commitInlineTag();
-                }}
-                onChange={(e) => setTagInput(e.target.value)}
-                onCompositionEnd={() => {
-                  tagComposingRef.current = false;
-                }}
-                onCompositionStart={() => {
-                  tagComposingRef.current = true;
-                }}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (tagComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    tagCommittedRef.current = true;
-                    commitInlineTag();
-                  } else if (e.key === "Escape") {
-                    e.preventDefault();
-                    tagCommittedRef.current = true;
-                    setTagInput("");
-                    setTagInputOpen(false);
-                  }
-                }}
-                placeholder={t("document.addTagPlaceholder")}
-                ref={tagInputRef}
-                size="xs"
-                value={tagInput}
-              />
-            ) : (
-              <Button
-                onClick={() => setTagInputOpen(true)}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                <TagIcon className="size-3" />
-                {t("document.addTagBtn")}
-              </Button>
-            ))}
-          {isReadOnly && doc.tags.length === 0 && (
-            <span className="text-muted-foreground">{t("common.none")}</span>
-          )}
-        </div>
+        <InlineTagPillEditor
+          emptyFallback={<span className="text-muted-foreground">{t("common.none")}</span>}
+          isReadOnly={isReadOnly}
+          onUpdateTags={onUpdateTags}
+          tags={doc.tags}
+          variant="inspector"
+        />
       </div>
     </>
   );
