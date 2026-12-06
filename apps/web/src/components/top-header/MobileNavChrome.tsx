@@ -1,34 +1,45 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
-import { useUnifiedWorkspaceBadges } from "../../features/inbox/use-unified-badges.ts";
-import { Link } from "@tanstack/react-router";
 import { AddIcon } from "@solar-icons/react/linear/add";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { Link } from "@tanstack/react-router";
 import type React from "react";
+import { useUnifiedWorkspaceBadges } from "../../features/inbox/use-unified-badges.ts";
+import { WORKSPACE_NAV_ITEMS, type WorkspaceNavItemSpec } from "../../features/shell/workspace-commands.ts";
+import { matchesNavRoute, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
+import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 
 export interface MobileNavChromeProps {
   readonly pathname: string;
-  readonly isSettingsRoute: boolean;
   readonly hideQuickCapture?: boolean | undefined;
   readonly onOpenQuickCapture: () => void;
 }
 
+const MOBILE_TAB_SPEC_IDS = ["daily", "inbox", "library", "threads"] as const;
+const NAV_SPEC_BY_ID = new Map(WORKSPACE_NAV_ITEMS.map((item) => [item.id, item]));
+
+function resolveMobileTabSpecs(): readonly WorkspaceNavItemSpec[] {
+  return MOBILE_TAB_SPEC_IDS.flatMap((id) => {
+    const spec = NAV_SPEC_BY_ID.get(id);
+    return spec ? [spec] : [];
+  });
+}
+
 function MobileTabLink({
-  to,
-  label,
-  icon,
-  active,
+  spec,
+  pathname,
   badge,
 }: {
-  readonly to: "/daily" | "/inbox" | "/library" | "/threads";
-  readonly label: string;
-  readonly icon: React.ReactNode;
-  readonly active: boolean;
+  readonly spec: WorkspaceNavItemSpec;
+  readonly pathname: string;
   readonly badge?: number | undefined;
 }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const active =
+    matchesNavRoute(spec, pathname, false) ||
+    (spec.id === "library" && pathname.startsWith("/docs/"));
+  const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
+  const label = t(spec.compactLabelKey ?? spec.labelKey);
+
   return (
     <Link
       className={cn(
@@ -38,7 +49,7 @@ function MobileTabLink({
       to={to}
     >
       <span className="relative">
-        {icon}
+        <WorkspaceNavIcon className="size-4" iconKey={spec.iconKey} />
         {badge !== undefined && badge > 0 ? (
           <span className="absolute -top-1 -right-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-warning px-1 text-[9px] font-bold text-neutral-950 ring-1 ring-background">
             {badge > 99 ? "99+" : badge}
@@ -52,14 +63,19 @@ function MobileTabLink({
 
 export function MobileNavChrome({
   pathname,
-  isSettingsRoute: _isSettingsRoute,
   hideQuickCapture = false,
   onOpenQuickCapture,
 }: MobileNavChromeProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const badges = useUnifiedWorkspaceBadges();
-  const inboxCount = badges.inboxExceptionsCount;
-  const attentionThreadsCount = badges.attentionThreadsCount;
+  const tabSpecs = resolveMobileTabSpecs();
+  const leadingTabs = tabSpecs.slice(0, 2);
+  const trailingTabs = tabSpecs.slice(2);
+
+  const badgeById: Readonly<Partial<Record<WorkspaceNavItemSpec["id"], number | undefined>>> = {
+    inbox: badges.inboxExceptionsCount > 0 ? badges.inboxExceptionsCount : undefined,
+    threads: badges.attentionThreadsCount > 0 ? badges.attentionThreadsCount : undefined,
+  };
 
   return (
     <div className="md:hidden" data-slot="app-mobile-nav">
@@ -70,19 +86,9 @@ export function MobileNavChrome({
           hideQuickCapture ? "grid-cols-4" : "grid-cols-5",
         )}
       >
-        <MobileTabLink
-          active={pathname === "/daily" || pathname.startsWith("/daily/")}
-          icon={<CalendarIcon className="size-4" />}
-          label={t("nav.tabToday")}
-          to="/daily"
-        />
-        <MobileTabLink
-          active={pathname === "/inbox"}
-          badge={inboxCount > 0 ? inboxCount : undefined}
-          icon={<InboxIcon className="size-4" />}
-          label={t("nav.tabInbox")}
-          to="/inbox"
-        />
+        {leadingTabs.map((spec) => (
+          <MobileTabLink badge={badgeById[spec.id]} key={spec.id} pathname={pathname} spec={spec} />
+        ))}
         {!hideQuickCapture ? (
           <div className="flex items-center justify-center py-1.5">
             <Button
@@ -97,23 +103,9 @@ export function MobileNavChrome({
             </Button>
           </div>
         ) : null}
-        <MobileTabLink
-          active={
-            pathname === "/library" ||
-            pathname.startsWith("/spaces/") ||
-            pathname.startsWith("/docs/")
-          }
-          icon={<LibraryIcon className="size-4" />}
-          label={t("nav.tabLibrary")}
-          to="/library"
-        />
-        <MobileTabLink
-          active={pathname === "/threads"}
-          badge={attentionThreadsCount > 0 ? attentionThreadsCount : undefined}
-          icon={<ChatSquareCodeIcon className="size-4" />}
-          label={t("nav.tabThreads")}
-          to="/threads"
-        />
+        {trailingTabs.map((spec) => (
+          <MobileTabLink badge={badgeById[spec.id]} key={spec.id} pathname={pathname} spec={spec} />
+        ))}
       </nav>
     </div>
   );

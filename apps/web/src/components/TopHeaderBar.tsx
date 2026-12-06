@@ -2,9 +2,11 @@ import { type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   type ActiveAgentToolCall,
-  useInkadeDocuments,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
+import { useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
+import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
+import { ActiveAgentActivityBadge } from "./top-header/ActiveAgentActivityBadge.tsx";
 import {
   Button,
   cn,
@@ -101,10 +103,10 @@ export function TopHeaderBar({
   }, [headerTooltipHandle, pathname, searchStr]);
 
   const spacesQuery = useInkadeSpaces();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
+  const docsQuery = useActiveWorkspaceDocuments();
   const badges = useUnifiedWorkspaceBadges();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const docs = useMemo(() => docsQuery.data ?? [], [docsQuery.data]);
+  const docs = docsQuery.allDocs;
   const exceptionsCount = badges.inboxExceptionsCount;
 
   const mobileCurrentRoute = useMemo(
@@ -121,14 +123,7 @@ export function TopHeaderBar({
     [docs, inspectorDoc, isSettingsRoute, pathname, searchStr, spaces, t],
   );
 
-  const realtimeStatusText =
-    realtimeState === "connected"
-      ? t("nav.realtimeConnected")
-      : realtimeState === "reconnecting"
-        ? t("nav.realtimeReconnecting", { attempt: reconnectAttempt })
-        : realtimeState === "fatal"
-          ? t("nav.realtimeFatal")
-          : t("nav.realtimeConnecting");
+  const realtimeIndicator = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
 
   const resolvedScrollOpacity =
     scrollProgress !== undefined
@@ -255,35 +250,10 @@ export function TopHeaderBar({
         <div className="flex shrink-0 items-center gap-1">
           {isSettingsRoute ? (
             <>
-              {activeRunCount > 0 ? (
-                <span
-                  aria-label={
-                    activeAgentTools.length > 0
-                      ? t("nav.agentToolAria", { count: activeAgentTools.length })
-                      : t("nav.activeAgentRunning", { count: activeRunCount })
-                  }
-                  className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
-                  data-slot="topbar-agent-activity"
-                  role="status"
-                  title={
-                    activeAgentTools[0]
-                      ? activeAgentTools[0].tokenName
-                        ? t("nav.agentToolActiveWithToken", {
-                            token: activeAgentTools[0].tokenName,
-                            tool: activeAgentTools[0].toolName,
-                          })
-                        : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
-                      : t("nav.activeAgentRunning", { count: activeRunCount })
-                  }
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 rounded-full bg-success animate-pulse"
-                    data-motion-essential="pulse"
-                  />
-                  <span className="tabular-nums">{activeRunCount}</span>
-                </span>
-              ) : null}
+              <ActiveAgentActivityBadge
+                activeAgentTools={activeAgentTools}
+                activeRunCount={activeRunCount}
+              />
               <Button
                 className="max-w-[8.5rem] shrink-0 transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985] sm:max-w-none"
                 onClick={onBackToWorkspace}
@@ -320,35 +290,10 @@ export function TopHeaderBar({
                   className="mx-1 hidden h-4 w-px shrink-0 bg-border @[36rem]/topbar:inline-block"
                 />
               )}
-              {activeRunCount > 0 ? (
-                <span
-                  aria-label={
-                    activeAgentTools.length > 0
-                      ? t("nav.agentToolAria", { count: activeAgentTools.length })
-                      : t("nav.activeAgentRunning", { count: activeRunCount })
-                  }
-                  className="hidden items-center gap-1.5 px-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
-                  data-slot="topbar-agent-activity"
-                  role="status"
-                  title={
-                    activeAgentTools[0]
-                      ? activeAgentTools[0].tokenName
-                        ? t("nav.agentToolActiveWithToken", {
-                            token: activeAgentTools[0].tokenName,
-                            tool: activeAgentTools[0].toolName,
-                          })
-                        : t("nav.agentToolActive", { tool: activeAgentTools[0].toolName })
-                      : t("nav.activeAgentRunning", { count: activeRunCount })
-                  }
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 rounded-full bg-success animate-pulse"
-                    data-motion-essential="pulse"
-                  />
-                  <span className="tabular-nums">{activeRunCount}</span>
-                </span>
-              ) : null}
+              <ActiveAgentActivityBadge
+                activeAgentTools={activeAgentTools}
+                activeRunCount={activeRunCount}
+              />
               {!effectiveHideQuickCapture ? (
                 <TooltipTrigger
                   handle={headerTooltipHandle}
@@ -412,14 +357,12 @@ export function TopHeaderBar({
       <MobileViewSwitcherSheet
         activeAgentTools={activeAgentTools}
         exceptionsCount={exceptionsCount}
-        hideQuickCapture={hideQuickCapture}
         isSettingsRoute={isSettingsRoute}
         onOpenChange={setMobileSwitcherOpen}
-        onOpenQuickCapture={onOpenQuickCapture}
         open={mobileSwitcherOpen}
         pathname={pathname}
         realtimeState={realtimeState}
-        realtimeStatusText={realtimeStatusText}
+        realtimeStatusText={realtimeIndicator.statusText}
         recentBatchesCount={badges.totalUnreadDigestCount}
       />
     </TooltipProvider>

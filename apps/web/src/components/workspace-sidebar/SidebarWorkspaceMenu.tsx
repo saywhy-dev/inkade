@@ -40,6 +40,8 @@ import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
+import { getAccentLabels } from "../shell/domain-labels.ts";
+import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
 
 const ACCENT_DOT_CLASS: Readonly<Record<AccentPreset, string>> = {
   indigo: "bg-indigo-600 dark:bg-indigo-400",
@@ -91,12 +93,7 @@ export function SidebarWorkspaceMenu({
   const { accent, setAccent } = useAccentPreset();
   const isReadOnly = useReadOnlyMode();
 
-  const accentLabels: Readonly<Record<AccentPreset, string>> = {
-    indigo: t("common.accentIndigo"),
-    sage: t("common.accentSage"),
-    terracotta: t("common.accentTerracotta"),
-    mono: t("common.accentMono"),
-  };
+  const accentLabels = getAccentLabels(t, "short");
 
   return (
     <>
@@ -159,7 +156,7 @@ export function SidebarWorkspaceMenu({
               <span>{t("nav.goToSettings")}</span>
               {!isDrawer ? (
                 <MenuShortcut>
-                  <Kbd>⌘,</Kbd>
+                  <Kbd>{getWorkspaceShortcutChord("open-settings")}</Kbd>
                 </MenuShortcut>
               ) : null}
             </MenuItem>
@@ -280,7 +277,7 @@ export function SidebarWorkspaceMenu({
             <MagnifierIcon className="size-3.5 shrink-0" />
             <span className="truncate">{t("nav.searchOrCommand")}</span>
           </span>
-          {!isDrawer ? <Kbd>⌘K</Kbd> : null}
+          {!isDrawer ? <Kbd>{getWorkspaceShortcutChord("cmd-k")}</Kbd> : null}
         </button>
         {!isReadOnly ? (
           <div className="inline-flex shrink-0 items-center overflow-hidden rounded-md border border-border/75 bg-background/75">

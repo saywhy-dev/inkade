@@ -8,14 +8,15 @@ import {
   DrawerTitle,
   ResizeHandle,
   ScrollArea,
-  saveBlob,
 } from "@inkade/ui";
 import type React from "react";
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
-import { showErrorToast } from "../../lib/undo.ts";
+import { downloadBinaryFile } from "../../lib/download.ts";
 import { RailHeader } from "./RailHeader.tsx";
 
 const LazyDocumentInspectorPanel = lazy(() =>
@@ -89,12 +90,9 @@ export function RightRailManager({
       event.preventDefault();
       try {
         const bytes = await getInkadeClient().attachments.download(att.id);
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        const blob = new Blob([copy], { type: att.mimeType || "application/octet-stream" });
-        saveBlob(blob, att.filename);
+        downloadBinaryFile(bytes, att.filename, att.mimeType || "application/octet-stream");
       } catch (err) {
-        showErrorToast(t("inspector.downloadAttachmentFailed"), err);
+        inkadeNotifier.error(t("inspector.downloadAttachmentFailed"), err);
       }
     },
     [t],
@@ -190,8 +188,8 @@ export function RightRailManager({
             onResizeStart={onResizeStart}
             onReset={onResetWidth}
             orientation="vertical"
-            valueMax={460}
-            valueMin={300}
+            valueMax={PANE_WIDTH_BOUNDS.inspector.maxWidth}
+            valueMin={PANE_WIDTH_BOUNDS.inspector.minWidth}
             valueNow={railWidth}
           />
           <aside

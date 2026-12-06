@@ -2,7 +2,6 @@ import {
   asDocumentId,
   asHighlightId,
   asOutlineNodeId,
-  safeDecodeUriComponent,
   type InkadeEventPayloadMap,
   type InkadeSaveStateChangedPayload,
 } from "@inkade/core";
@@ -18,9 +17,10 @@ import {
 } from "@inkade/sdk/react";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useQueryClient } from "@tanstack/react-query";
-import { useBlocker, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useBlocker, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCopyToClipboard } from "usehooks-ts";
+import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import {
   flushPendingNewDocOfflineQueue,
   resolveNewDocWorkspaceScope,
@@ -37,8 +37,10 @@ import { getStoredBearerToken } from "../../lib/api.ts";
 import { getAppBasePath } from "../../lib/base-path.ts";
 import { useEmbedBridge } from "../../lib/embed-bridge.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
+import { extractRouteEntityIds, navigateWorkspacePath } from "./route-meta-resolver.ts";
 
 export function useAppShellLifecycle(embedConfig: EmbedConfig) {
+  const router = useRouter();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const client = useInkadeClient();
@@ -139,20 +141,20 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     },
   });
 
+  const setRealtimeSnapshot = useWorkspaceShellStore((s) => s.setRealtimeSnapshot);
+
   useEffect(() => {
-    useWorkspaceShellStore.getState().setRealtimeSnapshot({
+    setRealtimeSnapshot({
       state: realtime.state,
       reconnectAttempt: realtime.reconnectAttempt,
       activeTools: realtime.activeTools,
     });
-  }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state]);
+  }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state, setRealtimeSnapshot]);
 
   const embedBridge = useEmbedBridge({
     enabled: embedConfig.embed,
     currentPath: pathname,
-    onNavigatePath: (nextPath) => {
-      void navigate({ to: nextPath as never });
-    },
+    onNavigatePath: (nextPath) => navigateWorkspacePath(router, nextPath),
     onGotoAnchor: (anchor) => {
       void navigate({
         to: "/docs/$docId",
@@ -309,29 +311,13 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
 
   useEffect(() => {
     if (!embedConfig.embed) return;
-    const leafParams = (matches[matches.length - 1]?.params ?? {}) as Record<string, unknown>;
-    const docId =
-      typeof leafParams["docId"] === "string"
-        ? leafParams["docId"]
-        : pathname.startsWith("/docs/")
-          ? safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "")
-          : undefined;
-    const spaceId =
-      typeof leafParams["spaceId"] === "string"
-        ? leafParams["spaceId"]
-        : pathname.startsWith("/spaces/")
-          ? safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "")
-          : undefined;
+    const entities = extractRouteEntityIds({ pathname, matches });
     const dailyDate =
-      typeof leafParams["date"] === "string"
-        ? leafParams["date"]
-        : routeMeta.tabKind === "daily"
-          ? new Date().toISOString().slice(0, 10)
-          : undefined;
+      entities.dailyDate ?? (routeMeta.tabKind === "daily" ? getTodayDailyDate() : undefined);
     emitRouteChanged({
       path: pathname,
-      ...(docId ? { documentId: docId } : {}),
-      ...(spaceId ? { spaceId } : {}),
+      ...(entities.docId ? { documentId: entities.docId } : {}),
+      ...(entities.spaceId ? { spaceId: entities.spaceId } : {}),
       ...(dailyDate ? { dailyDate } : {}),
     });
   }, [emitRouteChanged, embedConfig.embed, matches, pathname, routeMeta.tabKind]);
@@ -385,7 +371,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
         if (typeof payload !== "string") return;
         const target = payload.trim();
         if (!target.startsWith("/") || target.startsWith("//")) return;
-        void navigate({ to: target as never });
+        navigateWorkspacePath(router, target);
       }),
     );
 
@@ -394,7 +380,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
         if (typeof payload !== "string") return;
         const parsed = parseInkadeDeepLink(payload);
         if (!parsed) return;
-        void navigate({ to: parsed.webPath as never });
+        navigateWorkspacePath(router, parsed.webPath);
       }),
     );
 
@@ -404,7 +390,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
         unlisten();
       }
     };
-  }, [navigate, tauriRuntime]);
+  }, [router, tauriRuntime]);
 
   const activeBlocker = getUnsavedNavigationBlocker();
 

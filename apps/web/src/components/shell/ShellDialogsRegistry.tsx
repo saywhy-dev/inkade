@@ -1,5 +1,6 @@
-import type { Space, SpaceId } from "@inkade/core";
+import { isDocumentSavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
 import {
   AlertDialog,
   AlertDialogDescription,
@@ -12,12 +13,15 @@ import {
   DialogDescription,
   DialogPopup,
   DialogTitle,
+  INKADE_MEDIA_QUERIES,
 } from "@inkade/ui";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useEffect, useState } from "react";
-import type { SettingsSectionId } from "../../pages/settings/types.ts";
-import type { DigitalGardenPresetSource } from "../DigitalGardenDialog.tsx";
-import type { QuickCapturePrefill } from "../QuickCaptureDrawer.tsx";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useMediaQuery } from "usehooks-ts";
+import { useAppNavigation } from "../../features/shell/navigation.ts";
+import { useThemePreference } from "../../features/shell/preferences-store.ts";
+import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { SettingsModal } from "../SettingsModal.tsx";
 
 const LazyGlobalCommandPalette = lazy(() =>
@@ -41,231 +45,225 @@ const LazyGlobalShortcutsDialog = lazy(() =>
 const LazyOnboardingGuideCard = lazy(() =>
   import("../OnboardingGuideCard.tsx").then((mod) => ({ default: mod.OnboardingGuideCard })),
 );
+const LazyDispatchAdeDialog = lazy(() =>
+  import("../../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
+    default: mod.DispatchAdeDialog,
+  })),
+);
 
-function useHasOpened(open: boolean): boolean {
+function LazyDialogGate({
+  open,
+  children,
+}: {
+  readonly open: boolean;
+  readonly children: React.ReactNode;
+}): React.ReactElement | null {
   const [hasOpened, setHasOpened] = useState(open);
   useEffect(() => {
     if (open) {
       setHasOpened(true);
     }
   }, [open]);
-  return hasOpened || open;
+  if (!hasOpened && !open) {
+    return null;
+  }
+  return <Suspense fallback={null}>{children}</Suspense>;
 }
 
-export interface ShellDialogsRegistryProps {
-  readonly effectiveTheme: "light" | "dark";
-  readonly spaces: readonly Space[];
-  readonly savedViewsCount: number;
-  readonly commandOpen: boolean;
-  readonly onCommandOpenChange: (open: boolean) => void;
-  readonly quickCaptureOpen: boolean;
-  readonly quickCapturePrefill: QuickCapturePrefill | null;
-  readonly onQuickCaptureOpenChange: (open: boolean) => void;
-  readonly spaceDialog: {
-    readonly open: boolean;
-    readonly editingSpace?: Space | null | undefined;
-    readonly defaultParentId?: SpaceId | null | undefined;
-  };
-  readonly onSpaceDialogOpenChange: (open: boolean) => void;
-  readonly savedViewDialogOpen: boolean;
-  readonly onSavedViewDialogOpenChange: (open: boolean) => void;
-  readonly gardenDialog: {
-    readonly open: boolean;
-    readonly presetSource?: DigitalGardenPresetSource | null | undefined;
-  };
-  readonly onGardenDialogOpenChange: (open: boolean) => void;
-  readonly shortcutsOpen: boolean;
-  readonly onShortcutsOpenChange: (open: boolean) => void;
-  readonly onboardingOpen: boolean;
-  readonly onOnboardingOpenChange: (open: boolean) => void;
-  readonly settingsModalOpen: boolean;
-  readonly settingsModalSection: SettingsSectionId;
-  readonly onSettingsModalOpenChange: (open: boolean) => void;
-  readonly blockerBlocked: boolean;
+export interface ShellUnsavedBlockerState {
+  readonly blocked: boolean;
   readonly leavingSavePending: boolean;
-  readonly unsavedConfirmMessage?: string | undefined;
+  readonly confirmMessage?: string | undefined;
   readonly hasSaveAndLeave: boolean;
   readonly onKeepEditing: () => void;
   readonly onDiscardAndLeave: () => void;
   readonly onSaveAndLeave: () => void;
-  readonly onOpenNewDocument: () => void;
-  readonly onOpenAskDrawer: () => void;
-  readonly onOpenQuickCapture: () => void;
-  readonly onToggleTheme: () => void;
-  readonly onOpenSettings: (section?: SettingsSectionId) => void;
-  readonly onNavigateRoute: (to: string) => void;
+}
+
+export interface ShellDialogsRegistryProps {
+  readonly unsavedBlocker: ShellUnsavedBlockerState;
 }
 
 export function ShellDialogsRegistry({
-  effectiveTheme,
-  spaces,
-  savedViewsCount,
-  commandOpen,
-  onCommandOpenChange,
-  quickCaptureOpen,
-  quickCapturePrefill,
-  onQuickCaptureOpenChange,
-  spaceDialog,
-  onSpaceDialogOpenChange,
-  savedViewDialogOpen,
-  onSavedViewDialogOpenChange,
-  gardenDialog,
-  onGardenDialogOpenChange,
-  shortcutsOpen,
-  onShortcutsOpenChange,
-  onboardingOpen,
-  onOnboardingOpenChange,
-  settingsModalOpen,
-  settingsModalSection,
-  onSettingsModalOpenChange,
-  blockerBlocked,
-  leavingSavePending,
-  unsavedConfirmMessage,
-  hasSaveAndLeave,
-  onKeepEditing,
-  onDiscardAndLeave,
-  onSaveAndLeave,
-  onOpenNewDocument,
-  onOpenAskDrawer,
-  onOpenQuickCapture,
-  onToggleTheme,
-  onOpenSettings,
-  onNavigateRoute,
+  unsavedBlocker,
 }: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const hasOpenedCommand = useHasOpened(commandOpen);
-  const hasOpenedQuickCapture = useHasOpened(quickCaptureOpen);
-  const hasOpenedSpace = useHasOpened(spaceDialog.open);
-  const hasOpenedSavedView = useHasOpened(savedViewDialogOpen);
-  const hasOpenedGarden = useHasOpened(gardenDialog.open);
-  const hasOpenedShortcuts = useHasOpened(shortcutsOpen);
-  const hasOpenedOnboarding = useHasOpened(onboardingOpen);
+  const navigate = useNavigate();
+  const navigation = useAppNavigation();
+  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const { effectiveTheme, toggleLightDark } = useThemePreference();
+
+  const commandOpen = useWorkspaceShellStore((s) => s.commandOpen);
+  const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
+  const quickCaptureOpen = useWorkspaceShellStore((s) => s.quickCaptureOpen);
+  const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
+  const quickCapturePrefill = useWorkspaceShellStore((s) => s.quickCapturePrefill);
+  const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
+  const spaceDialog = useWorkspaceShellStore((s) => s.spaceDialog);
+  const setSpaceDialogOpen = useWorkspaceShellStore((s) => s.setSpaceDialogOpen);
+  const savedViewDialogOpen = useWorkspaceShellStore((s) => s.savedViewDialogOpen);
+  const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
+  const gardenDialog = useWorkspaceShellStore((s) => s.gardenDialog);
+  const setGardenDialogOpen = useWorkspaceShellStore((s) => s.setGardenDialogOpen);
+  const shortcutsOpen = useWorkspaceShellStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useWorkspaceShellStore((s) => s.setShortcutsOpen);
+  const onboardingOpen = useWorkspaceShellStore((s) => s.onboardingOpen);
+  const setOnboardingOpen = useWorkspaceShellStore((s) => s.setOnboardingOpen);
+  const settingsModalOpen = useWorkspaceShellStore((s) => s.settingsModalOpen);
+  const settingsModalSection = useWorkspaceShellStore((s) => s.settingsModalSection);
+  const setSettingsModalOpen = useWorkspaceShellStore((s) => s.setSettingsModalOpen);
+  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const dispatchDialogTarget = useWorkspaceShellStore((s) => s.dispatchDialogTarget);
+  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
+  const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
+  const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
+
+  const spacesQuery = useInkadeSpaces();
+  const savedViewsQuery = useInkadeSavedViews();
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const savedViewsCount = useMemo(
+    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView).length,
+    [savedViewsQuery.data],
+  );
+
+  const handleOpenAskDrawer = (): void => {
+    if (!isDesktop) {
+      setMobileNavOpen(false);
+      setQuickCaptureOpen(false);
+    }
+    setActiveRightRail("ask");
+  };
 
   return (
     <>
-      {hasOpenedCommand ? (
-        <Suspense fallback={null}>
-          <LazyGlobalCommandPalette
-            effectiveTheme={effectiveTheme}
-            onNewDocument={onOpenNewDocument}
-            onOpenAskDrawer={onOpenAskDrawer}
-            onOpenChange={onCommandOpenChange}
-            onQuickCapture={onOpenQuickCapture}
-            onToggleTheme={onToggleTheme}
-            open={commandOpen}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedQuickCapture ? (
-        <Suspense fallback={null}>
-          <LazyQuickCaptureDrawer
-            onOpenChange={onQuickCaptureOpenChange}
-            open={quickCaptureOpen}
-            prefill={quickCapturePrefill}
-            spaces={spaces}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedSpace ? (
-        <Suspense fallback={null}>
-          <LazyCreateSpaceDialog
-            defaultParentId={spaceDialog.defaultParentId}
-            editingSpace={spaceDialog.editingSpace}
-            onOpenChange={onSpaceDialogOpenChange}
-            open={spaceDialog.open}
-            spaces={spaces}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedSavedView ? (
-        <Suspense fallback={null}>
-          <LazySavedViewCreateDialog
-            existingCount={savedViewsCount}
-            onOpenChange={onSavedViewDialogOpenChange}
-            open={savedViewDialogOpen}
-            spaces={spaces}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedGarden ? (
-        <Suspense fallback={null}>
-          <LazyDigitalGardenDialog
-            onOpenChange={onGardenDialogOpenChange}
-            open={gardenDialog.open}
-            presetSource={gardenDialog.presetSource}
-          />
-        </Suspense>
-      ) : null}
-      {hasOpenedShortcuts ? (
-        <Suspense fallback={null}>
-          <LazyGlobalShortcutsDialog onOpenChange={onShortcutsOpenChange} open={shortcutsOpen} />
-        </Suspense>
-      ) : null}
-      <Dialog onOpenChange={onOnboardingOpenChange} open={onboardingOpen}>
+      <LazyDialogGate open={commandOpen}>
+        <LazyGlobalCommandPalette
+          effectiveTheme={effectiveTheme}
+          onNewDocument={() => navigation.openNewDocument?.()}
+          onOpenAskDrawer={handleOpenAskDrawer}
+          onOpenChange={setCommandOpen}
+          onQuickCapture={() => openQuickCapture()}
+          onToggleTheme={toggleLightDark}
+          open={commandOpen}
+        />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={quickCaptureOpen}>
+        <LazyQuickCaptureDrawer
+          onOpenChange={setQuickCaptureOpen}
+          open={quickCaptureOpen}
+          prefill={quickCapturePrefill}
+          spaces={spaces}
+        />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={spaceDialog.open}>
+        <LazyCreateSpaceDialog
+          defaultParentId={spaceDialog.defaultParentId}
+          editingSpace={spaceDialog.editingSpace}
+          onOpenChange={setSpaceDialogOpen}
+          open={spaceDialog.open}
+          spaces={spaces}
+        />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={savedViewDialogOpen}>
+        <LazySavedViewCreateDialog
+          existingCount={savedViewsCount}
+          onOpenChange={setSavedViewDialogOpen}
+          open={savedViewDialogOpen}
+          spaces={spaces}
+        />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={gardenDialog.open}>
+        <LazyDigitalGardenDialog
+          onOpenChange={setGardenDialogOpen}
+          open={gardenDialog.open}
+          presetSource={gardenDialog.presetSource}
+        />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={shortcutsOpen}>
+        <LazyGlobalShortcutsDialog onOpenChange={setShortcutsOpen} open={shortcutsOpen} />
+      </LazyDialogGate>
+
+      <LazyDialogGate open={dispatchDialogTarget !== null}>
+        <LazyDispatchAdeDialog
+          onClose={() => openDispatchAdeDialog(null)}
+          target={dispatchDialogTarget}
+        />
+      </LazyDialogGate>
+
+      <Dialog onOpenChange={setOnboardingOpen} open={onboardingOpen}>
         <DialogPopup className="max-w-2xl p-0" showCloseButton={false}>
           <DialogTitle className="sr-only">{t("library.onboarding.title")}</DialogTitle>
           <DialogDescription className="sr-only">{t("library.onboarding.subtitle")}</DialogDescription>
-          {hasOpenedOnboarding ? (
-            <Suspense fallback={null}>
-              <LazyOnboardingGuideCard
-                className="border-0 shadow-none"
-                forceVisible
-                onAfterDismiss={() => onOnboardingOpenChange(false)}
-                onNavigate={(to) => {
-                  onOnboardingOpenChange(false);
-                  onNavigateRoute(to);
-                }}
-                onOpenCommandPalette={() => {
-                  onOnboardingOpenChange(false);
-                  onCommandOpenChange(true);
-                }}
-                onOpenSettings={() => {
-                  onOnboardingOpenChange(false);
-                  onOpenSettings("appearance");
-                }}
-                variant="card"
-              />
-            </Suspense>
-          ) : null}
+          <LazyDialogGate open={onboardingOpen}>
+            <LazyOnboardingGuideCard
+              className="border-0 shadow-none"
+              forceVisible
+              onAfterDismiss={() => setOnboardingOpen(false)}
+              onNavigate={(to) => {
+                setOnboardingOpen(false);
+                if (to === "/daily") {
+                  void navigate({ to: "/daily" });
+                } else {
+                  void navigate({ to: "/library" });
+                }
+              }}
+              onOpenCommandPalette={() => {
+                setOnboardingOpen(false);
+                setCommandOpen(true);
+              }}
+              onOpenSettings={() => {
+                setOnboardingOpen(false);
+                openSettingsModal("appearance");
+              }}
+              variant="card"
+            />
+          </LazyDialogGate>
         </DialogPopup>
       </Dialog>
+
       <SettingsModal
         initialSection={settingsModalSection}
-        onOpenChange={onSettingsModalOpenChange}
+        onOpenChange={setSettingsModalOpen}
         open={settingsModalOpen}
       />
+
       <AlertDialog
         onOpenChange={(nextOpen) => {
-          if (!nextOpen && !leavingSavePending) {
-            onKeepEditing();
+          if (!nextOpen && !unsavedBlocker.leavingSavePending) {
+            unsavedBlocker.onKeepEditing();
           }
         }}
-        open={blockerBlocked}
+        open={unsavedBlocker.blocked}
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("document.unsavedDialogTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {unsavedConfirmMessage || t("document.unsavedConfirmMessage")}
+              {unsavedBlocker.confirmMessage || t("document.unsavedConfirmMessage")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <Button
-              disabled={leavingSavePending}
-              onClick={onKeepEditing}
+              disabled={unsavedBlocker.leavingSavePending}
+              onClick={unsavedBlocker.onKeepEditing}
               variant="outline"
             >
               {t("document.unsavedActionKeepEditing")}
             </Button>
             <Button
-              disabled={leavingSavePending}
-              onClick={onDiscardAndLeave}
+              disabled={unsavedBlocker.leavingSavePending}
+              onClick={unsavedBlocker.onDiscardAndLeave}
               variant="destructive-outline"
             >
               {t("document.unsavedActionDiscard")}
             </Button>
-            {hasSaveAndLeave ? (
-              <Button loading={leavingSavePending} onClick={onSaveAndLeave}>
+            {unsavedBlocker.hasSaveAndLeave ? (
+              <Button loading={unsavedBlocker.leavingSavePending} onClick={unsavedBlocker.onSaveAndLeave}>
                 {t("document.unsavedActionSaveAndLeave")}
               </Button>
             ) : null}

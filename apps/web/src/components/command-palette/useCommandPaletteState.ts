@@ -23,7 +23,6 @@ import {
   type CommandSearchMode,
 } from "./CommandPalette.tsx";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
-import type { DispatchAdeTarget } from "../../features/shell/DispatchAdeDialog.tsx";
 import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
@@ -57,10 +56,11 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
   const queryClient = useQueryClient();
   const isDesktopViewport = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
 
+  const openSplitDocument = useWorkspaceShellStore((s) => s.openSplitDocument);
+  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
   const [query, setQuery] = useState("");
   const [debouncedQuery] = useDebounceValue(open ? query.trim() : "", 180);
   const [searchMode, setSearchMode] = useState<CommandSearchMode>("hybrid");
-  const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
   const [lockedSpaceId, setLockedSpaceId] = useState<SpaceId | null>(null);
   const [quickTagFilter, setQuickTagFilter] = useState<string | null>(null);
   const [recentVisitsVersion, setRecentVisitsVersion] = useState(0);
@@ -487,7 +487,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     (documentId: DocumentId) => {
       recordRecentDocVisit(documentId);
       setRecentVisitsVersion((v) => v + 1);
-      useWorkspaceShellStore.getState().openSplitDocument(documentId);
+      openSplitDocument(documentId);
       if (isDesktopViewport) {
         return;
       }
@@ -495,7 +495,7 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
         void navigate({ to: "/docs/$docId", params: { docId: documentId } });
       }
     },
-    [isDesktopViewport, navigate, pathname],
+    [isDesktopViewport, navigate, openSplitDocument, pathname],
   );
 
   const handleDispatchAde = useCallback(
@@ -510,13 +510,13 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
       } else {
         void navigate({ to: "/docs/$docId", params: { docId: documentId } });
       }
-      setDispatchTarget({
+      openDispatchAdeDialog({
         documentId,
         documentTitle: existingDoc?.title ?? title,
         excerpt: existingDoc?.excerpt || title,
       });
     },
-    [docById, navigate],
+    [docById, navigate, openDispatchAdeDialog],
   );
 
   const scopeLockChip = useMemo<CommandPaletteScopeLockChip | null>(() => {
@@ -595,8 +595,6 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
     debouncedQuery,
     searchMode,
     setSearchMode,
-    dispatchTarget,
-    setDispatchTarget,
     lockedSpace,
     lockedSpaceId,
     setLockedSpaceId,
