@@ -38,7 +38,9 @@ export function useAnchoredFloatingPosition(
         strategy: "fixed",
         placement,
         middleware: [offset(6), flip({ padding }), shift({ padding })],
-      }).then(({ x, y }) => setCoords({ x, y }));
+      })
+        .then(({ x, y }) => setCoords({ x, y }))
+        .catch(() => {});
     };
 
     update();

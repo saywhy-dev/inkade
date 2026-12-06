@@ -32,7 +32,7 @@ import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { LockIcon } from "@solar-icons/react/linear/lock";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { formatAgendaWeekRange, formatDailyHeading, shiftDailyDate } from "../shell/dates.ts";
 import { AgendaAnytimeRail } from "./AgendaAnytimeRail.tsx";
@@ -192,6 +192,7 @@ export function TasksAgendaView({
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
   const isLgUp = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const calendarRef = useRef<CalendarRef | null>(null);
+  const calendarContainerRef = useRef<HTMLDivElement | null>(null);
   const anytimeRef = useRef<HTMLDivElement | null>(null);
   const [activeDate, setActiveDate] = useState(todayDate);
   const [calendarView, setCalendarView] = useState<AgendaCalendarViewType>("timeGridDay");
@@ -222,6 +223,36 @@ export function TasksAgendaView({
       });
     }
   };
+
+  useEffect(() => {
+    const container = calendarContainerRef.current;
+    if (!container) return;
+    const ensureFocusableScrollers = () => {
+      for (const el of container.querySelectorAll<HTMLElement>("div")) {
+        const style = window.getComputedStyle(el);
+        const scrollable =
+          ((style.overflowY === "auto" || style.overflowY === "scroll") &&
+            el.scrollHeight > el.clientHeight) ||
+          ((style.overflowX === "auto" || style.overflowX === "scroll") &&
+            el.scrollWidth > el.clientWidth);
+        if (scrollable && el.tabIndex < 0) {
+          const existingFocusable = el.querySelector<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          );
+          if (!existingFocusable) {
+            const cell = el.querySelector<HTMLElement>('[role="cell"], [role="gridcell"], td, th');
+            if (cell) {
+              cell.tabIndex = 0;
+            } else if (!el.closest('[role="grid"], [role="rowgroup"], [role="table"]')) {
+              el.tabIndex = 0;
+            }
+          }
+        }
+      }
+    };
+    const rafId = window.requestAnimationFrame(ensureFocusableScrollers);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [calendarView, isLgUp, isMdUp, activeDate]);
 
   return (
     <div
@@ -257,7 +288,10 @@ export function TasksAgendaView({
         />
         {!isMdUp && <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">{t("tasks.agendaTapHint")}</p>}
         <SelectedExternalEventBanner onClose={() => setSelectedExternal(null)} selectedExternal={selectedExternal} />
-        <div className="inkade-fc-container min-w-0 p-2 sm:p-3 lg:min-h-0 lg:flex-1">
+        <div
+          className="inkade-fc-container min-w-0 p-2 sm:p-3 lg:min-h-0 lg:flex-1"
+          ref={calendarContainerRef}
+        >
           <Calendar
             allDaySlot
             allDayText={t("tasks.agendaAllDayShort")}

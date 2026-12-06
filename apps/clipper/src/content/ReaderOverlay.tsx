@@ -108,6 +108,8 @@ export function ReaderOverlay({
     setSaving(true);
     try {
       await onClip(article);
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setSaving(false);
     }

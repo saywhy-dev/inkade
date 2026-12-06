@@ -18,7 +18,7 @@ export const TASK_PRIORITY_STYLES: Readonly<Record<TaskPriority, TaskPrioritySty
     iconClass: "text-red-500 dark:text-red-400",
     dotClass: "bg-red-500",
     pillClass:
-      "bg-red-500/10 text-red-600 dark:bg-red-500/15 dark:text-red-400",
+      "bg-red-500/10 text-red-700 dark:bg-red-500/15 dark:text-red-400",
   },
   p2: {
     iconClass: "text-amber-600 dark:text-warning",

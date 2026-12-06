@@ -173,6 +173,9 @@ export function DailyFocusRail({
                         >
                           <div className="mt-0.5 shrink-0">
                             <Checkbox
+                              aria-label={t("daily.completeTaskAria", {
+                                title: task.contentText || t("common.untitled"),
+                              })}
                               checked={false}
                               onCheckedChange={(checked) =>
                                 updateNodeMutation.mutate({

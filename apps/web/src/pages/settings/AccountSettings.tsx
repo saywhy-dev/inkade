@@ -39,9 +39,13 @@ export function AccountSettings(): React.ReactElement {
   };
 
   const handleSignOut = async (): Promise<void> => {
-    await signOutSession();
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+    try {
+      await signOutSession();
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+    } catch {
+      // Session cleanup failure should not leak an unhandled rejection.
+    }
   };
 
   const data = whoamiQuery.data;

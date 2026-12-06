@@ -472,7 +472,11 @@ export function SpaceSchemaEditor({
     }
     setRowErrors({});
     const normalized = drafts.map((d, idx) => toFieldDefinition(d, idx));
-    await onSave(normalized);
+    try {
+      await onSave(normalized);
+    } catch {
+      // Failure toast is handled by the caller's mutation onError handler.
+    }
   };
 
   return (

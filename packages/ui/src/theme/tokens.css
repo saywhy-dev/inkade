@@ -212,7 +212,7 @@
   --success-text: var(--color-emerald-700);
   --warning: var(--color-amber-500);
   --warning-foreground: #ffffff;
-  --warning-text: var(--color-amber-700);
+  --warning-text: var(--color-amber-800);
 
   /* Code & Warm Paper Reading Surface */
   --code: #f8f8f9;

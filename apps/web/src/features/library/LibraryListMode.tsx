@@ -159,7 +159,7 @@ export function LibraryListMode({
               return (
                 <MasterListRow
                   as="div"
-                  className="absolute top-0 left-0 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="absolute top-0 left-0"
                   data-index={virtualRow.index}
                   density={isCompact ? "compact" : "comfortable"}
                   elementRef={(el) => {
@@ -168,33 +168,30 @@ export function LibraryListMode({
                     else itemRefs.current.delete(doc.id);
                   }}
                   key={doc.id}
-                  onClick={handleSelectRow}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.currentTarget.click();
-                    }
-                  }}
-                  role="button"
                   selected={isSelected && !isBulkSelected && !isSplitActive}
                   style={{
                     transform: `translateY(${virtualRow.start}px)`,
                   }}
-                  tabIndex={0}
                   tone={rowTone}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="line-clamp-2 min-w-0 flex-1 text-sm font-semibold leading-snug text-foreground">
+                    <button
+                      className="line-clamp-2 min-w-0 flex-1 cursor-pointer text-left text-sm font-semibold leading-snug text-foreground focus-visible:outline-none after:absolute after:inset-0 after:z-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-ring"
+                      onClick={handleSelectRow}
+                      type="button"
+                    >
                       {doc.title}
-                    </span>
+                    </button>
                     <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
                       {doc.unreadAgentUpdate && (
-                        <span
-                          aria-label={t("library.unreadAgentUpdate")}
-                          className="size-2 rounded-full bg-primary animate-pulse"
-                          title={t("library.unreadAgentUpdate")}
-                        />
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="size-2 rounded-full bg-primary animate-pulse"
+                            title={t("library.unreadAgentUpdate")}
+                          />
+                          <span className="sr-only">{t("library.unreadAgentUpdate")}</span>
+                        </>
                       )}
                       {doc.pinned && (
                         <PinIcon className="size-3 text-amber-500 dark:text-warning" />
@@ -212,7 +209,7 @@ export function LibraryListMode({
                   )}
 
                   <div
-                    className="relative mt-0.5 flex min-h-6 items-center justify-between gap-2 text-[11px] text-muted-foreground"
+                    className="relative z-10 mt-0.5 flex min-h-6 items-center justify-between gap-2 text-[11px] text-muted-foreground"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -220,8 +217,9 @@ export function LibraryListMode({
                         <MenuTrigger
                           render={
                             <button
-                              aria-label={t("library.quickMoveSpaceAria")}
+                              aria-label={`${space?.name ?? kindLabels[doc.kind]} — ${t("library.quickMoveSpaceAria")}`}
                               className="inline-flex max-w-28 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-muted"
+                              title={t("library.quickMoveSpaceAria")}
                               type="button"
                             />
                           }

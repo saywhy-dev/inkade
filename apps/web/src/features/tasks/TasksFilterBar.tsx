@@ -344,10 +344,12 @@ export function TasksFilterBar({
                       e.preventDefault();
                       const clean = saveNameDraft.trim();
                       if (!clean || createSavedViewPending) return;
-                      void onCreateSavedView(clean).then(() => {
-                        setSaveNameDraft("");
-                        setSavePopoverOpen(false);
-                      });
+                      void onCreateSavedView(clean)
+                        .then(() => {
+                          setSaveNameDraft("");
+                          setSavePopoverOpen(false);
+                        })
+                        .catch(() => {});
                     }}
                   >
                     <Input

@@ -2,7 +2,7 @@ import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/c
 import FileHandler from "@tiptap/extension-file-handler";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
-import { TableCell, TableHeader, TableKit } from "@tiptap/extension-table";
+import { TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-table";
 import TaskList from "@tiptap/extension-task-list";
 import Typography from "@tiptap/extension-typography";
 import { Markdown } from "@tiptap/markdown";
@@ -28,6 +28,18 @@ import { InkadeSpeakerNoteExtension } from "./speaker-note.ts";
 import { InkadeTaskItem } from "./task-item.ts";
 import { InkadeToggleExtension } from "./toggle.ts";
 import { InkadeWikilinkExtension } from "./wikilink.ts";
+
+class FocusableTableView extends TableView {
+  constructor(
+    node: ConstructorParameters<typeof TableView>[0],
+    cellMinWidth: number,
+    view?: ConstructorParameters<typeof TableView>[2],
+    HTMLAttributes?: Record<string, unknown>,
+  ) {
+    super(node, cellMinWidth, view, HTMLAttributes);
+    this.dom.tabIndex = 0;
+  }
+}
 
 function buildInkadeTableCellAttributes() {
   return {
@@ -147,6 +159,7 @@ export function createArticleEditorExtensions({
     TableKit.configure({
       table: {
         resizable: true,
+        View: FocusableTableView,
       },
       tableCell: false,
       tableHeader: false,

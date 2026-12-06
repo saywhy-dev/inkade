@@ -385,9 +385,13 @@ export const enUS: InkadeTranslationSchema = {
     composeAdeHideAction: "Hide Agent",
     weekStripAria: "Weekly date quick switcher",
     jumpToToday: "Today",
+    completeTaskAria: "Complete task: {{title}}",
   },
   outline: {
     defaultTitle: "Outline",
+    editorAria: "Outline editor",
+    todoMarkCompleteAria: "Mark task complete",
+    todoMarkIncompleteAria: "Mark task incomplete",
     rolloverBanner: "{{count}} unfinished todo(s) from yesterday",
     rolloverAll: "Roll over all",
     rolloverSelect: "Select items",
@@ -606,6 +610,8 @@ export const enUS: InkadeTranslationSchema = {
     typographyPanelTitle: "Typography & Paper",
     typographyReset: "Reset",
     typographySampleGlyph: "Aa",
+    taskCheckboxCheckedAria: "Completed task item",
+    taskCheckboxUncheckedAria: "Incomplete task item",
   },
   publicShare: {
     readingProgressAria: "Reading progress ({{percent}}%)",
@@ -883,6 +889,7 @@ export const enUS: InkadeTranslationSchema = {
     contextConvertToTask: "Convert to task",
     contextExtractSelection: "Extract selection to doc",
     adeProgressStepsCount: "{{done}}/{{total}} steps",
+    composerAria: "Rich text composer",
   },
   diff: {
     defaultOldLabel: "Previous",
@@ -1526,6 +1533,7 @@ export const enUS: InkadeTranslationSchema = {
     emptyDesc: "Create todos in any outline with /todo or ⌘Enter to track them here.",
     rescheduledToast: "Task moved to today's outline",
     rescheduleFailed: "Failed to reschedule task",
+    detailSaveFailed: "Failed to update task",
     jumpToContext: "Jump to context",
     dispatchAde: "Dispatch ADE",
     toggleFailed: "Failed to update task",

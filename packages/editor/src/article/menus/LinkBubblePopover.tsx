@@ -102,10 +102,14 @@ export function LinkBubblePopover({
 
   const handleCopy = async (): Promise<void> => {
     if (!href) return;
-    const ok = await copyToClipboard(href);
-    if (ok) {
-      setCopied(true);
-      scheduleResetCopied();
+    try {
+      const ok = await copyToClipboard(href);
+      if (ok) {
+        setCopied(true);
+        scheduleResetCopied();
+      }
+    } catch {
+      // Ignore clipboard failures.
     }
   };
 

@@ -470,6 +470,8 @@ export function PdfStudyViewer({
       });
       window.getSelection()?.removeAllRanges();
       setPendingSel(null);
+    } catch {
+      // Caller mutation surfaces error feedback; keep selection open so user can retry.
     } finally {
       setSubmittingSelection(false);
     }

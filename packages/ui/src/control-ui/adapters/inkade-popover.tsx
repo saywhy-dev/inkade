@@ -37,6 +37,7 @@ export function PopoverPopup({
 }: PopoverPopupProps): React.ReactElement {
   return (
     <CuPopoverContent
+      data-inkade-slot="popover-popup"
       {...props}
       className={cn(
         tooltipStyle && "w-fit text-balance text-xs shadow-[var(--shadow-raised)]",

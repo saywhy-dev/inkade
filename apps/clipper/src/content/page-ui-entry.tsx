@@ -103,12 +103,16 @@ function PageUiRoot({
 
   const clipArticle = useCallback(
     async (article: ExtractedArticle) => {
-      await runPageAction({
-        message: { type: "INKADE_UI_CLIP_ARTICLE", article },
-        errorKey: "clipper.clipFailed",
-        t,
-        pushToast,
-      });
+      try {
+        await runPageAction({
+          message: { type: "INKADE_UI_CLIP_ARTICLE", article },
+          errorKey: "clipper.clipFailed",
+          t,
+          pushToast,
+        });
+      } catch {
+        // runPageAction already surfaces error toasts.
+      }
     },
     [pushToast, t],
   );
@@ -285,27 +289,29 @@ function mountPageUi(): void {
     else queuedActions.push(fn);
   };
 
-  void loadClipperSettings().then((initial) => {
-    initInkadeI18n(initial.locale);
-    createRoot(container).render(
-      <InkadeI18nProvider>
-        <PageUiRoot
-          initialFloatingToolbar={initial.showFloatingToolbar}
-          initialHighlightColor={initial.highlightColor}
-          initialReaderFontSize={initial.readerFontSize}
-          initialReaderTheme={initial.readerTheme}
-          onBindHandles={(bound) => {
-            handles = bound;
-            while (queuedActions.length > 0) {
-              const fn = queuedActions.shift();
-              fn?.(bound);
-            }
-          }}
-          shadowRoot={shadow}
-        />
-      </InkadeI18nProvider>,
-    );
-  });
+  void loadClipperSettings()
+    .then((initial) => {
+      initInkadeI18n(initial.locale);
+      createRoot(container).render(
+        <InkadeI18nProvider>
+          <PageUiRoot
+            initialFloatingToolbar={initial.showFloatingToolbar}
+            initialHighlightColor={initial.highlightColor}
+            initialReaderFontSize={initial.readerFontSize}
+            initialReaderTheme={initial.readerTheme}
+            onBindHandles={(bound) => {
+              handles = bound;
+              while (queuedActions.length > 0) {
+                const fn = queuedActions.shift();
+                fn?.(bound);
+              }
+            }}
+            shadowRoot={shadow}
+          />
+        </InkadeI18nProvider>,
+      );
+    })
+    .catch(() => {});
 
   const ext = getWebExt();
   ext?.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {

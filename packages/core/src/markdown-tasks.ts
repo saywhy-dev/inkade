@@ -38,6 +38,7 @@ export interface MarkdownTaskSelector {
 
 export interface MarkdownTaskPatch {
   readonly title?: string | undefined;
+  readonly contentMarkdown?: string | undefined;
   readonly completed?: boolean | undefined;
   readonly priority?: TaskPriority | null | undefined;
   readonly scheduledDate?: string | null | undefined;
@@ -352,6 +353,23 @@ function buildMetadataSuffix(fields: {
   return tokens;
 }
 
+export function findMatchingMarkdownTask(
+  tasks: readonly ExtractedMarkdownTask[],
+  selector: MarkdownTaskSelector,
+): ExtractedMarkdownTask | undefined {
+  return (
+    (selector.blockKey
+      ? tasks.find((task) => task.blockKey === selector.blockKey)
+      : undefined) ??
+    (selector.lineIndex !== undefined && selector.lineIndex !== null
+      ? tasks.find((task) => task.lineIndex === selector.lineIndex)
+      : undefined) ??
+    (selector.title
+      ? tasks.find((task) => task.title.toLowerCase() === selector.title?.trim().toLowerCase())
+      : undefined)
+  );
+}
+
 /**
  * Updates a single GFM task list item line in-place while leaving every other line byte-identical.
  */
@@ -361,16 +379,7 @@ export function updateMarkdownTaskLine(
   patch: MarkdownTaskPatch,
 ): { readonly markdown: string; readonly updatedTask: ExtractedMarkdownTask } | null {
   const tasks = extractMarkdownTasks(markdown);
-  const target =
-    (selector.blockKey
-      ? tasks.find((task) => task.blockKey === selector.blockKey)
-      : undefined) ??
-    (selector.lineIndex !== undefined && selector.lineIndex !== null
-      ? tasks.find((task) => task.lineIndex === selector.lineIndex)
-      : undefined) ??
-    (selector.title
-      ? tasks.find((task) => task.title.toLowerCase() === selector.title?.trim().toLowerCase())
-      : undefined);
+  const target = findMatchingMarkdownTask(tasks, selector);
 
   if (!target) return null;
 
@@ -387,8 +396,16 @@ export function updateMarkdownTaskLine(
   const prefixStart = lineMatch[1] ?? "- [";
   const prefixEnd = lineMatch[3] ?? "] ";
   const nextCompleted = patch.completed ?? target.completed;
+  const trimmedMarkdown = patch.contentMarkdown?.trim();
+  const trimmedTitle = patch.title?.trim();
   const nextBody =
-    patch.title !== undefined ? patch.title.trim() || target.bodyMarkdown : target.bodyMarkdown;
+    patch.contentMarkdown !== undefined
+      ? trimmedMarkdown || target.bodyMarkdown
+      : patch.title !== undefined
+        ? trimmedTitle && trimmedTitle !== target.title.trim()
+          ? trimmedTitle
+          : target.bodyMarkdown
+        : target.bodyMarkdown;
   const nextScheduledDate =
     patch.scheduledDate !== undefined ? patch.scheduledDate : target.scheduledDate;
   const nextScheduledStartMin =

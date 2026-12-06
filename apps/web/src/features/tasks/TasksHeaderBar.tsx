@@ -114,7 +114,7 @@ export function TasksHeaderBar({
             {!isReadOnly && (
               <Button
                 aria-expanded={quickAddExpanded}
-                aria-label={t("tasks.quickAddToggleAria")}
+                aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
                 className="min-w-[4.25rem] justify-center"
                 onClick={onToggleQuickAdd}
                 size="sm"

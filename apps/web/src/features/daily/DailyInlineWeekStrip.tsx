@@ -73,7 +73,7 @@ export function DailyInlineWeekStrip({
             onClick={() => onSelectDate(day.dateStr)}
             type="button"
           >
-            <span className="hidden text-[11px] opacity-80 sm:inline">{day.weekday}</span>
+            <span className="hidden text-[11px] sm:inline">{day.weekday}</span>
             <span className="font-mono text-xs tabular-nums">{day.dayNumber}</span>
             {day.isToday && (
               <span

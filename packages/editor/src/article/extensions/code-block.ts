@@ -91,6 +91,7 @@ function createShikiHighlightPlugin(options: {
           .setMeta("addToHistory", false);
         activeView.dispatch(tr);
       })
+      .catch(() => {})
       .finally(() => {
         pendingBlockLoads.delete(dedupeKey);
       });

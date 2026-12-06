@@ -152,4 +152,35 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
     expect(removed!.removedTask.title).toBe("Recover after fence");
     expect(removed!.markdown).not.toContain("Recover after fence");
   });
+
+  test("preserves inline Markdown when plain title is echoed back alongside metadata changes", () => {
+    const markdown =
+      "- [ ] **Bold task** `code` [[Wiki]] [link](https://example.com) !p1\n";
+    const [extracted] = extractMarkdownTasks(markdown);
+    expect(extracted).toBeDefined();
+    expect(extracted!.title).toBe("Bold task code [[Wiki]] link");
+    expect(extracted!.bodyMarkdown).toBe(
+      "**Bold task** `code` [[Wiki]] [link](https://example.com)",
+    );
+
+    // Echoing stripped plaintext title (e.g., MCP upsert_task) must not clobber inline Markdown
+    const echoed = updateMarkdownTaskLine(
+      markdown,
+      { blockKey: extracted!.blockKey },
+      { title: extracted!.title, dueDate: "2026-12-29" },
+    );
+    expect(echoed?.markdown.trim()).toBe(
+      "- [ ] **Bold task** `code` [[Wiki]] [link](https://example.com) ⏳2026-12-29 !p1",
+    );
+
+    // Explicit contentMarkdown update from rich composer preserves edited Markdown verbatim
+    const edited = updateMarkdownTaskLine(
+      echoed!.markdown,
+      { blockKey: extracted!.blockKey },
+      { contentMarkdown: "**Bold task**! `code` [[Wiki]] [link](https://example.com)" },
+    );
+    expect(edited?.markdown.trim()).toBe(
+      "- [ ] **Bold task**! `code` [[Wiki]] [link](https://example.com) ⏳2026-12-29 !p1",
+    );
+  });
 });

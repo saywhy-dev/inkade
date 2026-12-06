@@ -199,6 +199,7 @@ function HighlightNoteBody({
           </div>
         )}
         <RichMarkdownComposer
+          ariaLabel={t("reader.notePlaceholder")}
           autoFocus
           minRows={2}
           onCancel={onCancelEdit}

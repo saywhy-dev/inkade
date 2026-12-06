@@ -123,6 +123,8 @@ export function OfflineSyncSettings(): React.ReactElement {
       const count = next.dbNames?.length ?? 0;
       setVerifyMessage(t("settings.syncVerifyResult", { count }));
       showSuccessToast(t("settings.syncVerifyOkToast"));
+    } catch {
+      setVerifyMessage(t("settings.syncVerifyUnavailable"));
     } finally {
       setVerifying(false);
     }

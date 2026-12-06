@@ -1117,7 +1117,7 @@ export function useDailyMutations({
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
       inkadeNotifier.success(t("daily.scheduleUpdatedToast"));
     },
-    onError: (err) => inkadeNotifier.error(t("daily.batchSaveFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("tasks.rescheduleFailed"), err),
   });
 
   const { mutate: updateTaskScheduleBaseMutate, mutateAsync: updateTaskScheduleBaseMutateAsync } =

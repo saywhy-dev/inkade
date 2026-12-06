@@ -152,7 +152,7 @@ export function ThinkingIndicator({
 
       {showTimer ? (
         <span
-          className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/80"
+          className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground"
           data-slot="thinking-indicator-timer"
           style={{ fontVariantNumeric: "tabular-nums" }}
         >

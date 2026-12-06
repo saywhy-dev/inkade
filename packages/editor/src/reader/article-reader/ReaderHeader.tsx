@@ -207,6 +207,7 @@ export function ReaderHeader({
         "flex flex-wrap items-start justify-between gap-3",
         hideTitleHeader ? "mb-3" : "mb-6 border-b pb-4",
       )}
+      data-slot="reader-header"
     >
       {showLeftSection && (
         <div className="flex min-w-0 flex-1 flex-col gap-2">

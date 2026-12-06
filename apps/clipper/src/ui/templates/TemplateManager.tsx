@@ -75,12 +75,14 @@ export function TemplateManager({ client }: TemplateManagerProps) {
   const watchedValues = useWatch({ control: form.control });
 
   useEffect(() => {
-    void loadStoredClipperTemplates().then((stored) => {
-      if (stored && stored.length > 0) {
-        setTemplates(stored);
-        setSelectedId(stored[0]!.id);
-      }
-    });
+    void loadStoredClipperTemplates()
+      .then((stored) => {
+        if (stored && stored.length > 0) {
+          setTemplates(stored);
+          setSelectedId(stored[0]!.id);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -98,9 +100,9 @@ export function TemplateManager({ client }: TemplateManagerProps) {
 
   const handleSaveSelected = async (): Promise<boolean> => {
     if (!selected) return false;
-    const valid = await form.trigger();
-    if (!valid) return false;
     try {
+      const valid = await form.trigger();
+      if (!valid) return false;
       const updated = buildDraftTemplateFromValues(selected, getFormValues());
       if (!updated) return false;
       await persistList(templates.map((item) => (item.id === updated.id ? updated : item)));
@@ -123,37 +125,49 @@ export function TemplateManager({ client }: TemplateManagerProps) {
   };
 
   const handleCreateTemplate = async () => {
-    const newTpl = clipperTemplateSchema.parse({
-      id: `tpl_custom_${Date.now().toString(36)}`,
-      name: t("clipper.templateNewBtn"),
-      description: "",
-      enabled: true,
-      priority: 10,
-      triggers: [],
-      behavior: "create",
-      titleTemplate: "{{title}}",
-      contentTemplate: "{{content}}",
-      tagsTemplate: "clip",
-      properties: [],
-      appendToDaily: false,
-      dailyLineTemplate: "- [[{{title}}]] ({{url}})",
-    });
-    await persistList([...templates, newTpl]);
-    setSelectedId(newTpl.id);
+    try {
+      const newTpl = clipperTemplateSchema.parse({
+        id: `tpl_custom_${Date.now().toString(36)}`,
+        name: t("clipper.templateNewBtn"),
+        description: "",
+        enabled: true,
+        priority: 10,
+        triggers: [],
+        behavior: "create",
+        titleTemplate: "{{title}}",
+        contentTemplate: "{{content}}",
+        tagsTemplate: "clip",
+        properties: [],
+        appendToDaily: false,
+        dailyLineTemplate: "- [[{{title}}]] ({{url}})",
+      });
+      await persistList([...templates, newTpl]);
+      setSelectedId(newTpl.id);
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const handleDeleteSelected = async () => {
     if (!selected || templates.length <= 1) return;
-    const next = templates.filter((tpl) => tpl.id !== selected.id);
-    await persistList(next);
-    setSelectedId(next[0]?.id ?? "");
+    try {
+      const next = templates.filter((tpl) => tpl.id !== selected.id);
+      await persistList(next);
+      setSelectedId(next[0]?.id ?? "");
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const handleResetBuiltins = async () => {
-    const defaults = BUILTIN_CLIPPER_TEMPLATES.map((tpl) => ({ ...tpl }));
-    await persistList(defaults);
-    setSelectedId(defaults[0]?.id ?? "");
-    setNotice({ kind: "success", text: t("clipper.templateResetSuccess") });
+    try {
+      const defaults = BUILTIN_CLIPPER_TEMPLATES.map((tpl) => ({ ...tpl }));
+      await persistList(defaults);
+      setSelectedId(defaults[0]?.id ?? "");
+      setNotice({ kind: "success", text: t("clipper.templateResetSuccess") });
+    } catch (err) {
+      setNotice({ kind: "error", text: err instanceof Error ? err.message : String(err) });
+    }
   };
 
   const handleExportJson = () => {
@@ -255,12 +269,14 @@ export function TemplateManager({ client }: TemplateManagerProps) {
         isDirty={isDirty}
         onCancelSwitch={() => setPendingSwitchId(null)}
         onConfirmSaveAndSwitch={() => {
-          void handleSaveSelected().then((ok) => {
-            if (ok && pendingSwitchId) {
-              setSelectedId(pendingSwitchId);
-              setPendingSwitchId(null);
-            }
-          });
+          void handleSaveSelected()
+            .then((ok) => {
+              if (ok && pendingSwitchId) {
+                setSelectedId(pendingSwitchId);
+                setPendingSwitchId(null);
+              }
+            })
+            .catch(() => {});
         }}
         onCreateTemplate={() => void handleCreateTemplate()}
         onDiscardAndSwitch={() => {

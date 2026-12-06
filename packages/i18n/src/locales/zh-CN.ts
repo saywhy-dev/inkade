@@ -383,9 +383,13 @@ export const zhCN = {
     composeAdeHideAction: "收起 Agent",
     weekStripAria: "7 日快速切换条",
     jumpToToday: "回到今天",
+    completeTaskAria: "完成待办：{{title}}",
   },
   outline: {
     defaultTitle: "大纲",
+    editorAria: "大纲编辑器",
+    todoMarkCompleteAria: "标记待办为已完成",
+    todoMarkIncompleteAria: "取消待办完成状态",
     rolloverBanner: "昨日有 {{count}} 条未完成待办",
     rolloverAll: "全部转入今日",
     rolloverSelect: "选择转入",
@@ -603,6 +607,8 @@ export const zhCN = {
     typographyPanelTitle: "排版与纸张",
     typographyReset: "恢复默认",
     typographySampleGlyph: "字Aa",
+    taskCheckboxCheckedAria: "已完成待办项",
+    taskCheckboxUncheckedAria: "未完成待办项",
   },
   publicShare: {
     readingProgressAria: "阅读进度（{{percent}}%）",
@@ -880,6 +886,7 @@ export const zhCN = {
     contextConvertToTask: "转为待办",
     contextExtractSelection: "拆出为新文章",
     adeProgressStepsCount: "{{done}}/{{total}} 步",
+    composerAria: "富文本输入框",
   },
   diff: {
     defaultOldLabel: "旧版本",
@@ -1520,6 +1527,7 @@ export const zhCN = {
     emptyDesc: "在大纲中输入 /todo 或按 ⌘Enter 创建待办，这里会自动跨全库汇总。",
     rescheduledToast: "已将待办转入今日大纲",
     rescheduleFailed: "改期失败",
+    detailSaveFailed: "更新待办失败",
     jumpToContext: "定位上下文",
     dispatchAde: "派发 ADE",
     toggleFailed: "更新待办状态失败",

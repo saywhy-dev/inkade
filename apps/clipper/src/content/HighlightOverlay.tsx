@@ -219,6 +219,8 @@ export function HighlightOverlay({
     setBusy(true);
     try {
       await onUpdateHighlight(activeGeom.highlight.id, { noteMarkdown: noteDraft });
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setBusy(false);
     }
@@ -229,6 +231,8 @@ export function HighlightOverlay({
     setBusy(true);
     try {
       await onUpdateHighlight(activeGeom.highlight.id, { color });
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setBusy(false);
     }
@@ -240,6 +244,8 @@ export function HighlightOverlay({
     try {
       await onDeleteHighlight(activeGeom.highlight);
       setActiveId(null);
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setBusy(false);
     }

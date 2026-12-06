@@ -209,9 +209,13 @@ export function AskInkadePanel({
         : mergedDocIds.length > scope.selectedDocIds.length && scope.contextMode === "documents"
           ? { ...scope, selectedDocIds: mergedDocIds }
           : scope;
-    if (await runAsk(livePrompt, effectiveScope)) {
-      setQuestion("");
-      composerRef.current?.clear();
+    try {
+      if (await runAsk(livePrompt, effectiveScope)) {
+        setQuestion("");
+        composerRef.current?.clear();
+      }
+    } catch {
+      // Stream errors are captured inside useAskStream state.
     }
   }, [attachedRouteDoc, runAsk, scope]);
 

@@ -224,6 +224,8 @@ export function SelectionToolbar({
       setState(null);
       setActivePopover("none");
       setNoteText("");
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setBusy(false);
     }
@@ -237,6 +239,8 @@ export function SelectionToolbar({
       setState(null);
       setActivePopover("none");
       setAdePrompt("");
+    } catch {
+      // Caller surfaces error feedback.
     } finally {
       setBusy(false);
     }

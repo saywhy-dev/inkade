@@ -28,13 +28,15 @@ export function usePageUiSettings({
     if (!ext?.storage?.onChanged) return;
     const onChanged = (changes: Record<string, unknown>, areaName: string) => {
       if ((areaName === "sync" || areaName === "local") && "inkade:clipper:settings" in changes) {
-        void loadClipperSettings().then((next) => {
-          initInkadeI18n(next.locale);
-          setFloatingToolbarEnabled(next.showFloatingToolbar);
-          setDefaultHighlightColor(next.highlightColor);
-          setReaderTheme(next.readerTheme);
-          setReaderFontSize(next.readerFontSize);
-        });
+        void loadClipperSettings()
+          .then((next) => {
+            initInkadeI18n(next.locale);
+            setFloatingToolbarEnabled(next.showFloatingToolbar);
+            setDefaultHighlightColor(next.highlightColor);
+            setReaderTheme(next.readerTheme);
+            setReaderFontSize(next.readerFontSize);
+          })
+          .catch(() => {});
       }
     };
     ext.storage.onChanged.addListener(onChanged);

@@ -97,7 +97,15 @@ export function ThreadBindingCard({
               value={binding.externalThreadId}
             />
             <Menu>
-              <MenuTrigger render={<Button size="icon-xs" variant="ghost" />}>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("common.moreActions")}
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              >
                 <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">

@@ -66,15 +66,21 @@ export default function NativeShellModalScreen(): React.ReactElement {
       if (ok) {
         showToast({ message: t("mobile.offline.retriedToast"), tone: "success" });
       }
+    } catch {
+      // Failure leaves the dead-letter row intact for retry.
     } finally {
       setBusyDeadLetterId(null);
     }
   };
 
   const handleCopyDeadLetter = async (item: OfflineQueuedMutation): Promise<void> => {
-    await Clipboard.setStringAsync(formatMobileDeadLetterMarkdown(item));
-    void triggerOutcomeHaptic(hapticsEnabled, "success");
-    showToast({ message: t("common.copied"), tone: "success" });
+    try {
+      await Clipboard.setStringAsync(formatMobileDeadLetterMarkdown(item));
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({ message: t("common.copied"), tone: "success" });
+    } catch {
+      // Ignore clipboard failures on restricted devices.
+    }
   };
 
   const handleDiscardDeadLetter = async (id: string): Promise<void> => {
@@ -85,13 +91,19 @@ export default function NativeShellModalScreen(): React.ReactElement {
       if (removed) {
         showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
       }
+    } catch {
+      // Failure preserves the dead-letter item so the user can retry.
     } finally {
       setBusyDeadLetterId(null);
     }
   };
 
   const handleSwitchServer = async () => {
-    await clearCredentials();
+    try {
+      await clearCredentials();
+    } catch {
+      // Proceed to clear in-memory session even if secure store cleanup fails.
+    }
     mobileQueryClient.clear();
     useAppStore.getState().clearConnection();
     router.replace("/connect");

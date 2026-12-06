@@ -194,7 +194,7 @@ export function SidebarViewsAndTagsSection({
         <div className="flex flex-col gap-1">
           <button
             aria-expanded={tagsExpanded}
-            aria-label={t("nav.toggleTagsAria")}
+            aria-label={`${t("nav.tags")} ${nestedTagTree.length} ${t("nav.toggleTagsAria")}`}
             className="flex w-full cursor-pointer items-center justify-between px-2.5 py-0.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground"
             onClick={onToggleTagsExpanded}
             type="button"

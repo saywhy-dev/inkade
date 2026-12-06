@@ -106,6 +106,11 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
         blocker.proceed();
         resetBypassFlagOnNextFrame();
       })
+      .catch(() => {
+        if (blocker.status === "blocked") {
+          blocker.reset();
+        }
+      })
       .finally(() => {
         setLeavingSavePending(false);
       });
@@ -364,13 +369,15 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     const unlisteners: Array<() => void> = [];
 
     const register = (maybePromise: Promise<() => void> | (() => void)) => {
-      void Promise.resolve(maybePromise).then((unlisten) => {
-        if (disposed) {
-          unlisten();
-        } else {
-          unlisteners.push(unlisten);
-        }
-      });
+      void Promise.resolve(maybePromise)
+        .then((unlisten) => {
+          if (disposed) {
+            unlisten();
+          } else {
+            unlisteners.push(unlisten);
+          }
+        })
+        .catch(() => {});
     };
 
     register(

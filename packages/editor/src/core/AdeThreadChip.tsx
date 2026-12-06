@@ -164,12 +164,12 @@ export function AdeThreadChip({
         />
         <HostBrandIcon className="size-3 shrink-0" kind={binding.adeKind} variant="mono" />
         <span className="shrink-0 font-semibold">{kindLabel}</span>
-        <span className="opacity-50">·</span>
+        <span aria-hidden="true" className="opacity-50">·</span>
         <span className="shrink-0">{statusLabel}</span>
         {binding.status === "running" && binding.progressSteps && binding.progressSteps.length > 0 && (
           <>
-            <span className="opacity-50">·</span>
-            <span className="shrink-0 font-mono text-[10.5px] opacity-85">
+            <span aria-hidden="true" className="opacity-50">·</span>
+            <span className="shrink-0 font-mono text-[10.5px]">
               {t("editor.adeProgressStepsCount", {
                 done: binding.progressSteps.filter((s) => s.status === "completed").length,
                 total: binding.progressSteps.length,
@@ -179,15 +179,18 @@ export function AdeThreadChip({
         )}
         {!compact && (
           <>
-            <span className="opacity-50">·</span>
-            <span className="truncate font-mono text-[11px] opacity-80">{relTime}</span>
+            <span aria-hidden="true" className="opacity-50">·</span>
+            <span className="truncate font-mono text-[11px]">{relTime}</span>
           </>
         )}
         {binding.unreadResult && (
-          <span
-            aria-label={t("adeChip.unreadResultAria")}
-            className="ml-0.5 size-1.5 shrink-0 rounded-full bg-info ring-2 ring-background"
-          />
+          <>
+            <span
+              aria-hidden="true"
+              className="ml-0.5 size-1.5 shrink-0 rounded-full bg-info ring-2 ring-background"
+            />
+            <span className="sr-only">{t("adeChip.unreadResultAria")}</span>
+          </>
         )}
       </PreviewCardTrigger>
 

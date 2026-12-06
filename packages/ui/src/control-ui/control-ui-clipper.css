@@ -130,7 +130,7 @@
   --success-foreground: #ffffff;
   --success-text: var(--color-emerald-700);
   --warning-foreground: #ffffff;
-  --warning-text: var(--color-amber-700);
+  --warning-text: var(--color-amber-800);
 }
 
 .dark [data-skin="inkade"],

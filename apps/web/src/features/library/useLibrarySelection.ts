@@ -73,11 +73,13 @@ function useStudioNavigation({
         return;
       }
       if (blocker.options?.onSaveAndLeave) {
-        void Promise.resolve(blocker.options.onSaveAndLeave()).then((ok) => {
-          if (!ok) return;
-          setViewMode(next);
-          setStudioDocId(null);
-        });
+        void Promise.resolve(blocker.options.onSaveAndLeave())
+          .then((ok) => {
+            if (!ok) return;
+            setViewMode(next);
+            setStudioDocId(null);
+          })
+          .catch(() => {});
         return;
       }
     }
@@ -95,9 +97,11 @@ function useStudioNavigation({
       const primaryDocId = studioDocId ?? selectedDocId;
       if (primaryDocId && primaryDocId !== doc.id) {
         if (studioDocId !== primaryDocId) {
-          void requestStudioDocChange(primaryDocId).then((ok) => {
-            if (ok) setSplitDocId(doc.id);
-          });
+          void requestStudioDocChange(primaryDocId)
+            .then((ok) => {
+              if (ok) setSplitDocId(doc.id);
+            })
+            .catch(() => {});
         } else {
           setSplitDocId(doc.id);
         }
@@ -115,9 +119,11 @@ function useStudioNavigation({
         const primaryDocId = studioDocId ?? selectedDocId;
         if (primaryDocId && primaryDocId !== doc.id) {
           if (studioDocId !== primaryDocId) {
-            void requestStudioDocChange(primaryDocId).then((ok) => {
-              if (ok) setSplitDocId(doc.id);
-            });
+            void requestStudioDocChange(primaryDocId)
+              .then((ok) => {
+                if (ok) setSplitDocId(doc.id);
+              })
+              .catch(() => {});
           } else {
             setSplitDocId(doc.id);
           }

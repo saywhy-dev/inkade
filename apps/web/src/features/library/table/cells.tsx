@@ -9,6 +9,7 @@ import {
   Button,
   Checkbox,
   cn,
+  DatePicker,
   Input,
   Menu,
   MenuItem,
@@ -214,7 +215,7 @@ function SchemaInlineTextInput({
           }
         }}
         size="sm"
-        type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+        type={field.type === "number" ? "number" : "text"}
         value={draft}
       />
     </div>
@@ -269,6 +270,23 @@ export function SchemaInlineCellEditor({
         raw={raw}
         readOnly={readOnly}
       />
+    );
+  }
+  if (field.type === "date") {
+    const dateValue = typeof raw === "string" ? raw : "";
+    return (
+      <div className="inline-flex items-center" onClick={(e) => e.stopPropagation()}>
+        <DatePicker
+          ariaLabel={field.label}
+          className="h-6 min-w-24 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:border-border/70 hover:bg-muted/60"
+          disabled={readOnly}
+          onChange={(next) => onSaveValue(next || undefined)}
+          placeholder="—"
+          size="xs"
+          testId={`schema-inline-date-${field.key}`}
+          value={dateValue}
+        />
+      </div>
     );
   }
   if (field.type === "url" && typeof raw === "string" && raw.trim() && !editing) {

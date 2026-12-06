@@ -195,11 +195,13 @@ export class SemanticSearchService {
       () => undefined,
     );
     this.docOpTails.set(key, cleanup);
-    void cleanup.then(() => {
-      if (this.docOpTails.get(key) === cleanup) {
-        this.docOpTails.delete(key);
-      }
-    });
+    void cleanup
+      .then(() => {
+        if (this.docOpTails.get(key) === cleanup) {
+          this.docOpTails.delete(key);
+        }
+      })
+      .catch(() => {});
     return next;
   }
 

@@ -10,7 +10,7 @@ import {
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { t as translate, useInkadeTranslation } from "@inkade/i18n";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
@@ -521,6 +521,10 @@ export const ProseMirrorOutlineEditor = forwardRef<
 
     const view = new EditorView(host, {
       state,
+      attributes: () => ({
+        role: "tree",
+        "aria-label": translate("outline.editorAria"),
+      }),
       editable: () => !latestRef.current.readOnly,
       nodeViews: {
         outlineItem: (node, v, getPos) =>
@@ -934,7 +938,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
           "[&_.ProseMirror:focus_[data-outline-paragraph][data-empty-hint]::before]:opacity-100",
           "[&_[data-outline-item]:only-child_[data-outline-paragraph][data-empty-hint]::before]:opacity-100",
           "[&[data-ime-composing='true']_[data-outline-paragraph]::before]:hidden",
-          "[&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:text-muted-foreground/75 [&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:line-through [&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:decoration-muted-foreground/45",
+          "[&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:text-muted-foreground [&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:line-through [&_[data-outline-item][data-checked='true']>.inkade-pm-content>[data-outline-paragraph]]:decoration-muted-foreground/45",
           "[&_[data-outline-note]]:mb-1 [&_[data-outline-note]]:border-l-2 [&_[data-outline-note]]:border-border/70 [&_[data-outline-note]]:pl-2 [&_[data-outline-note]]:text-xs [&_[data-outline-note]]:leading-relaxed [&_[data-outline-note]]:text-muted-foreground",
           "[&_.inkade-pm-content>[data-outline-item]]:mt-0.5 [&_.inkade-pm-content>[data-outline-item]]:[margin-left:calc(28px-var(--inkade-content-pad,62px))]",
         )}
@@ -944,7 +948,6 @@ export const ProseMirrorOutlineEditor = forwardRef<
         onMouseLeave={() => setHoverPreview(null)}
         onMouseOver={handleMouseOverEditor}
         ref={editorHostRef}
-        role="tree"
       />
 
       <OutlineMetaPortals
@@ -972,35 +975,43 @@ export const ProseMirrorOutlineEditor = forwardRef<
           onAddOrFocusNote={executeAddOrFocusNote}
           onClose={() => setNodeMenu(null)}
           onCopyBlockLink={(itemPos, nodeId) => {
-            void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
-              if (!nodeObj) return;
-              const deepLink = buildOutlineBlockDeepLink(documentId, nodeObj.id);
-              void navigator.clipboard?.writeText?.(deepLink).catch(() => {});
-              onCopyBlockLink?.(nodeObj.id, deepLink);
-            });
+            void ensurePersistedNode(itemPos, nodeId)
+              .then((nodeObj) => {
+                if (!nodeObj) return;
+                const deepLink = buildOutlineBlockDeepLink(documentId, nodeObj.id);
+                void navigator.clipboard?.writeText?.(deepLink).catch(() => {});
+                onCopyBlockLink?.(nodeObj.id, deepLink);
+              })
+              .catch(() => {});
           }}
           onCreateMirror={(itemPos, nodeId) => {
-            void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
-              if (!nodeObj) return;
-              setMirrorDialogState({ mode: "push", sourceNode: nodeObj });
-            });
+            void ensurePersistedNode(itemPos, nodeId)
+              .then((nodeObj) => {
+                if (!nodeObj) return;
+                setMirrorDialogState({ mode: "push", sourceNode: nodeObj });
+              })
+              .catch(() => {});
           }}
           onDefer={(itemPos, target, nodeId) => void executeDeferNode(itemPos, target, nodeId)}
           onDeleteNode={(itemPos, nodeId, sourceBindingId) =>
             executeProtectedDelete(itemPos, nodeId, sourceBindingId)
           }
           onDispatchToAde={(itemPos, nodeId) => {
-            void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
-              if (nodeObj) latestRef.current.onDispatchToAde?.(nodeObj);
-            });
+            void ensurePersistedNode(itemPos, nodeId)
+              .then((nodeObj) => {
+                if (nodeObj) latestRef.current.onDispatchToAde?.(nodeObj);
+              })
+              .catch(() => {});
           }}
           onPromoteToArticle={(itemPos, nodeId) => {
-            void ensurePersistedNode(itemPos, nodeId).then((nodeObj) => {
-              if (!nodeObj) return;
-              const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, nodeObj.id, { activeOnly: true }));
-              const subtree = latestRef.current.activeNodes.filter((n) => subtreeIds.has(n.id));
-              latestRef.current.onPromoteToArticle?.(nodeObj, subtree);
-            });
+            void ensurePersistedNode(itemPos, nodeId)
+              .then((nodeObj) => {
+                if (!nodeObj) return;
+                const subtreeIds = new Set(collectSubtreeIds(latestRef.current.activeNodes, nodeObj.id, { activeOnly: true }));
+                const subtree = latestRef.current.activeNodes.filter((n) => subtreeIds.has(n.id));
+                latestRef.current.onPromoteToArticle?.(nodeObj, subtree);
+              })
+              .catch(() => {});
           }}
           onToggleTodo={executeToggleTodo}
           onZoomIntoNode={(itemPos, nodeId) => {
@@ -1012,9 +1023,11 @@ export const ProseMirrorOutlineEditor = forwardRef<
               setFocusRootId(asOutlineNodeId(liveId));
               return;
             }
-            void ensurePersistedNode(livePos, liveId).then((nodeObj) => {
-              if (nodeObj) setFocusRootId(nodeObj.id);
-            });
+            void ensurePersistedNode(livePos, liveId)
+              .then((nodeObj) => {
+                if (nodeObj) setFocusRootId(nodeObj.id);
+              })
+              .catch(() => {});
           }}
           tomorrowPreviewDate={tomorrowPreviewDate}
         />

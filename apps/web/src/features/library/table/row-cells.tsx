@@ -38,11 +38,14 @@ export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.Rea
       <DocumentKindIcon kind={doc.kind} size="xs" />
       <span className="truncate font-medium text-foreground">{doc.title}</span>
       {doc.unreadAgentUpdate && (
-        <span
-          aria-label={t("library.unreadAgentUpdate")}
-          className="size-1.5 shrink-0 rounded-full bg-primary"
-          title={t("library.unreadAgentUpdate")}
-        />
+        <>
+          <span
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-full bg-primary"
+            title={t("library.unreadAgentUpdate")}
+          />
+          <span className="sr-only">{t("library.unreadAgentUpdate")}</span>
+        </>
       )}
       {doc.pinned && <PinIcon className="size-3 shrink-0 text-amber-500 dark:text-warning" />}
     </div>
@@ -67,14 +70,25 @@ export function SpaceMenuCell({
         <MenuTrigger
           render={
             <button
-              aria-label={t("library.quickMoveSpaceAria")}
+              aria-label={
+                space?.name
+                  ? `${space.name} — ${t("library.quickMoveSpaceAria")}`
+                  : t("library.quickMoveSpaceAria")
+              }
               className="inline-flex max-w-32 cursor-pointer items-center gap-1.5 rounded px-1.5 py-0.5 text-xs text-foreground/85 transition-colors hover:bg-muted"
+              title={t("library.quickMoveSpaceAria")}
               type="button"
             />
           }
         >
           <SpaceColorBadge color={space?.color} size="sm" />
-          <span className="truncate">{space?.name ?? "—"}</span>
+          {space?.name ? (
+            <span className="truncate">{space.name}</span>
+          ) : (
+            <span aria-hidden="true" className="truncate">
+              —
+            </span>
+          )}
         </MenuTrigger>
         <MenuPopup align="start">
           {activeSpaces.map((s) => (

@@ -111,9 +111,13 @@ export function StandaloneVoiceCaptureBar({
   );
 
   const handleStopAndSave = async () => {
-    const blob = await recorder.stopRecording();
-    if (blob) {
-      await submitBlob(blob);
+    try {
+      const blob = await recorder.stopRecording();
+      if (blob) {
+        await submitBlob(blob);
+      }
+    } catch (err) {
+      showErrorToast(t("voice.transcribeFailedToast"), err);
     }
   };
 
@@ -181,7 +185,12 @@ export function StandaloneVoiceCaptureBar({
             <Button
               disabled={submitting}
               onClick={() =>
-                void recorder.consumeRecoverableBlob().then((b) => (b ? submitBlob(b) : undefined))
+                void recorder
+                  .consumeRecoverableBlob()
+                  .then((b) => (b ? submitBlob(b) : undefined))
+                  .catch((err) => {
+                    showErrorToast(t("voice.transcribeFailedToast"), err);
+                  })
               }
               size="xs"
               type="button"

@@ -331,7 +331,17 @@ export function useTasksMutations({
     onSuccess: () => {
       invalidateTasksQueries();
     },
-    onError: (err) => notifier.error(t("tasks.rescheduleFailed"), err),
+    onError: (err, vars) => {
+      const isScheduleOnly =
+        vars.patch.scheduledDate !== undefined ||
+        vars.patch.scheduledStartMin !== undefined ||
+        vars.patch.scheduledSlot !== undefined ||
+        vars.patch.durationMin !== undefined;
+      notifier.error(
+        isScheduleOnly ? t("tasks.rescheduleFailed") : t("tasks.detailSaveFailed"),
+        err,
+      );
+    },
   });
 
   const batchUpdateMutation = useMutation({

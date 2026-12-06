@@ -19,6 +19,7 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import {
+  Checkbox,
   cn,
   PreviewCard,
   PreviewCardPopup,
@@ -247,10 +248,33 @@ function MarkdownTable({
   ...rest
 }: React.ComponentPropsWithoutRef<"table">): React.ReactElement {
   return (
-    <div className="inkade-table-wrap">
+    <div className="inkade-table-wrap" tabIndex={0}>
       <table {...rest}>{children}</table>
     </div>
   );
+}
+
+function MarkdownInput(
+  props: React.ComponentPropsWithoutRef<"input"> & { readonly node?: unknown },
+): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { node: _node, ...domProps } = props;
+  if (domProps.type === "checkbox") {
+    const label =
+      domProps["aria-label"] ??
+      (domProps.checked
+        ? t("reader.taskCheckboxCheckedAria")
+        : t("reader.taskCheckboxUncheckedAria"));
+    return (
+      <Checkbox
+        aria-label={label}
+        checked={Boolean(domProps.checked)}
+        className="mr-1.5 inline-flex align-middle"
+        disabled
+      />
+    );
+  }
+  return null;
 }
 
 function MarkdownAnchor({
@@ -450,6 +474,7 @@ const MARKDOWN_COMPONENTS = {
   pre: MarkdownPre,
   blockquote: MarkdownBlockquote,
   code: MarkdownCode,
+  input: MarkdownInput,
   table: MarkdownTable,
   a: MarkdownAnchor,
   details: MarkdownDetails,

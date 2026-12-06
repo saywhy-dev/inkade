@@ -444,9 +444,20 @@ export function QuickCapturePage({
     };
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      const queued = await queueLocally();
-      setSubmitting(false);
-      if (queued) return;
+      try {
+        const queued = await queueLocally();
+        setSubmitting(false);
+        if (queued) return;
+      } catch (error) {
+        setStatus({
+          kind: "error",
+          text: t("desktop.captureFailed", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        });
+        setSubmitting(false);
+        return;
+      }
     }
 
     try {
@@ -512,8 +523,12 @@ export function QuickCapturePage({
       setTagsCsv("");
     } catch (error) {
       if (isNetworkLikeError(error)) {
-        const queued = await queueLocally();
-        if (queued) return;
+        try {
+          const queued = await queueLocally();
+          if (queued) return;
+        } catch {
+          // Fall through to surface the capture error below.
+        }
       }
       setStatus({
         kind: "error",

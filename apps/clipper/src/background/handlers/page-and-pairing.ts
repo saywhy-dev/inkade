@@ -348,11 +348,15 @@ export function handlePageAndPairingMessage(
 
   if (msg.type === "INKADE_UI_OPEN_DOC" && msg.documentId) {
     const docId = msg.documentId;
-    void loadClipperSettings().then((settings) => {
-      const url = resolveWebAppDocUrl(settings, docId);
-      void ext?.tabs?.create?.({ url });
-      sendResponse({ ok: true });
-    });
+    void loadClipperSettings()
+      .then((settings) => {
+        const url = resolveWebAppDocUrl(settings, docId);
+        void ext?.tabs?.create?.({ url });
+        sendResponse({ ok: true });
+      })
+      .catch(() => {
+        sendResponse({ ok: false });
+      });
     return true;
   }
 

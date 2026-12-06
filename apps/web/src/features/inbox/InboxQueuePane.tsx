@@ -428,9 +428,8 @@ export function InboxQueuePane({
                             ·
                           </span>
                           <span
-                            aria-label={t("inbox.clipDomainAria", { domain })}
                             className="inline-flex min-w-0 max-w-44 items-center gap-1"
-                            title={domain}
+                            title={t("inbox.clipDomainAria", { domain })}
                           >
                             <ClipFavicon className="size-3.5" domain={domain} faviconUrl={faviconUrl} />
                             <span className="truncate">{domain}</span>

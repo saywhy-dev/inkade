@@ -51,16 +51,15 @@ async function selectSkin(page: import("@playwright/test").Page, skin: string): 
 }
 
 /**
- * Ratchet-only ceiling for 2 known pre-existing structural ARIA patterns while
- * feat/unified-ux-overhaul converges MasterListPane & Kbd shortcut buttons:
- * - `label-content-name-mismatch`: buttons combining visible text + Kbd/count badge with longer aria-label
- * - `nested-interactive`: MasterListRow role="button" wrapping row-level quick-action icon buttons on /library
- * Every other WCAG 2.0/2.1 A/AA critical/serious rule (including color-contrast,
- * aria-prohibited-attr, aria-input-field-name, button-name, aria-valid-attr*) is STRICT ZERO (0).
+ * Ratchet-only ceiling for remaining non-sidebar `label-content-name-mismatch`
+ * buttons combining visible text + badge/shortcut where E2E locators match aria-label.
+ * `nested-interactive` and every other WCAG 2.0/2.1 A/AA critical/serious rule
+ * (color-contrast, aria-prohibited-attr, aria-input-field-name, button-name,
+ * aria-required-parent, aria-toggle-field-name, scrollable-region-focusable,
+ * label, aria-valid-attr*) are STRICT ZERO (0).
  */
 const RATCHET_RULE_CAPS: Readonly<Record<string, { readonly routes?: readonly string[]; readonly maxNodes: number }>> = {
-  "label-content-name-mismatch": { maxNodes: 4 },
-  "nested-interactive": { routes: ["/library"], maxNodes: 2 },
+  "label-content-name-mismatch": { maxNodes: 2 },
 };
 
 test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwright)", () => {
@@ -92,10 +91,15 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       "/daily",
       `/docs/${docId}`,
       "/library",
+      "/library?view=table",
       "/tasks",
+      "/tasks?view=agenda",
       "/inbox",
       "/threads",
+      "/graph",
+      "/connect",
       "/settings/appearance",
+      "/settings/tokens",
     ] as const;
 
     const failures: Array<{ route: string; theme: string; violations: FormattedViolation[] }> = [];

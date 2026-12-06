@@ -282,6 +282,11 @@ export class OutlineItemNodeView implements NodeView {
     }
 
     this.dom.setAttribute("aria-expanded", hasChildren ? String(!attrs.collapsed) : "false");
+    if (hasChildren) {
+      this.contentDOM.setAttribute("role", "group");
+    } else {
+      this.contentDOM.removeAttribute("role");
+    }
 
     this.gripBtn.style.display = this.bridge.readOnly() ? "none" : "inline-flex";
     this.gripBtn.title = translate("outline.nodeActionsMenu");
@@ -336,6 +341,12 @@ export class OutlineItemNodeView implements NodeView {
       this.todoBtn.classList.remove("hidden");
       this.todoBtn.classList.add("inline-flex");
       this.todoBtn.setAttribute("aria-checked", String(attrs.checked));
+      this.todoBtn.setAttribute(
+        "aria-label",
+        attrs.checked
+          ? translate("outline.todoMarkIncompleteAria")
+          : translate("outline.todoMarkCompleteAria"),
+      );
       if (attrs.checked) {
         this.todoBtn.className =
           "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-primary bg-primary text-primary-foreground transition-colors";

@@ -203,11 +203,13 @@ function InboxTriageQuickNoteSection({
     if (!saveCb) return;
     const latest = (composerRef.current?.flushMarkdown() ?? draftRef.current).trim();
     if (latest === savedNoteRef.current.trim()) return;
-    void saveCb(docRef.current, latest || null).then(() => {
-      setJustSaved(true);
-      if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
-      savedBadgeTimerRef.current = setTimeout(() => setJustSaved(false), 1800);
-    });
+    void saveCb(docRef.current, latest || null)
+      .then(() => {
+        setJustSaved(true);
+        if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
+        savedBadgeTimerRef.current = setTimeout(() => setJustSaved(false), 1800);
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -602,7 +604,9 @@ export function InboxDocumentDetail({
                 fullDoc={fullDoc}
                 onCancel={() => setInlineEditing(false)}
                 onSave={(patch) => {
-                  void onSaveQuickEdit(fullDoc, patch).then(() => setInlineEditing(false));
+                  void onSaveQuickEdit(fullDoc, patch)
+                    .then(() => setInlineEditing(false))
+                    .catch(() => {});
                 }}
                 pending={quickUpdatePending}
                 spaces={spaces}
@@ -776,7 +780,9 @@ export function InboxDocumentDetail({
               fullDoc={fullDoc}
               onCancel={() => setInlineEditing(false)}
               onSave={(patch) => {
-                void onSaveQuickEdit(fullDoc, patch).then(() => setInlineEditing(false));
+                void onSaveQuickEdit(fullDoc, patch)
+                  .then(() => setInlineEditing(false))
+                  .catch(() => {});
               }}
               pending={quickUpdatePending}
               spaces={spaces}

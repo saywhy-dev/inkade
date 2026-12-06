@@ -125,10 +125,12 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
 
   useEffect(() => {
     let active = true;
-    void loadRecoveryRecord().then((rec) => {
-      if (!active || !rec) return;
-      setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
-    });
+    void loadRecoveryRecord()
+      .then((rec) => {
+        if (!active || !rec) return;
+        setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };

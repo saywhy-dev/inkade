@@ -413,7 +413,7 @@ export const RichMarkdownComposer = forwardRef<
               "[&_blockquote]:my-1.5 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_h1]:my-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:my-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:my-1 [&_h3]:text-sm [&_h3]:font-medium [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul[data-type='taskList']]:list-none [&_ul[data-type='taskList']]:pl-1 [&_li[data-type='taskItem']]:flex [&_li[data-type='taskItem']]:items-start [&_li[data-type='taskItem']]:gap-2",
             editorClassName,
           ),
-          ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
+          "aria-label": ariaLabel || placeholder || t("editor.composerAria"),
         },
         handleKeyDown: (_view, event) => {
           if (event.isComposing || event.keyCode === 229) return false;
@@ -870,6 +870,8 @@ export const RichMarkdownComposer = forwardRef<
             .run();
         }
       }
+    } catch {
+      // Caller handles fetch failures; prevent unhandled rejection.
     } finally {
       setBareUrlBusy(false);
       setBareUrlPrompt(null);
@@ -881,6 +883,8 @@ export const RichMarkdownComposer = forwardRef<
     setBareUrlBusy(true);
     try {
       await onIngestUrl(bareUrlPrompt.url);
+    } catch {
+      // Caller handles ingest failures; prevent unhandled rejection.
     } finally {
       setBareUrlBusy(false);
       setBareUrlPrompt(null);

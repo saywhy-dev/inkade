@@ -189,14 +189,22 @@ export default function WebWorkspaceScreen(): React.ReactElement {
         router.push("/shell");
         return;
       case "sign_out":
-        await clearCredentials();
+        try {
+          await clearCredentials();
+        } catch {
+          // Proceed clearing session even if credential cleanup fails.
+        }
         mobileQueryClient.clear();
         useAppStore.getState().clearConnection();
         router.replace("/connect");
         return;
       case "open_external_url":
         if (/^https?:\/\//i.test(msg.url)) {
-          await Linking.openURL(msg.url).catch(() => {});
+          try {
+            await Linking.openURL(msg.url);
+          } catch {
+            // Ignore blocked or unsupported external URLs.
+          }
         }
         return;
       case "haptic":

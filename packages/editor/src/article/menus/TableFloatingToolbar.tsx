@@ -143,13 +143,17 @@ export function TableFloatingToolbar({
     const matrix = extractActiveTableMatrix(editor);
     if (matrix.length === 0) return;
     const text = format === "markdown" ? formatMatrixAsGfmMarkdown(matrix) : formatMatrixAsCsv(matrix);
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopiedMode(format);
+      setTimeout(() => {
+        setCopiedMode((prev) => (prev === format ? null : prev));
+      }, 1500);
+    } catch {
+      // Ignore clipboard failures in restricted browser contexts.
     }
-    setCopiedMode(format);
-    setTimeout(() => {
-      setCopiedMode((prev) => (prev === format ? null : prev));
-    }, 1500);
   };
 
   return (

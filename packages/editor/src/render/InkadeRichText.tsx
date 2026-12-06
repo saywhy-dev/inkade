@@ -2,7 +2,7 @@
 
 import { asDocumentId, safeDecodeUriComponent, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { cn, TagPill } from "@inkade/ui";
+import { Checkbox, cn, TagPill } from "@inkade/ui";
 import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
@@ -371,7 +371,7 @@ function RichTable({
   ...rest
 }: React.ComponentPropsWithoutRef<"table">): React.ReactElement {
   return (
-    <div className="inkade-table-wrap my-2 overflow-x-auto rounded-md border border-border/70">
+    <div className="inkade-table-wrap my-2 overflow-x-auto rounded-md border border-border/70" tabIndex={0}>
       <table className="w-full border-collapse text-left text-xs" {...rest}>
         {children}
       </table>
@@ -386,6 +386,7 @@ function RichPre({
   return (
     <pre
       className="my-2 overflow-x-auto rounded-md border border-border/70 bg-muted/60 p-2.5 font-mono text-[11.5px] leading-relaxed text-foreground"
+      tabIndex={0}
       {...rest}
     >
       {children}
@@ -393,9 +394,30 @@ function RichPre({
   );
 }
 
+function RichInput(props: React.ComponentPropsWithoutRef<"input">): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (props.type === "checkbox") {
+    const label =
+      props["aria-label"] ??
+      (props.checked
+        ? t("reader.taskCheckboxCheckedAria")
+        : t("reader.taskCheckboxUncheckedAria"));
+    return (
+      <Checkbox
+        aria-label={label}
+        checked={Boolean(props.checked)}
+        className="mr-1.5 inline-flex align-middle"
+        disabled
+      />
+    );
+  }
+  return null;
+}
+
 const RICH_TEXT_COMPONENTS: Record<string, React.ComponentType<never>> = {
   a: RichAnchor as React.ComponentType<never>,
   blockquote: RichBlockquote as React.ComponentType<never>,
+  input: RichInput as React.ComponentType<never>,
   pre: RichPre as React.ComponentType<never>,
   table: RichTable as React.ComponentType<never>,
   span: RichTagSpan as React.ComponentType<never>,
@@ -436,11 +458,13 @@ export function InkadeRichText({
   useEffect(() => {
     if (!hasMathSyntax || mathPlugins) return;
     let cancelled = false;
-    void loadMathPluginsLazy().then((loaded) => {
-      if (!cancelled) {
-        setMathPlugins(loaded);
-      }
-    });
+    void loadMathPluginsLazy()
+      .then((loaded) => {
+        if (!cancelled) {
+          setMathPlugins(loaded);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };

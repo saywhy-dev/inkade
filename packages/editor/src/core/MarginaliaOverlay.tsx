@@ -378,21 +378,29 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
       items: selectedHighlightItems,
       locale,
     });
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(markdown);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown);
+      }
+      setCopiedBatch(true);
+      window.setTimeout(() => setCopiedBatch(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted browser contexts.
     }
-    setCopiedBatch(true);
-    window.setTimeout(() => setCopiedBatch(false), 1800);
   }, [docMarkdown, docTitle, i18n.language, selectedHighlightItems]);
 
   const handleBatchSend = useCallback(
     async (sendMode: BatchSendHighlightsMode) => {
       if (!onBatchSendHighlights || selectedHighlightItems.length === 0) return;
-      await onBatchSendHighlights({
-        highlightIds: selectedHighlightItems.map((item) => item.highlight.id),
-        mode: sendMode,
-      });
-      setSelectedIds(new Set());
+      try {
+        await onBatchSendHighlights({
+          highlightIds: selectedHighlightItems.map((item) => item.highlight.id),
+          mode: sendMode,
+        });
+        setSelectedIds(new Set());
+      } catch {
+        // Caller surfaces error toast; preserve selection for retry.
+      }
     },
     [onBatchSendHighlights, selectedHighlightItems],
   );

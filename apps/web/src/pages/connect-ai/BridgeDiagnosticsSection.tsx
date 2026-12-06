@@ -113,11 +113,15 @@ export function BridgeDiagnosticsSection({
   };
 
   const pingEndpoint = async () => {
-    const res = await statusQuery.refetch();
-    if (res.data) {
-      showSuccessToast(t("connect.pingSuccessToast", { tools: res.data.totalTools }));
-    } else if (res.error) {
-      showErrorToast(t("connect.pingFailedToast"), res.error);
+    try {
+      const res = await statusQuery.refetch();
+      if (res.data) {
+        showSuccessToast(t("connect.pingSuccessToast", { tools: res.data.totalTools }));
+      } else if (res.error) {
+        showErrorToast(t("connect.pingFailedToast"), res.error);
+      }
+    } catch (err) {
+      showErrorToast(t("connect.pingFailedToast"), err);
     }
   };
 
@@ -280,11 +284,7 @@ export function BridgeDiagnosticsSection({
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          aria-label={
-                            isOnline
-                              ? t("connect.bridgeStatusOnline")
-                              : t("connect.bridgeStatusOffline")
-                          }
+                          aria-hidden="true"
                           className={cn(
                             "size-2 shrink-0 rounded-full",
                             isOnline ? "bg-success" : "bg-muted-foreground/40",

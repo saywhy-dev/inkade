@@ -40,11 +40,13 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
     }
 
     let cancelled = false;
-    void highlightCodeToHtml(code, displayLanguage, theme).then((html) => {
-      if (!cancelled) {
-        setHighlightedHtml(html);
-      }
-    });
+    void highlightCodeToHtml(code, displayLanguage, theme)
+      .then((html) => {
+        if (!cancelled) {
+          setHighlightedHtml(html);
+        }
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
@@ -52,10 +54,14 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   }, [code, displayLanguage, theme]);
 
   const handleCopy = async (): Promise<void> => {
-    const ok = await copyToClipboard(code);
-    if (ok) {
-      setCopied(true);
-      scheduleResetCopied();
+    try {
+      const ok = await copyToClipboard(code);
+      if (ok) {
+        setCopied(true);
+        scheduleResetCopied();
+      }
+    } catch {
+      // Ignore clipboard failures.
     }
   };
 

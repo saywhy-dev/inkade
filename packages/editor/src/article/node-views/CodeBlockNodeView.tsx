@@ -69,10 +69,14 @@ export function CodeBlockNodeView({
   const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1500);
 
   const handleCopy = async (): Promise<void> => {
-    const ok = await copyToClipboard(codeText);
-    if (ok) {
-      setCopied(true);
-      scheduleResetCopied();
+    try {
+      const ok = await copyToClipboard(codeText);
+      if (ok) {
+        setCopied(true);
+        scheduleResetCopied();
+      }
+    } catch {
+      // Ignore clipboard failures.
     }
   };
 

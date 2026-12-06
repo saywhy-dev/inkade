@@ -106,15 +106,17 @@ export function SidebarWorkspaceMenu({
           <MenuTrigger
             render={
               <button
-                aria-label={t("nav.workspaceSwitcherAria")}
+                aria-label={`${workspaceName}${whoami && whoami.scope.permission !== "admin" ? ` ${permissionLabels[whoami.scope.permission]}` : ""} — ${t("nav.workspaceSwitcherAria")}`}
                 className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-lg px-1 py-1 text-left transition-colors hover:bg-sidebar-accent active:scale-[0.985]"
                 type="button"
               />
             }
           >
-            <span className="flex size-4.5 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-[11px] font-semibold text-foreground">
-              {workspaceInitial}
-            </span>
+            <span
+              aria-hidden="true"
+              className="flex size-4.5 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-[11px] font-semibold text-foreground before:content-[attr(data-initial)]"
+              data-initial={workspaceInitial}
+            />
             <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold tracking-tight text-foreground">
               {workspaceName}
             </span>

@@ -210,11 +210,14 @@ export function LibraryGridMode({
                           onClick={(e) => e.stopPropagation()}
                         >
                           {doc.unreadAgentUpdate && (
-                            <span
-                              aria-label={t("library.unreadAgentUpdate")}
-                              className="size-2 rounded-full bg-primary animate-pulse"
-                              title={t("library.unreadAgentUpdate")}
-                            />
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="size-2 rounded-full bg-primary animate-pulse"
+                                title={t("library.unreadAgentUpdate")}
+                              />
+                              <span className="sr-only">{t("library.unreadAgentUpdate")}</span>
+                            </>
                           )}
                           <Button
                             aria-label={
@@ -283,11 +286,10 @@ export function LibraryGridMode({
 
                           {displayOptions.showProperties && propsInfo.sourceDomain && (
                             <span
-                              aria-label={t("library.sourceDomainAria", {
+                              className="inline-flex min-w-0 max-w-36 items-center gap-1.5 text-[11px] text-muted-foreground"
+                              title={t("library.sourceDomainAria", {
                                 domain: propsInfo.sourceDomain,
                               })}
-                              className="inline-flex min-w-0 max-w-36 items-center gap-1.5 text-[11px] text-muted-foreground"
-                              title={propsInfo.sourceDomain}
                             >
                               <ClipFavicon
                                 className="size-3.5"

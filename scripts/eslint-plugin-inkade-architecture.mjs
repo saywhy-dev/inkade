@@ -683,57 +683,184 @@ export const inkadeArchitecturePlugin = {
         type: "problem",
         docs: {
           description:
-            "Disallow `void ...mutateAsync(...)` without a trailing `.catch(...)` handler, which bypasses no-floating-promises while leaking unhandledrejection at runtime.",
+            "Disallow `void ...mutateAsync(...)`, `void ...then(...)` without `.catch(...)`, and JSX event handlers calling `void asyncFn()` whose body has unguarded `await` expressions.",
         },
         schema: [],
         messages: {
           unhandledMutateAsync:
             "Do not discard a `.mutateAsync(...)` promise with `void` without `.catch(...)`; use `.mutate(...)` for fire-and-forget mutations or attach `.catch(...)`.",
+          unhandledVoidThen:
+            "Do not discard a `void ...then(...)` chain without `.catch(...)` or a rejection handler, which leaks unhandledrejection/pageerror on failure.",
+          unhandledVoidAsyncHandler:
+            "Do not call `void {{name}}(...)` from a JSX handler when `{{name}}` is an async function with unguarded `await`; wrap its body in try/catch or attach `.catch(...)`.",
         },
       },
       create(context) {
-        const containsMutateAsyncWithoutCatch = (expr) => {
+        const filename = context.filename ?? context.getFilename?.() ?? "";
+        const normalized = filename.replace(/\\/g, "/");
+        if (isTestFilePath(normalized)) {
+          return {};
+        }
+
+        const unwrapExpr = (expr) => {
           let curr = expr;
+          while (
+            curr &&
+            (curr.type === "ChainExpression" ||
+              curr.type === "TSAsExpression" ||
+              curr.type === "TSNonNullExpression" ||
+              curr.type === "ParenthesizedExpression")
+          ) {
+            curr = curr.expression;
+          }
+          return curr;
+        };
+
+        const inspectVoidChain = (expr) => {
+          let curr = unwrapExpr(expr);
           let sawCatch = false;
+          let sawThen = false;
+          let sawMutateAsync = false;
           while (curr) {
             if (
-              curr.type === "ChainExpression" ||
-              curr.type === "TSAsExpression" ||
-              curr.type === "TSNonNullExpression"
+              curr.type === "CallExpression" &&
+              curr.callee?.type === "MemberExpression" &&
+              curr.callee.property?.type === "Identifier"
             ) {
-              curr = curr.expression;
+              const name = curr.callee.property.name;
+              if (name === "catch") {
+                sawCatch = true;
+              } else if (name === "then") {
+                sawThen = true;
+                if ((curr.arguments?.length ?? 0) >= 2) {
+                  sawCatch = true;
+                }
+              } else if (name === "mutateAsync") {
+                sawMutateAsync = true;
+              }
+              curr = unwrapExpr(curr.callee.object);
               continue;
             }
-            if (curr.type === "CallExpression") {
-              if (
-                curr.callee?.type === "MemberExpression" &&
-                curr.callee.property?.type === "Identifier"
-              ) {
-                const name = curr.callee.property.name;
-                if (name === "catch") {
-                  sawCatch = true;
-                } else if (name === "then" && (curr.arguments?.length ?? 0) >= 2) {
-                  sawCatch = true;
-                } else if (name === "mutateAsync") {
-                  return !sawCatch;
-                }
-                curr = curr.callee.object;
-                continue;
-              }
-            }
             break;
+          }
+          return { sawCatch, sawThen, sawMutateAsync };
+        };
+
+        const hasUnguardedAwait = (node, insideTry = false) => {
+          if (!node || typeof node !== "object") return false;
+          if (node.type === "AwaitExpression") {
+            return !insideTry;
+          }
+          // Do not descend into nested functions
+          if (
+            node.type === "FunctionDeclaration" ||
+            node.type === "FunctionExpression" ||
+            node.type === "ArrowFunctionExpression"
+          ) {
+            return false;
+          }
+          if (node.type === "TryStatement") {
+            const guardedByCatch = Boolean(node.handler);
+            if (hasUnguardedAwait(node.block, insideTry || guardedByCatch)) return true;
+            if (node.handler && hasUnguardedAwait(node.handler.body, insideTry)) return true;
+            if (node.finalizer && hasUnguardedAwait(node.finalizer, insideTry)) return true;
+            return false;
+          }
+          for (const key of Object.keys(node)) {
+            if (key === "parent") continue;
+            const val = node[key];
+            if (Array.isArray(val)) {
+              for (const item of val) {
+                if (item && typeof item === "object" && hasUnguardedAwait(item, insideTry)) {
+                  return true;
+                }
+              }
+            } else if (val && typeof val === "object" && typeof val.type === "string") {
+              if (hasUnguardedAwait(val, insideTry)) return true;
+            }
           }
           return false;
         };
 
+        const isInsideJsxEventAttribute = (node) => {
+          let curr = node.parent;
+          while (curr) {
+            if (
+              curr.type === "JSXAttribute" &&
+              curr.name?.type === "JSXIdentifier" &&
+              /^on[A-Z]/.test(curr.name.name)
+            ) {
+              return true;
+            }
+            curr = curr.parent;
+          }
+          return false;
+        };
+
+        const unguardedAsyncFnNames = new Set();
+        const pendingVoidIdentCalls = [];
+
+        const recordAsyncFnIfUnguarded = (name, fnNode) => {
+          if (!name || !fnNode?.async || !fnNode.body) return;
+          if (hasUnguardedAwait(fnNode.body, false)) {
+            unguardedAsyncFnNames.add(name);
+          }
+        };
+
         return {
+          FunctionDeclaration(node) {
+            if (node.id?.type === "Identifier") {
+              recordAsyncFnIfUnguarded(node.id.name, node);
+            }
+          },
+          VariableDeclarator(node) {
+            if (node.id?.type !== "Identifier" || !node.init) return;
+            let init = unwrapExpr(node.init);
+            if (
+              init?.type === "CallExpression" &&
+              init.callee?.type === "Identifier" &&
+              init.callee.name === "useCallback" &&
+              init.arguments?.[0]
+            ) {
+              init = unwrapExpr(init.arguments[0]);
+            }
+            if (
+              init?.type === "ArrowFunctionExpression" ||
+              init?.type === "FunctionExpression"
+            ) {
+              recordAsyncFnIfUnguarded(node.id.name, init);
+            }
+          },
           UnaryExpression(node) {
             if (node.operator !== "void") return;
-            if (containsMutateAsyncWithoutCatch(node.argument)) {
-              context.report({
-                node,
-                messageId: "unhandledMutateAsync",
-              });
+            const { sawCatch, sawThen, sawMutateAsync } = inspectVoidChain(node.argument);
+            if (sawMutateAsync && !sawCatch) {
+              context.report({ node, messageId: "unhandledMutateAsync" });
+              return;
+            }
+            if (sawThen && !sawCatch) {
+              context.report({ node, messageId: "unhandledVoidThen" });
+              return;
+            }
+            const arg = unwrapExpr(node.argument);
+            if (
+              !sawCatch &&
+              arg?.type === "CallExpression" &&
+              arg.callee?.type === "Identifier" &&
+              isInsideJsxEventAttribute(node)
+            ) {
+              pendingVoidIdentCalls.push({ node, name: arg.callee.name });
+            }
+          },
+          "Program:exit"() {
+            for (const entry of pendingVoidIdentCalls) {
+              if (unguardedAsyncFnNames.has(entry.name)) {
+                context.report({
+                  node: entry.node,
+                  messageId: "unhandledVoidAsyncHandler",
+                  data: { name: entry.name },
+                });
+              }
             }
           },
         };
@@ -785,21 +912,47 @@ export const inkadeArchitecturePlugin = {
           "color",
         ]);
 
-        const getStaticAttrString = (openingEl, attrName) => {
+        const collectStringLiterals = (expr, out) => {
+          if (!expr) return;
+          if (expr.type === "Literal" && typeof expr.value === "string") {
+            out.push(expr.value);
+            return;
+          }
+          if (expr.type === "TemplateLiteral" && expr.expressions.length === 0) {
+            out.push(expr.quasis.map((q) => q.value.cooked ?? q.value.raw).join(""));
+            return;
+          }
+          if (expr.type === "ConditionalExpression") {
+            collectStringLiterals(expr.consequent, out);
+            collectStringLiterals(expr.alternate, out);
+            return;
+          }
+          if (expr.type === "LogicalExpression") {
+            collectStringLiterals(expr.left, out);
+            collectStringLiterals(expr.right, out);
+            return;
+          }
+          if (
+            expr.type === "TSAsExpression" ||
+            expr.type === "TSSatisfiesExpression" ||
+            expr.type === "TSNonNullExpression" ||
+            expr.type === "ParenthesizedExpression"
+          ) {
+            collectStringLiterals(expr.expression, out);
+          }
+        };
+
+        const getStaticAttrStrings = (openingEl, attrName) => {
+          const values = [];
           for (const attr of openingEl.attributes ?? []) {
             if (attr.type !== "JSXAttribute" || attr.name?.name !== attrName) continue;
             if (attr.value?.type === "Literal" && typeof attr.value.value === "string") {
-              return attr.value.value;
-            }
-            if (
-              attr.value?.type === "JSXExpressionContainer" &&
-              attr.value.expression?.type === "Literal" &&
-              typeof attr.value.expression.value === "string"
-            ) {
-              return attr.value.expression.value;
+              values.push(attr.value.value);
+            } else if (attr.value?.type === "JSXExpressionContainer") {
+              collectStringLiterals(attr.value.expression, values);
             }
           }
-          return null;
+          return values;
         };
 
         return {
@@ -813,16 +966,18 @@ export const inkadeArchitecturePlugin = {
             }
 
             if (tag === "input" || tag === "Input") {
-              const typeVal = getStaticAttrString(node, "type");
-              if (typeVal && FORBIDDEN_PICKER_TYPES.has(typeVal)) {
+              const typeVals = getStaticAttrStrings(node, "type");
+              const forbiddenType = typeVals.find((val) => FORBIDDEN_PICKER_TYPES.has(val));
+              if (forbiddenType) {
                 context.report({
                   node,
                   messageId: "noNativePickerType",
-                  data: { pickerType: typeVal },
+                  data: { pickerType: forbiddenType },
                 });
                 return;
               }
-              if (tag === "input" && typeVal !== "file" && !isAllowedCanvasInput) {
+              const isFileOnly = typeVals.length === 1 && typeVals[0] === "file";
+              if (tag === "input" && !isFileOnly && !isAllowedCanvasInput) {
                 context.report({ node, messageId: "noRawInput" });
               }
             }

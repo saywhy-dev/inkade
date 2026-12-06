@@ -118,9 +118,11 @@ export function FloatingTriggerMenu({
         strategy: "fixed",
         placement,
         middleware: [offset(offsetPx), flip({ padding }), shift({ padding })],
-      }).then(({ x, y }) => {
-        setCoords({ x, y });
-      });
+      })
+        .then(({ x, y }) => {
+          setCoords({ x, y });
+        })
+        .catch(() => {});
     };
 
     update();

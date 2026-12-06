@@ -54,11 +54,15 @@ export function CopyButton({
       onClick?.(event);
       if (event.defaultPrevented) return;
 
-      const ok = await copyToClipboard(value).catch(() => false);
-      if (!ok) return;
-      onCopy?.(value);
-      setCopied(true);
-      scheduleResetCopied();
+      try {
+        const ok = await copyToClipboard(value);
+        if (!ok) return;
+        onCopy?.(value);
+        setCopied(true);
+        scheduleResetCopied();
+      } catch {
+        // Ignore clipboard failures in restricted contexts.
+      }
     },
     [copyToClipboard, onClick, onCopy, scheduleResetCopied, value],
   );

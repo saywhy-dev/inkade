@@ -162,13 +162,18 @@ export function TaskDetailDrawer({
   }, []);
 
   const commitPatch = useCallback(
-    async (targetItem: WorkspaceTaskItem, patch: UpdateTaskInput): Promise<void> => {
+    async (
+      targetItem: WorkspaceTaskItem,
+      patch: UpdateTaskInput,
+      onRollback?: () => void,
+    ): Promise<void> => {
       if (readonly || Object.keys(patch).length === 0) return;
       setSaveIndicator("saving");
       try {
         await onSaveRef.current(targetItem, patch);
         markSavedSoon();
       } catch {
+        onRollback?.();
         setSaveIndicator("idle");
       }
     },
@@ -321,32 +326,50 @@ export function TaskDetailDrawer({
     const nextDate = rawDate || (parsedStartMin !== null ? todayDate : "");
     const nextDuration = next.duration !== undefined ? next.duration : durationDraft;
 
+    const prevDate = scheduledDateDraft;
+    const prevTime = startTimeDraft;
+    const prevDuration = durationDraft;
+
     setScheduledDateDraft(nextDate);
     setStartTimeDraft(nextDate ? nextTime : "");
     setDurationDraft(nextDuration);
 
-    void commitPatch(item, {
-      scheduledDate: nextDate || null,
-      scheduledStartMin: nextDate ? parsedStartMin : null,
-      scheduledSlot:
-        parsedStartMin !== null
-          ? slotForScheduledStartMin(parsedStartMin)
-          : nextDate
-            ? (item.node.scheduledSlot ?? null)
-            : null,
-      durationMin: nextDuration,
-    });
+    void commitPatch(
+      item,
+      {
+        scheduledDate: nextDate || null,
+        scheduledStartMin: nextDate ? parsedStartMin : null,
+        scheduledSlot:
+          parsedStartMin !== null
+            ? slotForScheduledStartMin(parsedStartMin)
+            : nextDate
+              ? (item.node.scheduledSlot ?? null)
+              : null,
+        durationMin: nextDuration,
+      },
+      () => {
+        setScheduledDateDraft(prevDate);
+        setStartTimeDraft(prevTime);
+        setDurationDraft(prevDuration);
+      },
+    );
   };
 
   const handleSelectPriority = (priority: TaskPriority): void => {
+    const prevPriority = priorityDraft;
     setPriorityDraft(priority);
     setPriorityMenuOpen(false);
-    void commitPatch(item, { priority });
+    void commitPatch(item, { priority }, () => {
+      setPriorityDraft(prevPriority);
+    });
   };
 
   const handleDeadlineChange = (nextDue: string): void => {
+    const prevDue = dueDateDraft;
     setDueDateDraft(nextDue);
-    void commitPatch(item, { dueDate: nextDue || null });
+    void commitPatch(item, { dueDate: nextDue || null }, () => {
+      setDueDateDraft(prevDue);
+    });
   };
 
   const handleRecurrenceSelect = (nextRule: string): void => {
@@ -355,10 +378,15 @@ export function TaskDetailDrawer({
       setRecurrenceError(true);
       return;
     }
+    const prevRecurrence = recurrenceDraft;
+    const prevCustom = customRruleDraft;
     setRecurrenceError(false);
     setRecurrenceDraft(trimmed);
     setCustomRruleDraft(trimmed);
-    void commitPatch(item, { recurrenceRule: trimmed || null });
+    void commitPatch(item, { recurrenceRule: trimmed || null }, () => {
+      setRecurrenceDraft(prevRecurrence);
+      setCustomRruleDraft(prevCustom);
+    });
   };
 
   const priorityStyle = TASK_PRIORITY_STYLES[priorityDraft];
@@ -460,13 +488,15 @@ export function TaskDetailDrawer({
                         disabled={convertingNoteToDoc}
                         onClick={() => {
                           flushPendingTextEdits();
-                          void onConvertNoteToDoc(item, noteDraft).then((nextNote) => {
-                            if (typeof nextNote === "string") {
-                              setNoteDraft(nextNote);
-                              noteDraftRef.current = nextNote;
-                              noteDirtyRef.current = false;
-                            }
-                          });
+                          void onConvertNoteToDoc(item, noteDraft)
+                            .then((nextNote) => {
+                              if (typeof nextNote === "string") {
+                                setNoteDraft(nextNote);
+                                noteDraftRef.current = nextNote;
+                                noteDirtyRef.current = false;
+                              }
+                            })
+                            .catch(() => {});
                         }}
                       >
                         <FileTextIcon />

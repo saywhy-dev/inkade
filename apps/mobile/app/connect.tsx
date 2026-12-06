@@ -40,12 +40,14 @@ export default function ConnectScreen(): React.ReactElement {
   const [errorText, setErrorText] = useState<string | null>(connectionError);
 
   useEffect(() => {
-    void loadCredentials().then((creds) => {
-      if (!creds) return;
-      setServerUrl(creds.baseUrl);
-      setAuthMode(creds.authMode);
-      if (creds.token) setToken(creds.token);
-    });
+    void loadCredentials()
+      .then((creds) => {
+        if (!creds) return;
+        setServerUrl(creds.baseUrl);
+        setAuthMode(creds.authMode);
+        if (creds.token) setToken(creds.token);
+      })
+      .catch(() => {});
   }, []);
 
   const handleConnect = async () => {

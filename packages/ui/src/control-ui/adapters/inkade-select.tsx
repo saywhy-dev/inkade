@@ -15,6 +15,7 @@ import {
   type SelectTriggerProps as CuSelectTriggerProps,
 } from "@ctrl-ui/react/ui/select";
 import type React from "react";
+import { useId } from "react";
 import { cn } from "../../lib/utils.ts";
 import { ScrollArea } from "./inkade-scroll-area.tsx";
 
@@ -33,15 +34,30 @@ export const Select = CuSelect;
 export function SelectTrigger({
   className,
   size = "default",
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
+  children,
   ...props
 }: Omit<CuSelectTriggerProps, "size"> & { size?: SelectSize | undefined }): React.ReactElement {
   const sizing = SIZE_MAP[size];
+  const fallbackLabelId = useId();
+  const hasExplicitName = Boolean(ariaLabel || ariaLabelledBy);
   return (
     <CuSelectTrigger
       {...props}
+      aria-label={ariaLabel}
+      aria-labelledby={hasExplicitName ? ariaLabelledBy : fallbackLabelId}
       className={cn(sizing.className, className)}
       size={sizing.size}
-    />
+    >
+      {hasExplicitName ? (
+        children
+      ) : (
+        <span className="inline-flex min-w-0 items-center gap-[inherit]" id={fallbackLabelId}>
+          {children}
+        </span>
+      )}
+    </CuSelectTrigger>
   );
 }
 

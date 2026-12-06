@@ -172,8 +172,12 @@ export function LibraryHighlightsMode({
       }),
     );
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(sections.join("\n\n---\n\n"));
-      inkadeNotifier.success(t("library.highlightsCopiedToast", { count: selectedItems.length }));
+      try {
+        await navigator.clipboard.writeText(sections.join("\n\n---\n\n"));
+        inkadeNotifier.success(t("library.highlightsCopiedToast", { count: selectedItems.length }));
+      } catch {
+        // Ignore clipboard permission denials in restricted browser contexts.
+      }
     }
   }, [i18n.language, selectedItems, t]);
 

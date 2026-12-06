@@ -39,14 +39,16 @@ export function useClipperThemeAndStorageSync(options?: {
         (areaName === "sync" || areaName === "local") &&
         ("inkade:clipper:settings" in changes || "inkade:clipper:local-secrets" in changes)
       ) {
-        void loadClipperSettings().then((next) => {
-          setSettings(next);
-          setInkadeLocale(next.locale);
-          setLocale(next.locale);
-          if (onSettingsExternalChange) {
-            void onSettingsExternalChange(next);
-          }
-        });
+        void loadClipperSettings()
+          .then((next) => {
+            setSettings(next);
+            setInkadeLocale(next.locale);
+            setLocale(next.locale);
+            if (onSettingsExternalChange) {
+              void onSettingsExternalChange(next);
+            }
+          })
+          .catch(() => {});
       }
       if ("inkade:clipper:offline-queue" in changes) {
         void refreshOfflineCount();
