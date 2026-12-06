@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { JSDOM } from "jsdom";
+import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 import {
   buildMermaidCacheKey,
   getCachedMermaidSvg,
@@ -9,7 +9,7 @@ import {
 
 describe("sanitizeMermaidSvg", () => {
   test("preserves Mermaid SVG geometry and foreignObject labels while stripping XSS payloads", () => {
-    const dom = new JSDOM("<!doctype html><html><body></body></html>");
+    const env = installEditorDomEnv();
     const dirtySvg = `
       <svg id="inkade-m1" viewBox="0 0 200 100" onload="alert(0)" xmlns="http://www.w3.org/2000/svg">
         <style>.edgeLabel span { color: #18181b; }</style>
@@ -31,7 +31,13 @@ describe("sanitizeMermaidSvg", () => {
       </svg>
     `;
 
-    const clean = sanitizeMermaidSvg(dirtySvg, dom.window);
+    let clean = "";
+    try {
+      clean = sanitizeMermaidSvg(dirtySvg, env.window);
+    } finally {
+      env.cleanup();
+    }
+
     expect(clean).toContain("<svg");
     expect(clean).toContain("<foreignObject");
     expect(clean).toContain("Architecture Flow");

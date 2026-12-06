@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { JSDOM } from "jsdom";
 import {
   asDocumentId,
   asSpaceId,
@@ -18,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeCodeBlockExtension } from "../../article/extensions/code-block.ts";
 import { InkadePendingExtension } from "../../article/extensions/inkade-pending.ts";
 import { ArticleReader } from "../../reader/ArticleReader.tsx";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { buildStandaloneDocumentHtml, renderExportMarkdownToHtml } from "../document-export.ts";
 import { InkadePendingBlock } from "./InkadePendingBlock.tsx";
 
@@ -138,28 +138,13 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
   });
 
   it("supports ProseMirror paragraph conversion in Editor so serialized Markdown drops the pending fence", () => {
-    const dom = new JSDOM("<!doctype html><body><div id='editor'></div></body>");
-    const prevGlobals = {
-      window: globalThis.window,
-      document: globalThis.document,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      DOMParser: globalThis.DOMParser,
-      MutationObserver: globalThis.MutationObserver,
-    };
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      Node: dom.window.Node,
-      Element: dom.window.Element,
-      HTMLElement: dom.window.HTMLElement,
-      DOMParser: dom.window.DOMParser,
-      MutationObserver: dom.window.MutationObserver,
+    const env = installEditorDomEnv({
+      html: "<!doctype html><body><div id='editor'></div></body>",
+      locale: "en-US",
     });
 
     try {
-      const mount = dom.window.document.getElementById("editor");
+      const mount = env.document.getElementById("editor");
       const editor = new Editor({
         element: mount,
         extensions: [
@@ -211,8 +196,8 @@ describe("Phase 50 UI: InkadePendingExtension, InkadePendingBlock, Reader & HTML
         editor.destroy();
       }
     } finally {
-      Object.assign(globalThis, prevGlobals);
-      dom.window.close();
+      env.cleanup();
+      initInkadeI18n("en-US");
     }
   });
 

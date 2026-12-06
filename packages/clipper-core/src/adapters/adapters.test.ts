@@ -2,6 +2,7 @@ import { extractArticleFromDocument, extractArticleFromDocumentAsync } from "../
 import { describe, expect, test } from "bun:test";
 import { parseHTML } from "linkedom";
 import { extractWithSiteAdapters, BUILTIN_SITE_ADAPTERS } from "./registry.ts";
+import { formatTimestampLabel, videoTranscriptAdapter } from "./video-transcript.ts";
 
 describe("@inkade/clipper 8 Chinese & Video SiteAdapters", () => {
   test("registry registers all 8 specialized adapters", () => {
@@ -255,5 +256,122 @@ describe("@inkade/clipper 8 Chinese & Video SiteAdapters", () => {
     expect(res?.markdown).toContain("[00:00](https://www.youtube.com/watch?v=abc123&t=0) Welcome to Inkade.");
     expect(res?.markdown).toContain("[02:15](https://www.youtube.com/watch?v=abc123&t=135) Let's inspect the outliner.");
     expect(res?.variables?.transcript).toContain("[02:15]");
+  });
+
+  test("videoTranscriptAdapter handles Bilibili // subtitle URLs, >=1h timestamps, zh>en priority, and non-video channel exclusions", async () => {
+    // URL matcher excludes YouTube channel/home pages and Bilibili non-video paths
+    expect(videoTranscriptAdapter.match(new URL("https://www.youtube.com/channel/UC12345"))).toBe(false);
+    expect(videoTranscriptAdapter.match(new URL("https://www.youtube.com/@inkade"))).toBe(false);
+    expect(videoTranscriptAdapter.match(new URL("https://www.bilibili.com/"))).toBe(false);
+    expect(videoTranscriptAdapter.match(new URL("https://www.youtube.com/shorts/xyz99"))).toBe(true);
+    expect(videoTranscriptAdapter.match(new URL("https://youtu.be/abc123"))).toBe(true);
+    expect(videoTranscriptAdapter.match(new URL("https://www.bilibili.com/video/BV1xx411c7mD"))).toBe(true);
+
+    // >=1h timestamp formatting
+    expect(formatTimestampLabel(3665)).toBe("1:01:05");
+    expect(formatTimestampLabel(0)).toBe("00:00");
+
+    // Bilibili protocol-relative "//" subtitle URL completion + >=1h timestamp formatting
+    const { document: biliDoc } = parseHTML(`
+      <html>
+        <head><meta property="og:image" content="https://i0.hdslb.com/bfs/archive/cover.jpg" /></head>
+        <body>
+          <h1 class="video-title">Bilibili 深度架构讲解</h1>
+          <a class="up-name">架构UP主</a>
+          <div class="basic-desc-info">一小时完整录像。</div>
+          <script>
+            window.__INITIAL_STATE__ = {
+              "videoData": {
+                "bvid": "BV1xx411c7mD",
+                "subtitle": {
+                  "list": [
+                    { "subtitle_url": "//aisubtitle.hdslb.com/bfs/subtitle/demo.json" }
+                  ]
+                }
+              }
+            };
+          </script>
+        </body>
+      </html>
+    `);
+
+    const fetchedUrls: string[] = [];
+    const biliFetch = (input: RequestInfo | URL): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      fetchedUrls.push(url);
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            body: [
+              { from: 12, content: "开场白" },
+              { from: 3665, content: "超过一小时的总结段落" },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    };
+
+    const biliRes = await extractWithSiteAdapters(
+      biliDoc,
+      "https://www.bilibili.com/video/BV1xx411c7mD",
+      { fetchFn: biliFetch },
+    );
+    expect(fetchedUrls).toEqual(["https://aisubtitle.hdslb.com/bfs/subtitle/demo.json"]);
+    expect(biliRes?.site).toBe("Bilibili");
+    expect(biliRes?.markdown).toContain("> UP主: 架构UP主");
+    expect(biliRes?.markdown).toContain(
+      "[1:01:05](https://www.bilibili.com/video/BV1xx411c7mD?t=3665) 超过一小时的总结段落",
+    );
+
+    // YouTube prefers zh caption track over en track when both are listed
+    const { document: ytDoc } = parseHTML(`
+      <html>
+        <body>
+          <script>
+            var ytInitialPlayerResponse = {
+              "videoDetails": {
+                "title": "Bilingual Tech Talk",
+                "author": "Lab",
+                "shortDescription": "Dual tracks."
+              },
+              "captions": {
+                "playerCaptionsTracklistRenderer": {
+                  "captionTracks": [
+                    { "baseUrl": "https://www.youtube.com/api/timedtext?v=bi1&lang=en", "languageCode": "en" },
+                    { "baseUrl": "https://www.youtube.com/api/timedtext?v=bi1&lang=zh-Hans", "languageCode": "zh-Hans" }
+                  ]
+                }
+              }
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    const ytFetched: string[] = [];
+    const ytRes = await extractWithSiteAdapters(
+      ytDoc,
+      "https://www.youtube.com/watch?v=bi1",
+      {
+        fetchFn: (input) => {
+          const url =
+            typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          ytFetched.push(url);
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                events: [{ tStartMs: 3665000, segs: [{ utf8: "中文字幕优先命中" }] }],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            ),
+          );
+        },
+      },
+    );
+    expect(ytFetched[0]).toContain("lang=zh-Hans");
+    expect(ytFetched[0]).toContain("fmt=json3");
+    expect(ytRes?.markdown).toContain(
+      "[1:01:05](https://www.youtube.com/watch?v=bi1&t=3665) 中文字幕优先命中",
+    );
   });
 });

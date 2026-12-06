@@ -1,13 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { JSDOM } from "jsdom";
 import { asDocumentId, asSpaceId, asWorkspaceId, type ViewQueryResponse } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import { TableKit } from "@tiptap/extension-table";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
-import { Profiler } from "react";
-import { flushSync } from "react-dom";
+import { act, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeCodeBlockExtension } from "../../article/extensions/code-block.ts";
@@ -22,6 +20,7 @@ import {
   sortTableByActiveColumn,
   toggleActiveRowHighlight,
 } from "../../article/menus/table-actions.ts";
+import { installEditorDomEnv, waitForCondition } from "../../test-utils/dom-env.ts";
 import { InkadeViewBlock } from "./InkadeViewBlock.tsx";
 
 beforeAll(() => {
@@ -134,38 +133,7 @@ describe("Phase 42 UI: InkadeView extension, InkadeViewBlock & TableFloatingTool
   });
 
   it("mounts InkadeViewBlock in table mode without triggering TanStack Table v8 microtask commit storms", async () => {
-    const dom = new JSDOM("<!doctype html><body><div id='root'></div></body>");
-    const prevGlobals = {
-      window: globalThis.window,
-      document: globalThis.document,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      SVGElement: globalThis.SVGElement,
-      MutationObserver: globalThis.MutationObserver,
-      ResizeObserver: globalThis.ResizeObserver,
-      getComputedStyle: globalThis.getComputedStyle,
-      requestAnimationFrame: globalThis.requestAnimationFrame,
-      cancelAnimationFrame: globalThis.cancelAnimationFrame,
-    };
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      Node: dom.window.Node,
-      Element: dom.window.Element,
-      HTMLElement: dom.window.HTMLElement,
-      SVGElement: dom.window.SVGElement,
-      MutationObserver: dom.window.MutationObserver,
-      ResizeObserver: class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-      requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-      cancelAnimationFrame: (id: number) => clearTimeout(id),
-    });
-
+    const env = installEditorDomEnv({ locale: "en-US" });
     const response: ViewQueryResponse = {
       documents: [
         {
@@ -197,62 +165,54 @@ describe("Phase 42 UI: InkadeView extension, InkadeViewBlock & TableFloatingTool
     };
 
     let commitCount = 0;
-    const container = dom.window.document.getElementById("root")!;
-    const root = createRoot(container);
+    const root = createRoot(env.container);
     try {
-      root.render(
-        <InkadeI18nProvider>
-          <Profiler
-            id="inkade-view-table-stability"
-            onRender={() => {
-              commitCount += 1;
-            }}
-          >
-            <InkadeViewBlock
-              onQueryInkadeView={() => Promise.resolve(response)}
-              rawYaml={"mode: table\nlimit: 10"}
-            />
-          </Profiler>
-        </InkadeI18nProvider>,
-      );
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <Profiler
+              id="inkade-view-table-stability"
+              onRender={() => {
+                commitCount += 1;
+              }}
+            >
+              <InkadeViewBlock
+                onQueryInkadeView={() => Promise.resolve(response)}
+                rawYaml={"mode: table\nlimit: 10"}
+              />
+            </Profiler>
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
 
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      expect(container.textContent).toContain("Stable Table Doc");
+      await waitForCondition(() => env.container.textContent?.includes("Stable Table Doc"), {
+        label: "InkadeViewBlock table row rendered",
+      });
+      // Drain extra microtask turns to ensure no TanStack Table v8 resetPageIndex feedback loop fires.
+      for (let i = 0; i < 12; i += 1) {
+        await Promise.resolve();
+      }
+      expect(env.container.textContent).toContain("Stable Table Doc");
       expect(commitCount).toBeGreaterThan(0);
       expect(commitCount).toBeLessThanOrEqual(6);
     } finally {
-      flushSync(() => {
+      act(() => {
         root.unmount();
       });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      Object.assign(globalThis, prevGlobals);
-      dom.window.close();
+      env.cleanup();
+      initInkadeI18n("en-US");
     }
   });
 
   it("sorts, aligns, highlights, summarizes numeric columns, and exports Markdown/CSV on ProseMirror tables", () => {
-    const dom = new JSDOM("<!doctype html><body><div id='editor'></div></body>");
-    const prevGlobals = {
-      window: globalThis.window,
-      document: globalThis.document,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      DOMParser: globalThis.DOMParser,
-      MutationObserver: globalThis.MutationObserver,
-    };
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      Node: dom.window.Node,
-      Element: dom.window.Element,
-      HTMLElement: dom.window.HTMLElement,
-      DOMParser: dom.window.DOMParser,
-      MutationObserver: dom.window.MutationObserver,
+    const env = installEditorDomEnv({
+      html: "<!doctype html><body><div id='editor'></div></body>",
+      locale: "en-US",
     });
 
     try {
-      const mount = dom.window.document.getElementById("editor");
+      const mount = env.document.getElementById("editor");
       const editor = new Editor({
         element: mount,
         extensions: [
@@ -311,8 +271,8 @@ describe("Phase 42 UI: InkadeView extension, InkadeViewBlock & TableFloatingTool
         editor.destroy();
       }
     } finally {
-      Object.assign(globalThis, prevGlobals);
-      dom.window.close();
+      env.cleanup();
+      initInkadeI18n("en-US");
     }
   });
 });

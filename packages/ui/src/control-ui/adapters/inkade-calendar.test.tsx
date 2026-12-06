@@ -1,11 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DatePicker, normalizeTimeHmInput, TimePicker } from "./inkade-calendar.tsx";
 
-describe("DatePicker, TimePicker & PreviewCardPopup hygiene", () => {
+describe("DatePicker & TimePicker contracts", () => {
   it("normalizes valid 24h time strings and rejects out-of-range inputs", () => {
     expect(normalizeTimeHmInput("")).toBe("");
     expect(normalizeTimeHmInput("9:30")).toBe("09:30");
@@ -33,25 +31,5 @@ describe("DatePicker, TimePicker & PreviewCardPopup hygiene", () => {
     expect(html).toContain("2026-12-05");
     expect(html).toContain('data-testid="tp-1"');
     expect(html).toContain("09:30");
-  });
-
-  it("defaults PreviewCardPopup to vertical flex-col stacking so child cards never shrink horizontally", () => {
-    const src = readFileSync(
-      path.resolve(import.meta.dir, "../../primitives/preview-card.tsx"),
-      "utf8",
-    );
-    expect(src).toMatch(/relative flex w-64 flex-col/);
-  });
-
-  it("ensures PopoverPopup lets viewportClassName win over className and DatePicker/TimePicker do not pass conflicting p-0", () => {
-    const popoverSrc = readFileSync(
-      path.resolve(import.meta.dir, "./inkade-popover.tsx"),
-      "utf8",
-    );
-    expect(popoverSrc.indexOf("className,")).toBeLessThan(
-      popoverSrc.indexOf("viewportClassName,"),
-    );
-    const calSrc = readFileSync(path.resolve(import.meta.dir, "./inkade-calendar.tsx"), "utf8");
-    expect(calSrc).not.toMatch(/PopoverPopup[^>]*p-0/);
   });
 });

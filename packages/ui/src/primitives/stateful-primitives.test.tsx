@@ -1,0 +1,514 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { createRequire } from "node:module";
+import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import { JSDOM } from "jsdom";
+import * as React from "react";
+import { act, useState } from "react";
+import type { createRoot as CreateRootFn, Root } from "react-dom/client";
+
+const req = createRequire(import.meta.url);
+let createRootImpl: typeof CreateRootFn | null = null;
+
+function getCreateRoot(): typeof CreateRootFn {
+  if (!createRootImpl) {
+    // Load CJS react-dom/client only after JSDOM globals exist so ChangeEventPlugin detects `oninput`.
+    const mod = req("react-dom/client") as { readonly createRoot: typeof CreateRootFn };
+    createRootImpl = mod.createRoot;
+  }
+  return createRootImpl;
+}
+
+let baseUiIsoPatched = false;
+
+function parentDir(filePath: string): string {
+  const idx = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return idx > 0 ? filePath.slice(0, idx) : ".";
+}
+
+function ensureDynamicBaseUiIsoLayoutEffect(): void {
+  if (baseUiIsoPatched || typeof Bun === "undefined" || typeof Bun.resolveSync !== "function") {
+    return;
+  }
+  baseUiIsoPatched = true;
+  const dynamicIsoLayoutEffect: typeof React.useLayoutEffect = (effect, deps) => {
+    if (typeof document !== "undefined") {
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- mirrors @base-ui/utils/useIsoLayoutEffect runtime gate
+      return React.useLayoutEffect(effect, deps);
+    }
+    return undefined;
+  };
+  const resolvedPaths = new Set<string>();
+  const tryResolveFrom = (dir: string) => {
+    try {
+      const baseUiEntry = Bun.resolveSync("@base-ui/react", dir);
+      resolvedPaths.add(Bun.resolveSync("@base-ui/utils/useIsoLayoutEffect", parentDir(baseUiEntry)));
+    } catch {
+      // ignore
+    }
+  };
+  tryResolveFrom(import.meta.dir);
+  try {
+    const ctrlEntry = Bun.resolveSync("@ctrl-ui/react", import.meta.dir);
+    tryResolveFrom(parentDir(ctrlEntry));
+  } catch {
+    // ignore
+  }
+  for (const isoPath of resolvedPaths) {
+    void mock.module(isoPath, () => ({ useIsoLayoutEffect: dynamicIsoLayoutEffect }));
+  }
+}
+
+const GLOBAL_KEYS = [
+  "window",
+  "document",
+  "navigator",
+  "Node",
+  "Element",
+  "HTMLElement",
+  "HTMLButtonElement",
+  "HTMLInputElement",
+  "SVGElement",
+  "KeyboardEvent",
+  "MouseEvent",
+  "PointerEvent",
+  "Event",
+  "FocusEvent",
+  "MutationObserver",
+  "ResizeObserver",
+  "getComputedStyle",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "IS_REACT_ACT_ENVIRONMENT",
+] as const;
+
+class NoopResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+let prevDescriptors = new Map<string, PropertyDescriptor | undefined>();
+let activeDom: JSDOM | null = null;
+let activeRoot: Root | null = null;
+let rafCallbacks = new Map<number, FrameRequestCallback>();
+let nextRafId = 1;
+
+function stepRaf(timestampMs: number): void {
+  const pending = [...rafCallbacks.entries()];
+  rafCallbacks.clear();
+  for (const [, cb] of pending) {
+    cb(timestampMs);
+  }
+}
+
+function setNativeInputValue(input: HTMLInputElement, nextValue: string): void {
+  const win = input.ownerDocument.defaultView ?? window;
+  const descriptor = Object.getOwnPropertyDescriptor(
+    win.HTMLInputElement.prototype,
+    "value",
+  );
+  descriptor?.set?.call(input, nextValue);
+  input.dispatchEvent(new win.Event("input", { bubbles: true }));
+  input.dispatchEvent(new win.Event("change", { bubbles: true }));
+}
+
+describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
+  beforeEach(() => {
+    ensureDynamicBaseUiIsoLayoutEffect();
+    rafCallbacks = new Map();
+    nextRafId = 1;
+    prevDescriptors = new Map();
+    for (const key of GLOBAL_KEYS) {
+      prevDescriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    }
+
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+      url: "http://localhost/",
+      pretendToBeVisual: true,
+    });
+    activeDom = dom;
+    const win = dom.window;
+    if (!win.HTMLElement.prototype.getAnimations) {
+      win.HTMLElement.prototype.getAnimations = () => [];
+    }
+    if (!win.HTMLElement.prototype.setPointerCapture) {
+      win.HTMLElement.prototype.setPointerCapture = () => {};
+    }
+    if (!win.HTMLElement.prototype.releasePointerCapture) {
+      win.HTMLElement.prototype.releasePointerCapture = () => {};
+    }
+    if (!win.HTMLElement.prototype.hasPointerCapture) {
+      win.HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+
+    const globals: Record<string, unknown> = {
+      window: win,
+      document: win.document,
+      navigator: win.navigator,
+      Node: win.Node,
+      Element: win.Element,
+      HTMLElement: win.HTMLElement,
+      HTMLButtonElement: win.HTMLButtonElement,
+      HTMLInputElement: win.HTMLInputElement,
+      SVGElement: win.SVGElement,
+      KeyboardEvent: win.KeyboardEvent,
+      MouseEvent: win.MouseEvent,
+      PointerEvent: win.MouseEvent,
+      Event: win.Event,
+      FocusEvent: win.FocusEvent,
+      MutationObserver: win.MutationObserver,
+      ResizeObserver: NoopResizeObserver,
+      getComputedStyle: win.getComputedStyle.bind(win),
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        const id = nextRafId++;
+        rafCallbacks.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame: (id: number) => {
+        rafCallbacks.delete(id);
+      },
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+
+    for (const [key, value] of Object.entries(globals)) {
+      Object.defineProperty(globalThis, key, {
+        configurable: true,
+        writable: true,
+        value,
+      });
+    }
+    initInkadeI18n("en-US");
+  });
+
+  afterEach(() => {
+    if (activeRoot) {
+      act(() => {
+        activeRoot!.unmount();
+      });
+      activeRoot = null;
+    }
+    rafCallbacks.clear();
+    activeDom?.window.close();
+    activeDom = null;
+    for (const key of GLOBAL_KEYS) {
+      const desc = prevDescriptors.get(key);
+      if (desc) {
+        Object.defineProperty(globalThis, key, desc);
+      } else {
+        delete (globalThis as Record<string, unknown>)[key];
+      }
+    }
+    initInkadeI18n("zh-CN");
+  });
+
+  it("HoldConfirmButton confirms after full hold, cancels on early release, and ignores input when disabled", async () => {
+    const { HoldConfirmButton } = await import("./hold-confirm-button.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let confirmed = 0;
+    let canceled = 0;
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <HoldConfirmButton
+            holdDurationMs={500}
+            onCancel={() => {
+              canceled += 1;
+            }}
+            onConfirm={() => {
+              confirmed += 1;
+            }}
+          >
+            Purge Trash
+          </HoldConfirmButton>
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const btn = document.querySelector<HTMLButtonElement>('[data-slot="hold-confirm-button"]')!;
+    expect(btn).not.toBeNull();
+
+    // 1. Early release after 250ms triggers onCancel and never onConfirm
+    act(() => {
+      btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    });
+    expect(btn.getAttribute("data-holding")).toBe("true");
+    act(() => {
+      stepRaf(1000);
+      stepRaf(1250);
+    });
+    act(() => {
+      btn.dispatchEvent(new window.MouseEvent("pointerup", { bubbles: true }));
+    });
+    expect(confirmed).toBe(0);
+    expect(canceled).toBe(1);
+    expect(btn.getAttribute("data-holding")).toBeNull();
+
+    // Drain progress back to 0
+    act(() => {
+      stepRaf(1300);
+      stepRaf(2000);
+    });
+
+    // 2. Full hold >= 500ms triggers onConfirm once
+    act(() => {
+      btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+    });
+    act(() => {
+      stepRaf(3000);
+      stepRaf(3550);
+    });
+    expect(confirmed).toBe(1);
+    expect(btn.getAttribute("data-holding")).toBeNull();
+
+    // 3. Disabled button never enters holding state or confirms
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <HoldConfirmButton
+            disabled
+            holdDurationMs={500}
+            onConfirm={() => {
+              confirmed += 1;
+            }}
+          >
+            Purge Trash
+          </HoldConfirmButton>
+        </InkadeI18nProvider>,
+      );
+    });
+    act(() => {
+      btn.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }));
+      btn.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+      stepRaf(4000);
+      stepRaf(5000);
+    });
+    expect(confirmed).toBe(1);
+  });
+
+  it("ResizeHandle steps on arrow keys and triggers onReset on double-click", async () => {
+    const { ResizeHandle } = await import("./resize-handle.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    const deltas: number[] = [];
+    let resets = 0;
+
+    act(() => {
+      root.render(
+        <div>
+          <ResizeHandle
+            ariaLabel="Vertical Split"
+            onReset={() => {
+              resets += 1;
+            }}
+            onResizeDelta={(d) => deltas.push(d)}
+            orientation="vertical"
+          />
+          <ResizeHandle
+            ariaLabel="Horizontal Split"
+            onResizeDelta={(d) => deltas.push(d)}
+            orientation="horizontal"
+          />
+        </div>,
+      );
+    });
+
+    const [vertical, horizontal] = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="separator"]'),
+    );
+    expect(vertical).toBeDefined();
+    expect(horizontal).toBeDefined();
+
+    act(() => {
+      vertical!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
+      vertical!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowLeft" }));
+      horizontal!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" }));
+      horizontal!.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
+      vertical!.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    });
+
+    expect(deltas).toEqual([8, -8, 8, -8]);
+    expect(resets).toBe(1);
+  });
+
+  it("ScrubInput clamps keyboard steps (including Shift x10) and direct input values", async () => {
+    const { ScrubInput } = await import("./scrub-input.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    const values: number[] = [];
+    function Wrapper() {
+      const [val, setVal] = useState(50);
+      return (
+        <ScrubInput
+          label="W"
+          max={100}
+          min={10}
+          onChange={(next) => {
+            values.push(next);
+            setVal(next);
+          }}
+          step={2}
+          value={val}
+        />
+      );
+    }
+
+    act(() => {
+      root.render(<Wrapper />);
+    });
+
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!;
+    const input = document.querySelector<HTMLInputElement>("input")!;
+
+    act(() => {
+      slider.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowUp" }));
+    });
+    expect(values.at(-1)).toBe(52);
+
+    act(() => {
+      slider.dispatchEvent(
+        new window.KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight", shiftKey: true }),
+      );
+    });
+    expect(values.at(-1)).toBe(72);
+
+    act(() => {
+      setNativeInputValue(input, "999");
+    });
+    expect(values.at(-1)).toBe(100);
+
+    act(() => {
+      setNativeInputValue(input, "-5");
+    });
+    expect(values.at(-1)).toBe(10);
+  });
+
+  it("TagChipsInput commits on Enter/comma, deduplicates case-insensitively, and pops last tag on Backspace", async () => {
+    const { TagChipsInput } = await import("../composites/TagChipsInput.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let latestTags: string[] = ["alpha"];
+    function Wrapper() {
+      const [tags, setTags] = useState<string[]>(["alpha"]);
+      return (
+        <InkadeI18nProvider locale="en-US">
+          <TagChipsInput
+            onChange={(next) => {
+              latestTags = next;
+              setTags(next);
+            }}
+            placeholder="Add tag"
+            tags={tags}
+          />
+        </InkadeI18nProvider>
+      );
+    }
+
+    act(() => {
+      root.render(<Wrapper />);
+    });
+
+    const input = document.querySelector<HTMLInputElement>("input")!;
+
+    // Enter commits stripped `#beta`
+    act(() => {
+      setNativeInputValue(input, "#beta");
+    });
+    act(() => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    });
+    expect(latestTags).toEqual(["alpha", "beta"]);
+
+    // Comma splits multiple tokens and deduplicates existing tags case-insensitively
+    act(() => {
+      setNativeInputValue(input, "ALPHA, gamma, Gamma,");
+    });
+    expect(latestTags).toEqual(["alpha", "beta", "gamma"]);
+
+    // Backspace on empty input removes last tag
+    act(() => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Backspace" }));
+    });
+    expect(latestTags).toEqual(["alpha", "beta"]);
+  });
+
+  it("ConfirmActionDialog renders when open, invokes onConfirm, and locks confirm button while pending", async () => {
+    const { ConfirmActionDialog } = await import("../composites/ConfirmActionDialog.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let confirms = 0;
+
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <ConfirmActionDialog
+            confirmLabel="Delete Forever"
+            description="This action cannot be undone."
+            destructive
+            onConfirm={() => {
+              confirms += 1;
+            }}
+            onOpenChange={() => {}}
+            open={true}
+            pending={false}
+            testId="confirm-dialog"
+            title="Confirm Delete"
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const dialog = document.querySelector('[data-testid="confirm-dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("Confirm Delete");
+    expect(dialog?.textContent).toContain("This action cannot be undone.");
+
+    const confirmBtn = Array.from(dialog!.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Delete Forever"),
+    )!;
+    expect(confirmBtn).toBeDefined();
+    expect(confirmBtn.disabled).toBe(false);
+
+    act(() => {
+      confirmBtn.click();
+    });
+    expect(confirms).toBe(1);
+
+    // pending={true} disables confirm button and prevents duplicate triggers
+    act(() => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <ConfirmActionDialog
+            confirmLabel="Delete Forever"
+            destructive
+            onConfirm={() => {
+              confirms += 1;
+            }}
+            onOpenChange={() => {}}
+            open={true}
+            pending={true}
+            testId="confirm-dialog"
+            title="Confirm Delete"
+          />
+        </InkadeI18nProvider>,
+      );
+    });
+
+    const lockedBtn = Array.from(
+      document.querySelector('[data-testid="confirm-dialog"]')!.querySelectorAll<HTMLButtonElement>(
+        "button",
+      ),
+    ).find((b) => b.textContent?.includes("Delete Forever"))!;
+    expect(lockedBtn.disabled).toBe(true);
+    act(() => {
+      lockedBtn.click();
+    });
+    expect(confirms).toBe(1);
+  });
+});

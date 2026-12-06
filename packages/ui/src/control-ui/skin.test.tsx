@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
 import type { ControlUiSkin } from "@ctrl-ui/react/skin";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import type { createRoot as CreateRootFn } from "react-dom/client";
 import {
   createInkadeSkin,
   DEFAULT_INKADE_SKIN_ID,
@@ -145,6 +146,7 @@ describe("Control UI closed stylesheets", () => {
 
 describe("InkadeSkinBoundary DOM scope", () => {
   let dom: JSDOM;
+  let createRoot: typeof CreateRootFn;
   const previousGlobals: Record<string, unknown> = {};
 
   beforeAll(() => {
@@ -165,6 +167,8 @@ describe("InkadeSkinBoundary DOM scope", () => {
       previousGlobals[key] = (globalThis as Record<string, unknown>)[key];
       (globalThis as Record<string, unknown>)[key] = value;
     }
+    const req = createRequire(import.meta.url);
+    createRoot = (req("react-dom/client") as { readonly createRoot: typeof CreateRootFn }).createRoot;
   });
 
   afterAll(() => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import {
   enUS,
   getInkadeLocale,
@@ -29,6 +29,10 @@ function extractPlaceholders(value: string): string[] {
 }
 
 describe("@inkade/i18n", () => {
+  afterEach(() => {
+    setInkadeLocale("zh-CN");
+  });
+
   it("keeps zh-CN and en-US keys and interpolation variables 100% symmetric", () => {
     const zh = flattenKeys(zhCN);
     const en = flattenKeys(enUS);

@@ -1,45 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asSpaceId, asWorkspaceId, type DocumentRecord } from "@inkade/core";
 import { InkadeClient } from "./client.ts";
+import { InkadeApiError } from "./errors.ts";
 import type { FetchLike } from "./http-transport.ts";
 import {
+  classifyOfflineMutationError,
   DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS,
   DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS,
   discardDeadLetterMutation,
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
   formatDeadLetterAsMarkdown,
+  listActiveMutations,
   listDeadLetterMutations,
   listEvictedMutations,
   MemoryOfflineCacheBackend,
   retryDeadLetterMutation,
+  type OfflineMutationBackend,
   type OfflineQueuedMutation,
 } from "./offline-queue.ts";
-
-function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
-  const now = "2026-12-01T00:00:00.000Z";
-  return {
-    id: asDocumentId("doc_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: asSpaceId("spc_inbox"),
-    kind: "clip",
-    title: "Doc",
-    slug: "doc",
-    dailyDate: null,
-    contentMarkdown: "Server copy",
-    contentText: "Server copy",
-    excerpt: "Server copy",
-    tags: [],
-    version: 3,
-    pinned: false,
-    unreadAgentUpdate: false,
-    lastEditedByType: "human",
-    trashedAt: null,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
-  };
-}
+import { apiErrorResponse, jsonResponse, makeTestDocument } from "./test-helpers.ts";
 
 describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection", () => {
   test("401 on first of 5 FIFO mutations preserves all 5 items, marks retry_wait, and halts FIFO immediately", async () => {
@@ -65,12 +45,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     const fakeFetch: FetchLike = (_input, init) => {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
       attempted.push(body.title ?? "unknown");
-      return Promise.resolve(
-        new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Token expired" } }), {
-          status: 401,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      return Promise.resolve(apiErrorResponse(401, "UNAUTHORIZED", "Token expired"));
     };
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
@@ -83,6 +58,8 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     expect(result.remaining).toBe(5);
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]?.retryable).toBe(true);
+    expect(result.failed[0]?.error).toBeInstanceOf(InkadeApiError);
+    expect((result.failed[0]?.error as InkadeApiError).status).toBe(401);
 
     const stored = await backend.listMutations();
     expect(stored).toHaveLength(5);
@@ -121,12 +98,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     const fakeFetch: FetchLike = (_input, init) => {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
       attempted.push(body.title ?? "unknown");
-      return Promise.resolve(
-        new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Slow down" } }), {
-          status: 429,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      return Promise.resolve(apiErrorResponse(429, "RATE_LIMITED", "Slow down"));
     };
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
@@ -156,23 +128,17 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       "mut_conflict_1",
     );
 
-    const serverLatest = makeDoc({ id: asDocumentId("doc_1"), version: 5, contentMarkdown: "Server edit" });
+    const serverLatest = makeTestDocument({
+      id: asDocumentId("doc_1"),
+      version: 5,
+      contentMarkdown: "Server edit",
+    });
     const fakeFetch: FetchLike = (_input, init) => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (method === "PATCH") {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({ error: { code: "VERSION_CONFLICT", message: "Version mismatch" } }),
-            { status: 409, headers: { "content-type": "application/json" } },
-          ),
-        );
+        return Promise.resolve(apiErrorResponse(409, "VERSION_CONFLICT", "Version mismatch"));
       }
-      return Promise.resolve(
-        new Response(JSON.stringify({ document: serverLatest }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      return Promise.resolve(jsonResponse({ document: serverLatest }));
     };
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
@@ -199,21 +165,21 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
 
   test("400/403/404 and attempts >= 10 transition to dead_letter with onDeadLetter callback and never delete", async () => {
     const backend = new MemoryOfflineCacheBackend();
-    for (const [id, status] of [
-      ["m_400", 400],
-      ["m_403", 403],
-      ["m_404", 404],
-    ] as const) {
-      await enqueueOfflineMutationWithCache(
-        backend,
-        {
-          kind: "daily_append",
-          workspaceId: asWorkspaceId("ws_default"),
-          date: "2026-12-01",
-          input: { contentMarkdown: `Keep ${status} body` },
-        },
+    const entries = [
+      ["m_400", 400, "2026-12-01T00:00:01.000Z"],
+      ["m_403", 403, "2026-12-01T00:00:02.000Z"],
+      ["m_404", 404, "2026-12-01T00:00:03.000Z"],
+    ] as const;
+    for (const [id, status, queuedAt] of entries) {
+      await backend.putMutation({
         id,
-      );
+        kind: "daily_append",
+        workspaceId: asWorkspaceId("ws_default"),
+        date: "2026-12-01",
+        queuedAt,
+        attempts: 0,
+        input: { contentMarkdown: `Keep ${status} body` },
+      });
     }
     // Pre-existing legacy record without status/nextRetryAt/lastError already at attempts = 9
     await backend.putMutation({
@@ -221,7 +187,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       kind: "daily_append",
       workspaceId: asWorkspaceId("ws_default"),
       date: "2026-12-01",
-      queuedAt: new Date(Date.now() + 60_000).toISOString(),
+      queuedAt: "2026-12-01T00:01:00.000Z",
       attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 1,
       input: { contentMarkdown: "Exhausted retry body" },
     });
@@ -233,14 +199,9 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes("/documents/daily/")) {
         const st = statuses[callIdx++] ?? 503;
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: `ERR_${st}`, message: `Failed ${st}` } }), {
-            status: st,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+        return Promise.resolve(apiErrorResponse(st, `ERR_${st}`, `Failed ${st}`));
       }
-      return Promise.resolve(new Response("{}", { status: 200 }));
+      return Promise.resolve(jsonResponse({}));
     };
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
@@ -287,25 +248,20 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       fetch: () => {
         fetchCalls += 1;
         if (mode === "408") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ error: { code: "TIMEOUT", message: "Request timeout" } }), {
-              status: 408,
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          return Promise.resolve(apiErrorResponse(408, "TIMEOUT", "Request timeout"));
         }
         if (mode === "403") {
-          return Promise.resolve(
-            new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Scope denied" } }), {
-              status: 403,
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          return Promise.resolve(apiErrorResponse(403, "FORBIDDEN", "Scope denied"));
         }
         return Promise.resolve(
-          new Response(
-            JSON.stringify({ document: makeDoc({ id: asDocumentId("doc_recovered"), title: "Recoverable Note" }) }),
-            { status: 201, headers: { "content-type": "application/json" } },
+          jsonResponse(
+            {
+              document: makeTestDocument({
+                id: asDocumentId("doc_recovered"),
+                title: "Recoverable Note",
+              }),
+            },
+            201,
           ),
         );
       },
@@ -387,12 +343,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       baseUrl: "http://127.0.0.1:3456",
       fetch: () => {
         calls += 1;
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "RATE_LIMITED", message: "Slow down" } }), {
-            status: 429,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+        return Promise.resolve(apiErrorResponse(429, "RATE_LIMITED", "Slow down"));
       },
     });
 
@@ -433,12 +384,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       baseUrl: "http://127.0.0.1:3456",
       fetch: () => {
         fetchCalls += 1;
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message: "Invalid" } }), {
-            status: 400,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+        return Promise.resolve(apiErrorResponse(400, "BAD_REQUEST", "Invalid"));
       },
     });
 
@@ -511,13 +457,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
 
     const client = new InkadeClient({
       baseUrl: "http://127.0.0.1:3456",
-      fetch: () =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "BAD_REQUEST", message: "Invalid" } }), {
-            status: 400,
-            headers: { "content-type": "application/json" },
-          }),
-        ),
+      fetch: () => Promise.resolve(apiErrorResponse(400, "BAD_REQUEST", "Invalid")),
     });
 
     const res = await flushOfflineMutationQueue(backend, client, {
@@ -534,5 +474,586 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     ]);
     expect(res.deadLetterCount).toBe(DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS);
     expect(res.remaining).toBe(0);
+  });
+
+  test("queues and replays daily_append offline mutations via daily outline API", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "daily_append",
+        workspaceId: asWorkspaceId("ws_default"),
+        date: "2026-11-24",
+        input: {
+          contentMarkdown: "Queued offline daily thought",
+          checked: null,
+          authorType: "human",
+        },
+      },
+      "mut_daily_1",
+    );
+
+    const createdPayloads: Array<Record<string, unknown>> = [];
+    const dailyDoc = makeTestDocument({
+      id: asDocumentId("doc_daily_2026_11_24"),
+      spaceId: asSpaceId("spc_daily"),
+      kind: "outline",
+      title: "Daily · 2026-11-24",
+      dailyDate: "2026-11-24",
+    });
+
+    const fakeFetch: FetchLike = (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/documents/daily/2026-11-24") && method === "GET") {
+        return Promise.resolve(jsonResponse({ document: dailyDoc, nodes: [], bindings: [] }));
+      }
+      if (url.endsWith("/api/v1/outline-nodes") && method === "POST") {
+        const body =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as Record<string, unknown>)
+            : {};
+        createdPayloads.push(body);
+        return Promise.resolve(
+          jsonResponse(
+            {
+              node: {
+                id: "nod_daily_1",
+                documentId: dailyDoc.id,
+                parentNodeId: null,
+                sortOrder: 0,
+                contentMarkdown: body.contentMarkdown,
+                checked: null,
+                collapsed: false,
+                authorType: "human",
+                createdAt: "2026-11-24T00:00:00.000Z",
+                updatedAt: "2026-11-24T00:00:00.000Z",
+              },
+            },
+            201,
+          ),
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const client = new InkadeClient({ baseUrl: "http://127.0.0.1:3456", fetch: fakeFetch });
+    const result = await flushOfflineMutationQueue(backend, client);
+
+    expect(result.applied).toEqual(["mut_daily_1"]);
+    expect(result.remaining).toBe(0);
+    expect(createdPayloads).toHaveLength(1);
+    expect(createdPayloads[0]).toMatchObject({
+      documentId: "doc_daily_2026_11_24",
+      contentMarkdown: "Queued offline daily thought",
+      authorType: "human",
+    });
+    expect((await backend.getDocument(asDocumentId("doc_daily_2026_11_24")))?.dailyDate).toBe(
+      "2026-11-24",
+    );
+  });
+
+  test("replays batch_outline offline mutations and fetches serverDocument on 409 conflict", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    const docOk = asDocumentId("doc_outline_ok");
+    const docConflict = asDocumentId("doc_outline_conflict");
+
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "batch_outline",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: docOk,
+        input: {
+          documentId: docOk,
+          operations: [{ op: "create", parentNodeId: null, contentMarkdown: "Queued bullet" }],
+        },
+      },
+      "mut_batch_ok",
+    );
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "batch_outline",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: docConflict,
+        input: {
+          documentId: docConflict,
+          operations: [{ op: "create", parentNodeId: null, contentMarkdown: "Conflicting bullet" }],
+        },
+      },
+      "mut_batch_conflict",
+    );
+
+    const serverLatest = makeTestDocument({
+      id: docConflict,
+      kind: "outline",
+      title: "Server Outline Latest",
+      version: 9,
+    });
+    const batchBodies: Array<Record<string, unknown>> = [];
+
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: ((input, init) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.endsWith("/api/v1/outline-nodes/batch") && method === "POST") {
+          const body =
+            typeof init?.body === "string"
+              ? (JSON.parse(init.body) as Record<string, unknown>)
+              : {};
+          batchBodies.push(body);
+          if (body.documentId === docConflict) {
+            return Promise.resolve(
+              apiErrorResponse(409, "OUTLINE_CONFLICT", "Outline version conflict"),
+            );
+          }
+          return Promise.resolve(jsonResponse({ document: makeTestDocument({ id: docOk }), nodes: [] }));
+        }
+        if (url.endsWith(`/api/v1/documents/${docConflict}`) && method === "GET") {
+          return Promise.resolve(jsonResponse({ document: serverLatest }));
+        }
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      }) satisfies FetchLike,
+    });
+
+    const res = await flushOfflineMutationQueue(backend, client);
+    expect(res.applied).toEqual(["mut_batch_ok"]);
+    expect(res.conflicts).toHaveLength(1);
+    expect(res.conflicts[0]?.status).toBe(409);
+    expect(res.conflicts[0]?.serverDocument?.version).toBe(9);
+    expect(batchBodies).toHaveLength(2);
+    expect((await backend.getDocument(docConflict))?.version).toBe(9);
+  });
+
+  test("classifies network TypeError as retryable, sets retry_wait, and halts FIFO", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "article",
+          title: "Offline Draft 1",
+          contentMarkdown: "Body 1",
+        },
+      },
+      "mut_net_1",
+    );
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "article",
+          title: "Offline Draft 2",
+          contentMarkdown: "Body 2",
+        },
+      },
+      "mut_net_2",
+    );
+
+    let calls = 0;
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        calls += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      },
+    });
+
+    const result = await flushOfflineMutationQueue(backend, client);
+    expect(calls).toBe(1);
+    expect(result.applied).toEqual([]);
+    expect(result.remaining).toBe(2);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.retryable).toBe(true);
+    expect(result.failed[0]?.mutation.status).toBe("retry_wait");
+    expect(result.failed[0]?.mutation.lastError?.message).toBe("Failed to fetch");
+  });
+
+  test("serializes concurrent flushOfflineMutationQueue calls per backend so create_document fires only once", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Single Flight Create",
+          contentMarkdown: "Must not duplicate",
+        },
+      },
+      "mut_concurrent_create",
+    );
+
+    let createCalls = 0;
+    let releaseCreate!: () => void;
+    const createGate = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: async () => {
+        createCalls += 1;
+        await createGate;
+        return jsonResponse(
+          {
+            document: makeTestDocument({
+              id: asDocumentId("doc_created_once"),
+              title: "Single Flight Create",
+            }),
+          },
+          201,
+        );
+      },
+    });
+
+    const p1 = flushOfflineMutationQueue(backend, client);
+    const p2 = flushOfflineMutationQueue(backend, client);
+    const p3 = flushOfflineMutationQueue(backend, client);
+    releaseCreate();
+
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(createCalls).toBe(1);
+    expect(r1.applied).toEqual(["mut_concurrent_create"]);
+    expect(r2.applied).toEqual([]);
+    expect(r3.applied).toEqual([]);
+    expect(r1.remaining).toBe(0);
+    expect(r2.remaining).toBe(0);
+  });
+
+  test("preserves strict monotonic FIFO order for >10 mutations enqueued within the same millisecond", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    const originalNow = Date.now;
+    Date.now = () => 1_760_000_000_000;
+    try {
+      for (let i = 1; i <= 12; i++) {
+        await enqueueOfflineMutationWithCache(
+          backend,
+          {
+            kind: "create_document",
+            workspaceId: asWorkspaceId("ws_default"),
+            input: {
+              spaceId: asSpaceId("spc_inbox"),
+              kind: "clip",
+              title: `Burst ${i}`,
+              contentMarkdown: `Body ${i}`,
+            },
+          },
+          `mut_1760000000000_${i}`,
+        );
+      }
+    } finally {
+      Date.now = originalNow;
+    }
+
+    const listed = await backend.listMutations();
+    expect(listed.map((m) => m.id)).toEqual(
+      Array.from({ length: 12 }, (_, idx) => `mut_1760000000000_${idx + 1}`),
+    );
+    for (let i = 1; i < listed.length; i++) {
+      expect(listed[i - 1]!.queuedAt < listed[i]!.queuedAt).toBe(true);
+      expect((listed[i - 1]!.sequence ?? 0) < (listed[i]!.sequence ?? 0)).toBe(true);
+    }
+  });
+
+  test("optimistically updates cached document fields on update_document enqueue and degrades cleanly without putDocument", async () => {
+    const docId = asDocumentId("doc_cache_opt");
+    const backend = new MemoryOfflineCacheBackend();
+    await backend.putDocument(
+      makeTestDocument({
+        id: docId,
+        title: "Original Title",
+        contentMarkdown: "Original Body",
+        tags: ["orig"],
+        pinned: false,
+      }),
+    );
+
+    // Partial update: only contentMarkdown & pinned change; title & tags stay intact
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "update_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: docId,
+        input: {
+          contentMarkdown: "Updated Body",
+          pinned: true,
+        },
+      },
+      "mut_opt_1",
+    );
+    const afterFirst = await backend.getDocument(docId);
+    expect(afterFirst?.title).toBe("Original Title");
+    expect(afterFirst?.contentMarkdown).toBe("Updated Body");
+    expect(afterFirst?.tags).toEqual(["orig"]);
+    expect(afterFirst?.pinned).toBe(true);
+
+    // Second partial update: only title & tags change; contentMarkdown & pinned must not be overwritten
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "update_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: docId,
+        input: {
+          title: "Renamed Title",
+          tags: ["new-tag"],
+        },
+      },
+      "mut_opt_2",
+    );
+    const afterSecond = await backend.getDocument(docId);
+    expect(afterSecond?.title).toBe("Renamed Title");
+    expect(afterSecond?.contentMarkdown).toBe("Updated Body");
+    expect(afterSecond?.tags).toEqual(["new-tag"]);
+    expect(afterSecond?.pinned).toBe(true);
+
+    // Non-update mutation must not alter cached doc
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Other Doc",
+          contentMarkdown: "Other Body",
+        },
+      },
+      "mut_opt_create",
+    );
+    expect((await backend.getDocument(docId))?.title).toBe("Renamed Title");
+
+    // Queue-only backend that exposes getDocument without putDocument must not throw
+    const stored = new Map<string, OfflineQueuedMutation>();
+    const partialBackend: OfflineMutationBackend = {
+      listMutations: () => Promise.resolve([...stored.values()]),
+      putMutation: (m) => {
+        stored.set(m.id, m);
+        return Promise.resolve();
+      },
+      deleteMutation: (id) => {
+        stored.delete(id);
+        return Promise.resolve();
+      },
+      clearMutations: () => {
+        stored.clear();
+        return Promise.resolve();
+      },
+      getDocument: (id) => backend.getDocument(id),
+    };
+    await enqueueOfflineMutationWithCache(
+      partialBackend,
+      {
+        kind: "update_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        documentId: docId,
+        input: { contentMarkdown: "Partial backend update" },
+      },
+      "mut_partial_backend",
+    );
+    expect(stored.has("mut_partial_backend")).toBe(true);
+  });
+
+  test("respectBackoff: false bypasses future nextRetryAt and preserves lastError.code on failures", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: asWorkspaceId("ws_default"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Force Flush Note",
+          contentMarkdown: "Body",
+        },
+      },
+      "mut_force_flush",
+    );
+
+    const t0 = Date.parse("2026-12-06T00:00:00.000Z");
+    let mode: "429" | "201" = "429";
+    let calls = 0;
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: () => {
+        calls += 1;
+        if (mode === "429") {
+          return Promise.resolve(apiErrorResponse(429, "RATE_LIMITED", "Too many requests"));
+        }
+        return Promise.resolve(
+          jsonResponse({ document: makeTestDocument({ id: asDocumentId("doc_flushed") }) }, 201),
+        );
+      },
+    });
+
+    const first = await flushOfflineMutationQueue(backend, client, { now: t0 });
+    expect(calls).toBe(1);
+    expect(first.failed[0]?.mutation.lastError?.code).toBe("RATE_LIMITED");
+    expect(first.failed[0]?.mutation.lastError?.status).toBe(429);
+
+    // Explicit respectBackoff: false must replay immediately even before nextRetryAt
+    mode = "201";
+    const forced = await flushOfflineMutationQueue(backend, client, {
+      now: t0 + 10,
+      respectBackoff: false,
+    });
+    expect(calls).toBe(2);
+    expect(forced.applied).toEqual(["mut_force_flush"]);
+    expect(forced.remaining).toBe(0);
+    expect(await listActiveMutations(backend)).toEqual([]);
+  });
+
+  test("classifies primitive, malformed object, and circular errors cleanly without throwing", () => {
+    expect(classifyOfflineMutationError("plain string error")).toEqual({
+      classification: "retryable",
+      message: "plain string error",
+    });
+    expect(classifyOfflineMutationError(404)).toEqual({
+      classification: "retryable",
+      message: "404",
+    });
+    expect(classifyOfflineMutationError(Number.NaN)).toEqual({
+      classification: "retryable",
+      message: "NaN",
+    });
+    expect(classifyOfflineMutationError(true)).toEqual({
+      classification: "retryable",
+      message: "true",
+    });
+    expect(classifyOfflineMutationError(123n)).toEqual({
+      classification: "retryable",
+      message: "123",
+    });
+    expect(classifyOfflineMutationError({ message: "object msg" })).toEqual({
+      classification: "retryable",
+      message: "object msg",
+    });
+    // Non-string or whitespace-only message falls back to JSON serialization
+    expect(classifyOfflineMutationError({ message: "   " })).toEqual({
+      classification: "retryable",
+      message: '{"message":"   "}',
+    });
+    expect(classifyOfflineMutationError({ message: 42 })).toEqual({
+      classification: "retryable",
+      message: '{"message":42}',
+    });
+    // Non-numeric status must not enter HTTP status classification
+    expect(classifyOfflineMutationError({ status: "400", message: "string status" })).toEqual({
+      classification: "retryable",
+      message: "string status",
+    });
+    // Numeric status with non-string code omits code
+    expect(classifyOfflineMutationError({ status: 400, code: 999, message: "bad" })).toEqual({
+      classification: "dead_letter",
+      status: 400,
+      message: "bad",
+    });
+    expect(classifyOfflineMutationError(null)).toEqual({
+      classification: "retryable",
+      message: "null",
+    });
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(classifyOfflineMutationError(circular)).toEqual({
+      classification: "retryable",
+      message: "Unknown offline error",
+    });
+  });
+
+  test("formatDeadLetterAsMarkdown handles empty tags, omitted update contentMarkdown, serverDocument, and batch_outline", () => {
+    const createEmptyTags = formatDeadLetterAsMarkdown({
+      id: "mut_fmt_1",
+      kind: "create_document",
+      workspaceId: asWorkspaceId("ws_default"),
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "dead_letter",
+      input: {
+        spaceId: asSpaceId("spc_inbox"),
+        kind: "article",
+        title: "No Tags Doc",
+        tags: [],
+        contentMarkdown: "Body text",
+      },
+    });
+    expect(createEmptyTags).not.toContain("- Tags:");
+    expect(createEmptyTags).toContain("Body text");
+
+    const updateNoTagsNoBody = formatDeadLetterAsMarkdown({
+      id: "mut_fmt_2",
+      kind: "update_document",
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: asDocumentId("doc_u1"),
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "dead_letter",
+      lastError: {
+        status: 409,
+        code: "CONFLICT",
+        message: "Version mismatch",
+        at: "2026-12-06T00:00:01.000Z",
+        serverDocument: makeTestDocument({ id: asDocumentId("doc_u1"), title: "Srv", version: 7 }),
+      },
+      input: {
+        pinned: true,
+      },
+    });
+    expect(updateNoTagsNoBody).toContain("# Update doc_u1");
+    expect(updateNoTagsNoBody).not.toContain("- Tags:");
+    expect(updateNoTagsNoBody).not.toContain("undefined");
+    expect(updateNoTagsNoBody).toContain("- Server Version: 7 (Srv)");
+
+    const updateWithContentAndTags = formatDeadLetterAsMarkdown({
+      id: "mut_fmt_3",
+      kind: "update_document",
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: asDocumentId("doc_u2"),
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "dead_letter",
+      input: {
+        title: "Edited Title",
+        tags: ["alpha"],
+        contentMarkdown: "Preserved update body",
+      },
+    });
+    expect(updateWithContentAndTags).toContain("- Tags: #alpha");
+    expect(updateWithContentAndTags).toContain("Preserved update body");
+
+    const batchOutline = formatDeadLetterAsMarkdown({
+      id: "mut_fmt_4",
+      kind: "batch_outline",
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: asDocumentId("doc_o1"),
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "dead_letter",
+      input: {
+        documentId: asDocumentId("doc_o1"),
+        operations: [
+          { op: "create", parentNodeId: null, contentMarkdown: "Bullet A" },
+          { op: "delete", nodeId: asOutlineNodeId("nod_del") },
+        ],
+      },
+    });
+    expect(batchOutline).toContain("# Outline Batch (doc_o1)");
+    expect(batchOutline).toContain("- [create] Bullet A");
+    expect(batchOutline).toContain("- [delete] ");
   });
 });

@@ -2,20 +2,27 @@ import { describe, expect, test } from "bun:test";
 import {
   asApiTokenId,
   asAuditLogId,
+  asDocumentArtifactId,
+  asDocumentAssetId,
   asDocumentId,
-  asEventId,
   asHighlightId,
   asRevisionId,
   asSpaceId,
+  asWakeEventId,
   asWorkspaceId,
-  type DocumentRecord,
   type InkadeEvent,
-  type InkadeEventEnvelopeBase,
 } from "@inkade/core";
 import { QueryClient } from "@tanstack/react-query";
 import React from "react";
 import { createInkadeClient } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
+import {
+  apiErrorResponse,
+  FIXED_TEST_ISO,
+  makeTestDocument,
+  makeTestEventBase,
+  waitForCondition,
+} from "../test-helpers.ts";
 import { InkadeSdkProvider } from "./provider.tsx";
 import { inkadeQueries } from "./queries.ts";
 import {
@@ -26,44 +33,6 @@ import {
   type ActiveAgentToolCall,
   type RealtimeConnectionState,
 } from "./realtime.ts";
-
-function makeEventBase(
-  overrides: Partial<InkadeEventEnvelopeBase> = {},
-): InkadeEventEnvelopeBase {
-  return {
-    seq: 1,
-    eventId: asEventId("evt_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: asSpaceId("spc_1"),
-    actorType: "agent",
-    timestamp: new Date().toISOString(),
-    ...overrides,
-  };
-}
-
-function makeDoc(id: ReturnType<typeof asDocumentId>, kind: DocumentRecord["kind"] = "article"): DocumentRecord {
-  const now = new Date().toISOString();
-  return {
-    id,
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: asSpaceId("spc_1"),
-    kind,
-    title: "Test Doc",
-    slug: "test-doc",
-    dailyDate: null,
-    contentMarkdown: "",
-    contentText: "",
-    excerpt: "",
-    tags: [],
-    version: 1,
-    pinned: false,
-    unreadAgentUpdate: false,
-    lastEditedByType: "agent",
-    trashedAt: null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
 
 describe("@inkade/sdk/react zero-DOM headless layer", () => {
   test("creates InkadeSdkProvider element with injected client without DOM dependencies", () => {
@@ -94,7 +63,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     } as Pick<QueryClient, "invalidateQueries">;
 
     const startedEvent: InkadeEvent<"agent.tool.started"> = {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "agent.tool.started",
       payload: {
         invocationId: "inv_1",
@@ -110,7 +79,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     const doc42 = asDocumentId("doc_42");
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: doc42, documentKind: "outline" }),
+      ...makeTestEventBase({ documentId: doc42, documentKind: "outline" }),
       type: "entity.changed",
       payload: { entity: "document", action: "updated", entityId: doc42 },
     });
@@ -120,7 +89,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: doc42 }),
+      ...makeTestEventBase({ documentId: doc42 }),
       type: "entity.changed",
       payload: { entity: "thread_binding", action: "claimed", entityId: "bnd_1" },
     });
@@ -130,7 +99,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     const docHl1 = asDocumentId("doc_hl_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: docHl1 }),
+      ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
       payload: { entity: "highlight", action: "created", entityId: "hlt_1" },
     });
@@ -138,7 +107,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "entity.changed",
       payload: {
         entity: "highlight",
@@ -152,7 +121,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     const hlt1 = asHighlightId("hlt_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: docHl1 }),
+      ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
       payload: {
         entity: "highlight",
@@ -168,7 +137,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: docHl1 }),
+      ...makeTestEventBase({ documentId: docHl1 }),
       type: "entity.changed",
       payload: {
         entity: "highlight",
@@ -185,7 +154,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "entity.changed",
       payload: { entity: "template", action: "updated", entityId: "tpl_1" },
     });
@@ -193,7 +162,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "entity.changed",
       payload: { entity: "share_link", action: "revoked", entityId: "shr_1" },
     });
@@ -201,7 +170,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "entity.changed",
       payload: { entity: "saved_view", action: "created", entityId: "viw_1" },
     });
@@ -210,7 +179,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     invalidated.length = 0;
     const docOut1 = asDocumentId("doc_out_1");
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: docOut1, documentKind: "outline" }),
+      ...makeTestEventBase({ documentId: docOut1, documentKind: "outline" }),
       type: "audit.rolled_back",
       payload: {
         restoredRevisionId: asRevisionId("rev_1"),
@@ -228,10 +197,10 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
           decision: "allowed",
           reason: null,
           summary: "Rollback",
-          createdAt: new Date().toISOString(),
+          createdAt: FIXED_TEST_ISO,
         },
         affectedAuditIds: [asAuditLogId("aud_0")],
-        document: makeDoc(docOut1, "outline"),
+        document: makeTestDocument({ id: docOut1, kind: "outline" }),
       },
     });
     expect(invalidated).toContainEqual([...inkadeQueryKeys.all, "audit-logs"]);
@@ -247,7 +216,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase(),
+      ...makeTestEventBase(),
       type: "entity.changed",
       payload: {
         entity: "briefing_run",
@@ -261,7 +230,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
 
     invalidated.length = 0;
     applyInkadeEventToQueryCache(fakeQueryClient, {
-      ...makeEventBase({ documentId: doc42 }),
+      ...makeTestEventBase({ documentId: doc42 }),
       type: "entity.changed",
       payload: {
         entity: "briefing_run",
@@ -290,7 +259,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     const started = reduceActiveAgentTools(
       [],
       {
-        ...makeEventBase({ documentId: asDocumentId("doc_9") }),
+        ...makeTestEventBase({ documentId: asDocumentId("doc_9") }),
         type: "agent.tool.started",
         payload: {
           invocationId: "inv_1",
@@ -313,7 +282,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     const finished = reduceActiveAgentTools(
       started,
       {
-        ...makeEventBase(),
+        ...makeTestEventBase(),
         type: "agent.tool.finished",
         payload: {
           invocationId: "inv_1",
@@ -351,6 +320,280 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect([...inkadeQueries.aiSettings(client).queryKey]).toEqual([
       ...inkadeQueryKeys.aiSettings(),
     ]);
+
+    // Nullable publicSite query aligns with "__none__" placeholder rather than ""
+    const missingSite = inkadeQueries.publicSite(client, undefined);
+    expect([...missingSite.queryKey]).toEqual([...inkadeQueryKeys.publicSite("__none__")]);
+    expect([...inkadeQueries.publicSite(client, "   ").queryKey]).toEqual([
+      ...inkadeQueryKeys.publicSite("__none__"),
+    ]);
+    expect([...inkadeQueries.publicSite(client, "docs").queryKey]).toEqual([
+      ...inkadeQueryKeys.publicSite("docs"),
+    ]);
+  });
+
+  test("applyInkadeEventToQueryCache covers all entity.changed branches and non-entity SSE events", () => {
+    const invalidated: Array<readonly unknown[]> = [];
+    const fakeQueryClient = {
+      invalidateQueries: (opts: { queryKey: readonly unknown[] }) => {
+        invalidated.push(opts.queryKey);
+        return Promise.resolve();
+      },
+    } as Pick<QueryClient, "invalidateQueries">;
+
+    const docId = asDocumentId("doc_branch_1");
+    const assetId = asDocumentAssetId("ast_branch_1");
+    const artifactId = asDocumentArtifactId("art_branch_1");
+
+    const cases: ReadonlyArray<{
+      readonly label: string;
+      readonly event: InkadeEvent;
+      readonly expectedKeys: ReadonlyArray<readonly unknown[]>;
+    }> = [
+      {
+        label: "space",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "space", action: "updated", entityId: "spc_1" },
+        },
+        expectedKeys: [[...inkadeQueryKeys.all, "spaces"], inkadeQueryKeys.workspaceSummary()],
+      },
+      {
+        label: "space_schema",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "space_schema", action: "updated", entityId: "spc_1" },
+        },
+        expectedKeys: [
+          inkadeQueryKeys.spaceSchemas(),
+          [...inkadeQueryKeys.all, "space-schema"],
+          [...inkadeQueryKeys.all, "view-query"],
+        ],
+      },
+      {
+        label: "calendar_subscription",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "calendar_subscription", action: "synced", entityId: "cal_1" },
+        },
+        expectedKeys: [
+          inkadeQueryKeys.calendarSubscriptions(),
+          [...inkadeQueryKeys.all, "calendar-events"],
+        ],
+      },
+      {
+        label: "outline",
+        event: {
+          ...makeTestEventBase({ documentId: docId }),
+          type: "entity.changed",
+          payload: { entity: "outline", action: "updated", entityId: docId },
+        },
+        expectedKeys: [
+          inkadeQueryKeys.outlineNodes(docId),
+          [...inkadeQueryKeys.all, "daily"],
+          [...inkadeQueryKeys.all, "tasks"],
+        ],
+      },
+      {
+        label: "token",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "token", action: "revoked", entityId: "tok_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.tokens(), inkadeQueryKeys.whoami()],
+      },
+      {
+        label: "preferences",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "preferences", action: "updated", entityId: "pref_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.preferences()],
+      },
+      {
+        label: "context_pack",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "context_pack", action: "updated", entityId: "cpk_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.contextPacks(), [...inkadeQueryKeys.all, "context-pack"]],
+      },
+      {
+        label: "document_asset",
+        event: {
+          ...makeTestEventBase({ documentId: docId }),
+          type: "entity.changed",
+          payload: {
+            entity: "document_asset",
+            action: "updated",
+            entityId: assetId,
+            relatedDocumentId: docId,
+          },
+        },
+        expectedKeys: [
+          inkadeQueryKeys.pdfAssets(),
+          inkadeQueryKeys.pdfAsset(assetId),
+          inkadeQueryKeys.pdfAssetByDocument(docId),
+        ],
+      },
+      {
+        label: "document_artifact",
+        event: {
+          ...makeTestEventBase({ documentId: docId }),
+          type: "entity.changed",
+          payload: {
+            entity: "document_artifact",
+            action: "created",
+            entityId: artifactId,
+            relatedDocumentId: docId,
+          },
+        },
+        expectedKeys: [
+          inkadeQueryKeys.artifact(artifactId),
+          inkadeQueryKeys.artifacts(docId),
+        ],
+      },
+      {
+        label: "rss_feed",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "rss_feed", action: "synced", entityId: "rss_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.rssFeeds()],
+      },
+      {
+        label: "ingest_webhook",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "ingest_webhook", action: "created", entityId: "whk_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.ingestWebhooks()],
+      },
+      {
+        label: "briefing_job",
+        event: {
+          ...makeTestEventBase(),
+          type: "entity.changed",
+          payload: { entity: "briefing_job", action: "updated", entityId: "brj_1" },
+        },
+        expectedKeys: [inkadeQueryKeys.briefingJobs(), [...inkadeQueryKeys.all, "briefing-runs"]],
+      },
+      {
+        label: "import.committed",
+        event: {
+          ...makeTestEventBase(),
+          type: "import.committed",
+          payload: {
+            batchId: "bat_1" as never,
+            createdCount: 2,
+            updatedCount: 1,
+          },
+        },
+        expectedKeys: [
+          [...inkadeQueryKeys.all, "spaces"],
+          [...inkadeQueryKeys.all, "documents"],
+          [...inkadeQueryKeys.all, "audit-logs"],
+        ],
+      },
+      {
+        label: "wake.enqueued",
+        event: {
+          ...makeTestEventBase(),
+          type: "wake.enqueued",
+          payload: {
+            wake: {
+              id: asWakeEventId("wke_1"),
+              workspaceId: asWorkspaceId("ws_default"),
+              bindingId: null,
+              documentId: docId,
+              targetAdeKind: "codex",
+              targetExternalThreadId: "thr_1",
+              targetWorkspacePath: null,
+              senderKind: "owner",
+              senderName: "Euan",
+              reason: "steering",
+              summary: "Ping",
+              formattedPromptText: "Ping",
+              sourcePayload: {
+                kind: "inkade.wake.v1",
+                wakeId: asWakeEventId("wke_1"),
+                reason: "steering",
+                senderKind: "owner",
+                senderName: "Euan",
+                documentId: docId,
+                documentTitle: "Doc",
+                summary: "Ping",
+                createdAt: FIXED_TEST_ISO,
+              },
+              deliveryStatus: "pending",
+              attemptCount: 0,
+              lastError: null,
+              createdAt: FIXED_TEST_ISO,
+              deliveredAt: null,
+              ackedAt: null,
+            },
+          },
+        },
+        expectedKeys: [inkadeQueryKeys.wakeEvents(), [...inkadeQueryKeys.all, "thread-bindings"]],
+      },
+      {
+        label: "bridge.session.updated",
+        event: {
+          ...makeTestEventBase(),
+          type: "bridge.session.updated",
+          payload: {
+            action: "heartbeat",
+            session: {
+              id: "brs_1" as never,
+              workspaceId: asWorkspaceId("ws_default"),
+              harnessName: "codex",
+              adeKind: "codex",
+              externalThreadId: "thr_1",
+              workspacePath: "/repo",
+              pid: 1234,
+              capabilities: { hookDialect: null, wakesIdle: true },
+              status: "online",
+              lastSeenAt: FIXED_TEST_ISO,
+              createdAt: FIXED_TEST_ISO,
+            },
+          },
+        },
+        expectedKeys: [inkadeQueryKeys.bridgeSessions()],
+      },
+    ];
+
+    for (const entry of cases) {
+      invalidated.length = 0;
+      applyInkadeEventToQueryCache(fakeQueryClient, entry.event);
+      for (const expectedKey of entry.expectedKeys) {
+        expect(invalidated).toContainEqual(expectedKey);
+      }
+    }
+
+    // embed.shell_event must not invalidate query caches
+    invalidated.length = 0;
+    applyInkadeEventToQueryCache(fakeQueryClient, {
+      ...makeTestEventBase(),
+      type: "embed.shell_event",
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: "esid_1",
+        message: {
+          protocol: "inkade.embed.v1",
+          type: "inkade.route_changed",
+          payload: { path: "/daily" },
+        },
+      },
+    });
+    expect(invalidated).toHaveLength(0);
   });
 
   test("startInkadeRealtimeSyncSubscription transitions state to fatal and clears activeTools on 403", async () => {
@@ -377,12 +620,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       baseUrl: "http://127.0.0.1:3456",
       fetch: () => {
         fetchCalls += 1;
-        return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Forbidden" } }), {
-            status: 403,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+        return Promise.resolve(apiErrorResponse(403, "FORBIDDEN", "Forbidden"));
       },
       setState: (next) => {
         state = applyUpdate(state, next);
@@ -399,7 +637,7 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       },
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await waitForCondition(() => state === "fatal", { label: "realtime 403 fatal state" });
     sub.unsubscribe();
 
     expect(fetchCalls).toBe(1);
