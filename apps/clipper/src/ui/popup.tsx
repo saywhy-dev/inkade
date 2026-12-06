@@ -1,6 +1,13 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
-import { Button, cn, SegmentedControl, SegmentedControlItem, ToastProvider } from "@inkade/ui/primitives";
+import {
+  Button,
+  cn,
+  ScrollArea,
+  SegmentedControl,
+  SegmentedControlItem,
+  ToastProvider,
+} from "@inkade/ui/primitives";
 import {
   BookmarkCheckIcon,
   HighlighterIcon,
@@ -62,7 +69,7 @@ function PopupView() {
         <div
           className={cn(
             "popup-shell transition-[margin-top] duration-[var(--duration-quick)]",
-            toastActive && "mt-[96px] max-h-[494px]",
+            toastActive && "mt-[96px] max-h-[min(494px,calc(100dvh-96px))]",
           )}
         >
         <ClipperShellHeader
@@ -107,9 +114,15 @@ function PopupView() {
           offlineCount={offlineCount}
           onFlushOffline={() => void controller.handleFlushOffline()}
           onOpenDeadLetter={() => openClipperOptionsPage("system")}
-          sticky
         />
 
+        <ScrollArea
+          className="h-auto min-h-0 w-full flex-initial"
+          lockAxis="x"
+          overscrollContain
+          viewportClassName="max-h-full"
+        >
+          <div className="flex flex-col gap-2.5 px-[14px] pt-2.5 pb-[14px]">
         <OfflineDeadLetterCard
           busyId={deadLetterActions.busyId}
           copiedId={deadLetterActions.copiedId}
@@ -194,6 +207,8 @@ function PopupView() {
             )}
           </>
         ) : null}
+          </div>
+        </ScrollArea>
         </div>
       </ToastProvider>
     </InkadeAppearanceBoundary>

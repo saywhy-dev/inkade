@@ -17,7 +17,6 @@ export interface ClipperShellHeaderProps {
       }
     | undefined;
   readonly actions?: React.ReactNode | undefined;
-  readonly sticky?: boolean | undefined;
 }
 
 export function ClipperShellHeader({
@@ -29,19 +28,11 @@ export function ClipperShellHeader({
   onOpenDeadLetter,
   connectionBadge,
   actions,
-  sticky = false,
 }: ClipperShellHeaderProps) {
   const { t } = useInkadeTranslation();
 
   return (
-    <header
-      className={cn(
-        "flex shrink-0 items-center justify-between gap-2",
-        sticky
-          ? "sticky top-0 z-10 -mx-[14px] border-b border-[var(--inkade-divider)] bg-background/95 px-[14px] pt-2.5 pb-2 backdrop-blur-xs"
-          : "pb-0.5",
-      )}
-    >
+    <header className="flex w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-background px-[14px] pt-2.5 pb-2">
       <div className="flex min-w-0 items-center gap-2 font-semibold text-[13.5px] tracking-tight text-foreground">
         <InkadeLogo
           alt="Inkade"

@@ -3,7 +3,7 @@ import type { ClipperTemplate } from "@inkade/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GlobeIcon, SiteBrandIcon } from "@inkade/ui/icons";
-import { Badge, Button, GridDisclosure, Input } from "@inkade/ui/primitives";
+import { Badge, Button, GridDisclosure, Input, ScrollArea } from "@inkade/ui/primitives";
 import type { SampleUrlChip } from "./template-blueprints.ts";
 
 export interface TemplateDryRunPreview {
@@ -163,9 +163,15 @@ export function TemplateDryRunTester({
               </div>
             ) : null}
 
-            <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-background/70 px-3 py-2">
+            <ScrollArea
+              className="h-auto w-full rounded-md border border-border bg-background/70"
+              contentClassName="px-3 py-2"
+              lockAxis="x"
+              maxHeight="14rem"
+              overscrollContain
+            >
               <InkadeRichText compact markdown={preview.plan.contentMarkdown} />
-            </div>
+            </ScrollArea>
           </div>
         ) : null}
       </div>

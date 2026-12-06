@@ -10,6 +10,7 @@ import {
   Card,
   Field,
   FieldLabel,
+  ScrollArea,
   Select,
   SelectItem,
   SelectPopup,
@@ -321,9 +322,9 @@ export function PopupClipForm({
                   })}
                 </div>
               ) : null}
-              <div className="max-h-40 overflow-y-auto pr-1 [scrollbar-gutter:stable]">
+              <ScrollArea className="h-auto w-full" lockAxis="x" maxHeight="10rem" overscrollContain>
                 <InkadeRichText compact markdown={renderedPreviewMarkdown.slice(0, 8000)} />
-              </div>
+              </ScrollArea>
             </div>
           </TabsPanel>
 

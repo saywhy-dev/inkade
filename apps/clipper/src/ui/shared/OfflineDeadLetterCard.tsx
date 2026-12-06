@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
+import { Badge, Button, Card, HoldConfirmButton, ScrollArea, Separator } from "@inkade/ui/primitives";
 import { AlertTriangleIcon, CopyIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { presentQueueItem } from "./clipper-ui-helpers.ts";
@@ -37,7 +37,13 @@ export function OfflineDeadLetterCard({
       <p className="m-0 text-[11px] leading-snug text-muted-foreground">
         {t("clipper.offlineDeadLetterDesc")}
       </p>
-      <div className="flex max-h-44 flex-col gap-2 overflow-y-auto pr-0.5">
+      <ScrollArea
+        className="h-auto w-full"
+        contentClassName="flex flex-col gap-2"
+        lockAxis="x"
+        maxHeight="11rem"
+        overscrollContain
+      >
         {items.map((item, index) => {
           const { errorText } = presentQueueItem(item, t);
           return (
@@ -83,7 +89,7 @@ export function OfflineDeadLetterCard({
             </div>
           );
         })}
-      </div>
+      </ScrollArea>
     </Card>
   );
 }

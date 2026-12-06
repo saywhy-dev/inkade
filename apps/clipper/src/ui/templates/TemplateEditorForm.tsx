@@ -105,8 +105,9 @@ export function TemplateEditorForm({
       }}
     >
       <Form {...form}>
-        {/* Sticky Identity & Action Header */}
-        <Card className="sticky top-4 z-20 gap-3 rounded-xl border border-border bg-card/95 p-3.5 backdrop-blur-md">
+        {/* Sticky Identity & Action Header — outer opaque top apron prevents scrolled content peeking through the 16px top offset */}
+        <div className="sticky top-0 z-20 -mt-4 bg-background/95 pt-4 pb-1 backdrop-blur-xs">
+          <Card className="gap-3 rounded-xl border border-border bg-card/95 p-3.5 backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <SiteBrandMosaic
@@ -161,7 +162,8 @@ export function TemplateEditorForm({
               </Button>
             </div>
           </div>
-        </Card>
+          </Card>
+        </div>
 
         {testerSlot}
 

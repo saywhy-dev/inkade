@@ -1,6 +1,15 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
-import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab, ToastProvider } from "@inkade/ui/primitives";
+import {
+  Button,
+  Card,
+  ScrollArea,
+  Tabs,
+  TabsList,
+  TabsPanel,
+  TabsTab,
+  ToastProvider,
+} from "@inkade/ui/primitives";
 import { PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import { useCallback } from "react";
 import { createRoot } from "react-dom/client";
@@ -80,9 +89,10 @@ function SidePanelView() {
             offlineCount={offlineCount}
             onFlushOffline={() => void controller.handleFlushOffline()}
             onOpenDeadLetter={() => openClipperOptionsPage("system")}
-            sticky
           />
 
+          <ScrollArea className="min-h-0 flex-1" lockAxis="x" overscrollContain>
+            <div className="flex flex-col gap-2.5 px-[14px] pt-2.5 pb-5">
         <OfflineDeadLetterCard
           busyId={deadLetterActions.busyId}
           copiedId={deadLetterActions.copiedId}
@@ -191,6 +201,8 @@ function SidePanelView() {
             />
           </TabsPanel>
         </Tabs>
+            </div>
+          </ScrollArea>
         </div>
       </ToastProvider>
     </InkadeAppearanceBoundary>

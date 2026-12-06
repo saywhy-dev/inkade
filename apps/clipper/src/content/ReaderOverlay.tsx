@@ -520,11 +520,6 @@ export function ReaderOverlay({
         if (prefsOpen) setPrefsOpen(false);
         if (showMobileDrawer) setRailOpen(false);
       }}
-      onScroll={handleBackdropScroll}
-      ref={(node) => {
-        backdropRef.current = node;
-        onScrollContainerChange?.(node);
-      }}
     >
       {/* Full-viewport 2px GPU progress hairline */}
       <div aria-hidden="true" className="ink-reader-progress" ref={progressBarRef} />
@@ -674,6 +669,14 @@ export function ReaderOverlay({
         />
       ) : null}
 
+      <div
+        className="ink-reader-scroll"
+        onScroll={handleBackdropScroll}
+        ref={(node) => {
+          backdropRef.current = node;
+          onScrollContainerChange?.(node);
+        }}
+      >
       {loading || !article ? (
         <div className="ink-reader-skeleton" aria-busy="true">
           <div className="ink-skeleton-line" style={{ width: "36%", height: 12 }} />
@@ -761,6 +764,7 @@ export function ReaderOverlay({
           {showDesktopRail ? <div aria-hidden="true" /> : null}
         </div>
       )}
+      </div>
 
       {/* Full-screen Image Lightbox */}
       {lightbox ? (

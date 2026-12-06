@@ -26,8 +26,9 @@ export const PAGE_UI_READER_CSS = `
   inset: 0;
   z-index: 2147483642;
   pointer-events: auto;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: #ffffff;
   color: #171717;
   --reader-bg: #ffffff;
@@ -84,8 +85,10 @@ export const PAGE_UI_READER_CSS = `
 }
 
 .ink-reader-bar {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
   z-index: 2147483644;
   height: 52px;
   padding: 0 20px;
@@ -100,6 +103,10 @@ export const PAGE_UI_READER_CSS = `
 }
 
 .ink-reader-backdrop.zen .ink-reader-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
   transform: translateY(-100%);
   opacity: 0;
   pointer-events: none;
@@ -109,6 +116,55 @@ export const PAGE_UI_READER_CSS = `
   transform: translateY(0);
   opacity: 1;
   pointer-events: auto;
+}
+
+.ink-reader-scroll {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .ink-reader-scroll,
+  .ink-reader-rail,
+  .ink-reader-rail-drawer,
+  .ink-reader-article pre {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--reader-fg) 26%, transparent) transparent;
+  }
+}
+
+.ink-reader-scroll::-webkit-scrollbar,
+.ink-reader-rail::-webkit-scrollbar,
+.ink-reader-rail-drawer::-webkit-scrollbar,
+.ink-reader-article pre::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ink-reader-scroll::-webkit-scrollbar-track,
+.ink-reader-rail::-webkit-scrollbar-track,
+.ink-reader-rail-drawer::-webkit-scrollbar-track,
+.ink-reader-article pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ink-reader-scroll::-webkit-scrollbar-thumb,
+.ink-reader-rail::-webkit-scrollbar-thumb,
+.ink-reader-rail-drawer::-webkit-scrollbar-thumb,
+.ink-reader-article pre::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--reader-fg) 26%, transparent);
+  border-radius: 9999px;
+}
+
+.ink-reader-scroll::-webkit-scrollbar-thumb:hover,
+.ink-reader-rail::-webkit-scrollbar-thumb:hover,
+.ink-reader-rail-drawer::-webkit-scrollbar-thumb:hover,
+.ink-reader-article pre::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--reader-fg) 42%, transparent);
 }
 
 .ink-reader-zen-sensor {
@@ -170,7 +226,7 @@ export const PAGE_UI_READER_CSS = `
     flex-direction: column;
     gap: 10px;
     position: sticky;
-    top: 72px;
+    top: 20px;
     max-height: calc(100vh - 96px);
     overflow-y: auto;
     padding-right: 4px;
@@ -453,7 +509,6 @@ export const PAGE_UI_READER_CSS = `
   background: var(--reader-code-bg);
   border: 1px solid var(--reader-border);
   overflow-x: auto;
-  scrollbar-gutter: stable;
   margin: 1.15em 0;
 }
 

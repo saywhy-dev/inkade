@@ -45,26 +45,24 @@
     max-width: 100%;
     box-sizing: border-box;
     min-height: 0;
-    max-height: 590px;
-    overflow-y: auto;
-    overflow-x: hidden;
+    max-height: min(590px, 100dvh);
+    overflow: hidden;
     background-color: var(--background);
     color: var(--foreground);
-    padding: 0 14px 14px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
   }
 
   .sidepanel-shell {
     width: 100%;
-    min-height: 100dvh;
+    height: 100dvh;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
     background-color: var(--background);
     color: var(--foreground);
-    padding: 0 14px 20px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
   }
 
   /* Desktop browser extension panels (360–420px wide) must keep crisp desktop control density

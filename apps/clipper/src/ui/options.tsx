@@ -12,7 +12,7 @@ import {
 } from "@inkade/ui/icons";
 import type { InkadeIconPackPreference } from "@inkade/ui/icons";
 import type { InkadeSkinId } from "@inkade/ui/primitives";
-import { Badge, Button, cn, GlideHighlight, ToastProvider } from "@inkade/ui/primitives";
+import { Badge, Button, cn, GlideHighlight, ScrollArea, ToastProvider } from "@inkade/ui/primitives";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -215,9 +215,11 @@ function OptionsView() {
 
             <nav
               aria-label={t("clipper.optionsPageTitle")}
-              className="flex-1 overflow-y-auto px-2.5 py-3"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-              <GlideHighlight
+              <ScrollArea className="min-h-0 flex-1" lockAxis="x" overscrollContain>
+                <div className="px-2.5 py-3">
+                  <GlideHighlight
                 className="flex flex-col gap-0.5"
                 highlightClassName="rounded-md bg-sidebar-accent"
                 mode="pointer"
@@ -251,7 +253,9 @@ function OptionsView() {
                     </Button>
                   );
                 })}
-              </GlideHighlight>
+                  </GlideHighlight>
+                </div>
+              </ScrollArea>
             </nav>
           </aside>
 
@@ -297,16 +301,19 @@ function OptionsView() {
             </nav>
           </header>
 
-          <main
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background [scrollbar-gutter:stable]"
-            ref={contentViewportRef}
-          >
-            <div
-              className={cn(
-                "mx-auto flex w-full flex-col gap-6 px-6 py-8 md:px-10 md:py-10",
-                useWideContainer ? "max-w-5xl" : "max-w-3xl",
-              )}
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+            <ScrollArea
+              className="min-h-0 flex-1"
+              lockAxis="x"
+              overscrollContain
+              viewportRef={contentViewportRef}
             >
+              <div
+                className={cn(
+                  "mx-auto flex w-full flex-col gap-6 px-6 py-8 md:px-10 md:py-10",
+                  useWideContainer ? "max-w-5xl" : "max-w-3xl",
+                )}
+              >
               {activeSection === "connection" ? (
                 <OptionsConnectionSection
                   connInfo={controller.connInfo}
@@ -387,7 +394,8 @@ function OptionsView() {
                   onRetryItem={(id) => void controller.handleRetryQueueItem(id)}
                 />
               ) : null}
-            </div>
+              </div>
+            </ScrollArea>
           </main>
         </div>
       </ToastProvider>
