@@ -5,7 +5,9 @@ import {
   attachmentJsonBodySchema,
   documentIdSchema,
   InkadeError,
+  isInkadeError,
   listAttachmentsQuerySchema,
+  type AttachmentId,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -26,6 +28,30 @@ const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "application/pdf",
 ]);
 
+function parseOptionalAttachmentId(raw: unknown): AttachmentId | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment id format");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment id cannot be empty");
+  }
+  return trimmed as AttachmentId;
+}
+
+function parseOptionalSha256(raw: unknown): string | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid attachment sha256 format");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new InkadeError("VALIDATION_ERROR", "Attachment sha256 cannot be empty");
+  }
+  return trimmed;
+}
+
 function parseJsonAttachmentUpload(rawJson: unknown) {
   const parsed = attachmentJsonBodySchema.safeParse(rawJson);
   if (!parsed.success) {
@@ -33,7 +59,12 @@ function parseJsonAttachmentUpload(rawJson: unknown) {
       issues: parsed.error.issues,
     });
   }
+  const rawRecord = rawJson as Record<string, unknown>;
+  const id = parseOptionalAttachmentId(rawRecord.id);
+  const sha256 = parseOptionalSha256(rawRecord.sha256);
   return {
+    ...(id !== undefined ? { id } : {}),
+    ...(sha256 !== undefined ? { sha256 } : {}),
     documentId: parsed.data.documentId ?? null,
     filename: parsed.data.filename,
     mimeType: parsed.data.mimeType,
@@ -69,8 +100,18 @@ export function registerAttachmentRoutes(
     const upload =
       input.kind === "multipart"
         ? (() => {
+            const idRaw = input.formData.get("id");
+            const sha256Raw = input.formData.get("sha256");
             const docIdRaw = input.formData.get("documentId");
             const extractedTextRaw = input.formData.get("extractedText");
+            const parsedId =
+              idRaw !== null && typeof idRaw === "string" && !idRaw.trim()
+                ? undefined
+                : parseOptionalAttachmentId(idRaw ?? undefined);
+            const parsedSha256 =
+              sha256Raw !== null && typeof sha256Raw === "string" && !sha256Raw.trim()
+                ? undefined
+                : parseOptionalSha256(sha256Raw ?? undefined);
             let parsedDocumentId: ReturnType<typeof documentIdSchema.parse> | null = null;
             if (typeof docIdRaw === "string" && docIdRaw.trim()) {
               const parsed = documentIdSchema.safeParse(docIdRaw.trim());
@@ -82,6 +123,8 @@ export function registerAttachmentRoutes(
               parsedDocumentId = parsed.data;
             }
             return {
+              ...(parsedId !== undefined ? { id: parsedId } : {}),
+              ...(parsedSha256 !== undefined ? { sha256: parsedSha256 } : {}),
               documentId: parsedDocumentId,
               filename: input.file.filename,
               mimeType: input.file.mimeType,
@@ -93,7 +136,10 @@ export function registerAttachmentRoutes(
           })()
         : parseJsonAttachmentUpload(input.json);
     const result = await services.attachment.uploadAttachment(principal, upload);
-    return c.json(result, 201);
+    return c.json(
+      { attachment: result.attachment, downloadUrl: result.downloadUrl },
+      result.idempotentReplay ? 200 : 201,
+    );
   });
 
   router.get("/attachments/:id", zValidate("param", attachmentIdParamSchema), async (c) => {
@@ -119,10 +165,34 @@ export function registerAttachmentRoutes(
   );
 
   router.get("/attachments/:id/download", zValidate("param", attachmentIdParamSchema), async (c) => {
-    const { attachment, bytes } = await services.attachment.downloadAttachment(
-      c.get("principal"),
-      c.req.valid("param").id,
-    );
+    const attachmentId = c.req.valid("param").id;
+    let downloaded: Awaited<ReturnType<InkadeServices["attachment"]["downloadAttachment"]>>;
+    try {
+      downloaded = await services.attachment.downloadAttachment(c.get("principal"), attachmentId);
+    } catch (err) {
+      if (
+        isInkadeError(err) &&
+        err.code === "NOT_FOUND" &&
+        err.details?.attachmentStatus === "uploading"
+      ) {
+        return c.json(
+          {
+            error: {
+              code: err.code,
+              message: err.message,
+              details: err.details,
+            },
+          },
+          404,
+          {
+            "x-inkade-attachment-status": "uploading",
+            "cache-control": "no-store",
+          },
+        );
+      }
+      throw err;
+    }
+    const { attachment, bytes } = downloaded;
     const body = new Uint8Array(bytes.byteLength);
     body.set(bytes);
     const normalizedMime = attachment.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";

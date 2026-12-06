@@ -11,7 +11,14 @@ import { createFingerprintMatcher, findExistingMatch } from "../matching.ts";
 import type { ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
 import { rewriteDocxMediaReferences } from "./attachments.ts";
 import type { ImportCommitContext } from "./context.ts";
-import { publishDocumentEntityChanged } from "../../../realtime/entity-events.ts";
+
+const IMPORT_DOC_BATCH_SIZE = 50;
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
 
 type EnsureFolderSpace = (segments: readonly string[]) => Promise<Space>;
 type FingerprintMatcher = ReturnType<typeof createFingerprintMatcher>;
@@ -49,35 +56,57 @@ export async function writeImportedDocuments(
     skippedCount: 0,
   };
 
-  for (const candidate of ctx.bundle.docs) {
-    const effectiveCandidate =
-      ctx.titleOverride && ctx.bundle.docs.length === 1
-        ? { ...candidate, title: ctx.titleOverride }
-        : candidate;
-    const resolvedBody = rewriteDocxMediaReferences(
-      effectiveCandidate.markdownBody,
-      effectiveCandidate,
-      ctx.attachmentDownloadByKey,
-    );
-    const targetSpace = await ensureFolderSpace(effectiveCandidate.folderSegments);
-    const existing = await findExistingMatch(
-      effectiveCandidate,
-      ctx.existingDocs,
-      targetSpace.id,
-      state.matchFingerprint,
-    );
+  for (let start = 0; start < ctx.bundle.docs.length; start += IMPORT_DOC_BATCH_SIZE) {
+    const batch = ctx.bundle.docs.slice(start, start + IMPORT_DOC_BATCH_SIZE);
+    for (const candidate of batch) {
+      const effectiveCandidate =
+        ctx.titleOverride && ctx.bundle.docs.length === 1
+          ? { ...candidate, title: ctx.titleOverride }
+          : candidate;
+      const resolvedBody = rewriteDocxMediaReferences(
+        effectiveCandidate.markdownBody,
+        effectiveCandidate,
+        ctx.attachmentDownloadByKey,
+      );
+      const targetSpace = await ensureFolderSpace(effectiveCandidate.folderSegments);
+      const existing = await findExistingMatch(
+        effectiveCandidate,
+        ctx.existingDocs,
+        targetSpace.id,
+        state.matchFingerprint,
+      );
 
-    if (existing && ctx.policy === "skip") {
-      state.skippedCount += 1;
-      ctx.titleByLookupKey.set(effectiveCandidate.title.toLowerCase(), existing.title);
-      ctx.titleByLookupKey.set(effectiveCandidate.sourcePath.toLowerCase(), existing.title);
-      continue;
+      if (existing && ctx.policy === "skip") {
+        state.skippedCount += 1;
+        ctx.titleByLookupKey.set(effectiveCandidate.title.toLowerCase(), existing.title);
+        ctx.titleByLookupKey.set(effectiveCandidate.sourcePath.toLowerCase(), existing.title);
+        continue;
+      }
+      if (existing && ctx.policy === "overwrite") {
+        await overwriteExistingDocument(ctx, state, effectiveCandidate, existing, resolvedBody);
+        continue;
+      }
+      await createImportedDocument(ctx, state, effectiveCandidate, existing, targetSpace, resolvedBody);
     }
-    if (existing && ctx.policy === "overwrite") {
-      await overwriteExistingDocument(ctx, state, effectiveCandidate, existing, resolvedBody);
-      continue;
+
+    if (start + IMPORT_DOC_BATCH_SIZE < ctx.bundle.docs.length) {
+      await yieldEventLoop();
     }
-    await createImportedDocument(ctx, state, effectiveCandidate, existing, targetSpace, resolvedBody);
+  }
+
+  if (state.createdDocumentIds.length > 0 || state.updatedDocumentIds.length > 0) {
+    ctx.deps.sseHub.publish({
+      type: "sync.poke",
+      workspaceId: ctx.principal.workspaceId,
+      spaceId: ctx.rootSpace.id,
+      actorType: ctx.principal.actorType,
+      payload: {
+        syncSeq: 0,
+        syncEpoch: "",
+        reason: "import.committed",
+        entityTypes: ["document"],
+      },
+    });
   }
 
   return {
@@ -118,7 +147,7 @@ async function overwriteExistingDocument(
       ...(candidate.sourceUrl ? { sourceUrl: candidate.sourceUrl } : {}),
       changeSummary: `Imported overwrite (${ctx.format})`,
     },
-    ctx.suppressedCtx,
+    { ...ctx.suppressedCtx, suppressSse: true },
   );
   const postRev = await ctx.deps.revisionLinkRepo.getLatestRevision(updated.id);
   await ctx.deps.auditService.recordPrincipalEvent(
@@ -214,12 +243,6 @@ async function createImportedDocument(
     },
     ctx.execCtx,
   );
-
-  publishDocumentEntityChanged(ctx.deps.sseHub, ctx.principal, created, {
-    entity: "document",
-    action: "created",
-    entityId: created.id,
-  });
 
   state.createdDocumentIds.push(created.id);
   state.importedDocMap.set(created.id, { doc: created, candidate });
