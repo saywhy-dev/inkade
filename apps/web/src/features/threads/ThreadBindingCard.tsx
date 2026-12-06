@@ -13,18 +13,15 @@ import {
 } from "@inkade/ui";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
 import { FileTextIcon } from "@solar-icons/react/linear/file-text";
 import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
 import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
 import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
+import { formatShortId } from "../shared/formatters.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
+import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
 
 export interface ThreadBindingCardProps {
@@ -55,7 +52,6 @@ export function ThreadBindingCard({
   } = state;
 
   const sourceDoc = docMap.get(binding.documentId);
-  const isWaiting = binding.status === "waiting_input";
   const isRunning = binding.status === "running";
   const steeringDraft = steeringDraftById[binding.id] ?? "";
   const steeringMode = steeringModeById[binding.id] ?? "queued";
@@ -64,6 +60,14 @@ export function ThreadBindingCard({
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
   const isDetail = variant === "detail";
+
+  const invokeBindingAction = (action: BindingActionDescriptor): void => {
+    if (action.patch) {
+      updateBindingMutation.mutate({ id: binding.id, patch: action.patch });
+      return;
+    }
+    deleteBindingMutation.mutate(binding.id);
+  };
 
   return (
     <div
@@ -109,65 +113,21 @@ export function ThreadBindingCard({
                 <MenuDotsIcon />
               </MenuTrigger>
               <MenuPopup align="end">
-                {binding.unreadResult && (
-                  <MenuItem
-                    onClick={() =>
-                      updateBindingMutation.mutate({
-                        id: binding.id,
-                        patch: { unreadResult: false },
-                      })
-                    }
-                  >
-                    <EyeIcon />
-                    {t("threads.markRead")}
-                  </MenuItem>
+                {BINDING_ACTION_DESCRIPTORS.filter((action) => action.whenInMenu(binding)).map(
+                  (action) => {
+                    const ActionIcon = action.Icon;
+                    return (
+                      <MenuItem
+                        key={action.id}
+                        onClick={() => invokeBindingAction(action)}
+                        variant={action.menuVariant}
+                      >
+                        <ActionIcon />
+                        {t(action.labelKey)}
+                      </MenuItem>
+                    );
+                  },
                 )}
-                {binding.status === "failed" && (
-                  <MenuItem
-                    onClick={() =>
-                      updateBindingMutation.mutate({
-                        id: binding.id,
-                        patch: { status: "queued" },
-                      })
-                    }
-                  >
-                    <RotateAnticlockwiseIcon />
-                    {t("agentControl.awayActionRetry")}
-                  </MenuItem>
-                )}
-                {binding.status !== "completed" && (
-                  <MenuItem
-                    onClick={() =>
-                      updateBindingMutation.mutate({
-                        id: binding.id,
-                        patch: { status: "completed", unreadResult: false },
-                      })
-                    }
-                  >
-                    <CheckCircleIcon />
-                    {t("threads.markCompleted")}
-                  </MenuItem>
-                )}
-                {binding.status !== "archived" && (
-                  <MenuItem
-                    onClick={() =>
-                      updateBindingMutation.mutate({
-                        id: binding.id,
-                        patch: { status: "archived" },
-                      })
-                    }
-                  >
-                    <ArchiveIcon />
-                    {t("threads.archiveThread")}
-                  </MenuItem>
-                )}
-                <MenuItem
-                  onClick={() => deleteBindingMutation.mutate(binding.id)}
-                  variant="destructive"
-                >
-                  <UnlinkIcon />
-                  {t("threads.unbindThread")}
-                </MenuItem>
               </MenuPopup>
             </Menu>
           </div>
@@ -355,44 +315,29 @@ export function ThreadBindingCard({
           </span>
           {binding.nodeId && (
             <span className="font-mono text-[10px] text-muted-foreground">
-              #{binding.nodeId.slice(0, 8)}
+              #{formatShortId(binding.nodeId)}
             </span>
           )}
         </button>
 
         <div className="flex items-center gap-1.5">
-          {binding.unreadResult && (
-            <Button
-              className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-              onClick={() =>
-                updateBindingMutation.mutate({
-                  id: binding.id,
-                  patch: { unreadResult: false },
-                })
-              }
-              size="xs"
-              variant="ghost"
-            >
-              <EyeIcon />
-              {t("threads.markRead")}
-            </Button>
-          )}
-          {isWaiting && !hasPendingApproval && (
-            <Button
-              className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-              onClick={() =>
-                updateBindingMutation.mutate({
-                  id: binding.id,
-                  patch: { status: "completed", unreadResult: false },
-                })
-              }
-              size="xs"
-              variant="outline"
-            >
-              <CheckCircleIcon />
-              {t("threads.markCompleted")}
-            </Button>
-          )}
+          {BINDING_ACTION_DESCRIPTORS.filter((action) =>
+            action.whenInFooter?.(binding, hasPendingApproval),
+          ).map((action) => {
+            const ActionIcon = action.Icon;
+            return (
+              <Button
+                className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
+                key={action.id}
+                onClick={() => invokeBindingAction(action)}
+                size="xs"
+                variant={action.footerVariant ?? "ghost"}
+              >
+                <ActionIcon />
+                {t(action.labelKey)}
+              </Button>
+            );
+          })}
           {binding.deepLink && isSafeExternalDeepLink(binding.deepLink) ? (
             <Button
               className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"

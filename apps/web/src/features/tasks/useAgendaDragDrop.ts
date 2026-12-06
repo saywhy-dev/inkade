@@ -11,8 +11,12 @@ import {
 } from "@inkade/core";
 import type React from "react";
 import { useEffect } from "react";
-import type { TaskSchedulePatch } from "./TaskSchedulePopover.tsx";
-import type { AgendaEventExt } from "./useAgendaEventProjection.ts";
+import {
+  AGENDA_CONFIG,
+  clampAgendaDurationMin,
+} from "../shared/task-presenters.ts";
+import type { TaskSchedulePatch } from "./schedule-presets.ts";
+import type { AgendaEventExt } from "./agenda-projection-helpers.ts";
 
 export function extractPatchFromEvent(
   eventStart: Date | null,
@@ -31,16 +35,16 @@ export function extractPatchFromEvent(
   }
   const startMin = Math.max(
     0,
-    Math.min(23 * 60 + 45, eventStart.getHours() * 60 + eventStart.getMinutes()),
+    Math.min(AGENDA_CONFIG.maxStartMinOfDay, eventStart.getHours() * 60 + eventStart.getMinutes()),
   );
-  const durationMin = eventEnd
-    ? Math.max(15, Math.min(480, Math.round((eventEnd.getTime() - eventStart.getTime()) / 60000)))
-    : (fallbackDurationMin ?? 30);
+  const rawDuration = eventEnd
+    ? Math.round((eventEnd.getTime() - eventStart.getTime()) / 60000)
+    : fallbackDurationMin;
   return {
     scheduledDate,
     scheduledStartMin: startMin,
     scheduledSlot: slotForScheduledStartMin(startMin),
-    durationMin,
+    durationMin: clampAgendaDurationMin(rawDuration),
   };
 }
 
@@ -68,7 +72,8 @@ export function useAgendaDragDrop({
       eventData: (draggedEl) => {
         const taskId = draggedEl.getAttribute("data-fc-task-id") ?? undefined;
         const title = draggedEl.getAttribute("data-fc-title") ?? "";
-        const durationMin = Number(draggedEl.getAttribute("data-fc-duration-min")) || 30;
+        const durationMin =
+          Number(draggedEl.getAttribute("data-fc-duration-min")) || AGENDA_CONFIG.defaultDurationMin;
         return {
           ...(taskId ? { id: taskId } : {}),
           title,
@@ -90,7 +95,7 @@ export function useAgendaDragDrop({
           info.event.start,
           info.event.end,
           info.event.allDay,
-          item.node.durationMin ?? 30,
+          item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
         )
       : null;
     info.event.remove();
@@ -108,7 +113,7 @@ export function useAgendaDragDrop({
       info.event.start,
       info.event.end,
       info.event.allDay,
-      ext.item.node.durationMin ?? 30,
+      ext.item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
     );
     if (!patch) {
       info.revert();
@@ -125,12 +130,8 @@ export function useAgendaDragDrop({
       info.revert();
       return;
     }
-    const durationMin = Math.max(
-      15,
-      Math.min(
-        480,
-        Math.round((info.event.end.getTime() - info.event.start.getTime()) / 60000),
-      ),
+    const durationMin = clampAgendaDurationMin(
+      Math.round((info.event.end.getTime() - info.event.start.getTime()) / 60000),
     );
     const startMin = info.event.start.getHours() * 60 + info.event.start.getMinutes();
     const patch: TaskSchedulePatch = {

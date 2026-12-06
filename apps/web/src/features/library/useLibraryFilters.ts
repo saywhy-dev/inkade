@@ -97,13 +97,10 @@ export function useLibraryFilters({
       : (urlState?.q ?? savedFilter?.query ?? "");
 
   const [debouncedSearchText, setDebouncedSearchText] = useState<string>(() => searchText.trim());
+  const effectiveDebouncedSearchText = searchText.trim().length === 0 ? "" : debouncedSearchText;
   useEffect(() => {
     const trimmed = searchText.trim();
-    if (trimmed === debouncedSearchText) return;
-    if (trimmed.length === 0) {
-      setDebouncedSearchText("");
-      return;
-    }
+    if (trimmed.length === 0 || trimmed === debouncedSearchText) return;
     const timer = window.setTimeout(() => setDebouncedSearchText(trimmed), 250);
     return () => window.clearTimeout(timer);
   }, [debouncedSearchText, searchText]);
@@ -126,7 +123,7 @@ export function useLibraryFilters({
     (next: string | null) => {
       setOverrides((prev) => ({ ...prev, tag: { seed: tagSeed, value: next } }));
       if (onUrlStateChange) {
-        onUrlStateChange({ tag: next ?? undefined } as Partial<LibraryViewUrlState>);
+        onUrlStateChange({ tag: next ?? undefined });
       }
     },
     [onUrlStateChange, tagSeed],
@@ -151,7 +148,7 @@ export function useLibraryFilters({
         unreadOnly: undefined,
         viewId: undefined,
         ...(!spaceId ? { spaceId: undefined } : {}),
-      } as Partial<LibraryViewUrlState>);
+      });
     } else if (!spaceId) {
       navigation.openLibrary();
     }
@@ -167,10 +164,10 @@ export function useLibraryFilters({
       ...(tagFilter ? { tag: tagFilter } : {}),
       ...(pinnedOnly ? { pinnedOnly: true } : {}),
       ...(unreadOnly ? { unreadOnly: true } : {}),
-      ...(debouncedSearchText ? { q: debouncedSearchText } : {}),
+      ...(effectiveDebouncedSearchText ? { q: effectiveDebouncedSearchText } : {}),
     };
   }, [
-    debouncedSearchText,
+    effectiveDebouncedSearchText,
     kindFilter,
     pinnedOnly,
     spaceFilterId,
@@ -180,7 +177,12 @@ export function useLibraryFilters({
   ]);
 
   const hasServerFilterActive = Boolean(
-    spaceFilterId || kindFilter !== "all" || tagFilter || pinnedOnly || unreadOnly || debouncedSearchText,
+    spaceFilterId ||
+      kindFilter !== "all" ||
+      tagFilter ||
+      pinnedOnly ||
+      unreadOnly ||
+      effectiveDebouncedSearchText,
   );
   const { docsQuery, allDocs, allWorkspaceTags } = useLibraryDocsQuery(
     serverFilter,
@@ -233,6 +235,7 @@ export function useLibraryFilters({
     setKindFilter,
     searchText,
     setSearchText,
+    debouncedSearchText: effectiveDebouncedSearchText,
     tagFilter,
     setTagFilter,
     spaceFilterId,

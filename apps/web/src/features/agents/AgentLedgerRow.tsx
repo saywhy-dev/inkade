@@ -60,15 +60,25 @@ export interface AgentLedgerRowProps {
   readonly className?: string | undefined;
 }
 
+import { formatIsoFullTimestamp, formatShortId } from "../shared/formatters.ts";
+
+function resolveLedgerDotClass(options: {
+  readonly cascadeStatus: AgentLedgerCascadeStatus;
+  readonly canRollback: boolean;
+  readonly decision: AuditLogRecord["decision"];
+}): string {
+  if (options.cascadeStatus === "downstream_review") return "bg-warning";
+  if (options.canRollback) return "bg-emerald-500";
+  if (options.decision === "denied") return "bg-destructive";
+  return "bg-muted-foreground/50";
+}
+
 /**
  * Formats an audit log timestamp into a fixed tabular timestamp string.
  */
 export function formatLedgerTimestamp(iso: string): string {
   if (!iso) return "—";
-  if (iso.length >= 16 && iso.includes("T")) {
-    return iso.slice(0, 16).replace("T", " ");
-  }
-  return iso;
+  return formatIsoFullTimestamp(iso);
 }
 
 /**
@@ -97,7 +107,7 @@ export function AgentLedgerRow({
   const restoreLabel = rollingBack
     ? t("settings.ledgerRestoring")
     : entry.beforeRevisionId
-      ? t("settings.ledgerRestoreToRev", { rev: entry.beforeRevisionId.slice(0, 8) })
+      ? t("settings.ledgerRestoreToRev", { rev: formatShortId(entry.beforeRevisionId) })
       : t("settings.ledgerRestoreAction");
 
   const reasonKey = resolveIrreversibleReasonKey(entry.irreversibleReason);
@@ -133,13 +143,11 @@ export function AgentLedgerRow({
             aria-hidden="true"
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              cascadeStatus === "downstream_review"
-                ? "bg-warning"
-                : canRollback
-                  ? "bg-emerald-500"
-                  : entry.decision === "denied"
-                    ? "bg-destructive"
-                    : "bg-muted-foreground/50",
+              resolveLedgerDotClass({
+                cascadeStatus,
+                canRollback,
+                decision: entry.decision,
+              }),
             )}
           />
           <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">

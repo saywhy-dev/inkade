@@ -21,7 +21,8 @@ import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { tagMatchesFilter } from "../shell/super-command-parser.ts";
 import { type DocumentSortField, sortDocuments } from "../shell/typed-properties.ts";
-import { isEmptyDailyDocument, LIBRARY_PAGE_SIZE } from "./types.ts";
+import { isEmptyDailyDocument } from "./document-presenters.ts";
+import { LIBRARY_PAGE_SIZE } from "./types.ts";
 
 function isDocSummaryArray(
   page: PaginatedDocumentListResponse | readonly DocumentSummary[],

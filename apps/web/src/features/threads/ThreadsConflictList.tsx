@@ -11,6 +11,7 @@ import {
 import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import type React from "react";
+import { CONFLICT_SCOPE_LABEL_KEYS } from "../shared/conflict-presenters.ts";
 import { ThreadBindingCard } from "./ThreadBindingCard.tsx";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
 
@@ -41,12 +42,6 @@ export function ThreadsConflictList({
     <div className="flex flex-col gap-5">
       {filteredConflicts.map((conflict) => {
         const targetDoc = docMap.get(conflict.documentId);
-        const scopeBadgeLabel =
-          conflict.scope === "node"
-            ? t("agentControl.conflictScopeNode")
-            : conflict.scope === "selection"
-              ? t("agentControl.conflictScopeSelection")
-              : t("agentControl.conflictScopeDocument");
         return (
           <section
             className="flex flex-col gap-3"
@@ -64,7 +59,7 @@ export function ThreadsConflictList({
                     conflict.documentId}
                 </h2>
                 <Badge size="sm" variant="warning">
-                  {scopeBadgeLabel}
+                  {t(CONFLICT_SCOPE_LABEL_KEYS[conflict.scope])}
                 </Badge>
               </div>
 

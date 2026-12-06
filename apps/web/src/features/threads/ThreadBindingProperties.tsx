@@ -1,0 +1,70 @@
+import { formatAdeKindLabel } from "@inkade/editor/core";
+import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type React from "react";
+import { formatTimestamp } from "../shell/dates.ts";
+
+const THREAD_STATUS_DETAILS: Readonly<
+  Record<
+    AdeThreadStatus,
+    {
+      readonly headingKey:
+        | "threads.groupWaitingHeading"
+        | "threads.groupRunningHeading"
+        | "threads.groupQueuedHeading"
+        | "threads.groupCompletedHeading"
+        | "threads.groupFailedHeading"
+        | "threads.groupArchivedHeading";
+      readonly descKey:
+        | "threads.groupWaitingDesc"
+        | "threads.groupRunningDesc"
+        | "threads.groupQueuedDesc"
+        | "threads.groupCompletedDesc"
+        | "threads.groupFailedDesc"
+        | "threads.groupArchivedDesc";
+    }
+  >
+> = {
+  waiting_input: { headingKey: "threads.groupWaitingHeading", descKey: "threads.groupWaitingDesc" },
+  running: { headingKey: "threads.groupRunningHeading", descKey: "threads.groupRunningDesc" },
+  queued: { headingKey: "threads.groupQueuedHeading", descKey: "threads.groupQueuedDesc" },
+  completed: { headingKey: "threads.groupCompletedHeading", descKey: "threads.groupCompletedDesc" },
+  failed: { headingKey: "threads.groupFailedHeading", descKey: "threads.groupFailedDesc" },
+  archived: { headingKey: "threads.groupArchivedHeading", descKey: "threads.groupArchivedDesc" },
+};
+
+export function ThreadBindingProperties({
+  binding,
+}: {
+  readonly binding: AdeThreadBinding;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const statusDetail = THREAD_STATUS_DETAILS[binding.status];
+  const rows: readonly (readonly [string, string])[] = [
+    [t(statusDetail.headingKey), t(statusDetail.descKey)],
+    [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
+    [t("threads.propExternalId"), binding.externalThreadId],
+    [t("threads.propNode"), binding.nodeId ?? "—"],
+    [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "iso-short" })],
+    [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })],
+  ];
+
+  return (
+    <section
+      className="border-t border-[var(--inkade-divider)] pt-4"
+      data-slot="thread-binding-properties"
+    >
+      <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {t("threads.propertiesTitle")}
+      </h2>
+      <dl className="flex flex-col gap-1.5">
+        {rows.map(([label, value]) => (
+          <div className="flex items-baseline gap-3 text-xs" key={label}>
+            <dt className="w-28 shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 truncate font-mono text-[11px] text-foreground/90">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

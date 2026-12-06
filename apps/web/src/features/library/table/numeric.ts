@@ -1,3 +1,5 @@
+import { roundToTwoDecimals } from "../../shared/formatters.ts";
+
 /** Parses numeric property values from numbers or numeric strings, returning NaN otherwise. */
 export function parseNumericProperty(raw: unknown): number {
   if (typeof raw === "number") return raw;
@@ -19,5 +21,5 @@ export function sumNumericField<T>(
       count += 1;
     }
   }
-  return { sum: Number(sum.toFixed(2)), count };
+  return { sum: roundToTwoDecimals(sum), count };
 }

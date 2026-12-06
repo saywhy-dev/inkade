@@ -16,14 +16,17 @@ import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
-import type { TasksBoardGroupMode } from "./TasksBoardView.tsx";
-import type { TaskGroupFilter, TaskKpiGroup, TasksStats, TasksWorkspaceMode } from "./types.ts";
+import type {
+  TaskGroupFilter,
+  TaskKpiGroup,
+  TasksBoardGroupMode,
+  TasksWorkspaceMode,
+} from "./types.ts";
 
 export interface TasksHeaderBarProps {
   readonly boardGroupBy: TasksBoardGroupMode;
   readonly canvasWidth: WorkspaceCanvasWidth;
   readonly groupFilter: TaskGroupFilter;
-  readonly isPending: boolean;
   readonly isReadOnly: boolean;
   readonly kpiGroups: readonly TaskKpiGroup[];
   readonly onBoardGroupByChange: (next: TasksBoardGroupMode) => void;
@@ -36,15 +39,17 @@ export interface TasksHeaderBarProps {
   readonly quickAddExpanded: boolean;
   readonly showCompletedInAll: boolean;
   readonly showCardDetails?: boolean | undefined;
-  readonly stats: TasksStats;
   readonly viewMode: TasksWorkspaceMode;
+}
+
+function isTasksBoardGroupMode(value: string): value is TasksBoardGroupMode {
+  return value === "schedule" || value === "priority";
 }
 
 export function TasksHeaderBar({
   boardGroupBy,
   canvasWidth,
   groupFilter,
-  isPending: _isPending,
   isReadOnly,
   kpiGroups,
   onBoardGroupByChange,
@@ -57,7 +62,6 @@ export function TasksHeaderBar({
   quickAddExpanded,
   showCompletedInAll,
   showCardDetails = false,
-  stats: _stats,
   viewMode,
 }: TasksHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -121,91 +125,89 @@ export function TasksHeaderBar({
                 title={t("tasks.quickSyntaxHint")}
                 variant={quickAddExpanded ? "secondary" : "outline"}
               >
-                {quickAddExpanded ? (
-                  <CloseIcon className="size-3.5" />
-                ) : (
-                  <AddIcon className="size-3.5" />
-                )}
+                {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <AddIcon className="size-3.5" />}
                 <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
               </Button>
             )}
 
-          <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
-            <SegmentedControlItem
-              aria-label={t("tasks.viewList")}
-              onClick={() => onViewModeChange("list")}
-              pressed={viewMode === "list"}
-              title={t("tasks.viewList")}
-            >
-              <ListIcon className="size-3.5" />
-              <span className="hidden sm:inline">{t("tasks.viewList")}</span>
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              aria-label={t("tasks.viewBoard")}
-              onClick={() => onViewModeChange("board")}
-              pressed={viewMode === "board"}
-              title={t("tasks.viewBoard")}
-            >
-              <Columns3Icon className="size-3.5" />
-              <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              aria-label={t("tasks.viewAgenda")}
-              onClick={() => onViewModeChange("agenda")}
-              pressed={viewMode === "agenda"}
-              title={t("tasks.viewAgenda")}
-            >
-              <CalendarMarkIcon className="size-3.5" />
-              <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
-            </SegmentedControlItem>
-          </SegmentedControl>
+            <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
+              <SegmentedControlItem
+                aria-label={t("tasks.viewList")}
+                onClick={() => onViewModeChange("list")}
+                pressed={viewMode === "list"}
+                title={t("tasks.viewList")}
+              >
+                <ListIcon className="size-3.5" />
+                <span className="hidden sm:inline">{t("tasks.viewList")}</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                aria-label={t("tasks.viewBoard")}
+                onClick={() => onViewModeChange("board")}
+                pressed={viewMode === "board"}
+                title={t("tasks.viewBoard")}
+              >
+                <Columns3Icon className="size-3.5" />
+                <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                aria-label={t("tasks.viewAgenda")}
+                onClick={() => onViewModeChange("agenda")}
+                pressed={viewMode === "agenda"}
+                title={t("tasks.viewAgenda")}
+              >
+                <CalendarMarkIcon className="size-3.5" />
+                <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
+              </SegmentedControlItem>
+            </SegmentedControl>
 
-          <ViewDisplayPopover
-            compact
-            groupByOptions={
-              viewMode === "board"
-                ? [
-                    { value: "schedule", label: t("tasks.boardGroupSchedule") },
-                    { value: "priority", label: t("tasks.boardGroupPriority") },
-                  ]
-                : undefined
-            }
-            groupByValue={viewMode === "board" ? boardGroupBy : undefined}
-            onGroupByChange={
-              viewMode === "board"
-                ? (next) => onBoardGroupByChange(next as TasksBoardGroupMode)
-                : undefined
-            }
-            toggles={[
-              {
-                key: "showCompletedInAll",
-                label: t("tasks.bucketCompleted"),
-                checked: showCompletedInAll,
-                onCheckedChange: onShowCompletedInAllChange,
-              },
-              ...(onShowCardDetailsChange
-                ? [
-                    {
-                      key: "showCardDetails",
-                      label: t("tasks.showCardDetailsToggle"),
-                      checked: showCardDetails,
-                      onCheckedChange: onShowCardDetailsChange,
-                    },
-                  ]
-                : []),
-            ]}
-            widthControl={
-              viewMode === "list"
-                ? {
-                    kind: "canvas",
-                    value: canvasWidth,
-                    onChange: onCanvasWidthChange,
-                  }
-                : { kind: "none" }
-            }
-          />
-        </div>
-      }
+            <ViewDisplayPopover
+              compact
+              groupByOptions={
+                viewMode === "board"
+                  ? [
+                      { value: "schedule", label: t("tasks.boardGroupSchedule") },
+                      { value: "priority", label: t("tasks.boardGroupPriority") },
+                    ]
+                  : undefined
+              }
+              groupByValue={viewMode === "board" ? boardGroupBy : undefined}
+              onGroupByChange={
+                viewMode === "board"
+                  ? (next) => {
+                      if (isTasksBoardGroupMode(next)) onBoardGroupByChange(next);
+                    }
+                  : undefined
+              }
+              toggles={[
+                {
+                  key: "showCompletedInAll",
+                  label: t("tasks.bucketCompleted"),
+                  checked: showCompletedInAll,
+                  onCheckedChange: onShowCompletedInAllChange,
+                },
+                ...(onShowCardDetailsChange
+                  ? [
+                      {
+                        key: "showCardDetails",
+                        label: t("tasks.showCardDetailsToggle"),
+                        checked: showCardDetails,
+                        onCheckedChange: onShowCardDetailsChange,
+                      },
+                    ]
+                  : []),
+              ]}
+              widthControl={
+                viewMode === "list"
+                  ? {
+                      kind: "canvas",
+                      value: canvasWidth,
+                      onChange: onCanvasWidthChange,
+                    }
+                  : { kind: "none" }
+              }
+            />
+          </div>
+        }
         testId="tasks-header"
         title={
           <div className="flex min-w-0 items-center gap-2.5">
