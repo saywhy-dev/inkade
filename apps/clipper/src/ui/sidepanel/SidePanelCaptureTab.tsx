@@ -1,4 +1,4 @@
-import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
+import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Checkbox } from "@inkade/ui/primitives";
 import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
@@ -11,7 +11,7 @@ import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
 
 export interface SidePanelCaptureTabProps {
   readonly isConfigured: boolean;
-  readonly onOpenDoc: (docId: string) => void;
+  readonly onOpenDoc: (docId: DocumentId) => void;
   readonly onQuickClip: () => void;
   readonly onQuickCreateHighlight: () => void;
   readonly onUndoDeleteHighlight: () => void;

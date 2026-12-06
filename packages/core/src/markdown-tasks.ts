@@ -1,19 +1,21 @@
 import type { ListItem, Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
-import { parseIsoCalendarDate } from "./dates.ts";
+import {
+  MINUTES_PER_DAY,
+  parseClockTimeHm,
+  parseIsoCalendarDate,
+  parseTimeRangeHm,
+} from "./dates.ts";
+import { parseAst } from "./markdown/ast.ts";
 import {
   formatScheduledStartMin,
-  parseScheduledTimeHm,
   slotForScheduledStartMin,
   type TaskScheduleSlot,
 } from "./schedule.ts";
 import type { TaskPriority, TaskRecurrenceRule } from "./task-schemas.ts";
 import { isValidTaskRecurrenceRule } from "./tasks.ts";
-
-const taskAstParser = unified().use(remarkParse).use(remarkGfm);
+import { normalizeLineEndings } from "./text.ts";
+import { hashTextForEmbedding } from "./utils/hash.ts";
 
 export interface ExtractedMarkdownTask {
   readonly lineIndex: number;
@@ -49,21 +51,6 @@ export interface MarkdownTaskPatch {
 }
 
 const TASK_LINE_PREFIX_REGEX = /^((?:\s*>\s*)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s*)(.*)$/;
-
-function hashTitleHex(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    h1 ^= code;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= code + ((h1 >>> 16) & 0xff);
-    h2 = Math.imul(h2, 0x85ebca6b);
-  }
-  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
-  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
-  return `${part1}${part2}`.slice(0, 12);
-}
 
 /**
  * Replaces backtick-delimited inline code spans with equal-length spaces so
@@ -116,7 +103,7 @@ function removeSpans(raw: string, spans: readonly RemovalSpan[]): string {
 }
 
 function stripInlineMarkdownForTitle(mdFragment: string): string {
-  const tree = taskAstParser.parse(mdFragment);
+  const tree = parseAst(mdFragment);
   const plain = mdastToString(tree).replace(/\s+/g, " ").trim();
   return plain || mdFragment.trim();
 }
@@ -160,17 +147,17 @@ function parseRemainderMetadata(rawRemainder: string): {
   consumeFirst(
     /(?:^|\s)⏰([01]\d|2[0-3]):([0-5]\d)(?:-([01]\d|2[0-4]):([0-5]\d))?(?=\s|$)/u,
     (m) => {
-      const startMin = parseScheduledTimeHm(`${m[1]}:${m[2]}`);
-      if (startMin === null) return false;
-      scheduledStartMin = startMin;
       if (m[3] && m[4]) {
-        const endHh = Number(m[3]);
-        const endMm = Number(m[4]);
-        const endMin = endHh * 60 + endMm;
-        if (endMin > startMin && endMin <= 1440) {
-          durationMin = Math.min(1440, endMin - startMin);
+        const range = parseTimeRangeHm(`${m[1]}:${m[2]}-${m[3]}:${m[4]}`);
+        if (range) {
+          scheduledStartMin = range.startMin;
+          durationMin = range.durationMin;
+          return true;
         }
       }
+      const startMin = parseClockTimeHm(`${m[1]}:${m[2]}`, { allowSingleDigitHour: false });
+      if (startMin === null) return false;
+      scheduledStartMin = startMin;
       return true;
     },
   );
@@ -181,7 +168,7 @@ function parseRemainderMetadata(rawRemainder: string): {
       const num = Number(m[1]);
       if (!Number.isFinite(num) || num <= 0) return false;
       const mins = m[2]?.toLowerCase() === "h" ? Math.round(num * 60) : Math.round(num);
-      if (mins < 1 || mins > 1440) return false;
+      if (mins < 1 || mins > MINUTES_PER_DAY) return false;
       durationMin = mins;
       return true;
     });
@@ -255,9 +242,9 @@ function getOwnParagraphText(item: ListItem): string {
  */
 export function extractMarkdownTasks(markdown: string): ExtractedMarkdownTask[] {
   if (!markdown.trim()) return [];
-  const normalizedNewlines = markdown.replace(/\r\n/g, "\n");
+  const normalizedNewlines = normalizeLineEndings(markdown);
   const lines = normalizedNewlines.split("\n");
-  const tree = taskAstParser.parse(normalizedNewlines);
+  const tree = parseAst(normalizedNewlines);
   const listItems = collectTaskListItems(tree);
 
   const occurrenceMap = new Map<string, number>();
@@ -290,7 +277,7 @@ export function extractMarkdownTasks(markdown: string): ExtractedMarkdownTask[] 
     const normalizedKey = (title || rawRemainder).toLowerCase();
     const occ = occurrenceMap.get(normalizedKey) ?? 0;
     occurrenceMap.set(normalizedKey, occ + 1);
-    const blockKey = `md_${hashTitleHex(normalizedKey)}_${occ}`;
+    const blockKey = `md_${hashTextForEmbedding(normalizedKey).slice(0, 12)}_${occ}`;
 
     results.push({
       lineIndex,
@@ -328,7 +315,7 @@ function buildMetadataSuffix(fields: {
     if (
       fields.durationMin !== null &&
       fields.durationMin > 0 &&
-      fields.scheduledStartMin + fields.durationMin <= 1440
+      fields.scheduledStartMin + fields.durationMin <= MINUTES_PER_DAY
     ) {
       const endTotal = fields.scheduledStartMin + fields.durationMin;
       const endHm = endTotal === 1440 ? "24:00" : formatScheduledStartMin(endTotal);
@@ -371,6 +358,22 @@ export function findMatchingMarkdownTask(
   );
 }
 
+function resolveNextTaskBody(
+  patch: MarkdownTaskPatch,
+  target: ExtractedMarkdownTask,
+): string {
+  if (patch.contentMarkdown !== undefined) {
+    return patch.contentMarkdown.trim() || target.bodyMarkdown;
+  }
+  if (patch.title !== undefined) {
+    const trimmedTitle = patch.title.trim();
+    if (trimmedTitle && trimmedTitle !== target.title.trim()) {
+      return trimmedTitle;
+    }
+  }
+  return target.bodyMarkdown;
+}
+
 /**
  * Updates a single GFM task list item line in-place while leaving every other line byte-identical.
  */
@@ -386,7 +389,7 @@ export function updateMarkdownTaskLine(
 
   const usesCrlf = markdown.includes("\r\n");
   const eol = usesCrlf ? "\r\n" : "\n";
-  const normalized = markdown.replace(/\r\n/g, "\n");
+  const normalized = normalizeLineEndings(markdown);
   const lines = normalized.split("\n");
   const rawLine = lines[target.lineIndex];
   if (rawLine === undefined) return null;
@@ -397,16 +400,7 @@ export function updateMarkdownTaskLine(
   const prefixStart = lineMatch[1] ?? "- [";
   const prefixEnd = lineMatch[3] ?? "] ";
   const nextCompleted = patch.completed ?? target.completed;
-  const trimmedMarkdown = patch.contentMarkdown?.trim();
-  const trimmedTitle = patch.title?.trim();
-  const nextBody =
-    patch.contentMarkdown !== undefined
-      ? trimmedMarkdown || target.bodyMarkdown
-      : patch.title !== undefined
-        ? trimmedTitle && trimmedTitle !== target.title.trim()
-          ? trimmedTitle
-          : target.bodyMarkdown
-        : target.bodyMarkdown;
+  const nextBody = resolveNextTaskBody(patch, target);
   const nextScheduledDate =
     patch.scheduledDate !== undefined ? patch.scheduledDate : target.scheduledDate;
   const nextScheduledStartMin =
@@ -547,22 +541,13 @@ export function removeMarkdownTaskLine(
   selector: MarkdownTaskSelector,
 ): { readonly markdown: string; readonly removedTask: ExtractedMarkdownTask } | null {
   const tasks = extractMarkdownTasks(markdown);
-  const target =
-    (selector.blockKey
-      ? tasks.find((task) => task.blockKey === selector.blockKey)
-      : undefined) ??
-    (selector.lineIndex !== undefined && selector.lineIndex !== null
-      ? tasks.find((task) => task.lineIndex === selector.lineIndex)
-      : undefined) ??
-    (selector.title
-      ? tasks.find((task) => task.title.toLowerCase() === selector.title?.trim().toLowerCase())
-      : undefined);
+  const target = findMatchingMarkdownTask(tasks, selector);
 
   if (!target) return null;
 
   const usesCrlf = markdown.includes("\r\n");
   const eol = usesCrlf ? "\r\n" : "\n";
-  const normalized = markdown.replace(/\r\n/g, "\n");
+  const normalized = normalizeLineEndings(markdown);
   const lines = normalized.split("\n");
   if (lines[target.lineIndex] === undefined) return null;
   lines.splice(target.lineIndex, 1);

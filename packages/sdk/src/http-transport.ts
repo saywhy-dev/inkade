@@ -1,4 +1,96 @@
-import { InkadeApiError } from "./errors.ts";
+import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
+
+export { isLikelyNetworkError };
+
+/** Trims whitespace and trailing slashes from an API base URL without pulling Zod into root SDK bundles. */
+export function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+export interface ExponentialBackoffOptions {
+  readonly initialDelayMs?: number | undefined;
+  readonly maxDelayMs?: number | undefined;
+  readonly maxExponent?: number | undefined;
+}
+
+/** Computes capped exponential backoff in ms for 1-based `attempt >= 1`. */
+export function computeExponentialBackoffMs(
+  attempt: number,
+  options?: ExponentialBackoffOptions,
+): number {
+  const initialDelayMs = options?.initialDelayMs ?? 1_000;
+  const maxDelayMs = options?.maxDelayMs ?? 5 * 60 * 1_000;
+  const maxExponent = options?.maxExponent ?? 10;
+  const exponent = Math.max(0, Math.min(Math.floor(attempt) - 1, maxExponent));
+  return Math.min(maxDelayMs, initialDelayMs * 2 ** exponent);
+}
+
+/** Parses Inkade JSON `{ error: { code, message, details } }` payloads from a non-OK `Response`. */
+export async function parseApiErrorFromResponse(
+  response: Response,
+  fallbackMessage = `Request failed with status ${response.status}`,
+): Promise<InkadeApiError> {
+  let code = "HTTP_ERROR";
+  let message = fallbackMessage;
+  let details: Record<string, unknown> | undefined;
+  try {
+    const parsed = (await response.json()) as {
+      error?: { code?: string; message?: string; details?: Record<string, unknown> };
+      message?: string;
+    };
+    if (parsed.error) {
+      code = parsed.error.code ?? code;
+      message = parsed.error.message ?? message;
+      details = parsed.error.details;
+    } else if (parsed.message) {
+      message = parsed.message;
+    }
+  } catch {
+    // Response is not JSON (e.g. HTML gateway error); keep HTTP status fallback.
+  }
+  return new InkadeApiError(response.status, code, message, details);
+}
+
+export interface MultipartFilePart {
+  readonly data: Blob | Uint8Array;
+  readonly filename?: string | undefined;
+  readonly mimeType?: string | undefined;
+}
+
+/** Builds a `FormData` payload from file parts and optional scalar/string-array fields. */
+export function buildMultipartBody(
+  files: Record<string, MultipartFilePart | undefined>,
+  fields?: Record<string, string | number | boolean | readonly string[] | undefined>,
+): FormData {
+  const form = new FormData();
+  for (const [key, part] of Object.entries(files)) {
+    if (!part) continue;
+    let blob: Blob;
+    if (part.data instanceof Blob) {
+      blob = part.data;
+    } else {
+      const copy = new Uint8Array(part.data.byteLength);
+      copy.set(part.data);
+      blob = new Blob([copy], { type: part.mimeType ?? "application/octet-stream" });
+    }
+    if (part.filename !== undefined) {
+      form.set(key, blob, part.filename);
+    } else {
+      form.set(key, blob);
+    }
+  }
+  if (fields) {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) continue;
+      if (Array.isArray(value)) {
+        if (value.length > 0) form.set(key, JSON.stringify(value));
+      } else {
+        form.set(key, String(value));
+      }
+    }
+  }
+  return form;
+}
 
 export type FetchCredentials = "omit" | "same-origin" | "include";
 
@@ -41,7 +133,7 @@ export class InkadeHttpTransport {
   private readonly fetchFn: FetchLike;
 
   constructor(config: InkadeClientConfig) {
-    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+    this.baseUrl = normalizeBaseUrl(config.baseUrl);
     this.token = config.token;
     this.credentials = config.credentials;
     this.fetchFn = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
@@ -73,25 +165,7 @@ export class InkadeHttpTransport {
     });
 
     if (!response.ok) {
-      let code = "HTTP_ERROR";
-      let message = `Request failed with status ${response.status}`;
-      let details: Record<string, unknown> | undefined;
-      try {
-        const parsed = (await response.json()) as {
-          error?: { code?: string; message?: string; details?: Record<string, unknown> };
-          message?: string;
-        };
-        if (parsed.error) {
-          code = parsed.error.code ?? code;
-          message = parsed.error.message ?? message;
-          details = parsed.error.details;
-        } else if (parsed.message) {
-          message = parsed.message;
-        }
-      } catch {
-        // leave default message
-      }
-      throw new InkadeApiError(response.status, code, message, details);
+      throw await parseApiErrorFromResponse(response);
     }
 
     return response;

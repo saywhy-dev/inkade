@@ -1,26 +1,31 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate, HighlightColor, Space, SpaceId } from "@inkade/core";
+import type { TagSuggestionItem } from "@inkade/ui/composites";
 import { create } from "zustand";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { WebExtTab } from "../../shared/webext.ts";
-import type { TagSuggestionItem } from "@inkade/ui/composites";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+
+export type PopupConnectionState =
+  | { readonly status: "idle" }
+  | { readonly status: "connecting" }
+  | { readonly status: "connected" }
+  | { readonly status: "error"; readonly error: string };
+
+export type PopupExtractionState =
+  | { readonly status: "idle" | "extracting" | "restricted" | "failed" }
+  | { readonly status: "ready"; readonly article: ExtractedArticle };
 
 export interface PopupStoreState {
   readonly spaces: readonly Space[];
   readonly tagSuggestions: readonly TagSuggestionItem[];
-  readonly connected: boolean;
-  readonly connecting: boolean;
-  readonly connectionError: string | null;
+  readonly connection: PopupConnectionState;
 
   readonly activeTab: WebExtTab | null;
-  readonly extracting: boolean;
-  readonly extractFailed: boolean;
-  readonly extracted: ExtractedArticle | null;
+  readonly extraction: PopupExtractionState;
   readonly selection: ExtractedHighlightAnchor | null;
   readonly selectionMarkdown: string;
-  readonly tabRestricted: boolean;
   readonly existingLookup: ClipLookupResult | null;
   readonly missingHostPermission: boolean;
 
@@ -58,17 +63,12 @@ type PopupStoreFields = Omit<PopupStoreState, "setField" | "patch">;
 export const usePopupStore = create<PopupStoreState>((set) => ({
   spaces: [],
   tagSuggestions: [],
-  connected: false,
-  connecting: false,
-  connectionError: null,
+  connection: { status: "idle" },
 
   activeTab: null,
-  extracting: true,
-  extractFailed: false,
-  extracted: null,
+  extraction: { status: "extracting" },
   selection: null,
   selectionMarkdown: "",
-  tabRestricted: false,
   existingLookup: null,
   missingHostPermission: false,
 

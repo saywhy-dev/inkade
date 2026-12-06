@@ -8,7 +8,9 @@ import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { computeDeferTargetDate } from "../shell/daily-studio.ts";
-import { buildLocalPresetIso, type UnifiedInboxItem } from "./types.ts";
+import { formatTimestamp } from "../shell/dates.ts";
+import { buildLocalPresetIso } from "./inbox-presenter.ts";
+import type { UnifiedInboxItem } from "./types.ts";
 
 export interface InboxTriageMetaControlsProps {
   readonly item: UnifiedInboxItem;
@@ -97,7 +99,7 @@ export function InboxTriageMetaControls({
               <SunIcon className="size-3.5 text-sky-500" />
               <span className="flex-1 text-left">{t("inbox.snoozeTomorrowMorning")}</span>
               <span className="font-mono text-[10px] text-muted-foreground">
-                {tomorrowDate.slice(5)}
+                {formatTimestamp(`${tomorrowDate}T12:00:00`, { variant: "month-day" })}
               </span>
             </Button>
             <Button
@@ -109,7 +111,7 @@ export function InboxTriageMetaControls({
               <MoonIcon className="size-3.5 text-indigo-500" />
               <span className="flex-1 text-left">{t("inbox.snoozeNextMonday")}</span>
               <span className="font-mono text-[10px] text-muted-foreground">
-                {nextMondayDate.slice(5)}
+                {formatTimestamp(`${nextMondayDate}T12:00:00`, { variant: "month-day" })}
               </span>
             </Button>
             <div className="mt-1 border-t border-border/60 pt-2">

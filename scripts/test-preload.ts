@@ -23,7 +23,9 @@ async function primeClientLayoutEffects(): Promise<void> {
 
   const stubDoc = {
     nodeType: 9,
-    createElement: () => ({ style: {} }),
+    oninput: null,
+    onchange: null,
+    createElement: () => ({ style: {}, setAttribute: () => {}, oninput: () => {} }),
     documentElement: { style: {} },
   };
   const stubWin = {
@@ -52,6 +54,11 @@ async function primeClientLayoutEffects(): Promise<void> {
   try {
     const uiPkgJson = resolve(import.meta.dirname, "../packages/ui/package.json");
     const uiRequire = createRequire(uiPkgJson);
+    const reactDomClientSpecifier = ["react-dom", "client"].join("/");
+    const reactDomClientEsmUrl = import.meta.resolve(reactDomClientSpecifier, uiPkgJson);
+    await import(reactDomClientEsmUrl);
+    uiRequire(reactDomClientSpecifier);
+
     const baseUiPkgJson = uiRequire.resolve(["@base-ui", "react", "package.json"].join("/"));
     const baseUiRequire = createRequire(baseUiPkgJson);
     const isoSpecifier = ["@base-ui", "utils", "useIsoLayoutEffect"].join("/");

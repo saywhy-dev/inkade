@@ -1,0 +1,181 @@
+"use client";
+
+import type { AgentApprovalDecision, AgentPendingApproval } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Button, GridDisclosure, Input, Kbd } from "@inkade/ui";
+import type React from "react";
+
+export interface ApprovalAdjustSectionProps {
+  readonly approval: AgentPendingApproval;
+  readonly adjusting: boolean;
+  readonly adjustNote: string;
+  readonly adjustError: string | null;
+  readonly adjustInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly pending: boolean;
+  readonly expired: boolean;
+  readonly onAdjustNoteChange: (next: string) => void;
+  readonly onSetAdjustError: (err: string | null) => void;
+  readonly onToggleAdjusting: () => void;
+  readonly onCancelAdjusting: () => void;
+  readonly onCommitDecision: (decision: AgentApprovalDecision, note?: string) => void;
+}
+
+export function ApprovalAdjustSection({
+  approval,
+  adjusting,
+  adjustNote,
+  adjustError,
+  adjustInputRef,
+  pending,
+  expired,
+  onAdjustNoteChange,
+  onSetAdjustError,
+  onToggleAdjusting,
+  onCancelAdjusting,
+  onCommitDecision,
+}: ApprovalAdjustSectionProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <>
+      {approval.options && approval.options.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5" data-slot="approval-options">
+          {approval.options.map((option, index) => (
+            <Button
+              disabled={pending || expired}
+              key={option}
+              onClick={() => onCommitDecision("approved", option)}
+              size="xs"
+              type="button"
+              variant="outline"
+            >
+              <Kbd>{index + 1}</Kbd>
+              <span>{option}</span>
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {approval.diffPreview ? (
+        <div
+          className="flex flex-col gap-1 rounded-md bg-muted/45 px-2.5 py-2 font-mono text-[11px] leading-relaxed"
+          data-slot="approval-diff-preview"
+        >
+          {approval.diffPreview.oldSnippet ? (
+            <div className="flex items-start gap-1.5 text-rose-700 dark:text-rose-300">
+              <span aria-hidden="true" className="select-none opacity-75">
+                -
+              </span>
+              <span className="line-clamp-2 whitespace-pre-wrap break-words">
+                {approval.diffPreview.oldSnippet}
+              </span>
+            </div>
+          ) : null}
+          {approval.diffPreview.newSnippet ? (
+            <div className="flex items-start gap-1.5 text-emerald-700 dark:text-emerald-300">
+              <span aria-hidden="true" className="select-none opacity-75">
+                +
+              </span>
+              <span className="line-clamp-2 whitespace-pre-wrap break-words">
+                {approval.diffPreview.newSnippet}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <GridDisclosure open={adjusting}>
+        <form
+          className="flex flex-col gap-1 pt-0.5"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = adjustNote.trim();
+            if (!trimmed) {
+              onSetAdjustError(t("validation.required"));
+              return;
+            }
+            onSetAdjustError(null);
+            onCommitDecision("adjusted", trimmed);
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-invalid={adjustError ? true : undefined}
+                className="flex-1"
+                onChange={(e) => {
+                  onAdjustNoteChange(e.target.value);
+                  if (adjustError) onSetAdjustError(null);
+                }}
+                placeholder={t("agentControl.adjustPlaceholder")}
+                ref={adjustInputRef}
+                size="sm"
+                tabIndex={adjusting ? undefined : -1}
+                value={adjustNote}
+              />
+              <Button
+                disabled={pending || !adjustNote.trim()}
+                size="sm"
+                tabIndex={adjusting ? undefined : -1}
+                type="submit"
+                variant="default"
+              >
+                {t("agentControl.submitAdjust")}
+              </Button>
+              <Button
+                onClick={() => {
+                  onSetAdjustError(null);
+                  onCancelAdjusting();
+                }}
+                size="sm"
+                tabIndex={adjusting ? undefined : -1}
+                type="button"
+                variant="ghost"
+              >
+                {t("agentControl.cancelAdjust")}
+              </Button>
+            </div>
+            {adjustError ? <p className="text-destructive-text text-xs">{adjustError}</p> : null}
+          </div>
+        </form>
+      </GridDisclosure>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            className="border-foreground bg-foreground text-background hover:bg-foreground/90"
+            disabled={pending || expired}
+            onClick={() => onCommitDecision("approved")}
+            size="xs"
+            type="button"
+            variant="default"
+          >
+            <span>{t("agentControl.approveAction")}</span>
+            <Kbd>⌘⏎</Kbd>
+          </Button>
+          <Button
+            disabled={pending}
+            onClick={onToggleAdjusting}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <span>{t("agentControl.adjustAction")}</span>
+          </Button>
+        </div>
+
+        <Button
+          disabled={pending || expired}
+          onClick={() => onCommitDecision("denied")}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <span>{t("agentControl.denyAction")}</span>
+          <Kbd>Esc</Kbd>
+        </Button>
+      </div>
+    </>
+  );
+}

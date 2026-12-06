@@ -2,7 +2,6 @@ import {
   formatUtcIsoDate,
   formatUtcWeekdayName,
   InkadeError,
-  parseMarkdownListToOutlineOps,
   renderTemplateVariables,
   type ApplyDocumentTemplateInput,
   type CreateDocumentTemplateInput,
@@ -13,17 +12,18 @@ import {
   type TemplateId,
   type UpdateDocumentTemplateInput,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type DocumentRepo,
-  type OutlineRepo,
-  type SpaceRepo,
-  type WorkspaceRepo,
+import type {
+  DocumentRepo,
+  OutlineRepo,
+  SpaceRepo,
+  WorkspaceRepo,
 } from "@inkade/db";
 import {
   withSuppressedAudit,
   type ExecutionContext,
 } from "../application/execution-context.ts";
+import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
+import { buildTemplateOutlineCreateOps } from "../lib/outline-markdown.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -131,27 +131,30 @@ export class TemplateService {
       this.repos.spaceRepo,
       principal.workspaceId,
     );
-    const defaultSpaceId =
+    const preferredPreset =
       template.kind === "outline"
-        ? DEFAULT_SPACE_IDS.daily
+        ? "daily"
         : template.kind === "clip"
-          ? DEFAULT_SPACE_IDS.inbox
-          : DEFAULT_SPACE_IDS.research;
+          ? "inbox"
+          : "research";
 
-    const targetSpaceId =
-      input.spaceId ??
-      allSpaces.find((s) => s.id === defaultSpaceId && s.archivedAt === null)?.id ??
-      allSpaces.find((s) => s.defaultKind === template.kind && s.archivedAt === null)?.id ??
-      allSpaces.find((s) => s.archivedAt === null)?.id;
-
-    if (!targetSpaceId) {
+    let targetSpace = input.spaceId
+      ? allSpaces.find((s) => s.id === input.spaceId)
+      : undefined;
+    if (input.spaceId && !targetSpace) {
+      throw new InkadeError("NOT_FOUND", `Space "${input.spaceId}" not found`);
+    }
+    if (!targetSpace) {
+      targetSpace =
+        resolveFallbackSpace(allSpaces, {
+          preferredPresets: [preferredPreset],
+          fallbackKind: template.kind,
+        }) ?? undefined;
+    }
+    if (!targetSpace) {
       throw new InkadeError("NOT_FOUND", "No target space available for template");
     }
-
-    const targetSpace = allSpaces.find((s) => s.id === targetSpaceId);
-    if (!targetSpace) {
-      throw new InkadeError("NOT_FOUND", `Space "${targetSpaceId}" not found`);
-    }
+    const targetSpaceId = targetSpace.id;
 
     const tags = input.tags ?? [];
     assertScope(
@@ -201,7 +204,7 @@ export class TemplateService {
             ctx,
           );
 
-      const ops = parseMarkdownListToOutlineOps(
+      const ops = buildTemplateOutlineCreateOps(
         doc.id,
         renderedMarkdown,
         principal.actorType === "agent" ? "agent" : "human",

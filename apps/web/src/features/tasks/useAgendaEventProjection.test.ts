@@ -17,7 +17,7 @@ import {
   layoutAgendaBlocks,
   minutesToLocalIso,
   slotForAgendaHour,
-} from "./useAgendaEventProjection.ts";
+} from "./agenda-projection-helpers.ts";
 
 function makeTask(id: string, overrides: Partial<WorkspaceTaskItem["node"]> = {}): WorkspaceTaskItem {
   const now = "2026-11-26T00:00:00.000Z";
@@ -82,7 +82,7 @@ describe("useAgendaEventProjection pure helpers", () => {
     const t2 = makeTask("n2", { scheduledStartMin: 9 * 60 + 30, durationMin: 30 });
     const t3 = makeTask("n3", { scheduledStartMin: 10 * 60 + 30, durationMin: 30 });
 
-    const blocks = layoutAgendaBlocks([t1, t2, t3], "2026-11-26");
+    const blocks = layoutAgendaBlocks([t1, t2, t3]);
     expect(blocks).toHaveLength(3);
     expect(blocks[0]?.laneIndex).toBe(0);
     expect(blocks[1]?.laneIndex).toBe(1);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
 import { InkadeError } from "@inkade/core";
 import { ImportService } from "../services/import-service.ts";
-import { decodeDocxArchive } from "../services/docx-codec.ts";
+import { decodeDocxArchive } from "./docx/index.ts";
 import { isSafeArchiveEntryPath, safeUnzipEntries } from "./safe-unzip.ts";
 
 // Mirrors the production budgets enforced by import-service.ts and docx-codec.ts.

@@ -1,3 +1,5 @@
+import { GFM_CALLOUT_HEADER_ONLY_LINE_REGEX } from "../../markdown/block-specs.ts";
+
 export interface InlineTokenDiff {
   readonly kind: "equal" | "insert" | "delete";
   readonly text: string;
@@ -104,7 +106,7 @@ export function computeWordDiffTokens(oldText: string, newText: string): InlineT
   return merged;
 }
 
-const CALLOUT_HEADER_LINE_RE = /^>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i;
+const CALLOUT_HEADER_LINE_RE = GFM_CALLOUT_HEADER_ONLY_LINE_REGEX;
 
 function lineLeadingBlockMarker(line: string): string {
   const trimmed = line.trimStart();

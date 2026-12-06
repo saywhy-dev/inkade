@@ -3,14 +3,12 @@
 import {
   createOrderKeyBetween,
   parseQuickTaskSyntax,
-  TASK_PRIORITIES,
   type AdeThreadBinding,
   type CreateOutlineNodeInput,
   type DocumentId,
   type MoveOutlineNodeInput,
   type OutlineNode,
   type OutlineNodeId,
-  type TaskPriority,
   type UpdateOutlineNodeInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -18,13 +16,9 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { buildOutlineChildrenMap } from "@inkade/editor/outline";
 import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import type { KanbanGroupMode } from "../shared/task-presenters.ts";
 import { KanbanColumn } from "./KanbanColumn.tsx";
-import {
-  getTaskPriorityLabelKey,
-  type KanbanColumnModel,
-  type KanbanGroupMode,
-  TASK_PRIORITY_STYLES,
-} from "./task-styles.ts";
+import { buildKanbanColumns, type KanbanColumnModel } from "./kanban-columns.ts";
 
 export interface OutlineKanbanBoardProps {
   readonly documentId: DocumentId;
@@ -45,8 +39,6 @@ export interface OutlineKanbanBoardProps {
   readonly readOnly?: boolean | undefined;
   readonly className?: string | undefined;
 }
-
-const ACTIVE_ADE_STATUSES = new Set(["queued", "running", "waiting_input"]);
 
 export function OutlineKanbanBoard({
   documentId,
@@ -94,99 +86,17 @@ export function OutlineKanbanBoard({
     return map;
   }, [bindings]);
 
-  const columns = useMemo<KanbanColumnModel[]>(() => {
-    if (groupBy === "branch") {
-      const roots = childrenMap.get(null) ?? [];
-      return roots.map((root) => {
-        const children = childrenMap.get(root.id) ?? [];
-        return {
-          id: `branch:${root.id}`,
-          title: root.contentText || root.contentMarkdown || t("common.untitled"),
-          count: children.length,
-          accentClass: "bg-primary",
-          cards: children,
-          targetParentId: root.id,
-        };
-      });
-    }
-
-    if (groupBy === "priority") {
-      const byPriority: Record<TaskPriority, OutlineNode[]> = {
-        p1: [],
-        p2: [],
-        p3: [],
-        p4: [],
-        none: [],
-      };
-      for (const node of activeNodes) {
-        const nodeBindings = bindingsByNode.get(node.id) ?? [];
-        if (node.checked === null && nodeBindings.length === 0) continue;
-        const p: TaskPriority = node.priority ?? "none";
-        byPriority[p].push(node);
-      }
-
-      return TASK_PRIORITIES.map((priority) => {
-        const cards = byPriority[priority];
-        return {
-          id: `priority:${priority}`,
-          title: t(getTaskPriorityLabelKey(priority, false)),
-          count: cards.length,
-          accentClass: TASK_PRIORITY_STYLES[priority].dotClass,
-          cards,
-          targetParentId: null,
-          targetChecked: false,
-          targetPriority: priority,
-        };
-      });
-    }
-
-    const todoCards: OutlineNode[] = [];
-    const inProgressCards: OutlineNode[] = [];
-    const doneCards: OutlineNode[] = [];
-
-    for (const node of activeNodes) {
-      const nodeBindings = bindingsByNode.get(node.id) ?? [];
-      const hasActiveAde = nodeBindings.some((b) => ACTIVE_ADE_STATUSES.has(b.status));
-
-      if (node.checked === true) {
-        doneCards.push(node);
-      } else if (hasActiveAde) {
-        inProgressCards.push(node);
-      } else if (node.checked === false) {
-        todoCards.push(node);
-      }
-    }
-
-    return [
-      {
-        id: "status:todo",
-        title: t("outline.kanbanColTodo"),
-        count: todoCards.length,
-        accentClass: "bg-warning",
-        cards: todoCards,
-        targetParentId: null,
-        targetChecked: false,
-      },
-      {
-        id: "status:in_progress",
-        title: t("outline.kanbanColInProgress"),
-        count: inProgressCards.length,
-        accentClass: "bg-info",
-        cards: inProgressCards,
-        targetParentId: null,
-        targetChecked: false,
-      },
-      {
-        id: "status:done",
-        title: t("outline.kanbanColDone"),
-        count: doneCards.length,
-        accentClass: "bg-success",
-        cards: doneCards,
-        targetParentId: null,
-        targetChecked: true,
-      },
-    ];
-  }, [activeNodes, bindingsByNode, childrenMap, groupBy, t]);
+  const columns = useMemo<KanbanColumnModel[]>(
+    () =>
+      buildKanbanColumns({
+        groupBy,
+        activeNodes,
+        childrenMap,
+        bindingsByNode,
+        t,
+      }),
+    [activeNodes, bindingsByNode, childrenMap, groupBy, t],
+  );
 
   const handleDropCard = (nodeId: OutlineNodeId, targetColumn: KanbanColumnModel): void => {
     if (readOnly) return;
@@ -275,20 +185,20 @@ export function OutlineKanbanBoard({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <SegmentedControl size="sm">
           <SegmentedControlItem
-            data-pressed={groupBy === "status" ? "" : undefined}
             onClick={() => setGroupBy("status")}
+            pressed={groupBy === "status"}
           >
             {t("outline.kanbanGroupByStatus")}
           </SegmentedControlItem>
           <SegmentedControlItem
-            data-pressed={groupBy === "priority" ? "" : undefined}
             onClick={() => setGroupBy("priority")}
+            pressed={groupBy === "priority"}
           >
             {t("tasks.boardGroupPriority")}
           </SegmentedControlItem>
           <SegmentedControlItem
-            data-pressed={groupBy === "branch" ? "" : undefined}
             onClick={() => setGroupBy("branch")}
+            pressed={groupBy === "branch"}
           >
             {t("outline.kanbanGroupByBranch")}
           </SegmentedControlItem>

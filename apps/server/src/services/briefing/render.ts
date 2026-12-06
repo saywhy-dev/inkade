@@ -1,10 +1,13 @@
 import {
   cleanDisplaySnippet,
+  containsCjk,
+  parseIndentedMarkdownToOutlineEntries,
   todayLocalDateString,
   type AgentBriefingJobRecord,
   type AuditBatchId,
   type BriefingCitation,
   type DocumentSummary,
+  type ParsedMarkdownOutlineEntry,
 } from "@inkade/core";
 import type { GatheredBriefingEvidence } from "./types.ts";
 
@@ -34,14 +37,13 @@ export function isChineseBriefingContext(
   job: Pick<AgentBriefingJobRecord, "name" | "description" | "promptTemplate">,
   evidence?: Pick<GatheredBriefingEvidence, "citations" | "openTasks">,
 ): boolean {
-  const cjkRe = /[\u4e00-\u9fff]/;
-  if (cjkRe.test(job.name) || cjkRe.test(job.description) || cjkRe.test(job.promptTemplate)) {
+  if (containsCjk(job.name) || containsCjk(job.description) || containsCjk(job.promptTemplate)) {
     return true;
   }
-  if (evidence?.citations.some((c) => cjkRe.test(c.title) || cjkRe.test(c.excerpt))) {
+  if (evidence?.citations.some((c) => containsCjk(c.title) || containsCjk(c.excerpt))) {
     return true;
   }
-  if (evidence?.openTasks.some((t) => cjkRe.test(t.title))) {
+  if (evidence?.openTasks.some((t) => containsCjk(t.title))) {
     return true;
   }
   return false;
@@ -160,51 +162,21 @@ export function parseMarkdownLinesToOutlineNodes(
     authorType: "agent",
   });
 
-  const rawLines = markdown
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  for (const line of rawLines) {
-    const todoUnchecked = line.match(/^[-*]\s+\[\s\]\s+(.*)$/);
-    if (todoUnchecked) {
+  const appendFlatEntries = (entries: readonly ParsedMarkdownOutlineEntry[]): void => {
+    for (const entry of entries) {
       ops.push({
         op: "create",
         parentNodeId: rootTempId,
-        contentMarkdown: todoUnchecked[1]!.trim(),
-        checked: false,
+        contentMarkdown: entry.contentMarkdown,
+        ...(entry.checked !== null ? { checked: entry.checked } : {}),
         authorType: "agent",
       });
-      continue;
+      if (entry.children.length > 0) {
+        appendFlatEntries(entry.children);
+      }
     }
-    const todoChecked = line.match(/^[-*]\s+\[[xX]\]\s+(.*)$/);
-    if (todoChecked) {
-      ops.push({
-        op: "create",
-        parentNodeId: rootTempId,
-        contentMarkdown: todoChecked[1]!.trim(),
-        checked: true,
-        authorType: "agent",
-      });
-      continue;
-    }
-    const bulletMatch = line.match(/^[-*]\s+(.*)$/);
-    if (bulletMatch) {
-      ops.push({
-        op: "create",
-        parentNodeId: rootTempId,
-        contentMarkdown: bulletMatch[1]!.trim(),
-        authorType: "agent",
-      });
-      continue;
-    }
-    ops.push({
-      op: "create",
-      parentNodeId: rootTempId,
-      contentMarkdown: line,
-      authorType: "agent",
-    });
-  }
+  };
+  appendFlatEntries(parseIndentedMarkdownToOutlineEntries(markdown));
 
   if (citations.length > 0) {
     const refsSummary = citations

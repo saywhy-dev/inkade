@@ -11,8 +11,8 @@ import {
   deliverPendingSteeringNotes,
   formatSteeringPromptAppendix,
   getPendingSteeringNotes,
-  type ThreadBindingStore,
-} from "./thread-sync.ts";
+} from "./steering.ts";
+import type { ThreadBindingStore } from "./thread-sync.ts";
 
 function makeBindingWithSteering(notes: readonly AgentSteeringNote[]): AdeThreadBinding {
   return {

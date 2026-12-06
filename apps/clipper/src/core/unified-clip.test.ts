@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
+import { AI_PROVIDER_REGISTRY } from "../shared/clipper-catalog.ts";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
-import { AI_PROVIDER_PRESETS, testAiProviderConnection } from "./interpreter.ts";
+import { testAiProviderConnection } from "./interpreter.ts";
 import { probeLocalInkadeServers } from "./local-probe.ts";
 import { executeUnifiedClip } from "./unified-clip.ts";
 
@@ -186,13 +187,13 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
     );
     expect(probed?.serverUrl).toBe("http://127.0.0.1:3456");
 
-    expect(AI_PROVIDER_PRESETS.anthropic.baseUrl).toBe("https://api.anthropic.com");
+    expect(AI_PROVIDER_REGISTRY.anthropic.defaultBaseUrl).toBe("https://api.anthropic.com");
     const aiCheck = await testAiProviderConnection(
       {
         enabled: true,
         kind: "openai-compatible",
-        baseUrl: AI_PROVIDER_PRESETS["openai-compatible"].baseUrl,
-        model: AI_PROVIDER_PRESETS["openai-compatible"].model,
+        baseUrl: AI_PROVIDER_REGISTRY["openai-compatible"].defaultBaseUrl,
+        model: AI_PROVIDER_REGISTRY["openai-compatible"].defaultModel,
         apiKey: "sk-test",
       },
       () => Promise.resolve(jsonResponse({ choices: [{ message: { content: "OK" } }] })),

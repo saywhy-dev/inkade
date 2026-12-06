@@ -16,7 +16,7 @@ import {
   buildGardenFilenameMap,
   buildStaticGardenZip,
   renderGardenMarkdownToHtml,
-} from "./services/garden-export.ts";
+} from "./lib/garden-export/index.ts";
 import { parseImportBundle } from "./services/import/bundle.ts";
 import { parseHtmlBundle } from "./services/import/parsers/html.ts";
 import { parseNotionBundle } from "./services/import/parsers/notion.ts";

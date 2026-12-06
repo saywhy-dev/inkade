@@ -7,9 +7,6 @@ import {
   Button,
   cn,
   GlideHighlight,
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
   Input,
   Popover,
   PopoverPopup,
@@ -18,26 +15,22 @@ import {
   Toolbar,
 } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
 import { GalleryIcon } from "@solar-icons/react/linear/gallery";
 import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
 import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { ListOrderedIcon } from "@solar-icons/react/linear/list-ordered";
 import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { TableIcon } from "@solar-icons/react/linear/table";
 import type React from "react";
-import { INLINE_MARK_ACTIONS } from "../menus/formatting-actions.ts";
+import { ARTICLE_BLOCK_TYPES, INLINE_MARK_ACTIONS } from "../../core/editor-actions.ts";
+import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
 import type { MentionDocumentCandidate } from "../types.ts";
 
 export interface ArticleFormattingToolbarProps {
   readonly editor: Editor;
   readonly borderless: boolean;
   readonly filteredDocs: readonly MentionDocumentCandidate[];
-  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly kindLabels?: Readonly<Record<DocumentKind, string>> | undefined;
   readonly templatesCount: number;
   readonly bindingsCount: number;
   readonly wikilinkOpen: boolean;
@@ -50,6 +43,9 @@ export interface ArticleFormattingToolbarProps {
   readonly onOpenChipPicker: () => void;
   readonly onOpenAiMenu: () => void;
 }
+
+const HEADING_BLOCK_SPECS = ARTICLE_BLOCK_TYPES.filter((spec) => spec.toolbarGroup === "heading");
+const FLOW_BLOCK_SPECS = ARTICLE_BLOCK_TYPES.filter((spec) => spec.toolbarGroup === "block");
 
 export function ArticleFormattingToolbar({
   editor,
@@ -80,13 +76,36 @@ export function ArticleFormattingToolbar({
       h1: ctx.editor.isActive("heading", { level: 1 }),
       h2: ctx.editor.isActive("heading", { level: 2 }),
       h3: ctx.editor.isActive("heading", { level: 3 }),
-      bulletList: ctx.editor.isActive("bulletList"),
-      orderedList: ctx.editor.isActive("orderedList"),
-      taskList: ctx.editor.isActive("taskList"),
+      bullet: ctx.editor.isActive("bulletList"),
+      ordered: ctx.editor.isActive("orderedList"),
+      task: ctx.editor.isActive("taskList"),
       blockquote: ctx.editor.isActive("blockquote"),
       codeBlock: ctx.editor.isActive("codeBlock"),
     }),
   });
+
+  const isBlockSpecActive = (target: (typeof ARTICLE_BLOCK_TYPES)[number]["target"]): boolean => {
+    switch (target) {
+      case "h1":
+        return activeState.h1;
+      case "h2":
+        return activeState.h2;
+      case "h3":
+        return activeState.h3;
+      case "bullet":
+        return activeState.bullet;
+      case "ordered":
+        return activeState.ordered;
+      case "task":
+        return activeState.task;
+      case "blockquote":
+        return activeState.blockquote;
+      case "code":
+        return activeState.codeBlock;
+      default:
+        return false;
+    }
+  };
 
   return (
     <Toolbar
@@ -114,81 +133,40 @@ export function ArticleFormattingToolbar({
 
       <Separator className="mx-1 h-4" orientation="vertical" />
 
-      <Button
-        aria-label={t("editor.heading1")}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.h1 ? "secondary" : "ghost"}
-      >
-        <Heading1Icon />
-      </Button>
-      <Button
-        aria-label={t("editor.heading2")}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.h2 ? "secondary" : "ghost"}
-      >
-        <Heading2Icon />
-      </Button>
-      <Button
-        aria-label={t("editor.heading3")}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.h3 ? "secondary" : "ghost"}
-      >
-        <Heading3Icon />
-      </Button>
+      {HEADING_BLOCK_SPECS.map((spec) => {
+        const Icon = spec.toolbarIcon ?? spec.icon;
+        return (
+          <Button
+            aria-label={t(spec.toolbarLabelKey ?? spec.menuLabelKey)}
+            key={spec.target}
+            onClick={() => spec.toggleFromToolbar(editor)}
+            size="icon-xs"
+            type="button"
+            variant={isBlockSpecActive(spec.target) ? "secondary" : "ghost"}
+          >
+            <Icon />
+          </Button>
+        );
+      })}
 
       <Separator className="mx-1 h-4" orientation="vertical" />
 
-      <Button
-        aria-label={t("editor.bulletList")}
-        onClick={() => editor.chain().focus().toggleBulletList().run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.bulletList ? "secondary" : "ghost"}
-      >
-        <ListIcon />
-      </Button>
-      <Button
-        aria-label={t("editor.orderedList")}
-        onClick={() => editor.chain().focus().toggleOrderedList().run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.orderedList ? "secondary" : "ghost"}
-      >
-        <ListOrderedIcon />
-      </Button>
-      <Button
-        aria-label={t("editor.taskList")}
-        onClick={() => editor.chain().focus().toggleTaskList().run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.taskList ? "secondary" : "ghost"}
-      >
-        <CheckSquareIcon />
-      </Button>
-      <Button
-        aria-label={t("editor.blockquote")}
-        onClick={() => editor.chain().focus().toggleBlockquote().run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.blockquote ? "secondary" : "ghost"}
-      >
-        <QuoteIcon />
-      </Button>
-      <Button
-        aria-label={t("editor.slashCodeBlock")}
-        onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-        size="icon-xs"
-        type="button"
-        variant={activeState.codeBlock ? "secondary" : "ghost"}
-      >
-        <Code2Icon />
-      </Button>
+      {FLOW_BLOCK_SPECS.map((spec) => {
+        const Icon = spec.toolbarIcon ?? spec.icon;
+        return (
+          <Button
+            aria-label={t(spec.toolbarLabelKey ?? spec.menuLabelKey)}
+            key={spec.target}
+            onClick={() => spec.toggleFromToolbar(editor)}
+            size="icon-xs"
+            type="button"
+            variant={isBlockSpecActive(spec.target) ? "secondary" : "ghost"}
+          >
+            <Icon />
+          </Button>
+        );
+      })}
+
       <Button
         aria-label={t("editor.slashImage")}
         onClick={onOpenImageDialog}
@@ -246,7 +224,7 @@ export function ArticleFormattingToolbar({
                   >
                     <span className="truncate">{item.title}</span>
                     <Badge size="sm" variant="outline">
-                      {kindLabels[item.kind]}
+                      {kindLabels?.[item.kind] ?? formatDocumentKindLabel(item.kind, t)}
                     </Badge>
                   </button>
                 ))}

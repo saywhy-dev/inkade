@@ -1,15 +1,19 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asWorkspaceId } from "@inkade/core";
-import { InkadeClient, type FetchLike } from "@inkade/sdk";
+import { InkadeClient, type FetchLike, type WhoAmIScopeResponse } from "@inkade/sdk";
 import {
   SqliteOfflineCacheBackend,
+  type SqliteBindPrimitive,
   type SqliteDbDriver,
 } from "../storage/sqlite-offline-backend.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
 import {
   countOfflineMutationBuckets,
   createOfflineSyncController,
 } from "./offline-sync-controller.ts";
+
+const TEST_WHOAMI: WhoAmIScopeResponse = createOfflineFallbackWhoami("token");
 
 function createBunSqliteDriver(): SqliteDbDriver {
   const db = new Database(":memory:");
@@ -21,11 +25,11 @@ function createBunSqliteDriver(): SqliteDbDriver {
     runAsync(source, params) {
       return Promise.resolve(db.query(source).run(...(params as never[])));
     },
-    getFirstAsync<T>(source: string, params: unknown[]): Promise<T | null> {
-      return Promise.resolve((db.query(source).get(...(params as never[])) as T | undefined) ?? null);
+    getFirstAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T | null> {
+      return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
     },
-    getAllAsync<T>(source: string, params: unknown[]): Promise<T[]> {
-      return Promise.resolve(db.query(source).all(...(params as never[])) as T[]);
+    getAllAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T[]> {
+      return Promise.resolve(db.query(source).all(...params) as T[]);
     },
   };
 }
@@ -66,10 +70,11 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const controller = createOfflineSyncController({
       backend,
       getConnection: () => ({
+        status: "connected",
         baseUrl: "http://127.0.0.1:3456",
         authMode: "token",
         token: "tok_sf",
-        connectionStatus: "connected",
+        whoami: TEST_WHOAMI,
       }),
       createClient: (baseUrl, _authMode, token) =>
         new InkadeClient({ baseUrl, ...(token ? { token } : {}), fetch: slowFetch }),
@@ -124,10 +129,11 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const controller = createOfflineSyncController({
       backend,
       getConnection: () => ({
+        status: "connected",
         baseUrl: "http://127.0.0.1:3456",
         authMode: "token",
         token: "tok_409",
-        connectionStatus: "connected",
+        whoami: TEST_WHOAMI,
       }),
       createClient: (baseUrl) => new InkadeClient({ baseUrl, fetch: conflictFetch }),
       setSyncState: (syncing, pending, dead) => {
@@ -164,10 +170,11 @@ describe("@inkade/mobile offline-sync-controller", () => {
     const controller = createOfflineSyncController({
       backend,
       getConnection: () => ({
+        status: "connected",
         baseUrl: "http://127.0.0.1:3456",
         authMode: "token",
         token: "tok_err",
-        connectionStatus: "connected",
+        whoami: TEST_WHOAMI,
       }),
       createClient: (baseUrl) =>
         new InkadeClient({
@@ -215,6 +222,8 @@ describe("@inkade/mobile offline-sync-controller", () => {
           queuedAt: "2026-12-01T00:00:00.000Z",
           attempts: 1,
           status: "dead_letter",
+          nextRetryAt: null,
+          lastError: { status: 400, message: "Bad payload", at: "2026-12-01T00:00:01.000Z" },
           input: { contentMarkdown: "b" },
         },
         {

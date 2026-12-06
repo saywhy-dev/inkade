@@ -6,6 +6,7 @@ import {
   type MobileSurfaceTheme,
 } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import { isStrictHttpUrl } from "../lib/url.ts";
 import type { StoredConnectionCredentials } from "../storage/credentials.ts";
 
 export interface MobileBootstrapDeps {
@@ -19,7 +20,10 @@ export interface MobileBootstrapDeps {
     whoami: WhoAmIScopeResponse,
   ) => void;
   readonly onAuthError: (message: string) => void;
-  readonly onOfflineFallback: (cachedWhoami: WhoAmIScopeResponse | null) => void;
+  readonly onOfflineFallback: (
+    cachedWhoami: WhoAmIScopeResponse | null,
+    creds: StoredConnectionCredentials,
+  ) => void;
   readonly fallbackErrorMessage: string;
   readonly isActive?: () => boolean;
 }
@@ -70,20 +74,13 @@ export async function runMobileAppBootstrap(
       return { kind: "auth_error", status, message };
     }
     const cachedWhoami = deps.loadCachedWhoami();
-    deps.onOfflineFallback(cachedWhoami);
+    deps.onOfflineFallback(cachedWhoami, creds);
     return { kind: "offline_fallback", cachedWhoami };
   }
 }
 
 export function isSafeMobileExternalUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
-  } catch {
-    return false;
-  }
+  return isStrictHttpUrl(rawUrl);
 }
 
 export interface MobileWebShellMessageHandlers {

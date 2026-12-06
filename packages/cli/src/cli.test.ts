@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import {
+  ANY_HOST_KIND,
   asDocumentId,
   asWakeEventId,
   asWorkspaceId,
@@ -18,9 +19,11 @@ import {
   executeHook,
   executeNudge,
   forwardMcpJsonRpcLine,
+  inspectLocalHarnessProfileFile,
   loadAllHarnessProfiles,
   parseCliArgs,
   processWatchWakeEvent,
+  resolveCodexBinOverride,
   resolveEnvFileCredentials,
   resolveNudgeInvocation,
   saveUserHarnessProfile,
@@ -385,7 +388,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       flags: { harness: "codex", session: "ses_1" },
     });
 
-    expect(
+      expect(
       parseCliArgs([
         "mcp",
         "--url=http://127.0.0.1:3456",
@@ -400,5 +403,59 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       positionals: [],
       flags: { url: "http://127.0.0.1:3456", token: "tok_1", toolsets: "knowledge", help: true },
     });
+  });
+
+  test("inspectLocalHarnessProfileFile, resolveCodexBinOverride, and MCP SSE bridge enforce hygiene invariants", async () => {
+    const dir = makeTempDir("inkade-hygiene-profile-");
+    const badOverridePath = join(dir, "bad.json");
+    writeFileSync(
+      badOverridePath,
+      JSON.stringify({ name: "x", title: "X", agentName: "X", level: "L2", remote: true }),
+      { mode: 0o600 },
+    );
+    expect(() => inspectLocalHarnessProfileFile(badOverridePath)).toThrow(/disallowed override/i);
+
+    expect(resolveCodexBinOverride({ INKADE_CODEX_BIN: " /opt/bin/codex " })).toBe(
+      "/opt/bin/codex",
+    );
+    expect(resolveCodexBinOverride({ OPEN_ARTIFACT_CODEX_BIN: "/legacy/codex" })).toBeUndefined();
+
+    let requestedUrl = "";
+    const sseResult = await forwardMcpJsonRpcLine({
+      baseUrl: "http://127.0.0.1:4311///",
+      line: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: {} }),
+      profile: SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.codex!,
+      fetchImpl: (input) => {
+        requestedUrl =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        return Promise.resolve(
+          new Response("event: message\r\ndata: {\"part\":1,\r\ndata: \"ok\":true}\r\n\r\n", {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      },
+    });
+    expect(requestedUrl).toBe("http://127.0.0.1:4311/mcp");
+    expect(sseResult.responses).toEqual(['{"part":1,\n"ok":true}']);
+
+    const anyAckIds: string[] = [];
+    const monitorOut = new PassThrough();
+    const claudeProfile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!;
+    const action = await processWatchWakeEvent({
+      wake: makeWake({ targetAdeKind: ANY_HOST_KIND, targetExternalThreadId: "cc_any" }),
+      target: { profile: claudeProfile, sessionId: "cc_any" },
+      client: {
+        threadBindings: {
+          ackWakeEvent: (id: string) => {
+            anyAckIds.push(id);
+            return Promise.resolve({ acked: true });
+          },
+        } as unknown as InkadeClient["threadBindings"],
+      },
+      output: monitorOut,
+    });
+    expect(action).toEqual({ action: "monitor_emitted", wakeId: "wke_test_1" });
+    expect(anyAckIds).toEqual(["wke_test_1"]);
   });
 });

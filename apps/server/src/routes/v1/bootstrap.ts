@@ -2,15 +2,19 @@ import type { Hono } from "hono";
 import {
   embedTicketExchangeInputSchema,
   InkadeError,
+  publicShareTokenParamSchema,
+  publicSiteDocSlugParamSchema,
+  publicSiteSlugParamSchema,
+  setupOwnerBodySchema,
   workspaceGraphQuerySchema,
 } from "@inkade/core";
 import type { StorageDialect } from "@inkade/db";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
+import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import { setupOwnerBodySchema } from "./schemas.ts";
 
 export interface BootstrapRouteDeps {
   readonly dialect: StorageDialect;
@@ -56,13 +60,14 @@ function buildPublicCachedResponse(
 export async function servePublicSiteFeedResponse(
   services: Pick<InkadeServices, "publicSite">,
   slug: string,
-  requestUrl: string,
+  req: Request,
   ifNoneMatch?: string | null,
 ): Promise<Response> {
-  const reqUrl = new URL(requestUrl);
+  const reqUrl = new URL(req.url);
+  const origin = resolveForwardedOrigin(req);
   const format = reqUrl.searchParams.get("format") === "atom" ? "atom" : "rss";
   const { xml, etag } = await services.publicSite.generatePublicFeedXmlCached(slug, {
-    origin: reqUrl.origin,
+    origin,
     format,
   });
   return buildPublicCachedResponse(
@@ -110,13 +115,13 @@ export function registerPublicBootstrapRoutes(
     return deps.services.bootstrap.setupOwner(c.req.valid("json"), c.req.raw.headers);
   });
 
-  router.get("/public/shares/:token", async (c) => {
-    const shared = await deps.services.share.getPublicShare(c.req.param("token"));
+  router.get("/public/shares/:token", zValidate("param", publicShareTokenParamSchema), async (c) => {
+    const shared = await deps.services.share.getPublicShare(c.req.valid("param").token);
     return c.json(shared);
   });
 
-  router.get("/public/sites/:slug", async (c) => {
-    const cached = await deps.services.publicSite.getPublicSiteCached(c.req.param("slug"));
+  router.get("/public/sites/:slug", zValidate("param", publicSiteSlugParamSchema), async (c) => {
+    const cached = await deps.services.publicSite.getPublicSiteCached(c.req.valid("param").slug);
     return buildPublicCachedResponse(
       cached.jsonBody,
       "application/json; charset=utf-8",
@@ -125,11 +130,12 @@ export function registerPublicBootstrapRoutes(
     );
   });
 
-  router.get("/public/sites/:slug/docs/:docSlug", async (c) => {
-    const cached = await deps.services.publicSite.getPublicSiteDocumentCached(
-      c.req.param("slug"),
-      c.req.param("docSlug"),
-    );
+  router.get(
+    "/public/sites/:slug/docs/:docSlug",
+    zValidate("param", publicSiteDocSlugParamSchema),
+    async (c) => {
+      const { slug, docSlug } = c.req.valid("param");
+      const cached = await deps.services.publicSite.getPublicSiteDocumentCached(slug, docSlug);
     return buildPublicCachedResponse(
       cached.jsonBody,
       "application/json; charset=utf-8",

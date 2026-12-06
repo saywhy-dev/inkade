@@ -1,6 +1,11 @@
 import { setInkadeLocale, useInkadeLocale } from "@inkade/i18n";
 import { useEffect } from "react";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
+import {
+  CLIPPER_LOCAL_SECRETS_KEY,
+  CLIPPER_OFFLINE_QUEUE_KEY,
+  CLIPPER_STORAGE_KEY,
+} from "../../shared/storage/area.ts";
 import { loadClipperSettings } from "../../shared/storage/settings.ts";
 import { getWebExt } from "../../shared/webext.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
@@ -37,7 +42,7 @@ export function useClipperThemeAndStorageSync(options?: {
     const onChanged = (changes: Record<string, unknown>, areaName: string) => {
       if (
         (areaName === "sync" || areaName === "local") &&
-        ("inkade:clipper:settings" in changes || "inkade:clipper:local-secrets" in changes)
+        (CLIPPER_STORAGE_KEY in changes || CLIPPER_LOCAL_SECRETS_KEY in changes)
       ) {
         void loadClipperSettings()
           .then((next) => {
@@ -48,9 +53,11 @@ export function useClipperThemeAndStorageSync(options?: {
               void onSettingsExternalChange(next);
             }
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn("[Inkade Clipper] Failed to reload settings on storage change:", err);
+          });
       }
-      if ("inkade:clipper:offline-queue" in changes) {
+      if (CLIPPER_OFFLINE_QUEUE_KEY in changes) {
         void refreshOfflineCount();
         if (onOfflineQueueExternalChange) {
           void onOfflineQueueExternalChange();

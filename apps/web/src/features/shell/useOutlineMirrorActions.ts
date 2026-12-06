@@ -11,6 +11,7 @@ import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { copyTextWithHostFallback } from "./embed-host-bridge.ts";
 import { useAppNavigation } from "./navigation.ts";
 import { inkadeNotifier } from "./notifier.ts";
 
@@ -92,7 +93,17 @@ export function useOutlineMirrorActions({
     (nodeId: OutlineNodeId, deepLinkUri?: string) => {
       const uri = deepLinkUri ?? (documentId ? buildOutlineBlockDeepLink(documentId, nodeId) : null);
       if (!uri) return;
-      inkadeNotifier.success(t("mirrorNode.blockLinkCopiedToast", { link: uri }));
+      void copyTextWithHostFallback(uri)
+        .then((copied) => {
+          if (copied) {
+            inkadeNotifier.success(t("mirrorNode.blockLinkCopiedToast", { link: uri }));
+          } else {
+            inkadeNotifier.error(t("controlUi.copyFailed"), t("common.pleaseRetry"));
+          }
+        })
+        .catch((err: unknown) => {
+          inkadeNotifier.error(t("controlUi.copyFailed"), err);
+        });
     },
     [documentId, t],
   );

@@ -9,23 +9,28 @@ import {
 import type { TokenRuleRepo } from "@inkade/db";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
+import { assertEmbedPrincipalActive } from "./embed-session-guard.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
 import { sha256Hex } from "./tokens.ts";
 
 const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
-const lastTouchedByTokenId = new Map<string, number>();
+const defaultLastTouchedByTokenId = new Map<string, number>();
 
-function shouldTouchLastUsed(tokenId: string): boolean {
+function shouldTouchLastUsed(
+  lastTouchedByTokenId: Map<string, number> | undefined,
+  tokenId: string,
+): boolean {
+  const tracker = lastTouchedByTokenId ?? defaultLastTouchedByTokenId;
   const now = Date.now();
-  const prev = lastTouchedByTokenId.get(tokenId) ?? 0;
+  const prev = tracker.get(tokenId) ?? 0;
   if (now - prev < LAST_USED_TOUCH_INTERVAL_MS) {
     return false;
   }
-  if (lastTouchedByTokenId.size >= 1000 && !lastTouchedByTokenId.has(tokenId)) {
-    const oldest = lastTouchedByTokenId.keys().next().value;
-    if (oldest !== undefined) lastTouchedByTokenId.delete(oldest);
+  if (tracker.size >= 1000 && !tracker.has(tokenId)) {
+    const oldest = tracker.keys().next().value;
+    if (oldest !== undefined) tracker.delete(oldest);
   }
-  lastTouchedByTokenId.set(tokenId, now);
+  tracker.set(tokenId, now);
   return true;
 }
 
@@ -33,6 +38,7 @@ export interface PrincipalResolverDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly auth: InkadeAuth;
   readonly embedTickets?: EmbedTicketManager | undefined;
+  readonly lastTouchedByTokenId?: Map<string, number> | undefined;
   readonly defaultWorkspaceId: WorkspaceId;
   readonly localAutoAuth: boolean;
 }
@@ -42,7 +48,7 @@ export interface PrincipalResolutionResult {
   readonly embedSessionId?: string | null | undefined;
 }
 
-function parseBearerHeader(authorization: string | null): string | null {
+export function parseBearerHeader(authorization: string | null | undefined): string | null {
   if (!authorization) return null;
   const trimmed = authorization.trim();
   if (!trimmed) return null;
@@ -56,30 +62,6 @@ function parseBearerHeader(authorization: string | null): string | null {
     throw new InkadeError("UNAUTHORIZED", "Authorization header must use Bearer scheme");
   }
   return credential;
-}
-
-async function refreshEmbedPrincipal(
-  embedPrincipal: Principal,
-  tokenRuleRepo: TokenRuleRepo,
-): Promise<Principal> {
-  if (embedPrincipal.kind !== "token") {
-    return embedPrincipal;
-  }
-  const latest = await tokenRuleRepo.getApiTokenById(
-    embedPrincipal.workspaceId,
-    embedPrincipal.tokenId,
-  );
-  if (
-    !latest ||
-    latest.revokedAt !== null ||
-    (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now())
-  ) {
-    throw new InkadeError("UNAUTHORIZED", "Underlying API token is no longer active");
-  }
-  return {
-    ...embedPrincipal,
-    scope: latest.scope,
-  };
 }
 
 /**
@@ -99,12 +81,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!details) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session token");
       }
-      const refreshedPrincipal = await refreshEmbedPrincipal(
+      const activePrincipal = await assertEmbedPrincipalActive(
         details.principal,
         deps.tokenRuleRepo,
       );
       return {
-        principal: refreshedPrincipal,
+        principal: activePrincipal,
         embedSessionId: details.embedSessionId,
       };
     }
@@ -122,8 +104,10 @@ export async function resolvePrincipalContextFromRequest(
       throw new InkadeError("UNAUTHORIZED", "API token has expired");
     }
 
-    if (shouldTouchLastUsed(token.id)) {
-      void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch(() => {});
+    if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
+      void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch((err) => {
+        console.warn("touchApiTokenLastUsed failed:", err);
+      });
     }
 
     return {
@@ -168,12 +152,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!embedSession) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
       }
-      const refreshedPrincipal = await refreshEmbedPrincipal(
+      const activePrincipal = await assertEmbedPrincipalActive(
         embedSession.principal,
         deps.tokenRuleRepo,
       );
       return {
-        principal: refreshedPrincipal,
+        principal: activePrincipal,
         embedSessionId: embedSession.embedSessionId,
       };
     }
@@ -194,17 +178,6 @@ export async function resolvePrincipalContextFromRequest(
   }
 
   throw new InkadeError("UNAUTHORIZED", "Authentication required");
-}
-
-/**
- * Resolves the authenticated Principal directly from SQLite/session/embed state.
- */
-export async function resolvePrincipalFromRequest(
-  req: Request,
-  deps: PrincipalResolverDeps,
-): Promise<Principal> {
-  const resolved = await resolvePrincipalContextFromRequest(req, deps);
-  return resolved.principal;
 }
 
 /**

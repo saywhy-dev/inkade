@@ -20,16 +20,12 @@ import {
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
 
+export type OutlineMirrorDialogState =
+  | { readonly mode: "push"; readonly sourceNode: OutlineNode }
+  | { readonly mode: "pull"; readonly insertAfterNodeId?: OutlineNodeId | undefined };
+
 export interface OutlineMirrorDialogProps {
-  readonly state:
-    | { readonly mode: "push"; readonly sourceNode: OutlineNode }
-    | {
-        readonly mode: "pull";
-        readonly insertAfterNodeId?: OutlineNodeId | undefined;
-        readonly parentNodeId?: OutlineNodeId | null | undefined;
-        readonly pmItemPos?: number | undefined;
-      }
-    | null;
+  readonly state: OutlineMirrorDialogState | null;
   readonly currentDocumentId: DocumentId;
   readonly workspaceDocs: readonly ProseMirrorWorkspaceDocSummary[];
   readonly localNodes: readonly OutlineNode[];
@@ -44,7 +40,7 @@ export interface OutlineMirrorDialogProps {
   readonly onClose: () => void;
 }
 
-export function OutlineMirrorDialog({
+function OutlineMirrorDialogBody({
   state,
   currentDocumentId,
   workspaceDocs,
@@ -53,24 +49,23 @@ export function OutlineMirrorDialog({
   onConfirmPushMirror,
   onConfirmPullMirror,
   onClose,
-}: OutlineMirrorDialogProps): React.ReactElement | null {
+}: Omit<OutlineMirrorDialogProps, "state"> & {
+  readonly state: OutlineMirrorDialogState;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [query, setQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [matches, setMatches] = useState<readonly WorkspaceOutlineSearchMatch[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
-    if (!state) {
-      setQuery("");
-      setMatches([]);
-      return;
-    }
     if (state.mode !== "pull") return;
 
     let cancelled = false;
     const trimmed = query.trim();
+    setSearchError(false);
 
     if (!onSearchWorkspaceNodes) {
       const localMatches: WorkspaceOutlineSearchMatch[] = localNodes
@@ -95,8 +90,12 @@ export function OutlineMirrorDialog({
         .then((res) => {
           if (!cancelled) setMatches(res);
         })
-        .catch(() => {
-          if (!cancelled) setMatches([]);
+        .catch((err) => {
+          console.error("[OutlineMirrorDialog] workspace node search failed:", err);
+          if (!cancelled) {
+            setMatches([]);
+            setSearchError(true);
+          }
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -107,9 +106,7 @@ export function OutlineMirrorDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [currentDocumentId, localNodes, onSearchWorkspaceNodes, query, state, t]);
-
-  if (!state) return null;
+  }, [currentDocumentId, localNodes, onSearchWorkspaceNodes, query, state.mode, t]);
 
   const outlineDocs = workspaceDocs.filter(
     (d) =>
@@ -141,6 +138,79 @@ export function OutlineMirrorDialog({
       setSubmitting(false);
       onClose();
     });
+  };
+
+  const renderPickerList = (): React.ReactNode => {
+    if (state.mode === "push") {
+      if (outlineDocs.length === 0) {
+        return (
+          <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+            {t("mirrorNode.mirrorPickerEmpty")}
+          </p>
+        );
+      }
+      return outlineDocs.map((doc, idx) => (
+        <button
+          className={cn(
+            "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
+            idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+          )}
+          data-active={idx === clampedSelectedIdx ? "true" : undefined}
+          disabled={submitting}
+          key={doc.id}
+          onClick={() => confirmSelectedIndex(idx)}
+          onMouseEnter={() => setSelectedIndex(idx)}
+          type="button"
+        >
+          <span className="truncate font-medium text-foreground">{doc.title}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+            {doc.slug}
+          </span>
+        </button>
+      ));
+    }
+    if (searching) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("mirrorNode.mirrorPickerCreating")}
+        </p>
+      );
+    }
+    if (searchError) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-destructive-text">
+          {t("common.errorTitle")} · {t("common.pleaseRetry")}
+        </p>
+      );
+    }
+    if (matches.length === 0) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("mirrorNode.mirrorPickerEmpty")}
+        </p>
+      );
+    }
+    return matches.map((m, idx) => (
+      <button
+        className={cn(
+          "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
+          idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+        )}
+        data-active={idx === clampedSelectedIdx ? "true" : undefined}
+        disabled={submitting}
+        key={m.node.id}
+        onClick={() => confirmSelectedIndex(idx)}
+        onMouseEnter={() => setSelectedIndex(idx)}
+        type="button"
+      >
+        <span className="truncate font-medium text-foreground">
+          {m.node.contentText || m.node.contentMarkdown}
+        </span>
+        <span className="truncate text-[11px] text-muted-foreground">
+          {m.documentTitle}
+        </span>
+      </button>
+    ));
   };
 
   return (
@@ -198,63 +268,7 @@ export function OutlineMirrorDialog({
 
           <ScrollArea className="max-h-64 rounded-lg border border-border/70">
             <div className="flex flex-col divide-y divide-border/50 p-1">
-              {state.mode === "push" ? (
-                outlineDocs.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                    {t("mirrorNode.mirrorPickerEmpty")}
-                  </p>
-                ) : (
-                  outlineDocs.map((doc, idx) => (
-                    <button
-                      className={cn(
-                        "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
-                        idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                      )}
-                      data-active={idx === clampedSelectedIdx ? "true" : undefined}
-                      disabled={submitting}
-                      key={doc.id}
-                      onClick={() => confirmSelectedIndex(idx)}
-                      onMouseEnter={() => setSelectedIndex(idx)}
-                      type="button"
-                    >
-                      <span className="truncate font-medium text-foreground">{doc.title}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                        {doc.slug}
-                      </span>
-                    </button>
-                  ))
-                )
-              ) : searching ? (
-                <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("mirrorNode.mirrorPickerCreating")}
-                </p>
-              ) : matches.length === 0 ? (
-                <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("mirrorNode.mirrorPickerEmpty")}
-                </p>
-              ) : (
-                matches.map((m, idx) => (
-                  <button
-                    className={cn(
-                      "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
-                      idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                    )}
-                    data-active={idx === clampedSelectedIdx ? "true" : undefined}
-                    disabled={submitting}
-                    key={m.node.id}
-                    onClick={() => confirmSelectedIndex(idx)}
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                    type="button"
-                  >
-                    <span className="truncate font-medium text-foreground">
-                      {m.node.contentText || m.node.contentMarkdown}
-                    </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
-                      {m.documentTitle}
-                    </span>
-                  </button>
-                ))
-              )}
+              {renderPickerList()}
             </div>
           </ScrollArea>
         </DialogPanel>
@@ -268,4 +282,13 @@ export function OutlineMirrorDialog({
       </DialogPopup>
     </Dialog>
   );
+}
+
+export function OutlineMirrorDialog(props: OutlineMirrorDialogProps): React.ReactElement | null {
+  if (!props.state) return null;
+  const resetKey =
+    props.state.mode === "push"
+      ? `push:${props.state.sourceNode.id}`
+      : `pull:${props.state.insertAfterNodeId ?? ""}`;
+  return <OutlineMirrorDialogBody key={resetKey} {...props} state={props.state} />;
 }

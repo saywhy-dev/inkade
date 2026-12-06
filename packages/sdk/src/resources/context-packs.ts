@@ -55,7 +55,7 @@ export function createContextPacksResource(transport: InkadeHttpTransport): Cont
 
     async update(packId, input) {
       const res = await transport.requestJson<{ readonly pack: ContextPack }>(
-        `/api/v1/context-packs/${packId}`,
+        `/api/v1/context-packs/${encodeURIComponent(packId)}`,
         {
           method: "PATCH",
           body: JSON.stringify(input),
@@ -66,7 +66,7 @@ export function createContextPacksResource(transport: InkadeHttpTransport): Cont
 
     async delete(packId) {
       await transport.requestJson<{ readonly deleted: boolean }>(
-        `/api/v1/context-packs/${packId}`,
+        `/api/v1/context-packs/${encodeURIComponent(packId)}`,
         {
           method: "DELETE",
         },

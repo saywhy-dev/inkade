@@ -1,5 +1,4 @@
-import { extractSourceDomain, formatRelativeTime } from "@inkade/core";
-import type { UnifiedInboxCounts } from "./inbox-engine.ts";
+import { formatRelativeTime } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
@@ -17,26 +16,21 @@ import {
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
-  Skeleton,
   TagList,
 } from "@inkade/ui";
-import { ClipFavicon } from "../shared/clip-media.tsx";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
 import { useEffect, useRef } from "react";
+import { ClipFavicon } from "../shared/clip-media.tsx";
 import { MasterListBody, MasterListPane, MasterListRow } from "../shell/MasterListPane.tsx";
+import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
-import {
-  formatSnoozeUntilShort,
-  getInboxItemSubtitle,
-  getItemKindLabel,
-  getQueueDotClassName,
-  type InboxFilterTab,
-  type UnifiedInboxItem,
-} from "./types.ts";
+import type { UnifiedInboxCounts } from "./inbox-engine.ts";
+import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
+import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
 
 export interface InboxQueuePaneProps {
   readonly selectedItemId: string | null;
@@ -51,9 +45,6 @@ export interface InboxQueuePaneProps {
   readonly isLoading: boolean;
   readonly isError?: boolean | undefined;
   readonly onRetry?: (() => void) | undefined;
-  readonly clearReadPending: boolean;
-  readonly onClearRead: () => void;
-  readonly onOpenQuickCapture: () => void;
   readonly onSelectItem: (itemId: string) => void;
   readonly approvePending?: boolean | undefined;
   readonly onApproveItem?:
@@ -75,9 +66,6 @@ export function InboxQueuePane({
   isLoading,
   isError = false,
   onRetry,
-  clearReadPending: _clearReadPending,
-  onClearRead: _onClearRead,
-  onOpenQuickCapture: _onOpenQuickCapture,
   onSelectItem,
   approvePending = false,
   onApproveItem,
@@ -89,7 +77,8 @@ export function InboxQueuePane({
   const selectedItem = filteredItems.find((item) => item.id === selectedItemId);
   const selectedApproval =
     selectedItem?.kind === "blocking_question" ? selectedItem.binding.pendingApproval : null;
-  const liveApproval = selectedApproval && selectedApproval.decision == null ? selectedApproval : null;
+  const liveApproval =
+    selectedApproval && selectedApproval.decision == null ? selectedApproval : null;
 
   const virtualizer = useListVirtualizer({
     count: filteredItems.length,
@@ -235,29 +224,10 @@ export function InboxQueuePane({
       }
       testId="inbox-list-pane"
     >
-
       <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
         {isLoading ? (
           <MasterListBody>
-            <div aria-busy="true" className="flex flex-col gap-1">
-              {["w-44", "w-36", "w-48", "w-40", "w-52"].map((titleWidth, idx) => (
-                <div className="flex flex-col gap-1.5 rounded-md bg-muted/35 px-2.5 py-2.5" key={idx}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <Skeleton className="size-1.5 shrink-0 rounded-full" />
-                      <Skeleton className="size-3.5 shrink-0 rounded-sm" />
-                      <Skeleton className={`h-3.5 max-w-full ${titleWidth}`} />
-                    </div>
-                    <Skeleton className="h-3 w-10 shrink-0" />
-                  </div>
-                  <Skeleton className="ml-3.5 h-3 w-4/5" />
-                  <div className="flex items-center gap-2 pl-3.5">
-                    <Skeleton className="h-3 w-12" />
-                    <Skeleton className="h-3 w-20" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <LibraryListSkeleton rows={5} />
           </MasterListBody>
         ) : isError && filteredItems.length === 0 ? (
           <Empty className="py-8" density="compact" role="alert">
@@ -310,7 +280,7 @@ export function InboxQueuePane({
                   })}
                 </Button>
               </EmptyContent>
-            ) : (filterText || activeTab !== "exceptions") ? (
+            ) : filterText || activeTab !== "exceptions" ? (
               <EmptyContent>
                 <Button
                   onClick={() => {
@@ -351,27 +321,7 @@ export function InboxQueuePane({
                 if (!item) return null;
                 const isSelected = selectedItemId === item.id;
                 const isExiting = exitingItemIds.has(item.id);
-                const domain =
-                  item.kind === "clip" || item.kind === "digest"
-                    ? extractSourceDomain(item.doc.sourceUrl)
-                    : null;
-                const clipMeta =
-                  item.kind === "clip" || item.kind === "digest"
-                    ? (item.doc.sourceMeta ?? {})
-                    : null;
-                const rawFavicon =
-                  typeof clipMeta?.["faviconUrl"] === "string"
-                    ? clipMeta["faviconUrl"]
-                    : typeof clipMeta?.["favicon"] === "string"
-                      ? clipMeta["favicon"]
-                      : null;
-                const faviconUrl =
-                  rawFavicon &&
-                  (/^https?:\/\//i.test(rawFavicon) || rawFavicon.startsWith("/api/v1/attachments/"))
-                    ? rawFavicon
-                    : null;
-                const tags = item.kind === "clip" || item.kind === "digest" ? item.doc.tags : [];
-                const subtitle = getInboxItemSubtitle(item, t);
+                const vm = toInboxQueueRowViewModel(item, t);
 
                 return (
                   <MasterListRow
@@ -395,11 +345,9 @@ export function InboxQueuePane({
                       <div className="flex min-w-0 items-center gap-2">
                         <span
                           aria-hidden="true"
-                          className={cn("size-1.5 shrink-0 rounded-full", getQueueDotClassName(item))}
+                          className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)}
                         />
-                        {item.kind === "clip" || item.kind === "digest" ? (
-                          <DocumentKindIcon kind={item.doc.kind} size="xs" />
-                        ) : null}
+                        {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
                         <span
                           className={cn(
                             "truncate text-xs text-foreground",
@@ -414,25 +362,29 @@ export function InboxQueuePane({
                       </span>
                     </div>
 
-                    {subtitle && (
-                      <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{subtitle}</p>
+                    {vm.subtitle && (
+                      <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>
                     )}
 
                     <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
                       <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-foreground/85">
-                        {getItemKindLabel(item, t)}
+                        {vm.kindLabel}
                       </span>
-                      {domain && (
+                      {vm.domain && (
                         <>
                           <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
                             ·
                           </span>
                           <span
                             className="inline-flex min-w-0 max-w-44 items-center gap-1"
-                            title={t("inbox.clipDomainAria", { domain })}
+                            title={t("inbox.clipDomainAria", { domain: vm.domain })}
                           >
-                            <ClipFavicon className="size-3.5" domain={domain} faviconUrl={faviconUrl} />
-                            <span className="truncate">{domain}</span>
+                            <ClipFavicon
+                              className="size-3.5"
+                              domain={vm.domain}
+                              faviconUrl={vm.faviconUrl}
+                            />
+                            <span className="truncate">{vm.domain}</span>
                           </span>
                         </>
                       )}
@@ -448,13 +400,13 @@ export function InboxQueuePane({
                       )}
                     </div>
 
-                    {tags.length > 0 && (
+                    {vm.tags.length > 0 && (
                       <div className="pl-3.5">
                         <TagList
                           formatOverflow={(count) => t("library.moreTagsCount", { count })}
                           maxFallbackVisible={3}
                           size="sm"
-                          tags={tags}
+                          tags={vm.tags}
                         />
                       </div>
                     )}

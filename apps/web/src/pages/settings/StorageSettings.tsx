@@ -1,3 +1,4 @@
+import { formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
@@ -6,38 +7,30 @@ import {
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import {
-  Badge,
   CopyButton,
+  DangerZone,
   HoldConfirmButton,
   SegmentedControl,
   SegmentedControlItem,
-  Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TagPill,
+  SettingRow,
   SettingsEmptyCard,
+  SettingsGroup,
+  SettingsSectionHeader,
+  Skeleton,
+  TagPill,
 } from "@inkade/ui";
-import { BucketMeter } from "./BucketMeter.tsx";
-import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { getInkadeClient } from "../../lib/api.ts";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { SettingsTableSkeleton } from "./SettingsSkeletons.tsx";
-import {
-  DangerZone,
-  SettingRow,
-  SettingsGroup,
-  SettingsSectionHeader,
-} from "@inkade/ui";
-import { formatByteSize } from "./types.ts";
+import { BucketMeter } from "./BucketMeter.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { SettingsTableSkeleton } from "./SettingsSkeletons.tsx";
+import { buildStorageMetricsSummary } from "./storage-metrics.ts";
+import { AttachmentsTable } from "./storage/AttachmentsTable.tsx";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
 export function StorageSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -46,51 +39,41 @@ export function StorageSettings(): React.ReactElement {
   const [filterMode, setFilterMode] = useState<"all" | "orphans">("all");
 
   const attachmentsQuery = useInkadeAttachments();
-
   const orphansQuery = useInkadeAttachments({ orphanOnly: true });
-
   const summaryQuery = useInkadeWorkspaceSummary();
-
   const bucketsQuery = useInkadeStorageBuckets();
 
-  const allAttachments = useMemo(
-    () => attachmentsQuery.data ?? [],
-    [attachmentsQuery.data],
-  );
+  const allAttachments = useMemo(() => attachmentsQuery.data ?? [], [attachmentsQuery.data]);
   const orphanAttachments = useMemo(
     () => orphansQuery.data ?? allAttachments.filter((a) => a.documentId === null),
     [orphansQuery.data, allAttachments],
   );
-  const orphanIdSet = useMemo(
-    () => new Set(orphanAttachments.map((a) => a.id)),
-    [orphanAttachments],
-  );
+  const orphanIdSet = useMemo(() => new Set(orphanAttachments.map((a) => a.id)), [orphanAttachments]);
 
-  const totalBytes = useMemo(
-    () => allAttachments.reduce((sum, item) => sum + item.byteSize, 0),
-    [allAttachments],
-  );
+  const metrics = useMemo(() => buildStorageMetricsSummary(allAttachments), [allAttachments]);
   const orphanBytes = useMemo(
-    () => orphanAttachments.reduce((sum, item) => sum + item.byteSize, 0),
-    [orphanAttachments],
+    () =>
+      orphansQuery.data
+        ? orphanAttachments.reduce((sum, item) => sum + item.byteSize, 0)
+        : metrics.orphanBytes,
+    [metrics.orphanBytes, orphanAttachments, orphansQuery.data],
   );
 
-  const visibleAttachments =
-    filterMode === "orphans" ? orphanAttachments : allAttachments;
+  const visibleAttachments = filterMode === "orphans" ? orphanAttachments : allAttachments;
 
   const cleanupMutation = useMutation({
     mutationFn: () => getInkadeClient().attachments.cleanupOrphans(),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "attachments"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() });
-      showSuccessToast(
+      inkadeNotifier.success(
         t("settings.cleanupOrphansSuccess", {
           count: res.deletedCount,
-          size: formatByteSize(res.freedBytes),
+          size: formatBytes(res.freedBytes),
         }),
       );
     },
-    onError: (err) => showErrorToast(t("settings.cleanupOrphansFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.cleanupOrphansFailed"), err),
   });
 
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
@@ -99,15 +82,15 @@ export function StorageSettings(): React.ReactElement {
     () =>
       JSON.stringify(
         {
-          totalAttachments: allAttachments.length,
+          totalAttachments: metrics.totalCount,
           orphanAttachments: orphanAttachments.length,
-          attachmentBytes: totalBytes,
+          attachmentBytes: metrics.totalBytes,
           buckets: bucketsQuery.data ?? null,
         },
         null,
         2,
       ),
-    [allAttachments.length, bucketsQuery.data, orphanAttachments.length, totalBytes],
+    [bucketsQuery.data, metrics.totalBytes, metrics.totalCount, orphanAttachments.length],
   );
 
   const tags = summaryQuery.data?.tags ?? [];
@@ -133,20 +116,18 @@ export function StorageSettings(): React.ReactElement {
         <SettingsGroup title={t("settings.storageQuotaCardTitle")}>
           <div className="flex flex-col gap-3 px-4 py-3.5 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                {t("settings.storageQuotaCardDesc")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("settings.storageQuotaCardDesc")}</p>
               <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                 {t("common.capacityUsed", {
-                  used: formatByteSize(bucketsQuery.data.totalUsedBytes),
-                  total: formatByteSize(bucketsQuery.data.quotaLimitBytes),
+                  used: formatBytes(bucketsQuery.data.totalUsedBytes),
+                  total: formatBytes(bucketsQuery.data.quotaLimitBytes),
                 })}
               </span>
             </div>
             <BucketMeter
               ariaLabel={t("settings.bucketMeterAria")}
               capacity={bucketsQuery.data.quotaLimitBytes}
-              formatValue={(bytes) => formatByteSize(bytes)}
+              formatValue={(bytes) => formatBytes(bytes)}
               highWatermarkRatio={0.85}
               scaleMode="auto"
               segments={bucketSegments}
@@ -155,7 +136,6 @@ export function StorageSettings(): React.ReactElement {
         </SettingsGroup>
       ) : null}
 
-      {/* Tags Overview */}
       <SettingsGroup title={t("settings.tagsOverviewTitle", { count: tags.length })}>
         <div className="px-4 py-3.5 sm:px-5">
           {summaryQuery.isPending ? (
@@ -169,11 +149,7 @@ export function StorageSettings(): React.ReactElement {
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {tags.slice(0, 40).map((entry) => (
-                <Link
-                  key={entry.tag}
-                  search={{ tag: entry.tag }}
-                  to="/library"
-                >
+                <Link key={entry.tag} search={{ tag: entry.tag }} to="/library">
                   <TagPill count={entry.count} tag={entry.tag} />
                 </Link>
               ))}
@@ -182,22 +158,18 @@ export function StorageSettings(): React.ReactElement {
         </div>
       </SettingsGroup>
 
-      {/* Attachments Summary Stats */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             {t("settings.attachmentsSummaryTitle")}
           </h2>
           <SegmentedControl size="sm">
-            <SegmentedControlItem
-              data-pressed={filterMode === "all" ? "" : undefined}
-              onClick={() => setFilterMode("all")}
-            >
+            <SegmentedControlItem onClick={() => setFilterMode("all")} pressed={filterMode === "all"}>
               {t("settings.attachmentsFilterAll", { count: allAttachments.length })}
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-pressed={filterMode === "orphans" ? "" : undefined}
               onClick={() => setFilterMode("orphans")}
+              pressed={filterMode === "orphans"}
             >
               {t("settings.attachmentsFilterOrphans", { count: orphanAttachments.length })}
             </SegmentedControlItem>
@@ -208,13 +180,13 @@ export function StorageSettings(): React.ReactElement {
           <div className="rounded-xl border border-border bg-card px-4 py-3">
             <div className="text-xs text-muted-foreground">{t("settings.totalAttachmentsStat")}</div>
             <div className="mt-1 font-heading text-xl font-semibold tabular-nums">
-              {allAttachments.length}
+              {metrics.totalCount}
             </div>
           </div>
           <div className="rounded-xl border border-border bg-card px-4 py-3">
             <div className="text-xs text-muted-foreground">{t("settings.totalStorageStat")}</div>
             <div className="mt-1 font-heading text-xl font-semibold tabular-nums">
-              {formatByteSize(totalBytes)}
+              {formatBytes(metrics.totalBytes)}
             </div>
           </div>
           <div className="rounded-xl border border-border bg-card px-4 py-3">
@@ -222,7 +194,7 @@ export function StorageSettings(): React.ReactElement {
             <div className="mt-1 font-heading text-xl font-semibold tabular-nums">
               {orphanAttachments.length}
               <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                ({formatByteSize(orphanBytes)})
+                ({formatBytes(orphanBytes)})
               </span>
             </div>
           </div>
@@ -231,60 +203,15 @@ export function StorageSettings(): React.ReactElement {
         {attachmentsQuery.isPending ? (
           <SettingsTableSkeleton columns={5} rows={4} />
         ) : visibleAttachments.length === 0 ? (
-          <SettingsEmptyCard title={filterMode === "orphans"
-              ? t("settings.noOrphanAttachments")
-              : t("settings.noAttachments")} />
+          <SettingsEmptyCard
+            title={
+              filterMode === "orphans"
+                ? t("settings.noOrphanAttachments")
+                : t("settings.noAttachments")
+            }
+          />
         ) : (
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("settings.attachmentColFile")}</TableHead>
-                  <TableHead>{t("settings.attachmentColType")}</TableHead>
-                  <TableHead>{t("settings.attachmentColSize")}</TableHead>
-                  <TableHead>{t("settings.attachmentColStatus")}</TableHead>
-                  <TableHead>{t("settings.attachmentColCreated")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleAttachments.map((att) => {
-                  const isOrphan = att.documentId === null || orphanIdSet.has(att.id);
-                  return (
-                    <TableRow key={att.id}>
-                      <TableCell className="max-w-52 truncate font-medium">
-                        {att.filename}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {att.mimeType}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs tabular-nums">
-                        {formatByteSize(att.byteSize)}
-                      </TableCell>
-                      <TableCell>
-                        {isOrphan ? (
-                          <Badge size="sm" variant="warning">
-                            {t("settings.attachmentOrphanBadge")}
-                          </Badge>
-                        ) : (
-                          <Link
-                            params={{ docId: att.documentId ?? "" }}
-                            to="/docs/$docId"
-                          >
-                            <Badge size="sm" variant="secondary">
-                              {t("settings.attachmentLinkedBadge")}
-                            </Badge>
-                          </Link>
-                        )}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {att.createdAt.slice(0, 10)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <AttachmentsTable attachments={visibleAttachments} orphanIdSet={orphanIdSet} />
         )}
       </div>
 
@@ -292,7 +219,7 @@ export function StorageSettings(): React.ReactElement {
         <SettingRow
           description={t("settings.cleanupOrphansDesc", {
             count: orphanAttachments.length,
-            size: formatByteSize(orphanBytes),
+            size: formatBytes(orphanBytes),
           })}
           highlighted={highlightedSettingId === "cleanup-orphans"}
           settingId="cleanup-orphans"

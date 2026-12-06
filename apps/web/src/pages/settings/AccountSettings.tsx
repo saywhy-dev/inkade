@@ -1,22 +1,28 @@
-import type { DocumentKind, TokenPermission } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeWhoami } from "@inkade/sdk/react";
-import { Badge, Button, SpaceIcon, TagPill } from "@inkade/ui";
-import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
-import { useQueryClient } from "@tanstack/react-query";
-import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
-import type React from "react";
-import { signOutSession } from "../../lib/api.ts";
 import {
+  Badge,
+  Button,
   DangerZone,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
+  SpaceIcon,
+  TagPill,
 } from "@inkade/ui";
+import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
+import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
+import { useQueryClient } from "@tanstack/react-query";
+import type React from "react";
+import {
+  getDocumentKindLabel,
+  getPermissionLabel,
+} from "../../features/shell/document-kind-ui-registry.ts";
+import { signOutSession } from "../../lib/api.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 export function AccountSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -24,19 +30,6 @@ export function AccountSettings(): React.ReactElement {
   const queryClient = useQueryClient();
 
   const whoamiQuery = useInkadeWhoami();
-
-  const permissionLabels: Readonly<Record<TokenPermission, string>> = {
-    read: t("common.permissionRead"),
-    append: t("common.permissionAppend"),
-    write: t("common.permissionWrite"),
-    admin: t("common.permissionAdmin"),
-  };
-
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
 
   const handleSignOut = async (): Promise<void> => {
     try {
@@ -103,7 +96,7 @@ export function AccountSettings(): React.ReactElement {
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge size="sm" variant="default">
-                  {permissionLabels[data.scope.permission]}
+                  {getPermissionLabel(data.scope.permission, t)}
                 </Badge>
                 {data.scope.spaceIds === "*" ? (
                   <Badge size="sm" variant="info">
@@ -124,7 +117,7 @@ export function AccountSettings(): React.ReactElement {
                 {data.effectiveSummary.allowedKinds ? (
                   data.effectiveSummary.allowedKinds.map((kind) => (
                     <Badge key={kind} size="sm" variant="outline">
-                      {kindLabels[kind]}
+                      {getDocumentKindLabel(kind, t)}
                     </Badge>
                   ))
                 ) : (
@@ -156,10 +149,7 @@ export function AccountSettings(): React.ReactElement {
               </SettingRow>
             ) : null}
 
-            <SettingRow
-              layout="vertical"
-              title={t("settings.visibleSpacesListLabel")}
-            >
+            <SettingRow layout="vertical" title={t("settings.visibleSpacesListLabel")}>
               <div className="flex flex-wrap gap-1.5">
                 {data.visibleSpaces.map((space) => (
                   <span
@@ -183,11 +173,7 @@ export function AccountSettings(): React.ReactElement {
           settingId="account-sign-out"
           title={t("settings.signOut")}
         >
-          <Button
-            onClick={() => void handleSignOut()}
-            size="sm"
-            variant="destructive-outline"
-          >
+          <Button onClick={() => void handleSignOut()} size="sm" variant="destructive-outline">
             <Logout2Icon />
             {t("settings.signOut")}
           </Button>

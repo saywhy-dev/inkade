@@ -1,10 +1,6 @@
-import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowLeftDownIcon } from "@solar-icons/react/linear/arrow-left-down";
-import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
 import { useEffect, useRef, useState } from "react";
+import { RegionPickerHud, type RegionHighlightBox } from "./RegionPickerHud.tsx";
 import {
   expandRegionToParent,
   findInitialSelectableElement,
@@ -18,31 +14,8 @@ export interface RegionPickerProps {
   readonly onCancel: () => void;
 }
 
-interface HighlightBox {
-  readonly left: number;
-  readonly top: number;
-  readonly width: number;
-  readonly height: number;
-  readonly tagName: string;
-  readonly charCount: number;
-  readonly imageCount: number;
-}
-
-function getFriendlyRegionRole(
-  tagName: string,
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): string {
-  if (tagName === "article" || tagName === "main") return t("clipper.regionTagArticle");
-  if (tagName === "section") return t("clipper.regionTagSection");
-  if (tagName === "p" || tagName === "blockquote") return t("clipper.regionTagParagraph");
-  if (tagName === "ul" || tagName === "ol") return t("clipper.regionTagList");
-  if (tagName === "pre" || tagName === "table") return t("clipper.regionTagCode");
-  return t("clipper.regionTagBlock");
-}
-
 export function RegionPicker({ active, onSelectElement, onCancel }: RegionPickerProps) {
-  const { t } = useInkadeTranslation();
-  const [box, setBox] = useState<HighlightBox | null>(null);
+  const [box, setBox] = useState<RegionHighlightBox | null>(null);
   const [locked, setLocked] = useState(false);
   const currentElRef = useRef<Element | null>(null);
   const historyStackRef = useRef<Element[]>([]);
@@ -92,7 +65,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
 
     const onClick = (event: MouseEvent) => {
       const target = event.target as Element | null;
-      if (target?.closest?.("#inkade-clipper-root")) return;
+      if (target?.closest?.(`#${CLIPPER_ROOT_ELEMENT_ID}`)) return;
       event.preventDefault();
       event.stopPropagation();
       const chosen = currentElRef.current ?? findInitialSelectableElement(target);
@@ -195,87 +168,24 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
       {box ? (
         <div
           className={`ink-region-box ${locked ? "locked" : ""}`}
-          style={{
-            left: box.left,
-            top: box.top,
-            width: box.width,
-            height: box.height,
-          }}
+          style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
         />
       ) : null}
-      <div
-        className="ink-region-hud"
-        data-inkade-ui-chrome="true"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {box ? (
-          <span>
-            {getFriendlyRegionRole(box.tagName, t)}
-            {" · "}
-            {t("clipper.regionPickerWords", { count: box.charCount })}
-            {box.imageCount > 0 ? ` · ${t("clipper.imageCountMeta", { count: box.imageCount })}` : ""}
-          </span>
-        ) : (
-          <span>{t("clipper.regionPickerHint")}</span>
-        )}
-
-        <div className="ink-toolbar-row">
-          <button
-            className="ink-btn-sm"
-            disabled={!box}
-            onClick={handleExpandParent}
-            title={t("clipper.regionExpandParentBtn")}
-            type="button"
-          >
-            <ArrowRightUpIcon size={12} />
-            <span>{t("clipper.regionExpandParentBtn")}</span>
-          </button>
-          <button
-            className="ink-btn-sm"
-            disabled={!box}
-            onClick={handleShrinkChild}
-            title={t("clipper.regionShrinkChildBtn")}
-            type="button"
-          >
-            <ArrowLeftDownIcon size={12} />
-            <span>{t("clipper.regionShrinkChildBtn")}</span>
-          </button>
-          {locked && currentElRef.current ? (
-            <>
-              <button
-                className="ink-btn-sm primary"
-                onClick={() => {
-                  if (currentElRef.current) onSelectElement(currentElRef.current);
-                }}
-                type="button"
-              >
-                <CheckIcon size={12} />
-                <span>{t("clipper.regionConfirmClipBtn")}</span>
-              </button>
-              <button
-                className="ink-btn-sm"
-                onClick={() => {
-                  lockedRef.current = false;
-                  setLocked(false);
-                }}
-                title={t("clipper.regionRepickBtn")}
-                type="button"
-              >
-                <RotateAnticlockwiseIcon size={12} />
-              </button>
-            </>
-          ) : null}
-          <button
-            aria-label={t("common.cancel")}
-            className="ink-icon-btn"
-            onClick={onCancel}
-            title={t("common.cancel")}
-            type="button"
-          >
-            <CloseIcon size={14} />
-          </button>
-        </div>
-      </div>
+      <RegionPickerHud
+        box={box}
+        hasSelection={Boolean(currentElRef.current)}
+        locked={locked}
+        onCancel={onCancel}
+        onConfirm={() => {
+          if (currentElRef.current) onSelectElement(currentElRef.current);
+        }}
+        onExpandParent={handleExpandParent}
+        onRepick={() => {
+          lockedRef.current = false;
+          setLocked(false);
+        }}
+        onShrinkChild={handleShrinkChild}
+      />
     </>
   );
 }

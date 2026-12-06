@@ -14,6 +14,13 @@ import {
 import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
 
+const READER_MEASURE_OPTIONS = [
+  { value: "65ch", labelKey: "display.measureNarrow" },
+  { value: "72ch", labelKey: "display.measureReading" },
+  { value: "88ch", labelKey: "display.measureWide" },
+  { value: "full", labelKey: "display.measureFull" },
+] as const;
+
 export interface ViewDisplayOptionItem<T extends string = string> {
   readonly value: T;
   readonly label: string;
@@ -263,38 +270,17 @@ export function ViewDisplayPopover({
                 data-testid="view-display-reader-measure"
                 size="sm"
               >
-                <SegmentedControlItem
-                  className="flex-1 justify-center px-1.5"
-                  data-value="65ch"
-                  onClick={() => widthControl.onChange("65ch")}
-                  pressed={widthControl.value === "65ch"}
-                >
-                  {t("display.measureNarrow")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  className="flex-1 justify-center px-1.5"
-                  data-value="72ch"
-                  onClick={() => widthControl.onChange("72ch")}
-                  pressed={widthControl.value === "72ch"}
-                >
-                  {t("display.measureReading")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  className="flex-1 justify-center px-1.5"
-                  data-value="88ch"
-                  onClick={() => widthControl.onChange("88ch")}
-                  pressed={widthControl.value === "88ch"}
-                >
-                  {t("display.measureWide")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  className="flex-1 justify-center px-1.5"
-                  data-value="full"
-                  onClick={() => widthControl.onChange("full")}
-                  pressed={widthControl.value === "full"}
-                >
-                  {t("display.measureFull")}
-                </SegmentedControlItem>
+                {READER_MEASURE_OPTIONS.map((opt) => (
+                  <SegmentedControlItem
+                    className="flex-1 justify-center px-1.5"
+                    data-value={opt.value}
+                    key={opt.value}
+                    onClick={() => widthControl.onChange(opt.value)}
+                    pressed={widthControl.value === opt.value}
+                  >
+                    {t(opt.labelKey)}
+                  </SegmentedControlItem>
+                ))}
               </SegmentedControl>
             </div>
           ) : null}

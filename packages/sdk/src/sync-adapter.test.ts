@@ -9,7 +9,7 @@ import {
   YJS_SYNC_MSG_STEP_2,
   YJS_SYNC_MSG_UPDATE,
   YjsDocumentSyncClient,
-} from "./sync-adapter.ts";
+} from "./sync.ts";
 import { apiErrorResponse, jsonResponse, makeTestDocument, waitForCondition } from "./test-helpers.ts";
 
 describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {

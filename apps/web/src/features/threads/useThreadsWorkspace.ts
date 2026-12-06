@@ -22,10 +22,11 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import {
-  type ThreadGroupMeta,
-  type ThreadsViewMode,
-  type ThreadsViewProps,
-} from "./types.ts";
+  buildDocumentTitleMap,
+  computeThreadsListModel,
+  type ThreadsAskView,
+} from "./thread-projections.ts";
+import type { ThreadsViewMode, ThreadsViewProps } from "./types.ts";
 
 export function useThreadsWorkspace({
   readonly: readonlyProp,
@@ -35,13 +36,14 @@ export function useThreadsWorkspace({
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const navigation = useAppNavigation();
-  const notifier = inkadeNotifier;
   const isReadOnly = useReadOnlyMode(readonlyProp);
   const { preferences, updatePreferences } = useUserPreferences();
   const canvasWidth = preferences.layout.workspaceCanvasWidth;
   const queryClient = useQueryClient();
 
   const [searchText, setSearchTextState] = useState<string>(() => urlState?.q ?? "");
+  const [askView, setAskView] = useState<ThreadsAskView>("all");
+  const [selectedId, setSelectedId] = useState<ThreadBindingId | null>(null);
 
   const kindFilter: AdeKind = urlState?.host ?? preferences.threads.hostFilter;
   const viewMode: ThreadsViewMode = urlState?.mode ?? preferences.threads.viewMode;
@@ -72,50 +74,12 @@ export function useThreadsWorkspace({
     () => new Set(),
   );
 
-  const groupOrder: readonly ThreadGroupMeta[] = useMemo(
-    () => [
-      {
-        status: "waiting_input",
-        heading: t("threads.groupWaitingHeading"),
-        description: t("threads.groupWaitingDesc"),
-      },
-      {
-        status: "running",
-        heading: t("threads.groupRunningHeading"),
-        description: t("threads.groupRunningDesc"),
-      },
-      {
-        status: "queued",
-        heading: t("threads.groupQueuedHeading"),
-        description: t("threads.groupQueuedDesc"),
-      },
-      {
-        status: "completed",
-        heading: t("threads.groupCompletedHeading"),
-        description: t("threads.groupCompletedDesc"),
-      },
-      {
-        status: "failed",
-        heading: t("threads.groupFailedHeading"),
-        description: t("threads.groupFailedDesc"),
-      },
-      {
-        status: "archived",
-        heading: t("threads.groupArchivedHeading"),
-        description: t("threads.groupArchivedDesc"),
-      },
-    ],
-    [t],
-  );
-
   const bindingsQuery = useInkadeThreadBindings({});
 
   const availableHostKinds = useMemo(() => {
     const kinds = new Set<AdeKind>();
     for (const binding of bindingsQuery.data ?? []) {
-      if (binding.adeKind) {
-        kinds.add(binding.adeKind);
-      }
+      if (binding.adeKind) kinds.add(binding.adeKind);
     }
     return [...kinds].sort((a, b) => {
       if (a === "any") return -1;
@@ -127,12 +91,8 @@ export function useThreadsWorkspace({
   const docsQuery = useInkadeDocuments({ limit: 300 });
 
   const invalidateThreadState = () => {
-    void queryClient.invalidateQueries({
-      queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
-    });
-    void queryClient.invalidateQueries({
-      queryKey: inkadeQueryKeys.workspaceSummary(),
-    });
+    void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] });
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
   };
 
   const updateBindingMutation = useMutation({
@@ -143,10 +103,8 @@ export function useThreadsWorkspace({
       if (isReadOnly) throw new Error("Read-only mode");
       return client.threadBindings.update(vars.id, vars.patch);
     },
-    onSuccess: () => {
-      invalidateThreadState();
-    },
-    onError: (err) => notifier.error(t("threads.updateFailed"), err),
+    onSuccess: invalidateThreadState,
+    onError: (err) => inkadeNotifier.error(t("threads.updateFailed"), err),
   });
 
   const approveBindingMutation = useMutation({
@@ -164,18 +122,13 @@ export function useThreadsWorkspace({
       });
     },
     onSuccess: (_data, vars) => {
-      setRecentApprovalIds((prev) => {
-        const next = new Set(prev);
-        next.add(vars.id);
-        return next;
-      });
+      setRecentApprovalIds((prev) => new Set(prev).add(vars.id));
       invalidateThreadState();
-      notifier.success(t("agentControl.approvalSuccessToast"));
+      inkadeNotifier.success(t("agentControl.approvalSuccessToast"));
     },
     onError: (err) => {
-      // The prompt moved on: refetch so the card shows the live one instead of a stale ask.
       invalidateThreadState();
-      notifier.error(t("agentControl.approvalFailedToast"), err);
+      inkadeNotifier.error(t("agentControl.approvalFailedToast"), err);
     },
   });
 
@@ -200,9 +153,9 @@ export function useThreadsWorkspace({
         return next;
       });
       invalidateThreadState();
-      notifier.success(t("agentControl.approvalUndoToast"));
+      inkadeNotifier.success(t("agentControl.approvalUndoToast"));
     },
-    onError: (err) => notifier.error(t("agentControl.approvalFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("agentControl.approvalFailedToast"), err),
   });
 
   const steerBindingMutation = useMutation({
@@ -212,17 +165,14 @@ export function useThreadsWorkspace({
       readonly mode: AgentSteeringMode;
     }) => {
       if (isReadOnly) throw new Error("Read-only mode");
-      return client.threadBindings.steer(vars.bindingId, {
-        text: vars.text,
-        mode: vars.mode,
-      });
+      return client.threadBindings.steer(vars.bindingId, { text: vars.text, mode: vars.mode });
     },
     onSuccess: (_data, vars) => {
       setSteeringDraftById((prev) => ({ ...prev, [vars.bindingId]: "" }));
       invalidateThreadState();
-      notifier.success(t("agentControl.steeringSentToast"));
+      inkadeNotifier.success(t("agentControl.steeringSentToast"));
     },
-    onError: (err) => notifier.error(t("agentControl.steeringFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("agentControl.steeringFailedToast"), err),
   });
 
   const deleteBindingMutation = useMutation({
@@ -232,9 +182,9 @@ export function useThreadsWorkspace({
     },
     onSuccess: () => {
       invalidateThreadState();
-      notifier.success(t("threads.unboundToast"));
+      inkadeNotifier.success(t("threads.unboundToast"));
     },
-    onError: (err) => notifier.error(t("threads.unbindFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("threads.unbindFailed"), err),
   });
 
   const docMap = useMemo(
@@ -242,18 +192,10 @@ export function useThreadsWorkspace({
     [docsQuery.data],
   );
 
-  const docTitlesRecord = useMemo(() => {
-    const rec: Record<string, string> = {};
-    for (const doc of docsQuery.data ?? []) {
-      rec[doc.id] = doc.title;
-    }
-    for (const binding of bindingsQuery.data ?? []) {
-      if (binding.documentTitle) {
-        rec[binding.documentId] = binding.documentTitle;
-      }
-    }
-    return rec;
-  }, [bindingsQuery.data, docsQuery.data]);
+  const docTitlesById = useMemo(
+    () => buildDocumentTitleMap(docsQuery.data ?? [], bindingsQuery.data ?? []),
+    [bindingsQuery.data, docsQuery.data],
+  );
 
   const conflicts = useMemo(
     () => detectBindingConflicts(bindingsQuery.data ?? []),
@@ -269,20 +211,18 @@ export function useThreadsWorkspace({
       if (!matchesKind) return false;
       if (!q) return true;
       const docTitle =
-        docTitlesRecord[conflict.documentId] ??
+        docTitlesById.get(conflict.documentId) ??
         conflict.bindings.find((b) => b.documentTitle)?.documentTitle ??
         docMap.get(conflict.documentId)?.title ??
         "";
       return (
         docTitle.toLowerCase().includes(q) ||
         conflict.bindings.some(
-          (b) =>
-            b.title.toLowerCase().includes(q) ||
-            (b.lastSummary ?? "").toLowerCase().includes(q),
+          (b) => b.title.toLowerCase().includes(q) || (b.lastSummary ?? "").toLowerCase().includes(q),
         )
       );
     });
-  }, [conflicts, docMap, docTitlesRecord, focusedConflictDocId, kindFilter, searchText]);
+  }, [conflicts, docMap, docTitlesById, focusedConflictDocId, kindFilter, searchText]);
 
   const filteredBindings = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -301,16 +241,21 @@ export function useThreadsWorkspace({
       .sort((a, b) => b.lastSyncedAt.localeCompare(a.lastSyncedAt));
   }, [bindingsQuery.data, kindFilter, searchText, docMap]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<AdeThreadStatus, AdeThreadBinding[]>();
-    for (const item of groupOrder) {
-      map.set(item.status, []);
-    }
-    for (const b of filteredBindings) {
-      map.get(b.status)?.push(b);
-    }
-    return map;
-  }, [filteredBindings, groupOrder]);
+  const { askCounts, visibleBindings, flatRows } = useMemo(
+    () =>
+      computeThreadsListModel({
+        filteredBindings,
+        askView,
+        docTitlesById,
+        unboundLabel: t("threads.groupUnbound"),
+      }),
+    [askView, docTitlesById, filteredBindings, t],
+  );
+
+  const selectedBinding =
+    visibleBindings.find((binding) => binding.id === selectedId) ??
+    [...visibleBindings].sort((a, b) => (a.lastSyncedAt < b.lastSyncedAt ? 1 : -1))[0] ??
+    null;
 
   return {
     t,
@@ -323,13 +268,16 @@ export function useThreadsWorkspace({
     setKindFilter,
     searchText,
     setSearchText,
+    askView,
+    setAskView,
+    selectedId,
+    setSelectedId,
     setFocusedConflictDocId,
     steeringDraftById,
     setSteeringDraftById,
     steeringModeById,
     setSteeringModeById,
     recentApprovalIds,
-    groupOrder,
     bindingsQuery,
     availableHostKinds,
     updateBindingMutation,
@@ -338,11 +286,14 @@ export function useThreadsWorkspace({
     steerBindingMutation,
     deleteBindingMutation,
     docMap,
-    docTitlesRecord,
+    docTitlesById,
     conflicts,
     filteredConflicts,
     filteredBindings,
-    grouped,
+    askCounts,
+    visibleBindings,
+    flatRows,
+    selectedBinding,
   };
 }
 

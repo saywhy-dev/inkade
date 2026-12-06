@@ -4,7 +4,6 @@ import type {
   DocumentArtifactId,
   DocumentHighlight,
   DocumentId,
-  DocumentKind,
   DocumentRecord,
   DocumentTemplate,
   HighlightColor,
@@ -19,34 +18,16 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
-import type React from "react";
 import type * as Y from "yjs";
 
-export interface MentionDocumentCandidate {
-  readonly id: string;
-  readonly title: string;
-  readonly kind: DocumentKind;
-}
-
-export interface TriggerMatch {
-  readonly kind: "slash" | "wikilink" | "blockref" | "mention";
-  readonly query: string;
-  readonly rangeFrom: number;
-  readonly rangeTo: number;
-}
-
-export type SlashCommandCategory = "basic" | "media" | "layout" | "knowledge";
-
-export interface SlashCommandItem {
-  readonly id: string;
-  readonly category: SlashCommandCategory;
-  readonly label: string;
-  readonly description: string;
-  readonly keywords: string;
-  readonly shortcut?: string | undefined;
-  readonly icon: React.ReactElement;
-  readonly run: () => void;
-}
+export type {
+  MentionDateCandidate,
+  MentionDocumentCandidate,
+  SlashCommandCategory,
+  SlashCommandItem,
+  TriggerCandidate,
+  TriggerMatch,
+} from "../core/triggers/types.ts";
 
 export type BlockTurnIntoTarget =
   | "paragraph"
@@ -100,7 +81,7 @@ export interface ArticleEditorProps {
     readonly noteMarkdown?: string | undefined;
   }) => void) | undefined;
   readonly onCreateMissingDoc?: ((title: string) => void) | undefined;
-  readonly mentionDocuments?: readonly MentionDocumentCandidate[] | undefined;
+  readonly mentionDocuments?: readonly import("../core/triggers/types.ts").MentionDocumentCandidate[] | undefined;
   readonly templates?: readonly DocumentTemplate[] | undefined;
   readonly hasVersionConflict?: boolean | undefined;
   readonly isDirty?: boolean | undefined;

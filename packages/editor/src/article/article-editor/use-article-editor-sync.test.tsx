@@ -4,7 +4,6 @@ import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { DebouncedState } from "usehooks-ts";
 import * as Y from "yjs";
 import {
   flushEditorTasks,
@@ -12,7 +11,7 @@ import {
   type EditorDomEnv,
 } from "../../test-utils/dom-env.ts";
 import type { TriggerMatch } from "../types.ts";
-import { useArticleEditorSync } from "./use-article-editor-sync.ts";
+import { useArticleEditorSync, type ArticleMarkdownEmitter } from "./use-article-editor-sync.ts";
 
 let domEnv: EditorDomEnv | null = null;
 let activeRoot: Root | null = null;
@@ -78,7 +77,7 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
       onChangeRef.current = props.onChangeMarkdown;
       const lastEmittedRef = useRef(props.incomingMarkdown);
       lastEmittedRefOut = lastEmittedRef;
-      const debouncedEmitRef = useRef<DebouncedState<(ed: Editor) => void> | null>(null);
+      const markdownEmitterRef = useRef<ArticleMarkdownEmitter | null>(null);
       const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
       const triggerMatchRef = useRef<TriggerMatch | null>(null);
 
@@ -98,12 +97,13 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
         onChangeMarkdown: props.onChangeMarkdown,
         onChangeMarkdownRef: onChangeRef,
         lastEmittedMarkdownRef: lastEmittedRef,
-        debouncedEmitRef,
+        markdownEmitterRef,
         fileInsertRef,
-        triggerMatchRef,
-        setTriggerMatch: (next) => {
-          if (next === null) props.onTriggerCleared?.();
+        clearTrigger: () => {
+          triggerMatchRef.current = null;
+          props.onTriggerCleared?.();
         },
+        triggerMatchRef,
         setAiSelectionRange: () => {},
       });
 
@@ -174,8 +174,8 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
 
     // Simulate user editing Doc A and scheduling debounced emit
     editor.commands.setContent("Doc A unsaved edit", { contentType: "markdown", emitUpdate: false });
-    mounted.getApi().debouncedEmit(editor);
-    expect(mounted.getApi().debouncedEmit.isPending()).toBe(true);
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
+    expect(mounted.getApi().markdownEmitter.isPending()).toBe(true);
 
     // Switch immediately to Doc B before the 260ms debounce fires
     await mounted.render({
@@ -238,7 +238,7 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
       contentType: "markdown",
       emitUpdate: false,
     });
-    mounted.getApi().debouncedEmit(editor);
+    mounted.getApi().markdownEmitter.emitDebounced(editor);
     expect(emitted).toEqual([]);
 
     act(() => {
@@ -246,6 +246,6 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
     });
 
     expect(emitted).toEqual(["Flushed on pagehide"]);
-    expect(mounted.getApi().debouncedEmit.isPending()).toBe(false);
+    expect(mounted.getApi().markdownEmitter.isPending()).toBe(false);
   });
 });

@@ -3,7 +3,6 @@
 import {
   formatHostDisplayName,
   type AdeThreadBinding,
-  type AdeThreadStatus,
   type InkadePendingStatus,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -20,6 +19,7 @@ import {
   Skeleton,
   ThinkingIndicator,
 } from "@inkade/ui";
+import { getAdeStatusLabel } from "../ade-status.ts";
 
 export interface InkadePendingBlockProps {
   readonly pendingId: string;
@@ -69,14 +69,7 @@ export function InkadePendingBlock({
         ? t("inkadePending.badgeQueued")
         : t("inkadePending.badgeGenerating");
 
-  const threadStatusMap: Readonly<Record<AdeThreadStatus, string>> = {
-    queued: t("common.statusQueued"),
-    running: t("common.statusRunning"),
-    waiting_input: t("common.statusWaitingInput"),
-    completed: t("common.statusCompleted"),
-    failed: t("common.statusFailed"),
-    archived: t("common.statusArchived"),
-  };
+  const threadStatusLabel = binding ? getAdeStatusLabel(binding.status, t) : "";
 
   const runningStep = binding?.progressSteps?.find((step) => step.status === "running");
   const latestStep = binding?.progressSteps?.[binding.progressSteps.length - 1];
@@ -208,7 +201,7 @@ export function InkadePendingBlock({
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>
             {t("inkadePending.threadStatusPrefix", {
-              status: threadStatusMap[binding.status],
+              status: threadStatusLabel,
             })}
           </span>
           {stepText ? (

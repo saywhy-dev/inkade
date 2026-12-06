@@ -23,7 +23,8 @@ import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { createOutlineLivePreviewPlugin } from "./outline-live-preview.ts";
 import { findEnclosingOutlineItem, findItemPosByNodeId, findNoteInItem } from "./pm-helpers.ts";
 import type { OutlineLatestState } from "./types.ts";
-import { useOutlineSync } from "./use-outline-sync.ts";
+import { IDLE_FLIGHT_SYNC_STATE, type FlightSyncState } from "./useOutlineFlushQueue.ts";
+import { useOutlineSyncCoordinator } from "./useOutlineSyncCoordinator.ts";
 
 let activeEnv: EditorDomEnv | null = null;
 
@@ -118,9 +119,7 @@ function createSyncHarness(
     const editorHostRef = useRef<HTMLDivElement | null>(mount);
     const metaSlotsMapRef = useRef<Map<string, HTMLElement>>(new Map());
     const lastSyncedNodesRef = useRef<readonly OutlineNode[]>(initialNodes);
-    const pendingFlushRef = useRef<boolean>(false);
-    const inFlightBatchRef = useRef<boolean>(false);
-    const inFlightPromiseRef = useRef<Promise<BatchOutlineNodesResult | null> | null>(null);
+    const flightSyncRef = useRef<FlightSyncState>(IDLE_FLIGHT_SYNC_STATE);
     const isApplyingExternalRef = useRef<boolean>(false);
 
     const activeNodes = props.nodes.filter((n) => n.deletedAt === null);
@@ -135,10 +134,6 @@ function createSyncHarness(
       readOnly: false,
       highlightedNodeId: null,
       onBatchMutate,
-      onCreateNode: undefined,
-      onUpdateNode: undefined,
-      onMoveNode: undefined,
-      onDeleteNode: undefined,
       onDeferNode: undefined,
       onDispatchToAde: undefined,
       onPromoteToArticle: undefined,
@@ -157,14 +152,12 @@ function createSyncHarness(
       onBatchMutate,
     };
 
-    const sync = useOutlineSync({
+    const sync = useOutlineSyncCoordinator({
       viewRef,
       editorHostRef,
       metaSlotsMapRef,
       lastSyncedNodesRef,
-      pendingFlushRef,
-      inFlightBatchRef,
-      inFlightPromiseRef,
+      flightSyncRef,
       isApplyingExternalRef,
       latestRef,
       nodes: props.nodes,
@@ -1178,6 +1171,141 @@ describe("Outline single-writer sync, zoom scope & SSE reconciliation", () => {
       );
     } finally {
       harness.unmount();
+    }
+  });
+
+  it("drains dirty current-scope ops serially before switching doc when external initialFocusRootId changes", async () => {
+    const env = useTestDom();
+    const mountNode = env.document.getElementById("outline-root")!;
+    const root = createRoot(mountNode);
+    const initialNodes = [
+      makeNode({ id: "n1", contentMarkdown: "Parent One", orderKey: "a0", checked: false }),
+      makeNode({ id: "n2", contentMarkdown: "Parent Two", orderKey: "a1" }),
+      makeNode({ id: "n2_child", contentMarkdown: "Inside Two", orderKey: "a0", parentNodeId: "n2" }),
+    ];
+    const deferred = createDeferred<BatchOutlineNodesResult>();
+    const batchCalls: OutlineBatchOperation[][] = [];
+    const onBatchMutate = (ops: readonly OutlineBatchOperation[]): Promise<BatchOutlineNodesResult> => {
+      batchCalls.push([...ops]);
+      return deferred.promise;
+    };
+
+    try {
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            initialFocusRootId={null}
+            nodes={initialNodes}
+            onBatchMutate={onBatchMutate}
+          />,
+        );
+      });
+
+      const checkbox = mountNode.querySelector('[data-outline-item][data-node-id="n1"] [role="checkbox"]');
+      expect(checkbox).not.toBeNull();
+      act(() => {
+        checkbox!.dispatchEvent(
+          new env.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            initialFocusRootId={asOutlineNodeId("n2")}
+            nodes={initialNodes}
+            onBatchMutate={onBatchMutate}
+          />,
+        );
+      });
+
+      expect(batchCalls.length).toBe(1);
+      expect(batchCalls[0]!.some((op) => op.op === "update" && op.nodeId === "n1" && op.checked === true)).toBe(true);
+      expect(mountNode.querySelector('[data-outline-item][data-node-id="n1"]')).not.toBeNull();
+
+      await act(async () => {
+        deferred.resolve({
+          documentId: asDocumentId("doc_sync"),
+          tempIdMap: {},
+          created: [],
+          updated: [{ ...initialNodes[0]!, checked: true }],
+          moved: [],
+          deletedIds: [],
+          nodes: [{ ...initialNodes[0]!, checked: true }, initialNodes[1]!, initialNodes[2]!],
+        });
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          mountNode.querySelector('[data-outline-item][data-node-id="n1"]') === null &&
+          mountNode.querySelector('[data-outline-item][data-node-id="n2_child"]') !== null,
+        { label: "scope switched to n2 after drain settled" },
+      );
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("scrolls highlightedNodeId once without re-scrolling when SSE updates nodes", () => {
+    const env = useTestDom();
+    const scrolledNodeIds: Array<string | null> = [];
+    Object.defineProperty(env.window.HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolledNodeIds.push(this.getAttribute("data-node-id"));
+      },
+    });
+
+    const baseNodes = [
+      makeNode({ id: "n1", contentMarkdown: "Item 1", orderKey: "a0" }),
+      makeNode({ id: "n2", contentMarkdown: "Item 2", orderKey: "a1" }),
+    ];
+    const mountNode = env.document.getElementById("outline-root")!;
+    const root = createRoot(mountNode);
+    try {
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            highlightedNodeId={asOutlineNodeId("n1")}
+            nodes={baseNodes}
+          />,
+        );
+      });
+      expect(scrolledNodeIds).toEqual(["n1"]);
+
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            highlightedNodeId={asOutlineNodeId("n1")}
+            nodes={[
+              baseNodes[0]!,
+              { ...baseNodes[1]!, contentMarkdown: "Item 2 SSE", contentText: "Item 2 SSE" },
+            ]}
+          />,
+        );
+      });
+      expect(scrolledNodeIds).toEqual(["n1"]);
+
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            highlightedNodeId={asOutlineNodeId("n2")}
+            nodes={baseNodes}
+          />,
+        );
+      });
+      expect(scrolledNodeIds).toEqual(["n1", "n2"]);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
     }
   });
 });

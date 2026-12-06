@@ -1,6 +1,5 @@
-import { isDocumentSavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
+import { useInkadeSpaces } from "@inkade/sdk/react";
 import {
   cn,
   Drawer,
@@ -10,11 +9,12 @@ import {
   INKADE_MEDIA_QUERIES,
   ResizeHandle,
 } from "@inkade/ui";
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { WiFiOffIcon } from "@solar-icons/react/linear/wi-fi-off";
+import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo } from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { useAppNavigation } from "../features/shell/navigation.ts";
 import {
   PreferencesServerSyncBridge,
   useShellStyle,
@@ -22,11 +22,12 @@ import {
   useThemePreference,
   useUserPreferences,
 } from "../features/shell/preferences-store.ts";
-import { useAppNavigation } from "../features/shell/navigation.ts";
 import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-width.ts";
+import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
+import { navigateWorkspacePath } from "./shell/route-meta-resolver.ts";
 import { ShellDialogsRegistry } from "./shell/ShellDialogsRegistry.tsx";
 import { ShellShortcutsBridge } from "./shell/ShellShortcutsBridge.tsx";
 import { UniversalDropzoneProvider } from "./shell/UniversalDropzoneProvider.tsx";
@@ -41,14 +42,9 @@ export function AppShell(): React.ReactElement {
   return <AppShellInner />;
 }
 
-const LazyDispatchAdeDialog = lazy(() =>
-  import("../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
-    default: mod.DispatchAdeDialog,
-  })),
-);
-
 function AppShellInner(): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const router = useRouter();
   const navigate = useNavigate();
   const navigation = useAppNavigation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -58,8 +54,7 @@ function AppShellInner(): React.ReactElement {
   const { effectiveTheme, toggleLightDark } = useThemePreference();
   const { shellStyle } = useShellStyle();
   const embedConfig = useEmbedConfig();
-  const { preferences: userPrefs } = useUserPreferences();
-  const enableWorkspaceTabs = userPrefs.layout.enableWorkspaceTabs;
+  const enableWorkspaceTabs = useUserPreferences().preferences.layout.enableWorkspaceTabs;
 
   const {
     routeMeta,
@@ -74,14 +69,11 @@ function AppShellInner(): React.ReactElement {
   } = useAppShellLifecycle(embedConfig);
 
   const isSettingsRoute = Boolean(routeMeta.isSettings);
-
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
 
   const sidebarPane = usePersistedPaneWidth({
     pane: "sidebar",
-    defaultWidth: 244,
-    minWidth: 224,
-    maxWidth: 320,
+    ...PANE_WIDTH_BOUNDS.sidebar,
     side: "left",
   });
 
@@ -89,55 +81,28 @@ function AppShellInner(): React.ReactElement {
   const setPeekOpen = useWorkspaceShellStore((s) => s.setPeekOpen);
   const mobileNavOpen = useWorkspaceShellStore((s) => s.mobileNavOpen);
   const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
-  const commandOpen = useWorkspaceShellStore((s) => s.commandOpen);
   const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
-  const shortcutsOpen = useWorkspaceShellStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useWorkspaceShellStore((s) => s.setShortcutsOpen);
-  const onboardingOpen = useWorkspaceShellStore((s) => s.onboardingOpen);
   const setOnboardingOpen = useWorkspaceShellStore((s) => s.setOnboardingOpen);
-  const savedViewDialogOpen = useWorkspaceShellStore((s) => s.savedViewDialogOpen);
   const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
-  const settingsModalOpen = useWorkspaceShellStore((s) => s.settingsModalOpen);
-  const setSettingsModalOpen = useWorkspaceShellStore((s) => s.setSettingsModalOpen);
-  const settingsModalSection = useWorkspaceShellStore((s) => s.settingsModalSection);
   const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
-  const quickCaptureOpen = useWorkspaceShellStore((s) => s.quickCaptureOpen);
+  const setSettingsModalOpen = useWorkspaceShellStore((s) => s.setSettingsModalOpen);
   const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
-  const quickCapturePrefill = useWorkspaceShellStore((s) => s.quickCapturePrefill);
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
-  const spaceDialog = useWorkspaceShellStore((s) => s.spaceDialog);
-  const setSpaceDialogOpen = useWorkspaceShellStore((s) => s.setSpaceDialogOpen);
   const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
   const openEditSpaceDialog = useWorkspaceShellStore((s) => s.openEditSpaceDialog);
-  const gardenDialog = useWorkspaceShellStore((s) => s.gardenDialog);
-  const setGardenDialogOpen = useWorkspaceShellStore((s) => s.setGardenDialogOpen);
-  const dispatchDialogTarget = useWorkspaceShellStore((s) => s.dispatchDialogTarget);
-  const openDispatchAdeDialog = useWorkspaceShellStore((s) => s.openDispatchAdeDialog);
-  const [hasOpenedDispatchDialog, setHasOpenedDispatchDialog] = useState(
-    () => dispatchDialogTarget !== null,
-  );
-  useEffect(() => {
-    if (dispatchDialogTarget !== null) {
-      setHasOpenedDispatchDialog(true);
-    }
-  }, [dispatchDialogTarget]);
   const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
   const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
   const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
 
   const spacesQuery = useInkadeSpaces();
-  const savedViewsQuery = useInkadeSavedViews();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const savedViews = useMemo(
-    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView),
-    [savedViewsQuery.data],
-  );
 
   const navigateToRawPath = useCallback(
     (targetPath: string) => {
-      void navigate({ to: targetPath as never });
+      navigateWorkspacePath(router, targetPath);
     },
-    [navigate],
+    [router],
   );
 
   const handleMobileNavOpenChange = useCallback(
@@ -261,7 +226,7 @@ function AppShellInner(): React.ReactElement {
                 onResizeStart={() => sidebarPane.setIsResizing(true)}
                 onReset={sidebarPane.resetWidth}
                 orientation="vertical"
-                valueMax={320}
+                valueMax={PANE_WIDTH_BOUNDS.sidebar.maxWidth}
                 valueMin={200}
                 valueNow={sidebarPane.width}
               />
@@ -306,7 +271,8 @@ function AppShellInner(): React.ReactElement {
               <WiFiOffIcon className="size-3.5 shrink-0" />
               <span>{t("nav.realtimeFatalBanner")}</span>
             </div>
-          ) : realtime.state === "reconnecting" ? (
+          ) : null}
+          {realtime.state === "reconnecting" ? (
             <div
               className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"
@@ -337,7 +303,6 @@ function AppShellInner(): React.ReactElement {
         {!hideMobileNav ? (
           <MobileNavChrome
             hideQuickCapture={hideQuickCapture}
-            isSettingsRoute={isSettingsRoute}
             onOpenQuickCapture={() => openQuickCapture()}
             pathname={pathname}
           />
@@ -349,7 +314,7 @@ function AppShellInner(): React.ReactElement {
         hideQuickCapture={hideQuickCapture}
         isDesktop={isDesktop}
         isSettingsRoute={isSettingsRoute}
-        onNavigate={(to) => void navigate({ to: to as never })}
+        onNavigate={navigateToRawPath}
         onNavigateRawPath={navigateToRawPath}
         onOpenQuickCapture={() => openQuickCapture()}
         onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
@@ -363,56 +328,16 @@ function AppShellInner(): React.ReactElement {
       />
 
       <ShellDialogsRegistry
-        blockerBlocked={blockerBlocked}
-        commandOpen={commandOpen}
-        effectiveTheme={effectiveTheme}
-        gardenDialog={gardenDialog}
-        hasSaveAndLeave={hasSaveAndLeave}
-        leavingSavePending={leavingSavePending}
-        onCommandOpenChange={setCommandOpen}
-        onDiscardAndLeave={handleUnsavedDiscardAndLeave}
-        onGardenDialogOpenChange={setGardenDialogOpen}
-        onKeepEditing={handleUnsavedKeepEditing}
-        onNavigateRoute={(to) => void navigate({ to: to as never })}
-        onOnboardingOpenChange={setOnboardingOpen}
-        onOpenAskDrawer={() => {
-          if (!isDesktop) {
-            setMobileNavOpen(false);
-            setQuickCaptureOpen(false);
-          }
-          setActiveRightRail("ask");
+        unsavedBlocker={{
+          blocked: blockerBlocked,
+          leavingSavePending,
+          confirmMessage: unsavedConfirmMessage,
+          hasSaveAndLeave,
+          onKeepEditing: handleUnsavedKeepEditing,
+          onDiscardAndLeave: handleUnsavedDiscardAndLeave,
+          onSaveAndLeave: handleUnsavedSaveAndLeave,
         }}
-        onOpenNewDocument={() => navigation.openNewDocument?.()}
-        onOpenQuickCapture={() => openQuickCapture()}
-        onOpenSettings={openSettingsModal}
-        onQuickCaptureOpenChange={setQuickCaptureOpen}
-        onSaveAndLeave={handleUnsavedSaveAndLeave}
-        onSavedViewDialogOpenChange={setSavedViewDialogOpen}
-        onSettingsModalOpenChange={setSettingsModalOpen}
-        onShortcutsOpenChange={setShortcutsOpen}
-        onSpaceDialogOpenChange={setSpaceDialogOpen}
-        onToggleTheme={toggleLightDark}
-        onboardingOpen={onboardingOpen}
-        quickCaptureOpen={quickCaptureOpen}
-        quickCapturePrefill={quickCapturePrefill}
-        savedViewDialogOpen={savedViewDialogOpen}
-        savedViewsCount={savedViews.length}
-        settingsModalOpen={settingsModalOpen}
-        settingsModalSection={settingsModalSection}
-        shortcutsOpen={shortcutsOpen}
-        spaceDialog={spaceDialog}
-        spaces={spaces}
-        unsavedConfirmMessage={unsavedConfirmMessage}
       />
-
-      {hasOpenedDispatchDialog || dispatchDialogTarget !== null ? (
-        <Suspense fallback={null}>
-          <LazyDispatchAdeDialog
-            onClose={() => openDispatchAdeDialog(null)}
-            target={dispatchDialogTarget}
-          />
-        </Suspense>
-      ) : null}
     </UniversalDropzoneProvider>
   );
 }

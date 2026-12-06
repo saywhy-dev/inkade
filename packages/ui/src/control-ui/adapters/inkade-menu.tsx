@@ -23,9 +23,7 @@ import {
 import type React from "react";
 import { isValidElement } from "react";
 import { cn } from "../../lib/utils.ts";
-
-/** Suppresses Inkade's glide pill when it overlaps Control UI's own highlight. */
-const GLIDE_SUPPRESS = "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../primitives/glide-highlight.tsx";
 
 export const Menu = DropdownMenu;
 
@@ -113,7 +111,7 @@ export function MenuItem({
   return (
     <DropdownMenuItem
       {...props}
-      className={cn(GLIDE_SUPPRESS, className)}
+      className={cn(GLIDE_HIGHLIGHT_SUPPRESS_CLASS, className)}
       data-inset={inset ? "true" : undefined}
       tone={tone ?? (variant === "destructive" ? "danger" : "neutral")}
     />

@@ -2,14 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { maskApiKey } from "@inkade/core";
 import {
   evaluateSandboxPosture,
   inspectLoopbackProxyBypass,
-  maskTokenSecret,
   runCli,
   runDoctor,
   type DoctorReport,
 } from "./index.ts";
+import { fetchJsonSafely } from "./checks/server-connectivity.ts";
 
 const tempDirs: string[] = [];
 const activeServers: ReturnType<typeof Bun.serve>[] = [];
@@ -152,7 +153,7 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain(rawToken);
     expect(serialized).not.toContain(rawCsrf);
-    expect(serialized).toContain(maskTokenSecret(rawToken));
+    expect(serialized).toContain(maskApiKey(rawToken)!);
 
     const connectivity = report.checks.find((c) => c.id === "server_connectivity");
     expect(connectivity?.status).toBe("pass");
@@ -381,5 +382,15 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
       proxyCheck: wildcardBypassOk,
     });
     expect(postureClean.status).toBe("pass");
+
+    const { baseUrl: errServerUrl } = startMockInkadeServer({ rejectToken: true });
+    const whoamiFail = await fetchJsonSafely(
+      (input, init) => globalThis.fetch(input, init),
+      `${errServerUrl}/api/v1/whoami`,
+      { timeoutMs: 2_000 },
+    );
+    expect(whoamiFail.ok).toBe(false);
+    expect(whoamiFail.status).toBe(401);
+    expect(whoamiFail.error).toBe("Invalid API token");
   });
 });

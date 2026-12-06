@@ -10,15 +10,14 @@ import {
   asWorkspaceId,
   computeLedgerCascade,
   deriveQuietGovernanceSummary,
+  formatBytes,
   quietModeToScopePatch,
   type AuditLogRecord,
 } from "@inkade/core";
 import { computeBucketMeterLayout } from "./BucketMeter.tsx";
+import { filterSettingsSections, groupSettingsSections } from "./registry.ts";
 import {
   DEFAULT_SETTINGS_SECTION,
-  filterSettingsSections,
-  formatByteSize,
-  groupSettingsSections,
   isSettingsSection,
   resolveSettingsSection,
   SETTINGS_SECTIONS,
@@ -171,11 +170,11 @@ describe("settings/types helpers", () => {
     ).toEqual([]);
   });
 
-  test("formatByteSize formats B, KB, MB, and GB cleanly", () => {
-    expect(formatByteSize(0)).toBe("0 B");
-    expect(formatByteSize(512)).toBe("512 B");
-    expect(formatByteSize(2048)).toBe("2.0 KB");
-    expect(formatByteSize(1024 * 1024 * 3.5)).toBe("3.50 MB");
+  test("formatBytes from @inkade/core formats B, KB, and MB cleanly", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(2000)).toBe("2.0 KB");
+    expect(formatBytes(1000 * 1000 * 3.5)).toBe("3.50 MB");
   });
 });
 

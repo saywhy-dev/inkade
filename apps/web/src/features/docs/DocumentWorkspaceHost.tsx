@@ -1,7 +1,7 @@
 import { asDocumentId, type DocumentId, type DocumentRecord } from "@inkade/core";
 import { Outlet, useMatches } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { DocumentDetailView } from "./DocumentDetailView.tsx";
 import type { DocDetailSearchParams, DocNewSearchParams } from "../shell/route-search.ts";
 
@@ -11,7 +11,7 @@ import type { DocDetailSearchParams, DocNewSearchParams } from "../shell/route-s
  */
 export function DocumentWorkspaceHost(): React.ReactElement {
   const matches = useMatches();
-  const materializedSessionRef = useRef<{
+  const [materializedSession, setMaterializedSession] = useState<{
     readonly draftKey: string;
     readonly docId: DocumentId;
   } | null>(null);
@@ -46,22 +46,14 @@ export function DocumentWorkspaceHost(): React.ReactElement {
     };
   }, [matches]);
 
-  if (
-    !activeRouteInfo.isDraft &&
-    activeRouteInfo.docId &&
-    materializedSessionRef.current?.docId !== activeRouteInfo.docId
-  ) {
-    materializedSessionRef.current = null;
-  }
-
   const handleDraftMaterialized = useCallback((draftKey: string, created: DocumentRecord) => {
-    materializedSessionRef.current = { draftKey, docId: created.id };
+    setMaterializedSession({ draftKey, docId: created.id });
   }, []);
 
   const editorSessionKey = activeRouteInfo.isDraft
     ? activeRouteInfo.draftKey
-    : activeRouteInfo.docId && materializedSessionRef.current?.docId === activeRouteInfo.docId
-      ? materializedSessionRef.current.draftKey
+    : activeRouteInfo.docId && materializedSession?.docId === activeRouteInfo.docId
+      ? materializedSession.draftKey
       : activeRouteInfo.docId;
 
   return (

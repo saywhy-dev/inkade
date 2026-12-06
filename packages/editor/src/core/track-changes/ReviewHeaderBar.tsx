@@ -124,7 +124,7 @@ export function ReviewHeaderBar({
 
         {onSwitchToCodeDiff && (
           <SegmentedControl size="sm">
-            <SegmentedControlItem data-pressed="">
+            <SegmentedControlItem pressed>
               {t("reader.inlineSuggestions")}
             </SegmentedControlItem>
             <SegmentedControlItem onClick={onSwitchToCodeDiff}>

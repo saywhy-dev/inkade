@@ -23,7 +23,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { formatAdeKindLabel } from "../../core/AdeThreadChip.tsx";
+import { formatAdeKindLabel } from "../../core/editor-formatters.ts";
 import { ImageInsertDialog } from "../menus/ImageInsertDialog.tsx";
 
 export interface ArticleEditorTopChromeProps {
@@ -98,14 +98,14 @@ export function ArticleEditorTopChrome({
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl size="sm">
               <SegmentedControlItem
-                data-pressed={mode === "rich" ? "" : undefined}
                 onClick={() => onSwitchMode("rich")}
+                pressed={mode === "rich"}
               >
                 {t("editor.richText")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                data-pressed={mode === "source" ? "" : undefined}
                 onClick={() => onSwitchMode("source")}
+                pressed={mode === "source"}
               >
                 {t("editor.markdownSource")}
               </SegmentedControlItem>

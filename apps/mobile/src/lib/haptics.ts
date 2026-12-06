@@ -1,6 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { Platform } from "react-native";
 
+const IOS_NOTIFICATION_TYPES: Readonly<
+  Record<"success" | "warning" | "error", Haptics.NotificationFeedbackType>
+> = {
+  success: Haptics.NotificationFeedbackType.Success,
+  warning: Haptics.NotificationFeedbackType.Warning,
+  error: Haptics.NotificationFeedbackType.Error,
+};
+
 export async function triggerSelectionHaptic(enabled: boolean): Promise<void> {
   if (!enabled) return;
   try {
@@ -46,13 +54,7 @@ export async function triggerOutcomeHaptic(
       );
       return;
     }
-    const type =
-      outcome === "success"
-        ? Haptics.NotificationFeedbackType.Success
-        : outcome === "warning"
-          ? Haptics.NotificationFeedbackType.Warning
-          : Haptics.NotificationFeedbackType.Error;
-    await Haptics.notificationAsync(type);
+    await Haptics.notificationAsync(IOS_NOTIFICATION_TYPES[outcome]);
   } catch {
     // Ignore
   }

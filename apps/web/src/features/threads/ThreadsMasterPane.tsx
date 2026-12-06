@@ -1,0 +1,252 @@
+import { ADE_STATUS_META, formatAdeKindLabel } from "@inkade/editor/core";
+import {
+  Badge,
+  cn,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  HostBrandIcon,
+  Input,
+  ScrollArea,
+  SegmentedControl,
+  SegmentedControlItem,
+  Skeleton,
+} from "@inkade/ui";
+import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
+import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import type React from "react";
+import { useRef } from "react";
+import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
+import { formatTimestamp } from "../shell/dates.ts";
+import {
+  MasterListBody,
+  MasterListGroupHeader,
+  MasterListPane,
+  MasterListRow,
+} from "../shell/MasterListPane.tsx";
+import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
+import { ThreadsFilterPopover } from "./ThreadsFilterPopover.tsx";
+import {
+  hasLiveAsk,
+  PRIMARY_ASK_VIEWS,
+  type ThreadsAskView,
+} from "./thread-projections.ts";
+import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
+
+export function ThreadsMasterPane({
+  state,
+}: {
+  readonly state: ThreadsWorkspaceState;
+}): React.ReactElement {
+  const {
+    t,
+    kindFilter,
+    setKindFilter,
+    searchText,
+    setSearchText,
+    askView,
+    setAskView,
+    selectedId,
+    setSelectedId,
+    setFocusedConflictDocId,
+    setViewMode,
+    bindingsQuery,
+    availableHostKinds,
+    docTitlesById,
+    conflicts,
+    askCounts,
+    visibleBindings,
+    flatRows,
+    selectedBinding,
+  } = state;
+  const listViewportRef = useRef<HTMLDivElement | null>(null);
+
+  const virtualizer = useListVirtualizer({
+    count: flatRows.length,
+    getScrollElement: () => listViewportRef.current,
+    estimateSize: (index) => (flatRows[index]?.kind === "group" ? 28 : 54),
+    overscan: 8,
+    gap: 2,
+    getItemKey: (index) => flatRows[index]?.key ?? index,
+  });
+
+  const askViewLabel: Readonly<Record<ThreadsAskView, string>> = {
+    all: t("threads.askViewAll"),
+    needs_me: t("threads.askViewNeedsMe"),
+    running: t("threads.askViewRunning"),
+    stalled: t("threads.askViewStalled"),
+    failed: t("threads.askViewFailed"),
+  };
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  return (
+    <MasterListPane
+      banners={
+        conflicts.length > 0 ? (
+          <ConflictRadarBanner
+            conflicts={conflicts}
+            documentTitlesById={docTitlesById}
+            onCompare={(conflict) => {
+              setFocusedConflictDocId(conflict.documentId);
+              setViewMode("conflicts");
+            }}
+            onSelectBinding={(bindingId) => {
+              setSearchText("");
+              setSelectedId(bindingId);
+            }}
+          />
+        ) : undefined
+      }
+      defaultWidth={340}
+      desktopBreakpoint="md"
+      header={
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <Input
+            className="min-w-0 flex-1"
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={t("threads.searchPlaceholder")}
+            size="xs"
+            startAddon={<MagnifierIcon />}
+            value={searchText}
+          />
+          <ThreadsFilterPopover
+            askCounts={askCounts}
+            askView={askView}
+            askViewLabel={askViewLabel}
+            availableHostKinds={availableHostKinds}
+            kindFilter={kindFilter}
+            onClearAll={() => {
+              setKindFilter("all");
+              if (askView === "stalled" || askView === "failed") setAskView("all");
+            }}
+            onSelectKind={setKindFilter}
+            onToggleAskView={(view) => setAskView((prev) => (prev === view ? "all" : view))}
+          />
+        </div>
+      }
+      hideOnMobileWhenSelected={Boolean(selectedId)}
+      maxWidth={480}
+      minWidth={272}
+      pane="threadsList"
+      resizeAriaLabel={t("threads.resizeListAria")}
+      secondaryFilters={
+        <SegmentedControl className="w-full" size="sm">
+          {PRIMARY_ASK_VIEWS.map((view) => (
+            <SegmentedControlItem
+              className="min-w-0 flex-1 justify-center gap-1 px-1.5"
+              key={view}
+              onClick={() => setAskView(view)}
+              pressed={askView === view}
+              title={askViewLabel[view]}
+            >
+              <span className="truncate">{askViewLabel[view]}</span>
+              {askCounts[view] > 0 ? (
+                <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                  {askCounts[view]}
+                </span>
+              ) : null}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      }
+      testId="threads-list-pane"
+    >
+      {bindingsQuery.isPending ? (
+        <MasterListBody>
+          <div aria-busy="true" className="flex flex-col gap-1">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div className="flex flex-col gap-1.5 rounded-md bg-muted/35 px-2.5 py-2" key={idx}>
+                <Skeleton className="h-3.5 w-3/4" />
+                <Skeleton className="h-3 w-2/5" />
+              </div>
+            ))}
+          </div>
+        </MasterListBody>
+      ) : visibleBindings.length === 0 ? (
+        <Empty className="mx-3 my-4 py-6" density="compact">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <ChatSquareCodeIcon />
+            </EmptyMedia>
+            <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={listViewportRef}>
+          <MasterListBody>
+            <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+              {virtualItems.map((virtualRow) => {
+                const row = flatRows[virtualRow.index];
+                if (!row) return null;
+                if (row.kind === "group") {
+                  return (
+                    <div
+                      className="absolute top-0 left-0 w-full"
+                      data-index={virtualRow.index}
+                      key={row.key}
+                      ref={virtualizer.measureElement}
+                      style={{ transform: `translateY(${virtualRow.start}px)` }}
+                    >
+                      <MasterListGroupHeader
+                        className={row.isFirst ? "pt-1" : "pt-2.5"}
+                        count={row.count}
+                        title={row.title}
+                      />
+                    </div>
+                  );
+                }
+                const binding = row.binding;
+                const meta = ADE_STATUS_META[binding.status];
+                return (
+                  <MasterListRow
+                    className="absolute top-0 left-0"
+                    data-index={virtualRow.index}
+                    data-testid="thread-list-row"
+                    density="default"
+                    elementRef={virtualizer.measureElement}
+                    key={row.key}
+                    onClick={() => setSelectedId(binding.id)}
+                    selected={selectedBinding?.id === binding.id}
+                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {binding.title || binding.externalThreadId}
+                      </span>
+                      {hasLiveAsk(binding) && (
+                        <Badge className="shrink-0" size="sm" variant="warning">
+                          {t("threads.rowAskBadge")}
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="flex min-w-0 items-center gap-1.5 pl-3 text-[11px] text-muted-foreground">
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap uppercase">
+                        <HostBrandIcon className="size-3 shrink-0" kind={binding.adeKind} variant="color" />
+                        <span>{formatAdeKindLabel(binding.adeKind, t)}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">
+                        {formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })}
+                      </span>
+                      {binding.lastSummary ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{binding.lastSummary}</span>
+                        </>
+                      ) : null}
+                    </span>
+                  </MasterListRow>
+                );
+              })}
+            </div>
+          </MasterListBody>
+        </ScrollArea>
+      )}
+    </MasterListPane>
+  );
+}

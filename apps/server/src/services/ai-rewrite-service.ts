@@ -10,15 +10,10 @@ import {
   type UpdateAiSettingsInput,
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, SpaceRepo } from "@inkade/db";
-import { streamText } from "ai";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
-import {
-  createChatLanguageModel,
-  extractUpstreamErrorMessage,
-  isStreamEndedWithoutFinishReason,
-  validateAiEndpointUrl,
-} from "./ai-provider-factory.ts";
+import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   applySafeFetchTransport,
@@ -26,12 +21,12 @@ import {
   type SafeFetchTestTransport,
   type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
+import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import {
   assertAdminPrincipal,
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   resolvePrincipalActorKey,
-  SlidingWindowRateLimiter,
 } from "./scope-guard.ts";
 
 export const DEFAULT_AI_REWRITE_RATE_LIMIT_MAX_PER_MIN = 30;
@@ -293,49 +288,25 @@ export class AiRewriteService {
     prepared: AiRewritePreparedContext,
     signal?: AbortSignal,
   ): AsyncGenerator<AiRewriteStreamEvent, void, void> {
-    try {
-      const model = createChatLanguageModel({
-        provider: prepared.provider,
-        baseUrl: prepared.baseUrl,
-        model: prepared.model,
-        apiKey: prepared.apiKey,
-        fetchFn: this.transport.fetchFn,
-      });
+    const model = createChatLanguageModel({
+      provider: prepared.provider,
+      baseUrl: prepared.baseUrl,
+      model: prepared.model,
+      apiKey: prepared.apiKey,
+      fetchFn: this.transport.fetchFn,
+    });
 
-      const result = streamText({
-        model,
-        system: prepared.systemPrompt,
-        prompt: prepared.userPrompt,
-        temperature: prepared.temperature,
-        maxRetries: 0,
-        ...(signal ? { abortSignal: signal } : {}),
-      });
-
-      let fullText = "";
-      for await (const part of result.stream) {
-        if (signal?.aborted) {
-          return;
-        }
-        if (part.type === "text-delta") {
-          fullText += part.text;
-          yield { type: "delta", text: part.text };
-        } else if (part.type === "error") {
-          if (fullText.length > 0 && isStreamEndedWithoutFinishReason(part.error)) {
-            break;
-          }
-          const message = extractUpstreamErrorMessage(part.error);
-          yield { type: "error", message, code: "UPSTREAM_ERROR" };
-          return;
-        }
-      }
-
-      yield { type: "done", fullText };
-    } catch (err) {
-      if (signal?.aborted) {
+    for await (const event of streamAiModelText({
+      model,
+      system: prepared.systemPrompt,
+      prompt: prepared.userPrompt,
+      temperature: prepared.temperature,
+      signal,
+    })) {
+      if (event.type === "aborted") {
         return;
       }
-      const message = extractUpstreamErrorMessage(err);
-      yield { type: "error", message, code: "UPSTREAM_FETCH_ERROR" };
+      yield event;
     }
   }
 }

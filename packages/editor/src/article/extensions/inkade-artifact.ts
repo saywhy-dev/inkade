@@ -4,6 +4,12 @@ import {
   parseInkadeArtifactPayload,
 } from "@inkade/core";
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readNumberAttr,
+  readStringAttr,
+  readTokenRecord,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { InkadeArtifactNodeView } from "../node-views/InkadeArtifactNodeView.tsx";
 
 export const InkadeArtifactExtension = Node.create({
@@ -43,13 +49,11 @@ export const InkadeArtifactExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const artifactId = String(HTMLAttributes.artifactId ?? "");
-    const title = String(HTMLAttributes.title ?? "");
-    const heightRaw: unknown = HTMLAttributes.height;
+    const artifactId = readStringAttr(HTMLAttributes, "artifactId");
+    const title = readStringAttr(HTMLAttributes, "title");
+    const parsedHeight = readNumberAttr(HTMLAttributes, "height");
     const height =
-      typeof heightRaw === "number" && Number.isFinite(heightRaw) && heightRaw > 0
-        ? String(Math.round(heightRaw))
-        : undefined;
+      parsedHeight !== null && parsedHeight > 0 ? String(Math.round(parsedHeight)) : undefined;
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
@@ -84,23 +88,22 @@ export const InkadeArtifactExtension = Node.create({
   },
 
   parseMarkdown(token, helpers) {
-    const parsed = token as { artifactId?: string; title?: string; height?: number };
+    const tokenRecord = readTokenRecord(token);
+    const height = readNumberAttr(tokenRecord, "height") ?? undefined;
     return helpers.createNode("inkadeArtifact", {
-      artifactId: String(parsed.artifactId ?? ""),
-      title: String(parsed.title ?? ""),
-      height: parsed.height,
+      artifactId: readTokenString(token, "artifactId"),
+      title: readTokenString(token, "title"),
+      height,
     });
   },
 
   renderMarkdown(node) {
+    const title = readStringAttr(node.attrs, "title").trim();
+    const height = readNumberAttr(node.attrs, "height");
     return formatInkadeArtifactFence({
-      id: String(node.attrs?.artifactId ?? ""),
-      ...(typeof node.attrs?.title === "string" && node.attrs.title.trim()
-        ? { title: node.attrs.title.trim() }
-        : {}),
-      ...(typeof node.attrs?.height === "number" && Number.isFinite(node.attrs.height)
-        ? { height: node.attrs.height }
-        : {}),
+      id: readStringAttr(node.attrs, "artifactId"),
+      ...(title ? { title } : {}),
+      ...(height !== null ? { height } : {}),
     });
   },
 

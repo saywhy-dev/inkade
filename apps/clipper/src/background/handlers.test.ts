@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
@@ -15,17 +16,9 @@ import {
   makeSampleArticle,
 } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
-import { handleAdeAndOfflineMessage } from "./handlers/ade-and-offline.ts";
-import {
-  handleBgClipPageMessage,
-  handleUiClipArticleMessage,
-} from "./handlers/clip-actions.ts";
-import { handleHighlightMessage } from "./handlers/highlight-actions.ts";
-import {
-  handlePageAndPairingMessage,
-  handlePageReady,
-  isSafeProxyFetchTarget,
-} from "./handlers/page-and-pairing.ts";
+import { handlePageReady } from "./handlers/page-and-pairing.ts";
+import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
+import { BACKGROUND_MESSAGE_ROUTES, dispatchBackgroundMessage } from "./router.ts";
 
 const SAMPLE_ARTICLE = makeSampleArticle({
   title: "Handler Dispatch Spec",
@@ -65,32 +58,30 @@ describe("@inkade/clipper background message handlers", () => {
 
   test("returns false for unmatched message types or missing required payloads", () => {
     const noop = () => {};
-    expect(handlePageAndPairingMessage({ type: "UNKNOWN_MSG" }, 1, undefined, noop)).toBe(false);
-    expect(handleBgClipPageMessage({ type: "INKADE_BG_CLIP_PAGE" }, 1, noop)).toBe(false);
-    expect(handleUiClipArticleMessage({ type: "INKADE_UI_CLIP_ARTICLE" }, 1, noop)).toBe(false);
-    expect(
-      handleHighlightMessage({ type: "INKADE_UI_CREATE_HIGHLIGHT" }, 1, undefined, undefined, noop),
-    ).toBe(false);
-    expect(handleAdeAndOfflineMessage({ type: "INKADE_UI_DISPATCH_ADE" }, 1, noop)).toBe(false);
+    expect(Object.keys(BACKGROUND_MESSAGE_ROUTES).length).toBeGreaterThanOrEqual(16);
+    expect(dispatchBackgroundMessage({ type: "UNKNOWN_MSG" }, { tabId: 1 }, noop)).toBe(false);
+    expect(dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.bgClipPage }, { tabId: 1 }, noop)).toBe(false);
+    expect(dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.uiClipArticle }, { tabId: 1 }, noop)).toBe(false);
+    expect(dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.uiCreateHighlight }, { tabId: 1 }, noop)).toBe(false);
+    expect(dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.uiDispatchAde }, { tabId: 1 }, noop)).toBe(false);
   });
 
   test("routes INKADE_SELECTION_CHANGED, INKADE_UI_OPEN_DOC, and INKADE_PROXY_FETCH", async () => {
     const selDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_SELECTION_CHANGED",
+          type: CLIPPER_MESSAGES.selectionChanged,
           selection: { url: "https://example.com", title: "Ex", quote: "hello", prefixContext: "", suffixContext: "" },
           selectionMarkdown: "> hello",
         },
-        7,
-        "https://example.com",
+        { tabId: 7, tabUrl: "https://example.com" },
         selDeferred.sendResponse,
       ),
     ).toBe(true);
     expect(await selDeferred.promise).toEqual({ ok: true });
     expect(webExt.sentMessages).toContainEqual({
-      type: "INKADE_SELECTION_CHANGED",
+      type: CLIPPER_MESSAGES.selectionChanged,
       tabId: 7,
       selection: { url: "https://example.com", title: "Ex", quote: "hello", prefixContext: "", suffixContext: "" },
       selectionMarkdown: "> hello",
@@ -103,10 +94,9 @@ describe("@inkade/clipper background message handlers", () => {
     });
     const openDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_UI_OPEN_DOC", documentId: "doc_123" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.uiOpenDoc, documentId: "doc_123" },
+        { tabId: 7 },
         openDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -123,10 +113,9 @@ describe("@inkade/clipper background message handlers", () => {
       )) as unknown as typeof globalThis.fetch;
     const proxyDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_PROXY_FETCH", url: "https://example.com/feed" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/feed" },
+        { tabId: 7 },
         proxyDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -158,10 +147,9 @@ describe("@inkade/clipper background message handlers", () => {
     for (const url of blockedTargets) {
       const deferred = createDeferredResponse();
       expect(
-        handlePageAndPairingMessage(
-          { type: "INKADE_PROXY_FETCH", url },
-          7,
-          undefined,
+        dispatchBackgroundMessage(
+          { type: CLIPPER_MESSAGES.proxyFetch, url },
+          { tabId: 7 },
           deferred.sendResponse,
         ),
       ).toBe(true);
@@ -170,10 +158,9 @@ describe("@inkade/clipper background message handlers", () => {
 
     const postDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_PROXY_FETCH", url: "https://example.com/feed", method: "POST" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/feed", method: "POST" },
+        { tabId: 7 },
         postDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -187,10 +174,9 @@ describe("@inkade/clipper background message handlers", () => {
       )) as unknown as typeof globalThis.fetch;
     const redirectDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_PROXY_FETCH", url: "https://example.com/redirect" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/redirect" },
+        { tabId: 7 },
         redirectDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -208,10 +194,9 @@ describe("@inkade/clipper background message handlers", () => {
       )) as unknown as typeof globalThis.fetch;
     const oversizedDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_PROXY_FETCH", url: "https://example.com/huge" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/huge" },
+        { tabId: 7 },
         oversizedDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -227,15 +212,14 @@ describe("@inkade/clipper background message handlers", () => {
 
     const deferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_COMPLETE_PAIRING",
+          type: CLIPPER_MESSAGES.completePairing,
           nonce: "nonce_missing_sender",
           serverUrl: "https://api.inkade.test",
           token: "tok_abc",
         },
-        1,
-        undefined,
+        { tabId: 1 },
         deferred.sendResponse,
       ),
     ).toBe(true);
@@ -255,15 +239,14 @@ describe("@inkade/clipper background message handlers", () => {
 
     const badNonce = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_COMPLETE_PAIRING",
+          type: CLIPPER_MESSAGES.completePairing,
           nonce: "wrong",
           serverUrl: "https://api.inkade.test",
           token: "tok_abc",
         },
-        1,
-        "https://app.inkade.test/clipper/pair",
+        { tabId: 1, tabUrl: "https://app.inkade.test/clipper/pair" },
         badNonce.sendResponse,
       ),
     ).toBe(true);
@@ -274,15 +257,14 @@ describe("@inkade/clipper background message handlers", () => {
 
     const badOrigin = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_COMPLETE_PAIRING",
+          type: CLIPPER_MESSAGES.completePairing,
           nonce: "nonce_expected",
           serverUrl: "https://api.inkade.test",
           token: "tok_abc",
         },
-        1,
-        "https://evil.example.com/pair",
+        { tabId: 1, tabUrl: "https://evil.example.com/pair" },
         badOrigin.sendResponse,
       ),
     ).toBe(true);
@@ -315,16 +297,15 @@ describe("@inkade/clipper background message handlers", () => {
 
     const validPairing = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_COMPLETE_PAIRING",
+          type: CLIPPER_MESSAGES.completePairing,
           nonce: "nonce_expected",
           serverUrl: "https://api.inkade.test",
           webAppUrl: "https://app.inkade.test",
           token: "tok_abc",
         },
-        1,
-        "https://app.inkade.test/clipper/pair",
+        { tabId: 1, tabUrl: "https://app.inkade.test/clipper/pair" },
         validPairing.sendResponse,
       ),
     ).toBe(true);
@@ -339,9 +320,9 @@ describe("@inkade/clipper background message handlers", () => {
   test("clip & ADE handlers queue offline on network error and report quota errors instead of swallowing", async () => {
     const unconfiguredClip = createDeferredResponse();
     expect(
-      handleBgClipPageMessage(
-        { type: "INKADE_BG_CLIP_PAGE", article: SAMPLE_ARTICLE },
-        5,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.bgClipPage, article: SAMPLE_ARTICLE },
+        { tabId: 5 },
         unconfiguredClip.sendResponse,
       ),
     ).toBe(true);
@@ -361,9 +342,9 @@ describe("@inkade/clipper background message handlers", () => {
 
     const queuedClip = createDeferredResponse();
     expect(
-      handleUiClipArticleMessage(
-        { type: "INKADE_UI_CLIP_ARTICLE", article: SAMPLE_ARTICLE },
-        5,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.uiClipArticle, article: SAMPLE_ARTICLE },
+        { tabId: 5 },
         queuedClip.sendResponse,
       ),
     ).toBe(true);
@@ -377,13 +358,13 @@ describe("@inkade/clipper background message handlers", () => {
 
     const quotaFailedAde = createDeferredResponse();
     expect(
-      handleAdeAndOfflineMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_UI_DISPATCH_ADE",
+          type: CLIPPER_MESSAGES.uiDispatchAde,
           url: "https://example.com/post",
           anchor: { url: "https://example.com/post", title: "T", quote: "Q", prefixContext: "", suffixContext: "" },
         },
-        5,
+        { tabId: 5 },
         quotaFailedAde.sendResponse,
       ),
     ).toBe(true);
@@ -398,7 +379,7 @@ describe("@inkade/clipper background message handlers", () => {
   test("routes highlight delete and offline queue flush cleanly", async () => {
     const unconfiguredFlush = createDeferredResponse();
     expect(
-      handleAdeAndOfflineMessage({ type: "INKADE_FLUSH_OFFLINE_QUEUE" }, undefined, unconfiguredFlush.sendResponse),
+      dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.flushOfflineQueue }, {}, unconfiguredFlush.sendResponse),
     ).toBe(true);
     expect(await unconfiguredFlush.promise).toEqual({
       ok: false,
@@ -427,15 +408,13 @@ describe("@inkade/clipper background message handlers", () => {
 
     const deleteHl = createDeferredResponse();
     expect(
-      handleHighlightMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_UI_DELETE_HIGHLIGHT",
+          type: CLIPPER_MESSAGES.uiDeleteHighlight,
           highlightId: "hl_123",
           documentId: "doc_456",
         },
-        12,
-        undefined,
-        undefined,
+        { tabId: 12 },
         deleteHl.sendResponse,
       ),
     ).toBe(true);
@@ -444,7 +423,7 @@ describe("@inkade/clipper background message handlers", () => {
 
     const flushRes = createDeferredResponse();
     expect(
-      handleAdeAndOfflineMessage({ type: "INKADE_FLUSH_OFFLINE_QUEUE" }, undefined, flushRes.sendResponse),
+      dispatchBackgroundMessage({ type: CLIPPER_MESSAGES.flushOfflineQueue }, {}, flushRes.sendResponse),
     ).toBe(true);
     expect(await flushRes.promise).toEqual({ ok: true, synced: 0, remaining: 0 });
   });
@@ -512,10 +491,9 @@ describe("@inkade/clipper background message handlers", () => {
 
     const opaqueDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
-        { type: "INKADE_PROXY_FETCH", url: "https://example.com/opaque-redirect" },
-        7,
-        undefined,
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/opaque-redirect" },
+        { tabId: 7 },
         opaqueDeferred.sendResponse,
       ),
     ).toBe(true);
@@ -551,10 +529,9 @@ describe("@inkade/clipper background message handlers", () => {
     try {
       const timeoutDeferred = createDeferredResponse();
       expect(
-        handlePageAndPairingMessage(
-          { type: "INKADE_PROXY_FETCH", url: "https://example.com/slow" },
-          7,
-          undefined,
+        dispatchBackgroundMessage(
+          { type: CLIPPER_MESSAGES.proxyFetch, url: "https://example.com/slow" },
+          { tabId: 7 },
           timeoutDeferred.sendResponse,
         ),
       ).toBe(true);
@@ -692,15 +669,14 @@ describe("@inkade/clipper background message handlers", () => {
     for (const badServer of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi"]) {
       const deferred = createDeferredResponse();
       expect(
-        handlePageAndPairingMessage(
+        dispatchBackgroundMessage(
           {
-            type: "INKADE_COMPLETE_PAIRING",
+            type: CLIPPER_MESSAGES.completePairing,
             nonce: "nonce_proto_guard",
             serverUrl: badServer,
             token: "tok_abc",
           },
-          1,
-          "https://app.inkade.test/clipper/pair",
+          { tabId: 1, tabUrl: "https://app.inkade.test/clipper/pair" },
           deferred.sendResponse,
         ),
       ).toBe(true);
@@ -713,16 +689,15 @@ describe("@inkade/clipper background message handlers", () => {
     // Valid serverUrl paired with dangerous webAppUrl is also rejected cleanly
     const badWebDeferred = createDeferredResponse();
     expect(
-      handlePageAndPairingMessage(
+      dispatchBackgroundMessage(
         {
-          type: "INKADE_COMPLETE_PAIRING",
+          type: CLIPPER_MESSAGES.completePairing,
           nonce: "nonce_proto_guard",
           serverUrl: "https://api.inkade.test",
           webAppUrl: "javascript:alert(1)",
           token: "tok_abc",
         },
-        1,
-        "https://app.inkade.test/clipper/pair",
+        { tabId: 1, tabUrl: "https://app.inkade.test/clipper/pair" },
         badWebDeferred.sendResponse,
       ),
     ).toBe(true);

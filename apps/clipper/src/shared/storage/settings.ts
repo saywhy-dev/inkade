@@ -1,12 +1,25 @@
 import {
   type AdeKind,
   asSpaceId,
+  deduplicateTags,
   DEFAULT_HOST_KIND,
   DEFAULT_SERVER_URL,
   type HighlightColor,
   normalizeHostKind,
 } from "@inkade/core";
 import { DEFAULT_LOCALE, normalizeInkadeLocale } from "@inkade/i18n";
+import {
+  ACCENT_PRESETS,
+  AI_PROVIDER_REGISTRY,
+  CLIP_MODES,
+  CLIPPER_READER_FONT_SIZE,
+  clampReaderFontSize,
+  findCatalogOption,
+  HIGHLIGHT_COLORS,
+  isAiProviderKind,
+  READER_THEMES,
+  SURFACE_THEMES,
+} from "../clipper-catalog.ts";
 import {
   asRecord,
   CLIPPER_LOCAL_SECRETS_KEY,
@@ -26,11 +39,13 @@ import type {
   ClipperSurfaceTheme,
 } from "./types.ts";
 
+const DEFAULT_AI_SPEC = AI_PROVIDER_REGISTRY["openai-compatible"];
+
 export const DEFAULT_AI_PROVIDER: ClipperAiProviderConfig = {
   enabled: false,
-  kind: "openai-compatible",
-  baseUrl: "https://api.openai.com/v1",
-  model: "gpt-4o-mini",
+  kind: DEFAULT_AI_SPEC.id,
+  baseUrl: DEFAULT_AI_SPEC.defaultBaseUrl,
+  model: DEFAULT_AI_SPEC.defaultModel,
   apiKey: "",
 };
 
@@ -52,7 +67,7 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   defaultAdeKind: DEFAULT_HOST_KIND,
   autoClosePopupOnClip: false,
   readerTheme: "sepia",
-  readerFontSize: 17,
+  readerFontSize: CLIPPER_READER_FONT_SIZE.default,
   surfaceTheme: "system",
   accentPreset: "mono",
   locale: DEFAULT_LOCALE,
@@ -95,16 +110,7 @@ export function resolveWebAppDocUrl(
 }
 
 export function parseTagsCsv(raw: string): string[] {
-  const seen = new Set<string>();
-  const tags: string[] = [];
-  for (const part of raw.split(/[,，]/)) {
-    const cleaned = part.trim().replace(/^#+/, "");
-    if (cleaned && !seen.has(cleaned)) {
-      seen.add(cleaned);
-      tags.push(cleaned);
-    }
-  }
-  return tags;
+  return deduplicateTags(raw.split(/[,，]/));
 }
 
 export function formatTagsCsv(tags: readonly string[]): string {
@@ -115,20 +121,20 @@ function sanitizeAiProvider(
   raw: Partial<ClipperAiProviderConfig> | null | undefined,
   localApiKey?: string,
 ): ClipperAiProviderConfig {
-  const kind: ClipperAiProviderKind =
-    raw?.kind === "anthropic" || raw?.kind === "gemini" || raw?.kind === "openai-compatible"
-      ? raw.kind
-      : DEFAULT_AI_PROVIDER.kind;
+  const kind: ClipperAiProviderKind = isAiProviderKind(raw?.kind)
+    ? raw.kind
+    : DEFAULT_AI_PROVIDER.kind;
+  const preset = AI_PROVIDER_REGISTRY[kind];
   const normalizedBaseUrl =
     typeof raw?.baseUrl === "string" ? normalizeServerUrl(raw.baseUrl) : "";
   return {
     enabled: Boolean(raw?.enabled),
     kind,
-    baseUrl: normalizedBaseUrl || DEFAULT_AI_PROVIDER.baseUrl,
+    baseUrl: normalizedBaseUrl || preset.defaultBaseUrl,
     model:
       typeof raw?.model === "string" && raw.model.trim()
         ? raw.model.trim()
-        : DEFAULT_AI_PROVIDER.model,
+        : preset.defaultModel,
     apiKey:
       typeof localApiKey === "string"
         ? localApiKey.trim()
@@ -149,41 +155,33 @@ function sanitizeSettings(
       aiProvider: sanitizeAiProvider(undefined, localSecrets?.aiApiKey),
     };
   }
-  const highlightColor: HighlightColor =
-    raw.highlightColor === "amber" ||
-    raw.highlightColor === "emerald" ||
-    raw.highlightColor === "blue" ||
-    raw.highlightColor === "rose"
-      ? raw.highlightColor
-      : DEFAULT_CLIPPER_SETTINGS.highlightColor;
-  const clipMode: ClipExtractionMode =
-    raw.clipMode === "server-ingest" || raw.clipMode === "client-dom"
-      ? raw.clipMode
-      : DEFAULT_CLIPPER_SETTINGS.clipMode;
+  const highlightColor: HighlightColor = findCatalogOption(
+    HIGHLIGHT_COLORS,
+    raw.highlightColor,
+    DEFAULT_CLIPPER_SETTINGS.highlightColor,
+  ).id;
+  const clipMode: ClipExtractionMode = findCatalogOption(
+    CLIP_MODES,
+    raw.clipMode,
+    DEFAULT_CLIPPER_SETTINGS.clipMode,
+  ).id;
   const defaultAdeKind: AdeKind = normalizeHostKind(raw.defaultAdeKind);
-  const readerTheme: ClipperReaderTheme =
-    raw.readerTheme === "light" || raw.readerTheme === "dark" || raw.readerTheme === "sepia"
-      ? raw.readerTheme
-      : DEFAULT_CLIPPER_SETTINGS.readerTheme;
-  const surfaceTheme: ClipperSurfaceTheme =
-    raw.surfaceTheme === "system" ||
-    raw.surfaceTheme === "light" ||
-    raw.surfaceTheme === "light-dimmed" ||
-    raw.surfaceTheme === "dark" ||
-    raw.surfaceTheme === "dark-dimmed"
-      ? raw.surfaceTheme
-      : DEFAULT_CLIPPER_SETTINGS.surfaceTheme;
-  const accentPreset: ClipperAccentPreset =
-    raw.accentPreset === "mono" ||
-    raw.accentPreset === "indigo" ||
-    raw.accentPreset === "sage" ||
-    raw.accentPreset === "terracotta"
-      ? raw.accentPreset
-      : DEFAULT_CLIPPER_SETTINGS.accentPreset;
-  const readerFontSize =
-    typeof raw.readerFontSize === "number" && Number.isFinite(raw.readerFontSize)
-      ? Math.max(13, Math.min(24, Math.round(raw.readerFontSize)))
-      : DEFAULT_CLIPPER_SETTINGS.readerFontSize;
+  const readerTheme: ClipperReaderTheme = findCatalogOption(
+    READER_THEMES,
+    raw.readerTheme,
+    DEFAULT_CLIPPER_SETTINGS.readerTheme,
+  ).id;
+  const surfaceTheme: ClipperSurfaceTheme = findCatalogOption(
+    SURFACE_THEMES,
+    raw.surfaceTheme,
+    DEFAULT_CLIPPER_SETTINGS.surfaceTheme,
+  ).id;
+  const accentPreset: ClipperAccentPreset = findCatalogOption(
+    ACCENT_PRESETS,
+    raw.accentPreset,
+    DEFAULT_CLIPPER_SETTINGS.accentPreset,
+  ).id;
+  const readerFontSize = clampReaderFontSize(raw.readerFontSize);
 
   const normalizedServerUrl =
     typeof raw.serverUrl === "string" ? normalizeServerUrl(raw.serverUrl) : "";
@@ -202,9 +200,7 @@ function sanitizeSettings(
         ? asSpaceId(raw.defaultSpaceId)
         : "",
     defaultTags: Array.isArray(raw.defaultTags)
-      ? raw.defaultTags.filter(
-          (tag): tag is string => typeof tag === "string" && tag.trim().length > 0,
-        )
+      ? deduplicateTags(raw.defaultTags.filter((tag): tag is string => typeof tag === "string"))
       : [],
     clipMode,
     mirrorImages:

@@ -7,13 +7,13 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react/linear/add";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, cn, Input } from "@inkade/ui";
+import { Badge, cn } from "@inkade/ui";
+import { BoardQuickAddFooter } from "../shared/BoardQuickAddFooter.tsx";
+import { bindPragmaticDropTarget } from "../shared/pragmatic-dnd.ts";
 import { KanbanCard } from "./KanbanCard.tsx";
-import { bindPragmaticDropTarget } from "./pragmatic-dnd.ts";
-import type { KanbanColumnModel } from "./task-styles.ts";
+import type { KanbanColumnModel } from "./kanban-columns.ts";
 
 export interface KanbanColumnProps {
   readonly column: KanbanColumnModel;
@@ -51,8 +51,6 @@ export function KanbanColumn({
   const { t } = useInkadeTranslation();
   const colRef = useRef<HTMLDivElement>(null);
   const [isOver, setIsOver] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [addingText, setAddingText] = useState("");
 
   useEffect(() => {
     const el = colRef.current;
@@ -71,14 +69,6 @@ export function KanbanColumn({
       },
     });
   }, [column, onDropCard, readOnly]);
-
-  const handleSubmit = (e: React.FormEvent): void => {
-    e.preventDefault();
-    const trimmed = addingText.trim();
-    if (!trimmed || !onQuickAdd) return;
-    onQuickAdd(column, trimmed);
-    setAddingText("");
-  };
 
   return (
     <div
@@ -126,61 +116,12 @@ export function KanbanColumn({
 
       {!readOnly && onQuickAdd && (
         <div className="shrink-0 border-t border-border/40 p-2">
-          {adding ? (
-            <form
-              className="flex flex-col gap-1.5"
-              onBlur={(e) => {
-                if (
-                  !addingText.trim() &&
-                  e.relatedTarget instanceof Node &&
-                  !e.currentTarget.contains(e.relatedTarget)
-                ) {
-                  setAdding(false);
-                }
-              }}
-              onSubmit={handleSubmit}
-            >
-              <Input
-                autoFocus
-                onChange={(e) => setAddingText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setAddingText("");
-                    setAdding(false);
-                  }
-                }}
-                placeholder={t("outline.kanbanAddTodoPlaceholder")}
-                size="sm"
-                value={addingText}
-              />
-              <div className="flex items-center justify-end gap-1.5">
-                <Button
-                  onClick={() => {
-                    setAddingText("");
-                    setAdding(false);
-                  }}
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  {t("common.cancel")}
-                </Button>
-                <Button disabled={!addingText.trim()} size="xs" type="submit">
-                  {t("outline.kanbanAddTodoButton")}
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <button
-              className="flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-              onClick={() => setAdding(true)}
-              type="button"
-            >
-              <AddIcon className="size-3.5 shrink-0" />
-              <span>{t("outline.kanbanAddTodoTrigger")}</span>
-            </button>
-          )}
+          <BoardQuickAddFooter
+            addLabel={t("outline.kanbanAddTodoButton")}
+            onSubmit={(trimmed) => onQuickAdd(column, trimmed)}
+            placeholder={t("outline.kanbanAddTodoPlaceholder")}
+            triggerLabel={t("outline.kanbanAddTodoTrigger")}
+          />
         </div>
       )}
     </div>

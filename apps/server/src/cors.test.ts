@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isAllowedCorsOrigin } from "./app.ts";
+import { isAllowedCorsOrigin } from "./auth/origin-policy.ts";
 import { createTestApp, registerAutoCleanup } from "./test/harness.ts";
 
 registerAutoCleanup();

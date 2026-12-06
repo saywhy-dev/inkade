@@ -6,18 +6,11 @@ import {
   type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
 import type { MobileAuthMode } from "../storage/credentials.ts";
-import type { ConnectionStatus } from "../store/app-store.ts";
-
-export interface OfflineSyncConnectionSnapshot {
-  readonly baseUrl: string | null;
-  readonly authMode: MobileAuthMode;
-  readonly token: string | null;
-  readonly connectionStatus: ConnectionStatus;
-}
+import type { ConnectionState } from "../store/app-store.ts";
 
 export interface OfflineSyncControllerDeps {
   readonly backend: OfflineMutationQueueBackend;
-  readonly getConnection: () => OfflineSyncConnectionSnapshot;
+  readonly getConnection: () => ConnectionState;
   readonly createClient: (
     baseUrl: string,
     authMode: MobileAuthMode,
@@ -70,8 +63,9 @@ export function createOfflineSyncController(
   let activeFlushPromise: Promise<void> | null = null;
 
   const flushOfflineQueueNow = async (silent = false): Promise<void> => {
-    const { baseUrl, authMode, token, connectionStatus } = deps.getConnection();
-    if (!baseUrl || connectionStatus !== "connected") return;
+    const connection = deps.getConnection();
+    if (connection.status !== "connected") return;
+    const { baseUrl, authMode, token } = connection;
     if (activeFlushPromise) {
       return activeFlushPromise;
     }

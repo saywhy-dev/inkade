@@ -154,6 +154,30 @@ export function safeDecodeUriComponent(raw: string): string {
   }
 }
 
+/**
+ * Trims whitespace and strips trailing slashes from a service or app base URL.
+ */
+export function normalizeBaseUrl(raw: string): string {
+  return raw.trim().replace(/\/+$/, "");
+}
+
+/**
+ * Extracts a display-ready hostname (without leading `www.`) from an HTTP(S) URL.
+ */
+export function extractSourceDomain(sourceUrl?: string | null): string | null {
+  if (!sourceUrl) return null;
+  try {
+    const parsed = new URL(sourceUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    const hostname = parsed.hostname.replace(/^www\./i, "");
+    return hostname || null;
+  } catch {
+    return null;
+  }
+}
+
 const HAST_URL_ATTRIBUTES = [
   ["a", "href"],
   ["a", "xlinkhref"],

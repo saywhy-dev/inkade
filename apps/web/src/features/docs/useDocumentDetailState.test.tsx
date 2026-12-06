@@ -39,7 +39,7 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
     });
     queryClient.setQueryData(inkadeQueryKeys.templates("article"), []);
     queryClient.setQueryData(inkadeQueryKeys.spaceSchema(asSpaceId("spc_research")), null);
-    queryClient.setQueryData([...inkadeQueryKeys.all, "bridge-sessions", { status: "online" }], []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
   }
 
   it("deduplicates concurrent ensureMaterializedDoc calls through a single-flight lock", async () => {
@@ -86,15 +86,15 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
     try {
       let results: Array<DocumentRecord | null> = [];
       await act(async () => {
-        const p1 = stateApi.ensureMaterializedDoc({
+        const p1 = stateApi.draft.ensureMaterializedDoc({
           title: "Single Flight Draft",
           contentMarkdown: "Draft body",
         });
-        const p2 = stateApi.ensureMaterializedDoc({
+        const p2 = stateApi.draft.ensureMaterializedDoc({
           title: "Single Flight Draft",
           contentMarkdown: "Draft body",
         });
-        const p3 = stateApi.ensureMaterializedDoc({
+        const p3 = stateApi.draft.ensureMaterializedDoc({
           title: "Single Flight Draft",
           contentMarkdown: "Draft body",
         });
@@ -156,7 +156,7 @@ describe("useDocumentDetailState ensureMaterializedDoc single-flight & offline q
     try {
       let materialized: DocumentRecord | null = makeTestDoc();
       await act(async () => {
-        materialized = await stateApi.ensureMaterializedDoc({
+        materialized = await stateApi.draft.ensureMaterializedDoc({
           title: "Offline Queued Note",
           contentMarkdown: "Preserved offline prose",
         });

@@ -16,8 +16,10 @@ import { extractCitationsFromSummary } from "../agents/CitedAnswerCard.tsx";
 import type { ComposerDocumentOption } from "../agents/AgentComposerPanel.tsx";
 import { filterDocumentsCreatedOnDate, isPendingAdeStatus } from "../shell/daily-studio.ts";
 import { shiftDailyDate } from "../shell/dates.ts";
+import { hasAppliedDailyTemplate, isRolloverDismissedForDoc } from "./daily-storage.ts";
+import { findPrevRolloverDocId } from "./selectors.ts";
 import { pickDailySerendipityDocs } from "./serendipity.ts";
-import { type DailyFocusRailTaskEntry, findPrevRolloverDocId } from "./types.ts";
+import type { DailyFocusRailTaskEntry } from "./types.ts";
 
 function buildFocusAndScheduleData(params: {
   readonly activeDate: string;
@@ -141,13 +143,13 @@ function useDailyStreamAndRollover(params: DailyProjectionsInput, activeNodes: r
   const showManualTemplateOffer = useMemo(() => {
     if (!dailyDoc || !defaultDailyTemplate || dailyIsPlaceholderData || dailyCreated || activeNodes.length > 0) return false;
     if (dismissedTemplateDocIds.has(dailyDoc.id)) return false;
-    try { return window.localStorage.getItem(`inkade:daily-tpl-applied:${dailyDoc.id}`) !== "1"; } catch { return true; }
+    return !hasAppliedDailyTemplate(dailyDoc.id);
   }, [activeNodes.length, dailyDoc, dailyCreated, dailyIsPlaceholderData, defaultDailyTemplate, dismissedTemplateDocIds]);
 
   const prevOutlineDocId = useMemo(() => findPrevRolloverDocId(outlineDocs, activeDate), [outlineDocs, activeDate]);
   const rolloverDismissed = useMemo(() => {
     if (!dailyDoc || dismissedRolloverDocIds.has(dailyDoc.id)) return true;
-    try { return window.localStorage.getItem(`inkade:rollover-dismissed:${dailyDoc.id}`) === "1"; } catch { return false; }
+    return isRolloverDismissedForDoc(dailyDoc.id);
   }, [dailyDoc, dismissedRolloverDocIds]);
   const rolloverTodos = useMemo(() => {
     if (rolloverDismissed || !prevOutlineDocId) return [];

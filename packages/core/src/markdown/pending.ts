@@ -1,14 +1,12 @@
-import type { Nodes } from "mdast";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { stringify as stringifyYaml } from "yaml";
+import { chooseFenceMarker, readFenceField, slugifyTitle } from "./ast.ts";
 import {
-  chooseFenceMarker,
-  parseAst,
-  parseKeyValueLinesFallback,
-  readFenceField,
-  slugifyTitle,
-} from "./ast.ts";
+  extractTypedFenceBlocks,
+  INKADE_PENDING_FENCE_LANG,
+  parseFenceYamlOrKv,
+} from "./fence.ts";
 
-export const INKADE_PENDING_FENCE_LANG = "inkade-pending";
+export { INKADE_PENDING_FENCE_LANG };
 
 export const INKADE_PENDING_STATUSES = ["generating", "queued", "error"] as const;
 export type InkadePendingStatus = (typeof INKADE_PENDING_STATUSES)[number];
@@ -58,22 +56,7 @@ function normalizePendingStatus(raw: unknown): InkadePendingStatus {
  * Parses the YAML/key-value body inside an ```inkade-pending fenced block.
  */
 export function parseInkadePendingPayload(rawBody: string): InkadePendingPayload {
-  const safeBody = typeof rawBody === "string" ? rawBody : "";
-  let parsedRecord: Record<string, unknown> | null = null;
-  if (safeBody.trim()) {
-    try {
-      const yamlValue: unknown = parseYaml(safeBody);
-      if (yamlValue && typeof yamlValue === "object" && !Array.isArray(yamlValue)) {
-        parsedRecord = yamlValue as Record<string, unknown>;
-      }
-    } catch {
-      parsedRecord = null;
-    }
-    if (!parsedRecord) {
-      parsedRecord = parseKeyValueLinesFallback(safeBody);
-    }
-  }
-  const record = parsedRecord ?? {};
+  const record = parseFenceYamlOrKv(rawBody);
   const id = readFenceField(record, "id");
   const label = readFenceField(record, "label");
   const bindingId = readFenceField(record, "bindingId");
@@ -112,40 +95,16 @@ export function serializeInkadePendingPayload(payload: {
  * ignoring any fake fences nested inside ordinary code blocks.
  */
 export function extractPendingBlocks(markdown: string): readonly InkadePendingBlock[] {
-  if (typeof markdown !== "string" || !markdown.includes(INKADE_PENDING_FENCE_LANG)) {
-    return [];
-  }
-  const tree = parseAst(markdown);
-  const blocks: InkadePendingBlock[] = [];
-
-  function walk(node: Nodes): void {
-    if (node.type === "code") {
-      if ((node.lang ?? "").trim().toLowerCase() === INKADE_PENDING_FENCE_LANG) {
-        const startOffset = node.position?.start.offset;
-        const endOffset = node.position?.end.offset;
-        if (startOffset !== undefined && endOffset !== undefined) {
-          const payload = parseInkadePendingPayload(node.value ?? "");
-          if (payload.id) {
-            blocks.push({
-              ...payload,
-              startOffset,
-              endOffset,
-              rawFence: markdown.slice(startOffset, endOffset),
-            });
-          }
-        }
-      }
-      return;
-    }
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walk(child);
-      }
-    }
-  }
-
-  walk(tree);
-  return blocks;
+  return extractTypedFenceBlocks(markdown, "pending", ({ rawBody, startOffset, endOffset, rawFence }) => {
+    const payload = parseInkadePendingPayload(rawBody);
+    if (!payload.id) return null;
+    return {
+      ...payload,
+      startOffset,
+      endOffset,
+      rawFence,
+    };
+  });
 }
 
 /**

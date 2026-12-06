@@ -1,18 +1,9 @@
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import {
-  artifactSourcesArraySchema,
-  artifactCapabilitiesSchema,
-  asAttachmentId,
-  asDocumentArtifactId,
-  asDocumentAssetId,
   asDocumentId,
-  asWorkspaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
-  parseJsonWithSchema,
-  pdfAnnotationArraySchema,
-  pdfExtractedPageArraySchema,
   type AssetKind,
   type AttachmentExtractionStatus,
   type AttachmentRecord,
@@ -23,12 +14,7 @@ import {
   type DocumentAssetId,
   type DocumentId,
 } from "@inkade/core";
-import {
-  attachments,
-  documentArtifacts,
-  documentAssets,
-  documents,
-} from "../../schema/sqlite.ts";
+import { attachments, documents } from "../../schema/sqlite.ts";
 import type {
   AttachmentRepo,
   CreateAttachmentInput,
@@ -38,89 +24,23 @@ import type {
   UpdateDocumentArtifactRepoPatch,
   UpdateDocumentAssetPatch,
 } from "../ports/attachment.port.ts";
+import {
+  createDocumentArtifactSync,
+  getDocumentArtifactByIdSync,
+  listDocumentArtifactsByDocumentSync,
+  softDeleteDocumentArtifactSync,
+  updateDocumentArtifactSync,
+} from "./document-artifacts.ts";
+import {
+  createDocumentAssetSync,
+  deleteDocumentAssetSync,
+  getDocumentAssetByDocumentIdSync,
+  getDocumentAssetByIdSync,
+  listDocumentAssetsSync,
+  updateDocumentAssetSync,
+} from "./document-assets.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapAttachmentRow } from "./mappers.ts";
-
-function mapDocumentAssetRow(
-  row: typeof documentAssets.$inferSelect,
-  att?: typeof attachments.$inferSelect | null,
-): DocumentAsset {
-  return {
-    id: asDocumentAssetId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    attachmentId: asAttachmentId(row.attachmentId),
-    companionDocumentId: row.companionDocumentId ? asDocumentId(row.companionDocumentId) : null,
-    assetKind: row.assetKind === "audio" ? "audio" : "pdf",
-    pageCount: row.pageCount,
-    annotations: parseJsonWithSchema(row.annotationsJson, pdfAnnotationArraySchema, []),
-    extractedPages: parseJsonWithSchema(
-      row.extractedPagesJson,
-      pdfExtractedPageArraySchema,
-      [],
-    ),
-    ...(att
-      ? {
-          filename: att.filename,
-          mimeType: att.mimeType,
-          byteSize: att.byteSize,
-          downloadUrl: `/api/v1/attachments/${att.id}/download`,
-        }
-      : {}),
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapDocumentArtifactRow(
-  row: typeof documentArtifacts.$inferSelect,
-): DocumentArtifact {
-  return {
-    id: asDocumentArtifactId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    documentId: asDocumentId(row.documentId),
-    title: row.title,
-    htmlSource: row.htmlSource,
-    capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-    sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
-    fallbackMarkdown: row.fallbackMarkdown,
-    heightPx: row.heightPx,
-    sha256: row.sha256,
-    version: row.version,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    deletedAt: row.deletedAt,
-  };
-}
-
-function mapDocumentArtifactSummaryRow(row: {
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly documentId: string;
-  readonly title: string;
-  readonly capabilitiesJson: string;
-  readonly sourcesJson: string;
-  readonly fallbackMarkdown: string;
-  readonly heightPx: number;
-  readonly sha256: string;
-  readonly version: number;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}): DocumentArtifactSummary {
-  return {
-    id: asDocumentArtifactId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    documentId: asDocumentId(row.documentId),
-    title: row.title,
-    capabilities: parseJsonWithSchema(row.capabilitiesJson, artifactCapabilitiesSchema, {}),
-    sources: parseJsonWithSchema(row.sourcesJson, artifactSourcesArraySchema, []),
-    fallbackMarkdown: row.fallbackMarkdown,
-    heightPx: row.heightPx,
-    sha256: row.sha256,
-    version: row.version,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
+import { mapAttachmentRow } from "./mappers/index.ts";
 
 export class SqliteAttachmentRepo implements AttachmentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -269,115 +189,30 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     workspaceId: string,
     input: CreateDocumentAssetInput,
   ): Promise<DocumentAsset> {
-    return this.ctx.tx.runAtomic(() => {
-      const att = this.ctx.db
-        .select()
-        .from(attachments)
-        .where(
-          and(
-            eq(attachments.workspaceId, workspaceId),
-            eq(attachments.id, input.attachmentId),
-          ),
-        )
-        .get();
-      if (!att) {
-        throw new InkadeError("NOT_FOUND", `Attachment "${input.attachmentId}" not found`);
-      }
-
-      const id = input.id ?? createId(ID_PREFIXES.documentAsset);
-      const ts = nowIso();
-      const row: typeof documentAssets.$inferSelect = {
-        id,
-        workspaceId,
-        attachmentId: input.attachmentId,
-        companionDocumentId: input.companionDocumentId ?? null,
-        assetKind: input.assetKind,
-        pageCount: input.pageCount ?? 0,
-        annotationsJson: JSON.stringify(input.annotations ?? []),
-        extractedPagesJson: JSON.stringify(input.extractedPages ?? []),
-        createdAt: ts,
-        updatedAt: ts,
-      };
-      this.ctx.db.insert(documentAssets).values(row).run();
-      return mapDocumentAssetRow(row, att);
-    });
-  }
-
-  private hydrateDocumentAssetRow(
-    row: typeof documentAssets.$inferSelect | undefined,
-  ): DocumentAsset | null {
-    if (!row) return null;
-    const att = this.ctx.db
-      .select()
-      .from(attachments)
-      .where(eq(attachments.id, row.attachmentId))
-      .get();
-    return mapDocumentAssetRow(row, att ?? null);
+    return this.ctx.tx.runAtomic(() => createDocumentAssetSync(this.ctx, workspaceId, input));
   }
 
   getDocumentAssetById(
     workspaceId: string,
     assetId: DocumentAssetId | string,
   ): Promise<DocumentAsset | null> {
-    return syncToPromise(() => {
-      const row = this.ctx.db
-        .select()
-        .from(documentAssets)
-        .where(
-          and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.id, assetId)),
-        )
-        .get();
-      return this.hydrateDocumentAssetRow(row);
-    });
+    return syncToPromise(() => getDocumentAssetByIdSync(this.ctx, workspaceId, assetId));
   }
 
   getDocumentAssetByDocumentId(
     workspaceId: string,
     documentId: DocumentId | string,
   ): Promise<DocumentAsset | null> {
-    return syncToPromise(() => {
-      const row = this.ctx.db
-        .select()
-        .from(documentAssets)
-        .where(
-          and(
-            eq(documentAssets.workspaceId, workspaceId),
-            eq(documentAssets.companionDocumentId, documentId),
-          ),
-        )
-        .orderBy(desc(documentAssets.updatedAt))
-        .get();
-      return this.hydrateDocumentAssetRow(row);
-    });
+    return syncToPromise(() =>
+      getDocumentAssetByDocumentIdSync(this.ctx, workspaceId, documentId),
+    );
   }
 
   listDocumentAssets(
     workspaceId: string,
     options?: { readonly assetKind?: AssetKind | undefined },
   ): Promise<readonly DocumentAsset[]> {
-    return syncToPromise(() => {
-      const conds = [eq(documentAssets.workspaceId, workspaceId)];
-      if (options?.assetKind) {
-        conds.push(eq(documentAssets.assetKind, options.assetKind));
-      }
-      const rows = this.ctx.db
-        .select()
-        .from(documentAssets)
-        .where(and(...conds))
-        .orderBy(desc(documentAssets.updatedAt))
-        .all();
-      if (rows.length === 0) return [];
-      const attIds = [...new Set(rows.map((r) => r.attachmentId))];
-      const attMap = new Map(
-        this.ctx.db
-          .select()
-          .from(attachments)
-          .where(inArray(attachments.id, attIds))
-          .all()
-          .map((a) => [a.id, a]),
-      );
-      return rows.map((row) => mapDocumentAssetRow(row, attMap.get(row.attachmentId) ?? null));
-    });
+    return syncToPromise(() => listDocumentAssetsSync(this.ctx, workspaceId, options));
   }
 
   updateDocumentAsset(
@@ -385,95 +220,22 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     assetId: DocumentAssetId | string,
     patch: UpdateDocumentAssetPatch,
   ): Promise<DocumentAsset> {
-    return this.ctx.tx.runAtomic(() => {
-      const existing = this.ctx.db
-        .select()
-        .from(documentAssets)
-        .where(
-          and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.id, assetId)),
-        )
-        .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
-      }
-      const ts = nowIso();
-      const next: typeof documentAssets.$inferSelect = {
-        ...existing,
-        companionDocumentId:
-          patch.companionDocumentId !== undefined
-            ? patch.companionDocumentId
-            : existing.companionDocumentId,
-        pageCount: patch.pageCount !== undefined ? patch.pageCount : existing.pageCount,
-        annotationsJson:
-          patch.annotations !== undefined
-            ? JSON.stringify(patch.annotations)
-            : existing.annotationsJson,
-        extractedPagesJson:
-          patch.extractedPages !== undefined
-            ? JSON.stringify(patch.extractedPages)
-            : existing.extractedPagesJson,
-        updatedAt: ts,
-      };
-      this.ctx.db
-        .update(documentAssets)
-        .set({
-          companionDocumentId: next.companionDocumentId,
-          pageCount: next.pageCount,
-          annotationsJson: next.annotationsJson,
-          extractedPagesJson: next.extractedPagesJson,
-          updatedAt: next.updatedAt,
-        })
-        .where(eq(documentAssets.id, existing.id))
-        .run();
-      return this.hydrateDocumentAssetRow(next)!;
-    });
+    return this.ctx.tx.runAtomic(() =>
+      updateDocumentAssetSync(this.ctx, workspaceId, assetId, patch),
+    );
   }
 
-  deleteDocumentAsset(
-    workspaceId: string,
-    assetId: DocumentAssetId | string,
-  ): Promise<void> {
-    return this.ctx.tx.runAtomic(() => {
-      const existing = this.ctx.db
-        .select({ id: documentAssets.id })
-        .from(documentAssets)
-        .where(
-          and(eq(documentAssets.workspaceId, workspaceId), eq(documentAssets.id, assetId)),
-        )
-        .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Document asset "${assetId}" not found`);
-      }
-      this.ctx.db.delete(documentAssets).where(eq(documentAssets.id, existing.id)).run();
-    });
+  deleteDocumentAsset(workspaceId: string, assetId: DocumentAssetId | string): Promise<void> {
+    return this.ctx.tx.runAtomic(() =>
+      deleteDocumentAssetSync(this.ctx, workspaceId, assetId),
+    );
   }
 
   createDocumentArtifact(
     workspaceId: string,
     input: CreateDocumentArtifactRepoInput,
   ): Promise<DocumentArtifact> {
-    return this.ctx.tx.runAtomic(() => {
-      const id = input.id ?? createId(ID_PREFIXES.documentArtifact);
-      const ts = nowIso();
-      const row: typeof documentArtifacts.$inferSelect = {
-        id,
-        workspaceId,
-        documentId: input.documentId,
-        title: input.title,
-        htmlSource: input.htmlSource,
-        capabilitiesJson: JSON.stringify(input.capabilities ?? {}),
-        sourcesJson: JSON.stringify(input.sources ?? []),
-        fallbackMarkdown: input.fallbackMarkdown,
-        heightPx: input.heightPx,
-        sha256: input.sha256,
-        version: 1,
-        createdAt: ts,
-        updatedAt: ts,
-        deletedAt: null,
-      };
-      this.ctx.db.insert(documentArtifacts).values(row).run();
-      return mapDocumentArtifactRow(row);
-    });
+    return this.ctx.tx.runAtomic(() => createDocumentArtifactSync(this.ctx, workspaceId, input));
   }
 
   getDocumentArtifactById(
@@ -481,21 +243,9 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     artifactId: DocumentArtifactId | string,
     options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<DocumentArtifact | null> {
-    return syncToPromise(() => {
-      const conds = [
-        eq(documentArtifacts.workspaceId, workspaceId),
-        eq(documentArtifacts.id, artifactId),
-      ];
-      if (!options?.includeDeleted) {
-        conds.push(isNull(documentArtifacts.deletedAt));
-      }
-      const row = this.ctx.db
-        .select()
-        .from(documentArtifacts)
-        .where(and(...conds))
-        .get();
-      return row ? mapDocumentArtifactRow(row) : null;
-    });
+    return syncToPromise(() =>
+      getDocumentArtifactByIdSync(this.ctx, workspaceId, artifactId, options),
+    );
   }
 
   listDocumentArtifactsByDocument(
@@ -503,35 +253,9 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     documentId: DocumentId | string,
     options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<readonly DocumentArtifactSummary[]> {
-    return syncToPromise(() => {
-      const conds = [
-        eq(documentArtifacts.workspaceId, workspaceId),
-        eq(documentArtifacts.documentId, documentId),
-      ];
-      if (!options?.includeDeleted) {
-        conds.push(isNull(documentArtifacts.deletedAt));
-      }
-      const rows = this.ctx.db
-        .select({
-          id: documentArtifacts.id,
-          workspaceId: documentArtifacts.workspaceId,
-          documentId: documentArtifacts.documentId,
-          title: documentArtifacts.title,
-          capabilitiesJson: documentArtifacts.capabilitiesJson,
-          sourcesJson: documentArtifacts.sourcesJson,
-          fallbackMarkdown: documentArtifacts.fallbackMarkdown,
-          heightPx: documentArtifacts.heightPx,
-          sha256: documentArtifacts.sha256,
-          version: documentArtifacts.version,
-          createdAt: documentArtifacts.createdAt,
-          updatedAt: documentArtifacts.updatedAt,
-        })
-        .from(documentArtifacts)
-        .where(and(...conds))
-        .orderBy(desc(documentArtifacts.updatedAt))
-        .all();
-      return rows.map(mapDocumentArtifactSummaryRow);
-    });
+    return syncToPromise(() =>
+      listDocumentArtifactsByDocumentSync(this.ctx, workspaceId, documentId, options),
+    );
   }
 
   updateDocumentArtifact(
@@ -539,94 +263,17 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
     artifactId: DocumentArtifactId | string,
     patch: UpdateDocumentArtifactRepoPatch,
   ): Promise<DocumentArtifact> {
-    return this.ctx.tx.runAtomic(() => {
-      const existing = this.ctx.db
-        .select()
-        .from(documentArtifacts)
-        .where(
-          and(
-            eq(documentArtifacts.workspaceId, workspaceId),
-            eq(documentArtifacts.id, artifactId),
-            isNull(documentArtifacts.deletedAt),
-          ),
-        )
-        .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
-      }
-      const ts = patch.updatedAt ?? nowIso();
-      const next: typeof documentArtifacts.$inferSelect = {
-        ...existing,
-        title: patch.title !== undefined ? patch.title : existing.title,
-        htmlSource: patch.htmlSource !== undefined ? patch.htmlSource : existing.htmlSource,
-        capabilitiesJson:
-          patch.capabilities !== undefined
-            ? JSON.stringify(patch.capabilities)
-            : existing.capabilitiesJson,
-        sourcesJson:
-          patch.sources !== undefined ? JSON.stringify(patch.sources) : existing.sourcesJson,
-        fallbackMarkdown:
-          patch.fallbackMarkdown !== undefined
-            ? patch.fallbackMarkdown
-            : existing.fallbackMarkdown,
-        heightPx: patch.heightPx !== undefined ? patch.heightPx : existing.heightPx,
-        sha256: patch.sha256 !== undefined ? patch.sha256 : existing.sha256,
-        version: patch.version !== undefined ? patch.version : existing.version + 1,
-        updatedAt: ts,
-      };
-      this.ctx.db
-        .update(documentArtifacts)
-        .set({
-          title: next.title,
-          htmlSource: next.htmlSource,
-          capabilitiesJson: next.capabilitiesJson,
-          sourcesJson: next.sourcesJson,
-          fallbackMarkdown: next.fallbackMarkdown,
-          heightPx: next.heightPx,
-          sha256: next.sha256,
-          version: next.version,
-          updatedAt: next.updatedAt,
-        })
-        .where(eq(documentArtifacts.id, existing.id))
-        .run();
-      return mapDocumentArtifactRow(next);
-    });
+    return this.ctx.tx.runAtomic(() =>
+      updateDocumentArtifactSync(this.ctx, workspaceId, artifactId, patch),
+    );
   }
 
   softDeleteDocumentArtifact(
     workspaceId: string,
     artifactId: DocumentArtifactId | string,
   ): Promise<DocumentArtifact> {
-    return this.ctx.tx.runAtomic(() => {
-      const existing = this.ctx.db
-        .select()
-        .from(documentArtifacts)
-        .where(
-          and(
-            eq(documentArtifacts.workspaceId, workspaceId),
-            eq(documentArtifacts.id, artifactId),
-            isNull(documentArtifacts.deletedAt),
-          ),
-        )
-        .get();
-      if (!existing) {
-        throw new InkadeError("NOT_FOUND", `Document artifact "${artifactId}" not found`);
-      }
-      const ts = nowIso();
-      const next: typeof documentArtifacts.$inferSelect = {
-        ...existing,
-        deletedAt: ts,
-        updatedAt: ts,
-      };
-      this.ctx.db
-        .update(documentArtifacts)
-        .set({
-          deletedAt: ts,
-          updatedAt: ts,
-        })
-        .where(eq(documentArtifacts.id, existing.id))
-        .run();
-      return mapDocumentArtifactRow(next);
-    });
+    return this.ctx.tx.runAtomic(() =>
+      softDeleteDocumentArtifactSync(this.ctx, workspaceId, artifactId),
+    );
   }
 }

@@ -1,5 +1,5 @@
 import { isSafeExportSrc, type DocxExtractedImage } from "@inkade/core";
-import { guessImageMimeFromArchivePath } from "./images.ts";
+import { guessMimeTypeFromArchivePath } from "../archive-mime.ts";
 import {
   escapeMarkdownLinkText,
   escapeMarkdownLinkUrl,
@@ -168,7 +168,7 @@ function registerImageFromRelId(
       archivePath: resolvedPath,
       placeholderUrl: `docx-media://${resolvedPath}`,
       filename,
-      mimeType: guessImageMimeFromArchivePath(resolvedPath, bytes),
+      mimeType: guessMimeTypeFromArchivePath(resolvedPath, bytes),
       bytes,
     };
     ctx.imagesByPath.set(lowerPath, img);

@@ -1,4 +1,8 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { InkadeSpeakerNoteNodeView } from "../node-views/InkadeSpeakerNoteNodeView.tsx";
 
 function normalizeSpeakerNoteAttr(rawBody: string): string {
@@ -49,7 +53,7 @@ export const InkadeSpeakerNoteExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const note = String(HTMLAttributes.note ?? "");
+    const note = readStringAttr(HTMLAttributes, "note");
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
@@ -79,12 +83,12 @@ export const InkadeSpeakerNoteExtension = Node.create({
 
   parseMarkdown(token, helpers) {
     return helpers.createNode("inkadeSpeakerNote", {
-      note: String((token as { note?: string }).note ?? ""),
+      note: readTokenString(token, "note"),
     });
   },
 
   renderMarkdown(node) {
-    const note = String(node.attrs?.note ?? "").trim();
+    const note = readStringAttr(node.attrs, "note").trim();
     if (!note) return "";
     if (note.includes("\n")) {
       return `<!-- notes:\n${note}\n-->`;

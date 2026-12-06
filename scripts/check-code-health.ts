@@ -9,32 +9,19 @@
  * The Wave that lands after this script is expected to drive every metric to 0,
  * which is when `--strict` can be wired into CI.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import * as ts from "typescript";
+import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SCAN_DIRS = ["packages", "apps", "scripts"] as const;
-const SOURCE_EXTS = new Set([".ts", ".tsx", ".mjs", ".js"]);
-const SKIP_DIRS = new Set([
-  "node_modules",
-  "dist",
-  "build",
-  ".next",
-  ".turbo",
-  ".expo",
-  ".expo-export",
-  "coverage",
-  "locales",
-]);
-const TEST_FILE = /(\.test\.|\.spec\.)/;
-// This file's own pattern tables spell the primitives out; never let it count itself.
-const SELF_FILE = "scripts/check-code-health.ts";
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
+const ENTITY_CHANGED_EVENT = ["entity", "changed"].join(".");
 
 /** Declaration-only tables: long by nature, never a decomposition target. */
-const SIZE_EXEMPT_FILES = new Set([
+export const SIZE_EXEMPT_FILES: ReadonlySet<string> = new Set([
   "packages/db/src/schema/sqlite.ts",
-  "packages/core/src/tool-definitions.ts",
   "apps/server/src/application/dispatcher.ts",
   "apps/server/src/services/index.ts",
 ]);
@@ -62,28 +49,12 @@ export interface Finding {
 export interface HealthReport {
   readonly sourceFiles: number;
   readonly sourceLines: number;
+  readonly staleExemptFiles: readonly string[];
   readonly oversizedFiles: readonly Finding[];
   readonly oversizedFunctions: readonly Finding[];
   readonly oversizedHooks: readonly Finding[];
   readonly rawPrimitives: { readonly total: number; readonly byLabel: Record<string, number> };
   readonly boilerplate: { readonly total: number; readonly byLabel: Record<string, number> };
-}
-
-function collectFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectFiles(full, out);
-      continue;
-    }
-    if (TEST_FILE.test(entry.name)) continue;
-    const dot = entry.name.lastIndexOf(".");
-    if (dot !== -1 && SOURCE_EXTS.has(entry.name.slice(dot)) && !entry.name.endsWith(".d.ts")) {
-      out.push(full);
-    }
-  }
 }
 
 function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
@@ -142,7 +113,6 @@ function hasWildcardOriginArg(args: ts.NodeArray<ts.Expression>): boolean {
 function measure(
   relPath: string,
   text: string,
-  includePrimitives: boolean,
 ): {
   functions: Finding[];
   hooks: number;
@@ -170,36 +140,32 @@ function measure(
       if (calleeName && REACT_HOOK_NAMES.has(calleeName)) {
         hooks += 1;
       }
-      if (includePrimitives) {
-        if (calleeName === "unzipSync") {
-          incrementRecord(rawByLabel, "unzipSync(");
-        } else if (calleeName === "decodeURIComponent") {
-          incrementRecord(rawByLabel, "decodeURIComponent(");
-        } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
-          incrementRecord(rawByLabel, 'postMessage(…"*"');
-        } else if (isUrlCreateObjectUrlCall(node.expression)) {
-          incrementRecord(rawByLabel, "URL.createObjectURL(");
-        }
+      if (calleeName === "unzipSync") {
+        incrementRecord(rawByLabel, "unzipSync(");
+      } else if (calleeName === "decodeURIComponent") {
+        incrementRecord(rawByLabel, "decodeURIComponent(");
+      } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
+        incrementRecord(rawByLabel, 'postMessage(…"*"');
+      } else if (isUrlCreateObjectUrlCall(node.expression)) {
+        incrementRecord(rawByLabel, "URL.createObjectURL(");
       }
-    } else if (includePrimitives && ts.isNewExpression(node)) {
+    } else if (ts.isNewExpression(node)) {
       const ctorName = getCalleeName(node.expression);
       if (ctorName === "RegExp") {
         incrementRecord(rawByLabel, "new RegExp(");
       }
-    } else if (includePrimitives) {
-      if (
-        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-        node.text === "entity.changed"
-      ) {
-        incrementRecord(boilerplateByLabel, "entity.changed");
-      } else if (
-        ts.isPropertyAccessExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        node.expression.text === "inkadeQueryKeys" &&
-        node.name.text === "all"
-      ) {
-        incrementRecord(boilerplateByLabel, "inkadeQueryKeys.all");
-      }
+    } else if (
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      node.text === ENTITY_CHANGED_EVENT
+    ) {
+      incrementRecord(boilerplateByLabel, ENTITY_CHANGED_EVENT);
+    } else if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "inkadeQueryKeys" &&
+      node.name.text === "all"
+    ) {
+      incrementRecord(boilerplateByLabel, "inkadeQueryKeys.all");
     }
 
     ts.forEachChild(node, visit);
@@ -208,10 +174,22 @@ function measure(
   return { functions, hooks, rawByLabel, boilerplateByLabel };
 }
 
-export function buildHealthReport(repoRoot: string = REPO_ROOT): HealthReport {
-  const files: string[] = [];
-  for (const dir of SCAN_DIRS) collectFiles(join(repoRoot, dir), files);
-  files.sort();
+export function buildHealthReport(
+  repoRoot: string = REPO_ROOT,
+  exemptFiles: ReadonlySet<string> = SIZE_EXEMPT_FILES,
+): HealthReport {
+  const files = walkFiles(SCAN_DIRS, {
+    rootDir: repoRoot,
+    extensions: SOURCE_EXTENSIONS,
+    extraIgnoreDirs: ["locales"],
+    excludeTestFiles: true,
+    excludeDeclarations: true,
+  });
+
+  const staleExemptFiles =
+    resolve(repoRoot) === REPO_ROOT
+      ? [...exemptFiles].filter((rel) => !existsSync(resolve(repoRoot, rel))).sort()
+      : [];
 
   const oversizedFiles: Finding[] = [];
   const oversizedFunctions: Finding[] = [];
@@ -221,17 +199,16 @@ export function buildHealthReport(repoRoot: string = REPO_ROOT): HealthReport {
   let sourceLines = 0;
 
   for (const file of files) {
-    const relPath = relative(repoRoot, file).split("\\").join("/");
+    const relPath = normalizePosixPath(relative(repoRoot, file));
     const text = readFileSync(file, "utf8");
     sourceLines += text.split("\n").length;
 
     if (text.length > 0) {
       const lineCount = text.split("\n").length;
-      if (lineCount > MAX_FILE_LINES && !SIZE_EXEMPT_FILES.has(relPath)) {
+      if (lineCount > MAX_FILE_LINES && !exemptFiles.has(relPath)) {
         oversizedFiles.push({ file: relPath, lines: lineCount });
       }
-      const includePrimitives = relPath !== SELF_FILE;
-      const measured = measure(relPath, text, includePrimitives);
+      const measured = measure(relPath, text);
       oversizedFunctions.push(...measured.functions);
       if (measured.hooks > MAX_HOOKS_PER_FILE) {
         oversizedHooks.push({ file: relPath, lines: measured.hooks });
@@ -251,6 +228,7 @@ export function buildHealthReport(repoRoot: string = REPO_ROOT): HealthReport {
   return {
     sourceFiles: files.length,
     sourceLines,
+    staleExemptFiles,
     oversizedFiles: oversizedFiles.sort((a, b) => b.lines - a.lines),
     oversizedFunctions: oversizedFunctions.sort((a, b) => b.lines - a.lines),
     oversizedHooks: oversizedHooks.sort((a, b) => b.lines - a.lines),
@@ -260,12 +238,15 @@ export function buildHealthReport(repoRoot: string = REPO_ROOT): HealthReport {
 }
 
 function printSummary(report: HealthReport): void {
-  const { oversizedFiles, oversizedFunctions, oversizedHooks } = report;
+  const { oversizedFiles, oversizedFunctions, oversizedHooks, staleExemptFiles } = report;
   console.log("Inkade code health");
   console.log("──────────────────");
   console.log(
     `source: ${report.sourceFiles} files / ${report.sourceLines} lines (tests & locales excluded)`,
   );
+  if (staleExemptFiles.length > 0) {
+    console.log(`stale SIZE_EXEMPT_FILES: ${staleExemptFiles.join(", ")}`);
+  }
   console.log("");
   console.log(
     `files > ${MAX_FILE_LINES}L: ${oversizedFiles.length}${SIZE_EXEMPT_FILES.size ? ` (exempt: ${[...SIZE_EXEMPT_FILES].join(", ")})` : ""}`,
@@ -300,6 +281,9 @@ function printSummary(report: HealthReport): void {
 
 function strictFailures(report: HealthReport): string[] {
   const failures: string[] = [];
+  if (report.staleExemptFiles.length > 0) {
+    failures.push(`staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`);
+  }
   if (report.oversizedFiles.length > GOALS.oversizedFiles) {
     failures.push(`oversizedFiles=${report.oversizedFiles.length} (goal ${GOALS.oversizedFiles})`);
   }

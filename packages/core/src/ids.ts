@@ -39,6 +39,8 @@ export const ID_PREFIXES = {
   bridgeSession: "bgs",
   highlightComment: "cmt",
   documentArtifact: "art",
+  pdfAnnotation: "ann",
+  sandbox: "sbx",
 } as const;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];
@@ -87,6 +89,33 @@ export type WakeEventId = BrandedId<typeof ID_PREFIXES.wakeEvent>;
 export type BridgeSessionId = BrandedId<typeof ID_PREFIXES.bridgeSession>;
 export type HighlightCommentId = BrandedId<typeof ID_PREFIXES.highlightComment>;
 export type DocumentArtifactId = BrandedId<typeof ID_PREFIXES.documentArtifact>;
+export type PdfAnnotationId = BrandedId<typeof ID_PREFIXES.pdfAnnotation>;
+export type SandboxId = BrandedId<typeof ID_PREFIXES.sandbox>;
+
+export const SYSTEM_SPACE_ID = "_system" as const;
+export const SYSTEM_SPACE_ID_PREFIX = "spc__system" as const;
+export const PENDING_THREAD_PREFIX = "thr_pending_" as const;
+export const ANY_HOST_KIND = "any" as const;
+export const DEFAULT_SPACE_SLUGS = {
+  daily: "daily",
+  inbox: "inbox",
+  research: "research",
+  tasksInbox: "tasks-inbox",
+} as const;
+
+export function isSystemSpaceId(spaceId: string | null | undefined): boolean {
+  return (
+    typeof spaceId === "string" &&
+    (spaceId === SYSTEM_SPACE_ID || spaceId.startsWith(SYSTEM_SPACE_ID_PREFIX))
+  );
+}
+
+export function isPendingExternalThreadId(externalThreadId: string | null | undefined): boolean {
+  return (
+    typeof externalThreadId === "string" &&
+    externalThreadId.startsWith(PENDING_THREAD_PREFIX)
+  );
+}
 
 export function createId<P extends IdPrefix>(prefix: P): BrandedId<P> {
   return `${prefix}_${nanoid(12)}` as BrandedId<P>;
@@ -218,6 +247,8 @@ export const wakeEventIdSchema = idSchema(ID_PREFIXES.wakeEvent);
 export const bridgeSessionIdSchema = idSchema(ID_PREFIXES.bridgeSession);
 export const highlightCommentIdSchema = idSchema(ID_PREFIXES.highlightComment);
 export const documentArtifactIdSchema = idSchema(ID_PREFIXES.documentArtifact);
+export const pdfAnnotationIdSchema = idSchema(ID_PREFIXES.pdfAnnotation);
+export const sandboxIdSchema = idSchema(ID_PREFIXES.sandbox);
 export const asDocumentChunkId = makeAsId(ID_PREFIXES.documentChunk);
 export const asContextPackId = makeAsId(ID_PREFIXES.contextPack);
 export const asDocumentAssetId = makeAsId(ID_PREFIXES.documentAsset);
@@ -230,6 +261,8 @@ export const asWakeEventId = makeAsId(ID_PREFIXES.wakeEvent);
 export const asBridgeSessionId = makeAsId(ID_PREFIXES.bridgeSession);
 export const asHighlightCommentId = makeAsId(ID_PREFIXES.highlightComment);
 export const asDocumentArtifactId = makeAsId(ID_PREFIXES.documentArtifact);
+export const asPdfAnnotationId = makeAsId(ID_PREFIXES.pdfAnnotation);
+export const asSandboxId = makeAsId(ID_PREFIXES.sandbox);
 
 /**
  * Classifies an actor identifier coming from human users (which may originate from external auth
@@ -237,6 +270,10 @@ export const asDocumentArtifactId = makeAsId(ID_PREFIXES.documentArtifact);
  */
 export function asActorId(value: string): UserId | ApiTokenId {
   return isPrefixedId(ID_PREFIXES.apiToken, value) ? value : asUserId(value);
+}
+
+export function singleIdParamSchema<T extends z.ZodType>(idSchema: T) {
+  return z.object({ id: idSchema });
 }
 
 const DAILY_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;

@@ -1,4 +1,9 @@
-import { InkadeI18nProvider, setInkadeLocale, type InkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import {
+  InkadeI18nProvider,
+  setInkadeLocale,
+  type InkadeLocale,
+  useInkadeTranslation,
+} from "@inkade/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -14,16 +19,19 @@ import {
 import { ToastHost } from "../src/components/ToastHost.tsx";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
+import { MOBILE_KV_KEYS } from "../src/storage/keys.ts";
 import { readKvString } from "../src/storage/kv.ts";
-import { loadCachedWhoami, useAppStore } from "../src/store/app-store.ts";
+import {
+  createOfflineFallbackWhoami,
+  loadCachedWhoami,
+} from "../src/store/whoami-cache.ts";
+import { useAppStore } from "../src/store/app-store.ts";
 import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
-void SplashScreen.preventAutoHideAsync().catch(() => {});
-
-const LOCALE_KV_KEY = "inkade:mobile:locale";
+void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
 function readStoredLocale(): InkadeLocale | undefined {
-  const raw = readKvString(LOCALE_KV_KEY);
+  const raw = readKvString(MOBILE_KV_KEYS.locale);
   if (raw === "zh-CN" || raw === "en-US") return raw;
   return undefined;
 }
@@ -69,19 +77,20 @@ function AppRuntimeBootstrap(): React.ReactElement {
           onAuthError: (message) => {
             useAppStore.getState().setConnectionError(message);
           },
-          onOfflineFallback: (cachedWhoami) => {
-            useAppStore.setState({
-              connectionStatus: "connected",
-              connectionError: null,
-              isOnline: false,
-              ...(cachedWhoami ? { whoami: cachedWhoami } : {}),
+          onOfflineFallback: (cachedWhoami, creds) => {
+            const offlineWhoami = cachedWhoami ?? createOfflineFallbackWhoami(creds.authMode);
+            useAppStore.getState().setConnectionOfflineReady({
+              baseUrl: creds.baseUrl,
+              authMode: creds.authMode,
+              token: creds.token,
+              whoami: offlineWhoami,
             });
           },
           fallbackErrorMessage: t("common.unknownError"),
           isActive: () => active,
         });
       } finally {
-        void SplashScreen.hideAsync().catch(() => {});
+        void SplashScreen.hideAsync().catch(() => { /* splash screen may already be dismissed */ });
       }
     };
 

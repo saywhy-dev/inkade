@@ -16,7 +16,7 @@ import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in
 import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
 import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   buildMermaidCacheKey,
   getCachedMermaidSvg,
@@ -62,7 +62,9 @@ export function useMermaidDiagramSvg({
   const [error, setError] = useState<string | null>(null);
   const prevRenderedChartRef = useRef<string | null>(null);
   const errorFallbackRef = useRef(errorFallback);
-  errorFallbackRef.current = errorFallback;
+  useLayoutEffect(() => {
+    errorFallbackRef.current = errorFallback;
+  });
 
   useEffect(() => {
     if (!enabled || !cacheKey) {

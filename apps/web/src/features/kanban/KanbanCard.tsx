@@ -12,24 +12,24 @@ import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
 import { FlagIcon } from "@solar-icons/react/linear/flag";
 import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { SunIcon } from "@solar-icons/react/linear/sun";
 import { TargetIcon } from "@solar-icons/react/linear/target";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Badge, Button, Checkbox, cn, TagPill } from "@inkade/ui";
-import { bindPragmaticDraggable } from "./pragmatic-dnd.ts";
+import { formatTaskDurationLabel } from "../shared/formatters.ts";
+import { bindPragmaticDraggable } from "../shared/pragmatic-dnd.ts";
 import {
-  formatTaskDurationLabel,
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
   getTaskSlotLabelKey,
+  resolveTaskDisplayTitle,
   TASK_PRIORITY_STYLES,
-} from "./task-styles.ts";
+} from "../shared/task-presenters.ts";
+import { TaskSlotIcon } from "../shared/TaskSlotIcon.tsx";
 
 export interface KanbanCardProps {
   readonly node: OutlineNode;
@@ -90,6 +90,11 @@ export function KanbanCard({
     node.scheduledDate !== currentDate;
   const scheduleNodeTrigger = renderScheduleTrigger?.(node);
 
+  const displayMarkdown = resolveTaskDisplayTitle(node, "", {
+    preferMarkdown: true,
+    extraTags: inlineTags,
+  });
+
   return (
     <div
       className={cn(
@@ -120,10 +125,10 @@ export function KanbanCard({
                 node.checked === true && "text-muted-foreground line-through",
               )}
             >
-              {node.contentMarkdown || node.contentText ? (
+              {displayMarkdown ? (
                 <InkadeInlineMarkdown
                   hideTags
-                  text={node.contentMarkdown || node.contentText}
+                  text={displayMarkdown}
                 />
               ) : (
                 t("common.untitled")
@@ -167,13 +172,7 @@ export function KanbanCard({
             )}
             {effectiveSlot && effectiveSlot !== "today" && (
               <Badge size="sm" variant="secondary">
-                {effectiveSlot === "morning" ? (
-                  <SunIcon className="size-3 text-amber-500" />
-                ) : effectiveSlot === "evening" ? (
-                  <MoonIcon className="size-3 text-indigo-500" />
-                ) : (
-                  <ClockCircleIcon className="size-3 text-sky-500" />
-                )}
+                <TaskSlotIcon slot={effectiveSlot} />
                 <span>{t(getTaskSlotLabelKey(effectiveSlot))}</span>
               </Badge>
             )}

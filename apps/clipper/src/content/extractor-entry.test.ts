@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { JSDOM } from "jsdom";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { createDeferredResponse } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 
@@ -43,7 +44,6 @@ describe("@inkade/clipper content/extractor-entry", () => {
   let registeredListener: RuntimeMessageListener | null = null;
   let dom: JSDOM | null = null;
   let captureCurrentPageBundleAsync: typeof import("./extractor-entry.ts").captureCurrentPageBundleAsync;
-  let CLIPPER_EXTRACTOR_MESSAGES: typeof import("./extractor-entry.ts").CLIPPER_EXTRACTOR_MESSAGES;
 
   function mountDom(html: string, url: string): void {
     dom?.window.close();
@@ -117,7 +117,6 @@ describe("@inkade/clipper content/extractor-entry", () => {
       `./extractor-entry.ts?blocked-test=${Date.now()}`
     )) as typeof import("./extractor-entry.ts");
     captureCurrentPageBundleAsync = mod.captureCurrentPageBundleAsync;
-    CLIPPER_EXTRACTOR_MESSAGES = mod.CLIPPER_EXTRACTOR_MESSAGES;
 
     const bundle = await captureCurrentPageBundleAsync();
     expect(bundle.article.title).toBe("Proxy Guard Video");
@@ -127,7 +126,7 @@ describe("@inkade/clipper content/extractor-entry", () => {
         (m) =>
           typeof m === "object" &&
           m !== null &&
-          (m as { type?: string }).type === CLIPPER_EXTRACTOR_MESSAGES.proxyFetch,
+          (m as { type?: string }).type === CLIPPER_MESSAGES.proxyFetch,
       ),
     ).toBe(true);
     expect(pageFetchCalls).toBe(0);
@@ -193,9 +192,7 @@ describe("@inkade/clipper content/extractor-entry", () => {
       registeredListener = fn;
     };
 
-    const mod = (await import(
-      `./extractor-entry.ts?listener-test=${Date.now()}`
-    )) as typeof import("./extractor-entry.ts");
+    await import(`./extractor-entry.ts?listener-test=${Date.now()}`);
     expect(registeredListener).not.toBeNull();
 
     // Unrelated message returns false
@@ -205,7 +202,7 @@ describe("@inkade/clipper content/extractor-entry", () => {
     const selDeferred = createDeferredResponse();
     expect(
       registeredListener!(
-        { type: mod.CLIPPER_EXTRACTOR_MESSAGES.extractSelection },
+        { type: CLIPPER_MESSAGES.extractSelection },
         {},
         selDeferred.sendResponse,
       ),
@@ -229,7 +226,7 @@ describe("@inkade/clipper content/extractor-entry", () => {
     const errDeferred = createDeferredResponse();
     expect(
       registeredListener!(
-        { type: mod.CLIPPER_EXTRACTOR_MESSAGES.extractBundle },
+        { type: CLIPPER_MESSAGES.extractBundle },
         {},
         errDeferred.sendResponse,
       ),

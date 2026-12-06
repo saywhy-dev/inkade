@@ -13,7 +13,7 @@ import {
   replaceAllMatchesTransaction,
   setSearchQueryTransaction,
   stepSearchMatchTransaction,
-} from "./search-replace.ts";
+} from "../../core/tiptap-search-bridge.ts";
 
 const testSchema = new Schema({
   nodes: {

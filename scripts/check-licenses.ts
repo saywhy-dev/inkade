@@ -122,6 +122,20 @@ function isPermissiveExpression(expr: string): boolean {
     return andParts.every((part) => isPermissiveExpression(part));
   }
 
+  // Split top-level WITH exception (base must be permissive and exception must not contain forbidden copyleft).
+  const withParts = splitTopLevel(unwrapped, /\s+WITH\s+/i);
+  if (withParts.length === 2) {
+    const [baseExpr, exceptionExpr] = withParts;
+    if (
+      !exceptionExpr ||
+      !exceptionExpr.trim() ||
+      FORBIDDEN_PATTERNS.some((pattern) => pattern.test(exceptionExpr))
+    ) {
+      return false;
+    }
+    return isPermissiveExpression(baseExpr ?? "");
+  }
+
   // Reject explicit forbidden licenses in a single leaf token.
   if (FORBIDDEN_PATTERNS.some((pattern) => pattern.test(unwrapped))) {
     return false;
@@ -216,7 +230,7 @@ function collectNodeModulesRoots(repoRoot: string): string[] {
   const rootNm = join(repoRoot, "node_modules");
   if (existsSync(rootNm)) roots.push(rootNm);
 
-  for (const group of ["packages", "apps", "adapters"]) {
+  for (const group of ["packages", "apps"]) {
     const groupDir = join(repoRoot, group);
     if (!existsSync(groupDir)) continue;
     for (const entry of readdirSync(groupDir, { withFileTypes: true })) {

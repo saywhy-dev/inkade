@@ -7,8 +7,8 @@ import type {
   TasksStatusFilter,
   WorkspaceTaskItem,
 } from "@inkade/core";
-import type { TasksBoardGroupMode } from "./TasksBoardView.tsx";
 
+export type TasksBoardGroupMode = "schedule" | "priority";
 export type TasksWorkspaceMode = "list" | "board" | "agenda";
 export type TaskStatusFilter = "all" | "open" | "completed";
 export type TaskGroupFilter = "all" | "today" | "overdue" | "anytime" | "ade";

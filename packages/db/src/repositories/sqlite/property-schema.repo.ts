@@ -12,7 +12,7 @@ import type {
   UpsertSpacePropertySchemaRecordInput,
 } from "../ports/property-schema.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapSpacePropertySchemaRow } from "./mappers.ts";
+import { mapSpacePropertySchemaRow } from "./mappers/index.ts";
 
 export class SqlitePropertySchemaRepo implements PropertySchemaRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

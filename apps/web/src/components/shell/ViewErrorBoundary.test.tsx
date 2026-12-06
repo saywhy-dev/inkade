@@ -139,10 +139,8 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
       <MobileViewSwitcherSheet
         activeAgentTools={[]}
         exceptionsCount={0}
-        hideQuickCapture={false}
         isSettingsRoute={false}
         onOpenChange={() => {}}
-        onOpenQuickCapture={() => {}}
         open
         pathname="/daily"
         realtimeState="fatal"
@@ -169,10 +167,8 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
         <MobileViewSwitcherSheet
           activeAgentTools={[]}
           exceptionsCount={2}
-          hideQuickCapture={false}
           isSettingsRoute={false}
           onOpenChange={() => {}}
-          onOpenQuickCapture={() => {}}
           open
           pathname="/daily"
           realtimeState="reconnecting"

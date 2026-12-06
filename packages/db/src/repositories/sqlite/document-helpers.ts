@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import {
   createId,
   ID_PREFIXES,
@@ -8,17 +8,20 @@ import {
   type ExecutionMode,
   type ExtractedWikilink,
 } from "@inkade/core";
-import { documentLinks, documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
+import { documentRevisions, documents, spaces } from "../../schema/sqlite.ts";
 import type { ListDocumentsOptions } from "../ports/document.port.ts";
 import {
-  nowIso,
+  replaceOutgoingLinksSync,
   resolvePendingIncomingLinksSync,
-  resolveTargetDocIdSync,
   syncOutgoingLinksSync,
   upsertFtsEntrySync,
   type SqliteRepoContext,
 } from "./helpers.ts";
-import { mapDocumentRow } from "./mappers.ts";
+import { mapDocumentRow } from "./mappers/index.ts";
+import {
+  buildDrizzleDocumentScopeConditions,
+  toSqlLikePattern,
+} from "./scope-pushdown.ts";
 import { syncDocumentTasksForDocumentSync } from "./task-sync-helpers.ts";
 
 export const DOCUMENT_SUMMARY_COLUMNS = {
@@ -79,26 +82,9 @@ export function buildDocumentListConditions(
   workspaceId: string,
   options?: ListDocumentsOptions,
 ): SQL[] | null {
-  if (options?.spaceIds !== undefined && options.spaceIds.length === 0) return null;
-  if (options?.allowedKinds !== undefined && options.allowedKinds.length === 0) return null;
-  if (options?.tags !== undefined && options.tags.length === 0) return null;
+  const conditions = buildDrizzleDocumentScopeConditions(workspaceId, options);
+  if (!conditions) return null;
 
-  const conditions: SQL[] = [eq(documents.workspaceId, workspaceId)];
-  if (options?.trashedOnly) conditions.push(isNotNull(documents.trashedAt));
-  else if (!options?.includeTrashed) conditions.push(isNull(documents.trashedAt));
-  if (options?.visibility) {
-    conditions.push(eq(documents.visibility, options.visibility));
-  } else if (!options?.includeSystem) {
-    conditions.push(eq(documents.visibility, "user"));
-  }
-  if (options?.spaceId) conditions.push(eq(documents.spaceId, options.spaceId));
-  if (options?.spaceIds && options.spaceIds.length > 0) {
-    conditions.push(inArray(documents.spaceId, [...options.spaceIds]));
-  }
-  if (options?.kind) conditions.push(eq(documents.kind, options.kind));
-  if (options?.allowedKinds && options.allowedKinds.length > 0) {
-    conditions.push(inArray(documents.kind, [...options.allowedKinds]));
-  }
   if (options?.pinnedOnly) conditions.push(eq(documents.pinned, true));
   if (options?.unreadOnly) {
     conditions.push(
@@ -106,33 +92,9 @@ export function buildDocumentListConditions(
     );
   }
   if (options?.query) {
-    // ESCAPE keeps a literal `%` or `_` in the user's text from acting as a wildcard.
-    const pattern = `%${options.query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    const pattern = toSqlLikePattern(options.query);
     conditions.push(
       sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\')`,
-    );
-  }
-  if (options?.tag) {
-    conditions.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag = ${options.tag})`,
-    );
-  }
-  if (options?.tags && options.tags.length > 0) {
-    const tagList = sql.join(
-      options.tags.map((t) => sql`${t}`),
-      sql`, `,
-    );
-    conditions.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag IN (${tagList}))`,
-    );
-  }
-  if (options?.tagAllowlist && options.tagAllowlist.length > 0) {
-    const allowedList = sql.join(
-      options.tagAllowlist.map((t) => sql`${t}`),
-      sql`, `,
-    );
-    conditions.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag IN (${allowedList}))`,
     );
   }
   return conditions;
@@ -189,37 +151,14 @@ export function syncDocumentOutgoingLinksSync(
   sourceNodeId: string | null,
   extracted: readonly ExtractedWikilink[],
 ): void {
-  if (sourceNodeId === null) {
-    ctx.db
-      .delete(documentLinks)
-      .where(
-        and(eq(documentLinks.sourceDocumentId, sourceDocumentId), isNull(documentLinks.sourceNodeId)),
-      )
-      .run();
-  } else {
-    ctx.db
-      .delete(documentLinks)
-      .where(
-        and(eq(documentLinks.sourceDocumentId, sourceDocumentId), eq(documentLinks.sourceNodeId, sourceNodeId)),
-      )
-      .run();
-  }
-
-  if (extracted.length === 0) return;
-
-  const ts = nowIso();
-  const values = extracted.map((link) => ({
-    id: createId(ID_PREFIXES.link),
+  replaceOutgoingLinksSync(
+    ctx.sqlite,
+    ctx.db,
     workspaceId,
     sourceDocumentId,
     sourceNodeId,
-    targetDocumentId: resolveTargetDocIdSync(ctx.sqlite, workspaceId, link.targetSlugOrTitle),
-    targetSlugOrTitle: link.targetSlugOrTitle,
-    anchorText: link.anchorText,
-    contextSnippet: link.contextSnippet,
-    createdAt: ts,
-  }));
-  ctx.db.insert(documentLinks).values(values).run();
+    extracted,
+  );
 }
 
 export function finalizeCreatedDocumentSync(

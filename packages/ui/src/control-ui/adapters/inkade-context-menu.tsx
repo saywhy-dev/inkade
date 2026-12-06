@@ -20,8 +20,7 @@ import {
 } from "@ctrl-ui/react/ui/context-menu";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
-
-const GLIDE_SUPPRESS = "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS } from "../../primitives/glide-highlight.tsx";
 
 export const ContextMenu = CuContextMenu;
 export const ContextMenuTrigger = CuContextMenuTrigger;
@@ -46,7 +45,7 @@ export function ContextMenuItem({
   className,
   ...props
 }: ContextMenuItemProps): React.ReactElement {
-  return <CuContextMenuItem {...props} className={cn(GLIDE_SUPPRESS, className)} />;
+  return <CuContextMenuItem {...props} className={cn(GLIDE_HIGHLIGHT_SUPPRESS_CLASS, className)} />;
 }
 
 export function ContextMenuGroupLabel({

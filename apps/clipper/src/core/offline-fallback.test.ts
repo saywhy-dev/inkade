@@ -55,7 +55,8 @@ describe("apps/clipper withOfflineFallback", () => {
     expect(items).toHaveLength(1);
     expect(items[0]?.kind).toBe("ingest-url");
     expect(items[0]?.label).toBe(INGEST_PAYLOAD.label);
-    expect(items[0]?.lastError).toBe("Failed to fetch");
+    expect(items[0]?.status).toBe("pending");
+    expect(items[0]?.lastError?.message).toBe("Failed to fetch");
   });
 
   test("a non-retryable error rethrows and enqueues nothing", async () => {

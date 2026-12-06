@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { slugifyTitle } from "./markdown/ast.ts";
+import { normalizeBaseUrl } from "./url.ts";
 import {
   documentIdSchema,
   savedViewIdSchema,
@@ -152,6 +153,21 @@ export const CONNECT_PRESET_IDS = [
 ] as const;
 export type ConnectPresetId = (typeof CONNECT_PRESET_IDS)[number];
 
+export const CONNECT_BOUNDARY_BULLET_KEYS = [
+  "quiet_autonomy",
+  "outline_only",
+  "daily_inbox_spaces",
+  "deny_hard_delete",
+  "scoped_space_descendants",
+  "all_kinds_in_space",
+  "append_only",
+  "clips_and_articles",
+  "read_only_oracle",
+  "all_spaces_read",
+  "context_packs_rag",
+] as const;
+export type ConnectBoundaryBulletKey = (typeof CONNECT_BOUNDARY_BULLET_KEYS)[number];
+
 export interface ConnectPresetTemplate {
   readonly id: ConnectPresetId;
   readonly defaultTokenName: string;
@@ -161,7 +177,7 @@ export interface ConnectPresetTemplate {
   };
   readonly requiresSpaceSelection?: boolean | undefined;
   readonly quietAutonomy: true;
-  readonly boundaryBullets: readonly string[];
+  readonly boundaryBullets: readonly ConnectBoundaryBulletKey[];
 }
 
 export const CONNECT_PRESET_TEMPLATES: readonly ConnectPresetTemplate[] = [
@@ -255,30 +271,96 @@ export const CONNECT_HOST_KINDS = [
 ] as const;
 export type ConnectHostKind = (typeof CONNECT_HOST_KINDS)[number];
 
+export interface HostConnectDescriptor {
+  readonly harnessName: string;
+  readonly formatConfig: (ctx: {
+    readonly mcpUrl: string;
+    readonly token: string;
+    readonly name: string;
+  }) => string;
+}
+
+const formatMcpServersJson = (entry: Record<string, unknown>, name: string): string =>
+  JSON.stringify({ mcpServers: { [name]: entry } }, null, 2);
+
+const formatHttpMcpServerConfig = ({
+  mcpUrl,
+  token,
+  name,
+}: {
+  readonly mcpUrl: string;
+  readonly token: string;
+  readonly name: string;
+}): string =>
+  formatMcpServersJson(
+    {
+      type: "http",
+      url: mcpUrl,
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    name,
+  );
+
+export const HOST_CONNECT_REGISTRY: Readonly<Record<ConnectHostKind, HostConnectDescriptor>> = {
+  claude_code: {
+    harnessName: "claude-code",
+    formatConfig: ({ mcpUrl, token, name }) =>
+      `claude mcp add --transport http ${name} ${mcpUrl} --header "Authorization: Bearer ${token}"`,
+  },
+  cursor: {
+    harnessName: "cursor",
+    formatConfig: ({ mcpUrl, token, name }) =>
+      formatMcpServersJson(
+        { url: mcpUrl, headers: { Authorization: `Bearer ${token}` } },
+        name,
+      ),
+  },
+  codex: {
+    harnessName: "codex",
+    formatConfig: ({ mcpUrl, token, name }) =>
+      [
+        `[mcp_servers.${name}]`,
+        `url = "${mcpUrl}"`,
+        `http_headers = { Authorization = "Bearer ${token}" }`,
+      ].join("\n"),
+  },
+  antigravity: {
+    harnessName: "antigravity",
+    formatConfig: ({ mcpUrl, token, name }) =>
+      formatMcpServersJson(
+        { serverUrl: mcpUrl, headers: { Authorization: `Bearer ${token}` } },
+        name,
+      ),
+  },
+  copilot: { harnessName: "copilot", formatConfig: formatHttpMcpServerConfig },
+  opencode: {
+    harnessName: "opencode",
+    formatConfig: ({ mcpUrl, token, name }) =>
+      JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          mcp: {
+            [name]: {
+              type: "remote",
+              url: mcpUrl,
+              headers: { Authorization: `Bearer ${token}` },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+  },
+  pi: { harnessName: "pi", formatConfig: formatHttpMcpServerConfig },
+  bb_paseo: { harnessName: "any", formatConfig: formatHttpMcpServerConfig },
+  http_url: {
+    harnessName: "any",
+    formatConfig: ({ mcpUrl }) => mcpUrl,
+  },
+};
+
 export function connectHostToHarnessName(host: ConnectHostKind): string {
-  switch (host) {
-    case "claude_code":
-      return "claude-code";
-    case "cursor":
-      return "cursor";
-    case "codex":
-      return "codex";
-    case "antigravity":
-      return "antigravity";
-    case "copilot":
-      return "copilot";
-    case "opencode":
-      return "opencode";
-    case "pi":
-      return "pi";
-    case "bb_paseo":
-    case "http_url":
-      return "any";
-    default: {
-      const _exhaustive: never = host;
-      return _exhaustive;
-    }
-  }
+  return HOST_CONNECT_REGISTRY[host].harnessName;
 }
 
 export function buildHostConnectConfig(options: {
@@ -287,92 +369,11 @@ export function buildHostConnectConfig(options: {
   readonly token: string;
   readonly serverName?: string | undefined;
 }): string {
-  const cleanBase = options.baseUrl.replace(/\/+$/, "");
+  const cleanBase = normalizeBaseUrl(options.baseUrl);
   const mcpUrl = `${cleanBase}/mcp`;
   const token = options.token || "<YOUR_INKADE_TOKEN>";
   const name = options.serverName?.trim() || "inkade";
-
-  switch (options.host) {
-    case "claude_code":
-      return `claude mcp add --transport http ${name} ${mcpUrl} --header "Authorization: Bearer ${token}"`;
-    case "cursor":
-      return JSON.stringify(
-        {
-          mcpServers: {
-            [name]: {
-              url: mcpUrl,
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      );
-    case "codex":
-      return [
-        `[mcp_servers.${name}]`,
-        `url = "${mcpUrl}"`,
-        `http_headers = { Authorization = "Bearer ${token}" }`,
-      ].join("\n");
-    case "antigravity":
-      return JSON.stringify(
-        {
-          mcpServers: {
-            [name]: {
-              serverUrl: mcpUrl,
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      );
-    case "copilot":
-    case "pi":
-    case "bb_paseo":
-      return JSON.stringify(
-        {
-          mcpServers: {
-            [name]: {
-              type: "http",
-              url: mcpUrl,
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      );
-    case "opencode":
-      return JSON.stringify(
-        {
-          $schema: "https://opencode.ai/config.json",
-          mcp: {
-            [name]: {
-              type: "remote",
-              url: mcpUrl,
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            },
-          },
-        },
-        null,
-        2,
-      );
-    case "http_url":
-      return mcpUrl;
-    default: {
-      const _exhaustive: never = options.host;
-      return _exhaustive;
-    }
-  }
+  return HOST_CONNECT_REGISTRY[options.host].formatConfig({ mcpUrl, token, name });
 }
 
 export interface ConnectPingStatus {

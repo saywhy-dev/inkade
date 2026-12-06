@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
   asDocumentId,
+  docIdParamSchema,
   embedShellEventInputSchema,
   InkadeError,
   type InkadeToHostMessage,
@@ -9,10 +10,11 @@ import {
 } from "@inkade/core";
 import type { TokenRuleRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import { resolveAuthorizedEmbedSessionId } from "../../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import { resolveCurrentPrincipalScope } from "../../auth/principal.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
-import { resolveYjsSyncHub, type YjsSyncHub } from "../../realtime/yjs-sync.ts";
+import type { YjsSyncHub } from "../../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -21,19 +23,9 @@ export interface RealtimeRouteDeps {
   readonly sseHub: SseHub;
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets?: EmbedTicketManager | undefined;
-  readonly yjsHub?: YjsSyncHub | undefined;
+  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
-}
-
-function extractBearerToken(header: string | null | undefined): string | null {
-  if (!header) return null;
-  const trimmed = header.trim();
-  const spaceIdx = trimmed.indexOf(" ");
-  if (spaceIdx <= 0) return null;
-  if (trimmed.slice(0, spaceIdx).toLowerCase() !== "bearer") return null;
-  const token = trimmed.slice(spaceIdx + 1).trim();
-  return token || null;
 }
 
 function extractDocumentIdFromInkadeMessage(message: InkadeToHostMessage): string | null {
@@ -81,42 +73,13 @@ export function registerRealtimeRoutes(
     async (c) => {
       const principal = c.get("principal");
       const body = c.req.valid("json");
-      const bearer = extractBearerToken(c.req.header("authorization"));
-      const bearerDetails =
-        bearer?.startsWith("ink_emb_") && deps.embedTickets
-          ? await deps.embedTickets.resolveSessionDetails(bearer)
-          : null;
-
-      let effectiveEmbedSessionId = bearerDetails?.embedSessionId ?? null;
-      if (body.embedSessionId) {
-        if (bearerDetails && bearerDetails.embedSessionId !== body.embedSessionId) {
-          throw new InkadeError("FORBIDDEN", "Embed session mismatch for bearer session");
-        }
-        if (!bearerDetails && deps.embedTickets) {
-          const bound = deps.embedTickets.resolveSessionById(body.embedSessionId);
-          if (!bound) {
-            throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
-          }
-          if (bound.principal.workspaceId !== principal.workspaceId) {
-            throw new InkadeError("FORBIDDEN", "Embed session belongs to another workspace");
-          }
-          if (
-            principal.kind === "token" &&
-            (bound.principal.kind !== "token" || bound.principal.tokenId !== principal.tokenId)
-          ) {
-            throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
-          }
-          if (
-            principal.kind === "user" &&
-            (bound.principal.kind !== "user" || bound.principal.userId !== principal.userId)
-          ) {
-            throw new InkadeError("FORBIDDEN", "Embed session belongs to another user");
-          }
-          effectiveEmbedSessionId = bound.embedSessionId;
-        } else {
-          effectiveEmbedSessionId = effectiveEmbedSessionId ?? body.embedSessionId;
-        }
-      }
+      const effectiveEmbedSessionId = await resolveAuthorizedEmbedSessionId({
+        embedTickets: deps.embedTickets,
+        tokenRuleRepo: deps.tokenRuleRepo,
+        principal,
+        authenticatedEmbedSessionId: c.get("embedSessionId") ?? null,
+        requestedEmbedSessionId: body.embedSessionId,
+      });
 
       const rawDocId = extractDocumentIdFromInkadeMessage(body.message);
       const doc = rawDocId
@@ -149,34 +112,25 @@ export function registerRealtimeRoutes(
     },
   );
 
-  router.post("/sync/:docId/ticket", async (c) => {
-    const yjsHub = deps.yjsHub ?? resolveYjsSyncHub(deps.sseHub);
-    if (!yjsHub) {
-      throw new InkadeError("INTERNAL_ERROR", "Yjs sync hub is not initialized");
-    }
+  router.post("/sync/:docId/ticket", zValidate("param", docIdParamSchema), async (c) => {
     const principal = c.get("principal");
-    const documentId = asDocumentId(c.req.param("docId"));
+    const { docId: documentId } = c.req.valid("param");
     const sink = c.get("execCtx").auditSink;
     if (sink) {
       sink.action = "POST /api/v1/sync/:docId/ticket";
       sink.documentId = documentId;
       sink.resource = `/api/v1/sync/${documentId}/ticket`;
     }
-    const issued = await yjsHub.issueSyncTicket(principal, documentId);
+    const issued = await deps.yjsHub.issueSyncTicket(principal, documentId);
     return c.json(issued, 201);
   });
 
   router.get("/events", async (c) => {
     const principal = c.get("principal");
-    const bearer = extractBearerToken(c.req.header("authorization"));
-    const bearerDetails =
-      bearer?.startsWith("ink_emb_") && deps.embedTickets
-        ? await deps.embedTickets.resolveSessionDetails(bearer)
-        : null;
     const subscriberIdentity = {
       tokenId: principal.kind === "token" ? principal.tokenId : null,
       userId: principal.kind === "user" ? principal.userId : null,
-      embedSessionId: bearerDetails?.embedSessionId ?? null,
+      embedSessionId: c.get("embedSessionId") ?? null,
     };
 
     const lastEventIdRaw =

@@ -307,7 +307,7 @@ describe("packages/sdk offline-queue property-based invariants", () => {
                 expect(stored.attempts).toBeGreaterThanOrEqual(1);
                 expect(stored.attempts).toBeLessThan(maxRetryAttempts);
                 expect(stored.nextRetryAt).not.toBeNull();
-                expect(Number.isFinite(Date.parse(stored.nextRetryAt!))).toBe(true);
+                expect(Number.isFinite(Date.parse(stored.nextRetryAt))).toBe(true);
               }
             }
 
@@ -499,21 +499,29 @@ describe("packages/sdk offline-queue property-based invariants", () => {
         fc.boolean(),
         (kind, body, tags, includeError) => {
           const payload = buildPayload(kind, 1, body, tags);
-          const mutation: OfflineQueuedMutation = {
-            ...payload,
-            id: "mut_fmt",
-            queuedAt: "2026-12-06T00:00:00.000Z",
-            attempts: 1,
-            status: "dead_letter",
-            lastError: includeError
-              ? {
+          const mutation: OfflineQueuedMutation = includeError
+            ? {
+                ...payload,
+                id: "mut_fmt",
+                queuedAt: "2026-12-06T00:00:00.000Z",
+                attempts: 1,
+                status: "dead_letter",
+                nextRetryAt: null,
+                lastError: {
                   status: 400,
                   code: "BAD_REQUEST",
                   message: "Invalid input",
                   at: "2026-12-06T00:00:01.000Z",
-                }
-              : null,
-          };
+                },
+              }
+            : {
+                ...payload,
+                id: "mut_fmt",
+                queuedAt: "2026-12-06T00:00:00.000Z",
+                attempts: 1,
+                status: "evicted",
+                nextRetryAt: null,
+              };
 
           const md = formatDeadLetterAsMarkdown(mutation);
           expect(md).toContain(body.trimEnd());

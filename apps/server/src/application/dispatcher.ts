@@ -1,13 +1,8 @@
 import {
-  asDocumentArtifactId,
-  asDocumentId,
-  asSpaceId,
-  isInkadeError,
   todayLocalDateString,
   type ApplyDocumentTemplateInput,
   type BatchOutlineNodesInput,
   type ClaimThreadBindingInput,
-  type ContentTrustTier,
   type CreateDocumentHighlightInput,
   type CreateDocumentInput,
   type CreateOutlineNodeInput,
@@ -16,7 +11,6 @@ import {
   type DocumentArtifactId,
   type DocumentId,
   type DocumentKind,
-  type DocumentRecord,
   type IngestClipUrlInput,
   type OutlineNodeId,
   type ParsedCreateDocumentArtifactInput,
@@ -39,17 +33,24 @@ import {
 } from "@inkade/core";
 import type { DocumentRepo } from "@inkade/db";
 import {
+  annotateHitsWithTrust,
   buildUntrustedDataNotice,
   deriveDocumentTrustTier,
-  summarizeCollectionTrust,
 } from "../lib/trust.ts";
+import type { ServerLogger } from "../logger.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
-import type { AuditSink, ExecutionContext } from "./execution-context.ts";
+import {
+  extractAuditTargetIds,
+  resolveDynamicMutatingOp,
+  runAuditedUseCase,
+} from "./audit-runner.ts";
+import type { ExecutionContext } from "./execution-context.ts";
 
 export interface UseCaseDispatcherDeps {
   readonly services: InkadeServices;
   readonly documentRepo: DocumentRepo;
+  readonly logger?: ServerLogger | undefined;
 }
 
 /**
@@ -182,54 +183,6 @@ export interface DispatchRequest<K extends RestUseCaseOp = RestUseCaseOp> {
   readonly signal?: AbortSignal | undefined;
 }
 
-export interface SearchTrustAnnotationResult<
-  THit extends { readonly documentId: DocumentId; readonly kind: DocumentKind },
-> {
-  readonly hits: ReadonlyArray<
-    THit & {
-      readonly trustTier: ContentTrustTier;
-      readonly untrustedDataNotice?: string | undefined;
-    }
-  >;
-  readonly trustTier: ContentTrustTier;
-  readonly untrustedDataNotice?: string | undefined;
-}
-
-export interface DispatchTargetIds {
-  readonly spaceId: SpaceId | null;
-  readonly documentId: DocumentId | null;
-  readonly artifactId: DocumentArtifactId | null;
-}
-
-export function extractDispatchTargetIds(args: Record<string, unknown>): DispatchTargetIds {
-  return {
-    spaceId:
-      typeof args.spaceId === "string" && args.spaceId.length > 0
-        ? asSpaceId(args.spaceId)
-        : typeof args.parentId === "string" && args.parentId.length > 0
-          ? asSpaceId(args.parentId)
-          : null,
-    documentId:
-      typeof args.documentId === "string" && args.documentId.length > 0
-        ? asDocumentId(args.documentId)
-        : null,
-    artifactId:
-      typeof args.artifactId === "string" && args.artifactId.length > 0
-        ? asDocumentArtifactId(args.artifactId)
-        : null,
-  };
-}
-
-function resolveRestOpMutating(op: RestUseCaseOp, args: Record<string, unknown>): boolean {
-  if (op === "get_thread_binding") {
-    return Boolean((args as RestUseCaseArgsMap["get_thread_binding"]).consumeSteering);
-  }
-  if (op === "poll_wake_events") {
-    return (args as RestUseCaseArgsMap["poll_wake_events"]).markDelivered !== false;
-  }
-  return MUTATING_REST_OPS.has(op);
-}
-
 type RestUseCaseHandlerMap = {
   readonly [K in RestUseCaseOp]: (
     principal: Principal,
@@ -244,50 +197,7 @@ export interface UseCaseDispatcher {
 }
 
 export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDispatcher {
-  const { services, documentRepo } = deps;
-
-  async function annotateSearchHitsWithTrust<
-    THit extends { readonly documentId: DocumentId; readonly kind: DocumentKind },
-  >(principal: Principal, hits: readonly THit[]): Promise<SearchTrustAnnotationResult<THit>> {
-    const docById = new Map<DocumentId, DocumentRecord>();
-    if (hits.length > 0) {
-      const uniqueIds = [...new Set(hits.map((hit) => hit.documentId))];
-      const loaded = await Promise.all(
-        uniqueIds.map((docId) =>
-          documentRepo.getDocumentById(principal.workspaceId, docId).catch(() => null),
-        ),
-      );
-      for (const doc of loaded) {
-        if (doc) {
-          docById.set(doc.id, doc);
-        }
-      }
-    }
-
-    const enrichedHits = hits.map((hit) => {
-      const doc = docById.get(hit.documentId);
-      const trustTier = deriveDocumentTrustTier(doc ?? { kind: hit.kind });
-      const untrustedDataNotice = buildUntrustedDataNotice(trustTier, doc?.sourceMeta);
-      return {
-        ...hit,
-        trustTier,
-        ...(untrustedDataNotice ? { untrustedDataNotice } : {}),
-      };
-    });
-
-    const summary = summarizeCollectionTrust(
-      enrichedHits.map((hit) => ({
-        trustTier: hit.trustTier,
-        sourceMeta: docById.get(hit.documentId)?.sourceMeta,
-      })),
-    );
-
-    return {
-      hits: enrichedHits,
-      trustTier: summary.trustTier,
-      ...(summary.untrustedDataNotice ? { untrustedDataNotice: summary.untrustedDataNotice } : {}),
-    };
-  }
+  const { services, documentRepo, logger } = deps;
 
   const handlers: RestUseCaseHandlerMap = {
     whoami_scope: async (principal) => ({
@@ -325,7 +235,7 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         tag: args.tag,
         limit: args.limit ?? 25,
       });
-      return { ...(await annotateSearchHitsWithTrust(principal, hits)) };
+      return { ...(await annotateHitsWithTrust(documentRepo, principal, hits, logger)) };
     },
     get_document: async (principal, args) => {
       const document = await services.document.getDocument(principal, args.documentId);
@@ -505,7 +415,7 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         },
         ctx,
       );
-      const annotated = await annotateSearchHitsWithTrust(principal, result.hits);
+      const annotated = await annotateHitsWithTrust(documentRepo, principal, result.hits, logger);
       return {
         ...result,
         ...annotated,
@@ -586,22 +496,8 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
     ): Promise<Record<string, unknown>> {
       const { op, principal, input, signal } = req;
       const rawArgs = input as Record<string, unknown>;
-      const { spaceId: argSpaceId, documentId: argDocumentId, artifactId: argArtifactId } =
-        extractDispatchTargetIds(rawArgs);
-      const mutating = resolveRestOpMutating(op, rawArgs);
-      const sink: AuditSink = req.ctx.auditSink ?? {};
-      const effectiveCtx: ExecutionContext = req.ctx.auditSink
-        ? req.ctx
-        : { ...req.ctx, auditSink: sink };
-      const batchMeta = services.audit.ensureActiveBatchContext(principal, effectiveCtx);
-      const defaultResource = argDocumentId
-        ? `document:${argDocumentId}`
-        : argArtifactId
-          ? `artifact:${argArtifactId}`
-          : argSpaceId
-            ? `space:${argSpaceId}`
-            : `op:${op}`;
-
+      const targetIds = extractAuditTargetIds(rawArgs);
+      const mutating = resolveDynamicMutatingOp(op, rawArgs, MUTATING_REST_OPS.has(op));
       const handler = handlers[op] as (
         p: Principal,
         a: RestUseCaseArgsMap[K],
@@ -609,63 +505,19 @@ export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDis
         s?: AbortSignal,
       ) => Promise<Record<string, unknown>>;
 
-      try {
-        const result = await handler(principal, input, effectiveCtx, signal);
-        if (mutating && !sink.recorded) {
-          sink.recorded = true;
-          await services.audit
-            .recordPrincipalEvent(
-              principal,
-              {
-                transport: effectiveCtx.transport,
-                action: op,
-                resource: sink.resource ?? defaultResource,
-                spaceId: sink.spaceId ?? argSpaceId,
-                documentId: sink.documentId ?? argDocumentId,
-                decision: "allowed",
-                summary: sink.summary ?? `${op} succeeded`,
-                beforeRevisionId: sink.beforeRevisionId ?? null,
-                afterRevisionId: sink.afterRevisionId ?? null,
-                diffPreview: sink.diffPreview ?? null,
-                reversible: sink.reversible ?? false,
-                irreversibleReason: sink.irreversibleReason ?? null,
-                batchId: sink.batchId ?? batchMeta.batchId,
-                executionMode: sink.executionMode ?? batchMeta.executionMode,
-              },
-              effectiveCtx,
-            )
-            .catch(() => {});
-        }
-        return result;
-      } catch (error) {
-        const denied =
-          isInkadeError(error) &&
-          (error.code === "FORBIDDEN" || error.code === "HARD_DELETE_BLOCKED");
-        if ((denied || mutating) && !sink.recorded) {
-          sink.recorded = true;
-          await services.audit
-            .recordPrincipalEvent(
-              principal,
-              {
-                transport: effectiveCtx.transport,
-                action: op,
-                resource: sink.resource ?? defaultResource,
-                spaceId: sink.spaceId ?? argSpaceId,
-                documentId: sink.documentId ?? argDocumentId,
-                decision: denied ? "denied" : "allowed",
-                reason: error instanceof Error ? error.message : String(error),
-                summary: `${op} failed`,
-                reversible: false,
-                irreversibleReason: denied ? "Access denied" : "Operation failed",
-                batchId: sink.batchId ?? batchMeta.batchId,
-                executionMode: sink.executionMode ?? batchMeta.executionMode,
-              },
-              effectiveCtx,
-            )
-            .catch(() => {});
-        }
-        throw error;
-      }
+      return runAuditedUseCase(
+        {
+          auditService: services.audit,
+          principal,
+          action: op,
+          transport: req.ctx.transport,
+          mutating,
+          targetIds,
+          execCtx: req.ctx,
+          logger,
+        },
+        (effectiveCtx) => handler(principal, input, effectiveCtx, signal),
+      );
     },
   };
 }

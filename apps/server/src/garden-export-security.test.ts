@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseHTML } from "linkedom";
-import { renderGardenMarkdownToHtml } from "./services/garden-export.ts";
+import { renderGardenMarkdownToHtml } from "./lib/garden-export/index.ts";
 
 const DANGEROUS_PROTOCOL_TOKENS = [
   "javascript:",

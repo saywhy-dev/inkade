@@ -20,7 +20,6 @@ import type {
   ListDocumentsOptions,
   OutlineRepo,
   SpaceRepo,
-  TransactionRunner,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
@@ -61,71 +60,54 @@ export function resolvePrincipalActorKey(principal: Principal): string {
   return principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`;
 }
 
-export interface SlidingWindowRateLimiterOptions {
-  readonly maxRequests: number;
-  readonly windowMs: number;
-  readonly now?: (() => number) | undefined;
-  readonly message?: string | undefined;
+export function isUnrestrictedAdmin(principal: Principal): boolean {
+  return (
+    principal.scope.permission === "admin" &&
+    principal.scope.spaceIds === "*" &&
+    (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
+    principal.scope.allowedKinds === undefined
+  );
 }
 
-/**
- * Bounded per-key sliding-window rate limiter shared across server security gates.
- */
-export class SlidingWindowRateLimiter {
-  private readonly hitsByKey = new Map<string, number[]>();
-  private maxRequests: number;
-  private windowMs: number;
-  private now: () => number;
-  private readonly message: string;
+export function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]): {
+  readonly spaceIds: SpaceId[] | undefined;
+  readonly allowedKinds: readonly DocumentKind[] | undefined;
+  readonly tagAllowlist: readonly string[] | undefined;
+  readonly isEmpty: boolean;
+} {
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
+  const allowedKinds = principal.scope.allowedKinds;
+  const tagAllowlist = principal.scope.tagAllowlist;
+  const isEmpty =
+    (spaceIds !== undefined && spaceIds.length === 0) ||
+    (allowedKinds !== undefined && allowedKinds.length === 0);
+  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
+}
 
-  constructor(options: SlidingWindowRateLimiterOptions) {
-    this.maxRequests = Math.max(1, options.maxRequests);
-    this.windowMs = Math.max(100, options.windowMs);
-    this.now = options.now ?? (() => Date.now());
-    this.message = options.message ?? "Rate limit exceeded. Please wait before retrying.";
-  }
+export async function loadDocumentMapByIds(
+  documentRepo: DocumentRepo,
+  workspaceId: WorkspaceId,
+  rawDocIds: readonly (DocumentId | null | undefined)[],
+): Promise<Map<DocumentId, DocumentRecord | null>> {
+  const uniqueIds = [...new Set(rawDocIds.filter((id): id is DocumentId => Boolean(id)))];
+  const map = new Map<DocumentId, DocumentRecord | null>();
+  if (uniqueIds.length === 0) return map;
+  await Promise.all(
+    uniqueIds.map(async (docId) => {
+      map.set(docId, await documentRepo.getDocumentById(workspaceId, docId));
+    }),
+  );
+  return map;
+}
 
-  configure(options: {
-    readonly maxRequests?: number | undefined;
-    readonly windowMs?: number | undefined;
-    readonly now?: (() => number) | undefined;
-  }): void {
-    if (options.maxRequests !== undefined) {
-      this.maxRequests = Math.max(1, options.maxRequests);
-    }
-    if (options.windowMs !== undefined) {
-      this.windowMs = Math.max(100, options.windowMs);
-    }
-    if (options.now !== undefined) {
-      this.now = options.now;
-    }
-    this.hitsByKey.clear();
-  }
-
-  consume(key: string): void {
-    const nowMs = this.now();
-    const cutoff = nowMs - this.windowMs;
-    const recent = (this.hitsByKey.get(key) ?? []).filter((ts) => ts >= cutoff);
-
-    if (recent.length >= this.maxRequests) {
-      this.hitsByKey.set(key, recent);
-      throw new InkadeError("RATE_LIMITED", this.message, {
-        limit: this.maxRequests,
-        windowMs: this.windowMs,
-      });
-    }
-
-    recent.push(nowMs);
-    this.hitsByKey.set(key, recent);
-
-    if (this.hitsByKey.size > 2000) {
-      for (const [k, timestamps] of this.hitsByKey) {
-        if (timestamps.every((ts) => ts < cutoff)) {
-          this.hitsByKey.delete(k);
-        }
-      }
-    }
-  }
+export function hasScopeAccess(
+  scope: TokenScope,
+  action: ScopeAction,
+  target: ScopeTarget,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): boolean {
+  return evaluateScopeAccess(scope, action, target, allSpaces).allowed;
 }
 
 export async function loadAuthorizedDocument<A extends ScopeAction>(
@@ -218,28 +200,6 @@ export async function resolveOutlineNodeDocumentId(
 
 export const DEFAULT_SUMMARY_BATCH_SIZE = 200;
 export const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
-
-export function resolveTransactionRunner(
-  explicitTx: TransactionRunner | undefined,
-  ...repos: readonly unknown[]
-): TransactionRunner | undefined {
-  if (explicitTx) return explicitTx;
-  for (const repo of repos) {
-    if (!repo || typeof repo !== "object") continue;
-    const ctx = (repo as { readonly ctx?: unknown }).ctx;
-    if (!ctx || typeof ctx !== "object") continue;
-    const tx = (ctx as { readonly tx?: unknown }).tx;
-    if (
-      tx &&
-      typeof tx === "object" &&
-      typeof (tx as TransactionRunner).runInTx === "function" &&
-      typeof (tx as TransactionRunner).runAtomic === "function"
-    ) {
-      return tx as TransactionRunner;
-    }
-  }
-  return undefined;
-}
 
 export interface IterateDocumentSummaryBatchesOptions
   extends Omit<ListDocumentsOptions, "limit" | "offset"> {
@@ -363,6 +323,7 @@ async function prepareAuthorizedSummaryQuery(
     query.allSpaces ??
     (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
 
+  const scopeFilter = buildScopeFilter(principal, allSpaces);
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   let resolvedSpaceIds: readonly SpaceId[] | undefined;
   if (query.spaceIds !== undefined) {
@@ -374,20 +335,18 @@ async function prepareAuthorizedSummaryQuery(
     resolvedSpaceIds =
       allowedSpaces === "*" || allowedSpaces.has(query.spaceId) ? [query.spaceId] : [];
   } else {
-    resolvedSpaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
+    resolvedSpaceIds = scopeFilter.spaceIds;
   }
 
-  const allowedKinds = principal.scope.allowedKinds;
-  const tagAllowlist = principal.scope.tagAllowlist;
   const isEmpty =
     (resolvedSpaceIds !== undefined && resolvedSpaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
+    scopeFilter.isEmpty;
 
   return {
     allSpaces,
     resolvedSpaceIds,
-    allowedKinds,
-    tagAllowlist,
+    allowedKinds: scopeFilter.allowedKinds,
+    tagAllowlist: scopeFilter.tagAllowlist,
     isEmpty,
   };
 }
@@ -410,13 +369,16 @@ function filterAuthorizedBatch(
   });
 }
 
-export async function scanAuthorizedSummaries(
+async function collectAuthorizedSummaries(
   deps: ListAuthorizedSummariesDeps,
   principal: Principal,
-  query: Omit<ListAuthorizedSummariesQuery, "limit"> = {},
+  query: ListAuthorizedSummariesQuery,
+  options: { readonly detectTruncation: boolean },
 ): Promise<ScanAuthorizedSummariesResult> {
   const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
-  if (prepared.isEmpty) {
+  const explicitLimit =
+    query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
+  if (prepared.isEmpty || explicitLimit === 0) {
     return {
       allSpaces: prepared.allSpaces,
       spaceIds: prepared.resolvedSpaceIds,
@@ -440,15 +402,30 @@ export async function scanAuthorizedSummaries(
       includeTrashed: query.includeTrashed ?? false,
       includeSystem: query.includeSystem ?? false,
       ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
-      ...(query.batchSize !== undefined ? { batchSize: query.batchSize } : {}),
+      batchSize:
+        explicitLimit !== undefined
+          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
+          : query.batchSize,
       ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
-      onTruncated: () => {
-        truncated = true;
-      },
+      ...(options.detectTruncation
+        ? {
+            onTruncated: () => {
+              truncated = true;
+            },
+          }
+        : {}),
     },
   )) {
     const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
     documents.push(...authorized);
+    if (explicitLimit !== undefined && documents.length >= explicitLimit) {
+      return {
+        allSpaces: prepared.allSpaces,
+        spaceIds: prepared.resolvedSpaceIds,
+        documents: documents.slice(0, explicitLimit),
+        truncated,
+      };
+    }
   }
 
   return {
@@ -459,58 +436,24 @@ export async function scanAuthorizedSummaries(
   };
 }
 
+export async function scanAuthorizedSummaries(
+  deps: ListAuthorizedSummariesDeps,
+  principal: Principal,
+  query: Omit<ListAuthorizedSummariesQuery, "limit"> = {},
+): Promise<ScanAuthorizedSummariesResult> {
+  return collectAuthorizedSummaries(deps, principal, query, { detectTruncation: true });
+}
+
 export async function listAuthorizedSummaries(
   deps: ListAuthorizedSummariesDeps,
   principal: Principal,
   query: ListAuthorizedSummariesQuery = {},
 ): Promise<ListAuthorizedSummariesResult> {
-  const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
-  if (prepared.isEmpty || query.limit === 0) {
-    return {
-      allSpaces: prepared.allSpaces,
-      spaceIds: prepared.resolvedSpaceIds,
-      documents: [],
-    };
-  }
-
-  const explicitLimit =
-    query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
-  const documents: DocumentSummary[] = [];
-
-  for await (const batch of iterateDocumentSummaryBatches(
-    deps.documentRepo,
-    principal.workspaceId,
-    {
-      spaceIds: prepared.resolvedSpaceIds,
-      ...(query.kind !== undefined ? { kind: query.kind } : {}),
-      allowedKinds: prepared.allowedKinds,
-      ...(query.tag !== undefined ? { tag: query.tag } : {}),
-      tagAllowlist: prepared.tagAllowlist,
-      ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
-      includeTrashed: query.includeTrashed ?? false,
-      includeSystem: query.includeSystem ?? false,
-      ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
-      batchSize:
-        explicitLimit !== undefined
-          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
-          : query.batchSize,
-      ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
-    },
-  )) {
-    const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
-    documents.push(...authorized);
-    if (explicitLimit !== undefined && documents.length >= explicitLimit) {
-      return {
-        allSpaces: prepared.allSpaces,
-        spaceIds: prepared.resolvedSpaceIds,
-        documents: documents.slice(0, explicitLimit),
-      };
-    }
-  }
-
-  return {
-    allSpaces: prepared.allSpaces,
-    spaceIds: prepared.resolvedSpaceIds,
-    documents,
-  };
+  const { allSpaces, spaceIds, documents } = await collectAuthorizedSummaries(
+    deps,
+    principal,
+    query,
+    { detectTruncation: false },
+  );
+  return { allSpaces, spaceIds, documents };
 }

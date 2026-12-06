@@ -667,6 +667,13 @@ describe("dispatch & companion reply helpers", () => {
     coordinator.dispose();
   });
 
+  it("imports steering primitives cleanly via steering.ts and barrel index.ts", async () => {
+    const steering = await import("./steering.ts");
+    expect(typeof steering.getPendingSteeringNotes).toBe("function");
+    expect(typeof steering.formatSteeringPromptAppendix).toBe("function");
+    expect(typeof steering.deliverPendingSteeringNotes).toBe("function");
+  });
+
   it("formatSteeringPromptAppendix neutralizes tag breakouts, attribute injection, and control chars while keeping newlines", () => {
     expect(formatSteeringPromptAppendix([])).toBe("");
 
@@ -739,5 +746,66 @@ describe("dispatch & companion reply helpers", () => {
     expect((caught as Error).message).toBe("host disconnected");
     expect(storeUpdateCalls).toBe(0);
     expect(getPendingSteeringNotes(binding)).toHaveLength(1);
+  });
+
+  it("sorts equal-mode steering notes chronologically, breaks ties by id/invalid timestamps, and formats queued vs interrupt attributes", () => {
+    const binding = makeBinding({
+      steeringQueue: [
+        {
+          id: asSteeringNoteId("str_q_b"),
+          text: "Tie timestamp b",
+          mode: "queued",
+          createdAt: "2026-11-24T10:02:00.000Z",
+          deliveredAt: null,
+        },
+        {
+          id: asSteeringNoteId("str_q_z"),
+          text: "Earliest timestamp z",
+          mode: "queued",
+          createdAt: "2026-11-24T10:00:00.000Z",
+          deliveredAt: null,
+        },
+        {
+          id: asSteeringNoteId("str_q_a"),
+          text: "Tie timestamp a",
+          mode: "queued",
+          createdAt: "2026-11-24T10:02:00.000Z",
+          deliveredAt: null,
+        },
+      ],
+    });
+    expect(getPendingSteeringNotes(binding).map((n) => n.id)).toEqual([
+      asSteeringNoteId("str_q_z"),
+      asSteeringNoteId("str_q_a"),
+      asSteeringNoteId("str_q_b"),
+    ]);
+
+    const invalidFirst = makeBinding({
+      steeringQueue: [
+        {
+          id: asSteeringNoteId("str_inv_b"),
+          text: "Valid time b",
+          mode: "queued",
+          createdAt: "2026-11-24T10:00:00.000Z",
+          deliveredAt: null,
+        },
+        {
+          id: asSteeringNoteId("str_inv_a"),
+          text: "Invalid time a",
+          mode: "queued",
+          createdAt: "not-iso",
+          deliveredAt: null,
+        },
+      ],
+    });
+    expect(getPendingSteeringNotes(invalidFirst).map((n) => n.id)).toEqual([
+      asSteeringNoteId("str_inv_a"),
+      asSteeringNoteId("str_inv_b"),
+    ]);
+
+    const appendix = formatSteeringPromptAppendix(getPendingSteeringNotes(binding));
+    expect(appendix).toContain('<user_steering_message mode="queued" timestamp="2026-11-24T10:00:00.000Z">');
+    expect(appendix).toContain("[QUEUED]");
+    expect(appendix).not.toContain("[INTERRUPT]");
   });
 });

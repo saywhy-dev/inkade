@@ -261,7 +261,10 @@ describe("useListVirtualizer and virtualized views", () => {
       <TasksView urlState={{ view: "list", group: "all", status: "open" }} />,
       (qc) => {
         qc.setQueryData(inkadeQueryKeys.spaces(false), [SAMPLE_SPACE]);
-        qc.setQueryData(inkadeQueryKeys.tasks({ status: "all", limit: 500 }), tasks);
+        qc.setQueryData([...inkadeQueryKeys.tasks({ status: "all" }), "infinite"], {
+          pages: [{ tasks, total: tasks.length, hasMore: false }],
+          pageParams: [0],
+        });
       },
     );
 

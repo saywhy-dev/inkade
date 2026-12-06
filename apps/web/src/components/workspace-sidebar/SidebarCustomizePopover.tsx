@@ -21,6 +21,7 @@ import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
 import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
 import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
+import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 
 export interface SidebarCustomizePopoverProps {
   readonly sidebarPrefs: UserPreferences["sidebar"];
@@ -35,13 +36,12 @@ export function SidebarCustomizePopover({
   const orderedIds = normalizePrimaryNavOrder(sidebarPrefs.primaryNavOrder);
   const hiddenSet = new Set<PrimaryNavItemId>(sidebarPrefs.hiddenPrimaryNav);
 
-  const navLabels: Readonly<Record<PrimaryNavItemId, string>> = {
-    inbox: t("nav.inbox"),
-    daily: t("nav.dailyToday"),
-    tasks: t("nav.tasks"),
-    library: t("nav.library"),
-    threads: t("nav.threads"),
-  };
+  const navLabels = Object.fromEntries(
+    WORKSPACE_NAV_ITEMS.filter((item) => item.inPrimarySidebar).map((item) => [
+      item.id,
+      t(item.labelKey),
+    ]),
+  ) as Readonly<Record<PrimaryNavItemId, string>>;
 
   const toggleVisibility = (id: PrimaryNavItemId): void => {
     const nextHidden = new Set(hiddenSet);

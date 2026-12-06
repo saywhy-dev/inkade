@@ -15,15 +15,13 @@ import {
   type UpdateThreadBindingInput,
 } from "@inkade/core";
 import fc from "fast-check";
+import { formatSteeringPromptAppendix, getPendingSteeringNotes } from "./steering.ts";
 import {
-  formatSteeringPromptAppendix,
-  getPendingSteeringNotes,
-  ThreadSyncCoordinator,
   truncateAssistantSummary,
   type HostThreadSnapshot,
   type HostThreadTransition,
-  type ThreadBindingStore,
-} from "./thread-sync.ts";
+} from "./thread-sync-patch.ts";
+import { ThreadSyncCoordinator, type ThreadBindingStore } from "./thread-sync.ts";
 
 const PBT_SYNC = { seed: 42, numRuns: 100 } as const;
 const PBT_ASYNC = { seed: 42, numRuns: 100 } as const;

@@ -20,7 +20,7 @@ function getYjsBrowserBundle(): string {
         "--target=browser",
         "--format=esm",
         "--minify",
-        resolve(process.cwd(), "packages/sdk/src/sync-adapter.ts"),
+        resolve(process.cwd(), "packages/sdk/src/sync.ts"),
       ],
       { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     );

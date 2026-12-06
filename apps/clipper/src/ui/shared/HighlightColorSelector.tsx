@@ -1,11 +1,8 @@
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui/primitives";
-import {
-  getHighlightColorLabel,
-  HIGHLIGHT_COLOR_ORDER,
-  HIGHLIGHT_SWATCH_CSS,
-} from "./clipper-ui-helpers.ts";
+import { HIGHLIGHT_COLOR_ORDER, HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
+import { getHighlightColorLabel } from "./clipper-ui-helpers.ts";
 
 export interface HighlightColorSelectorProps {
   readonly value: HighlightColor;

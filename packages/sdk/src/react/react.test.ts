@@ -24,7 +24,12 @@ import {
   waitForCondition,
 } from "../test-helpers.ts";
 import { InkadeSdkProvider } from "./provider.tsx";
-import { inkadeQueries } from "./queries.ts";
+import {
+  applyBaseOptions,
+  inkadeQueries,
+  nullableIdQuery,
+  pickDefinedFields,
+} from "./queries/index.ts";
 import {
   applyInkadeEventToQueryCache,
   pruneStaleAgentTools,
@@ -321,11 +326,12 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       ...inkadeQueryKeys.aiSettings(),
     ]);
 
-    // Nullable publicSite query aligns with "__none__" placeholder rather than ""
+    // Nullable publicSite query uses structured null sentinel rather than "" or "__none__"
     const missingSite = inkadeQueries.publicSite(client, undefined);
-    expect([...missingSite.queryKey]).toEqual([...inkadeQueryKeys.publicSite("__none__")]);
+    expect([...missingSite.queryKey]).toEqual([...inkadeQueryKeys.publicSitePrefix(), null]);
     expect([...inkadeQueries.publicSite(client, "   ").queryKey]).toEqual([
-      ...inkadeQueryKeys.publicSite("__none__"),
+      ...inkadeQueryKeys.publicSitePrefix(),
+      null,
     ]);
     expect([...inkadeQueries.publicSite(client, "docs").queryKey]).toEqual([
       ...inkadeQueryKeys.publicSite("docs"),
@@ -594,6 +600,35 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
       },
     });
     expect(invalidated).toHaveLength(0);
+  });
+
+  test("query helpers forward refetchInterval, drop undefined filter keys, and use null sentinels", () => {
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:3456" });
+    const opts = applyBaseOptions(
+      { enabled: true, staleTime: 5_000, refetchInterval: 2_500 },
+      false,
+    );
+    expect(opts).toEqual({
+      enabled: false,
+      staleTime: 5_000,
+      refetchInterval: 2_500,
+    });
+
+    const filtered = pickDefinedFields(
+      { spaceId: asSpaceId("spc_1"), tag: undefined, pinnedOnly: true },
+      ["spaceId", "tag", "pinnedOnly"],
+    );
+    expect(filtered).toEqual({ spaceId: asSpaceId("spc_1"), pinnedOnly: true });
+    expect("tag" in filtered).toBe(false);
+
+    const pending = nullableIdQuery(
+      undefined,
+      inkadeQueryKeys.spaceSchemaPrefix(),
+      "spaceId is required",
+      (id) => inkadeQueries.spaceSchema(client, id as never),
+    );
+    expect(pending.queryKey).toEqual([...inkadeQueryKeys.spaceSchemaPrefix(), null]);
+    expect(pending.enabled).toBe(false);
   });
 
   test("startInkadeRealtimeSyncSubscription transitions state to fatal and clears activeTools on 403", async () => {

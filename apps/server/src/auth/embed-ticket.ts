@@ -177,11 +177,6 @@ export class EmbedTicketManager {
     return { principal: session.principal, embedSessionId: session.embedSessionId };
   }
 
-  async resolveSessionToken(rawToken: string): Promise<Principal | null> {
-    const details = await this.resolveSessionDetails(rawToken);
-    return details?.principal ?? null;
-  }
-
   resolveSessionById(embedSessionId: string): {
     readonly embedSessionId: string;
     readonly principal: Principal;

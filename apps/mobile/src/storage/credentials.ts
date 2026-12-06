@@ -1,14 +1,20 @@
+import { isEnumValue, normalizeBaseUrl } from "@inkade/core";
+import { normalizeServerBaseUrl } from "../lib/url.ts";
+import { MOBILE_KV_KEYS } from "./keys.ts";
 import { readKvString, removeKvKey, writeKvString, type KvDriver } from "./kv.ts";
 
-export type MobileAuthMode = "token" | "local-auto";
+export const MOBILE_AUTH_MODES = ["token", "local-auto"] as const;
+export type MobileAuthMode = (typeof MOBILE_AUTH_MODES)[number];
+
+export function isMobileAuthMode(value: unknown): value is MobileAuthMode {
+  return isEnumValue(MOBILE_AUTH_MODES, value);
+}
 
 export interface StoredConnectionCredentials {
   readonly baseUrl: string;
   readonly authMode: MobileAuthMode;
   readonly token?: string | undefined;
 }
-
-const CREDENTIALS_STORE_KEY = "inkade.mobile.credentials.v1";
 
 export interface SecureStoreLike {
   getItemAsync(key: string): Promise<string | null>;
@@ -36,23 +42,6 @@ async function resolveSecureStore(): Promise<SecureStoreLike | null> {
   }
 }
 
-export function normalizeServerBaseUrl(raw: string): string | null {
-  const trimmed = raw.trim().replace(/\/+$/, "");
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    return `${parsed.protocol}//${parsed.host}${parsed.pathname === "/" ? "" : parsed.pathname}`.replace(
-      /\/+$/,
-      "",
-    );
-  } catch {
-    return null;
-  }
-}
-
 function parseStoredCredentialsJson(raw: string): StoredConnectionCredentials | null {
   try {
     const data: unknown = JSON.parse(raw);
@@ -61,7 +50,7 @@ function parseStoredCredentialsJson(raw: string): StoredConnectionCredentials | 
     if (typeof obj.baseUrl !== "string") return null;
     const normalized = normalizeServerBaseUrl(obj.baseUrl);
     if (!normalized) return null;
-    if (obj.authMode !== "token" && obj.authMode !== "local-auto") return null;
+    if (!isMobileAuthMode(obj.authMode)) return null;
     const token = typeof obj.token === "string" && obj.token.length > 0 ? obj.token : undefined;
     return {
       baseUrl: normalized,
@@ -89,13 +78,15 @@ export async function loadCredentials(
   const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
     try {
-      raw = await secure.getItemAsync(CREDENTIALS_STORE_KEY);
+      raw = await secure.getItemAsync(MOBILE_KV_KEYS.credentials);
     } catch {
       raw = null;
     }
   }
   if (!raw) {
-    raw = adapters?.kv ? adapters.kv.getItemSync(CREDENTIALS_STORE_KEY) : readKvString(CREDENTIALS_STORE_KEY);
+    raw = adapters?.kv
+      ? adapters.kv.getItemSync(MOBILE_KV_KEYS.credentials)
+      : readKvString(MOBILE_KV_KEYS.credentials);
   }
   if (!raw) return null;
   return parseStoredCredentialsJson(raw);
@@ -106,18 +97,18 @@ export async function saveCredentials(
   adapters?: CredentialsStorageAdapters,
 ): Promise<void> {
   const serialized = JSON.stringify({
-    baseUrl: credentials.baseUrl.replace(/\/+$/, ""),
+    baseUrl: normalizeBaseUrl(credentials.baseUrl),
     authMode: credentials.authMode,
     ...(credentials.token ? { token: credentials.token } : {}),
   });
   const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
     try {
-      await secure.setItemAsync(CREDENTIALS_STORE_KEY, serialized);
+      await secure.setItemAsync(MOBILE_KV_KEYS.credentials, serialized);
       if (adapters?.kv) {
-        adapters.kv.removeItemSync(CREDENTIALS_STORE_KEY);
+        adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
       } else {
-        removeKvKey(CREDENTIALS_STORE_KEY);
+        removeKvKey(MOBILE_KV_KEYS.credentials);
       }
       return;
     } catch {
@@ -125,20 +116,20 @@ export async function saveCredentials(
     }
   }
   if (adapters?.kv) {
-    adapters.kv.setItemSync(CREDENTIALS_STORE_KEY, serialized);
+    adapters.kv.setItemSync(MOBILE_KV_KEYS.credentials, serialized);
   } else {
-    writeKvString(CREDENTIALS_STORE_KEY, serialized);
+    writeKvString(MOBILE_KV_KEYS.credentials, serialized);
   }
 }
 
 export async function clearCredentials(adapters?: CredentialsStorageAdapters): Promise<void> {
   const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
-    await secure.deleteItemAsync(CREDENTIALS_STORE_KEY).catch(() => {});
+    await secure.deleteItemAsync(MOBILE_KV_KEYS.credentials).catch(() => { /* best-effort SecureStore key cleanup */ });
   }
   if (adapters?.kv) {
-    adapters.kv.removeItemSync(CREDENTIALS_STORE_KEY);
+    adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
   } else {
-    removeKvKey(CREDENTIALS_STORE_KEY);
+    removeKvKey(MOBILE_KV_KEYS.credentials);
   }
 }

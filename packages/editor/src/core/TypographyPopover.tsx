@@ -1,14 +1,9 @@
-import type {
-  ReaderFontFamilyPref,
-  ReaderFontSizePref,
-  ReaderMeasurePref,
-  ReaderPaperModePref,
-  ReaderTypographyPrefs,
-} from "@inkade/core";
+import type { ReaderTypographyPrefs } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
 import type React from "react";
 import { Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
+import type { InkadeTranslate, InkadeTranslationKey } from "./editor-formatters.ts";
 
 export type { ReaderTypographyPrefs };
 
@@ -23,6 +18,126 @@ export interface TypographyPopoverProps {
   readonly value: ReaderTypographyPrefs;
   readonly onChange: (next: ReaderTypographyPrefs) => void;
   readonly className?: string | undefined;
+}
+
+interface OptionDescriptor<TId extends string> {
+  readonly id: TId;
+  readonly labelKey: InkadeTranslationKey;
+  readonly previewClass?: string | undefined;
+  readonly swatchClass?: string | undefined;
+}
+
+interface TypographyGroupSpec<K extends keyof ReaderTypographyPrefs> {
+  readonly field: K;
+  readonly labelKey: InkadeTranslationKey;
+  readonly gridClass: string;
+  readonly buttonClass: string;
+  readonly options: readonly OptionDescriptor<ReaderTypographyPrefs[K]>[];
+}
+
+const TYPOGRAPHY_GROUPS: readonly [
+  TypographyGroupSpec<"fontFamily">,
+  TypographyGroupSpec<"fontSize">,
+  TypographyGroupSpec<"measure">,
+  TypographyGroupSpec<"paper">,
+] = [
+  {
+    field: "fontFamily",
+    labelKey: "reader.fontFamilyLabel",
+    gridClass: "grid grid-cols-3 gap-1.5",
+    buttonClass: "flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 text-xs",
+    options: [
+      { id: "sans", labelKey: "reader.fontSans", previewClass: "font-sans" },
+      { id: "serif", labelKey: "reader.fontSerif", previewClass: "font-serif" },
+      { id: "mono", labelKey: "reader.fontMono", previewClass: "font-mono" },
+    ],
+  },
+  {
+    field: "fontSize",
+    labelKey: "reader.fontSizeLabel",
+    gridClass: "grid grid-cols-3 gap-1.5",
+    buttonClass: "px-2 py-1 text-xs",
+    options: [
+      { id: "sm", labelKey: "reader.fontSizeSm" },
+      { id: "base", labelKey: "reader.fontSizeBase" },
+      { id: "lg", labelKey: "reader.fontSizeLg" },
+    ],
+  },
+  {
+    field: "measure",
+    labelKey: "reader.measureLabel",
+    gridClass: "grid grid-cols-2 gap-1.5",
+    buttonClass: "whitespace-nowrap px-2 py-1 text-[11px]",
+    options: [
+      { id: "65ch", labelKey: "reader.measureNarrow" },
+      { id: "72ch", labelKey: "reader.measureMedium" },
+      { id: "88ch", labelKey: "reader.measureWide" },
+      { id: "full", labelKey: "reader.measureFull" },
+    ],
+  },
+  {
+    field: "paper",
+    labelKey: "reader.paperThemeLabel",
+    gridClass: "grid grid-cols-2 gap-1.5",
+    buttonClass: "flex items-center justify-center gap-2 px-2.5 py-1.5 text-xs",
+    options: [
+      {
+        id: "default",
+        labelKey: "reader.paperCrisp",
+        swatchClass: "bg-[#ffffff] border-neutral-300 dark:bg-[#141517] dark:border-neutral-700",
+      },
+      {
+        id: "sepia",
+        labelKey: "reader.paperSepia",
+        swatchClass: "bg-[#fbf8f1] border-[#d8cbb0] dark:bg-[#161411] dark:border-[#4b3e2b]",
+      },
+    ],
+  },
+];
+
+function renderTypographyGroup<K extends keyof ReaderTypographyPrefs>(
+  group: TypographyGroupSpec<K>,
+  value: ReaderTypographyPrefs,
+  onSelect: (field: K, val: ReaderTypographyPrefs[K]) => void,
+  t: InkadeTranslate,
+): React.ReactElement {
+  return (
+    <div className="flex flex-col gap-1.5" key={group.field}>
+      <span className="text-[11px] font-medium text-muted-foreground">{t(group.labelKey)}</span>
+      <div className={group.gridClass}>
+        {group.options.map((opt) => {
+          const active = value[group.field] === opt.id;
+          return (
+            <button
+              aria-pressed={active}
+              className={cn(
+                "rounded-md border transition-colors duration-[var(--duration-quick)]",
+                group.buttonClass,
+                active
+                  ? "border-primary bg-primary/10 font-semibold text-foreground"
+                  : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+              )}
+              key={opt.id}
+              onClick={() => onSelect(group.field, opt.id)}
+              type="button"
+            >
+              {opt.previewClass && (
+                <span className={cn("text-sm leading-none", opt.previewClass)}>
+                  {t("reader.typographySampleGlyph")}
+                </span>
+              )}
+              {opt.swatchClass && (
+                <span className={cn("size-3.5 shrink-0 rounded-full border", opt.swatchClass)} />
+              )}
+              <span className={opt.previewClass ? "whitespace-nowrap text-[11px]" : undefined}>
+                {t(opt.labelKey)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 export function TypographySettingsPanel({
@@ -41,52 +156,6 @@ export function TypographySettingsPanel({
     });
   };
 
-  const fontOptions: ReadonlyArray<{
-    readonly id: ReaderFontFamilyPref;
-    readonly label: string;
-    readonly previewClass: string;
-  }> = [
-    { id: "sans", label: t("reader.fontSans"), previewClass: "font-sans" },
-    { id: "serif", label: t("reader.fontSerif"), previewClass: "font-serif" },
-    { id: "mono", label: t("reader.fontMono"), previewClass: "font-mono" },
-  ];
-
-  const sizeOptions: ReadonlyArray<{
-    readonly id: ReaderFontSizePref;
-    readonly label: string;
-  }> = [
-    { id: "sm", label: t("reader.fontSizeSm") },
-    { id: "base", label: t("reader.fontSizeBase") },
-    { id: "lg", label: t("reader.fontSizeLg") },
-  ];
-
-  const measureOptions: ReadonlyArray<{
-    readonly id: ReaderMeasurePref;
-    readonly label: string;
-  }> = [
-    { id: "65ch", label: t("reader.measureNarrow") },
-    { id: "72ch", label: t("reader.measureMedium") },
-    { id: "88ch", label: t("reader.measureWide") },
-    { id: "full", label: t("reader.measureFull") },
-  ];
-
-  const paperOptions: ReadonlyArray<{
-    readonly id: ReaderPaperModePref;
-    readonly label: string;
-    readonly swatchClass: string;
-  }> = [
-    {
-      id: "default",
-      label: t("reader.paperCrisp"),
-      swatchClass: "bg-[#ffffff] border-neutral-300 dark:bg-[#141517] dark:border-neutral-700",
-    },
-    {
-      id: "sepia",
-      label: t("reader.paperSepia"),
-      swatchClass: "bg-[#fbf8f1] border-[#d8cbb0] dark:bg-[#161411] dark:border-[#4b3e2b]",
-    },
-  ];
-
   return (
     <div className="flex flex-col gap-3.5" data-testid="typography-popover-panel">
       <div className="flex items-center justify-between gap-2 pr-8">
@@ -103,117 +172,10 @@ export function TypographySettingsPanel({
         </Button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("reader.fontFamilyLabel")}
-        </span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {fontOptions.map((opt) => {
-            const active = value.fontFamily === opt.id;
-            return (
-              <button
-                aria-pressed={active}
-                className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 rounded-md border px-2 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
-                  active
-                    ? "border-primary bg-primary/10 font-semibold text-foreground"
-                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                )}
-                key={opt.id}
-                onClick={() => updateField("fontFamily", opt.id)}
-                type="button"
-              >
-                <span className={cn("text-sm leading-none", opt.previewClass)}>
-                  {t("reader.typographySampleGlyph")}
-                </span>
-                <span className="whitespace-nowrap text-[11px]">{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("reader.fontSizeLabel")}
-        </span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {sizeOptions.map((opt) => {
-            const active = value.fontSize === opt.id;
-            return (
-              <button
-                aria-pressed={active}
-                className={cn(
-                  "rounded-md border px-2 py-1 text-xs transition-colors duration-[var(--duration-quick)]",
-                  active
-                    ? "border-primary bg-primary/10 font-semibold text-foreground"
-                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                )}
-                key={opt.id}
-                onClick={() => updateField("fontSize", opt.id)}
-                type="button"
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("reader.measureLabel")}
-        </span>
-        <div className="grid grid-cols-2 gap-1.5">
-          {measureOptions.map((opt) => {
-            const active = value.measure === opt.id;
-            return (
-              <button
-                aria-pressed={active}
-                className={cn(
-                  "whitespace-nowrap rounded-md border px-2 py-1 text-[11px] transition-colors duration-[var(--duration-quick)]",
-                  active
-                    ? "border-primary bg-primary/10 font-semibold text-foreground"
-                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                )}
-                key={opt.id}
-                onClick={() => updateField("measure", opt.id)}
-                type="button"
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {t("reader.paperThemeLabel")}
-        </span>
-        <div className="grid grid-cols-2 gap-1.5">
-          {paperOptions.map((opt) => {
-            const active = value.paper === opt.id;
-            return (
-              <button
-                aria-pressed={active}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors duration-[var(--duration-quick)]",
-                  active
-                    ? "border-primary bg-primary/10 font-semibold text-foreground"
-                    : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
-                )}
-                key={opt.id}
-                onClick={() => updateField("paper", opt.id)}
-                type="button"
-              >
-                <span className={cn("size-3.5 shrink-0 rounded-full border", opt.swatchClass)} />
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {renderTypographyGroup(TYPOGRAPHY_GROUPS[0], value, updateField, t)}
+      {renderTypographyGroup(TYPOGRAPHY_GROUPS[1], value, updateField, t)}
+      {renderTypographyGroup(TYPOGRAPHY_GROUPS[2], value, updateField, t)}
+      {renderTypographyGroup(TYPOGRAPHY_GROUPS[3], value, updateField, t)}
     </div>
   );
 }

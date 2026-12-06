@@ -1,3 +1,4 @@
+import { formatCaptureRoutePath } from "../src/lib/capture-intent.ts";
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 
@@ -20,15 +21,8 @@ export function redirectSystemPath({
   }
 
   switch (action.kind) {
-    case "capture": {
-      const sp = new URLSearchParams();
-      if (action.params.target) sp.set("target", action.params.target);
-      if (action.params.url) sp.set("url", action.params.url);
-      if (action.params.text) sp.set("text", action.params.text);
-      if (action.params.title) sp.set("title", action.params.title);
-      const qs = sp.toString();
-      return qs ? `/capture?${qs}` : "/capture";
-    }
+    case "capture":
+      return formatCaptureRoutePath(action.params);
     case "shell":
       return "/shell";
     case "connect":

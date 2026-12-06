@@ -8,14 +8,13 @@ import type {
   SiteAdapterExecutionContext,
   SiteAdapterResult,
 } from "./dom-utils.ts";
-import { resolveAbsoluteHttpUrl } from "./dom-utils.ts";
+import { isPromiseLike, resolveAbsoluteHttpUrl, safeDomain } from "./dom-utils.ts";
 import { buildDefuddleInstance } from "./extractor-defuddle.ts";
 import {
   extractSchemaTypes,
   finalizeExtractedArticle,
   readDomMediaHints,
   readSchemaOrgFromDom,
-  safeDomain,
 } from "./extractor-meta.ts";
 import type {
   ExtractedArticle,
@@ -33,14 +32,6 @@ export type ExtractionOutcome =
       readonly pending: PendingExtraction;
       readonly defuddle: Defuddle;
     };
-
-function isPromiseLike(value: unknown): value is Promise<unknown> {
-  return Boolean(
-    value &&
-      (value instanceof Promise ||
-        (typeof value === "object" && typeof (value as { then?: unknown }).then === "function")),
-  );
-}
 
 function adapterContext(options: ExtractArticleOptions | undefined): SiteAdapterExecutionContext {
   return {

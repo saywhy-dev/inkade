@@ -137,7 +137,8 @@ describe("@inkade/sdk/react mounted provider, cache isolation & hooks", () => {
         .getQueryCache()
         .getAll()
         .map((q) => q.queryKey);
-      expect(cachedKeys).toContainEqual(["inkade", "public-site", "__none__"]);
+      expect(cachedKeys).toContainEqual(["inkade", "public-site", null]);
+      expect(cachedKeys).not.toContainEqual(["inkade", "public-site", "__none__"]);
       expect(cachedKeys).not.toContainEqual(["inkade", "public-site", ""]);
       expect(requestedUrls).toEqual([]);
 

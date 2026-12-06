@@ -1,5 +1,11 @@
 import { createInterface } from "node:readline";
-import { normalizeHostKind, type HarnessWakeProfile } from "@inkade/core";
+import {
+  normalizeBaseUrl,
+  normalizeHostKind,
+  truncateText,
+  type HarnessWakeProfile,
+} from "@inkade/core";
+import { parseSseDataPayloads } from "@inkade/sdk";
 
 export interface McpBridgeHeaderOptions {
   readonly harnessName: string;
@@ -32,27 +38,6 @@ export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<s
     headers["x-inkade-toolsets"] = options.toolsets;
   }
   return headers;
-}
-
-function extractSseDataLines(rawSse: string): string[] {
-  const payloads: string[] = [];
-  let currentData: string[] = [];
-  for (const line of rawSse.split(/\r?\n/)) {
-    if (line === "") {
-      if (currentData.length > 0) {
-        payloads.push(currentData.join("\n"));
-        currentData = [];
-      }
-      continue;
-    }
-    if (line.startsWith("data:")) {
-      currentData.push(line.slice(5).trimStart());
-    }
-  }
-  if (currentData.length > 0) {
-    payloads.push(currentData.join("\n"));
-  }
-  return payloads;
 }
 
 function buildJsonRpcErrorResponse(rawLine: string, message: string): string | null {
@@ -108,7 +93,7 @@ export async function forwardMcpJsonRpcLine(
   });
 
   try {
-    const res = await fetchFn(`${options.baseUrl.replace(/\/+$/, "")}/mcp`, {
+    const res = await fetchFn(`${normalizeBaseUrl(options.baseUrl)}/mcp`, {
       method: "POST",
       headers,
       body: trimmed,
@@ -122,7 +107,7 @@ export async function forwardMcpJsonRpcLine(
       }
       const errResp = buildJsonRpcErrorResponse(
         trimmed,
-        `Inkade MCP HTTP ${res.status}: ${rawBody.slice(0, 300)}`,
+        `Inkade MCP HTTP ${res.status}: ${truncateText(rawBody, 300, "")}`,
       );
       return {
         responses: errResp ? [errResp] : [],
@@ -136,7 +121,7 @@ export async function forwardMcpJsonRpcLine(
 
     const contentType = res.headers.get("content-type") ?? "";
     if (contentType.includes("text/event-stream")) {
-      const payloads = extractSseDataLines(rawBody).filter((chunk) => chunk.trim().length > 0);
+      const payloads = parseSseDataPayloads(rawBody).filter((chunk) => chunk.trim().length > 0);
       return { responses: payloads, mcpSessionId: nextSessionId };
     }
 

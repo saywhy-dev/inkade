@@ -1,17 +1,46 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
+import { DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS } from "@inkade/sdk/offline";
+import { buildManifestForTarget } from "../../scripts/manifests.ts";
+import {
+  ACCENT_PRESETS,
+  AI_PROVIDERS,
+  AI_PROVIDER_REGISTRY,
+  CLIP_MODES,
+  CLIPPER_READER_FONT_SIZE,
+  clampReaderFontSize,
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_COLOR_ORDER,
+  READER_THEMES,
+  SURFACE_THEMES,
+} from "../shared/clipper-catalog.ts";
+import {
+  ANTI_HOTLINK_CDN_SPECS,
+  ANTI_HOTLINK_HOST_PERMISSIONS,
+  EXTENSION_COMMAND_SPECS,
+} from "../shared/extension-manifest-meta.ts";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
+import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
-  ChromeStorageOfflineBackend,
-  clearOfflineQueue,
+  formatClipperQueueItemAsMarkdown,
+  OFFLINE_ACTION_REGISTRY,
+  VALID_QUEUE_KINDS,
+} from "./offline-action-registry.ts";
+import {
+  buildFailedQueueItemPatch,
+  buildInitialQueueError,
+  capClipperQueueItems,
   countClipperQueueBuckets,
+  formatQueueItemErrorText,
+  isRetryableNetworkError,
+} from "./offline-queue-policy.ts";
+import {
+  clearOfflineQueue,
   discardClipperDeadLetterItem,
   enqueueOfflineAction,
   flushOfflineQueue,
-  formatClipperQueueItemAsMarkdown,
-  isRetryableNetworkError,
   listClipperDeadLetterItems,
   listClipperEvictedItems,
   removeOfflineQueueItem,
@@ -90,7 +119,6 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       payload: {
         title: "Doc Two",
         url: "https://example.com/2",
-        documentId: "doc_2",
         date: "2026-11-24",
       },
     });
@@ -381,7 +409,98 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect((await listClipperDeadLetterItems()).map((item) => item.label)).toEqual(["Dead 3"]);
   });
 
-  test("active queue 100-item exact cap, backend mutation isolation, error serialization, markdown formatting, and backoff bypass", async () => {
+  test("concurrent enqueueOfflineAction + flushOfflineQueue serialize via single-flight mutex without losing writes", async () => {
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "First",
+      payload: { url: "https://example.com/first", tags: [] },
+    });
+
+    let releaseFirstRequest: (() => void) | undefined;
+    const firstRequestStarted = new Promise<void>((resolve) => {
+      releaseFirstRequest = resolve;
+    });
+    let resolveFetch!: () => void;
+    const fetchGate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const slowClient = {
+      clips: {
+        async ingestUrl() {
+          releaseFirstRequest?.();
+          await fetchGate;
+          return { document: { id: "doc_first" } };
+        },
+      },
+    } as unknown as InkadeClient;
+
+    const flushPromise = flushOfflineQueue(slowClient);
+    await firstRequestStarted;
+
+    // Concurrent enqueue while flush is mid-flight waits for the lock before reading & saving.
+    const enqueuePromise = enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Second",
+      payload: { url: "https://example.com/second", tags: [] },
+    });
+    resolveFetch();
+
+    const [flushResult, secondItem] = await Promise.all([flushPromise, enqueuePromise]);
+    expect(flushResult.synced).toBe(1);
+    expect(secondItem.status).toBe("pending");
+    const stored = await loadOfflineQueueItems();
+    expect(stored.map((item) => item.label)).toEqual(["Second"]);
+  });
+
+  test("OFFLINE_ACTION_REGISTRY derives VALID_QUEUE_KINDS and formats errors consistently", async () => {
+    expect([...VALID_QUEUE_KINDS].map(String).sort()).toEqual(
+      Object.keys(OFFLINE_ACTION_REGISTRY).sort(),
+    );
+    const item = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Err",
+      payload: { url: "https://example.com/err" },
+      error: new InkadeApiError(403, "SCOPE_FORBIDDEN", "Space denied"),
+    });
+    expect(item.status).toBe("pending");
+    expect(item.lastError).toMatchObject({ status: 403, code: "SCOPE_FORBIDDEN", message: "Space denied" });
+    expect(formatQueueItemErrorText(item)).toBe("403 · Space denied");
+    expect(formatQueueItemErrorText(item, { includeHttpPrefix: true, includeCode: true })).toBe(
+      "HTTP 403 · SCOPE_FORBIDDEN · Space denied",
+    );
+  });
+
+  test("clipper-catalog AI_PROVIDER_REGISTRY & extension-manifest-meta stay consistent with manifest & DNR rules", () => {
+    expect(CLIP_MODES.map((m) => m.id)).toEqual(["client-dom", "server-ingest"]);
+    expect(READER_THEMES.map((r) => r.id)).toEqual(["light", "sepia", "dark"]);
+    expect(SURFACE_THEMES.map((s) => s.id)).toContain("dark-dimmed");
+    expect(ACCENT_PRESETS.map((a) => a.id)).toContain("terracotta");
+    expect(HIGHLIGHT_COLORS.map((c) => c.id)).toEqual([...HIGHLIGHT_COLOR_ORDER]);
+    expect(clampReaderFontSize(99)).toBe(CLIPPER_READER_FONT_SIZE.max);
+    expect(clampReaderFontSize(5)).toBe(CLIPPER_READER_FONT_SIZE.min);
+    expect(clampReaderFontSize(Number.NaN)).toBe(CLIPPER_READER_FONT_SIZE.default);
+
+    expect(AI_PROVIDERS.map((p) => String(p.id))).toEqual(Object.keys(AI_PROVIDER_REGISTRY));
+    const req = AI_PROVIDER_REGISTRY.anthropic.buildRequest({
+      baseUrl: "https://api.anthropic.com",
+      model: "claude-3-5-haiku-latest",
+      apiKey: "sk-ant",
+      systemText: "sys",
+      userText: "usr",
+    });
+    expect(req.endpoint).toBe("https://api.anthropic.com/v1/messages");
+    expect(AI_PROVIDER_REGISTRY.anthropic.extractText({ content: [{ type: "text", text: "ok" }] })).toBe("ok");
+
+    const chromeManifest = buildManifestForTarget("chrome", "0.1.0");
+    expect(chromeManifest.host_permissions).toEqual([...ANTI_HOTLINK_HOST_PERMISSIONS]);
+    expect(Object.keys(chromeManifest.commands as Record<string, unknown>)).toEqual(
+      EXTENSION_COMMAND_SPECS.map((c) => c.name),
+    );
+    expect(buildAntiHotlinkDnrRules()).toHaveLength(ANTI_HOTLINK_CDN_SPECS.length);
+  });
+
+  test("active queue 100-item exact cap, error serialization, markdown formatting, and backoff bypass", async () => {
     // 1. Exact 100-item active cap: 100 active retained, 101st drops oldest active (and evicted items are not active)
     const hundredActive = Array.from({ length: 100 }, (_, i) => ({
       id: `oq_act_${i}`,
@@ -392,6 +511,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 0,
       status: "pending" as const,
       nextRetryAt: null,
+      lastError: null,
     }));
     const evictedEntry = {
       id: "oq_evicted_1",
@@ -402,6 +522,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 5,
       status: "evicted" as const,
       nextRetryAt: null,
+      lastError: null,
     };
     const deadEntry = {
       id: "oq_dead_1",
@@ -412,6 +533,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 5,
       status: "dead_letter" as const,
       nextRetryAt: null,
+      lastError: null,
     };
     await saveOfflineQueueItems([evictedEntry, deadEntry, ...hundredActive]);
 
@@ -439,7 +561,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(afterOverflow.some((item) => item.id === "oq_act_0")).toBe(false);
     expect(afterOverflow.some((item) => item.id === "oq_evicted_1")).toBe(true);
 
-    // 2. ChromeStorageOfflineBackend listMutations / putMutation / deleteMutation / clearMutations
+    // 2. Non-Error initial error serialization preserves readable structured lastError
     await clearOfflineQueue();
     const ingestItem = await enqueueOfflineAction({
       kind: "ingest-url",
@@ -447,7 +569,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       payload: { url: "https://example.com/keep" },
       error: 42n,
     });
-    expect(ingestItem.lastError).toBe("42");
+    expect(ingestItem.lastError?.message).toBe("42");
 
     const objErrItem = await enqueueOfflineAction({
       kind: "ingest-url",
@@ -455,49 +577,10 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       payload: { url: "https://example.com/obj" },
       error: { code: "E_CUSTOM" },
     });
-    expect(objErrItem.lastError).toBe('{"code":"E_CUSTOM"}');
+    expect(objErrItem.lastError?.message).toBe('{"code":"E_CUSTOM"}');
 
-    const dailyItem = await enqueueOfflineAction({
-      kind: "append-daily",
-      label: "Daily Note",
-      payload: {
-        title: "Daily Link",
-        url: "https://example.com/daily",
-        documentId: "doc_daily_keep",
-        date: "2026-12-01",
-      },
-    });
-    // Mark dailyItem with a future nextRetryAt
-    const loadedForRetry = await loadOfflineQueueItems();
-    const retryAtIso = new Date(FIXED_NOW_MS + 60_000).toISOString();
-    await saveOfflineQueueItems(
-      loadedForRetry.map((it) =>
-        it.id === dailyItem.id ? { ...it, status: "retry_wait" as const, nextRetryAt: retryAtIso } : it,
-      ),
-    );
-
-    const backend = new ChromeStorageOfflineBackend();
-    const mutations = await backend.listMutations();
-    expect(mutations).toHaveLength(1);
-    expect(mutations[0]?.id).toBe(dailyItem.id);
-    expect(mutations[0]?.nextRetryAt).toBe(retryAtIso);
-
-    // putMutation preserves existing append-daily payload (url/documentId) without pendingAppendMeta
-    await backend.putMutation({ ...mutations[0]!, attempts: 2 });
-    const afterPut = (await loadOfflineQueueItems()).find((it) => it.id === dailyItem.id);
-    expect(afterPut?.kind).toBe("append-daily");
-    if (afterPut?.kind === "append-daily") {
-      expect(afterPut.payload.url).toBe("https://example.com/daily");
-      expect(afterPut.payload.documentId).toBe("doc_daily_keep");
-      expect(afterPut.attempts).toBe(2);
-    }
-
-    // deleteMutation deletes ONLY the targeted id
-    await backend.deleteMutation(objErrItem.id);
-    expect((await loadOfflineQueueItems()).map((x) => x.id)).toEqual([ingestItem.id, dailyItem.id]);
-
-    // clearMutations removes ONLY append-daily items, preserving ingest-url
-    await backend.clearMutations();
+    // removeOfflineQueueItem deletes ONLY the targeted id
+    await removeOfflineQueueItem(objErrItem.id);
     expect((await loadOfflineQueueItems()).map((x) => x.id)).toEqual([ingestItem.id]);
 
     // 3. isRetryableNetworkError on plain Error messages and navigator.onLine === false
@@ -559,6 +642,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 0,
       status: "pending",
       nextRetryAt: null,
+      lastError: null,
       payload: {
         spaceId: asSpaceId("spc_1"),
         title: "Clean Clip",
@@ -588,6 +672,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 0,
       status: "pending",
       nextRetryAt: null,
+      lastError: null,
       payload: {
         url: "https://example.com/hl",
         title: "Highlight Title",
@@ -607,10 +692,10 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 0,
       status: "pending",
       nextRetryAt: null,
+      lastError: null,
       payload: {
         title: "Note",
         url: "https://example.com/d",
-        documentId: "doc_1",
         date: "2026-12-01",
       },
     });
@@ -624,6 +709,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
       attempts: 0,
       status: "pending",
       nextRetryAt: null,
+      lastError: null,
       payload: {
         url: "https://example.com/fallback-title",
         tags: [],
@@ -631,5 +717,86 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     });
     expect(ingestFallbackMd).toContain("# https://example.com/fallback-title");
     expect(ingestFallbackMd).not.toContain("- Tags:");
+  });
+
+  test("preserves sibling queue items on single retry success, falls back default dead cap on <= 0, and respects retry_wait cutoff", async () => {
+    const client = {
+      documents: {
+        getDaily: () => Promise.resolve({ document: { id: "doc_daily" } }),
+      },
+      outlineNodes: {
+        create: (input: { documentId: string; contentMarkdown: string }) =>
+          Promise.resolve({ id: "node_1", ...input }),
+      },
+    } as unknown as InkadeClient;
+
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "First",
+      payload: { date: "2026-12-01", title: "A", url: "https://a.test" },
+    });
+    const second = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Second",
+      payload: { date: "2026-12-01", title: "B", url: "https://b.test" },
+    });
+
+    const retried = await retryOfflineQueueItem(client, second.id);
+    expect(retried.synced).toBe(true);
+    expect(retried.remaining).toBe(1);
+    expect(retried.deadLetterCount).toBe(0);
+
+    const remaining = await loadOfflineQueueItems();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]?.label).toBe("First");
+
+    // Backoff at exact boundary `nextRetryAt <= nowMs` is due immediately; default dead cap > 0
+    await saveOfflineQueueItems([
+      {
+        ...remaining[0]!,
+        status: "retry_wait",
+        nextRetryAt: new Date(10_000).toISOString(),
+      },
+    ]);
+    const flushed = await flushOfflineQueue(client, { now: 10_000, maxDeadLetterItems: 0 });
+    expect(flushed.synced).toBe(1);
+    expect(flushed.remaining).toBe(0);
+    expect("deadLetterCount" in flushed).toBe(false);
+
+    // Direct policy edge boundaries
+    expect(buildInitialQueueError(undefined, "2026-12-01T00:00:00.000Z")).toBeNull();
+    expect(buildInitialQueueError(null, "2026-12-01T00:00:00.000Z")).toBeNull();
+    expect(buildInitialQueueError("network timeout", "2026-12-01T00:00:00.000Z")?.message).toContain(
+      "network timeout",
+    );
+
+    const sampleItem = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Policy Check",
+      payload: { url: "https://policy.test", tags: [] },
+    });
+    const plainFail = buildFailedQueueItemPatch(
+      { ...sampleItem, attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 2 },
+      new TypeError("Failed to fetch"),
+      50_000,
+    );
+    expect(plainFail.status).toBe("retry_wait");
+    expect(plainFail.lastError).toBeTruthy();
+    expect("code" in (plainFail.lastError ?? {})).toBe(false);
+
+    const boundaryDead = buildFailedQueueItemPatch(
+      { ...sampleItem, attempts: DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS - 1 },
+      new TypeError("Failed to fetch"),
+      50_000,
+    );
+    expect(boundaryDead.status).toBe("dead_letter");
+    expect(boundaryDead.nextRetryAt).toBeNull();
+
+    expect(
+      formatQueueItemErrorText({ lastError: { message: "", at: "2026-12-01T00:00:00.000Z" } }),
+    ).toBeNull();
+    expect(
+      capClipperQueueItems([boundaryDead], 1).map((item) => item.status),
+    ).toEqual(["dead_letter"]);
   });
 });

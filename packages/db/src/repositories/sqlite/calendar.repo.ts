@@ -12,7 +12,7 @@ import {
 import { calendarEventsCache, calendarSubscriptions } from "../../schema/sqlite.ts";
 import type { CalendarRepo } from "../ports/calendar.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapCalendarEventCacheRow, mapCalendarSubscriptionRow } from "./mappers.ts";
+import { mapCalendarEventCacheRow, mapCalendarSubscriptionRow } from "./mappers/index.ts";
 
 export class SqliteCalendarRepo implements CalendarRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

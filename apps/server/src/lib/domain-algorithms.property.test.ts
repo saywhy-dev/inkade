@@ -14,7 +14,7 @@ import { assembleContextPack, type AssembleContextPackCandidate } from "./contex
 import { resolveWordTargetPath } from "./docx/import-styles.ts";
 import { computeRrfFusion, cosineSimilarity, type RrfEntry } from "./rag.ts";
 import { parseObsidianWikiLinks, rewriteObsidianWikiLinks } from "./wikilink-ast.ts";
-import { buildGardenFilenameMap } from "../services/garden-export.ts";
+import { buildGardenFilenameMap } from "./garden-export/index.ts";
 
 const FC_OPTS = { seed: 42, numRuns: 100 } as const;
 const FC_BPE_OPTS = { seed: 42, numRuns: 80 } as const;

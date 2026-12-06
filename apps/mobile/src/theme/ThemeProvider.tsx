@@ -10,62 +10,14 @@ import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, useColorScheme } from "react-native";
-import { readKvString, writeKvString } from "../storage/kv.ts";
+import { writeKvString } from "../storage/kv.ts";
+import {
+  readAllThemePrefs,
+  THEME_PREF_SPECS,
+  type ThemePrefKey,
+  type ThemePrefsState,
+} from "./theme-prefs.ts";
 import { buildMobileTheme, type MobileTheme, type SurfacePreference } from "./tokens.ts";
-
-const KV_SURFACE = "inkade:mobile:surface";
-const KV_ACCENT = "inkade:mobile:accent";
-const KV_PAPER = "inkade:mobile:paper";
-const KV_FONT = "inkade:mobile:reader-font";
-const KV_FONT_SIZE = "inkade:mobile:reader-font-size";
-const KV_TYPESET = "inkade:mobile:typeset";
-const KV_MOTION_PROFILE = "inkade:mobile:motion-profile";
-
-function readSurfacePref(): SurfacePreference {
-  const raw = readKvString(KV_SURFACE);
-  if (
-    raw === "system" ||
-    raw === "light" ||
-    raw === "light-dimmed" ||
-    raw === "dark" ||
-    raw === "dark-dimmed"
-  ) {
-    return raw;
-  }
-  return "system";
-}
-
-function readAccentPref(): MobileAccentPreset {
-  const raw = readKvString(KV_ACCENT);
-  if (raw === "indigo" || raw === "sage" || raw === "terracotta" || raw === "mono") {
-    return raw;
-  }
-  return "mono";
-}
-
-function readPaperPref(): MobilePaperMode {
-  return readKvString(KV_PAPER) === "sepia" ? "sepia" : "default";
-}
-
-function readFontPref(): MobileReaderFont {
-  return readKvString(KV_FONT) === "serif" ? "serif" : "sans";
-}
-
-function readFontSizePref(): MobileReaderFontSize {
-  const raw = readKvString(KV_FONT_SIZE);
-  if (raw === "sm" || raw === "base" || raw === "lg") return raw;
-  return "base";
-}
-
-function readTypesetPref(): MobileTypesetPreset {
-  const raw = readKvString(KV_TYPESET);
-  if (raw === "compact" || raw === "standard" || raw === "relaxed") return raw;
-  return "standard";
-}
-
-function readMotionProfilePref(): MobileMotionProfile {
-  return readKvString(KV_MOTION_PROFILE) === "reduced-pulse" ? "reduced-pulse" : "comfort";
-}
 
 export interface MobileThemeContextValue {
   readonly theme: MobileTheme;
@@ -87,14 +39,7 @@ export function InkadeMobileThemeProvider({
   readonly children: React.ReactNode;
 }): React.ReactElement {
   const systemScheme = useColorScheme();
-  const [preference, setPreferenceState] = useState<SurfacePreference>(readSurfacePref);
-  const [accentPreset, setAccentState] = useState<MobileAccentPreset>(readAccentPref);
-  const [paperMode, setPaperState] = useState<MobilePaperMode>(readPaperPref);
-  const [readerFont, setFontState] = useState<MobileReaderFont>(readFontPref);
-  const [fontSize, setFontSizeState] = useState<MobileReaderFontSize>(readFontSizePref);
-  const [typesetPreset, setTypesetState] = useState<MobileTypesetPreset>(readTypesetPref);
-  const [motionProfile, setMotionProfileState] =
-    useState<MobileMotionProfile>(readMotionProfilePref);
+  const [prefs, setPrefs] = useState<ThemePrefsState>(readAllThemePrefs);
   const [systemReduceMotion, setSystemReduceMotion] = useState(false);
 
   useEffect(() => {
@@ -103,7 +48,7 @@ export function InkadeMobileThemeProvider({
       .then((enabled) => {
         if (active) setSystemReduceMotion(enabled);
       })
-      .catch(() => {});
+      .catch(() => { /* AccessibilityInfo reduceMotion query unsupported on some platforms */ });
     const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
       setSystemReduceMotion(enabled);
     });
@@ -116,91 +61,52 @@ export function InkadeMobileThemeProvider({
   const theme = useMemo(
     () =>
       buildMobileTheme({
-        preference,
+        preference: prefs.surface,
         systemScheme,
-        accentPreset,
-        paperMode,
-        readerFont,
-        fontSize,
-        typesetPreset,
-        motionProfile,
+        accentPreset: prefs.accent,
+        paperMode: prefs.paper,
+        readerFont: prefs.readerFont,
+        fontSize: prefs.fontSize,
+        typesetPreset: prefs.typeset,
+        motionProfile: prefs.motionProfile,
         systemReduceMotion,
       }),
-    [
-      preference,
-      systemScheme,
-      accentPreset,
-      paperMode,
-      readerFont,
-      fontSize,
-      typesetPreset,
-      motionProfile,
-      systemReduceMotion,
-    ],
+    [prefs, systemScheme, systemReduceMotion],
   );
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(theme.colors.ground).catch(() => {});
+    void SystemUI.setBackgroundColorAsync(theme.colors.ground).catch(() => { /* native root background sync is best-effort */ });
   }, [theme.colors.ground]);
 
-  const setSurfacePreference = useCallback((next: SurfacePreference) => {
-    writeKvString(KV_SURFACE, next);
-    setPreferenceState(next);
-  }, []);
+  const createPrefSetter = useCallback(
+    <K extends ThemePrefKey>(field: K) =>
+      (next: ThemePrefsState[K]) => {
+        writeKvString(THEME_PREF_SPECS[field].key, next);
+        setPrefs((prev) => ({ ...prev, [field]: next }));
+      },
+    [],
+  );
 
-  const setAccentPreset = useCallback((next: MobileAccentPreset) => {
-    writeKvString(KV_ACCENT, next);
-    setAccentState(next);
-  }, []);
-
-  const setPaperMode = useCallback((next: MobilePaperMode) => {
-    writeKvString(KV_PAPER, next);
-    setPaperState(next);
-  }, []);
-
-  const setReaderFont = useCallback((next: MobileReaderFont) => {
-    writeKvString(KV_FONT, next);
-    setFontState(next);
-  }, []);
-
-  const setFontSize = useCallback((next: MobileReaderFontSize) => {
-    writeKvString(KV_FONT_SIZE, next);
-    setFontSizeState(next);
-  }, []);
-
-  const setTypesetPreset = useCallback((next: MobileTypesetPreset) => {
-    writeKvString(KV_TYPESET, next);
-    setTypesetState(next);
-  }, []);
-
-  const setMotionProfile = useCallback((next: MobileMotionProfile) => {
-    writeKvString(KV_MOTION_PROFILE, next);
-    setMotionProfileState(next);
-  }, []);
+  const setters = useMemo(
+    () => ({
+      setSurfacePreference: createPrefSetter("surface"),
+      setAccentPreset: createPrefSetter("accent"),
+      setPaperMode: createPrefSetter("paper"),
+      setReaderFont: createPrefSetter("readerFont"),
+      setFontSize: createPrefSetter("fontSize"),
+      setTypesetPreset: createPrefSetter("typeset"),
+      setMotionProfile: createPrefSetter("motionProfile"),
+    }),
+    [createPrefSetter],
+  );
 
   const value = useMemo<MobileThemeContextValue>(
     () => ({
       theme,
       systemReduceMotion,
-      setSurfacePreference,
-      setAccentPreset,
-      setPaperMode,
-      setReaderFont,
-      setFontSize,
-      setTypesetPreset,
-      setMotionProfile,
+      ...setters,
     }),
-    [
-      theme,
-      systemReduceMotion,
-      setSurfacePreference,
-      setAccentPreset,
-      setPaperMode,
-      setReaderFont,
-      setFontSize,
-      setTypesetPreset,
-      setMotionProfile,
-    ],
+    [theme, systemReduceMotion, setters],
   );
 
   return React.createElement(

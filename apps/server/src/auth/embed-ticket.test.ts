@@ -84,16 +84,16 @@ describe("EmbedTicketManager unit & embed session revocation / userId ownership 
     expect(manager.activeSessionCount).toBe(2);
 
     fakeNow += 5;
-    expect(await manager.resolveSessionToken(s1!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s1!.accessToken)).not.toBeNull();
 
     const t3 = await manager.issueTicket(principal);
     const s3 = await manager.exchangeTicket(t3.ticket);
     expect(s3).not.toBeNull();
     expect(manager.activeSessionCount).toBe(2);
-    expect(await manager.resolveSessionToken(s2!.accessToken)).toBeNull();
+    expect(await manager.resolveSessionDetails(s2!.accessToken)).toBeNull();
     expect(manager.resolveSessionById(s2!.embedSessionId)).toBeNull();
-    expect(await manager.resolveSessionToken(s1!.accessToken)).not.toBeNull();
-    expect(await manager.resolveSessionToken(s3!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s1!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s3!.accessToken)).not.toBeNull();
 
     // 4. Deterministic 0ms session TTL expiry invalidates both ink_emb_ and esid_
     fakeNow += 60_001;
@@ -551,5 +551,29 @@ describe("EmbedTicketManager unit & embed session revocation / userId ownership 
     } finally {
       Date.now = origDateNow;
     }
+  });
+
+  test("unit: capacity eviction clears issued embedSessionId and expired session registry evicts ticket", async () => {
+    let fakeNow = 1_800_000_000_000;
+    const manager = new EmbedTicketManager({
+      ticketTtlMs: 10_000,
+      sessionTtlMs: 20_000,
+      maxTickets: 1,
+      maxSessions: 2,
+      now: () => fakeNow,
+    });
+    const principal = makeOwnerPrincipal({ userId: "usr_embed_evict" });
+
+    const t1 = await manager.issueTicket(principal);
+    expect(manager.resolveSessionById(t1.embedSessionId)?.state).toBe("issued");
+    // Second issue evicts t1 by capacity -> ticket onEvict deletes issued embedSessionId
+    const t2 = await manager.issueTicket(principal);
+    expect(manager.resolveSessionById(t1.embedSessionId)).toBeNull();
+    expect(manager.activeTicketCount).toBe(1);
+
+    // Expiring t2 inside sessionsById deletes its backing ticket hash as well
+    fakeNow += 10_001;
+    expect(manager.resolveSessionById(t2.embedSessionId)).toBeNull();
+    expect(manager.activeTicketCount).toBe(0);
   });
 });

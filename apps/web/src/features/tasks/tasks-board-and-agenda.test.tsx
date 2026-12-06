@@ -31,9 +31,9 @@ import {
 import { makeTestSpace } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
-import { TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
+import { TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
 import { TaskDetailDrawer } from "./TaskDetailDrawer.tsx";
-import { resolveItemScheduledDate, TaskItemCard } from "./TaskItemCard.tsx";
+import { TaskItemCard } from "./TaskItemCard.tsx";
 import { TaskSchedulePopover } from "./TaskSchedulePopover.tsx";
 import { TasksAgendaView } from "./TasksAgendaView.tsx";
 import { TasksBoardView } from "./TasksBoardView.tsx";
@@ -574,8 +574,8 @@ describe("Tasks cards, board, agenda & quick-add behavior", () => {
       scheduledDate: null,
     });
 
-    expect(resolveItemScheduledDate(omittedScheduledDateItem)).toBeNull();
-    expect(resolveItemScheduledDate(explicitNullItem)).toBeNull();
+    expect(omittedScheduledDateItem.node.scheduledDate ?? null).toBeNull();
+    expect(explicitNullItem.node.scheduledDate ?? null).toBeNull();
 
     for (const item of [omittedScheduledDateItem, explicitNullItem]) {
       const html = renderStaticWithProviders(

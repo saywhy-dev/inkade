@@ -51,24 +51,6 @@ export const savedViewFilterSchema = z.object({
 });
 export type SavedViewFilter = z.infer<typeof savedViewFilterSchema>;
 
-export function getSavedViewTarget(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): SavedViewTarget {
-  return view.filter?.target === "tasks" ? "tasks" : "documents";
-}
-
-export function isDocumentSavedView(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): boolean {
-  return getSavedViewTarget(view) === "documents";
-}
-
-export function isTaskSavedView(
-  view: Pick<SavedView, "filter"> | { readonly filter?: SavedViewFilter | undefined },
-): boolean {
-  return getSavedViewTarget(view) === "tasks";
-}
-
 export interface SavedView {
   readonly id: SavedViewId;
   readonly workspaceId: WorkspaceId;

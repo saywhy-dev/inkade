@@ -1,4 +1,4 @@
-import { asSpaceId, type DocumentKind, type Space, type SpaceId } from "@inkade/core";
+import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeSpaces, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
@@ -6,68 +6,26 @@ import {
   Badge,
   Button,
   ConfirmActionDialog,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-  SpaceIcon,
-} from "@inkade/ui";
-import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import type React from "react";
-import { useMemo, useState } from "react";
-import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
-import { getInkadeClient } from "../../lib/api.ts";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import {
   DangerZone,
+  OptionalSelect,
   SettingRow,
   SettingsGroup,
   SettingsSectionHeader,
+  SpaceIcon,
 } from "@inkade/ui";
+import { AddIcon } from "@solar-icons/react/linear/add";
+import { ArchiveIcon } from "@solar-icons/react/linear/archive";
+import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { CreateSpaceDialog } from "../../components/CreateSpaceDialog.tsx";
+import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { flattenSpaceHierarchy } from "../../features/shell/space-hierarchy.ts";
+import { getInkadeClient } from "../../lib/api.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
-
-interface FlattenedSpaceRow {
-  readonly space: Space;
-  readonly depth: number;
-}
-
-function flattenSpaceHierarchy(spaces: readonly Space[]): readonly FlattenedSpaceRow[] {
-  const active = spaces.filter((s) => s.archivedAt === null);
-  const activeIds = new Set(active.map((s) => s.id));
-  const byParent = new Map<string | null, Space[]>();
-
-  for (const space of active) {
-    const parentKey = space.parentId && activeIds.has(space.parentId) ? space.parentId : null;
-    const list = byParent.get(parentKey);
-    if (list) list.push(space);
-    else byParent.set(parentKey, [space]);
-  }
-
-  for (const list of byParent.values()) {
-    list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-  }
-
-  const rows: FlattenedSpaceRow[] = [];
-  const visited = new Set<string>();
-
-  function walk(parentId: string | null, depth: number): void {
-    const children = byParent.get(parentId) ?? [];
-    for (const child of children) {
-      if (visited.has(child.id)) continue;
-      visited.add(child.id);
-      rows.push({ space: child, depth });
-      walk(child.id, depth + 1);
-    }
-  }
-
-  walk(null, 0);
-  return rows;
-}
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
 export function SpacesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -75,20 +33,16 @@ export function SpacesSettings(): React.ReactElement {
   const queryClient = useQueryClient();
 
   const spacesQuery = useInkadeSpaces({ includeArchived: true });
-
   const summaryQuery = useInkadeWorkspaceSummary();
 
   const [spaceDialogOpen, setSpaceDialogOpen] = useState(false);
   const [editingSpaceId, setEditingSpaceId] = useState<SpaceId | null>(null);
-  const [selectedArchiveId, setSelectedArchiveId] = useState<SpaceId | "__none__">("__none__");
+  const [selectedArchiveId, setSelectedArchiveId] = useState<SpaceId | null>(null);
   const [confirmArchiveSpace, setConfirmArchiveSpace] = useState<Space | null>(null);
 
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeRows = useMemo(() => flattenSpaceHierarchy(spaces), [spaces]);
-  const activeSpaces = useMemo(
-    () => activeRows.map((r) => r.space),
-    [activeRows],
-  );
+  const activeSpaces = useMemo(() => activeRows.map((row) => row.space), [activeRows]);
   const archivedSpaces = useMemo(
     () => spaces.filter((s) => s.archivedAt !== null),
     [spaces],
@@ -110,22 +64,21 @@ export function SpacesSettings(): React.ReactElement {
     [spaces, editingSpaceId],
   );
 
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
+  const archiveOptions = useMemo(
+    () => activeSpaces.map((s) => ({ value: s.id, label: s.name })),
+    [activeSpaces],
+  );
 
   const archiveSpaceMutation = useMutation({
     mutationFn: (id: SpaceId) => getInkadeClient().spaces.archive(id),
     onSuccess: (archived) => {
       setConfirmArchiveSpace(null);
-      setSelectedArchiveId("__none__");
+      setSelectedArchiveId(null);
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "spaces"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      showSuccessToast(t("nav.spaceArchived"), archived.name);
+      inkadeNotifier.success(t("nav.spaceArchived"), archived.name);
     },
-    onError: (err) => showErrorToast(t("settings.archiveFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.archiveFailed"), err),
   });
 
   return (
@@ -177,7 +130,7 @@ export function SpacesSettings(): React.ReactElement {
                       {space.defaultKind ? (
                         <Badge size="sm" variant="outline">
                           {t("settings.defaultKindBadge", {
-                            kind: kindLabels[space.defaultKind],
+                            kind: getDocumentKindLabel(space.defaultKind, t),
                           })}
                         </Badge>
                       ) : null}
@@ -237,30 +190,16 @@ export function SpacesSettings(): React.ReactElement {
           title={t("settings.archiveSpaceRowTitle")}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <Select<SpaceId | "__none__">
-              onValueChange={(val) =>
-                setSelectedArchiveId(!val || val === "__none__" ? "__none__" : asSpaceId(val))
-              }
+            <OptionalSelect<SpaceId>
+              className="w-52"
+              emptyLabel={t("settings.selectSpaceToArchive")}
+              onValueChange={setSelectedArchiveId}
+              options={archiveOptions}
+              size="sm"
               value={selectedArchiveId}
-            >
-              <SelectTrigger className="w-52" size="sm">
-                <SelectValue>
-                  {selectedArchiveId === "__none__"
-                    ? t("settings.selectSpaceToArchive")
-                    : (spaceNameById.get(selectedArchiveId) ?? t("settings.selectSpaceToArchive"))}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="__none__">{t("settings.selectSpaceToArchive")}</SelectItem>
-                {activeSpaces.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.name}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
+            />
             <Button
-              disabled={selectedArchiveId === "__none__"}
+              disabled={selectedArchiveId === null}
               onClick={() => {
                 const target = activeSpaces.find((s) => s.id === selectedArchiveId) ?? null;
                 if (target) setConfirmArchiveSpace(target);

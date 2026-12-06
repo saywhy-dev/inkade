@@ -1,4 +1,5 @@
 import type { OutlineNodeId } from "../ids.ts";
+import { normalizeLineEndings } from "../text.ts";
 import type { OutlineBatchOperation } from "../types/outline.ts";
 
 export interface ParsedMarkdownOutlineEntry {
@@ -50,7 +51,7 @@ function stripListAndTodoPrefix(rawLine: string): {
 export function parseIndentedMarkdownToOutlineEntries(
   markdown: string,
 ): ParsedMarkdownOutlineEntry[] {
-  const rawLines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const rawLines = normalizeLineEndings(markdown).split("\n");
   const roots: Array<{
     contentMarkdown: string;
     checked: boolean | null;

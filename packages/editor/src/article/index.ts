@@ -4,7 +4,7 @@ export {
   EditorSurfaceContext,
   useEditorSurface,
   type EditorSurfaceContextValue,
-} from "./context.tsx";
+} from "../core/editor-surface-context.tsx";
 export {
   AdeThreadChipExtension,
   type AdeThreadChipExtensionOptions,
@@ -42,6 +42,7 @@ export {
   normalizeImageUrl,
   sanitizeSerializedMarkdown,
   scoreSlashCommand,
+  unescapeTemplateMustaches,
   type MentionDateCandidate,
 } from "./markdown-utils.ts";
 export type {
@@ -53,5 +54,6 @@ export type {
   MentionDocumentCandidate,
   SlashCommandCategory,
   SlashCommandItem,
+  TriggerCandidate,
   TriggerMatch,
 } from "./types.ts";

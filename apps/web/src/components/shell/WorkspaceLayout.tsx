@@ -1,4 +1,4 @@
-import { asDocumentId, safeDecodeUriComponent, type DocumentRecord, type OutlineNodeId } from "@inkade/core";
+import { type DocumentRecord, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   cn,
@@ -16,12 +16,14 @@ import { useSidebarCollapsed } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData, type WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import { usePersistedPaneWidth } from "../../features/shell/use-persisted-pane-width.ts";
 import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.tsx";
+import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
 import { RouteContentFallback } from "../RouteContentFallback.tsx";
 import { TopHeaderBar } from "../TopHeaderBar.tsx";
 import { RightRailManager } from "./RightRailManager.tsx";
+import { extractRouteEntityIds } from "./route-meta-resolver.ts";
 
 const LazyWorkspaceSplitPane = lazy(() =>
   import("../../features/shell/WorkspaceSplitPane.tsx").then((mod) => ({
@@ -95,6 +97,7 @@ function ConnectedWorkspaceLayout({
   const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
   const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
+  const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
 
   const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
   const splitMode = useWorkspaceTabsStore((s) => s.splitMode);
@@ -107,9 +110,7 @@ function ConnectedWorkspaceLayout({
 
   const inspectorPane = usePersistedPaneWidth({
     pane: "inspector",
-    defaultWidth: 336,
-    minWidth: 300,
-    maxWidth: 460,
+    ...PANE_WIDTH_BOUNDS.inspector,
     side: "right",
   });
 
@@ -139,35 +140,35 @@ function ConnectedWorkspaceLayout({
     (next: boolean) => {
       if (next) {
         setMobileNavOpen(false);
-        useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+        setQuickCaptureOpen(false);
       } else {
         setActiveRightRail(null);
       }
     },
-    [setActiveRightRail, setMobileNavOpen],
+    [setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen],
   );
 
   const handleToggleInspector = useCallback(() => {
     if (!isDesktop && activeRightRail !== "inspector") {
       setMobileNavOpen(false);
-      useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+      setQuickCaptureOpen(false);
     } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== "inspector") {
       closeSplit();
     }
     toggleInspector();
-  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, splitOpen, toggleInspector]);
+  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleInspector]);
 
   const handleToggleRightRail = useCallback(
     (kind: WorkspaceRightRailKind) => {
       if (!isDesktop && activeRightRail !== kind) {
         setMobileNavOpen(false);
-        useWorkspaceShellStore.getState().setQuickCaptureOpen(false);
+        setQuickCaptureOpen(false);
       } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== kind) {
         closeSplit();
       }
       toggleRightRail(kind);
     },
-    [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, splitOpen, toggleRightRail],
+    [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleRightRail],
   );
 
   const hideSidebar = embedConfig.hideSidebar;
@@ -180,19 +181,17 @@ function ConnectedWorkspaceLayout({
   const showDesktopEmbeddedHeader = !hideTopbar && !isSettingsRoute && isMdUp && Boolean(header);
   const showInlineHeader = Boolean(header) && (hideTopbar || !isMdUp);
 
-  const rawDocParam = (
-    matches[matches.length - 1]?.params as Record<string, unknown> | undefined
-  )?.["docId"];
   const primaryDocId =
     routeMeta.tabKind === "doc"
-      ? asDocumentId(
-          safeDecodeUriComponent(
-            typeof rawDocParam === "string"
-              ? rawDocParam
-              : (pathname.slice("/docs/".length).split("/")[0] ?? ""),
-          ),
-        )
+      ? extractRouteEntityIds({ pathname, matches }).docId
       : null;
+
+  let nonManagedPaddingClass = "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-6";
+  if (hideMobileNav) {
+    nonManagedPaddingClass = "pb-4";
+  } else if (isSettingsRoute) {
+    nonManagedPaddingClass = "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
+  }
 
   const mainElement = paneManaged ? (
     <main
@@ -216,11 +215,7 @@ function ConnectedWorkspaceLayout({
         <div
           className={cn(
             "min-h-full",
-            hideMobileNav
-              ? "pb-4"
-              : isSettingsRoute
-                ? "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-0"
-                : "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-6",
+            nonManagedPaddingClass,
           )}
         >
           {children}

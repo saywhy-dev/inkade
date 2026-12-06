@@ -5,7 +5,7 @@ import {
   buildExcerpt,
   collectImageUrlsFromMarkdown,
 } from "./extractor-meta.ts";
-import { pickBestSrcsetCandidate } from "./markdown.ts";
+import { pickBestSrcsetCandidate } from "./dom-utils.ts";
 import { normalizeFilterSegmentForLiquid } from "./templates/filters.ts";
 
 const FC_OPTS = { seed: 42, numRuns: 100 } as const;

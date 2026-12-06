@@ -139,7 +139,9 @@ export class AuditService {
         executionMode: data.executionMode ?? fallbackMode,
       },
       ctx,
-    ).catch(() => {});
+    ).catch((err) => {
+      console.warn("Async audit capture failed:", err);
+    });
   }
 
   /**
@@ -234,69 +236,95 @@ export class AuditService {
       limit: 500,
       offset: 0,
     });
-
-    interface MutableGroup {
-      readonly batchId: AuditBatchId;
-      executionMode: ExecutionMode;
-      readonly tokenId: AuditBatchDigestSummary["tokenId"];
-      readonly tokenName: AuditBatchDigestSummary["tokenName"];
-      createdAt: string;
-      updatedAt: string;
-      readonly documentIds: Set<DocumentId>;
-      mutationCount: number;
-      reversible: boolean;
-      reversedCount: number;
-      readonly summaries: string[];
-    }
-
-    const groups = new Map<string, MutableGroup>();
-    for (const entry of recent) {
-      if (!entry.batchId) continue;
-      if (entry.action === "audit.rollback" || entry.action === "audit.batch_rollback") continue;
-      if (!entry.documentId && !entry.reversible) continue;
-      let grp = groups.get(entry.batchId);
-      if (!grp) {
-        grp = {
-          batchId: entry.batchId,
-          executionMode: entry.executionMode ?? "autonomous",
-          tokenId: entry.tokenId,
-          tokenName: entry.tokenName,
-          createdAt: entry.createdAt,
-          updatedAt: entry.createdAt,
-          documentIds: new Set<DocumentId>(),
-          mutationCount: 0,
-          reversible: false,
-          reversedCount: 0,
-          summaries: [],
-        };
-        groups.set(entry.batchId, grp);
-      }
-      if (entry.createdAt < grp.createdAt) grp.createdAt = entry.createdAt;
-      if (entry.createdAt > grp.updatedAt) grp.updatedAt = entry.createdAt;
-      if (entry.documentId) grp.documentIds.add(entry.documentId);
-      grp.mutationCount += 1;
-      if (entry.reversible && !entry.reversedByAuditId) grp.reversible = true;
-      if (entry.reversedByAuditId) grp.reversedCount += 1;
-      if (entry.summary && grp.summaries.length < 3 && !grp.summaries.includes(entry.summary)) {
-        grp.summaries.push(entry.summary);
-      }
-    }
-
-    return [...groups.values()]
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, Math.max(1, Math.min(limit, 100)))
-      .map((grp) => ({
-        batchId: grp.batchId,
-        executionMode: grp.executionMode,
-        tokenId: grp.tokenId,
-        tokenName: grp.tokenName,
-        createdAt: grp.createdAt,
-        updatedAt: grp.updatedAt,
-        documentIds: [...grp.documentIds],
-        mutationCount: grp.mutationCount,
-        reversible: grp.reversible,
-        reversed: grp.mutationCount > 0 && grp.reversedCount >= grp.mutationCount,
-        summary: grp.summaries.join(" · ") || `${grp.mutationCount} mutations`,
-      }));
+    const cappedLimit = Math.max(1, Math.min(limit, 100));
+    return summarizeRecentAuditBatches(recent, cappedLimit);
   }
+}
+
+interface MutableAuditBatchGroup {
+  readonly batchId: AuditBatchId;
+  executionMode: ExecutionMode;
+  readonly tokenId: AuditBatchDigestSummary["tokenId"];
+  readonly tokenName: AuditBatchDigestSummary["tokenName"];
+  createdAt: string;
+  updatedAt: string;
+  readonly documentIds: Set<DocumentId>;
+  mutationCount: number;
+  reversible: boolean;
+  reversedCount: number;
+  readonly summaries: string[];
+}
+
+function summarizeRecentAuditBatches(
+  recent: readonly AuditLogRecord[],
+  limit: number,
+): AuditBatchDigestSummary[] {
+  const groups = new Map<string, MutableAuditBatchGroup>();
+  for (const entry of recent) {
+    if (!entry.batchId) continue;
+    if (entry.action === "audit.rollback" || entry.action === "audit.batch_rollback") continue;
+    if (!entry.documentId && !entry.reversible) continue;
+    const grp = getOrCreateBatchGroup(groups, entry);
+    accumulateAuditEntryIntoGroup(grp, entry);
+  }
+
+  return [...groups.values()]
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, limit)
+    .map(toBatchDigestSummary);
+}
+
+function getOrCreateBatchGroup(
+  groups: Map<string, MutableAuditBatchGroup>,
+  entry: AuditLogRecord,
+): MutableAuditBatchGroup {
+  const batchId = entry.batchId!;
+  const existing = groups.get(batchId);
+  if (existing) return existing;
+  const created: MutableAuditBatchGroup = {
+    batchId,
+    executionMode: entry.executionMode ?? "autonomous",
+    tokenId: entry.tokenId,
+    tokenName: entry.tokenName,
+    createdAt: entry.createdAt,
+    updatedAt: entry.createdAt,
+    documentIds: new Set<DocumentId>(),
+    mutationCount: 0,
+    reversible: false,
+    reversedCount: 0,
+    summaries: [],
+  };
+  groups.set(batchId, created);
+  return created;
+}
+
+function accumulateAuditEntryIntoGroup(
+  grp: MutableAuditBatchGroup,
+  entry: AuditLogRecord,
+): void {
+  if (entry.createdAt < grp.createdAt) grp.createdAt = entry.createdAt;
+  if (entry.createdAt > grp.updatedAt) grp.updatedAt = entry.createdAt;
+  if (entry.documentId) grp.documentIds.add(entry.documentId);
+  grp.mutationCount += 1;
+  if (entry.reversible && !entry.reversedByAuditId) grp.reversible = true;
+  if (entry.reversedByAuditId) grp.reversedCount += 1;
+  if (entry.summary && grp.summaries.length < 3 && !grp.summaries.includes(entry.summary)) {
+    grp.summaries.push(entry.summary);
+  }
+}
+
+function toBatchDigestSummary(grp: MutableAuditBatchGroup): AuditBatchDigestSummary {
+  return {
+    batchId: grp.batchId,
+    executionMode: grp.executionMode,
+    tokenId: grp.tokenId,
+    tokenName: grp.tokenName,
+    createdAt: grp.createdAt,
+    updatedAt: grp.updatedAt,
+    documentIds: [...grp.documentIds],
+    mutationCount: grp.mutationCount,
+    reversible: grp.reversible,
+    reversed: grp.mutationCount > 0 && grp.reversedCount >= grp.mutationCount,
+    summary: grp.summaries.join(" · ") || `${grp.mutationCount} mutations`,
+  };
 }

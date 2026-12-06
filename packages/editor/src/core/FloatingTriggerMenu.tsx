@@ -92,7 +92,9 @@ export function FloatingTriggerMenu({
 }: FloatingTriggerMenuProps): React.ReactElement | null {
   const floatingRef = useRef<HTMLDivElement>(null);
   const anchorRectRef = useRef<DOMRect | null>(anchorRect);
-  anchorRectRef.current = anchorRect;
+  useLayoutEffect(() => {
+    anchorRectRef.current = anchorRect;
+  });
   const [coords, setCoords] = useState<{ readonly x: number; readonly y: number } | null>(null);
 
   const left = anchorRect?.left;
@@ -122,7 +124,7 @@ export function FloatingTriggerMenu({
         .then(({ x, y }) => {
           setCoords({ x, y });
         })
-        .catch(() => {});
+        .catch(() => { /* floating positioning aborted on unmount */ });
     };
 
     update();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   asDocumentId,
   asEventId,
@@ -239,7 +239,7 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "comment-threads"]));
   });
 
-  test("no module but query-keys.ts writes a raw invalidation (comment- and string-safe lexical check)", () => {
+  test("no module but query-keys.ts writes a raw invalidation or __none__ query sentinel (comment- and string-safe lexical check)", () => {
     // Sanity-check that comments/strings do not trigger false positives while real calls do.
     expect(
       hasRawInvalidationCall(
@@ -250,10 +250,21 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
       hasRawInvalidationCall(`queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });`),
     ).toEqual({ rawInvalidateQueries: true, rawAllPrefix: true });
 
-    for (const relative of ["./mutations.ts", "./realtime.ts"]) {
-      const result = hasRawInvalidationCall(readSource(relative));
+    const reactFiles = [
+      "./realtime.ts",
+      ...readdirSync(new URL("./mutations/", import.meta.url))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => `./mutations/${f}`),
+      ...readdirSync(new URL("./queries/", import.meta.url))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => `./queries/${f}`),
+    ];
+    for (const relative of reactFiles) {
+      const source = readSource(relative);
+      const result = hasRawInvalidationCall(source);
       expect(result.rawInvalidateQueries).toBe(false);
       expect(result.rawAllPrefix).toBe(false);
+      expect(source.includes('"__none__"')).toBe(false);
     }
   });
 });

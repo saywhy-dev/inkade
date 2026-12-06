@@ -5,10 +5,8 @@ import { unzipSync } from "fflate";
 import type { InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
-import {
-  buildBetterAuthTrustedOrigins,
-  isPlaceholderAuthSecret,
-} from "./auth/better-auth.ts";
+import { isPlaceholderAuthSecret } from "./auth/better-auth.ts";
+import { buildBetterAuthTrustedOrigins } from "./auth/origin-policy.ts";
 import {
   cleanupAllTestServers,
   startTestServer as startSharedTestServer,

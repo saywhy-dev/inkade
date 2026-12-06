@@ -1,4 +1,5 @@
-const CJK_CHAR_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/;
+import { CJK_CHAR_REGEX } from "./text.ts";
+
 const CJK_RUN_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/g;
 const LATIN_WORD_REGEX = /[a-zA-Z0-9_]+/g;
 

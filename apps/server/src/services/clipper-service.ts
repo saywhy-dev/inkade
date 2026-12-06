@@ -8,14 +8,14 @@ import {
   type DocumentRecord,
   type IngestClipUrlInput,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type DocumentRepo,
-  type RevisionLinkRepo,
-  type SpaceRepo,
-  type ThreadBindingRepo,
+import type {
+  DocumentRepo,
+  RevisionLinkRepo,
+  SpaceRepo,
+  ThreadBindingRepo,
 } from "@inkade/db";
 import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
+import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
 import {
   assertSafeExternalUrl,
   defaultDnsResolver,
@@ -81,7 +81,7 @@ export class ClipperService {
     });
 
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel().catch(() => { /* best-effort response drain on HTTP error */ });
       throw new InkadeError(
         "VALIDATION_ERROR",
         `Failed to fetch URL (${response.status} ${response.statusText})`,
@@ -178,15 +178,12 @@ export class ClipperService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const targetSpace =
-      (input.spaceId ? allSpaces.find((s) => s.id === input.spaceId) : undefined) ??
-      allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.inbox && s.archivedAt === null) ??
-      allSpaces.find((s) => s.slug === "inbox" && s.archivedAt === null) ??
-      allSpaces.find((s) => s.archivedAt === null);
-
-    if (!targetSpace) {
-      throw new InkadeError("NOT_FOUND", "Target space for web clip not found");
-    }
+    const targetSpace = resolveTargetSpaceOrThrow(allSpaces, {
+      preferredSpaceId: input.spaceId,
+      allowArchivedPreferred: true,
+      preferredPresets: ["inbox"],
+      notFoundMessage: "Target space for web clip not found",
+    });
 
     const tags = input.tags ?? [];
     assertScope(
@@ -238,8 +235,8 @@ export class ClipperService {
             extractorLabel = "tier2-renderer";
           }
         }
-      } catch {
-        // Keep Tier 1 output if Tier 2 renderer fails
+      } catch (err) {
+        this.deps.logger?.warn({ err, url: fetched.finalUrl }, "Tier 2 clipper renderer fallback");
       }
     }
 
@@ -320,8 +317,8 @@ export class ClipperService {
           });
           mirroredReplacements.set(imgUrl, uploaded.downloadUrl);
           mirroredImages++;
-        } catch {
-          // Keep original URL if image mirroring fails or is blocked by SSRF
+        } catch (err) {
+          this.deps.logger?.warn({ err, imgUrl, documentId: doc.id }, "Clip image mirror skipped");
         }
       }
 

@@ -1,0 +1,150 @@
+import {
+  evaluateScopeAccess,
+  rewriteWikilinksTitle,
+  type DocumentId,
+  type DocumentRecord,
+  type Space,
+} from "@inkade/core";
+import type { Principal } from "../../types.ts";
+import { isUnrestrictedAdmin as checkUnrestrictedAdmin } from "../scope-guard.ts";
+import type { DocumentServiceDeps } from "./types.ts";
+
+async function syncOutlineBacklinkNodes(
+  deps: Pick<DocumentServiceDeps, "repos">,
+  principal: Principal,
+  srcDoc: DocumentRecord,
+  latestVersion: number,
+  oldTitle: string,
+  oldSlug: string,
+  newTitle: string,
+  changeSummary: string,
+  now: string,
+): Promise<boolean> {
+  const srcNodes = await deps.repos.outlineRepo.listOutlineNodes(srcDoc.id);
+  let outlineChanged = false;
+  for (const node of srcNodes) {
+    const contentRewrite = rewriteWikilinksTitle(node.contentMarkdown, oldTitle, oldSlug, newTitle);
+    const prevNoteMd = node.noteMarkdown ?? "";
+    const noteRewrite = prevNoteMd
+      ? rewriteWikilinksTitle(prevNoteMd, oldTitle, oldSlug, newTitle)
+      : { markdown: "", changed: false };
+    if (!contentRewrite.changed && !noteRewrite.changed) {
+      continue;
+    }
+    if (!outlineChanged) {
+      await deps.repos.revisionLinkRepo.ensureOutlineBaselineRevision(
+        { id: srcDoc.id, version: latestVersion, createdAt: srcDoc.createdAt },
+        now,
+      );
+      outlineChanged = true;
+    }
+    await deps.repos.outlineRepo.updateOutlineNode(
+      principal.workspaceId,
+      srcDoc.id,
+      node.id,
+      {
+        ...(contentRewrite.changed ? { contentMarkdown: contentRewrite.markdown } : {}),
+        ...(noteRewrite.changed ? { noteMarkdown: noteRewrite.markdown } : {}),
+      },
+      { recordRevision: false, timestamp: now },
+    );
+  }
+
+  if (outlineChanged) {
+    await deps.repos.revisionLinkRepo.recordOutlinePostMutationRevision({
+      documentId: srcDoc.id,
+      currentVersion: latestVersion,
+      actorType: principal.actorType,
+      actorId: principal.actorId,
+      changeSummary,
+      ts: now,
+    });
+  }
+  return outlineChanged;
+}
+
+export async function syncRenamedDocumentBacklinks(
+  deps: Pick<DocumentServiceDeps, "repos">,
+  principal: Principal,
+  documentId: DocumentId,
+  current: DocumentRecord,
+  newTitle: string,
+  allSpaces: readonly Space[],
+): Promise<DocumentRecord[]> {
+  const candidateSrcIds = await deps.repos.revisionLinkRepo.listIncomingLinkSourceDocIds(
+    principal.workspaceId,
+    documentId,
+    current.title,
+  );
+  const now = new Date().toISOString();
+  const isUnrestrictedAdmin = checkUnrestrictedAdmin(principal);
+
+  const touchedSources: DocumentRecord[] = [];
+  for (const srcId of candidateSrcIds) {
+    if (srcId === documentId) continue;
+    const srcDoc = await deps.repos.documentRepo.getDocumentById(principal.workspaceId, srcId);
+    if (!srcDoc || srcDoc.trashedAt !== null) continue;
+    if (
+      !isUnrestrictedAdmin &&
+      !evaluateScopeAccess(
+        principal.scope,
+        "write",
+        { spaceId: srcDoc.spaceId, kind: srcDoc.kind, tags: srcDoc.tags },
+        allSpaces,
+      ).allowed
+    ) {
+      continue;
+    }
+
+    let srcModified = false;
+    let latestVersion = srcDoc.version;
+    const changeSummary = `Synced wikilink title "${current.title}" -> "${newTitle}"`;
+
+    if (srcDoc.contentMarkdown) {
+      const rewriteRes = rewriteWikilinksTitle(
+        srcDoc.contentMarkdown,
+        current.title,
+        current.slug,
+        newTitle,
+      );
+      if (rewriteRes.changed && rewriteRes.markdown !== srcDoc.contentMarkdown) {
+        const updatedSrc = await deps.repos.documentRepo.updateDocument(
+          principal.workspaceId,
+          srcDoc.id,
+          {
+            contentMarkdown: rewriteRes.markdown,
+            changeSummary,
+            unreadAgentUpdate: srcDoc.unreadAgentUpdate,
+          },
+          { actorType: principal.actorType, actorId: principal.actorId },
+        );
+        latestVersion = updatedSrc.version;
+        srcModified = true;
+      }
+    }
+
+    if (srcDoc.kind === "outline") {
+      const outlineChanged = await syncOutlineBacklinkNodes(
+        deps,
+        principal,
+        srcDoc,
+        latestVersion,
+        current.title,
+        current.slug,
+        newTitle,
+        changeSummary,
+        now,
+      );
+      if (outlineChanged) srcModified = true;
+    }
+
+    if (srcModified) {
+      const refreshedSrc = await deps.repos.documentRepo.getDocumentById(
+        principal.workspaceId,
+        srcDoc.id,
+      );
+      if (refreshedSrc) touchedSources.push(refreshedSrc);
+    }
+  }
+  return touchedSources;
+}

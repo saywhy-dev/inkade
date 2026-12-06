@@ -11,22 +11,70 @@ import {
 } from "@inkade/ui";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  type ShortcutSurfaceGroup,
+  WORKSPACE_SHORTCUT_SPECS,
+  type WorkspaceShortcutSpec,
+} from "../features/shell/workspace-commands.ts";
 
 export interface GlobalShortcutsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }
 
-interface ShortcutRow {
-  readonly label: string;
-  readonly shortcut: string;
-}
+const SURFACE_GROUP_ORDER: readonly ShortcutSurfaceGroup[] = [
+  "global",
+  "tabs-split",
+  "daily",
+  "inbox",
+  "tasks",
+  "library",
+];
 
-interface ShortcutGroup {
-  readonly id: string;
+type GroupTitleKey =
+  | "nav.shortcutsGroupGlobal"
+  | "tabs.shortcutsGroupTitle"
+  | "nav.shortcutsGroupDaily"
+  | "nav.shortcutsGroupInbox"
+  | "nav.shortcutsGroupTasks"
+  | "nav.shortcutsGroupLibrary";
+
+const SURFACE_GROUP_TITLE_KEYS: Readonly<Record<ShortcutSurfaceGroup, GroupTitleKey>> = {
+  global: "nav.shortcutsGroupGlobal",
+  "tabs-split": "tabs.shortcutsGroupTitle",
+  daily: "nav.shortcutsGroupDaily",
+  inbox: "nav.shortcutsGroupInbox",
+  tasks: "nav.shortcutsGroupTasks",
+  library: "nav.shortcutsGroupLibrary",
+};
+
+const HIDDEN_MODAL_SHORTCUT_IDS = new Set(["esc-settings", "outline-enter", "outline-tab", "outline-shift-tab", "outline-slash", "outline-wikilink", "editor-toggle", "editor-save", "review-next", "review-prev", "review-accept", "review-reject", "review-rollback"]);
+
+function buildShortcutGroups(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): ReadonlyArray<{
+  readonly id: ShortcutSurfaceGroup;
   readonly title: string;
-  readonly items: readonly ShortcutRow[];
+  readonly items: readonly { readonly id: string; readonly label: string; readonly chord: string }[];
+}> {
+  const byGroup = new Map<ShortcutSurfaceGroup, WorkspaceShortcutSpec[]>();
+  for (const group of SURFACE_GROUP_ORDER) {
+    byGroup.set(group, []);
+  }
+  for (const spec of WORKSPACE_SHORTCUT_SPECS) {
+    if (HIDDEN_MODAL_SHORTCUT_IDS.has(spec.id)) continue;
+    byGroup.get(spec.surfaceGroup)?.push(spec);
+  }
+  return SURFACE_GROUP_ORDER.map((groupId) => ({
+    id: groupId,
+    title: t(SURFACE_GROUP_TITLE_KEYS[groupId]),
+    items: (byGroup.get(groupId) ?? []).map((spec) => ({
+      id: spec.id,
+      label: t(spec.labelKey),
+      chord: spec.chord,
+    })),
+  })).filter((group) => group.items.length > 0);
 }
 
 export function GlobalShortcutsDialog({
@@ -36,107 +84,33 @@ export function GlobalShortcutsDialog({
   const { t } = useInkadeTranslation();
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
-    if (!open) {
-      setQuery("");
-    }
-  }, [open]);
-
-  const groups: readonly ShortcutGroup[] = useMemo(
-    () => [
-      {
-        id: "global",
-        title: t("nav.shortcutsGroupGlobal"),
-        items: [
-          { label: t("nav.shortcutCommandPalette"), shortcut: "⌘K" },
-          { label: t("nav.shortcutAskDrawer"), shortcut: "⌘⇧J" },
-          { label: t("nav.shortcutQuickCapture"), shortcut: "C" },
-          { label: t("nav.shortcutOpenShortcuts"), shortcut: "?" },
-          { label: t("nav.shortcutToggleInspector"), shortcut: "⌘." },
-          { label: t("nav.shortcutToggleSidebar"), shortcut: "⌘\\" },
-          { label: t("nav.shortcutOpenSettings"), shortcut: "⌘," },
-          { label: t("nav.shortcutGoDaily"), shortcut: "G D" },
-          { label: t("nav.shortcutGoInbox"), shortcut: "G I" },
-          { label: t("nav.shortcutGoTasks"), shortcut: "G K" },
-          { label: t("nav.shortcutGoLibrary"), shortcut: "G L" },
-          { label: t("graph.shortcutNav"), shortcut: "G G" },
-          { label: t("nav.shortcutGoThreads"), shortcut: "G T" },
-          { label: t("nav.shortcutGoAsk"), shortcut: "G A" },
-          { label: t("nav.shortcutGoConnect"), shortcut: "G C" },
-        ],
-      },
-      {
-        id: "tabs-split",
-        title: t("tabs.shortcutsGroupTitle"),
-        items: [
-          { label: t("tabs.shortcutCloseTab"), shortcut: "⌘W" },
-          { label: t("tabs.shortcutReopenTab"), shortcut: "⌘⇧T" },
-          { label: t("tabs.shortcutSwitchTab"), shortcut: "⌘1–9" },
-          { label: t("tabs.shortcutSplitOpen"), shortcut: "⇧⏎" },
-        ],
-      },
-      {
-        id: "daily",
-        title: t("nav.shortcutsGroupDaily"),
-        items: [
-          { label: t("nav.shortcutDailyFocusRail"), shortcut: "⌘⇧B" },
-          { label: t("nav.shortcutToggleEdit"), shortcut: "E" },
-          { label: t("nav.shortcutReviewHunks"), shortcut: "[ / ]" },
-        ],
-      },
-      {
-        id: "inbox",
-        title: t("nav.shortcutsGroupInbox"),
-        items: [
-          { label: t("nav.shortcutInboxApprove"), shortcut: "J / K · Enter" },
-          { label: t("nav.shortcutInboxSnooze"), shortcut: "H" },
-          { label: t("nav.shortcutInboxUnread"), shortcut: "U" },
-          { label: t("nav.shortcutInboxDismiss"), shortcut: "E" },
-          { label: t("nav.shortcutInboxClearRead"), shortcut: "⇧⌫" },
-        ],
-      },
-      {
-        id: "tasks",
-        title: t("nav.shortcutsGroupTasks"),
-        items: [
-          { label: t("nav.shortcutTasksQuickAdd"), shortcut: "N" },
-          { label: t("nav.shortcutTasksToggleComplete"), shortcut: "Space" },
-          { label: t("nav.shortcutTasksWhen"), shortcut: "S" },
-          { label: t("nav.shortcutTasksDispatch"), shortcut: "D" },
-        ],
-      },
-      {
-        id: "library",
-        title: t("nav.shortcutsGroupLibrary"),
-        items: [
-          { label: t("nav.shortcutLibrarySelectToggle"), shortcut: "X" },
-          { label: t("nav.shortcutLibraryDisplayOptions"), shortcut: "⇧V" },
-        ],
-      },
-    ],
-    [t],
-  );
-
+  const groups = useMemo(() => buildShortcutGroups(t), [t]);
   const normalizedQuery = query.trim().toLowerCase();
+
   const filteredGroups = useMemo(() => {
-    if (!normalizedQuery) {
-      return groups;
-    }
+    if (!normalizedQuery) return groups;
     return groups
       .map((group) => ({
         ...group,
         items: group.items.filter(
           (item) =>
             item.label.toLowerCase().includes(normalizedQuery) ||
-            item.shortcut.toLowerCase().includes(normalizedQuery) ||
+            item.chord.toLowerCase().includes(normalizedQuery) ||
             group.title.toLowerCase().includes(normalizedQuery),
         ),
       }))
       .filter((group) => group.items.length > 0);
   }, [groups, normalizedQuery]);
 
+  const handleOpenChange = (nextOpen: boolean): void => {
+    if (!nextOpen) {
+      setQuery("");
+    }
+    onOpenChange(nextOpen);
+  };
+
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={handleOpenChange} open={open}>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("nav.shortcutsTitle")}</DialogTitle>
@@ -167,12 +141,12 @@ export function GlobalShortcutsDialog({
                     {group.items.map((item) => (
                       <div
                         className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                        key={`${group.id}:${item.shortcut}:${item.label}`}
+                        key={item.id}
                       >
                         <span className="min-w-0 flex-1 truncate text-foreground">
                           {item.label}
                         </span>
-                        <KbdChordGroup className="shrink-0" chord={item.shortcut} />
+                        <KbdChordGroup className="shrink-0" chord={item.chord} />
                       </div>
                     ))}
                   </div>

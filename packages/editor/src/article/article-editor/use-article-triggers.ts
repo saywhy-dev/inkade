@@ -1,15 +1,13 @@
 import type { AdeThreadBinding, SelectionAnchor } from "@inkade/core";
-import type { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import type {
-  BlockRefTriggerItem,
-  MentionTriggerItem,
-} from "../menus/TriggerCommandMenu.tsx";
+import type { InkadeTranslate } from "../../core/editor-formatters.ts";
+import type { TriggerKeyboardState } from "../../core/triggers/useTriggerNavigation.ts";
 import type {
   MentionDocumentCandidate,
   SlashCommandItem,
+  TriggerCandidate,
   TriggerMatch,
 } from "../types.ts";
 import {
@@ -26,18 +24,13 @@ export interface UseArticleTriggersOptions {
   readonly sourceDraft: string;
   readonly bindings: readonly AdeThreadBinding[];
   readonly mentionCandidates: readonly MentionDocumentCandidate[];
-  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly t: InkadeTranslate;
   readonly triggerMatch: TriggerMatch | null;
   readonly setTriggerMatch: (next: TriggerMatch | null) => void;
   readonly triggerMatchRef: React.RefObject<TriggerMatch | null>;
   readonly triggerSelectedIdx: number;
   readonly setTriggerSelectedIdx: (next: number) => void;
-  readonly triggerStateRef: React.RefObject<{
-    match: TriggerMatch | null;
-    itemsCount: number;
-    selectedIdx: number;
-    onSelect: (index: number) => void;
-  }>;
+  readonly triggerStateRef: React.RefObject<TriggerKeyboardState>;
   readonly onOpenImageDialog: () => void;
   readonly onOpenTemplatePicker: () => void;
   readonly onOpenChipPicker: () => void;
@@ -51,6 +44,26 @@ export interface UseArticleTriggersOptions {
     readonly title: string;
     readonly kind: "article" | "outline";
   }) => Promise<{ readonly id: string; readonly title: string } | null>) | undefined;
+}
+
+function replaceRangeWithWikilink(
+  editor: Editor,
+  rangeFrom: number,
+  rangeTo: number,
+  target: string,
+): void {
+  const maxPos = editor.state.doc.content.size;
+  const safeFrom = Math.min(Math.max(0, rangeFrom), maxPos);
+  const safeTo = Math.min(Math.max(safeFrom, rangeTo), maxPos);
+  editor
+    .chain()
+    .focus()
+    .deleteRange({ from: safeFrom, to: safeTo })
+    .insertContent([
+      { type: "inkadeWikilink", attrs: { target } },
+      { type: "text", text: " " },
+    ])
+    .run();
 }
 
 export function useArticleTriggers({
@@ -77,8 +90,15 @@ export function useArticleTriggers({
 }: UseArticleTriggersOptions) {
   const [creatingMentionDoc, setCreatingMentionDoc] = useState(false);
   const creatingMentionRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  // Dismiss floating trigger command menu when clicking outside
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   useEventListener(
     "pointerdown",
     (e: PointerEvent) => {
@@ -122,7 +142,7 @@ export function useArticleTriggers({
     return extractArticleDocToc(mode, sourceDraft, editor);
   }, [editor, mode, sourceDraft, triggerMatch?.kind]);
 
-  const activeTriggerItems = useMemo(
+  const activeTriggerItems = useMemo<readonly TriggerCandidate[]>(
     () =>
       computeArticleTriggerItems({
         triggerMatch,
@@ -148,126 +168,70 @@ export function useArticleTriggers({
         setTriggerMatch(null);
       };
 
-      if (triggerMatch.kind === "mention") {
-        const mentionItem = item as MentionTriggerItem;
-        const { rangeFrom, rangeTo } = triggerMatch;
+      const { rangeFrom, rangeTo } = triggerMatch;
 
-        if (mentionItem.itemKind === "date") {
-          editor
-            .chain()
-            .focus()
-            .deleteRange({ from: rangeFrom, to: rangeTo })
-            .insertContent([
-              { type: "inkadeWikilink", attrs: { target: mentionItem.isoDate } },
-              { type: "text", text: " " },
-            ])
-            .run();
+      switch (item.triggerKind) {
+        case "mention-date":
+          replaceRangeWithWikilink(editor, rangeFrom, rangeTo, item.isoDate);
           clearTrigger();
           return;
-        }
 
-        if (mentionItem.itemKind === "doc") {
-          editor
-            .chain()
-            .focus()
-            .deleteRange({ from: rangeFrom, to: rangeTo })
-            .insertContent([
-              { type: "inkadeWikilink", attrs: { target: mentionItem.title } },
-              { type: "text", text: " " },
-            ])
-            .run();
+        case "mention-doc":
+        case "wikilink":
+          replaceRangeWithWikilink(editor, rangeFrom, rangeTo, item.title);
           clearTrigger();
           return;
-        }
 
-        if (mentionItem.itemKind === "bind-ade") {
+        case "blockref":
+          replaceRangeWithWikilink(editor, rangeFrom, rangeTo, item.label);
+          clearTrigger();
+          return;
+
+        case "slash":
+          editor.chain().focus().deleteRange({ from: rangeFrom, to: rangeTo }).run();
+          item.run();
+          clearTrigger();
+          return;
+
+        case "mention-bind-ade":
           editor.chain().focus().deleteRange({ from: rangeFrom, to: rangeTo }).run();
           clearTrigger();
           if (onBindAdeThread) {
-            onBindAdeThread(mentionItem.query);
+            onBindAdeThread(item.query);
           } else if (onDispatchAde) {
-            onDispatchAde({ anchor: { quote: mentionItem.query || docTitle } });
+            onDispatchAde({ anchor: { quote: item.query || docTitle } });
           }
           return;
-        }
 
-        if (!onCreateLinkedDocument) {
-          editor
-            .chain()
-            .focus()
-            .deleteRange({ from: rangeFrom, to: rangeTo })
-            .insertContent([
-              { type: "inkadeWikilink", attrs: { target: mentionItem.title } },
-              { type: "text", text: " " },
-            ])
-            .run();
-          clearTrigger();
-          return;
-        }
-
-        if (creatingMentionRef.current) return;
-        creatingMentionRef.current = true;
-        setCreatingMentionDoc(true);
-        void (async () => {
-          try {
-            const created = await onCreateLinkedDocument({
-              title: mentionItem.title,
-              kind: mentionItem.docKind,
-            });
-            if (created) {
-              const maxPos = editor.state.doc.content.size;
-              const safeFrom = Math.min(rangeFrom, maxPos);
-              const safeTo = Math.min(rangeTo, maxPos);
-              editor
-                .chain()
-                .focus()
-                .deleteRange({ from: safeFrom, to: safeTo })
-                .insertContent([
-                  { type: "inkadeWikilink", attrs: { target: created.title } },
-                  { type: "text", text: " " },
-                ])
-                .run();
-              clearTrigger();
+        case "mention-create-doc": {
+          if (!onCreateLinkedDocument) {
+            replaceRangeWithWikilink(editor, rangeFrom, rangeTo, item.title);
+            clearTrigger();
+            return;
+          }
+          if (creatingMentionRef.current) return;
+          creatingMentionRef.current = true;
+          setCreatingMentionDoc(true);
+          void (async () => {
+            try {
+              const created = await onCreateLinkedDocument({
+                title: item.title,
+                kind: item.docKind,
+              });
+              if (created && mountedRef.current && !editor.isDestroyed) {
+                replaceRangeWithWikilink(editor, rangeFrom, rangeTo, created.title);
+                clearTrigger();
+              }
+            } finally {
+              creatingMentionRef.current = false;
+              if (mountedRef.current) {
+                setCreatingMentionDoc(false);
+              }
             }
-          } finally {
-            creatingMentionRef.current = false;
-            setCreatingMentionDoc(false);
-          }
-        })();
-        return;
+          })();
+          return;
+        }
       }
-
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: triggerMatch.rangeFrom, to: triggerMatch.rangeTo })
-        .run();
-
-      if (triggerMatch.kind === "slash") {
-        (item as SlashCommandItem).run();
-      } else if (triggerMatch.kind === "wikilink") {
-        const d = item as MentionDocumentCandidate;
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            { type: "inkadeWikilink", attrs: { target: d.title } },
-            { type: "text", text: " " },
-          ])
-          .run();
-      } else {
-        const refItem = item as BlockRefTriggerItem;
-        editor
-          .chain()
-          .focus()
-          .insertContent([
-            { type: "inkadeWikilink", attrs: { target: refItem.label } },
-            { type: "text", text: " " },
-          ])
-          .run();
-      }
-
-      clearTrigger();
     },
     [
       activeTriggerItems,

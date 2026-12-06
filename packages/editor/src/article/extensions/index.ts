@@ -1,9 +1,13 @@
 export { InkadeCalloutExtension } from "./callout.ts";
-export { CALLOUT_KINDS } from "../node-views/CalloutNodeView.tsx";
+export { CALLOUT_KINDS } from "../../markdown/block-specs.ts";
 export { InkadeCodeBlockExtension } from "./code-block.ts";
 export { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
-export { createArticleEditorExtensions, type CreateEditorExtensionsOptions } from "./create-extensions.ts";
-export { InkadeHighlightMark } from "./highlight.ts";
+export {
+  ARTICLE_TYPOGRAPHY_EXTENSION,
+  createArticleEditorExtensions,
+  type CreateEditorExtensionsOptions,
+} from "./create-extensions.ts";
+export { InkadeHighlightMark } from "../../core/extensions/highlight.ts";
 export { InkadeImageExtension } from "./image.ts";
 export { InkadeArtifactExtension } from "./inkade-artifact.ts";
 export { InkadePendingExtension } from "./inkade-pending.ts";
@@ -29,7 +33,7 @@ export {
   stepSearchMatchTransaction,
   type SearchMatchRange,
   type SearchReplacePluginState,
-} from "./search-replace.ts";
+} from "../../core/tiptap-search-bridge.ts";
 export { InkadeSpeakerNoteExtension } from "./speaker-note.ts";
 export { InkadeToggleExtension } from "./toggle.ts";
 export { InkadeWikilinkExtension, type InkadeWikilinkOptions } from "./wikilink.ts";

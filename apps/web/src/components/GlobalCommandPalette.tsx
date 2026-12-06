@@ -1,15 +1,10 @@
 import type { DocumentSummary } from "@inkade/core";
-import { CommandPalette } from "./command-palette/CommandPalette.tsx";
 import type React from "react";
-import { lazy, Suspense } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import { CommandPalette } from "./command-palette/CommandPalette.tsx";
 import { useCommandPaletteActions } from "./command-palette/useCommandPaletteActions.tsx";
 import { useCommandPaletteState } from "./command-palette/useCommandPaletteState.ts";
-
-const LazyDispatchAdeDialog = lazy(() =>
-  import("../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
-    default: mod.DispatchAdeDialog,
-  })),
-);
 
 export interface GlobalCommandPaletteProps {
   readonly open: boolean;
@@ -30,6 +25,9 @@ export function GlobalCommandPalette({
   onQuickCapture,
   onOpenAskDrawer,
 }: GlobalCommandPaletteProps): React.ReactElement {
+  const triggerDailySerendipity = useWorkspaceShellStore((s) => s.triggerDailySerendipity);
+  const [pendingSerendipity, setPendingSerendipity] = useState(false);
+
   const state = useCommandPaletteState({ open, onOpenChange });
   const {
     t,
@@ -40,8 +38,7 @@ export function GlobalCommandPalette({
     debouncedQuery,
     searchMode,
     setSearchMode,
-    dispatchTarget,
-    setDispatchTarget,
+    semanticFallbackError,
     lockedSpace,
     lockedSpaceId,
     setLockedSpaceId,
@@ -72,6 +69,35 @@ export function GlobalCommandPalette({
     handleBackspaceEmpty,
   } = state;
 
+  useEffect(() => {
+    if (!pendingSerendipity || !pathname.startsWith("/daily") || typeof document === "undefined") {
+      return;
+    }
+    const checkMounted = (): boolean => {
+      if (!document.querySelector('[data-testid="daily-body-container"]')) {
+        return false;
+      }
+      setPendingSerendipity(false);
+      triggerDailySerendipity();
+      return true;
+    };
+    if (checkMounted()) return;
+    const observer = new MutationObserver(() => {
+      if (checkMounted()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pathname, pendingSerendipity, triggerDailySerendipity]);
+
+  const handleRequestDailySerendipity = useCallback(() => {
+    if (pathname.startsWith("/daily")) {
+      triggerDailySerendipity();
+      return;
+    }
+    setPendingSerendipity(true);
+    void navigate({ to: "/daily" });
+  }, [navigate, pathname, triggerDailySerendipity]);
+
   const { extraGroups, actions } = useCommandPaletteActions({
     t,
     navigate,
@@ -81,6 +107,7 @@ export function GlobalCommandPalette({
     onNewDocument,
     onQuickCapture,
     onOpenAskDrawer,
+    onRequestDailySerendipity: handleRequestDailySerendipity,
     todoQuickAddText,
     detectedClipUrl,
     parsedLive,
@@ -102,50 +129,44 @@ export function GlobalCommandPalette({
   >[] = filteredRecentDocs;
 
   return (
-    <>
-      <CommandPalette
-        actions={actions}
-        activeFilters={activeFilters}
-        availableTags={availableQuickTags}
-        bypassDocumentFilter={
-          Boolean(lockedSpace) ||
-          Boolean(quickTagFilter) ||
-          parsedLive.hasStructuredFilters ||
-          parsedLive.textQuery.length > 0
-        }
-        extraGroups={extraGroups}
-        filterText={parsedLive.textQuery}
-        hintText={t("command.superSyntaxHint")}
-        loading={debouncedQuery.length > 0 && parsedLive.textQuery.length > 0 && searchQuery.isFetching}
-        onBackspaceEmpty={handleBackspaceEmpty}
-        onDispatchAde={handleDispatchAde}
-        onOpenChange={onOpenChange}
-        onOpenInSplit={handleOpenInSplit}
-        onQueryChange={setQuery}
-        onSearchModeChange={setSearchMode}
-        onSelectDocument={handleSelectDoc}
-        onSelectHit={(hit) => void handleSelectHit(hit)}
-        onTabAction={handleTabAction}
-        onToggleSpace={(spaceId) =>
-          setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))
-        }
-        onToggleTag={(tag) => setQuickTagFilter((prev) => (prev === tag ? null : tag))}
-        open={open}
-        query={query}
-        recentDocuments={recentDocuments}
-        scopeLockChip={scopeLockChip}
-        searchHits={filteredSearchHits}
-        searchMode={searchMode}
-        selectedSpaceId={lockedSpaceId}
-        selectedTag={quickTagFilter}
-        spaces={activeSpaces}
-        urlClipAction={urlClipAction}
-      />
-      {dispatchTarget ? (
-        <Suspense fallback={null}>
-          <LazyDispatchAdeDialog onClose={() => setDispatchTarget(null)} target={dispatchTarget} />
-        </Suspense>
-      ) : null}
-    </>
+    <CommandPalette
+      actions={actions}
+      activeFilters={activeFilters}
+      availableTags={availableQuickTags}
+      bypassDocumentFilter={
+        Boolean(lockedSpace) ||
+        Boolean(quickTagFilter) ||
+        parsedLive.hasStructuredFilters ||
+        parsedLive.textQuery.length > 0
+      }
+      extraGroups={extraGroups}
+      filterText={parsedLive.textQuery}
+      hintText={t("command.superSyntaxHint")}
+      loading={debouncedQuery.length > 0 && parsedLive.textQuery.length > 0 && searchQuery.isFetching}
+      onBackspaceEmpty={handleBackspaceEmpty}
+      onDispatchAde={handleDispatchAde}
+      onOpenChange={onOpenChange}
+      onOpenInSplit={handleOpenInSplit}
+      onQueryChange={setQuery}
+      onSearchModeChange={setSearchMode}
+      onSelectDocument={handleSelectDoc}
+      onSelectHit={(hit) => void handleSelectHit(hit)}
+      onTabAction={handleTabAction}
+      onToggleSpace={(spaceId) =>
+        setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))
+      }
+      onToggleTag={(tag) => setQuickTagFilter((prev) => (prev === tag ? null : tag))}
+      open={open}
+      query={query}
+      recentDocuments={recentDocuments}
+      scopeLockChip={scopeLockChip}
+      searchHits={filteredSearchHits}
+      searchMode={searchMode}
+      semanticFallbackError={semanticFallbackError}
+      selectedSpaceId={lockedSpaceId}
+      selectedTag={quickTagFilter}
+      spaces={activeSpaces}
+      urlClipAction={urlClipAction}
+    />
   );
 }

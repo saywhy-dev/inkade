@@ -12,17 +12,25 @@ export {
   Heading1Icon,
   Heading2Icon,
   Heading3Icon,
+  HOST_BRAND_MAP,
+  HOST_BRAND_REGISTRY,
   HostBrandIcon,
   ImageOffIcon,
+  KNOWN_BRAND_HOST_KINDS,
   ListTreeIcon,
   McpLogo,
+  normalizeHostSlug,
   OpenCodeLogo,
   PiLogo,
+  resolveHostBrand,
   SigmaIcon,
   SlashIcon,
   TerminalPromptIcon,
   WebhookIcon,
   type BrandIconProps,
+  type HostBadgeTone,
+  type HostBrandDescriptor,
+  type HostBrandIconComponent,
   type HostBrandIconProps,
   type SolarCustomIconProps,
 } from "./icons/index.ts";
@@ -30,8 +38,17 @@ export {
 // Utilities & Breakpoints
 export { INKADE_BREAKPOINTS, INKADE_MEDIA_QUERIES } from "./lib/breakpoints.ts";
 export { saveBlob } from "./lib/download.ts";
+export { normalizeTagKey, stripTagPrefix } from "./lib/tag.ts";
+export { useReducedMotion } from "./lib/use-reduced-motion.ts";
 export { useResolvedTheme, type ResolvedUiTheme } from "./lib/use-resolved-theme.ts";
 export { clamp, cn, prefersReducedMotion } from "./lib/utils.ts";
+export {
+  getSemanticHueEntry,
+  SEMANTIC_HUES,
+  SEMANTIC_PALETTE,
+  type SemanticHue,
+  type SemanticPaletteEntry,
+} from "./theme/semantic-palette.ts";
 
 // UI Primitives
 export {
@@ -94,6 +111,7 @@ export {
 } from "./primitives/form.tsx";
 export {
   computeGlideRect,
+  GLIDE_HIGHLIGHT_SUPPRESS_CLASS,
   GlideHighlight,
   type GlideHighlightProps,
   type GlideRect,
@@ -148,34 +166,6 @@ export {
   type SegmentedControlSize,
 } from "./primitives/segmented-control.tsx";
 export { Separator } from "./primitives/index.ts";
-export {
-  Sidebar,
-  SidebarContent,
-  SidebarContext,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupAction,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInput,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuBadge,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSkeleton,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarProvider,
-  SidebarRail,
-  SidebarSeparator,
-  SidebarTrigger,
-  useSidebar,
-  type SidebarContextProps,
-} from "./primitives/sidebar.tsx";
 export { Skeleton } from "./primitives/index.ts";
 export {
   getSpaceColorToken,
@@ -217,7 +207,7 @@ export {
   type TagPillProps,
   type UiDocumentKind,
   type UiHostBadgeTone,
-} from "./primitives/tag-pill.tsx";
+} from "./primitives/index.ts";
 export { Textarea, type TextareaProps } from "./primitives/index.ts";
 export {
   computeElapsedSecondsFromIso,
@@ -387,10 +377,8 @@ export {
   PopoverTrigger,
 } from "./primitives/index.ts";
 export {
-  computeOpticalFadeOpacities,
   findClosestScrollAreaViewport,
   isScrollAreaViewport,
-  type OpticalFadeTone,
   ScrollArea,
   type ScrollAreaProps,
 } from "./primitives/index.ts";
@@ -449,6 +437,8 @@ export {
   type EditorPopoverSurfaceProps,
   EmptyState,
   type EmptyStateProps,
+  FilterSelect,
+  type FilterSelectProps,
   FloatingBulkActionBar,
   type FloatingBulkActionBarProps,
   InlineCallout,
@@ -462,6 +452,9 @@ export {
   type KeyValueRow,
   MonoPreviewBlock,
   type MonoPreviewBlockProps,
+  OptionalSelect,
+  type OptionalSelectProps,
+  type SelectOption,
   SettingRow,
   type SettingRowProps,
   SettingsEmptyCard,
@@ -504,7 +497,7 @@ export {
   type ResizablePanelGroupProps,
   type ResizablePanelProps,
   type ResizablePanelSize,
-} from "./control-ui/adapters/inkade-resizable.ts";
+} from "@ctrl-ui/react/ui/resizable";
 export {
   Timeline,
   TimelineContent,
@@ -518,4 +511,4 @@ export {
   type TimelineState,
   TimelineTitle,
   type TimelineProps,
-} from "./control-ui/adapters/inkade-timeline.ts";
+} from "@ctrl-ui/react/ui/timeline";

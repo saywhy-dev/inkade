@@ -1,3 +1,4 @@
+import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   AdePlatformBadge,
@@ -20,7 +21,7 @@ import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 export interface SidePanelAdeTabProps {
   readonly isConfigured: boolean;
   readonly onDispatchAde: () => void;
-  readonly onOpenDoc: (documentId: string) => void;
+  readonly onOpenDoc: (documentId: DocumentId) => void;
 }
 
 export function SidePanelAdeTab({

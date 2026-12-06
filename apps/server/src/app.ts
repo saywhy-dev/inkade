@@ -1,11 +1,9 @@
-import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
-import { extname, join, resolve, sep } from "node:path";
+import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { isInkadeError } from "@inkade/core";
+import { isInkadeError, type InkadeErrorCode } from "@inkade/core";
 import {
   createSqliteDatabase,
   createSqliteRepositories,
@@ -20,16 +18,17 @@ import {
 } from "./auth/better-auth.ts";
 import { createUseCaseDispatcher } from "./application/dispatcher.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
-import { createPrincipalMiddleware } from "./auth/principal.ts";
 import {
-  resolveForwardedOrigin,
-  sanitizeForwardedPrefix,
-} from "./lib/forwarded-origin.ts";
+  buildCorsOriginAllowlist,
+  isAllowedCorsOrigin,
+  isSameWebSocketOrigin,
+} from "./auth/origin-policy.ts";
+import { createPrincipalMiddleware } from "./auth/principal.ts";
+import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
 import {
-  bindYjsSyncHub,
   parseSyncRouteDocumentId,
   YjsSyncHub,
   type BunWebSocketUpgradeServer,
@@ -39,27 +38,16 @@ import {
   createSandboxIsolationMiddleware,
   registerSandboxHostRoutes,
 } from "./routes/sandbox-host.ts";
+import { registerStaticSpaRoutes } from "./routes/static-spa.ts";
 import { servePublicSiteFeedResponse } from "./routes/v1/bootstrap.ts";
 import { resolveSandboxRuntimeConfig } from "./services/artifact-service.ts";
 import { createInkadeServices, type InkadeServices } from "./services/index.ts";
 import type { CreateInkadeAppOptions, InkadeAppEnv } from "./types.ts";
 
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-  ".woff2": "font/woff2",
-  ".txt": "text/plain; charset=utf-8",
-  ".webmanifest": "application/manifest+json",
-};
+export interface InkadeAppFetch {
+  (req: Request): Promise<Response>;
+  (req: Request, server?: BunWebSocketUpgradeServer): Promise<Response | undefined>;
+}
 
 export interface InkadeAppInstance {
   readonly app: Hono<InkadeAppEnv>;
@@ -70,227 +58,9 @@ export interface InkadeAppInstance {
   readonly services: InkadeServices;
   readonly logger: ServerLogger;
   readonly ready: Promise<void>;
-  readonly fetch: (req: Request, server?: BunWebSocketUpgradeServer) => Promise<Response> | Response;
+  readonly fetch: InkadeAppFetch;
   readonly websocket: ReturnType<YjsSyncHub["createBunWebSocketHandlers"]>;
   close(): void;
-}
-
-const DEFAULT_LOOPBACK_CORS_ORIGINS: readonly string[] = [
-  "http://localhost",
-  "http://localhost:*",
-  "https://localhost",
-  "https://localhost:*",
-  "http://127.0.0.1",
-  "http://127.0.0.1:*",
-  "https://127.0.0.1",
-  "https://127.0.0.1:*",
-  "http://[::1]",
-  "http://[::1]:*",
-  "https://[::1]",
-  "https://[::1]:*",
-];
-
-function parseOriginList(raw?: string): string[] {
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-function canonicalOriginOf(parsed: URL): string | null {
-  if (parsed.username || parsed.password) {
-    return null;
-  }
-  if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-    return parsed.origin;
-  }
-  if (parsed.protocol === "chrome-extension:" || parsed.protocol === "moz-extension:") {
-    if (
-      !parsed.hostname ||
-      parsed.port ||
-      (parsed.pathname !== "" && parsed.pathname !== "/") ||
-      parsed.search ||
-      parsed.hash
-    ) {
-      return null;
-    }
-    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}`;
-  }
-  return null;
-}
-
-function matchesSingleOriginPattern(
-  parsedOrigin: URL,
-  canonicalOrigin: string,
-  rawOrigin: string,
-  rawPattern: string,
-): boolean {
-  const pattern = rawPattern.trim();
-  if (!pattern || pattern === "*" || pattern.toLowerCase() === "null") {
-    return false;
-  }
-
-  // Browser extension origins are only matched when explicitly configured.
-  if (pattern === "chrome-extension://*" || pattern === "moz-extension://*") {
-    const expectedProtocol = pattern.startsWith("chrome-extension://")
-      ? "chrome-extension:"
-      : "moz-extension:";
-    return parsedOrigin.protocol === expectedProtocol && rawOrigin.toLowerCase() === canonicalOrigin;
-  }
-
-  const hasPortWildcard = pattern.endsWith(":*");
-  const basePattern = hasPortWildcard ? pattern.slice(0, -2) : pattern;
-
-  // Handle wildcard subdomains such as https://*.inkade.example or https://*.inkade.example:*
-  const schemeSepIdx = basePattern.indexOf("://");
-  if (schemeSepIdx <= 0) {
-    return false;
-  }
-  const patternScheme = `${basePattern.slice(0, schemeSepIdx).toLowerCase()}:`;
-  if (parsedOrigin.protocol !== patternScheme) {
-    return false;
-  }
-
-  const authority = basePattern.slice(schemeSepIdx + 3);
-  if (!authority || authority.includes("/") || authority.includes("?") || authority.includes("#")) {
-    return false;
-  }
-
-  if (authority.startsWith("*.")) {
-    const rest = authority.slice(2);
-    const colonIdx = rest.lastIndexOf(":");
-    const hasExplicitPort = colonIdx > 0 && /^\d+$/.test(rest.slice(colonIdx + 1));
-    const wildcardDomain = (hasExplicitPort ? rest.slice(0, colonIdx) : rest).toLowerCase();
-    const expectedPort = hasExplicitPort ? rest.slice(colonIdx + 1) : "";
-    if (!wildcardDomain) return false;
-
-    const host = parsedOrigin.hostname.toLowerCase();
-    const dotSuffix = `.${wildcardDomain}`;
-    if (!host.endsWith(dotSuffix) || host.length <= dotSuffix.length) {
-      return false;
-    }
-    if (!hasPortWildcard && parsedOrigin.port !== expectedPort) {
-      return false;
-    }
-    return rawOrigin.toLowerCase() === canonicalOrigin.toLowerCase();
-  }
-
-  try {
-    const parsedPattern = new URL(basePattern);
-    if (parsedPattern.protocol !== parsedOrigin.protocol) {
-      return false;
-    }
-    if (parsedPattern.hostname.toLowerCase() !== parsedOrigin.hostname.toLowerCase()) {
-      return false;
-    }
-    if (!hasPortWildcard && parsedPattern.port !== parsedOrigin.port) {
-      return false;
-    }
-    return rawOrigin.toLowerCase() === canonicalOrigin.toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-export function buildCorsOriginAllowlist(options: {
-  readonly baseURL?: string | undefined;
-  readonly appOrigin?: string | undefined;
-  readonly trustedOrigins?: readonly string[] | undefined;
-  readonly corsOrigins?: readonly string[] | undefined;
-  readonly envCorsOrigins?: string | undefined;
-}): readonly string[] {
-  const result = new Set<string>(DEFAULT_LOOPBACK_CORS_ORIGINS);
-  for (const configuredOrigin of [
-    options.baseURL,
-    options.appOrigin,
-    process.env.INKADE_BASE_URL,
-    process.env.INKADE_APP_ORIGIN,
-  ]) {
-    if (!configuredOrigin) continue;
-    try {
-      const parsed = new URL(configuredOrigin);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        result.add(parsed.origin);
-      }
-    } catch {
-      // Ignore malformed origin config here; auth/sandbox validation handles strict checks.
-    }
-  }
-  for (const origin of options.trustedOrigins ?? []) {
-    if (origin.trim()) result.add(origin.trim());
-  }
-  for (const origin of options.corsOrigins ?? []) {
-    if (origin.trim()) result.add(origin.trim());
-  }
-  for (const origin of parseOriginList(options.envCorsOrigins ?? process.env.INKADE_CORS_ORIGINS)) {
-    result.add(origin);
-  }
-  return [...result];
-}
-
-export function isAllowedCorsOrigin(
-  rawOrigin: string,
-  allowedPatterns: readonly string[],
-): boolean {
-  const trimmed = rawOrigin.trim();
-  if (!trimmed || trimmed.toLowerCase() === "null") {
-    return false;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  const canonical = canonicalOriginOf(parsed);
-  if (!canonical) {
-    return false;
-  }
-  return allowedPatterns.some((pattern) =>
-    matchesSingleOriginPattern(parsed, canonical, trimmed, pattern),
-  );
-}
-
-function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean {
-  const trimmed = rawOrigin.trim();
-  if (!trimmed || trimmed.toLowerCase() === "null") {
-    return false;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  const canonical = canonicalOriginOf(parsed);
-  if (!canonical || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
-    return false;
-  }
-  if (trimmed.toLowerCase() !== canonical.toLowerCase()) {
-    return false;
-  }
-  try {
-    const reqOrigin = new URL(req.url).origin.toLowerCase();
-    if (canonical.toLowerCase() === reqOrigin) {
-      return true;
-    }
-    const forwardedOrigin = resolveForwardedOrigin(req).toLowerCase();
-    return canonical.toLowerCase() === forwardedOrigin;
-  } catch {
-    return false;
-  }
-}
-
-function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
-  const baseHref = prefix ? `${prefix}/` : "/";
-  const injection = `<base href="${baseHref}" /><script>window.__INKADE_BASE_PATH__=${JSON.stringify(prefix)};</script>`;
-  const headMatch = /<head[^>]*>/i.exec(html);
-  if (!headMatch) {
-    return `${injection}${html}`;
-  }
-  const insertAt = headMatch.index + headMatch[0].length;
-  return `${html.slice(0, insertAt)}${injection}${html.slice(insertAt)}`;
 }
 
 export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
@@ -389,10 +159,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     corsOrigins: options.corsOrigins,
   });
 
+  const lastTouchedByTokenId = new Map<string, number>();
   const principalDeps = {
     tokenRuleRepo: repos.tokenRule,
     auth,
     embedTickets,
+    lastTouchedByTokenId,
     defaultWorkspaceId,
     localAutoAuth,
   };
@@ -421,10 +193,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
           reversible: false,
           irreversibleReason: evt.decision === "denied" ? "Access denied" : null,
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          logger.warn({ err, action: evt.action }, "Failed to persist Yjs upgrade audit event");
+        });
     },
   });
-  bindYjsSyncHub(sseHub, yjsHub);
+  const unsubscribeYjsSseRevalidation = yjsHub.observeSseEvents(sseHub);
   const unsubscribeYjsTokenWatcher = services.token.onTokenChanged((tokenId) =>
     yjsHub.revalidatePeers(tokenId),
   );
@@ -509,10 +283,19 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
 
     if (err instanceof HTTPException) {
+      const HTTP_STATUS_CODES: Readonly<Record<number, InkadeErrorCode>> = {
+        400: "VALIDATION_ERROR",
+        401: "UNAUTHORIZED",
+        403: "FORBIDDEN",
+        404: "NOT_FOUND",
+        409: "CONFLICT",
+        429: "RATE_LIMITED",
+      };
+      const code: InkadeErrorCode = HTTP_STATUS_CODES[err.status] ?? "INTERNAL_ERROR";
       return c.json(
         {
           error: {
-            code: err.status === 401 ? "UNAUTHORIZED" : "INTERNAL_ERROR",
+            code,
             message: err.message,
           },
         },
@@ -563,15 +346,18 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const dispatcher = createUseCaseDispatcher({
     services,
     documentRepo: repos.document,
+    logger,
   });
   const apiV1 = createApiV1Router({
     dialect: repos.dialect,
     tokenRuleRepo: repos.tokenRule,
     embedTickets,
     sseHub,
+    yjsHub,
     services,
     dispatcher,
     principalMiddleware,
+    logger,
   });
   app.route("/api/v1", apiV1);
 
@@ -582,102 +368,36 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     sseHub,
     embedTickets,
     configuredBasePath,
+    logger,
   });
   app.all("/mcp", principalMiddleware, handleMcpRequest);
 
   // Canonical Public Digital Garden RSS/Atom feed.
   app.get("/site/:slug/feed.xml", async (c) => {
-    return servePublicSiteFeedResponse(services, c.req.param("slug"), c.req.url);
+    return servePublicSiteFeedResponse(
+      services,
+      c.req.param("slug"),
+      c.req.raw,
+      c.req.header("if-none-match"),
+    );
   });
 
   registerSandboxHostRoutes(app, services, runtimeConfig);
+  registerStaticSpaRoutes(app, {
+    webDistDir: options.webDistDir,
+    configuredBasePath,
+    logger,
+  });
 
-  // Optional static SPA serving for production / single-container deployments.
-  const defaultWebDist = resolve(import.meta.dir, "../../web/dist");
-  const configuredWebDist = options.webDistDir ?? process.env.INKADE_WEB_DIST_DIR;
-  const disableStatic = process.env.INKADE_DISABLE_STATIC === "true";
-  const webDistRaw =
-    configuredWebDist ??
-    (!disableStatic && existsSync(join(defaultWebDist, "index.html"))
-      ? defaultWebDist
-      : undefined);
-
-  if (webDistRaw && existsSync(webDistRaw)) {
-    const webRoot = resolve(webDistRaw);
-    app.get("*", async (c) => {
-      const reqPrefix = sanitizeForwardedPrefix(
-        c.req.header("x-forwarded-prefix") ?? configuredBasePath,
-      );
-      const rawPath = c.req.path;
-      const reqPath =
-        reqPrefix && (rawPath === reqPrefix || rawPath.startsWith(`${reqPrefix}/`))
-          ? rawPath.slice(reqPrefix.length) || "/"
-          : rawPath;
-      if (
-        reqPath.startsWith("/api/") ||
-        reqPath === "/mcp" ||
-        reqPath === "/sandbox" ||
-        reqPath.startsWith("/sandbox/")
-      ) {
-        return c.notFound();
-      }
-      const relative = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
-      const candidate = resolve(webRoot, relative);
-      const isInsideRoot = candidate === webRoot || candidate.startsWith(webRoot + sep);
-      if (!isInsideRoot) {
-        return c.notFound();
-      }
-
-      let targetFile: string | null = null;
-      if (existsSync(candidate)) {
-        const info = await stat(candidate);
-        if (info.isFile()) {
-          targetFile = candidate;
-        }
-      }
-      if (!targetFile && !extname(reqPath)) {
-        targetFile = join(webRoot, "index.html");
-      }
-      if (!targetFile) {
-        return c.notFound();
-      }
-
-      try {
-        const bytes = await readFile(targetFile);
-        const lowerTarget = targetFile.toLowerCase();
-        const contentType =
-          CONTENT_TYPES[extname(targetFile).toLowerCase()] ?? "application/octet-stream";
-        const isHtml = lowerTarget.endsWith(".html");
-        const isMutableShellFile =
-          isHtml ||
-          lowerTarget.endsWith("/sw.js") ||
-          lowerTarget.endsWith("/registersw.js") ||
-          lowerTarget.endsWith("/manifest.webmanifest");
-        const cacheControl = reqPath.startsWith("/assets/")
-          ? "public, max-age=31536000, immutable"
-          : isMutableShellFile
-            ? "no-cache"
-            : "public, max-age=3600";
-        const body = isHtml
-          ? injectHtmlBaseAndPrefix(bytes.toString("utf8"), reqPrefix)
-          : new Uint8Array(bytes);
-        return new Response(body, {
-          status: 200,
-          headers: {
-            "content-type": contentType,
-            "cache-control": cacheControl,
-          },
-        });
-      } catch {
-        return c.notFound();
-      }
-    });
-  }
-
-  const fetchHandler = async (
+  function fetchHandler(req: Request): Promise<Response>;
+  function fetchHandler(
     req: Request,
     server?: BunWebSocketUpgradeServer,
-  ): Promise<Response> => {
+  ): Promise<Response | undefined>;
+  async function fetchHandler(
+    req: Request,
+    server?: BunWebSocketUpgradeServer,
+  ): Promise<Response | undefined> {
     await ready;
     const upgradeResponse = await yjsHub.handleHttpUpgrade(req, server);
     if (upgradeResponse) {
@@ -685,10 +405,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
     if (parseSyncRouteDocumentId(new URL(req.url).pathname) && server) {
       // Upgraded successfully by Bun; return undefined so Bun completes the 101 handshake.
-      return undefined as unknown as Response;
+      return undefined;
     }
     return app.fetch(req);
-  };
+  }
 
   return {
     app,
@@ -703,14 +423,18 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     websocket,
     close: () => {
       closed = true;
+      unsubscribeYjsSseRevalidation();
       unsubscribeYjsTokenWatcher();
+      lastTouchedByTokenId.clear();
       services.briefing.stopScheduler();
+      services.semanticSearch.dispose();
+      services.wake.dispose();
       void yjsHub.close();
       if (ownsSqlite) {
         try {
           bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-        } catch {
-          // Best-effort WAL flush on shutdown
+        } catch (err) {
+          logger.warn({ err }, "Best-effort SQLite WAL checkpoint failed during close");
         }
         bundle.sqlite.close();
       }

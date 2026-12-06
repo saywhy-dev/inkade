@@ -22,7 +22,12 @@ import { users } from "../../schema/auth-sqlite.ts";
 import { documentTemplates, savedViews, workspaces } from "../../schema/sqlite.ts";
 import type { CreateWorkspaceInput, WorkspaceRepo } from "../ports/workspace.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapSavedViewRow, mapTemplateRow, mapWorkspaceRow } from "./mappers.ts";
+import { mapSavedViewRow, mapTemplateRow, mapWorkspaceRow } from "./mappers/index.ts";
+
+function encodeNullableJsonPatch<T>(patch: T | null | undefined, currentJson: string | null): string | null {
+  if (patch === undefined) return currentJson;
+  return patch === null ? null : JSON.stringify(patch);
+}
 
 export class SqliteWorkspaceRepo implements WorkspaceRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -354,24 +359,15 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
           displayMode: input.displayMode ?? current.displayMode,
           groupByField:
             input.groupByField !== undefined ? input.groupByField : current.groupByField,
-          visibleColumnsJson:
-            input.visibleColumns !== undefined
-              ? input.visibleColumns === null
-                ? null
-                : JSON.stringify(input.visibleColumns)
-              : current.visibleColumnsJson,
-          columnWidthsJson:
-            input.columnWidths !== undefined
-              ? input.columnWidths === null
-                ? null
-                : JSON.stringify(input.columnWidths)
-              : current.columnWidthsJson,
-          sortRulesJson:
-            input.sortRules !== undefined
-              ? input.sortRules === null
-                ? null
-                : JSON.stringify(input.sortRules)
-              : current.sortRulesJson,
+          visibleColumnsJson: encodeNullableJsonPatch(
+            input.visibleColumns,
+            current.visibleColumnsJson,
+          ),
+          columnWidthsJson: encodeNullableJsonPatch(
+            input.columnWidths,
+            current.columnWidthsJson,
+          ),
+          sortRulesJson: encodeNullableJsonPatch(input.sortRules, current.sortRulesJson),
           sortOrder: input.sortOrder ?? current.sortOrder,
           updatedAt: ts,
         })

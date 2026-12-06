@@ -23,42 +23,19 @@ export const CONTROL_UI_LABEL_KEYS = {
 } as const;
 
 export type ControlUiLabelName = keyof typeof CONTROL_UI_LABEL_KEYS;
+export type ControlUiLabelKey = (typeof CONTROL_UI_LABEL_KEYS)[ControlUiLabelName];
 export type ControlUiLabels = Readonly<Record<ControlUiLabelName, string>>;
 
-type ControlUiTranslate = (
-  key: (typeof CONTROL_UI_LABEL_KEYS)[ControlUiLabelName],
-  options?: Record<string, unknown>,
-) => string;
+type ControlUiTranslate = (key: ControlUiLabelKey) => string;
 
 export function buildControlUiLabels(t: ControlUiTranslate): ControlUiLabels {
-  return {
-    close: t(CONTROL_UI_LABEL_KEYS.close),
-    commandNoResults: t(CONTROL_UI_LABEL_KEYS.commandNoResults),
-    commandTryDifferentSearch: t(CONTROL_UI_LABEL_KEYS.commandTryDifferentSearch),
-    previous: t(CONTROL_UI_LABEL_KEYS.previous),
-    next: t(CONTROL_UI_LABEL_KEYS.next),
-    copied: t(CONTROL_UI_LABEL_KEYS.copied),
-    copy: t(CONTROL_UI_LABEL_KEYS.copy),
-    copyFailed: t(CONTROL_UI_LABEL_KEYS.copyFailed),
-    loading: t(CONTROL_UI_LABEL_KEYS.loading),
-    notifications: t(CONTROL_UI_LABEL_KEYS.notifications),
-    dismissNotification: t(CONTROL_UI_LABEL_KEYS.dismissNotification),
-    emptyDiff: t(CONTROL_UI_LABEL_KEYS.emptyDiff),
-    expandLines: t(CONTROL_UI_LABEL_KEYS.expandLines),
-    hiddenLines: t(CONTROL_UI_LABEL_KEYS.hiddenLines),
-    notificationSuccess: t(CONTROL_UI_LABEL_KEYS.notificationSuccess),
-    notificationError: t(CONTROL_UI_LABEL_KEYS.notificationError),
-    notificationWarning: t(CONTROL_UI_LABEL_KEYS.notificationWarning),
-    notificationInfo: t(CONTROL_UI_LABEL_KEYS.notificationInfo),
-  };
+  const entries = (
+    Object.entries(CONTROL_UI_LABEL_KEYS) as ReadonlyArray<readonly [ControlUiLabelName, ControlUiLabelKey]>
+  ).map(([name, key]) => [name, t(key)] as const);
+  return Object.fromEntries(entries) as ControlUiLabels;
 }
 
 export function useControlUiLabels(): ControlUiLabels {
   const { t } = useInkadeTranslation();
-  // i18next's typed TFunction rejects an optional options bag under exactOptionalPropertyTypes.
-  const translate = t as unknown as (
-    key: (typeof CONTROL_UI_LABEL_KEYS)[ControlUiLabelName],
-    options?: Record<string, unknown>,
-  ) => string;
-  return buildControlUiLabels(translate);
+  return buildControlUiLabels((key) => t(key));
 }

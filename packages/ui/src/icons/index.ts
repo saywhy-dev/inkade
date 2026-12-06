@@ -5,13 +5,23 @@ export {
   CopilotLogo,
   CursorLogo,
   GeminiLogo,
-  HostBrandIcon,
   McpLogo,
   OpenCodeLogo,
   PiLogo,
   type BrandIconProps,
-  type HostBrandIconProps,
 } from "./BrandIcons.tsx";
+export {
+  HOST_BRAND_MAP,
+  HOST_BRAND_REGISTRY,
+  HostBrandIcon,
+  KNOWN_BRAND_HOST_KINDS,
+  normalizeHostSlug,
+  resolveHostBrand,
+  type HostBadgeTone,
+  type HostBrandDescriptor,
+  type HostBrandIconComponent,
+  type HostBrandIconProps,
+} from "./host-registry.tsx";
 export {
   AtSignIcon,
   CaseSensitiveIcon,

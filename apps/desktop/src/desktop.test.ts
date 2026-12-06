@@ -310,6 +310,34 @@ describe("@inkade/desktop bridge", () => {
     expect((await openDeepLinkInMainWindow("inkade://tasks", null))?.webPath).toBe("/tasks");
   });
 
+  test("preserves %20 encoding without double-encoding and supports extended core routes", () => {
+    expect(parseInkadeDeepLink("inkade://doc/doc%2042")).toEqual({
+      kind: "document",
+      documentId: "doc 42",
+      webPath: "/docs/doc%2042",
+    });
+    expect(parseInkadeDeepLink("inkade://docs/doc%2042#node=nod_7")).toEqual({
+      kind: "document",
+      documentId: "doc 42",
+      nodeId: "nod_7",
+      webPath: "/docs/doc%2042?nodeId=nod_7",
+    });
+    expect(parseInkadeDeepLink("inkade://threads")).toEqual({
+      kind: "threads",
+      webPath: "/threads",
+    });
+    expect(parseInkadeDeepLink("inkade://library")).toEqual({
+      kind: "library",
+      webPath: "/library",
+    });
+    expect(parseInkadeDeepLink("inkade://pdf/doc_pdf1#page=3")).toEqual({
+      kind: "pdf",
+      documentId: "doc_pdf1",
+      page: 3,
+      webPath: "/docs/doc_pdf1?page=3",
+    });
+  });
+
   test("detectTauriRuntime resolves __TAURI__.core (+event.listen) and falls back to __TAURI_INTERNALS__", async () => {
     const g = globalThis as Record<string, unknown>;
     const prevTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");

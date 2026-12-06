@@ -1,10 +1,8 @@
 "use client";
 
 import {
-  type AdeKind,
   type AdeThreadBinding,
   type AdeThreadStatus,
-  formatHostDisplayName,
   formatRelativeTime,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
@@ -28,66 +26,10 @@ import {
   PreviewCardTrigger,
   Separator,
 } from "@inkade/ui";
+import { ADE_STATUS_META, getAdeStatusLabel } from "./ade-status.ts";
+import { formatAdeKindLabel } from "./editor-formatters.ts";
 
-export function formatAdeKindLabel(
-  kind: AdeKind,
-  translateFn: (key: "common.adeAny" | "common.adeGeneric") => string,
-): string {
-  const normalized = kind.trim().toLowerCase();
-  if (!normalized || normalized === "any") {
-    return translateFn("common.adeAny");
-  }
-  if (normalized === "generic") {
-    return translateFn("common.adeGeneric");
-  }
-  return formatHostDisplayName(normalized, translateFn("common.adeAny"));
-}
-
-interface StatusMeta {
-  readonly label: string;
-  readonly chipClassName: string;
-  readonly dotClassName: string;
-  readonly badgeVariant: "default" | "secondary" | "info" | "warning" | "success" | "error" | "outline";
-}
-
-export const ADE_STATUS_META: Readonly<Record<AdeThreadStatus, StatusMeta>> = {
-  queued: {
-    label: "Queued",
-    chipClassName: "border-border bg-muted/70 text-muted-foreground hover:bg-muted",
-    dotClassName: "bg-ade-queued",
-    badgeVariant: "secondary",
-  },
-  running: {
-    label: "Running",
-    chipClassName: "border-info/25 bg-info/10 text-info-text hover:bg-info/15",
-    dotClassName: "bg-ade-running inkade-ade-pulse",
-    badgeVariant: "info",
-  },
-  waiting_input: {
-    label: "Waiting Input",
-    chipClassName: "border-warning/35 bg-warning/12 text-warning-text hover:bg-warning/18",
-    dotClassName: "bg-ade-waiting",
-    badgeVariant: "warning",
-  },
-  completed: {
-    label: "Done",
-    chipClassName: "border-success/25 bg-success/10 text-success-text hover:bg-success/15",
-    dotClassName: "bg-ade-completed",
-    badgeVariant: "success",
-  },
-  failed: {
-    label: "Failed",
-    chipClassName: "border-destructive/30 bg-destructive/10 text-destructive-text hover:bg-destructive/15",
-    dotClassName: "bg-ade-failed",
-    badgeVariant: "error",
-  },
-  archived: {
-    label: "Archived",
-    chipClassName: "border-border/60 bg-muted/40 text-muted-foreground/80 hover:bg-muted/60",
-    dotClassName: "bg-ade-archived",
-    badgeVariant: "outline",
-  },
-};
+export { ADE_STATUS_META, formatAdeKindLabel };
 
 function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement {
   switch (status) {
@@ -126,16 +68,8 @@ export function AdeThreadChip({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const statusMeta = ADE_STATUS_META[binding.status];
-  const statusLabelMap: Readonly<Record<AdeThreadStatus, string>> = {
-    queued: t("common.statusQueued"),
-    running: t("common.statusRunning"),
-    waiting_input: t("common.statusWaitingInput"),
-    completed: t("common.statusCompleted"),
-    failed: t("common.statusFailed"),
-    archived: t("common.statusArchived"),
-  };
   const kindLabel = formatAdeKindLabel(binding.adeKind, t);
-  const statusLabel = statusLabelMap[binding.status];
+  const statusLabel = getAdeStatusLabel(binding.status, t);
   const relTime = formatRelativeTime(binding.lastSyncedAt, {
     locale,
     maxRelativeDays: 30,

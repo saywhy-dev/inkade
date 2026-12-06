@@ -34,42 +34,9 @@ import { useReadOnlyMode } from "./embed-host-bridge.ts";
 import { useAppNavigation } from "./navigation.ts";
 import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
+import { buildSpaceHierarchy, type SpaceTreeItem } from "./space-hierarchy.ts";
 
-export interface SpaceTreeItem {
-  readonly space: Space;
-  readonly children: readonly SpaceTreeItem[];
-}
-
-export function buildSpaceHierarchy(spaces: readonly Space[]): SpaceTreeItem[] {
-  const active = spaces.filter((s) => s.archivedAt === null);
-  const activeIds = new Set(active.map((s) => s.id));
-  const byParent = new Map<string | null, Space[]>();
-
-  for (const space of active) {
-    const parentKey = space.parentId && activeIds.has(space.parentId) ? space.parentId : null;
-    const list = byParent.get(parentKey);
-    if (list) list.push(space);
-    else byParent.set(parentKey, [space]);
-  }
-
-  for (const list of byParent.values()) {
-    list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-  }
-
-  const visited = new Set<string>();
-  function build(parentId: string | null): SpaceTreeItem[] {
-    const list = byParent.get(parentId) ?? [];
-    const items: SpaceTreeItem[] = [];
-    for (const s of list) {
-      if (visited.has(s.id)) continue;
-      visited.add(s.id);
-      items.push({ space: s, children: build(s.id) });
-    }
-    return items;
-  }
-
-  return build(null);
-}
+export { buildSpaceHierarchy, type SpaceTreeItem };
 
 export interface SpaceTreeViewProps {
   readonly spaces?: readonly Space[] | undefined;

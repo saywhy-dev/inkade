@@ -7,7 +7,10 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { InkadeClient } from "./client.ts";
-import { InkadeApiError, isInkadeApiError } from "./errors.ts";
+import { InkadeApiError, isInkadeApiError, isLikelyNetworkError } from "./errors.ts";
+import { computeExponentialBackoffMs } from "./http-transport.ts";
+
+export { isLikelyNetworkError };
 
 export type OfflineMutationStatus = "pending" | "retry_wait" | "dead_letter" | "evicted";
 
@@ -18,6 +21,8 @@ export interface OfflineMutationLastError {
   readonly at: string;
   readonly serverDocument?: DocumentRecord | null | undefined;
 }
+
+export type OfflineMutationError = OfflineMutationLastError;
 
 export const DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS = 10;
 export const DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS = 200;
@@ -54,15 +59,72 @@ export type OfflineMutationPayload =
       };
     };
 
-export type OfflineQueuedMutation = OfflineMutationPayload & {
+interface OfflineMutationEnvelopeMeta {
   readonly id: string;
   readonly queuedAt: string;
   readonly sequence?: number | undefined;
   readonly attempts: number;
-  readonly status?: OfflineMutationStatus | undefined;
-  readonly nextRetryAt?: string | null | undefined;
-  readonly lastError?: OfflineMutationLastError | null | undefined;
-};
+}
+
+export type PendingOfflineMutation = OfflineMutationPayload &
+  OfflineMutationEnvelopeMeta & {
+    readonly status?: "pending" | undefined;
+    readonly nextRetryAt?: null | undefined;
+    readonly lastError?: undefined;
+  };
+
+export type RetryWaitOfflineMutation = OfflineMutationPayload &
+  OfflineMutationEnvelopeMeta & {
+    readonly status: "retry_wait";
+    readonly nextRetryAt: string;
+    readonly lastError: OfflineMutationLastError;
+  };
+
+export type DeadLetterOfflineMutation = OfflineMutationPayload &
+  OfflineMutationEnvelopeMeta & {
+    readonly status: "dead_letter";
+    readonly nextRetryAt: null;
+    readonly lastError: OfflineMutationLastError;
+  };
+
+export type EvictedOfflineMutation = OfflineMutationPayload &
+  OfflineMutationEnvelopeMeta & {
+    readonly status: "evicted";
+    readonly nextRetryAt?: null | undefined;
+    readonly lastError?: OfflineMutationLastError | undefined;
+  };
+
+export type OfflineQueuedMutation =
+  | PendingOfflineMutation
+  | RetryWaitOfflineMutation
+  | DeadLetterOfflineMutation
+  | EvictedOfflineMutation;
+
+export function isPendingOfflineMutation(
+  mutation: OfflineQueuedMutation,
+): mutation is PendingOfflineMutation {
+  return mutation.status === undefined || mutation.status === "pending";
+}
+
+export function isRetryWaitOfflineMutation(
+  mutation: OfflineQueuedMutation,
+): mutation is RetryWaitOfflineMutation {
+  return mutation.status === "retry_wait";
+}
+
+export function isDeadLetterOfflineMutation(
+  mutation: OfflineQueuedMutation,
+): mutation is DeadLetterOfflineMutation {
+  return mutation.status === "dead_letter";
+}
+
+export function isEvictedOfflineMutation(
+  mutation: OfflineQueuedMutation,
+): mutation is EvictedOfflineMutation {
+  return mutation.status === "evicted";
+}
+
+export type OfflineMutationGateway = Pick<InkadeClient, "documents" | "outlineNodes">;
 
 export function compareOfflineQueuedMutations(
   a: OfflineQueuedMutation,
@@ -127,6 +189,12 @@ export interface FlushOfflineQueueOptions {
   readonly onDeadLetter?: ((mutation: OfflineQueuedMutation) => void) | undefined;
   /** Fired when a dead letter beyond `maxDeadLetterItems` is retained as `evicted` (never deleted). */
   readonly onDeadLetterEvicted?: ((mutation: OfflineQueuedMutation) => void) | undefined;
+  /** Fired when an unauthorized (401) response pauses the FIFO queue without burning retry attempts. */
+  readonly onAuthRequired?:
+    | ((context: { readonly mutation: OfflineQueuedMutation; readonly error: unknown }) => void | Promise<void>)
+    | undefined;
+  /** Whether HTTP 401 enters exponential backoff instead of pausing the queue (default `false`). */
+  readonly retryOnUnauthorized?: boolean | undefined;
   readonly respectBackoff?: boolean | undefined;
   readonly now?: number | undefined;
   readonly maxRetryAttempts?: number | undefined;
@@ -180,9 +248,7 @@ export function classifyOfflineMutationError(error: unknown): ClassifiedOfflineE
   ) {
     const status = error.status;
     const code =
-      "code" in error && typeof error.code === "string"
-        ? error.code
-        : undefined;
+      "code" in error && typeof error.code === "string" ? error.code : undefined;
     return {
       classification: isRetryableOfflineStatus(status) ? "retryable" : "dead_letter",
       status,
@@ -201,8 +267,11 @@ export function computeOfflineRetryBackoffMs(
   baseMs = INITIAL_BACKOFF_MS,
   maxMs = MAX_BACKOFF_MS,
 ): number {
-  const exponent = Math.max(0, Math.min(attempts - 1, 10));
-  return Math.min(maxMs, baseMs * 2 ** exponent);
+  return computeExponentialBackoffMs(attempts, {
+    initialDelayMs: baseMs,
+    maxDelayMs: maxMs,
+    maxExponent: 10,
+  });
 }
 
 export function computeOfflineNextRetryAt(attempts: number, nowMs = Date.now()): string {
@@ -268,13 +337,154 @@ export class MemoryOfflineCacheBackend implements OfflineCacheBackend {
   }
 }
 
+type OfflinePayloadKind = OfflineMutationPayload["kind"];
+type MutationOfKind<K extends OfflinePayloadKind> = Extract<OfflineQueuedMutation, { readonly kind: K }>;
+
+export interface OfflineMutationHandler<K extends OfflinePayloadKind = OfflinePayloadKind> {
+  execute(
+    mutation: MutationOfKind<K>,
+    client: OfflineMutationGateway,
+    backend: OfflineMutationBackend,
+  ): Promise<void>;
+  formatMarkdown(mutation: MutationOfKind<K>, errorLine: string): string[];
+}
+
+export const OFFLINE_MUTATION_HANDLERS: {
+  readonly [K in OfflinePayloadKind]: OfflineMutationHandler<K>;
+} = {
+  create_document: {
+    async execute(mutation, client, backend) {
+      const created = await client.documents.create(mutation.input);
+      await backend.putDocument?.(created);
+    },
+    formatMarkdown(mutation, errorLine) {
+      const lines = [`# ${mutation.input.title}`, "", `- Kind: ${mutation.input.kind}`, `- Space: ${mutation.input.spaceId}`];
+      if (mutation.input.tags && mutation.input.tags.length > 0) {
+        lines.push(`- Tags: ${mutation.input.tags.map((t) => `#${t}`).join(" ")}`);
+      }
+      if (mutation.input.sourceUrl) lines.push(`- Source: ${mutation.input.sourceUrl}`);
+      lines.push(`- Queued: ${mutation.queuedAt}`, `- Error: ${errorLine}`, "");
+      if (mutation.input.contentMarkdown) lines.push(mutation.input.contentMarkdown);
+      return lines;
+    },
+  },
+  update_document: {
+    async execute(mutation, client, backend) {
+      const updated = await client.documents.update(mutation.documentId, mutation.input);
+      await backend.putDocument?.(updated);
+    },
+    formatMarkdown(mutation, errorLine) {
+      const lines = [
+        `# ${mutation.input.title ?? `Update ${mutation.documentId}`}`,
+        "",
+        `- Document ID: ${mutation.documentId}`,
+      ];
+      if (mutation.input.tags && mutation.input.tags.length > 0) {
+        lines.push(`- Tags: ${mutation.input.tags.map((t) => `#${t}`).join(" ")}`);
+      }
+      lines.push(`- Queued: ${mutation.queuedAt}`, `- Error: ${errorLine}`);
+      if (mutation.lastError?.serverDocument) {
+        lines.push(
+          `- Server Version: ${mutation.lastError.serverDocument.version} (${mutation.lastError.serverDocument.title})`,
+        );
+      }
+      lines.push("");
+      if (mutation.input.contentMarkdown !== undefined) lines.push(mutation.input.contentMarkdown);
+      return lines;
+    },
+  },
+  batch_outline: {
+    async execute(mutation, client) {
+      await client.outlineNodes.batch({
+        ...mutation.input,
+        documentId: mutation.input.documentId ?? mutation.documentId,
+      });
+    },
+    formatMarkdown(mutation, errorLine) {
+      const lines = [
+        `# Outline Batch (${mutation.documentId})`,
+        "",
+        `- Document ID: ${mutation.documentId}`,
+        `- Queued: ${mutation.queuedAt}`,
+        `- Error: ${errorLine}`,
+        "",
+      ];
+      for (const op of mutation.input.operations) {
+        const content =
+          "contentMarkdown" in op && typeof op.contentMarkdown === "string"
+            ? op.contentMarkdown
+            : JSON.stringify(op);
+        lines.push(`- [${op.op}] ${content}`);
+      }
+      return lines;
+    },
+  },
+  daily_append: {
+    async execute(mutation, client, backend) {
+      const daily = await client.documents.getDaily(mutation.date);
+      await client.outlineNodes.create({
+        documentId: daily.document.id,
+        parentNodeId: null,
+        contentMarkdown: mutation.input.contentMarkdown,
+        checked: mutation.input.checked ?? null,
+        authorType: mutation.input.authorType ?? "human",
+      });
+      await backend.putDocument?.(daily.document);
+    },
+    formatMarkdown(mutation, errorLine) {
+      return [
+        `# Daily ${mutation.date}`,
+        "",
+        `- Queued: ${mutation.queuedAt}`,
+        `- Error: ${errorLine}`,
+        "",
+        mutation.input.contentMarkdown,
+      ];
+    },
+  },
+};
+
+function stripMutationStateFields(mutation: OfflineQueuedMutation): OfflineMutationPayload & OfflineMutationEnvelopeMeta {
+  const { status: _status, nextRetryAt: _nextRetryAt, lastError: _lastError, ...base } = mutation;
+  return base;
+}
+
+function transitionToDeadLetter(
+  mutation: OfflineQueuedMutation,
+  attempts: number,
+  lastError: OfflineMutationLastError,
+): DeadLetterOfflineMutation {
+  return {
+    ...stripMutationStateFields(mutation),
+    attempts,
+    status: "dead_letter",
+    nextRetryAt: null,
+    lastError,
+  };
+}
+
+function transitionToRetryWait(
+  mutation: OfflineQueuedMutation,
+  attempts: number,
+  nextRetryAt: string,
+  lastError: OfflineMutationLastError,
+): RetryWaitOfflineMutation {
+  return {
+    ...stripMutationStateFields(mutation),
+    attempts,
+    status: "retry_wait",
+    nextRetryAt,
+    lastError,
+  };
+}
+
 export async function enqueueOfflineMutationWithCache(
   backend: OfflineMutationBackend,
   payload: OfflineMutationPayload,
   mutationId: string,
-): Promise<OfflineQueuedMutation> {
+): Promise<PendingOfflineMutation> {
   const { queuedAt, sequence } = nextMonotonicEnqueueMeta(backend);
-  const mutation: OfflineQueuedMutation = {
+  const mutation: PendingOfflineMutation = {
     ...payload,
     id: mutationId,
     queuedAt,
@@ -282,7 +492,6 @@ export async function enqueueOfflineMutationWithCache(
     attempts: 0,
     status: "pending",
     nextRetryAt: null,
-    lastError: null,
   };
   await backend.putMutation(mutation);
 
@@ -312,36 +521,50 @@ export async function enqueueOfflineMutationWithCache(
 async function enforceDeadLetterLimit(
   backend: OfflineMutationQueueBackend,
   maxDeadLetterItems: number,
-): Promise<readonly OfflineQueuedMutation[]> {
+): Promise<readonly EvictedOfflineMutation[]> {
   if (maxDeadLetterItems <= 0) return [];
   const all = await backend.listMutations();
-  const deadLetters = all.filter((m) => m.status === "dead_letter");
+  const deadLetters = all.filter(isDeadLetterOfflineMutation);
   if (deadLetters.length <= maxDeadLetterItems) return [];
 
   const sortedOldestFirst = [...deadLetters].sort((a, b) =>
     (a.lastError?.at ?? a.queuedAt).localeCompare(b.lastError?.at ?? b.queuedAt),
   );
   const excess = sortedOldestFirst.length - maxDeadLetterItems;
-  const evicted: OfflineQueuedMutation[] = [];
+  const evicted: EvictedOfflineMutation[] = [];
   for (let i = 0; i < excess; i++) {
     const oldest = sortedOldestFirst[i];
     if (!oldest) continue;
-    const evictedMutation: OfflineQueuedMutation = { ...oldest, status: "evicted" };
+    const evictedMutation: EvictedOfflineMutation = {
+      ...stripMutationStateFields(oldest),
+      status: "evicted",
+      nextRetryAt: null,
+      ...(oldest.lastError !== undefined ? { lastError: oldest.lastError } : {}),
+    };
     await backend.putMutation(evictedMutation);
     evicted.push(evictedMutation);
   }
   return evicted;
 }
 
+async function executeQueuedMutation(
+  mutation: OfflineQueuedMutation,
+  client: OfflineMutationGateway,
+  backend: OfflineMutationBackend,
+): Promise<void> {
+  const handler = OFFLINE_MUTATION_HANDLERS[mutation.kind] as OfflineMutationHandler<typeof mutation.kind>;
+  await handler.execute(mutation, client, backend);
+}
+
 /**
- * Replays active queued offline mutations in FIFO order against `InkadeClient`.
- * Retryable errors (401/408/429/5xx/network) preserve the item in `retry_wait` with exponential
- * backoff and halt the FIFO loop immediately; non-retryable 4xx (400/403/404/409) or items
- * exceeding `maxRetryAttempts` move to `dead_letter` with full user content preserved.
+ * Replays active queued offline mutations in FIFO order against `OfflineMutationGateway`.
+ * Retryable errors (408/429/5xx/network) preserve the item in `retry_wait` with exponential
+ * backoff and halt FIFO immediately; 401 pauses FIFO via `onAuthRequired` without burning
+ * retry attempts unless `retryOnUnauthorized` is explicitly `true`.
  */
 export function flushOfflineMutationQueue(
   backend: OfflineMutationBackend,
-  client: InkadeClient,
+  client: OfflineMutationGateway,
   options?: FlushOfflineQueueOptions,
 ): Promise<FlushOfflineQueueResult> {
   const previous = activeFlushByBackend.get(backend) ?? Promise.resolve();
@@ -361,7 +584,7 @@ export function flushOfflineMutationQueue(
 
 async function flushOfflineMutationQueueInner(
   backend: OfflineMutationBackend,
-  client: InkadeClient,
+  client: OfflineMutationGateway,
   options?: FlushOfflineQueueOptions,
 ): Promise<FlushOfflineQueueResult> {
   const queue = await backend.listMutations();
@@ -378,6 +601,7 @@ async function flushOfflineMutationQueueInner(
   const maxDeadLetterItems =
     requestedDeadLetterCap > 0 ? requestedDeadLetterCap : DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS;
   const respectBackoff = options?.respectBackoff ?? true;
+  const retryOnUnauthorized = options?.retryOnUnauthorized ?? false;
 
   const evictOverflowDeadLetters = async (): Promise<void> => {
     const evicted = await enforceDeadLetterLimit(backend, maxDeadLetterItems);
@@ -387,11 +611,11 @@ async function flushOfflineMutationQueueInner(
   };
 
   for (const mutation of queue) {
-    if (mutation.status === "dead_letter" || mutation.status === "evicted") {
+    if (isDeadLetterOfflineMutation(mutation) || isEvictedOfflineMutation(mutation)) {
       continue;
     }
 
-    if (respectBackoff && mutation.status === "retry_wait" && mutation.nextRetryAt) {
+    if (respectBackoff && isRetryWaitOfflineMutation(mutation) && mutation.nextRetryAt) {
       const retryAtMs = Date.parse(mutation.nextRetryAt);
       if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) {
         break;
@@ -399,55 +623,40 @@ async function flushOfflineMutationQueueInner(
     }
 
     try {
-      if (mutation.kind === "create_document") {
-        const created = await client.documents.create(mutation.input);
-        await backend.putDocument?.(created);
-      } else if (mutation.kind === "update_document") {
-        const updated = await client.documents.update(mutation.documentId, mutation.input);
-        await backend.putDocument?.(updated);
-      } else if (mutation.kind === "batch_outline") {
-        await client.outlineNodes.batch({
-          ...mutation.input,
-          documentId: mutation.input.documentId ?? mutation.documentId,
-        });
-      } else if (mutation.kind === "daily_append") {
-        const daily = await client.documents.getDaily(mutation.date);
-        await client.outlineNodes.create({
-          documentId: daily.document.id,
-          parentNodeId: null,
-          contentMarkdown: mutation.input.contentMarkdown,
-          checked: mutation.input.checked ?? null,
-          authorType: mutation.input.authorType ?? "human",
-        });
-        await backend.putDocument?.(daily.document);
-      }
+      await executeQueuedMutation(mutation, client, backend);
       await backend.deleteMutation(mutation.id);
       applied.push(mutation.id);
     } catch (error) {
       const classified = classifyOfflineMutationError(error);
+
+      if (classified.status === 401 && !retryOnUnauthorized) {
+        await options?.onAuthRequired?.({ mutation, error });
+        failed.push({ mutation, error, retryable: true });
+        break;
+      }
+
       const nextAttempts = mutation.attempts + 1;
 
       if (error instanceof InkadeApiError && error.status === 409) {
         let serverDocument: DocumentRecord | null = null;
         if (mutation.kind === "update_document" || mutation.kind === "batch_outline") {
-          serverDocument = await client.documents.get(mutation.documentId).catch(() => null);
+          try {
+            serverDocument = await client.documents.get(mutation.documentId);
+          } catch {
+            // Fetching the latest server copy on 409 is best-effort preview context.
+            serverDocument = null;
+          }
           if (serverDocument) {
             await backend.putDocument?.(serverDocument);
           }
         }
-        const deadMutation: OfflineQueuedMutation = {
-          ...mutation,
-          attempts: nextAttempts,
-          status: "dead_letter",
-          nextRetryAt: null,
-          lastError: {
-            status: 409,
-            code: error.code,
-            message: error.message,
-            at: nowIso,
-            serverDocument,
-          },
-        };
+        const deadMutation = transitionToDeadLetter(mutation, nextAttempts, {
+          status: 409,
+          code: error.code,
+          message: error.message,
+          at: nowIso,
+          serverDocument,
+        });
         await backend.putMutation(deadMutation);
         await evictOverflowDeadLetters();
 
@@ -474,13 +683,7 @@ async function flushOfflineMutationQueueInner(
       };
 
       if (classified.classification === "dead_letter" || nextAttempts >= maxRetryAttempts) {
-        const deadMutation: OfflineQueuedMutation = {
-          ...mutation,
-          attempts: nextAttempts,
-          status: "dead_letter",
-          nextRetryAt: null,
-          lastError,
-        };
+        const deadMutation = transitionToDeadLetter(mutation, nextAttempts, lastError);
         await backend.putMutation(deadMutation);
         await evictOverflowDeadLetters();
         failed.push({ mutation: deadMutation, error, retryable: false });
@@ -489,13 +692,12 @@ async function flushOfflineMutationQueueInner(
         continue;
       }
 
-      const retryMutation: OfflineQueuedMutation = {
-        ...mutation,
-        attempts: nextAttempts,
-        status: "retry_wait",
-        nextRetryAt: computeOfflineNextRetryAt(nextAttempts, nowMs),
+      const retryMutation = transitionToRetryWait(
+        mutation,
+        nextAttempts,
+        computeOfflineNextRetryAt(nextAttempts, nowMs),
         lastError,
-      };
+      );
       await backend.putMutation(retryMutation);
       failed.push({ mutation: retryMutation, error, retryable: true });
       break;
@@ -503,9 +705,9 @@ async function flushOfflineMutationQueueInner(
   }
 
   const allAfter = await backend.listMutations();
-  const deadLetterCount = allAfter.filter((m) => m.status === "dead_letter").length;
+  const deadLetterCount = allAfter.filter(isDeadLetterOfflineMutation).length;
   const remaining = allAfter.filter(
-    (m) => m.status !== "dead_letter" && m.status !== "evicted",
+    (m) => !isDeadLetterOfflineMutation(m) && !isEvictedOfflineMutation(m),
   ).length;
   return { applied, conflicts, failed, deadLetters, remaining, deadLetterCount };
 }
@@ -516,8 +718,7 @@ export async function listDeadLetterMutations(
 ): Promise<readonly OfflineQueuedMutation[]> {
   const all = await backend.listMutations();
   return all.filter(
-    (m) =>
-      m.status === "dead_letter" || (options?.includeEvicted === true && m.status === "evicted"),
+    (m) => isDeadLetterOfflineMutation(m) || (options?.includeEvicted === true && isEvictedOfflineMutation(m)),
   );
 }
 
@@ -525,30 +726,29 @@ export async function listEvictedMutations(
   backend: OfflineMutationQueueBackend,
 ): Promise<readonly OfflineQueuedMutation[]> {
   const all = await backend.listMutations();
-  return all.filter((m) => m.status === "evicted");
+  return all.filter(isEvictedOfflineMutation);
 }
 
 export async function listActiveMutations(
   backend: OfflineMutationQueueBackend,
 ): Promise<readonly OfflineQueuedMutation[]> {
   const all = await backend.listMutations();
-  return all.filter((m) => m.status !== "dead_letter" && m.status !== "evicted");
+  return all.filter((m) => !isDeadLetterOfflineMutation(m) && !isEvictedOfflineMutation(m));
 }
 
 export async function retryDeadLetterMutation(
   backend: OfflineMutationQueueBackend,
   mutationId: string,
-): Promise<OfflineQueuedMutation | null> {
+): Promise<PendingOfflineMutation | null> {
   const all = await backend.listMutations();
   const existing = all.find((m) => m.id === mutationId);
   if (!existing) return null;
 
-  const reset: OfflineQueuedMutation = {
-    ...existing,
+  const reset: PendingOfflineMutation = {
+    ...stripMutationStateFields(existing),
     status: "pending",
     attempts: 0,
     nextRetryAt: null,
-    lastError: null,
   };
   await backend.putMutation(reset);
   return reset;
@@ -566,70 +766,12 @@ export async function discardDeadLetterMutation(
 }
 
 export function formatDeadLetterAsMarkdown(mutation: OfflineQueuedMutation): string {
-  const lines: string[] = [];
   const errParts: string[] = [];
   if (mutation.lastError?.status !== undefined) errParts.push(`HTTP ${mutation.lastError.status}`);
   if (mutation.lastError?.code) errParts.push(mutation.lastError.code);
   if (mutation.lastError?.message) errParts.push(mutation.lastError.message);
   const errorLine = errParts.length > 0 ? errParts.join(" · ") : "none";
 
-  if (mutation.kind === "create_document") {
-    lines.push(`# ${mutation.input.title}`);
-    lines.push("");
-    lines.push(`- Kind: ${mutation.input.kind}`);
-    lines.push(`- Space: ${mutation.input.spaceId}`);
-    if (mutation.input.tags && mutation.input.tags.length > 0) {
-      lines.push(`- Tags: ${mutation.input.tags.map((t) => `#${t}`).join(" ")}`);
-    }
-    if (mutation.input.sourceUrl) {
-      lines.push(`- Source: ${mutation.input.sourceUrl}`);
-    }
-    lines.push(`- Queued: ${mutation.queuedAt}`);
-    lines.push(`- Error: ${errorLine}`);
-    lines.push("");
-    if (mutation.input.contentMarkdown) {
-      lines.push(mutation.input.contentMarkdown);
-    }
-  } else if (mutation.kind === "update_document") {
-    lines.push(`# ${mutation.input.title ?? `Update ${mutation.documentId}`}`);
-    lines.push("");
-    lines.push(`- Document ID: ${mutation.documentId}`);
-    if (mutation.input.tags && mutation.input.tags.length > 0) {
-      lines.push(`- Tags: ${mutation.input.tags.map((t) => `#${t}`).join(" ")}`);
-    }
-    lines.push(`- Queued: ${mutation.queuedAt}`);
-    lines.push(`- Error: ${errorLine}`);
-    if (mutation.lastError?.serverDocument) {
-      lines.push(
-        `- Server Version: ${mutation.lastError.serverDocument.version} (${mutation.lastError.serverDocument.title})`,
-      );
-    }
-    lines.push("");
-    if (mutation.input.contentMarkdown !== undefined) {
-      lines.push(mutation.input.contentMarkdown);
-    }
-  } else if (mutation.kind === "daily_append") {
-    lines.push(`# Daily ${mutation.date}`);
-    lines.push("");
-    lines.push(`- Queued: ${mutation.queuedAt}`);
-    lines.push(`- Error: ${errorLine}`);
-    lines.push("");
-    lines.push(mutation.input.contentMarkdown);
-  } else if (mutation.kind === "batch_outline") {
-    lines.push(`# Outline Batch (${mutation.documentId})`);
-    lines.push("");
-    lines.push(`- Document ID: ${mutation.documentId}`);
-    lines.push(`- Queued: ${mutation.queuedAt}`);
-    lines.push(`- Error: ${errorLine}`);
-    lines.push("");
-    for (const op of mutation.input.operations) {
-      const content =
-        "contentMarkdown" in op && typeof op.contentMarkdown === "string"
-          ? op.contentMarkdown
-          : JSON.stringify(op);
-      lines.push(`- [${op.op}] ${content}`);
-    }
-  }
-
-  return lines.join("\n").trimEnd();
+  const handler = OFFLINE_MUTATION_HANDLERS[mutation.kind] as OfflineMutationHandler<typeof mutation.kind>;
+  return handler.formatMarkdown(mutation, errorLine).join("\n").trimEnd();
 }

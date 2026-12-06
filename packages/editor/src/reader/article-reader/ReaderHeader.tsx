@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  DocumentKind,
   DocumentRecord,
   ReaderFontFamilyPref,
   ReaderMeasurePref,
@@ -31,10 +30,67 @@ import {
   TagPill,
 } from "@inkade/ui";
 import { TypographySettingsPanel } from "../../core/TypographyPopover.tsx";
+import { getDocumentKindLabels } from "./reader-utils.ts";
+
+export interface ReaderClipMeta {
+  readonly snapshotAttachmentId: string | null;
+  readonly clipFaviconUrl: string | null;
+  readonly clipDomain: string | null;
+  readonly hasClipMeta: boolean;
+}
+
+export function extractCleanDomain(urlOrDomain: string | null | undefined): string | null {
+  if (!urlOrDomain) return null;
+  const trimmed = urlOrDomain.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).hostname.replace(/^www\./i, "") || null;
+    } catch {
+      // Invalid sourceUrl falls back to null.
+      return null;
+    }
+  }
+  return trimmed.replace(/^www\./i, "") || null;
+}
+
+function readNonEmptyMetaString(
+  meta: Readonly<Record<string, unknown>>,
+  keys: readonly string[],
+): string | null {
+  for (const key of keys) {
+    const val = meta[key];
+    if (typeof val === "string" && val.trim()) {
+      return val;
+    }
+  }
+  return null;
+}
+
+export function deriveReaderClipMeta(doc: DocumentRecord): ReaderClipMeta {
+  const sourceMeta: Readonly<Record<string, unknown>> = doc.sourceMeta ?? {};
+  const snapshotAttachmentId = readNonEmptyMetaString(sourceMeta, [
+    "snapshotAttachmentId",
+    "htmlSnapshotAttachmentId",
+  ]);
+  const clipFaviconUrl = readNonEmptyMetaString(sourceMeta, ["faviconUrl", "favicon"]);
+  const clipDomain =
+    extractCleanDomain(readNonEmptyMetaString(sourceMeta, ["domain"])) ??
+    extractCleanDomain(doc.sourceUrl);
+  const hasClipMeta =
+    doc.kind === "clip" || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId);
+
+  return {
+    snapshotAttachmentId,
+    clipFaviconUrl,
+    clipDomain,
+    hasClipMeta,
+  };
+}
 
 function extractDomainInitial(domain: string | null | undefined): string | null {
-  if (!domain) return null;
-  const clean = domain.trim().replace(/^www\./i, "");
+  const clean = extractCleanDomain(domain);
+  if (!clean) return null;
   const first = clean.charAt(0).toUpperCase();
   return /^[A-Z0-9]$/.test(first) ? first : null;
 }
@@ -157,43 +213,11 @@ export function ReaderHeader({
 }: ReaderHeaderProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
 
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
-
-  const sourceMeta = useMemo<Record<string, unknown>>(
-    () => doc.sourceMeta ?? {},
-    [doc.sourceMeta],
+  const kindLabels = getDocumentKindLabels(t);
+  const { snapshotAttachmentId, clipFaviconUrl, clipDomain, hasClipMeta } = useMemo(
+    () => deriveReaderClipMeta(doc),
+    [doc],
   );
-  const snapshotAttachmentId =
-    typeof sourceMeta["snapshotAttachmentId"] === "string"
-      ? sourceMeta["snapshotAttachmentId"]
-      : typeof sourceMeta["htmlSnapshotAttachmentId"] === "string"
-        ? sourceMeta["htmlSnapshotAttachmentId"]
-        : null;
-  const clipFaviconUrl =
-    typeof sourceMeta["faviconUrl"] === "string" && sourceMeta["faviconUrl"]
-      ? sourceMeta["faviconUrl"]
-      : typeof sourceMeta["favicon"] === "string" && sourceMeta["favicon"]
-        ? sourceMeta["favicon"]
-        : null;
-
-  const clipDomain = useMemo(() => {
-    if (typeof sourceMeta["domain"] === "string" && sourceMeta["domain"]) {
-      return sourceMeta["domain"];
-    }
-    if (!doc.sourceUrl) return null;
-    try {
-      return new URL(doc.sourceUrl).hostname.replace(/^www\./, "");
-    } catch {
-      return null;
-    }
-  }, [doc.sourceUrl, sourceMeta]);
-
-  const hasClipMeta =
-    doc.kind === "clip" || Boolean(doc.sourceUrl) || Boolean(snapshotAttachmentId);
   const showLeftSection = !hideTitleHeader || hasClipMeta;
   const showRightControls = !hideTypographyControl || Boolean(onEdit);
 

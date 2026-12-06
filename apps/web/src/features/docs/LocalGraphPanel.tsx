@@ -1,6 +1,6 @@
 "use client";
 
-import type { DocumentGraph, DocumentGraphNode, Space } from "@inkade/core";
+import type { DocumentGraph, DocumentGraphNode, DocumentId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   forceCenter,
@@ -27,24 +27,12 @@ import {
   EmptyTitle,
   SegmentedControl,
   SegmentedControlItem,
+  SEMANTIC_PALETTE,
   type SpaceColorName,
 } from "@inkade/ui";
 
-const GRAPH_NODE_FILL: Readonly<Record<SpaceColorName, string>> = {
-  indigo: "#6366f1",
-  blue: "#3b82f6",
-  teal: "#14b8a6",
-  emerald: "#10b981",
-  amber: "#f59e0b",
-  orange: "#f97316",
-  rose: "#f43f5e",
-  pink: "#ec4899",
-  violet: "#8b5cf6",
-  slate: "#64748b",
-};
-
 export interface GraphSimNode extends SimulationNodeDatum {
-  readonly id: string;
+  readonly id: DocumentId;
   readonly title: string;
   readonly kind: DocumentGraphNode["kind"];
   readonly depth: number;
@@ -88,8 +76,12 @@ export function buildLocalGraphSimulationData(
   const nodes: GraphSimNode[] = graph.nodes.map((n, index) => {
     const spaceColor = spaceColorMap.get(n.spaceId) as SpaceColorName | undefined;
     const colorHex =
-      (spaceColor && GRAPH_NODE_FILL[spaceColor]) ??
-      (n.kind === "outline" ? "#6366f1" : n.kind === "clip" ? "#14b8a6" : "#f59e0b");
+      (spaceColor && SEMANTIC_PALETTE[spaceColor]?.oklchBase) ??
+      (n.kind === "outline"
+        ? SEMANTIC_PALETTE.indigo.oklchBase
+        : n.kind === "clip"
+          ? SEMANTIC_PALETTE.teal.oklchBase
+          : SEMANTIC_PALETTE.amber.oklchBase);
     const isCenter = n.id === graph.centerDocumentId;
     const angle = (index / total) * Math.PI * 2;
     const radius = isCenter ? 0 : 48 + n.depth * 32;
@@ -128,7 +120,7 @@ export interface LocalGraphPanelProps {
   readonly spaces?: readonly Pick<Space, "id" | "name" | "color">[] | undefined;
   readonly depth?: 1 | 2 | undefined;
   readonly onDepthChange?: ((depth: 1 | 2) => void) | undefined;
-  readonly onSelectDocument?: ((documentId: string) => void) | undefined;
+  readonly onSelectDocument?: ((documentId: DocumentId) => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -201,14 +193,14 @@ export function LocalGraphPanel({
           {onDepthChange && (
             <SegmentedControl size="sm">
               <SegmentedControlItem
-                data-pressed={depth === 1 ? "" : undefined}
                 onClick={() => onDepthChange(1)}
+                pressed={depth === 1}
               >
                 {t("reader.graphDepth1")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                data-pressed={depth === 2 ? "" : undefined}
                 onClick={() => onDepthChange(2)}
+                pressed={depth === 2}
               >
                 {t("reader.graphDepth2")}
               </SegmentedControlItem>
@@ -259,14 +251,14 @@ export function LocalGraphPanel({
           {onDepthChange && (
             <SegmentedControl size="sm">
               <SegmentedControlItem
-                data-pressed={depth === 1 ? "" : undefined}
                 onClick={() => onDepthChange(1)}
+                pressed={depth === 1}
               >
                 {t("reader.graphDepth1")}
               </SegmentedControlItem>
               <SegmentedControlItem
-                data-pressed={depth === 2 ? "" : undefined}
                 onClick={() => onDepthChange(2)}
+                pressed={depth === 2}
               >
                 {t("reader.graphDepth2")}
               </SegmentedControlItem>

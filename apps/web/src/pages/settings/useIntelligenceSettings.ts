@@ -1,11 +1,11 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AI_PROVIDER_DEFAULTS,
-  EMBEDDING_PROVIDER_DEFAULTS,
   type AiProviderPreset,
+  EMBEDDING_PROVIDER_DEFAULTS,
   type EmbeddingProviderPreset,
   type ReindexSearchResult,
   type TestEmbeddingResult,
-  type TokenPermission,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -20,17 +20,17 @@ import {
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
 } from "@inkade/sdk/react";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import {
   AI_FORM_DEFAULTS,
+  type AiFormValues,
   buildUpdateAiPayload,
   createIntelligenceFormSchema,
   toAiFormValues,
-  type AiFormValues,
 } from "./intelligence-form.ts";
 import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
@@ -46,19 +46,19 @@ function useIntelligenceMutations(
   const updateAiMutation = useUpdateAiSettingsMutation({
     onSuccess: (saved) => {
       aiForm.reset(toAiFormValues(saved));
-      showSuccessToast(t("settings.aiSaveSuccessToast"));
+      inkadeNotifier.success(t("settings.aiSaveSuccessToast"));
     },
-    onError: (err) => showErrorToast(t("settings.aiSaveFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.aiSaveFailedToast"), err),
   });
 
   const testEmbMutation = useTestEmbeddingMutation({
     onSuccess: (res) => {
       setLastEmbTest(res);
-      showSuccessToast(
+      inkadeNotifier.success(
         t("settings.embTestSuccess", { dimensions: res.dimensions, latencyMs: res.latencyMs, model: res.model }),
       );
     },
-    onError: (err) => showErrorToast(t("settings.embTestFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.embTestFailedToast"), err),
   });
 
   const reindexMutation = useReindexSearchMutation({
@@ -69,12 +69,17 @@ function useIntelligenceMutations(
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.searchIndexStatus() }),
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.storageBuckets() }),
       ]);
-      showSuccessToast(
+      inkadeNotifier.success(
         t("settings.ragReindexSuccessToast"),
-        t("settings.ragReindexResultBanner", { indexed: result.indexedCount, skipped: result.skippedCount, provider: result.provider, model: result.model }),
+        t("settings.ragReindexResultBanner", {
+          indexed: result.indexedCount,
+          skipped: result.skippedCount,
+          provider: result.provider,
+          model: result.model,
+        }),
       );
     },
-    onError: (err) => showErrorToast(t("settings.ragReindexFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.ragReindexFailedToast"), err),
     onSettled: () => setPollIndexActive(false),
   });
 
@@ -125,12 +130,6 @@ export function useIntelligenceSettings() {
   const spaceCount = summaryQuery.data?.spaces.length ?? 0;
   const tagCount = summaryQuery.data?.tags.length ?? 0;
   const permission = whoamiQuery.data?.scope.permission ?? "admin";
-  const permissionLabels: Readonly<Record<TokenPermission, string>> = {
-    read: t("common.permissionRead"),
-    append: t("common.permissionAppend"),
-    write: t("common.permissionWrite"),
-    admin: t("common.permissionAdmin"),
-  };
 
   const indexStatus = indexStatusQuery.data;
   const providerName = lastResult?.provider ?? indexStatus?.provider ?? aiSettingsQuery.data?.embeddingProvider ?? "local";
@@ -140,7 +139,10 @@ export function useIntelligenceSettings() {
   const indexedChunks = indexStatus?.indexedChunks ?? 0;
   const indexedDimensions = indexStatus?.dimensions ?? EMBEDDING_PROVIDER_DEFAULTS.local.dimensions;
   const reindexProgress = indexStatus?.reindexing;
-  const progressPct = reindexProgress && reindexProgress.totalDocs > 0 ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100)) : 0;
+  const progressPct =
+    reindexProgress && reindexProgress.totalDocs > 0
+      ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100))
+      : 0;
 
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
   const ragDiagnostics = useMemo(
@@ -180,7 +182,7 @@ export function useIntelligenceSettings() {
     totalDocs,
     spaceCount,
     tagCount,
-    permissionLabel: permissionLabels[permission],
+    permissionLabel: getPermissionLabel(permission, t),
     canReindex: permission === "admin",
     providerName,
     modelName,

@@ -15,7 +15,7 @@ import type {
   TokenRuleRepo,
 } from "../ports/token-rule.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapApiTokenRow, mapProjectRuleRow } from "./mappers.ts";
+import { mapApiTokenRow, mapProjectRuleRow } from "./mappers/index.ts";
 
 export class SqliteTokenRuleRepo implements TokenRuleRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

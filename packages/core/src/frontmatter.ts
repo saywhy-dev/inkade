@@ -1,19 +1,19 @@
 import type { Nodes } from "mdast";
-import { isPlainRecord } from "./utils/index.ts";
-import remarkFrontmatter from "remark-frontmatter";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { Document as YamlDocument, isMap, parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
+import { formatUtcIsoDate } from "./dates.ts";
+import { parseAst } from "./markdown/ast.ts";
+import { extractTypedFenceBlocks } from "./markdown/fence.ts";
+import { stripTagPrefix } from "./normalizers.ts";
 import {
-  formatPropertyScalar,
+  documentKindSchema,
   inkadeViewSpecSchema,
+  type DocumentKind,
+  type DocumentRecord,
   type InkadeViewSpec,
   type PropertyFieldDefinition,
-} from "./types/property-schema.ts";
-import type { DocumentKind, DocumentRecord } from "./types/index.ts";
-
-const frontmatterParser = unified().use(remarkParse).use(remarkFrontmatter, ["yaml"]);
-const markdownAstParser = unified().use(remarkParse);
+} from "./types/index.ts";
+import { isPlainRecord } from "./utils/index.ts";
+import { formatPropertyScalar } from "./view-query.ts";
 
 export const SYSTEM_FRONTMATTER_KEYS = [
   "id",
@@ -29,21 +29,6 @@ export const SYSTEM_FRONTMATTER_KEYS = [
   "updatedAt",
 ] as const;
 
-export const INTERNAL_HIDDEN_PROPERTY_KEYS = new Set([
-  "systemRole",
-  "isSystemInternal",
-  "visibility",
-  "trustTier",
-  "trust_tier",
-  "inboxArchived",
-  "inboxSnoozedUntil",
-  "inboxMarkedUnread",
-  "taskScheduleByNodeId",
-  "pdfAssetId",
-  "pdfAttachmentId",
-  "pdfPageCount",
-]);
-
 export const CONTROL_PLANE_PROPERTY_KEYS = new Set([
   "systemRole",
   "isSystemInternal",
@@ -53,6 +38,14 @@ export const CONTROL_PLANE_PROPERTY_KEYS = new Set([
   "inboxArchived",
   "inboxSnoozedUntil",
   "inboxMarkedUnread",
+]);
+
+export const INTERNAL_HIDDEN_PROPERTY_KEYS = new Set([
+  ...CONTROL_PLANE_PROPERTY_KEYS,
+  "taskScheduleByNodeId",
+  "pdfAssetId",
+  "pdfAttachmentId",
+  "pdfPageCount",
 ]);
 
 /**
@@ -97,7 +90,7 @@ export function parseMarkdownWithFrontmatter(markdown: string): ParsedFrontmatte
     };
   }
 
-  const tree = frontmatterParser.parse(safeMarkdown);
+  const tree = parseAst(safeMarkdown);
   const firstChild = tree.children[0] as Nodes | undefined;
   if (!firstChild || firstChild.type !== "yaml") {
     return {
@@ -354,15 +347,15 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
   const tags: string[] = [];
   if (Array.isArray(fm.tags)) {
     for (const item of fm.tags) {
-      if (typeof item === "string" && item.trim()) {
-        tags.push(item.trim().replace(/^#+/, ""));
+      if (typeof item === "string") {
+        const clean = stripTagPrefix(item);
+        if (clean) tags.push(clean);
       }
     }
   } else if (typeof fm.tags === "string") {
     for (const item of fm.tags.split(",")) {
-      if (item.trim()) {
-        tags.push(item.trim().replace(/^#+/, ""));
-      }
+      const clean = stripTagPrefix(item);
+      if (clean) tags.push(clean);
     }
   }
 
@@ -370,13 +363,13 @@ export function importMarkdownWithFrontmatter(rawMarkdown: string): ImportedMark
   for (const [key, value] of Object.entries(fm)) {
     if (SYSTEM_META_SET.has(key) || INTERNAL_HIDDEN_PROPERTY_KEYS.has(key)) continue;
     if (value !== undefined && value !== null) {
-      properties[key] = value instanceof Date ? value.toISOString().slice(0, 10) : value;
+      properties[key] = value instanceof Date ? formatUtcIsoDate(value) : value;
     }
   }
 
   const kindRaw = typeof fm.kind === "string" ? fm.kind.trim().toLowerCase() : undefined;
-  const kind: DocumentKind | undefined =
-    kindRaw === "article" || kindRaw === "clip" || kindRaw === "outline" ? kindRaw : undefined;
+  const parsedKind = documentKindSchema.safeParse(kindRaw);
+  const kind: DocumentKind | undefined = parsedKind.success ? parsedKind.data : undefined;
 
   return {
     title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : undefined,
@@ -465,28 +458,8 @@ export interface ExtractedInkadeViewBlock {
  * Extracts all ```inkade-view``` fenced code blocks from Markdown via remark AST.
  */
 export function extractInkadeViewBlocks(markdown: string): readonly ExtractedInkadeViewBlock[] {
-  if (!markdown || !markdown.includes("inkade-view")) return [];
-  const tree = markdownAstParser.parse(markdown);
-  const blocks: ExtractedInkadeViewBlock[] = [];
-
-  function walk(node: Nodes): void {
-    if (node.type === "code") {
-      if ((node.lang ?? "").trim().toLowerCase() === "inkade-view") {
-        const raw = node.value ?? "";
-        blocks.push({
-          raw,
-          parsed: parseInkadeViewBlock(raw),
-        });
-      }
-      return;
-    }
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walk(child);
-      }
-    }
-  }
-
-  walk(tree);
-  return blocks;
+  return extractTypedFenceBlocks(markdown, "view", ({ rawBody }) => ({
+    raw: rawBody,
+    parsed: parseInkadeViewBlock(rawBody),
+  }));
 }

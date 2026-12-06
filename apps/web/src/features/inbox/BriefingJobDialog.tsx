@@ -16,11 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
   Input,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
+  OptionalSelect,
   Textarea,
 } from "@inkade/ui";
 import type React from "react";
@@ -51,14 +47,6 @@ function BriefingBasicAndExecutionFields({
   activeBindings,
 }: Pick<BriefingJobDialogProps, "draft" | "setDraft" | "isAdmin" | "activeTokens" | "activeBindings">): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const selectedTokenLabel =
-    draft.tokenRuleId === null
-      ? t("briefings.fieldTokenPolicyNone")
-      : (activeTokens.find((tk) => tk.id === draft.tokenRuleId)?.name ?? draft.tokenRuleId);
-  const selectedBindingLabel =
-    draft.bindingId === null
-      ? t("briefings.fieldBindingNone")
-      : (activeBindings.find((b) => b.id === draft.bindingId)?.title ?? draft.bindingId);
 
   return (
     <>
@@ -93,13 +81,16 @@ function BriefingBasicAndExecutionFields({
         {isAdmin ? (
           <div className="flex flex-col gap-1 text-xs">
             <span className="font-medium text-foreground">{t("briefings.fieldTokenPolicy")}</span>
-            <Select onValueChange={(v) => setDraft((p) => ({ ...p, tokenRuleId: v && v !== "__none__" ? v : null }))} value={draft.tokenRuleId ?? "__none__"}>
-              <SelectTrigger size="sm"><SelectValue>{selectedTokenLabel}</SelectValue></SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="__none__">{t("briefings.fieldTokenPolicyNone")}</SelectItem>
-                {activeTokens.map((tk) => <SelectItem key={tk.id} value={tk.id}>{`${tk.name} (${tk.tokenPrefix}…)`}</SelectItem>)}
-              </SelectPopup>
-            </Select>
+            <OptionalSelect
+              emptyLabel={t("briefings.fieldTokenPolicyNone")}
+              onValueChange={(next) => setDraft((p) => ({ ...p, tokenRuleId: next }))}
+              options={activeTokens.map((tk) => ({
+                value: tk.id,
+                label: `${tk.name} (${tk.tokenPrefix}…)`,
+              }))}
+              size="sm"
+              value={draft.tokenRuleId}
+            />
             <span className="text-[10px] text-muted-foreground">{t("briefings.tokenPolicyHint")}</span>
           </div>
         ) : null}
@@ -107,13 +98,16 @@ function BriefingBasicAndExecutionFields({
       {draft.executionPath === "external_ade" ? (
         <div className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-foreground">{t("briefings.fieldBinding")}</span>
-          <Select onValueChange={(v) => setDraft((p) => ({ ...p, bindingId: v && v !== "__none__" ? v : null }))} value={draft.bindingId ?? "__none__"}>
-            <SelectTrigger size="sm"><SelectValue>{selectedBindingLabel}</SelectValue></SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="__none__">{t("briefings.fieldBindingNone")}</SelectItem>
-              {activeBindings.map((b) => <SelectItem key={b.id} value={b.id}>{`${b.title} (${b.adeKind})`}</SelectItem>)}
-            </SelectPopup>
-          </Select>
+          <OptionalSelect
+            emptyLabel={t("briefings.fieldBindingNone")}
+            onValueChange={(next) => setDraft((p) => ({ ...p, bindingId: next }))}
+            options={activeBindings.map((b) => ({
+              value: b.id,
+              label: `${b.title} (${b.adeKind})`,
+            }))}
+            size="sm"
+            value={draft.bindingId}
+          />
         </div>
       ) : null}
       <label className="flex flex-col gap-1 text-xs">

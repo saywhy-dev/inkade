@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   harnessWakeProfileSchema,
+  normalizeBaseUrl,
   normalizeHostKind,
   SHIPPED_HARNESS_WAKE_PROFILES,
   type HarnessWakeProfile,
@@ -24,29 +25,49 @@ export interface LoadHarnessProfileOptions {
   readonly configDir?: string | undefined;
 }
 
-function assertSecureLocalProfilePermissions(filePath: string): void {
-  if (process.platform === "win32") return;
-  const st = statSync(filePath);
-  if ((st.mode & 0o077) !== 0) {
-    throw new Error(
-      `Refusing to load harness profile "${filePath}" with insecure permissions (expected 0600)`,
-    );
-  }
-}
+const DISALLOWED_PROFILE_OVERRIDE_KEYS = [
+  "remote",
+  "remoteUrl",
+  "serverOverride",
+  "skillsDir",
+  "mcp",
+] as const;
 
-function assertNoRemoteProfileOverride(raw: Record<string, unknown>, filePath: string): void {
+const SESSION_ID_PAYLOAD_KEYS = [
+  "session_id",
+  "sessionId",
+  "thread_id",
+  "threadId",
+  "conversation_id",
+  "conversationId",
+] as const;
+
+/**
+ * Validates file permissions (0600 on POSIX), override-key restrictions, and Zod schema
+ * for a local user harness profile JSON file. Single source of truth shared by CLI & doctor.
+ */
+export function inspectLocalHarnessProfileFile(filePath: string): HarnessWakeProfile {
+  if (process.platform !== "win32") {
+    const st = statSync(filePath);
+    if ((st.mode & 0o077) !== 0) {
+      throw new Error(
+        `Refusing to load harness profile "${filePath}" with insecure permissions (expected 0600)`,
+      );
+    }
+  }
+  const raw = JSON.parse(readFileSync(filePath, "utf8")) as Record<string, unknown>;
   if (
     raw.source === "shipped" ||
-    "remote" in raw ||
-    "remoteUrl" in raw ||
-    "serverOverride" in raw ||
-    "skillsDir" in raw ||
-    "mcp" in raw
+    DISALLOWED_PROFILE_OVERRIDE_KEYS.some((key) => key in raw)
   ) {
     throw new Error(
       `Refusing harness profile "${filePath}": disallowed override keys detected`,
     );
   }
+  return harnessWakeProfileSchema.parse({
+    ...raw,
+    source: "user",
+  });
 }
 
 /**
@@ -103,14 +124,7 @@ export function loadAllHarnessProfiles(
 
   const entries = readdirSync(configDir).filter((name) => name.endsWith(".json")).sort();
   for (const entry of entries) {
-    const fullPath = join(configDir, entry);
-    assertSecureLocalProfilePermissions(fullPath);
-    const parsedJson = JSON.parse(readFileSync(fullPath, "utf8")) as Record<string, unknown>;
-    assertNoRemoteProfileOverride(parsedJson, fullPath);
-    const parsed = harnessWakeProfileSchema.parse({
-      ...parsedJson,
-      source: "user",
-    });
+    const parsed = inspectLocalHarnessProfileFile(join(configDir, entry));
     byName.set(parsed.name, parsed);
   }
 
@@ -171,14 +185,7 @@ export function resolveSessionIdFromContext(
   }
   const payload = options?.stdinPayload;
   if (payload) {
-    for (const key of [
-      "session_id",
-      "sessionId",
-      "thread_id",
-      "threadId",
-      "conversation_id",
-      "conversationId",
-    ]) {
+    for (const key of SESSION_ID_PAYLOAD_KEYS) {
       const value = payload[key];
       if (typeof value === "string" && value.trim().length > 0) {
         return value.trim();
@@ -208,7 +215,7 @@ export function resolveInkadeConnectionOptions(options?: {
     "http://127.0.0.1:4311";
   const token = options?.token?.trim() || env.INKADE_TOKEN?.trim() || undefined;
   return {
-    baseUrl: rawUrl.replace(/\/+$/, ""),
+    baseUrl: normalizeBaseUrl(rawUrl),
     ...(token ? { token } : {}),
   };
 }

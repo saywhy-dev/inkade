@@ -1,13 +1,4 @@
-import {
-  asDocumentId,
-  type BatchOutlineNodesResult,
-  type DocumentId,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type Space,
-} from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeDailyOutline,
@@ -16,46 +7,42 @@ import {
   useInkadeOutlineNodes,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
-import { DocumentFindBar } from "@inkade/editor/core";
-import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
-import { ArticleReader } from "@inkade/editor/reader";
-import { useKatexStylesheet } from "../../lib/katex-css.ts";
-import {
-  Button,
-  ScrollArea,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-  Skeleton,
-} from "@inkade/ui";
+import type {
+  BatchOutlineNodesResult,
+  DocumentId,
+  DocumentSummary,
+  OutlineBatchOperation,
+  OutlineNode,
+  ReaderFontFamilyPref,
+  Space,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { ScrollArea } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
-import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
+import { runDailyOutlineBatchWithRecovery } from "./daily-studio.ts";
+import { getTodayDailyDate } from "./dates.ts";
 import { useAppNavigation } from "./navigation.ts";
+import { inkadeNotifier } from "./notifier.ts";
+import { useReaderTypography, useThemePreference } from "./preferences-store.ts";
+import { SplitPaneBody } from "./split-pane/SplitPaneBody.tsx";
+import { resolveSplitPickerOptions, SplitPaneHeader } from "./split-pane/SplitPaneHeader.tsx";
 import { useOutlineMirrorActions } from "./useOutlineMirrorActions.ts";
 import {
   NESTED_FIND_SCOPE_ATTR,
   NESTED_FIND_SCOPE_VALUE,
   useScopedFindShortcut,
 } from "./useScopedFindShortcut.ts";
-import { inkadeNotifier } from "./notifier.ts";
 import { useWorkspaceShellStore } from "./workspace-shell-store.ts";
-import { runDailyOutlineBatchWithRecovery } from "./daily-studio.ts";
-import { getTodayDailyDate } from "./dates.ts";
-import { useReaderTypography, useThemePreference } from "./preferences-store.ts";
-import {
-  DocumentDetailSkeleton,
-  OutlineTreeSkeleton,
-} from "./ViewSkeletons.tsx";
 
-const EMPTY_DOCS: readonly never[] = [];
+const EMPTY_DOCS: readonly DocumentSummary[] = [];
 const EMPTY_SPACES: readonly Space[] = [];
+
+function resolveReaderFont(pref: ReaderFontFamilyPref): "sans" | "serif" | "mono" {
+  return pref === "serif" || pref === "mono" ? pref : "sans";
+}
 
 export interface WorkspaceSplitPaneProps {
   readonly primaryDocumentId?: DocumentId | null | undefined;
@@ -83,34 +70,13 @@ export function WorkspaceSplitPane({
   const client = useInkadeClient();
   const queryClient = useQueryClient();
   const navigation = useAppNavigation();
-  const notifier = inkadeNotifier;
   const { effectiveTheme } = useThemePreference();
   const { typography } = useReaderTypography();
   const today = useMemo(() => getTodayDailyDate(), []);
-
-  const handleIssueArtifactTicket = useCallback(
-    (artifactId: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) =>
-      client.artifacts.issueSandboxTicket(artifactId),
-    [client],
-  );
-
-  const handleSubmitArtifactComment = useCallback(
-    (
-      artifactId: Parameters<typeof client.artifacts.submitComment>[0],
-      input: Parameters<typeof client.artifacts.submitComment>[1],
-    ) => client.artifacts.submitComment(artifactId, input),
-    [client],
-  );
-
-  const handleOpenSecuritySettings = useCallback(() => {
-    navigation.openSettings?.("security");
-  }, [navigation]);
-
   const spacesQuery = useInkadeSpaces();
   const allDocsQuery = useInkadeDocuments({ limit: 300 });
   const spaces = spacesQuery.data ?? EMPTY_SPACES;
   const workspaceDocs = allDocsQuery.data ?? EMPTY_DOCS;
-
   const secondaryDocs = useMemo(
     () =>
       workspaceDocs.filter(
@@ -121,91 +87,64 @@ export function WorkspaceSplitPane({
       ),
     [primaryDocumentId, splitMode, today, workspaceDocs],
   );
-
-  const splitDocQuery = useInkadeDocument(
-    splitMode === "doc" ? (splitDocId ?? undefined) : undefined,
-  );
+  const splitDocQuery = useInkadeDocument(splitMode === "doc" ? (splitDocId ?? undefined) : undefined);
   const splitDocNodesQuery = useInkadeOutlineNodes(
     splitMode === "doc" && splitDocId && splitDocQuery.data?.kind === "outline"
       ? splitDocId
       : undefined,
   );
-  const splitDailyQuery = useInkadeDailyOutline(today, {
-    enabled: splitMode === "daily",
-  });
-
+  const splitDailyQuery = useInkadeDailyOutline(today, { enabled: splitMode === "daily" });
   const runSplitBatch = useCallback(
-    async (options: {
-      readonly targetDocId: DocumentId;
-      readonly operations: readonly OutlineBatchOperation[];
-      readonly applyNodesToCache: (nodes: readonly OutlineNode[]) => void;
-      readonly invalidateOnFullFailure: () => void;
-    }): Promise<BatchOutlineNodesResult | void> => {
-      const { targetDocId, operations, applyNodesToCache, invalidateOnFullFailure } = options;
-      return runDailyOutlineBatchWithRecovery({
-        execute: () =>
-          client.outlineNodes.batch({
-            documentId: targetDocId,
-            operations: [...operations],
-          }),
+    (
+      targetDocId: DocumentId,
+      operations: readonly OutlineBatchOperation[],
+      applyNodesToCache: (nodes: readonly OutlineNode[]) => void,
+      invalidateOnFullFailure: () => void,
+    ): Promise<BatchOutlineNodesResult | void> =>
+      runDailyOutlineBatchWithRecovery({
+        execute: () => client.outlineNodes.batch({ documentId: targetDocId, operations: [...operations] }),
         applyNodesToCache,
         onPartialOrSuccessInvalidate: () => {
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
           void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
         },
         onFullFailureInvalidate: invalidateOnFullFailure,
-        onErrorToast: (message, err) => notifier.error(message, err),
+        onErrorToast: (message, err) => inkadeNotifier.error(message, err),
         t,
-      });
-    },
-    [client.outlineNodes, notifier, queryClient, t],
+      }),
+    [client.outlineNodes, queryClient, t],
   );
-
   const handleSplitOutlineBatch = useCallback(
-    async (
-      operations: readonly OutlineBatchOperation[],
-    ): Promise<BatchOutlineNodesResult | void> => {
-      if (!splitDocId) return;
-      return runSplitBatch({
-        targetDocId: splitDocId,
-        operations,
-        applyNodesToCache: (nodes) => {
-          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes);
-        },
-        invalidateOnFullFailure: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) });
-        },
-      });
-    },
+    (operations: readonly OutlineBatchOperation[]) =>
+      !splitDocId
+        ? Promise.resolve(undefined)
+        : runSplitBatch(
+            splitDocId,
+            operations,
+            (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(splitDocId), nodes),
+            () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(splitDocId) }),
+          ),
     [queryClient, runSplitBatch, splitDocId],
   );
-
   const handleSplitDailyBatch = useCallback(
-    async (
-      operations: readonly OutlineBatchOperation[],
-    ): Promise<BatchOutlineNodesResult | void> => {
+    (operations: readonly OutlineBatchOperation[]) => {
       const targetDocId = splitDailyQuery.data?.document.id;
-      if (!targetDocId) return;
-      return runSplitBatch({
+      if (!targetDocId) return Promise.resolve(undefined);
+      return runSplitBatch(
         targetDocId,
         operations,
-        applyNodesToCache: (nodes) => {
+        (nodes) =>
           queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(today), (prev) =>
             prev ? { ...prev, nodes } : prev,
-          );
-        },
-        invalidateOnFullFailure: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
-        },
-      });
+          ),
+        () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) }),
+      );
     },
     [queryClient, runSplitBatch, splitDailyQuery.data?.document.id, today],
   );
-
   const splitMirrorDocumentId =
     splitMode === "daily" ? splitDailyQuery.data?.document.id : splitDocQuery.data?.id;
   const splitMirrorActions = useOutlineMirrorActions({ documentId: splitMirrorDocumentId });
-
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string) => {
       const clean = targetSlugOrTitle.trim().toLowerCase();
@@ -220,35 +159,29 @@ export function WorkspaceSplitPane({
         onChangeSplitDocId(matched.id);
         onChangeSplitMode("doc");
       } else {
-        notifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));
+        inkadeNotifier.error(t("document.referencedDocNotFound", { target: targetSlugOrTitle }));
       }
     },
-    [notifier, onChangeSplitDocId, onChangeSplitMode, t, workspaceDocs],
+    [onChangeSplitDocId, onChangeSplitMode, t, workspaceDocs],
   );
-
-  const readerFont =
-    typography.fontFamily === "serif"
-      ? "serif"
-      : typography.fontFamily === "mono"
-        ? "mono"
-        : "sans";
-  const readerMeasure = typography.measure;
   const activeSwapTargetDocId =
     splitMode === "doc" ? splitDocQuery.data?.id : splitDailyQuery.data?.document.id;
-
   const paneRef = useRef<HTMLElement>(null);
   const readerContentRef = useRef<HTMLDivElement>(null);
   const [findOpen, setFindOpen] = useState(false);
-
   useEffect(() => {
     setFindOpen(false);
   }, [splitDocId, splitMode]);
-
-  useScopedFindShortcut({
-    scope: "nested",
-    containerRef: paneRef,
-    onOpen: () => setFindOpen(true),
-  });
+  useScopedFindShortcut({ scope: "nested", containerRef: paneRef, onOpen: () => setFindOpen(true) });
+  const pickerOptions = useMemo(
+    () =>
+      resolveSplitPickerOptions({
+        secondaryDocs,
+        activeSplitDoc: splitDocQuery.data,
+        primaryDocumentId,
+      }),
+    [primaryDocumentId, secondaryDocs, splitDocQuery.data],
+  );
 
   return (
     <aside
@@ -258,197 +191,65 @@ export function WorkspaceSplitPane({
       ref={paneRef}
       tabIndex={-1}
     >
-      <div className="flex h-[var(--inkade-subheader-h)] shrink-0 items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/30 px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <Button
-            disabled={isPrimaryDailyToday}
-            onClick={() => onChangeSplitMode("daily")}
-            size="xs"
-            variant={splitMode === "daily" ? "secondary" : "ghost"}
-          >
-            <CalendarIcon />
-            {t("document.splitPaneTodayDaily")}
-          </Button>
-
-          <Select
-            onValueChange={(val) => {
-              if (val && val !== primaryDocumentId) {
-                onChangeSplitDocId(asDocumentId(val));
-                onChangeSplitMode("doc");
-              }
-            }}
-            value={splitMode === "doc" ? (splitDocId ?? "") : ""}
-          >
-            <SelectTrigger className="min-w-0 flex-1" size="sm">
-              <SelectValue placeholder={t("splitView.switchTargetPlaceholder")}>
-                {splitMode === "daily"
-                  ? (splitDailyQuery.data?.document.title ?? t("document.splitPaneTodayDaily"))
-                  : splitDocId
-                    ? (secondaryDocs.find((d) => d.id === splitDocId)?.title ??
-                      (splitDocQuery.data?.id === splitDocId
-                        ? splitDocQuery.data.title
-                        : splitDocId))
-                    : t("splitView.switchTargetPlaceholder")}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {(splitDocQuery.data &&
-              splitDocQuery.data.id !== primaryDocumentId &&
-              !secondaryDocs.slice(0, 60).some((d) => d.id === splitDocQuery.data?.id)
-                ? [splitDocQuery.data, ...secondaryDocs.slice(0, 59)]
-                : secondaryDocs.slice(0, 60)
-              ).map((d) => (
-                <SelectItem key={d.id} value={d.id}>
-                  {d.title}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {activeSwapTargetDocId ? (
-            <Button
-              aria-label={t("splitView.swapPanes")}
-              onClick={() => {
-                if (onSwapPrimary) {
-                  onSwapPrimary(activeSwapTargetDocId);
-                  return;
-                }
-                if (primaryDocumentId && primaryDocumentId !== activeSwapTargetDocId) {
-                  useWorkspaceShellStore.getState().openSplitDocument(primaryDocumentId);
-                }
-                navigation.openDocument(activeSwapTargetDocId);
-              }}
-              size="icon-xs"
-              title={t("splitView.swapPanes")}
-              variant="ghost"
-            >
-              <TransferHorizontalIcon />
-            </Button>
-          ) : null}
-
-          <Button
-            aria-label={t("splitView.closeSplit")}
-            onClick={onClose}
-            size="icon-xs"
-            title={t("splitView.closeSplit")}
-            variant="ghost"
-          >
-            <CloseIcon />
-          </Button>
-        </div>
-      </div>
-
+      <SplitPaneHeader
+        activeSwapTargetDocId={activeSwapTargetDocId}
+        dailyDocTitle={splitDailyQuery.data?.document.title}
+        isPrimaryDailyToday={isPrimaryDailyToday}
+        onChangeSplitDocId={onChangeSplitDocId}
+        onChangeSplitMode={onChangeSplitMode}
+        onClose={onClose}
+        onSwapPrimary={() => {
+          if (!activeSwapTargetDocId) return;
+          if (onSwapPrimary) {
+            onSwapPrimary(activeSwapTargetDocId);
+            return;
+          }
+          if (primaryDocumentId && primaryDocumentId !== activeSwapTargetDocId) {
+            useWorkspaceShellStore.getState().openSplitDocument(primaryDocumentId);
+          }
+          navigation.openDocument(activeSwapTargetDocId);
+        }}
+        pickerOptions={pickerOptions}
+        splitDocId={splitDocId}
+        splitMode={splitMode}
+      />
       <ScrollArea className="min-h-0 flex-1" overscrollContain>
         <div className="p-4">
-          {splitMode === "daily" ? (
-            isPrimaryDailyToday ||
-            (primaryDocumentId && splitDailyQuery.data?.document.id === primaryDocumentId) ? (
-              <p className="p-6 text-center text-xs text-muted-foreground">
-                {t("editor.splitPaneDuplicateDailyHint")}
-              </p>
-            ) : splitDailyQuery.isPending ? (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-5 w-20 rounded-full" />
-                </div>
-                <OutlineTreeSkeleton compact rows={5} />
-              </div>
-            ) : splitDailyQuery.data ? (
-              <div className="flex flex-col gap-3">
-                <ProseMirrorOutlineEditor
-                  documentId={splitDailyQuery.data.document.id}
-                  findOpen={findOpen}
-                  nodes={splitDailyQuery.data.nodes}
-                  onBatchMutate={handleSplitDailyBatch}
-                  onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
-                  onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
-                  onFindOpenChange={setFindOpen}
-                  onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
-                  onOpenDocument={handleOpenWikilink}
-                  onOpenMirroredSource={(mirrorId) =>
-                    void splitMirrorActions.handleOpenMirroredSource(mirrorId)
-                  }
-                  onSearchWorkspaceNodes={splitMirrorActions.handleSearchWorkspaceNodes}
-                  rootTitle={splitDailyQuery.data.document.title}
-                  workspaceDocs={workspaceDocs}
-                />
-              </div>
-            ) : null
-          ) : splitDocId ? (
-            splitDocQuery.isPending ? (
-              <DocumentDetailSkeleton compact />
-            ) : splitDocQuery.data ? (
-              splitDocQuery.data.kind === "outline" ? (
-                splitDocNodesQuery.isPending ? (
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between border-b pb-2">
-                      <Skeleton className="h-4 w-36" />
-                    </div>
-                    <OutlineTreeSkeleton compact rows={5} />
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    <ProseMirrorOutlineEditor
-                      documentId={splitDocQuery.data.id}
-                      findOpen={findOpen}
-                      nodes={splitDocNodesQuery.data ?? []}
-                      onBatchMutate={handleSplitOutlineBatch}
-                      onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
-                      onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
-                      onFindOpenChange={setFindOpen}
-                      onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
-                      onOpenDocument={handleOpenWikilink}
-                      onOpenMirroredSource={(mirrorId) =>
-                        void splitMirrorActions.handleOpenMirroredSource(mirrorId)
-                      }
-                      onSearchWorkspaceNodes={splitMirrorActions.handleSearchWorkspaceNodes}
-                      rootTitle={splitDocQuery.data.title}
-                      workspaceDocs={workspaceDocs}
-                    />
-                  </div>
-                )
-              ) : (
-                <div className="relative" ref={readerContentRef}>
-                  <DocumentFindBar
-                    canReplace={false}
-                    containerRef={readerContentRef}
-                    onClose={() => setFindOpen(false)}
-                    open={findOpen}
-                  />
-                  <ArticleReader
-                    artifactActions={{
-                      onIssueArtifactTicket: handleIssueArtifactTicket,
-                      onSubmitArtifactComment: handleSubmitArtifactComment,
-                    }}
-                    document={splitDocQuery.data}
-                    enableKeyboardNav={false}
-                    navigationActions={{
-                      onOpenSecuritySettings: handleOpenSecuritySettings,
-                      onOpenWikilink: handleOpenWikilink,
-                    }}
-                    readerFont={readerFont}
-                    readerMeasure={readerMeasure}
-                    showToc={false}
-                    spaces={spaces}
-                    theme={effectiveTheme}
-                    workspaceDocs={workspaceDocs}
-                  />
-                </div>
-              )
-            ) : null
-          ) : (
-            <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-              <Columns2Icon className="size-6 text-muted-foreground/60" />
-              <div className="text-sm font-medium text-foreground">{t("splitView.emptyTitle")}</div>
-              <p className="max-w-xs text-xs text-muted-foreground">{t("splitView.emptyDesc")}</p>
-              <p className="text-[11px] text-muted-foreground/80">
-                {t("splitView.openCommandPaletteHint")}
-              </p>
-            </div>
-          )}
+          <SplitPaneBody
+            effectiveTheme={effectiveTheme}
+            findOpen={findOpen}
+            isPrimaryDailyToday={isPrimaryDailyToday}
+            onBatchDaily={handleSplitDailyBatch}
+            onBatchDoc={handleSplitOutlineBatch}
+            onCopyBlockLink={splitMirrorActions.handleCopyBlockLink}
+            onCreateMirror={splitMirrorActions.handleCreateOutlineMirror}
+            onFindOpenChange={setFindOpen}
+            onIssueArtifactTicket={(artifactId) => client.artifacts.issueSandboxTicket(artifactId)}
+            onOpenBlockDeepLink={splitMirrorActions.handleOpenBlockDeepLink}
+            onOpenMirroredSource={(mirrorId) =>
+              void splitMirrorActions.handleOpenMirroredSource(mirrorId)
+            }
+            onOpenSecuritySettings={() => navigation.openSettings?.("security")}
+            onOpenWikilink={handleOpenWikilink}
+            onSearchWorkspaceNodes={splitMirrorActions.handleSearchWorkspaceNodes}
+            onSubmitArtifactComment={(artifactId, input) =>
+              client.artifacts.submitComment(artifactId, input)
+            }
+            primaryDocumentId={primaryDocumentId}
+            readerContentRef={readerContentRef}
+            readerFont={resolveReaderFont(typography.fontFamily)}
+            readerMeasure={typography.measure}
+            spaces={spaces}
+            splitDailyData={splitDailyQuery.data}
+            splitDailyPending={splitDailyQuery.isPending}
+            splitDocData={splitDocQuery.data}
+            splitDocId={splitDocId}
+            splitDocNodes={splitDocNodesQuery.data}
+            splitDocNodesPending={splitDocNodesQuery.isPending}
+            splitDocPending={splitDocQuery.isPending}
+            splitMode={splitMode}
+            workspaceDocs={workspaceDocs}
+          />
         </div>
       </ScrollArea>
     </aside>

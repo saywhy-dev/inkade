@@ -2,13 +2,7 @@ import type { UserPreferencesPatch, UserPreferencesRecord } from "@inkade/core";
 import type { PreferencesRepo } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-
-export function resolvePreferencePrincipalKey(principal: Principal): string {
-  if (principal.kind === "user") {
-    return `user:${principal.userId}`;
-  }
-  return `token:${principal.tokenId}`;
-}
+import { resolvePrincipalActorKey } from "./scope-guard.ts";
 
 export class PreferencesService {
   constructor(
@@ -17,7 +11,7 @@ export class PreferencesService {
   ) {}
 
   async getPreferences(principal: Principal): Promise<UserPreferencesRecord> {
-    const principalKey = resolvePreferencePrincipalKey(principal);
+    const principalKey = resolvePrincipalActorKey(principal);
     return this.preferencesRepo.getUserPreferences(principal.workspaceId, principalKey);
   }
 
@@ -25,7 +19,7 @@ export class PreferencesService {
     principal: Principal,
     patch: UserPreferencesPatch,
   ): Promise<UserPreferencesRecord> {
-    const principalKey = resolvePreferencePrincipalKey(principal);
+    const principalKey = resolvePrincipalActorKey(principal);
     const updated = await this.preferencesRepo.upsertUserPreferences(
       principal.workspaceId,
       principalKey,

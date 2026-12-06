@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -32,8 +32,8 @@ export interface HoldConfirmButtonProps {
 }
 
 /**
- * Neutral-resting destructive hold button with a 2px bottom fill rail, >=85% micro-shake,
- * and smooth 2.6x early-release drain aligned with V3.5 visual restraint.
+ * Neutral-resting destructive hold button driven by `Animated.Value` for the fill rail and
+ * tint overlay, triggering React re-renders only on `holding` / `almostReady` state transitions.
  */
 export function HoldConfirmButton({
   label,
@@ -51,7 +51,7 @@ export function HoldConfirmButton({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const [holding, setHolding] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [almostReady, setAlmostReady] = useState(false);
 
   const progressRef = useRef(0);
   const modeRef = useRef<"idle" | "fill" | "drain">("idle");
@@ -59,6 +59,8 @@ export function HoldConfirmButton({
   const lastFrameRef = useRef<number | null>(null);
   const confirmedRef = useRef(false);
   const almostHapticFiredRef = useRef(false);
+  const almostReadyRef = useRef(false);
+  const progressAnim = useRef(new Animated.Value(0)).current;
   const shakeX = useRef(new Animated.Value(0)).current;
 
   const stopRaf = useCallback(() => {
@@ -69,10 +71,20 @@ export function HoldConfirmButton({
     lastFrameRef.current = null;
   }, []);
 
-  const updateProgress = useCallback((next: number) => {
-    progressRef.current = next;
-    setProgress(next);
+  const syncAlmostReady = useCallback((nextValue: boolean) => {
+    if (almostReadyRef.current !== nextValue) {
+      almostReadyRef.current = nextValue;
+      setAlmostReady(nextValue);
+    }
   }, []);
+
+  const updateProgress = useCallback(
+    (next: number) => {
+      progressRef.current = next;
+      progressAnim.setValue(next);
+    },
+    [progressAnim],
+  );
 
   const stepFrame = useCallback(
     (now: number) => {
@@ -85,15 +97,19 @@ export function HoldConfirmButton({
         const next = advanceMobileHoldProgress(progressRef.current, deltaMs, holdDurationMs, "fill");
         updateProgress(next);
 
-        if (next >= ALMOST_READY_THRESHOLD && !almostHapticFiredRef.current) {
-          almostHapticFiredRef.current = true;
-          void triggerImpactHaptic(hapticsEnabled, "medium");
+        if (next >= ALMOST_READY_THRESHOLD) {
+          syncAlmostReady(true);
+          if (!almostHapticFiredRef.current) {
+            almostHapticFiredRef.current = true;
+            void triggerImpactHaptic(hapticsEnabled, "medium");
+          }
         }
 
         if (next >= 1) {
           stopRaf();
           modeRef.current = "idle";
           setHolding(false);
+          syncAlmostReady(false);
           if (!confirmedRef.current) {
             confirmedRef.current = true;
             void triggerOutcomeHaptic(hapticsEnabled, "warning");
@@ -112,12 +128,13 @@ export function HoldConfirmButton({
         if (next <= 0) {
           stopRaf();
           modeRef.current = "idle";
+          syncAlmostReady(false);
           return;
         }
         rafRef.current = requestAnimationFrame(stepFrame);
       }
     },
-    [hapticsEnabled, holdDurationMs, onConfirm, stopRaf, updateProgress],
+    [hapticsEnabled, holdDurationMs, onConfirm, stopRaf, syncAlmostReady, updateProgress],
   );
 
   const startHold = useCallback(() => {
@@ -126,16 +143,18 @@ export function HoldConfirmButton({
     almostHapticFiredRef.current = false;
     modeRef.current = "fill";
     setHolding(true);
+    syncAlmostReady(progressRef.current >= ALMOST_READY_THRESHOLD);
     void triggerSelectionHaptic(hapticsEnabled);
     stopRaf();
     if (typeof requestAnimationFrame === "function") {
       rafRef.current = requestAnimationFrame(stepFrame);
     }
-  }, [disabled, hapticsEnabled, stepFrame, stopRaf]);
+  }, [disabled, hapticsEnabled, stepFrame, stopRaf, syncAlmostReady]);
 
   const releaseHold = useCallback(() => {
     if (modeRef.current !== "fill") return;
     setHolding(false);
+    syncAlmostReady(false);
     const partial = progressRef.current > 0 && !confirmedRef.current;
     if (partial) {
       onCancel?.();
@@ -153,7 +172,7 @@ export function HoldConfirmButton({
       modeRef.current = "idle";
       updateProgress(0);
     }
-  }, [onCancel, stepFrame, stopRaf, updateProgress]);
+  }, [onCancel, stepFrame, stopRaf, syncAlmostReady, updateProgress]);
 
   useEffect(() => {
     return () => {
@@ -167,33 +186,31 @@ export function HoldConfirmButton({
     }
   }, [disabled, releaseHold]);
 
-  const almostReady = holding && progress >= ALMOST_READY_THRESHOLD;
-
   useEffect(() => {
     if (!almostReady || theme.effectiveReducedMotion) {
       shakeX.stopAnimation();
       shakeX.setValue(0);
       return;
     }
-    const linearEasing = (t: number): number => Easing.linear(t);
+    const linear = Easing.linear.bind(Easing);
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(shakeX, {
           toValue: -1.5,
           duration: 30,
-          easing: linearEasing,
+          easing: linear,
           useNativeDriver: true,
         }),
         Animated.timing(shakeX, {
           toValue: 1.5,
           duration: 60,
-          easing: linearEasing,
+          easing: linear,
           useNativeDriver: true,
         }),
         Animated.timing(shakeX, {
           toValue: 0,
           duration: 30,
-          easing: linearEasing,
+          easing: linear,
           useNativeDriver: true,
         }),
       ]),
@@ -205,8 +222,27 @@ export function HoldConfirmButton({
     };
   }, [almostReady, shakeX, theme.effectiveReducedMotion]);
 
+  const overlayOpacity = useMemo(
+    () =>
+      progressAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 0.14],
+        extrapolate: "clamp",
+      }),
+    [progressAnim],
+  );
+
+  const fillWidth = useMemo(
+    () =>
+      progressAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: ["0%", "100%"],
+        extrapolate: "clamp",
+      }),
+    [progressAnim],
+  );
+
   const visibleLabel = holding ? (holdingLabel ?? t("mobile.common.keepHolding")) : label;
-  const fillWidth = `${Math.round(progress * 100)}%`;
   const resolvedAriaLabel = accessibilityLabel ?? label;
 
   return (
@@ -228,13 +264,13 @@ export function HoldConfirmButton({
           style,
         ]}
       >
-        <View
+        <Animated.View
           pointerEvents="none"
           style={[
             styles.tintOverlay,
             {
               backgroundColor: theme.colors.destructive,
-              opacity: progress > 0 ? Math.min(0.14, progress * 0.14) : 0,
+              opacity: overlayOpacity,
             },
           ]}
         />
@@ -245,7 +281,7 @@ export function HoldConfirmButton({
           </Text>
         </View>
         <View pointerEvents="none" style={[styles.railTrack, { backgroundColor: theme.colors.border }]}>
-          <View
+          <Animated.View
             style={[
               styles.railFill,
               {

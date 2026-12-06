@@ -3,7 +3,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CopyButton } from "./copy-button.tsx";
 import { clampPaneWidth, ResizeHandle } from "./resize-handle.tsx";
-import { computeOpticalFadeOpacities, ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
+import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 import { Spinner } from "../control-ui/adapters/inkade-spinner.tsx";
 
 describe("resize-handle", () => {
@@ -65,16 +65,6 @@ describe("resize-handle", () => {
     );
     expect(opticalHtml).not.toContain('data-blur="true"');
     expect(opticalHtml).toContain('data-mask="true"');
-
-    expect(
-      computeOpticalFadeOpacities({ scrollTop: 0, scrollHeight: 500, clientHeight: 200 }),
-    ).toEqual({ top: 0, bottom: 1 });
-    expect(
-      computeOpticalFadeOpacities({ scrollTop: 12, scrollHeight: 500, clientHeight: 200 }),
-    ).toEqual({ top: 0.5, bottom: 1 });
-    expect(
-      computeOpticalFadeOpacities({ scrollTop: 288, scrollHeight: 500, clientHeight: 200 }),
-    ).toEqual({ top: 1, bottom: 0.5 });
 
     const copyHtml = renderToStaticMarkup(
       React.createElement(CopyButton, {

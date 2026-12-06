@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   appendMarkdownTaskLineSafe,
   extractMarkdownTasks,
+  findMatchingMarkdownTask,
   removeMarkdownTaskLine,
   updateMarkdownTaskLine,
 } from "./markdown-tasks.ts";
@@ -344,5 +345,40 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
     expect(byTitle!.markdown).toBe("- [ ] First task");
 
     expect(removeMarkdownTaskLine(byTitle!.markdown, { title: "Nonexistent" })).toBeNull();
+  });
+
+  test("rejects invalid calendar dates and non-positive durations, handles empty-title metadata tasks, and formats non-negative durations cleanly", () => {
+    const extracted = extractMarkdownTasks([
+      "- [ ] Bad calendar date 📅2026-02-30",
+      "- [ ] Zero duration ~0m",
+      "- [ ] ⏰09:00",
+      "- [ ] ~30m",
+    ].join("\n"));
+
+    expect(extracted[0]?.scheduledDate).toBeNull();
+    expect(extracted[0]?.title).toContain("📅2026-02-30");
+    expect(extracted[1]?.durationMin).toBeNull();
+    expect(extracted[1]?.title).toContain("~0m");
+    expect(extracted[2]?.scheduledStartMin).toBe(9 * 60);
+    expect(extracted[2]?.title).toBe("");
+    expect(extracted[3]?.durationMin).toBe(30);
+    expect(extracted[3]?.title).toBe("");
+
+    const zeroDurNoStart = appendMarkdownTaskLineSafe("# Log", {
+      title: "Untimed",
+      durationMin: 0,
+    });
+    expect(zeroDurNoStart.markdown).toBe("# Log\n- [ ] Untimed\n");
+
+    const positiveDurNoStart = appendMarkdownTaskLineSafe("# Log", {
+      title: "Timed block",
+      durationMin: 45,
+    });
+    expect(positiveDurNoStart.markdown).toBe("# Log\n- [ ] Timed block ~45m\n");
+
+    const foundByZeroIndex = findMatchingMarkdownTask(extracted, { lineIndex: 0 });
+    expect(foundByZeroIndex?.lineIndex).toBe(0);
+    const missedNullIndex = findMatchingMarkdownTask(extracted, { lineIndex: null, title: "Nonexistent" });
+    expect(missedNullIndex).toBeUndefined();
   });
 });

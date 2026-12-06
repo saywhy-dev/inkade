@@ -7,9 +7,10 @@ const results = await runParallelSteps([
   { label: "check:motion", cmd: ["bun", "run", "check:motion"] },
   { label: "check:css-tokens", cmd: ["bun", "run", "check:css-tokens"] },
   { label: "check:test-hygiene", cmd: ["bun", "run", "check:test-hygiene"] },
+  { label: "check:mcp-ssot", cmd: ["bun", "run", "check:mcp-ssot"] },
   { label: "check:knip", cmd: ["bun", "run", "check:knip"] },
   { label: "check:deps", cmd: ["bun", "run", "check:deps"] },
 ]);
 
 const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
-reportAndExitIfFailed(results, `[check:static] all 7 static gates completed in ${totalSec}s`);
+reportAndExitIfFailed(results, `[check:static] all 8 static gates completed in ${totalSec}s`);

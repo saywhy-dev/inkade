@@ -1,10 +1,17 @@
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDebounceCallback, type DebouncedState } from "usehooks-ts";
+import { useDebounceCallback } from "usehooks-ts";
 import type * as Y from "yjs";
-import { sanitizeSerializedMarkdown } from "../markdown-utils.ts";
+import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
 import type { TriggerMatch } from "../types.ts";
+
+export interface ArticleMarkdownEmitter {
+  readonly emitDebounced: (activeEditor: Editor) => void;
+  readonly cancel: () => void;
+  readonly flushEditor: (activeEditor: Editor) => void;
+  readonly isPending: () => boolean;
+}
 
 export interface UseArticleEditorSyncOptions {
   readonly docId: string;
@@ -20,14 +27,16 @@ export interface UseArticleEditorSyncOptions {
   readonly yjsFragment: Y.XmlFragment | null;
   readonly editor: Editor | null;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
-  readonly onUploadFile?: ((file: File) => Promise<{ readonly url: string; readonly filename: string }>) | undefined;
+  readonly onUploadFile?:
+    | ((file: File) => Promise<{ readonly url: string; readonly filename: string }>)
+    | undefined;
   readonly onUploadError?: ((error: unknown, file: File) => void) | undefined;
   readonly onChangeMarkdownRef: React.RefObject<((markdown: string) => void) | undefined>;
   readonly lastEmittedMarkdownRef: React.RefObject<string>;
-  readonly debouncedEmitRef: React.RefObject<DebouncedState<(activeEditor: Editor) => void> | null>;
+  readonly markdownEmitterRef: React.RefObject<ArticleMarkdownEmitter | null>;
   readonly fileInsertRef: React.RefObject<(files: File[], pos?: number) => void>;
+  readonly clearTrigger: () => void;
   readonly triggerMatchRef: React.RefObject<TriggerMatch | null>;
-  readonly setTriggerMatch: (next: TriggerMatch | null) => void;
   readonly setAiSelectionRange: (next: AdeInlineActionSelection | null) => void;
 }
 
@@ -49,10 +58,10 @@ export function useArticleEditorSync({
   onUploadError,
   onChangeMarkdownRef,
   lastEmittedMarkdownRef,
-  debouncedEmitRef,
+  markdownEmitterRef,
   fileInsertRef,
+  clearTrigger,
   triggerMatchRef,
-  setTriggerMatch,
   setAiSelectionRange,
 }: UseArticleEditorSyncOptions) {
   const [uploading, setUploading] = useState(false);
@@ -61,12 +70,31 @@ export function useArticleEditorSync({
   const lastVersionRef = useRef<number>(docVersion);
   const lastSyncedServerTokenRef = useRef<string | number | undefined>(serverSyncToken);
   const lastSyncedServerMarkdownRef = useRef<string>(incomingMarkdown);
-  const isDirtyRef = useRef(isDirty);
-  isDirtyRef.current = isDirty;
-  const readOnlyRef = useRef(readOnly);
-  readOnlyRef.current = readOnly;
-  const onUploadErrorRef = useRef(onUploadError);
-  onUploadErrorRef.current = onUploadError;
+  const latestSyncPropsRef = useRef({
+    docId,
+    isDirty,
+    readOnly,
+    onChangeMarkdown,
+    onUploadError,
+  });
+  const unmountedRef = useRef(false);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    latestSyncPropsRef.current = {
+      docId,
+      isDirty,
+      readOnly,
+      onChangeMarkdown,
+      onUploadError,
+    };
+  });
 
   const pendingEmitRef = useRef(false);
   const handleDebouncedEmit = useCallback(
@@ -83,26 +111,37 @@ export function useArticleEditorSync({
   );
 
   const rawDebouncedEmit = useDebounceCallback(handleDebouncedEmit, 260);
-  const debouncedEmit = useMemo<DebouncedState<(activeEditor: Editor) => void>>(() => {
-    const wrapped = ((activeEditor: Editor) => {
-      pendingEmitRef.current = true;
-      rawDebouncedEmit(activeEditor);
-    }) as DebouncedState<(activeEditor: Editor) => void>;
-    wrapped.cancel = () => {
-      pendingEmitRef.current = false;
-      rawDebouncedEmit.cancel();
+  const markdownEmitter = useMemo<ArticleMarkdownEmitter>(
+    () => ({
+      emitDebounced: (activeEditor: Editor) => {
+        pendingEmitRef.current = true;
+        rawDebouncedEmit(activeEditor);
+      },
+      cancel: () => {
+        pendingEmitRef.current = false;
+        rawDebouncedEmit.cancel();
+      },
+      flushEditor: (activeEditor: Editor) => {
+        pendingEmitRef.current = false;
+        rawDebouncedEmit.cancel();
+        handleDebouncedEmit(activeEditor);
+      },
+      isPending: () => pendingEmitRef.current,
+    }),
+    [handleDebouncedEmit, rawDebouncedEmit],
+  );
+
+  useEffect(() => {
+    markdownEmitterRef.current = markdownEmitter;
+    return () => {
+      if (markdownEmitterRef.current === markdownEmitter) {
+        markdownEmitterRef.current = null;
+      }
     };
-    wrapped.flush = () => {
-      pendingEmitRef.current = false;
-      rawDebouncedEmit.flush();
-    };
-    wrapped.isPending = () => pendingEmitRef.current;
-    return wrapped;
-  }, [rawDebouncedEmit]);
-  debouncedEmitRef.current = debouncedEmit;
+  }, [markdownEmitter, markdownEmitterRef]);
 
   const flushMarkdown = useCallback((): string => {
-    debouncedEmit.cancel();
+    markdownEmitter.cancel();
     if (mode === "source") {
       lastEmittedMarkdownRef.current = sourceDraft;
       return sourceDraft;
@@ -115,22 +154,30 @@ export function useArticleEditorSync({
       onChangeMarkdownRef.current?.(md);
     }
     return md;
-  }, [debouncedEmit, editor, lastEmittedMarkdownRef, mode, onChangeMarkdownRef, setSourceDraft, sourceDraft]);
+  }, [editor, lastEmittedMarkdownRef, markdownEmitter, mode, onChangeMarkdownRef, setSourceDraft, sourceDraft]);
 
   const handleFileInsert = useCallback(
     async (file: File, pos?: number): Promise<void> => {
-      if (!editor || editor.isDestroyed || readOnlyRef.current) return;
+      if (unmountedRef.current || !editor || editor.isDestroyed || latestSyncPropsRef.current.readOnly) {
+        return;
+      }
       setUploading(true);
       try {
         if (onUploadFile) {
           const uploaded = await onUploadFile(file);
-          if (!editor || editor.isDestroyed || readOnlyRef.current) return;
-          const isImage = file.type.startsWith("image/");
+          if (
+            unmountedRef.current ||
+            !editor ||
+            editor.isDestroyed ||
+            latestSyncPropsRef.current.readOnly
+          ) {
+            return;
+          }
           const clampedPos =
             typeof pos === "number"
               ? Math.min(Math.max(0, pos), editor.state.doc.content.size)
               : undefined;
-          if (isImage) {
+          if (file.type.startsWith("image/")) {
             const chain = editor.chain().focus();
             if (typeof clampedPos === "number") {
               chain.insertContentAt(clampedPos, {
@@ -157,7 +204,15 @@ export function useArticleEditorSync({
             reader.onerror = () => reject(reader.error ?? new Error("FileReader error"));
             reader.readAsDataURL(file);
           });
-          if (!editor || editor.isDestroyed || readOnlyRef.current || !dataUrl) return;
+          if (
+            unmountedRef.current ||
+            !editor ||
+            editor.isDestroyed ||
+            latestSyncPropsRef.current.readOnly ||
+            !dataUrl
+          ) {
+            return;
+          }
           if (typeof pos === "number") {
             const clampedPos = Math.min(Math.max(0, pos), editor.state.doc.content.size);
             editor
@@ -173,26 +228,36 @@ export function useArticleEditorSync({
           }
         }
       } catch (err) {
-        onUploadErrorRef.current?.(err, file);
+        if (!unmountedRef.current) {
+          latestSyncPropsRef.current.onUploadError?.(err, file);
+        }
       } finally {
-        setUploading(false);
+        if (!unmountedRef.current) {
+          setUploading(false);
+        }
       }
     },
     [editor, onUploadFile],
   );
 
-  fileInsertRef.current = (files, pos) => {
-    if (files.length === 0 || readOnlyRef.current) return;
-    void (async () => {
-      for (let i = 0; i < files.length; i += 1) {
-        const f = files[i];
-        if (!f) continue;
-        await handleFileInsert(f, i === 0 ? pos : undefined);
+  useEffect(() => {
+    fileInsertRef.current = (files, pos) => {
+      if (unmountedRef.current || files.length === 0 || latestSyncPropsRef.current.readOnly) {
+        return;
       }
-    })();
-  };
+      void (async () => {
+        for (let i = 0; i < files.length; i += 1) {
+          if (unmountedRef.current || latestSyncPropsRef.current.readOnly) {
+            break;
+          }
+          const f = files[i];
+          if (!f) continue;
+          await handleFileInsert(f, i === 0 ? pos : undefined);
+        }
+      })();
+    };
+  }, [fileInsertRef, handleFileInsert]);
 
-  // Sync document switches & external server updates WITHOUT jumping cursor on own autosave
   useEffect(() => {
     const switchedDoc = lastDocIdRef.current !== docId;
     const versionChanged = lastVersionRef.current !== docVersion;
@@ -215,12 +280,12 @@ export function useArticleEditorSync({
       lastDocIdRef.current = docId;
       lastVersionRef.current = docVersion;
       lastSyncedServerTokenRef.current = serverSyncToken;
-      debouncedEmit.cancel();
+      markdownEmitter.cancel();
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       setSourceDraft(incomingMarkdown);
       triggerMatchRef.current = null;
-      setTriggerMatch(null);
+      clearTrigger();
       setAiSelectionRange(null);
       if (editor && !editor.isDestroyed) {
         editor.commands.setContent(incomingMarkdown, {
@@ -231,7 +296,12 @@ export function useArticleEditorSync({
       return;
     }
 
-    if (hasVersionConflict || isDirty || isDirtyRef.current || debouncedEmit.isPending()) {
+    if (
+      hasVersionConflict ||
+      isDirty ||
+      latestSyncPropsRef.current.isDirty ||
+      markdownEmitter.isPending()
+    ) {
       return;
     }
 
@@ -274,7 +344,7 @@ export function useArticleEditorSync({
       setSourceDraft(incomingMarkdown);
     }
   }, [
-    debouncedEmit,
+    clearTrigger,
     docId,
     docVersion,
     editor,
@@ -282,10 +352,10 @@ export function useArticleEditorSync({
     incomingMarkdown,
     isDirty,
     lastEmittedMarkdownRef,
+    markdownEmitter,
     serverSyncToken,
     setAiSelectionRange,
     setSourceDraft,
-    setTriggerMatch,
     triggerMatchRef,
     yjsFragment,
   ]);
@@ -294,12 +364,14 @@ export function useArticleEditorSync({
     (next: string): void => {
       setSourceDraft(next);
       lastEmittedMarkdownRef.current = next;
-      onChangeMarkdown?.(next);
+      latestSyncPropsRef.current.onChangeMarkdown?.(next);
     },
-    [lastEmittedMarkdownRef, onChangeMarkdown, setSourceDraft],
+    [lastEmittedMarkdownRef, setSourceDraft],
   );
 
-  // Flush any pending debounced rich-mode markdown serialization on pagehide, doc switch, or unmount
+  // Flush pending debounced markdown edits on pagehide, document switch, or unmount.
+  // Bind callback to the committed docId so switching from Doc A -> Doc B never flushes
+  // Doc A's unsaved content into Doc B's callback.
   const committedArticleEmitRef = useRef<{
     readonly docId: string;
     readonly onChangeMarkdown: ((markdown: string) => void) | undefined;
@@ -314,10 +386,15 @@ export function useArticleEditorSync({
   useEffect(() => {
     committedArticleEmitRef.current = { docId, onChangeMarkdown: onChangeMarkdownRef.current };
     const flushPendingBeforeTeardown = (): void => {
-      if (!pendingEmitRef.current || readOnlyRef.current || !editor || editor.isDestroyed) {
+      if (
+        !pendingEmitRef.current ||
+        latestSyncPropsRef.current.readOnly ||
+        !editor ||
+        editor.isDestroyed
+      ) {
         return;
       }
-      debouncedEmit.cancel();
+      markdownEmitter.cancel();
       const md = sanitizeSerializedMarkdown(editor.getMarkdown());
       if (md !== lastEmittedMarkdownRef.current) {
         lastEmittedMarkdownRef.current = md;
@@ -333,11 +410,11 @@ export function useArticleEditorSync({
       }
       flushPendingBeforeTeardown();
     };
-  }, [debouncedEmit, docId, editor, lastEmittedMarkdownRef, onChangeMarkdownRef]);
+  }, [docId, editor, lastEmittedMarkdownRef, markdownEmitter, onChangeMarkdownRef]);
 
   return {
     uploading,
-    debouncedEmit,
+    markdownEmitter,
     flushMarkdown,
     handleFileInsert,
     handleSourceChange,

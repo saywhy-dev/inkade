@@ -94,10 +94,8 @@ export {
   type ScrubInputProps,
 } from "./scrub-input.tsx";
 export {
-  computeOpticalFadeOpacities,
   findClosestScrollAreaViewport,
   isScrollAreaViewport,
-  type OpticalFadeTone,
   ScrollArea,
   type ScrollAreaProps,
 } from "../control-ui/adapters/inkade-scroll-area.tsx";
@@ -166,22 +164,24 @@ export {
   type TagListProps,
 } from "./tag-list.tsx";
 export {
+  getTagColor,
+  getTagIconName,
+  normalizeTagName,
+  type TagConName,
+  TagPill,
+  type TagPillProps,
+} from "./tag-pill.tsx";
+export {
   AdePlatformBadge,
   type AdePlatformBadgeProps,
   DocumentKindIcon,
   type DocumentKindIconProps,
   getHostToneStyle,
-  getTagColor,
-  getTagIconName,
   HOST_TONE_STYLES,
   type HostToneStyle,
-  normalizeTagName,
-  type TagConName,
-  TagPill,
-  type TagPillProps,
   type UiDocumentKind,
   type UiHostBadgeTone,
-} from "./tag-pill.tsx";
+} from "./domain-badges.tsx";
 export { Textarea, type TextareaProps } from "../control-ui/adapters/inkade-textarea.tsx";
 export {
   computeElapsedSecondsFromIso,

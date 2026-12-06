@@ -4,6 +4,7 @@ import {
   ID_PREFIXES,
   type ApiTokenId,
   type InkadeEvent,
+  type InkadeEventEnvelopeBase,
   type InkadeEventType,
   type PublishableInkadeEvent,
   type Space,
@@ -166,6 +167,10 @@ export class SseHub {
     return this.seq;
   }
 
+  hasActiveListeners(): boolean {
+    return this.subscribers.size > 0 || this.publishListeners.size > 0;
+  }
+
   onPublish(listener: (envelope: InkadeEvent) => void): () => void {
     this.publishListeners.add(listener);
     return () => {
@@ -202,14 +207,21 @@ export class SseHub {
   publish<K extends InkadeEventType>(
     input: PublishableInkadeEvent<K>,
     options?: PublishEventOptions,
-  ): InkadeEvent<K> {
+  ): InkadeEvent<K>;
+  publish(
+    input: PublishableInkadeEvent,
+    options?: PublishEventOptions,
+  ): InkadeEvent {
     const transient = options?.transient === true;
-    const envelope = {
-      ...input,
+    const envelopeMeta: Pick<InkadeEventEnvelopeBase, "seq" | "eventId" | "timestamp"> = {
       seq: transient ? this.seq : ++this.seq,
       eventId: createId(ID_PREFIXES.event),
       timestamp: new Date().toISOString(),
-    } as unknown as InkadeEvent;
+    };
+    const envelope: InkadeEvent = {
+      ...input,
+      ...envelopeMeta,
+    };
 
     if (!transient) {
       this.buffer.push(envelope);
@@ -221,12 +233,12 @@ export class SseHub {
     for (const listener of this.publishListeners) {
       try {
         listener(envelope);
-      } catch {
-        // Keep SSE publishing resilient if an observer fails
+      } catch (err) {
+        console.warn("SSE publish observer failed:", err);
       }
     }
     void this.dispatch(envelope);
-    return envelope as InkadeEvent<K>;
+    return envelope;
   }
 
   private async dispatch(envelope: InkadeEvent): Promise<void> {

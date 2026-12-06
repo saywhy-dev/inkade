@@ -1,10 +1,11 @@
 import {
   asDocumentId,
+  asSpaceId,
   isDocumentSavedView,
   resolveDocumentDisplayTitle,
+  truncateText,
   type DocumentId,
   type Space,
-  type SpaceId,
   todayLocalDateString,
 } from "@inkade/core";
 import {
@@ -15,7 +16,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeClient,
-  useInkadeDocuments,
   useInkadeSavedViews,
   useInkadeSpaces,
 } from "@inkade/sdk/react";
@@ -29,8 +29,10 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { extractRouteEntityIds } from "../shell/route-meta-resolver.ts";
+import { useActiveWorkspaceDocuments } from "../shell/workspace-documents.ts";
 import { AskResultsPane } from "./AskResultsPane.tsx";
 import {
   AskScopeControls,
@@ -59,22 +61,24 @@ function useAskSaveActions(params: {
   const saveArticleMutation = useMutation({
     mutationFn: async () => {
       const targetSpaceId =
-        (params.scope.contextMode === "space" && params.scope.selectedSpaceId ? (params.scope.selectedSpaceId as SpaceId) : undefined) ??
+        (params.scope.contextMode === "space" && params.scope.selectedSpaceId
+          ? asSpaceId(params.scope.selectedSpaceId)
+          : undefined) ??
         params.spaces.find((s) => s.slug === "research")?.id ??
         params.spaces[0]?.id;
       if (!targetSpaceId) throw new Error(t("ask.pickSpacePlaceholder"));
       const rawTitle = params.streamState.submittedQuestion.trim() || t("ask.pageTitle");
-      const title = rawTitle.length > 90 ? `${rawTitle.slice(0, 89)}…` : rawTitle;
+      const title = truncateText(rawTitle, 90);
       return client.documents.create({ spaceId: targetSpaceId, kind: "article", title, contentMarkdown: params.markdownExport, tags: ["ask-inkade"] });
     },
     onSuccess: (doc) => {
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      showSuccessToast(t("ask.savedAsArticleToast"));
+      inkadeNotifier.success(t("ask.savedAsArticleToast"));
       void navigate({ to: "/docs/$docId", params: { docId: doc.id } });
       params.onClose?.();
     },
-    onError: (err) => showErrorToast(t("ask.saveArticleFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("ask.saveArticleFailedToast"), err),
   });
 
   const sendAdeMutation = useMutation({
@@ -104,9 +108,9 @@ function useAskSaveActions(params: {
     onSuccess: (today) => {
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "thread-bindings"] });
-      showSuccessToast(t("ask.sentToAdeToast"));
+      inkadeNotifier.success(t("ask.sentToAdeToast"));
     },
-    onError: (err) => showErrorToast(t("ask.sendToAdeFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("ask.sendToAdeFailedToast"), err),
   });
 
   return { saveArticleMutation, sendAdeMutation };
@@ -121,15 +125,13 @@ export function AskInkadePanel({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const spacesQuery = useInkadeSpaces();
   const savedViewsQuery = useInkadeSavedViews();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
+  const { activeDocs } = useActiveWorkspaceDocuments();
   const spaces = useMemo(() => (spacesQuery.data ?? []).filter((s) => !s.archivedAt), [spacesQuery.data]);
-  const activeDocs = useMemo(() => (docsQuery.data ?? []).filter((d) => d.trashedAt === null), [docsQuery.data]);
 
-  const activeRouteDocId = useMemo(() => {
-    if (!pathname.startsWith("/docs/") || pathname === "/docs/new") return null;
-    const raw = pathname.slice("/docs/".length).split("/")[0]?.trim() ?? "";
-    return raw ? asDocumentId(raw) : null;
-  }, [pathname]);
+  const activeRouteDocId = useMemo(
+    () => extractRouteEntityIds({ pathname }).docId ?? null,
+    [pathname],
+  );
   const activeRouteDoc = useMemo(
     () => (activeRouteDocId ? (activeDocs.find((d) => d.id === activeRouteDocId) ?? null) : null),
     [activeDocs, activeRouteDocId],
@@ -184,12 +186,13 @@ export function AskInkadePanel({
   }, [activeDocs, scope.docSearchQuery, t]);
 
   const handleToggleDoc = useCallback((docId: DocumentId) => {
-    setScope((prev) => ({
-      ...prev,
-      selectedDocIds: prev.selectedDocIds.includes(docId)
-        ? prev.selectedDocIds.filter((id) => id !== docId)
-        : prev.selectedDocIds.length < 10 ? [...prev.selectedDocIds, docId] : prev.selectedDocIds,
-    }));
+    setScope((prev) => {
+      if (prev.selectedDocIds.includes(docId)) {
+        return { ...prev, selectedDocIds: prev.selectedDocIds.filter((id) => id !== docId) };
+      }
+      if (prev.selectedDocIds.length >= 10) return prev;
+      return { ...prev, selectedDocIds: [...prev.selectedDocIds, docId] };
+    });
   }, []);
 
   const submitQuestion = useCallback(async (promptText: string) => {
@@ -203,12 +206,12 @@ export function AskInkadePanel({
         ...mentionedDocIds,
       ]),
     ].slice(0, 10);
-    const effectiveScope: AskScopeFilterState =
-      mergedDocIds.length > 0 && scope.contextMode === "all" && scope.highlightIds.length === 0
-        ? { ...scope, contextMode: "documents", selectedDocIds: mergedDocIds }
-        : mergedDocIds.length > scope.selectedDocIds.length && scope.contextMode === "documents"
-          ? { ...scope, selectedDocIds: mergedDocIds }
-          : scope;
+    let effectiveScope: AskScopeFilterState = scope;
+    if (mergedDocIds.length > 0 && scope.contextMode === "all" && scope.highlightIds.length === 0) {
+      effectiveScope = { ...scope, contextMode: "documents", selectedDocIds: mergedDocIds };
+    } else if (mergedDocIds.length > scope.selectedDocIds.length && scope.contextMode === "documents") {
+      effectiveScope = { ...scope, selectedDocIds: mergedDocIds };
+    }
     try {
       if (await runAsk(livePrompt, effectiveScope)) {
         setQuestion("");

@@ -2,7 +2,12 @@
 
 import * as React from "react";
 import { useIsomorphicLayoutEffect } from "usehooks-ts";
+import { getTransformScale, isSameRect } from "../lib/dom-measure.ts";
 import { cn } from "../lib/utils.ts";
+
+/** Suppresses Base UI's default highlighted row background when GlideHighlight renders the active pill. */
+export const GLIDE_HIGHLIGHT_SUPPRESS_CLASS =
+  "in-data-[glide-visible=true]:data-highlighted:bg-transparent";
 
 export interface GlideRect {
   readonly top: number;
@@ -44,17 +49,6 @@ export function computeGlideRect(
     width: rawWidth,
     height: rawHeight,
   };
-}
-
-function isSameGlideRect(a: GlideRect | null, b: GlideRect | null): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  return (
-    Math.abs(a.top - b.top) < 0.5 &&
-    Math.abs(a.left - b.left) < 0.5 &&
-    Math.abs(a.width - b.width) < 0.5 &&
-    Math.abs(a.height - b.height) < 0.5
-  );
 }
 
 export interface GlideHighlightProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -105,8 +99,11 @@ export function GlideHighlight({
       }
       activeTargetRef.current = target;
       const containerRect = container.getBoundingClientRect();
-      const scaleX = container.offsetWidth > 0 ? containerRect.width / container.offsetWidth : 1;
-      const scaleY = container.offsetHeight > 0 ? containerRect.height / container.offsetHeight : 1;
+      const { scaleX, scaleY } = getTransformScale(
+        container,
+        { width: container.offsetWidth, height: container.offsetHeight },
+        containerRect,
+      );
       const next = computeGlideRect(
         target.getBoundingClientRect(),
         containerRect,
@@ -117,7 +114,7 @@ export function GlideHighlight({
         scaleX,
         scaleY,
       );
-      setRect((prev) => (isSameGlideRect(prev, next) ? prev : next));
+      setRect((prev) => (isSameRect(prev, next, 0.5) ? prev : next));
       setVisible(next.width > 0 && next.height > 0);
     },
     [disabled, insetX],

@@ -5,7 +5,7 @@ import { EditorView } from "@tiptap/pm/view";
 import type React from "react";
 import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
-import { createOutlineKeymapPlugin } from "./outline-commands.tsx";
+import { createOutlineKeymapPlugin } from "./outline-commands.ts";
 import { findItemPosByNodeId, findNoteInItem, getChildOutlineItems } from "./pm-helpers.ts";
 import type { OutlineLatestState, PendingDeleteGuard } from "./types.ts";
 
@@ -73,10 +73,6 @@ function createHarness(
       readOnly: options?.readOnly ?? false,
       highlightedNodeId: null,
       onBatchMutate: undefined,
-      onCreateNode: undefined,
-      onUpdateNode: undefined,
-      onMoveNode: undefined,
-      onDeleteNode: undefined,
       onDeferNode: undefined,
       onDispatchToAde: undefined,
       onPromoteToArticle: undefined,

@@ -4,46 +4,8 @@ import { KbdChordGroup } from "@inkade/ui/composites";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import React, { useEffect, useState } from "react";
+import { EXTENSION_COMMAND_SPECS } from "../shared/extension-manifest-meta.ts";
 import { getWebExt } from "../shared/webext.ts";
-
-interface CommandDisplayItem {
-  readonly name: string;
-  readonly labelKey:
-    | "clipper.shortcutOpenPopup"
-    | "clipper.shortcutQuickClip"
-    | "clipper.shortcutClipSelection"
-    | "clipper.shortcutRegionPicker"
-    | "clipper.shortcutToggleReader";
-  readonly fallbackShortcut: string;
-}
-
-const COMMAND_CATALOG: readonly CommandDisplayItem[] = [
-  {
-    name: "_execute_action",
-    labelKey: "clipper.shortcutOpenPopup",
-    fallbackShortcut: "⌘⇧K / Ctrl+Shift+K",
-  },
-  {
-    name: "quick-clip",
-    labelKey: "clipper.shortcutQuickClip",
-    fallbackShortcut: "⌥⇧C / Alt+Shift+C",
-  },
-  {
-    name: "clip-selection",
-    labelKey: "clipper.shortcutClipSelection",
-    fallbackShortcut: "⌥⇧H / Alt+Shift+H",
-  },
-  {
-    name: "toggle-region-picker",
-    labelKey: "clipper.shortcutRegionPicker",
-    fallbackShortcut: "⌥⇧S / Alt+Shift+S",
-  },
-  {
-    name: "toggle-reader",
-    labelKey: "clipper.shortcutToggleReader",
-    fallbackShortcut: "",
-  },
-];
 
 export function ShortcutsPanel() {
   const { t } = useInkadeTranslation();
@@ -64,7 +26,9 @@ export function ShortcutsPanel() {
         }
         setLiveShortcuts(next);
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn("[Inkade Clipper] Failed to load keyboard shortcuts:", err);
+      });
   }, []);
 
   const handleOpenBrowserShortcuts = async () => {
@@ -103,7 +67,7 @@ export function ShortcutsPanel() {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        {COMMAND_CATALOG.map((item, idx) => {
+        {EXTENSION_COMMAND_SPECS.map((item, idx) => {
           const shortcut =
             item.name in liveShortcuts ? liveShortcuts[item.name] : item.fallbackShortcut;
           return (

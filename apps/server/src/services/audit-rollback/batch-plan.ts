@@ -127,13 +127,18 @@ function isReversibleDocumentEntry(entry: AuditLogRecord): boolean {
   );
 }
 
+const REVERSIBLE_SPACE_ACTIONS = new Set([
+  "import.space.create",
+  "import.schema.update",
+]);
+
 function isReversibleSpaceEntry(entry: AuditLogRecord): boolean {
   return (
     entry.decision === "allowed" &&
     entry.reversible === true &&
     entry.spaceId != null &&
     entry.reversedByAuditId == null &&
-    (entry.action === "import.space.create" || entry.action === "import.schema.update")
+    REVERSIBLE_SPACE_ACTIONS.has(entry.action)
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type React from "react";
+import React from "react";
 import { cn } from "../lib/utils.ts";
 
 export type EditorPopoverDensity = "toolbar" | "menu" | "panel" | "flush";
@@ -34,52 +34,21 @@ export type EditorPopoverSurfaceProps =
  * z-index (`--z-popup`), and density tiers across all floating tools.
  */
 export function EditorPopoverSurface(props: EditorPopoverSurfaceProps): React.ReactElement {
-  const { density = "panel", className, children } = props;
-  const baseClassName = cn(
-    "not-typeset z-[var(--z-popup)] max-w-[calc(100vw-24px)] rounded-[var(--radius-menu)] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
-    DENSITY_CLASS[density],
-    className,
-  );
+  const { as = "div", density = "panel", className, surfaceRef, children, ...rest } = props;
 
-  if (props.as === "form") {
-    const {
-      as: _as,
-      density: _density,
-      className: _className,
-      surfaceRef,
-      children: _children,
-      ...formProps
-    } = props;
-    return (
-      <form
-        {...formProps}
-        className={baseClassName}
-        data-inkade-ui-overlay="true"
-        data-popover-density={density}
-        ref={surfaceRef}
-      >
-        {children}
-      </form>
-    );
-  }
-
-  const {
-    as: _as,
-    density: _density,
-    className: _className,
-    surfaceRef,
-    children: _children,
-    ...divProps
-  } = props;
-  return (
-    <div
-      {...divProps}
-      className={baseClassName}
-      data-inkade-ui-overlay="true"
-      data-popover-density={density}
-      ref={surfaceRef}
-    >
-      {children}
-    </div>
+  return React.createElement(
+    as,
+    {
+      ...(rest as Record<string, unknown>),
+      className: cn(
+        "not-typeset z-[var(--z-popup)] max-w-[calc(100vw-24px)] rounded-[var(--radius-menu)] border border-[var(--border-overlay)] bg-popover text-popover-foreground shadow-[var(--inkade-shadow-overlay)]",
+        DENSITY_CLASS[density],
+        className,
+      ),
+      "data-inkade-ui-overlay": "true",
+      "data-popover-density": density,
+      ref: surfaceRef,
+    },
+    children,
   );
 }

@@ -23,8 +23,13 @@ import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
 import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
+import {
+  AI_PROVIDER_REGISTRY,
+  AI_PROVIDERS,
+  isAiProviderKind,
+} from "../../shared/clipper-catalog.ts";
 import type { ClipperAiProviderKind } from "../../shared/storage/types.ts";
-import type { AiFormValues } from "./useOptionsController.ts";
+import type { AiFormValues } from "./useOptionsQueueAndAi.ts";
 
 export interface OptionsAiSectionProps {
   readonly form: UseFormReturn<AiFormValues>;
@@ -49,12 +54,7 @@ export function OptionsAiSection({
   const watchedAiModel = useWatch({ control: form.control, name: "aiModel" });
   const watchedAiApiKey = useWatch({ control: form.control, name: "aiApiKey" });
 
-  const aiKindLabel =
-    watchedAiKind === "anthropic"
-      ? t("clipper.aiProviderAnthropic")
-      : watchedAiKind === "gemini"
-        ? t("clipper.aiProviderGemini")
-        : t("clipper.aiProviderOpenAi");
+  const aiKindLabel = t(AI_PROVIDER_REGISTRY[watchedAiKind].labelKey);
 
   return (
     <Card className="gap-4 rounded-lg px-4 py-4">
@@ -102,13 +102,7 @@ export function OptionsAiSection({
                       <FormControl>
                         <Select
                           onValueChange={(value) => {
-                            if (
-                              value === "openai-compatible" ||
-                              value === "anthropic" ||
-                              value === "gemini"
-                            ) {
-                              onProviderChange(value);
-                            }
+                            if (isAiProviderKind(value)) onProviderChange(value);
                           }}
                           value={field.value}
                         >
@@ -116,15 +110,11 @@ export function OptionsAiSection({
                             <SelectValue className="min-w-0 truncate">{aiKindLabel}</SelectValue>
                           </SelectTrigger>
                           <SelectPopup>
-                            <SelectItem value="openai-compatible">
-                              {t("clipper.aiProviderOpenAi")}
-                            </SelectItem>
-                            <SelectItem value="anthropic">
-                              {t("clipper.aiProviderAnthropic")}
-                            </SelectItem>
-                            <SelectItem value="gemini">
-                              {t("clipper.aiProviderGemini")}
-                            </SelectItem>
+                            {AI_PROVIDERS.map((provider) => (
+                              <SelectItem key={provider.id} value={provider.id}>
+                                {t(provider.labelKey)}
+                              </SelectItem>
+                            ))}
                           </SelectPopup>
                         </Select>
                       </FormControl>

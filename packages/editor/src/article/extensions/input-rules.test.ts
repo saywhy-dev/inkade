@@ -6,8 +6,8 @@ import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { InkadeCodeBlockExtension } from "./code-block.ts";
 import { ARTICLE_TYPOGRAPHY_EXTENSION } from "./create-extensions.ts";
 import { InkadeInlineMathExtension } from "./math.ts";
-import { InkadeTaskItem } from "./task-item.ts";
-import { normalizeExternalUrl, normalizeImageUrl } from "../markdown-utils.ts";
+import { InkadeTaskItem } from "../../core/extensions/task-item.ts";
+import { normalizeExternalUrl, normalizeImageUrl } from "../../core/url-utils.ts";
 
 function getNodeAttr(node: JSONContent | undefined, key: string): unknown {
   if (!node?.attrs) return undefined;

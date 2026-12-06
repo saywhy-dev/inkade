@@ -1,3 +1,4 @@
+import type { LookupAddress, LookupOptions } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
@@ -54,9 +55,7 @@ export function hasCustomFetchTransport(transport: SafeFetchTransport): boolean 
   return customFetchTransports.get(transport) === true;
 }
 
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "localhost.localdomain",
+export const CLOUD_METADATA_HOSTNAMES = new Set([
   "metadata.google.internal",
   "metadata.azure.internal",
   "metadata",
@@ -64,9 +63,15 @@ const BLOCKED_HOSTNAMES = new Set([
   "0.0.0.0",
 ]);
 
+const BLOCKED_HOSTNAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  ...CLOUD_METADATA_HOSTNAMES,
+]);
+
 const NAT64_WELL_KNOWN_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b::/96");
 const NAT64_LOCAL_CIDR = ipaddr.IPv6.parseCIDR("64:ff9b:1::/48");
-const BLOCKED_CLOUD_METADATA_RANGES = new Set([
+export const BLOCKED_CLOUD_METADATA_RANGES = new Set([
   "linkLocal",
   "unspecified",
   "multicast",
@@ -77,7 +82,10 @@ const BLOCKED_CLOUD_METADATA_RANGES = new Set([
   "teredo",
 ]);
 
-function cleanIpLiteral(rawIp: string): string {
+/**
+ * Strips IPv6 brackets and zone identifiers so `ipaddr.js` can parse the literal.
+ */
+export function cleanIpLiteral(rawIp: string): string {
   const unbracketed = rawIp.trim().replace(/^\[|\]$/g, "");
   const zoneIdx = unbracketed.indexOf("%");
   return (zoneIdx >= 0 ? unbracketed.slice(0, zoneIdx) : unbracketed).trim();
@@ -127,6 +135,29 @@ function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
     return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
   } catch {
     return true;
+  }
+}
+
+/**
+ * Rejects hosts that can only be a cloud metadata service: metadata hostnames, `.internal`
+ * suffixes, link-local IPv4/IPv6 literals, the unspecified address, and IPv4-mapped/NAT64/
+ * 6to4/teredo forms of those addresses. Allows ordinary private LAN / loopback hosts.
+ */
+export function assertNoCloudMetadataAddress(rawHost: string, contextLabel = "Target host"): void {
+  const host = cleanIpLiteral(rawHost).toLowerCase();
+  if (!host) {
+    throw new InkadeError("FORBIDDEN", `${contextLabel} hostname is empty`);
+  }
+  const isMetadataHostname =
+    CLOUD_METADATA_HOSTNAMES.has(host) || host.endsWith(".internal");
+  if (!ipaddr.isValid(host)) {
+    if (isMetadataHostname) {
+      throw new InkadeError("FORBIDDEN", `Blocked ${contextLabel.toLowerCase()} "${host}"`);
+    }
+    return;
+  }
+  if (isCloudMetadataOrBlockedRangeIp(host)) {
+    throw new InkadeError("FORBIDDEN", `Blocked ${contextLabel.toLowerCase()} "${host}"`);
   }
 }
 
@@ -310,23 +341,25 @@ export async function pinnedNodeFetch(
 
   const pinnedLookup = (
     _hostname: string,
-    opts: unknown,
-    callback: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+    opts: LookupOptions | number | undefined,
+    callback: (
+      err: NodeJS.ErrnoException | null,
+      address: string | LookupAddress[],
+      family?: number,
+    ) => void,
   ) => {
-    const options =
-      typeof opts === "object" && opts !== null
-        ? (opts as { readonly all?: boolean | undefined; readonly family?: number | undefined })
-        : {};
+    const options: LookupOptions = typeof opts === "object" && opts !== null ? opts : {};
     const requestedFamily = options.family === 4 || options.family === 6 ? options.family : 0;
     const matching = requestedFamily
       ? pinnedEntries.filter((entry) => entry.family === requestedFamily)
       : pinnedEntries;
     const candidates = matching.length > 0 ? matching : pinnedEntries;
     if (options.all) {
-      callback(
-        null,
-        candidates.map((entry) => ({ address: entry.address, family: entry.family })),
-      );
+      const addresses: LookupAddress[] = candidates.map((entry) => ({
+        address: entry.address,
+        family: entry.family,
+      }));
+      callback(null, addresses);
       return;
     }
     const first = candidates[0]!;
@@ -356,7 +389,9 @@ export async function pinnedNodeFetch(
         method,
         headers: nodeHeaders,
         agent: false,
-        lookup: pinnedLookup as never,
+        // @types/node types ClientRequestArgs['lookup'] with single-address LookupOneOptions
+        // even though Node's http runtime supports `{ all: true }` returning LookupAddress[].
+        lookup: pinnedLookup as unknown as NonNullable<http.RequestOptions["lookup"]>,
         ...(url.protocol === "https:" && !ipaddr.isValid(bareHostname)
           ? { servername: bareHostname }
           : {}),
@@ -501,7 +536,7 @@ export async function safeFetchExternal(
 
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => {});
+      await response.body?.cancel().catch(() => { /* best-effort response drain before redirect */ });
       if (!location) {
         throw new InkadeError(
           "VALIDATION_ERROR",
@@ -581,7 +616,7 @@ export function createPinnedFetchForTransport(
       redirect: "manual",
     });
     if (rejectRedirects && REDIRECT_STATUSES.has(res.status)) {
-      await res.body?.cancel().catch(() => {});
+      await res.body?.cancel().catch(() => { /* best-effort body cancel on rejected redirect */ });
       throw new InkadeError("FORBIDDEN", `Redirect (${res.status}) blocked by SSRF policy`);
     }
     return res;
@@ -620,7 +655,7 @@ export async function readBytesWithLimit(response: Response, maxBytes: number): 
     if (value) {
       total += value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
+        await reader.cancel().catch(() => { /* best-effort body cancel after maxBytes cap */ });
         throw new InkadeError(
           "VALIDATION_ERROR",
           `Remote response exceeds maximum allowed size of ${maxBytes} bytes`,

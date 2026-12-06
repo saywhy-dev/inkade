@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { countClipperQueueBuckets } from "../../core/offline-queue.ts";
+import { countClipperQueueBuckets } from "../../core/offline-queue-policy.ts";
 import type { ClipperOfflineQueueItem, ClipperSettings } from "../../shared/storage/types.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,

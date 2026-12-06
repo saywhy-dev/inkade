@@ -1,16 +1,18 @@
 import type { Hono } from "hono";
 import {
-  asBriefingJobId,
-  asBriefingRunId,
+  briefingJobIdParamSchema,
+  briefingRunIdParamSchema,
   createBriefingJobInputSchema,
   InkadeError,
+  listBriefingRunsQuerySchema,
   runBriefingJobInputSchema,
+  runBriefingJobQuerySchema,
   updateBriefingJobInputSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-import { listBriefingRunsQuerySchema, runBriefingJobQuerySchema } from "./schemas.ts";
 
 export function registerBriefingRoutes(
   router: Hono<InkadeAppEnv>,
@@ -26,45 +28,41 @@ export function registerBriefingRoutes(
     return c.json({ job }, 201);
   });
 
-  router.get("/briefings/jobs/:id", async (c) => {
-    const job = await services.briefing.getJob(
-      c.get("principal"),
-      asBriefingJobId(c.req.param("id")),
-    );
+  router.get("/briefings/jobs/:id", zValidate("param", briefingJobIdParamSchema), async (c) => {
+    const job = await services.briefing.getJob(c.get("principal"), c.req.valid("param").id);
     return c.json({ job });
   });
 
-  router.patch("/briefings/jobs/:id", zValidate("json", updateBriefingJobInputSchema), async (c) => {
-    const job = await services.briefing.updateJob(
-      c.get("principal"),
-      asBriefingJobId(c.req.param("id")),
-      c.req.valid("json"),
-    );
-    return c.json({ job });
-  });
+  router.patch(
+    "/briefings/jobs/:id",
+    zValidate("param", briefingJobIdParamSchema),
+    zValidate("json", updateBriefingJobInputSchema),
+    async (c) => {
+      const job = await services.briefing.updateJob(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+      );
+      return c.json({ job });
+    },
+  );
 
-  router.delete("/briefings/jobs/:id", async (c) => {
-    const id = asBriefingJobId(c.req.param("id"));
+  router.delete("/briefings/jobs/:id", zValidate("param", briefingJobIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
     await services.briefing.deleteJob(c.get("principal"), id);
     return c.json({ deleted: true, id });
   });
 
   router.post(
     "/briefings/jobs/:id/run",
+    zValidate("param", briefingJobIdParamSchema),
     zValidate("query", runBriefingJobQuerySchema),
     async (c) => {
       const querySimulateError = c.req.valid("query").simulateError;
+      const rawBody = await parseOptionalJsonBody<unknown>(c.req);
       let bodySimulateError: string | undefined;
-
-      const rawBody = await c.req.text();
-      if (rawBody.trim().length > 0) {
-        let parsedJson: unknown;
-        try {
-          parsedJson = JSON.parse(rawBody);
-        } catch {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid JSON body");
-        }
-        const parsed = runBriefingJobInputSchema.safeParse(parsedJson);
+      if (rawBody !== undefined) {
+        const parsed = runBriefingJobInputSchema.safeParse(rawBody);
         if (!parsed.success) {
           throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
             target: "json",
@@ -80,7 +78,7 @@ export function registerBriefingRoutes(
 
       const run = await services.briefing.runJobNow(
         c.get("principal"),
-        asBriefingJobId(c.req.param("id")),
+        c.req.valid("param").id,
         {
           simulateError: querySimulateError ?? bodySimulateError,
           triggerKind: "manual",
@@ -107,11 +105,15 @@ export function registerBriefingRoutes(
     },
   );
 
-  router.post("/briefings/runs/:runId/dismiss", async (c) => {
-    const run = await services.briefing.dismissRun(
-      c.get("principal"),
-      asBriefingRunId(c.req.param("runId")),
-    );
-    return c.json({ run });
-  });
+  router.post(
+    "/briefings/runs/:runId/dismiss",
+    zValidate("param", briefingRunIdParamSchema),
+    async (c) => {
+      const run = await services.briefing.dismissRun(
+        c.get("principal"),
+        c.req.valid("param").runId,
+      );
+      return c.json({ run });
+    },
+  );
 }

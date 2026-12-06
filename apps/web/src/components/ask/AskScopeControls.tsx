@@ -24,6 +24,8 @@ import {
 } from "@inkade/ui";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
+import { useMemo } from "react";
+import type { OptionDescriptor } from "../shell/domain-labels.ts";
 
 export interface AskScopeFilterState {
   readonly contextMode: AskContextMode;
@@ -59,23 +61,39 @@ function AskModeSelectRow({
   readonly onPatchScope: (patch: Partial<AskScopeFilterState>) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const contextLabel =
-    scope.contextMode === "space"
-      ? t("ask.modeSpace")
-      : scope.contextMode === "tag"
-        ? t("ask.modeTag")
-        : scope.contextMode === "savedView"
-          ? t("ask.modeSavedView")
-          : scope.contextMode === "documents"
-            ? t("ask.modeDocuments")
-            : t("ask.modeAll");
-  const searchLabel =
-    scope.searchMode === "semantic" ? t("ask.searchSemantic") : scope.searchMode === "keyword" ? t("ask.searchKeyword") : t("ask.searchHybrid");
+  const contextOptions = useMemo<readonly OptionDescriptor<AskContextMode>[]>(
+    () => [
+      { value: "all", label: t("ask.modeAll") },
+      { value: "space", label: t("ask.modeSpace") },
+      { value: "tag", label: t("ask.modeTag") },
+      { value: "savedView", label: t("ask.modeSavedView") },
+      { value: "documents", label: t("ask.modeDocuments") },
+    ],
+    [t],
+  );
+  const searchModeOptions = useMemo<readonly OptionDescriptor<SemanticSearchMode>[]>(
+    () => [
+      { value: "hybrid", label: t("ask.searchHybrid") },
+      { value: "semantic", label: t("ask.searchSemantic") },
+      { value: "keyword", label: t("ask.searchKeyword") },
+    ],
+    [t],
+  );
+  const contextLabelMap = useMemo(
+    () => Object.fromEntries(contextOptions.map((o) => [o.value, o.label])) as Readonly<Record<AskContextMode, string>>,
+    [contextOptions],
+  );
+  const searchLabelMap = useMemo(
+    () => Object.fromEntries(searchModeOptions.map((o) => [o.value, o.label])) as Readonly<Record<SemanticSearchMode, string>>,
+    [searchModeOptions],
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("ask.contextModeLabel")}</span>
+        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          {t("ask.contextModeLabel")}
+        </span>
         <div className="w-40">
           <Select
             onValueChange={(val) => {
@@ -88,32 +106,38 @@ function AskModeSelectRow({
             }}
             value={scope.contextMode}
           >
-            <SelectTrigger aria-label={t("ask.contextModeLabel")} size="sm"><SelectValue>{contextLabel}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label={t("ask.contextModeLabel")} size="sm">
+              <SelectValue>{contextLabelMap[scope.contextMode]}</SelectValue>
+            </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="all">{t("ask.modeAll")}</SelectItem>
-              <SelectItem value="space">{t("ask.modeSpace")}</SelectItem>
-              <SelectItem value="tag">{t("ask.modeTag")}</SelectItem>
-              <SelectItem value="savedView">{t("ask.modeSavedView")}</SelectItem>
-              <SelectItem value="documents">{t("ask.modeDocuments")}</SelectItem>
+              {contextOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+              ))}
             </SelectPopup>
           </Select>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("ask.searchModeLabel")}</span>
+        <span className="shrink-0 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+          {t("ask.searchModeLabel")}
+        </span>
         <div className="w-36">
           <Select
             onValueChange={(val) => {
-              if (val === "hybrid" || val === "semantic" || val === "keyword") onPatchScope({ searchMode: val });
+              if (val === "hybrid" || val === "semantic" || val === "keyword") {
+                onPatchScope({ searchMode: val });
+              }
             }}
             value={scope.searchMode}
           >
-            <SelectTrigger aria-label={t("ask.searchModeLabel")} size="sm"><SelectValue>{searchLabel}</SelectValue></SelectTrigger>
+            <SelectTrigger aria-label={t("ask.searchModeLabel")} size="sm">
+              <SelectValue>{searchLabelMap[scope.searchMode]}</SelectValue>
+            </SelectTrigger>
             <SelectPopup>
-              <SelectItem value="hybrid">{t("ask.searchHybrid")}</SelectItem>
-              <SelectItem value="semantic">{t("ask.searchSemantic")}</SelectItem>
-              <SelectItem value="keyword">{t("ask.searchKeyword")}</SelectItem>
+              {searchModeOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+              ))}
             </SelectPopup>
           </Select>
         </div>
@@ -155,20 +179,12 @@ export function AskScopeControls({
         </label>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {t("ask.depthLabel")}
-          </span>
+          <span className="text-[11px] font-medium text-muted-foreground">{t("ask.depthLabel")}</span>
           <SegmentedControl data-testid="ask-depth-control" size="sm">
-            <SegmentedControlItem
-              onClick={() => onPatchScope({ depth: "concise" })}
-              pressed={scope.depth === "concise"}
-            >
+            <SegmentedControlItem onClick={() => onPatchScope({ depth: "concise" })} pressed={scope.depth === "concise"}>
               {t("ask.depthConcise")}
             </SegmentedControlItem>
-            <SegmentedControlItem
-              onClick={() => onPatchScope({ depth: "detailed" })}
-              pressed={scope.depth === "detailed"}
-            >
+            <SegmentedControlItem onClick={() => onPatchScope({ depth: "detailed" })} pressed={scope.depth === "detailed"}>
               {t("ask.depthDetailed")}
             </SegmentedControlItem>
           </SegmentedControl>
@@ -193,26 +209,47 @@ export function AskScopeControls({
 
       {scope.contextMode === "space" ? (
         <Select onValueChange={(v) => onPatchScope({ selectedSpaceId: v ?? "" })} value={scope.selectedSpaceId}>
-          <SelectTrigger aria-label={t("ask.pickSpacePlaceholder")} size="sm"><SelectValue placeholder={t("ask.pickSpacePlaceholder")} /></SelectTrigger>
-          <SelectPopup>{spaces.map((space) => <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>)}</SelectPopup>
+          <SelectTrigger aria-label={t("ask.pickSpacePlaceholder")} size="sm">
+            <SelectValue placeholder={t("ask.pickSpacePlaceholder")} />
+          </SelectTrigger>
+          <SelectPopup>
+            {spaces.map((space) => <SelectItem key={space.id} value={space.id}>{space.name}</SelectItem>)}
+          </SelectPopup>
         </Select>
       ) : null}
 
       {scope.contextMode === "savedView" ? (
         <Select onValueChange={(v) => onPatchScope({ selectedViewId: v ?? "" })} value={scope.selectedViewId}>
-          <SelectTrigger aria-label={t("ask.pickSavedViewPlaceholder")} size="sm"><SelectValue placeholder={t("ask.pickSavedViewPlaceholder")} /></SelectTrigger>
-          <SelectPopup>{savedViews.map((view) => <SelectItem key={view.id} value={view.id}>{view.name}</SelectItem>)}</SelectPopup>
+          <SelectTrigger aria-label={t("ask.pickSavedViewPlaceholder")} size="sm">
+            <SelectValue placeholder={t("ask.pickSavedViewPlaceholder")} />
+          </SelectTrigger>
+          <SelectPopup>
+            {savedViews.map((view) => <SelectItem key={view.id} value={view.id}>{view.name}</SelectItem>)}
+          </SelectPopup>
         </Select>
       ) : null}
 
       {scope.contextMode === "tag" ? (
-        <Input aria-label={t("ask.modeTag")} onChange={(e) => onPatchScope({ selectedTag: e.target.value })} placeholder={t("ask.tagPlaceholder")} size="sm" value={scope.selectedTag} />
+        <Input
+          aria-label={t("ask.modeTag")}
+          onChange={(e) => onPatchScope({ selectedTag: e.target.value })}
+          placeholder={t("ask.tagPlaceholder")}
+          size="sm"
+          value={scope.selectedTag}
+        />
       ) : null}
 
       {scope.contextMode === "documents" ? (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
-            <Input aria-label={t("ask.pickDocsPlaceholder")} className="flex-1" onChange={(e) => onPatchScope({ docSearchQuery: e.target.value })} placeholder={t("ask.pickDocsPlaceholder")} size="sm" value={scope.docSearchQuery} />
+            <Input
+              aria-label={t("ask.pickDocsPlaceholder")}
+              className="flex-1"
+              onChange={(e) => onPatchScope({ docSearchQuery: e.target.value })}
+              placeholder={t("ask.pickDocsPlaceholder")}
+              size="sm"
+              value={scope.docSearchQuery}
+            />
             <Badge size="sm" variant="secondary">{t("ask.selectedDocsCount", { count: scope.selectedDocIds.length })}</Badge>
           </div>
           <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
@@ -220,7 +257,11 @@ export function AskScopeControls({
               const picked = scope.selectedDocIds.includes(doc.id);
               return (
                 <button
-                  className={cn("inline-flex max-w-48 cursor-pointer items-center truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]", picked ? "border-foreground bg-foreground text-background" : "border-border bg-background text-foreground hover:bg-muted")}
+                  aria-pressed={picked}
+                  className={cn(
+                    "inline-flex max-w-48 cursor-pointer items-center truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
+                    picked ? "border-foreground bg-foreground text-background" : "border-border bg-background text-foreground hover:bg-muted",
+                  )}
                   key={doc.id}
                   onClick={() => onToggleDoc(doc.id)}
                   type="button"

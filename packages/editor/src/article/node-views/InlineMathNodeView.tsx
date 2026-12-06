@@ -16,7 +16,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function InlineMathNodeView({
   deleteNode,

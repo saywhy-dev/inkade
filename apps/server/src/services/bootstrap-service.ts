@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Workspace, WorkspaceId } from "@inkade/core";
 import { InkadeError } from "@inkade/core";
 import {
@@ -75,10 +76,16 @@ export class BootstrapService {
       });
     }
 
-    const payload = (await authResponse.json()) as {
-      user: { id: string; name: string; email: string };
-      token?: string | null;
-    };
+    const payload = z
+      .object({
+        user: z.object({
+          id: z.string().min(1),
+          name: z.string(),
+          email: z.string(),
+        }),
+        token: z.string().nullable().optional(),
+      })
+      .parse(await authResponse.json());
 
     await this.deps.workspaceRepo.claimWorkspaceOwnerIfUnset(
       this.deps.defaultWorkspaceId,

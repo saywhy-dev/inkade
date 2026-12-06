@@ -1,5 +1,14 @@
+import {
+  normalizeBaseUrl,
+  parseInkadeDeepLink,
+  sanitizeRelativeWebPath,
+} from "@inkade/core";
+import { isCaptureTarget, type CaptureTarget } from "../lib/capture-intent.ts";
+import type { MobileAuthMode } from "../storage/credentials.ts";
+import { WEB_SHELL_STORAGE_KEYS } from "../storage/keys.ts";
+
 export interface WebShellBootstrapInput {
-  readonly authMode: "token" | "local-auto";
+  readonly authMode: MobileAuthMode;
   readonly token?: string | null | undefined;
   readonly platform: string;
   readonly locale?: string | null | undefined;
@@ -9,10 +18,11 @@ export type DeepLinkShellAction =
   | {
       readonly kind: "capture";
       readonly params: {
-        readonly target?: "daily" | "inbox" | "clip" | undefined;
+        readonly target?: CaptureTarget | undefined;
         readonly url?: string | undefined;
         readonly text?: string | undefined;
         readonly title?: string | undefined;
+        readonly spaceId?: string | undefined;
       };
     }
   | { readonly kind: "shell" }
@@ -23,18 +33,6 @@ export type WebViewNavigationPolicy = "allow_in_webview" | "open_external" | "bl
 
 function safeInlineJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
-}
-
-function parseQueryParamsFromUrl(url: string): Record<string, string> {
-  const qIndex = url.indexOf("?");
-  if (qIndex < 0) return {};
-  const rawQuery = url.slice(qIndex + 1).split("#", 1)[0] ?? "";
-  const search = new URLSearchParams(rawQuery);
-  const out: Record<string, string> = {};
-  for (const [k, v] of search.entries()) {
-    out[k] = v;
-  }
-  return out;
 }
 
 /**
@@ -55,18 +53,21 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
     ...(input.locale ? { locale: input.locale } : {}),
   };
 
+  const authKey = safeInlineJson(WEB_SHELL_STORAGE_KEYS.authToken);
+  const localeKey = safeInlineJson(WEB_SHELL_STORAGE_KEYS.locale);
+
   return `(function () {
   try {
     window.__INKADE_MOBILE_SHELL__ = ${safeInlineJson(bootPayload)};
     if (typeof window.localStorage !== "undefined") {
       ${
         cleanToken
-          ? `window.localStorage.setItem("inkade:auth-token", ${safeInlineJson(cleanToken)});`
-          : `window.localStorage.removeItem("inkade:auth-token");`
+          ? `window.localStorage.setItem(${authKey}, ${safeInlineJson(cleanToken)});`
+          : `window.localStorage.removeItem(${authKey});`
       }
       ${
         input.locale
-          ? `window.localStorage.setItem("inkade:locale", ${safeInlineJson(input.locale)});`
+          ? `window.localStorage.setItem(${localeKey}, ${safeInlineJson(input.locale)});`
           : ""
       }
     }
@@ -82,103 +83,109 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
  * Resolves a safe same-origin workspace URL for the embedded WebView, defaulting to `/daily`.
  */
 export function resolveShellRouteUrl(baseUrl: string, path?: string | null): string {
-  const normalizedBase = baseUrl.trim().replace(/\/+$/, "");
-  const candidate = (path ?? "/daily").trim();
-  if (
-    !candidate ||
-    !candidate.startsWith("/") ||
-    candidate.startsWith("//") ||
-    /[\r\n]/.test(candidate)
-  ) {
-    return `${normalizedBase}/daily`;
+  const normalizedBase = normalizeBaseUrl(baseUrl);
+  const safePath = sanitizeRelativeWebPath(path, "/daily");
+  return `${normalizedBase}${safePath}`;
+}
+
+const MOBILE_STATIC_SHELL_ACTIONS: Readonly<Record<string, DeepLinkShellAction>> = {
+  shell: { kind: "shell" },
+  connect: { kind: "connect" },
+};
+
+function normalizeMobileDeepLinkCandidate(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return null;
   }
-  return `${normalizedBase}${candidate}`;
+  if (trimmed.startsWith("/")) {
+    return `inkade://${trimmed.slice(1)}`;
+  }
+  return trimmed;
 }
 
 /**
- * Maps `inkade://` deep links & Android Share routes into thin-shell destinations.
+ * Maps `inkade://` deep links & Android Share routes into thin-shell destinations using
+ * `@inkade/core` `parseInkadeDeepLink` and `sanitizeRelativeWebPath` as the protocol SSOT.
  */
 export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | null {
-  const trimmed = url.trim();
-  if (!trimmed) return null;
+  const candidate = normalizeMobileDeepLinkCandidate(url);
+  if (!candidate) return null;
 
-  let withoutScheme: string;
-  if (trimmed.startsWith("/")) {
-    withoutScheme = trimmed.slice(1);
-  } else {
-    const schemeMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$/);
-    if (!schemeMatch?.[2]) return null;
-    if (schemeMatch[1]?.toLowerCase() !== "inkade") return null;
-    withoutScheme = schemeMatch[2];
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "inkade:") {
+    return null;
   }
 
-  const pathPart = withoutScheme.split(/[?#]/, 1)[0] ?? "";
-  const full = pathPart.replace(/^\/+|\/+$/g, "");
-  const lowerFull = full.toLowerCase();
-  const qp = parseQueryParamsFromUrl(trimmed);
-
-  if (lowerFull === "web") {
-    const rawTargetPath = (qp["path"] ?? "/daily").trim();
-    const safePath =
-      rawTargetPath.startsWith("/") &&
-      !rawTargetPath.startsWith("//") &&
-      !/[\r\n]/.test(rawTargetPath)
-        ? rawTargetPath
-        : "/daily";
-    return { kind: "web_path", path: safePath };
+  const host = parsed.hostname.toLowerCase();
+  const staticAction = MOBILE_STATIC_SHELL_ACTIONS[host];
+  if (staticAction) {
+    return staticAction;
   }
 
-  if (
-    lowerFull === "capture" ||
-    lowerFull === "share" ||
-    (lowerFull === "" && Boolean(qp["text"] || qp["url"]))
-  ) {
-    const rawTarget = qp["target"];
-    const target =
-      rawTarget === "daily" || rawTarget === "inbox" || rawTarget === "clip"
-        ? rawTarget
-        : undefined;
+  if (host === "web") {
+    return {
+      kind: "web_path",
+      path: sanitizeRelativeWebPath(parsed.searchParams.get("path"), "/daily"),
+    };
+  }
+
+  // Handle bare share intents (`/?text=...`, `inkade://?url=...`) and explicit `inkade://share?...`.
+  if (!host || host === "share") {
+    const shareText = parsed.searchParams.get("text")?.trim() || undefined;
+    const shareUrl = parsed.searchParams.get("url")?.trim() || undefined;
+    const shareTitle = parsed.searchParams.get("title")?.trim() || undefined;
+    const rawTarget = parsed.searchParams.get("target")?.trim();
+    if (!host && !shareText && !shareUrl) return null;
     return {
       kind: "capture",
       params: {
-        ...(target ? { target } : {}),
-        ...(qp["url"] ? { url: qp["url"] } : {}),
-        ...(qp["text"] ? { text: qp["text"] } : {}),
-        ...(qp["title"] ? { title: qp["title"] } : {}),
+        ...(isCaptureTarget(rawTarget) ? { target: rawTarget } : {}),
+        ...(shareUrl ? { url: shareUrl } : {}),
+        ...(shareText ? { text: shareText } : {}),
+        ...(shareTitle ? { title: shareTitle } : {}),
       },
     };
   }
 
-  if (lowerFull === "shell") {
-    return { kind: "shell" };
-  }
-  if (lowerFull === "connect") {
-    return { kind: "connect" };
+  const route = parseInkadeDeepLink(candidate);
+  if (!route) {
+    return null;
   }
 
-  if (lowerFull.startsWith("doc/")) {
-    const id = full.slice("doc/".length).split("/")[0];
-    return id ? { kind: "web_path", path: `/docs/${encodeURIComponent(id)}` } : null;
-  }
-  if (lowerFull.startsWith("daily/")) {
-    const date = full.slice("daily/".length).split("/")[0];
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return { kind: "web_path", path: `/daily/${date}` };
-    }
-    return { kind: "web_path", path: "/daily" };
-  }
-  if (
-    lowerFull === "daily" ||
-    lowerFull === "inbox" ||
-    lowerFull === "library" ||
-    lowerFull === "tasks" ||
-    lowerFull === "threads" ||
-    lowerFull === "settings"
-  ) {
-    return { kind: "web_path", path: `/${lowerFull}` };
+  if (route.kind === "capture") {
+    return {
+      kind: "capture",
+      params: {
+        ...(route.target ? { target: route.target } : {}),
+        ...(route.url ? { url: route.url } : {}),
+        ...(route.text ? { text: route.text } : {}),
+        ...(route.title ? { title: route.title } : {}),
+        ...(route.spaceId ? { spaceId: route.spaceId } : {}),
+      },
+    };
   }
 
-  return null;
+  if (route.kind === "inbox" && (route.text || route.url)) {
+    return {
+      kind: "capture",
+      params: {
+        ...(route.url ? { url: route.url } : {}),
+        ...(route.text ? { text: route.text } : {}),
+        ...(route.title ? { title: route.title } : {}),
+      },
+    };
+  }
+
+  return {
+    kind: "web_path",
+    path: sanitizeRelativeWebPath(route.webPath, "/daily"),
+  };
 }
 
 /**

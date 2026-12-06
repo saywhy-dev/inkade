@@ -1,4 +1,8 @@
 import { InputRule, mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { InlineMathNodeView } from "../node-views/InlineMathNodeView.tsx";
 import { MathBlockNodeView } from "../node-views/MathBlockNodeView.tsx";
 
@@ -36,7 +40,7 @@ export const InkadeMathBlockExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const latex = String(HTMLAttributes.latex ?? "");
+    const latex = readStringAttr(HTMLAttributes, "latex");
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
@@ -68,12 +72,12 @@ export const InkadeMathBlockExtension = Node.create({
 
   parseMarkdown(token, helpers) {
     return helpers.createNode("inkadeMathBlock", {
-      latex: String((token as { latex?: string }).latex ?? ""),
+      latex: readTokenString(token, "latex"),
     });
   },
 
   renderMarkdown(node) {
-    const latex = String(node.attrs?.latex ?? "");
+    const latex = readStringAttr(node.attrs, "latex");
     return `$$\n${latex}\n$$`;
   },
 
@@ -109,7 +113,7 @@ export const InkadeInlineMathExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const latex = String(HTMLAttributes.latex ?? "");
+    const latex = readStringAttr(HTMLAttributes, "latex");
     return [
       "span",
       mergeAttributes(HTMLAttributes, {
@@ -121,7 +125,7 @@ export const InkadeInlineMathExtension = Node.create({
   },
 
   renderText({ node }) {
-    return `$${String(node.attrs?.latex ?? "")}$`;
+    return `$${readStringAttr(node.attrs, "latex")}$`;
   },
 
   markdownTokenizer: {
@@ -160,12 +164,12 @@ export const InkadeInlineMathExtension = Node.create({
 
   parseMarkdown(token, helpers) {
     return helpers.createNode("inkadeInlineMath", {
-      latex: String((token as { latex?: string }).latex ?? ""),
+      latex: readTokenString(token, "latex"),
     });
   },
 
   renderMarkdown(node) {
-    const latex = String(node.attrs?.latex ?? "").trim();
+    const latex = readStringAttr(node.attrs, "latex").trim();
     return latex ? `$${latex}$` : "";
   },
 

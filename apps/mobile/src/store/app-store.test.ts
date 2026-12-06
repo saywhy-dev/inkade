@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import { loadCachedWhoami, useAppStore } from "./app-store.ts";
+import { useAppStore } from "./app-store.ts";
+import { loadCachedWhoami } from "./whoami-cache.ts";
 
 const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
   workspaceId: asWorkspaceId("ws_mobile_store"),
@@ -46,7 +47,7 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
 
   test("persists whoami cache on setConnectionReady and clears it on clearConnection/setConnectionUnconfigured", () => {
     useAppStore.getState().setConnectionConnecting("https://inkade.app", "token", "tok_1");
-    expect(useAppStore.getState().connectionStatus).toBe("connecting");
+    expect(useAppStore.getState().connection.status).toBe("connecting");
 
     useAppStore.getState().setConnectionReady({
       baseUrl: "https://inkade.app",
@@ -54,13 +55,11 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
       token: "tok_1",
       whoami: SAMPLE_WHOAMI,
     });
-    expect(useAppStore.getState().connectionStatus).toBe("connected");
+    expect(useAppStore.getState().connection.status).toBe("connected");
     expect(loadCachedWhoami()).toEqual(SAMPLE_WHOAMI);
 
     useAppStore.getState().clearConnection();
-    expect(useAppStore.getState().connectionStatus).toBe("unconfigured");
-    expect(useAppStore.getState().baseUrl).toBeNull();
-    expect(useAppStore.getState().token).toBeNull();
+    expect(useAppStore.getState().connection).toEqual({ status: "unconfigured" });
     expect(loadCachedWhoami()).toBeNull();
   });
 

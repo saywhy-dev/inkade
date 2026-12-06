@@ -1,0 +1,259 @@
+import { z } from "zod";
+import { ID_PREFIXES, documentIdSchema, templateIdSchema } from "../../ids.ts";
+import {
+  DOCUMENT_KINDS,
+  SEMANTIC_SEARCH_MODES,
+  documentKindSchema,
+  semanticSearchModeSchema,
+} from "../../types/index.ts";
+import { mcpDocumentRefSchema, mcpGenericRecordSchema, mcpSpaceRefSchema } from "../schemas.ts";
+import { defineToolDefinition } from "../tool-builder.ts";
+import { mcpResponseFormatSchema } from "../toolsets.ts";
+
+const DOCUMENT_KINDS_LABEL = DOCUMENT_KINDS.map((k) => `'${k}'`).join("|");
+const SEARCH_MODES_LABEL = SEMANTIC_SEARCH_MODES.map((m) => `'${m}'`).join("|");
+
+export const DOCS_READ_MCP_TOOL_DEFINITIONS = {
+  search_documents: defineToolDefinition({
+    mcpName: "search_documents",
+    title: "Search Documents",
+    toolset: "docs",
+    description:
+      "Search authorized documents and outline nodes (`mode`: 'hybrid' default, 'keyword' FTS5, or 'semantic').",
+    whenToUse: "Find notes by keyword or concept across Spaces, kinds, or tags.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      q: z.string().trim().min(1).max(500).describe("Search query."),
+      mode: semanticSearchModeSchema
+        .default("hybrid")
+        .describe(`Search mode (${SEARCH_MODES_LABEL}; default 'hybrid').`),
+      spaceId: mcpSpaceRefSchema.optional(),
+      kind: documentKindSchema.optional().describe(`Kind filter: ${DOCUMENT_KINDS_LABEL}.`),
+      tag: z.string().min(1).optional().describe("Tag filter (no '#')."),
+      limit: z.number().int().min(1).max(100).default(15).describe("Max hits (1–100; default 15)."),
+      responseFormat: mcpResponseFormatSchema,
+    },
+    outputShape: {
+      mode: z.string(),
+      hits: z.array(mcpGenericRecordSchema),
+      trustTier: z.string(),
+      untrustedDataNotice: z.string().optional(),
+      provider: z.string().optional(),
+      model: z.string().optional(),
+    },
+  }),
+
+  list_documents: defineToolDefinition({
+    mcpName: "list_documents",
+    title: "List Documents",
+    toolset: "docs",
+    description: "List paginated document summaries filtered by Space, kind, tag, or pinned flag.",
+    whenToUse: "Browse documents with `total`/`hasMore`/`nextOffset` pagination.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      spaceId: mcpSpaceRefSchema.optional(),
+      kind: documentKindSchema.optional().describe(`Kind filter: ${DOCUMENT_KINDS_LABEL}.`),
+      tag: z.string().min(1).optional().describe("Tag filter (no '#')."),
+      pinnedOnly: z.boolean().optional().describe("Only pinned docs when true."),
+      includeTrashed: z.boolean().optional().describe("Include trashed docs (default false)."),
+      limit: z.number().int().min(1).max(200).default(50).describe("Page size (1–200; default 50)."),
+      offset: z.number().int().min(0).default(0).describe("Offset (0-based)."),
+      responseFormat: mcpResponseFormatSchema,
+    },
+    outputShape: {
+      documents: z.array(mcpGenericRecordSchema),
+      total: z.number(),
+      hasMore: z.boolean(),
+      nextOffset: z.number().nullable(),
+    },
+  }),
+
+  get_document: defineToolDefinition({
+    mcpName: "get_document",
+    title: "Get Document",
+    toolset: "docs",
+    description:
+      "Read a document by `documentId` or `spaceSlug/docSlug` with Markdown, heading TOC, outline nodes, and `maxChars` guard.",
+    whenToUse: "Inspect latest `version`, headings, and content before patching or summarizing.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      documentId: mcpDocumentRefSchema,
+      maxChars: z
+        .number()
+        .int()
+        .min(1000)
+        .max(200000)
+        .default(40000)
+        .describe("Max Markdown chars (1,000–200,000; default 40,000)."),
+      responseFormat: mcpResponseFormatSchema,
+    },
+    outputShape: {
+      document: mcpGenericRecordSchema,
+      nodes: z.array(mcpGenericRecordSchema).optional(),
+      trustTier: z.string(),
+      untrustedDataNotice: z.string().optional(),
+    },
+  }),
+
+  inspect_document_revisions: defineToolDefinition({
+    mcpName: "inspect_document_revisions",
+    title: "Inspect Revisions & Diff",
+    toolset: "docs",
+    description:
+      "List revision history for a document, or compute unified diff when `fromVersion` and `toVersion` are given.",
+    whenToUse: "Inspect change history or diff exact edits between two versions.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      documentId: mcpDocumentRefSchema,
+      fromVersion: z.number().int().positive().optional().describe("Base version for diff."),
+      toVersion: z.number().int().positive().optional().describe("Target version for diff."),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(100)
+        .default(20)
+        .describe("Max revisions when listing (default 20)."),
+    },
+    outputShape: {
+      mode: z.enum(["list", "diff"]),
+      documentId: z.string(),
+      revisions: z.array(mcpGenericRecordSchema).optional(),
+      diff: mcpGenericRecordSchema.optional(),
+    },
+  }),
+
+  create_upload_url: defineToolDefinition({
+    mcpName: "create_upload_url",
+    title: "Create Upload Spec",
+    toolset: "docs",
+    description:
+      "Validate upload permission and return HTTP endpoint instructions for binary attachments.",
+    whenToUse: "Get upload endpoint metadata before posting an image or PDF.",
+    requiredPermission: "append",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      documentId: documentIdSchema
+        .nullable()
+        .optional()
+        .describe(`Target doc ID (${ID_PREFIXES.document}_*), or null.`),
+      filename: z
+        .string()
+        .trim()
+        .min(1)
+        .max(255)
+        .describe("Filename with extension (e.g. 'chart.png')."),
+      mimeType: z
+        .string()
+        .trim()
+        .min(1)
+        .max(160)
+        .optional()
+        .describe("MIME type (e.g. 'image/png')."),
+    },
+    outputShape: {
+      uploadUrl: z.string(),
+      method: z.string(),
+      contentTypes: z.array(z.string()).optional(),
+      documentId: z.string().nullable().optional(),
+      filename: z.string().optional(),
+      mimeType: z.string().optional(),
+    },
+  }),
+
+  get_space_schema: defineToolDefinition({
+    mcpName: "get_space_schema",
+    title: "Get Space Property Schema",
+    toolset: "docs",
+    description: "Read the typed property field schema defined for a Space or Template.",
+    whenToUse:
+      "Check valid keys, select options, and `requiredByAgent` before writing structured properties.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      spaceId: mcpSpaceRefSchema,
+      templateId: templateIdSchema
+        .optional()
+        .describe(`Optional Template ID (${ID_PREFIXES.template}_*).`),
+    },
+    outputShape: {
+      schema: mcpGenericRecordSchema.nullable(),
+    },
+  }),
+
+  get_context_pack: defineToolDefinition({
+    mcpName: "get_context_pack",
+    title: "List or Read Context Pack",
+    toolset: "docs",
+    description:
+      "List Context Packs when `slug` is omitted, or render a BPE-budgeted Context Pack by `slug`.",
+    whenToUse:
+      "Discover packs (omit `slug`) or fetch curated project context in one call (pass `slug`).",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      slug: z
+        .string()
+        .trim()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("Pack slug to render; omit to list packs."),
+      maxTokens: z
+        .number()
+        .int()
+        .min(500)
+        .max(200000)
+        .optional()
+        .describe("BPE token budget (500–200,000)."),
+    },
+    outputShape: {
+      mode: z.enum(["list", "pack"]),
+      packs: z.array(mcpGenericRecordSchema).optional(),
+      uri: z.string().optional(),
+      slug: z.string().optional(),
+      name: z.string().optional(),
+      renderedMarkdown: z.string().optional(),
+      totalTokens: z.number().optional(),
+      budgetTokens: z.number().optional(),
+      truncated: z.boolean().optional(),
+      items: z.array(mcpGenericRecordSchema).optional(),
+    },
+  }),
+
+  list_templates: defineToolDefinition({
+    mcpName: "list_templates",
+    title: "List Templates",
+    toolset: "docs",
+    description: "List reusable document and daily outline templates.",
+    whenToUse: "Discover template IDs before calling `create_from_template`.",
+    requiredPermission: "read",
+    actionCategory: "read",
+    mutating: false,
+    openWorldHint: false,
+    inputShape: {
+      kind: documentKindSchema.optional().describe(`Kind filter: ${DOCUMENT_KINDS_LABEL}.`),
+    },
+    outputShape: {
+      templates: z.array(mcpGenericRecordSchema),
+    },
+  }),
+} as const;

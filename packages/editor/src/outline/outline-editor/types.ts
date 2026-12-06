@@ -1,18 +1,18 @@
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
-  CreateOutlineNodeInput,
   DocumentId,
   DocumentKind,
   DocumentRecord,
-  MoveOutlineNodeInput,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
-  UpdateOutlineNodeInput,
 } from "@inkade/core";
 import type React from "react";
 import type * as Y from "yjs";
+import type { SlashCommandId } from "./outline-slash-registry.tsx";
+
+export type { SlashCommandId };
 
 export type ProseMirrorWorkspaceDocSummary = Pick<
   DocumentRecord,
@@ -59,10 +59,6 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onBatchMutate?: ((
     operations: readonly OutlineBatchOperation[],
   ) => Promise<BatchOutlineNodesResult | void> | void) | undefined;
-  readonly onCreateNode?: ((input: CreateOutlineNodeInput) => void) | undefined;
-  readonly onUpdateNode?: ((nodeId: OutlineNodeId, patch: UpdateOutlineNodeInput) => void) | undefined;
-  readonly onMoveNode?: ((nodeId: OutlineNodeId, move: MoveOutlineNodeInput) => void) | undefined;
-  readonly onDeleteNode?: ((nodeId: OutlineNodeId) => void) | undefined;
   readonly onBatchCollapseChange?: ((
     collapsed: boolean,
     scopeNodeIds: readonly OutlineNodeId[],
@@ -103,27 +99,6 @@ export interface ProseMirrorOutlineEditorProps {
   readonly syncDebounceMs?: number | undefined;
   readonly className?: string | undefined;
 }
-
-export type SlashCommandId =
-  | "todo"
-  | "note"
-  | "heading1"
-  | "heading2"
-  | "heading3"
-  | "quote"
-  | "callout-note"
-  | "callout-tip"
-  | "callout-warning"
-  | "code"
-  | "mermaid"
-  | "divider"
-  | "today"
-  | "tomorrow"
-  | "dispatch"
-  | "promote"
-  | "link"
-  | "blockref"
-  | "mirror";
 
 export interface SlashCommandOption {
   readonly id: SlashCommandId;
@@ -186,8 +161,6 @@ export type OutlineTriggerItem =
 
 export interface NodeViewActionBridge {
   readonly readOnly: () => boolean;
-  readonly canDefer: () => boolean;
-  readonly isBindingProtected: (nodeId: string | null, sourceBindingId: string | null) => boolean;
   readonly onZoomIn: (nodeId: string) => void;
   readonly onToggleTodo: (itemPos: number) => void;
   readonly onToggleCollapse: (itemPos: number) => void;
@@ -216,10 +189,6 @@ export interface OutlineLatestState {
   readonly readOnly: boolean;
   readonly highlightedNodeId: OutlineNodeId | null | undefined;
   readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
-  readonly onCreateNode: ProseMirrorOutlineEditorProps["onCreateNode"];
-  readonly onUpdateNode: ProseMirrorOutlineEditorProps["onUpdateNode"];
-  readonly onMoveNode: ProseMirrorOutlineEditorProps["onMoveNode"];
-  readonly onDeleteNode: ProseMirrorOutlineEditorProps["onDeleteNode"];
   readonly onDeferNode: ProseMirrorOutlineEditorProps["onDeferNode"];
   readonly onDispatchToAde: ProseMirrorOutlineEditorProps["onDispatchToAde"];
   readonly onPromoteToArticle: ProseMirrorOutlineEditorProps["onPromoteToArticle"];

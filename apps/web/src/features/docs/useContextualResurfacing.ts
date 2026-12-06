@@ -1,11 +1,13 @@
 import {
   extractWikilinks,
+  resolveDocumentDisplayTitle,
   type ContextualRelatedHit,
   type DocumentId,
   type DocumentSummary,
 } from "@inkade/core";
+import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 export interface UseContextualResurfacingOptions {
   readonly enabled: boolean;
@@ -50,22 +52,21 @@ export function useContextualResurfacing({
     if (!text) return [] as DocumentId[];
     const links = extractWikilinks(text);
     if (links.length === 0) return [] as DocumentId[];
-    const lookup = new Map<string, DocumentId>();
-    for (const d of workspaceDocs) {
-      lookup.set(d.title.toLowerCase(), d.id);
-      lookup.set(d.slug.toLowerCase(), d.id);
-    }
     const ids: DocumentId[] = [];
     for (const link of links) {
-      const matched = lookup.get(link.targetSlugOrTitle.toLowerCase());
-      if (matched) ids.push(matched);
+      const matched = findWorkspaceDocByTarget(workspaceDocs, link.targetSlugOrTitle, (d) =>
+        resolveDocumentDisplayTitle(d),
+      );
+      if (matched) ids.push(matched.id);
     }
     return [...new Set(ids)];
   }, [text, workspaceDocs]);
 
   const linkedDocIdsKey = linkedDocIds.join(",");
   const linkedDocIdsRef = useRef(linkedDocIds);
-  linkedDocIdsRef.current = linkedDocIds;
+  useLayoutEffect(() => {
+    linkedDocIdsRef.current = linkedDocIds;
+  }, [linkedDocIds]);
 
   useEffect(() => {
     if (!enabled) {

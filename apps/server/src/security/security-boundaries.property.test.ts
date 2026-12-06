@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { parseHTML } from "linkedom";
 import { InkadeError } from "@inkade/core";
-import { isAllowedCorsOrigin } from "../app.ts";
+import { isAllowedCorsOrigin } from "../auth/origin-policy.ts";
 import { sanitizeForwardedPrefix } from "../lib/forwarded-origin.ts";
 import { isSafeArchiveEntryPath } from "../lib/safe-unzip.ts";
 import {
@@ -13,7 +13,7 @@ import {
   decodeYjsSyncMessage,
   encodeYjsSyncMessage,
 } from "../realtime/yjs-sync.ts";
-import { renderGardenMarkdownToHtml } from "../services/garden-export.ts";
+import { renderGardenMarkdownToHtml } from "../lib/garden-export/index.ts";
 
 const FC_OPTS = { seed: 42, numRuns: 100 } as const;
 const FC_SLOW_OPTS = { seed: 42, numRuns: 80 } as const;

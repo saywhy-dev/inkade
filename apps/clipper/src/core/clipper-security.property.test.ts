@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { JSDOM } from "jsdom";
-import { isSafeProxyFetchTarget } from "../background/handlers/page-and-pairing.ts";
+import { isSafeProxyFetchTarget } from "../background/proxy-fetch-guard.ts";
 import { sanitizeReaderHtml } from "../content/reader-sanitizer.ts";
 
 const FC_OPTS = { seed: 42, numRuns: 100 } as const;

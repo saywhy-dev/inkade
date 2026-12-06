@@ -2,7 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../pages/settings/types.ts";
 
 const LazySettingsModalBody = lazy(() =>
@@ -43,16 +43,21 @@ export function SettingsModal({
 }: SettingsModalProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
-  const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
+  const [selectedSection, setSelectedSection] = useState<SettingsSectionId | null>(null);
+  if (!open && selectedSection !== null) {
+    setSelectedSection(null);
+  }
+  const activeSection = selectedSection ?? initialSection;
 
-  useEffect(() => {
-    if (open) {
-      setActiveSection(initialSection);
+  const handleOpenChange = (nextOpen: boolean): void => {
+    if (!nextOpen) {
+      setSelectedSection(null);
     }
-  }, [initialSection, open]);
+    onOpenChange(nextOpen);
+  };
 
   const handleOpenFullPage = (): void => {
-    onOpenChange(false);
+    handleOpenChange(false);
     void navigate({
       to: "/settings/$section",
       params: { section: activeSection },
@@ -60,7 +65,7 @@ export function SettingsModal({
   };
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog onOpenChange={handleOpenChange} open={open}>
       <DialogPopup
         className="top-1/2 -translate-y-1/2 h-[min(764px,calc(100dvh-48px))] max-h-[calc(100dvh-48px)] max-w-[1080px] overflow-hidden p-0 sm:max-w-[1080px] max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-[calc(100dvh-24px)]"
         showCloseButton={false}
@@ -73,9 +78,9 @@ export function SettingsModal({
           <Suspense fallback={null}>
             <LazySettingsModalBody
               activeSection={activeSection}
-              onClose={() => onOpenChange(false)}
+              onClose={() => handleOpenChange(false)}
               onOpenFullPage={handleOpenFullPage}
-              onSelectSection={setActiveSection}
+              onSelectSection={setSelectedSection}
             />
           </Suspense>
         ) : null}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/react";
 import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 import { createArticleEditorExtensions } from "./create-extensions.ts";
-import { looksLikeBlockMarkdown } from "../../composer/InkadeSmartPasteExtension.ts";
+import { looksLikeBlockMarkdown } from "../../core/extensions/smart-paste.ts";
 
 let activeEnv: EditorDomEnv | null = null;
 

@@ -13,12 +13,12 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import {
-  DEFAULT_SPACE_IDS,
   type BriefingJobCreationAudit,
   type BriefingRepo,
   type TokenRuleRepo,
 } from "@inkade/db";
 import { Cron } from "croner";
+import { resolveFallbackSpace } from "../../lib/default-space-resolver.ts";
 import type { Principal } from "../../types.ts";
 import { assertScope } from "../scope-guard.ts";
 
@@ -84,19 +84,17 @@ export function resolveTargetSpaceId(
   if (job.target.targetSpaceId) {
     return job.target.targetSpaceId;
   }
-  if (job.target.mode === "daily_section") {
-    return (
-      allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.daily && s.archivedAt === null)?.id ??
-      allSpaces.find((s) => s.archivedAt === null)?.id ??
-      DEFAULT_SPACE_IDS.daily
-    );
+  const preferredPresets =
+    job.target.mode === "daily_section" ? (["daily"] as const) : (["research", "inbox"] as const);
+  const resolved = resolveFallbackSpace(allSpaces, { preferredPresets });
+  if (resolved) {
+    return resolved.id;
   }
-  return (
-    allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.research && s.archivedAt === null)?.id ??
-    allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.inbox && s.archivedAt === null)?.id ??
-    allSpaces.find((s) => s.archivedAt === null)?.id ??
-    DEFAULT_SPACE_IDS.research
-  );
+  const anySeedOrFirst = allSpaces[0]?.id;
+  if (anySeedOrFirst) {
+    return anySeedOrFirst;
+  }
+  throw new InkadeError("NOT_FOUND", "No workspace space available for briefing target");
 }
 
 /**

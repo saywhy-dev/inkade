@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { libraryViewModeSchema, sortDirectionSchema } from "./types/index.ts";
+import {
+  LIBRARY_SORT_FIELDS,
+  libraryViewModeSchema,
+  sortDirectionSchema,
+} from "./types/index.ts";
 import { isPlainRecord } from "./utils/index.ts";
 
 export const WORKSPACE_CANVAS_WIDTHS = ["fluid", "centered"] as const;
@@ -57,50 +61,28 @@ export interface ReaderTypographyPrefs {
   readonly paper: ReaderPaperModePref;
 }
 
-export function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "light" || value === "dark" || value === "system";
+export function isEnumValue<const T extends readonly string[]>(
+  allowed: T,
+  value: unknown,
+): value is T[number] {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
 }
 
-export function isAccentPreset(value: unknown): value is AccentPreset {
-  return value === "indigo" || value === "sage" || value === "terracotta" || value === "mono";
+function makeEnumGuard<const T extends readonly string[]>(
+  allowed: T,
+): (value: unknown) => value is T[number] {
+  return (value: unknown): value is T[number] => isEnumValue(allowed, value);
 }
 
-export function isShellStyle(value: unknown): value is ShellStyle {
-  return value === "inset" || value === "flush";
-}
-
-export function isSurfaceTheme(value: unknown): value is SurfaceTheme {
-  return (
-    value === "light" ||
-    value === "light-dimmed" ||
-    value === "dark" ||
-    value === "dark-dimmed"
-  );
-}
-
-export function isTypesetPreset(value: unknown): value is TypesetPreset {
-  return value === "compact" || value === "standard" || value === "relaxed";
-}
-
-export function isMotionProfile(value: unknown): value is MotionProfile {
-  return value === "comfort" || value === "reduced-pulse";
-}
-
-export function isReaderFontFamily(value: unknown): value is ReaderFontFamilyPref {
-  return value === "sans" || value === "serif" || value === "mono";
-}
-
-export function isReaderFontSize(value: unknown): value is ReaderFontSizePref {
-  return value === "sm" || value === "base" || value === "lg";
-}
-
-export function isReaderMeasure(value: unknown): value is ReaderMeasurePref {
-  return value === "65ch" || value === "72ch" || value === "88ch" || value === "full";
-}
-
-export function isReaderPaperMode(value: unknown): value is ReaderPaperModePref {
-  return value === "default" || value === "sepia";
-}
+// Single-source generated type guards retained for downstream Web store/tests until W3-Web migration.
+export const isThemePreference = makeEnumGuard(THEME_PREFERENCES);
+export const isAccentPreset = makeEnumGuard(ACCENT_PRESETS);
+export const isShellStyle = makeEnumGuard(SHELL_STYLES);
+export const isSurfaceTheme = makeEnumGuard(SURFACE_THEMES);
+export const isTypesetPreset = makeEnumGuard(TYPESET_PRESETS);
+export const isMotionProfile = makeEnumGuard(MOTION_PROFILES);
+export const isReaderFontFamily = makeEnumGuard(READER_FONT_FAMILIES);
+export const isReaderMeasure = makeEnumGuard(READER_MEASURES);
 
 export const PREFERRED_LIGHT_SURFACES = ["light", "light-dimmed"] as const;
 export const preferredLightSurfaceSchema = z.enum(PREFERRED_LIGHT_SURFACES);
@@ -163,11 +145,13 @@ export function resolveEffectiveSurfaceTheme(
 ): SurfaceTheme {
   const effective = resolveEffectiveTheme(pref, options?.systemIsDark ?? false);
   if (effective === "dark") {
-    if (isDarkSurfaceTheme(storedSurface)) return storedSurface;
-    return options?.preferredDark ?? "dark";
+    return isDarkSurfaceTheme(storedSurface)
+      ? storedSurface
+      : (options?.preferredDark ?? "dark");
   }
-  if (!isDarkSurfaceTheme(storedSurface)) return storedSurface;
-  return options?.preferredLight ?? "light";
+  return !isDarkSurfaceTheme(storedSurface)
+    ? storedSurface
+    : (options?.preferredLight ?? "light");
 }
 
 export function resolveToggledSurfaceTheme(
@@ -203,7 +187,7 @@ export type DailyViewMode = z.infer<typeof dailyViewModeSchema>;
 export const dailyKanbanGroupBySchema = z.enum(["status", "priority", "branch"]);
 export type DailyKanbanGroupBy = z.infer<typeof dailyKanbanGroupBySchema>;
 
-export const librarySortBySchema = z.enum(["updatedAt", "createdAt", "title", "kind", "space"]);
+export const librarySortBySchema = z.enum([...LIBRARY_SORT_FIELDS, "space"]);
 export type LibrarySortByPref = z.infer<typeof librarySortBySchema>;
 
 export const threadsViewModeSchema = z.enum(["status", "conflicts"]);
@@ -233,15 +217,7 @@ export function normalizePrimaryNavOrder(
 ): PrimaryNavItemId[] {
   const seen = new Set<PrimaryNavItemId>();
   const out: PrimaryNavItemId[] = [];
-  if (order) {
-    for (const id of order) {
-      if (!seen.has(id)) {
-        seen.add(id);
-        out.push(id);
-      }
-    }
-  }
-  for (const id of PRIMARY_NAV_ITEM_IDS) {
+  for (const id of [...(order ?? []), ...PRIMARY_NAV_ITEM_IDS]) {
     if (!seen.has(id)) {
       seen.add(id);
       out.push(id);
@@ -268,7 +244,7 @@ export const libraryDisplayOptionsPrefSchema = z.object({
   density: libraryDisplayOptionsBaseShape.density.default("comfortable"),
 });
 
-const tasksPreferencesBaseShape = {
+const tasksBaseShape = {
   viewMode: tasksViewModeSchema,
   boardGroupBy: tasksBoardGroupBySchema,
   groupFilter: tasksGroupFilterSchema,
@@ -277,111 +253,93 @@ const tasksPreferencesBaseShape = {
   showCompletedInAll: z.boolean(),
   showCardDetails: z.boolean(),
 };
-
 export const tasksPreferencesSchema = z.object({
-  viewMode: tasksPreferencesBaseShape.viewMode.default("list"),
-  boardGroupBy: tasksPreferencesBaseShape.boardGroupBy.default("schedule"),
-  groupFilter: tasksPreferencesBaseShape.groupFilter.default("all"),
-  statusFilter: tasksPreferencesBaseShape.statusFilter.default("open"),
-  quickAddPreset: tasksPreferencesBaseShape.quickAddPreset.default("today"),
-  showCompletedInAll: tasksPreferencesBaseShape.showCompletedInAll.default(false),
-  showCardDetails: tasksPreferencesBaseShape.showCardDetails.default(false),
+  viewMode: tasksBaseShape.viewMode.default("list"),
+  boardGroupBy: tasksBaseShape.boardGroupBy.default("schedule"),
+  groupFilter: tasksBaseShape.groupFilter.default("all"),
+  statusFilter: tasksBaseShape.statusFilter.default("open"),
+  quickAddPreset: tasksBaseShape.quickAddPreset.default("today"),
+  showCompletedInAll: tasksBaseShape.showCompletedInAll.default(false),
+  showCardDetails: tasksBaseShape.showCardDetails.default(false),
 });
 
-const dailyPreferencesBaseShape = {
+const dailyBaseShape = {
   viewMode: dailyViewModeSchema,
   kanbanGroupBy: dailyKanbanGroupBySchema,
   focusRailOpen: z.boolean(),
   streamMode: z.boolean(),
   todosExpanded: z.boolean(),
 };
-
 export const dailyPreferencesSchema = z.object({
-  viewMode: dailyPreferencesBaseShape.viewMode.default("outline"),
-  kanbanGroupBy: dailyPreferencesBaseShape.kanbanGroupBy.default("status"),
-  focusRailOpen: dailyPreferencesBaseShape.focusRailOpen.default(false),
-  streamMode: dailyPreferencesBaseShape.streamMode.default(false),
-  todosExpanded: dailyPreferencesBaseShape.todosExpanded.default(false),
+  viewMode: dailyBaseShape.viewMode.default("outline"),
+  kanbanGroupBy: dailyBaseShape.kanbanGroupBy.default("status"),
+  focusRailOpen: dailyBaseShape.focusRailOpen.default(false),
+  streamMode: dailyBaseShape.streamMode.default(false),
+  todosExpanded: dailyBaseShape.todosExpanded.default(false),
 });
 
 export const libraryPreferencesSchema = z.object({
   viewMode: libraryViewModeSchema.default("list"),
   sortBy: librarySortBySchema.default("updatedAt"),
   sortDir: sortDirectionSchema.default("desc"),
-  displayOptions: libraryDisplayOptionsPrefSchema.default(() => ({
-    showExcerpt: true,
-    showTags: false,
-    showAdeBadge: true,
-    showProperties: false,
-    showEmptyDailies: false,
-    density: "comfortable" as const,
-  })),
+  displayOptions: libraryDisplayOptionsPrefSchema.default(() =>
+    libraryDisplayOptionsPrefSchema.parse({}),
+  ),
 });
 
-const threadsPreferencesBaseShape = {
+const threadsBaseShape = {
   viewMode: threadsViewModeSchema,
   hostFilter: z.string().trim().min(1).max(64),
 };
-
 export const threadsPreferencesSchema = z.object({
-  viewMode: threadsPreferencesBaseShape.viewMode.default("status"),
-  hostFilter: threadsPreferencesBaseShape.hostFilter.default("all"),
+  viewMode: threadsBaseShape.viewMode.default("status"),
+  hostFilter: threadsBaseShape.hostFilter.default("all"),
 });
 
-const inboxPreferencesBaseShape = {
-  defaultTab: inboxTabSchema,
-};
-
+const inboxBaseShape = { defaultTab: inboxTabSchema };
 export const inboxPreferencesSchema = z.object({
-  defaultTab: inboxTabSchema.default("exceptions"),
+  defaultTab: inboxBaseShape.defaultTab.default("exceptions"),
 });
 
-const layoutPreferencesBaseShape = {
+const layoutBaseShape = {
   workspaceCanvasWidth: workspaceCanvasWidthSchema,
   sidebarMode: sidebarModeSchema,
   showFormatBar: z.boolean(),
   enableWorkspaceTabs: z.boolean(),
 };
-
 export const layoutPreferencesSchema = z.object({
-  workspaceCanvasWidth: layoutPreferencesBaseShape.workspaceCanvasWidth.default("fluid"),
-  sidebarMode: layoutPreferencesBaseShape.sidebarMode.default("tree"),
-  showFormatBar: layoutPreferencesBaseShape.showFormatBar.default(false),
-  enableWorkspaceTabs: layoutPreferencesBaseShape.enableWorkspaceTabs.default(false),
+  workspaceCanvasWidth: layoutBaseShape.workspaceCanvasWidth.default("fluid"),
+  sidebarMode: layoutBaseShape.sidebarMode.default("tree"),
+  showFormatBar: layoutBaseShape.showFormatBar.default(false),
+  enableWorkspaceTabs: layoutBaseShape.enableWorkspaceTabs.default(false),
 });
 
-const readerPreferencesBaseShape = {
+const readerBaseShape = {
   fontFamily: readerFontFamilySchema,
   fontSize: readerFontSizeSchema,
   measure: readerMeasureSchema,
   paper: readerPaperModeSchema,
 };
-
 export const readerPreferencesSchema = z.object({
-  fontFamily: readerPreferencesBaseShape.fontFamily.default("sans"),
-  fontSize: readerPreferencesBaseShape.fontSize.default("base"),
-  measure: readerPreferencesBaseShape.measure.default("72ch"),
-  paper: readerPreferencesBaseShape.paper.default("default"),
+  fontFamily: readerBaseShape.fontFamily.default("sans"),
+  fontSize: readerBaseShape.fontSize.default("base"),
+  measure: readerBaseShape.measure.default("72ch"),
+  paper: readerBaseShape.paper.default("default"),
 });
 
-const sidebarPreferencesBaseShape = {
+const sidebarBaseShape = {
   primaryNavOrder: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length),
   hiddenPrimaryNav: z.array(primaryNavItemIdSchema).max(PRIMARY_NAV_ITEM_IDS.length - 1),
   collapsedSections: z.array(sidebarSectionIdSchema).max(SIDEBAR_SECTION_IDS.length),
   badgeStyle: sidebarBadgeStyleSchema,
 };
-
 export const sidebarPreferencesSchema = z.object({
-  primaryNavOrder: sidebarPreferencesBaseShape.primaryNavOrder.default(() => [
-    ...PRIMARY_NAV_ITEM_IDS,
-  ]),
-  hiddenPrimaryNav: sidebarPreferencesBaseShape.hiddenPrimaryNav.default(
-    () => [] as PrimaryNavItemId[],
-  ),
-  collapsedSections: sidebarPreferencesBaseShape.collapsedSections.default(
+  primaryNavOrder: sidebarBaseShape.primaryNavOrder.default(() => [...PRIMARY_NAV_ITEM_IDS]),
+  hiddenPrimaryNav: sidebarBaseShape.hiddenPrimaryNav.default(() => [] as PrimaryNavItemId[]),
+  collapsedSections: sidebarBaseShape.collapsedSections.default(
     () => ["tags"] as SidebarSectionId[],
   ),
-  badgeStyle: sidebarPreferencesBaseShape.badgeStyle.default("count"),
+  badgeStyle: sidebarBaseShape.badgeStyle.default("count"),
 });
 
 export const userPreferencesSchema = z.object({
@@ -398,8 +356,8 @@ export const userPreferencesSchema = z.object({
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
 
 export const userPreferencesPatchSchema = z.object({
-  tasks: z.object(tasksPreferencesBaseShape).partial().optional(),
-  daily: z.object(dailyPreferencesBaseShape).partial().optional(),
+  tasks: z.object(tasksBaseShape).partial().optional(),
+  daily: z.object(dailyBaseShape).partial().optional(),
   library: z
     .object({
       viewMode: libraryViewModeSchema.optional(),
@@ -408,11 +366,11 @@ export const userPreferencesPatchSchema = z.object({
       displayOptions: z.object(libraryDisplayOptionsBaseShape).partial().optional(),
     })
     .optional(),
-  threads: z.object(threadsPreferencesBaseShape).partial().optional(),
-  inbox: z.object(inboxPreferencesBaseShape).partial().optional(),
-  layout: z.object(layoutPreferencesBaseShape).partial().optional(),
-  reader: z.object(readerPreferencesBaseShape).partial().optional(),
-  sidebar: z.object(sidebarPreferencesBaseShape).partial().optional(),
+  threads: z.object(threadsBaseShape).partial().optional(),
+  inbox: z.object(inboxBaseShape).partial().optional(),
+  layout: z.object(layoutBaseShape).partial().optional(),
+  reader: z.object(readerBaseShape).partial().optional(),
+  sidebar: z.object(sidebarBaseShape).partial().optional(),
 });
 
 export type UserPreferencesPatch = z.infer<typeof userPreferencesPatchSchema>;
@@ -421,86 +379,34 @@ export const userPreferencesRecordSchema = z.object({
   preferences: userPreferencesSchema,
   updatedAt: z.string().nullable(),
 });
-
 export type UserPreferencesRecord = z.infer<typeof userPreferencesRecordSchema>;
 
-export const DEFAULT_USER_PREFERENCES: UserPreferences = Object.freeze({
-  tasks: {
-    viewMode: "list",
-    boardGroupBy: "schedule",
-    groupFilter: "all",
-    statusFilter: "open",
-    quickAddPreset: "today",
-    showCompletedInAll: false,
-    showCardDetails: false,
-  },
-  daily: {
-    viewMode: "outline",
-    kanbanGroupBy: "status",
-    focusRailOpen: false,
-    streamMode: false,
-    todosExpanded: false,
-  },
-  library: {
-    viewMode: "list",
-    sortBy: "updatedAt",
-    sortDir: "desc",
-    displayOptions: {
-      showExcerpt: true,
-      showTags: false,
-      showAdeBadge: true,
-      showProperties: false,
-      showEmptyDailies: false,
-      density: "comfortable",
-    },
-  },
-  threads: {
-    viewMode: "status",
-    hostFilter: "all",
-  },
-  inbox: {
-    defaultTab: "exceptions",
-  },
-  layout: {
-    workspaceCanvasWidth: "fluid",
-    sidebarMode: "tree",
-    showFormatBar: false,
-    enableWorkspaceTabs: false,
-  },
-  reader: {
-    fontFamily: "sans",
-    fontSize: "base",
-    measure: "72ch",
-    paper: "default",
-  },
-  sidebar: {
-    primaryNavOrder: [...PRIMARY_NAV_ITEM_IDS],
-    hiddenPrimaryNav: [],
-    collapsedSections: ["tags"],
-    badgeStyle: "count",
-  },
-});
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) {
+      deepFreeze(child);
+    }
+  }
+  return value;
+}
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = deepFreeze(userPreferencesSchema.parse({}));
 
 export function cloneDefaultUserPreferences(): UserPreferences {
-  return {
-    tasks: { ...DEFAULT_USER_PREFERENCES.tasks },
-    daily: { ...DEFAULT_USER_PREFERENCES.daily },
-    library: {
-      ...DEFAULT_USER_PREFERENCES.library,
-      displayOptions: { ...DEFAULT_USER_PREFERENCES.library.displayOptions },
-    },
-    threads: { ...DEFAULT_USER_PREFERENCES.threads },
-    inbox: { ...DEFAULT_USER_PREFERENCES.inbox },
-    layout: { ...DEFAULT_USER_PREFERENCES.layout },
-    reader: { ...DEFAULT_USER_PREFERENCES.reader },
-    sidebar: {
-      primaryNavOrder: [...DEFAULT_USER_PREFERENCES.sidebar.primaryNavOrder],
-      hiddenPrimaryNav: [...DEFAULT_USER_PREFERENCES.sidebar.hiddenPrimaryNav],
-      collapsedSections: [...DEFAULT_USER_PREFERENCES.sidebar.collapsedSections],
-      badgeStyle: DEFAULT_USER_PREFERENCES.sidebar.badgeStyle,
-    },
-  };
+  return userPreferencesSchema.parse({});
 }
+
+const SECTION_VALIDATORS: Readonly<Record<keyof UserPreferences, Record<string, z.ZodTypeAny>>> = {
+  tasks: tasksBaseShape,
+  daily: dailyBaseShape,
+  library: { viewMode: libraryViewModeSchema, sortBy: librarySortBySchema, sortDir: sortDirectionSchema },
+  threads: threadsBaseShape,
+  inbox: inboxBaseShape,
+  layout: layoutBaseShape,
+  reader: readerBaseShape,
+  sidebar: sidebarBaseShape,
+};
 
 function stripInvalidFields(
   input: Record<string, unknown>,
@@ -510,9 +416,7 @@ function stripInvalidFields(
   for (const [key, validator] of Object.entries(shape)) {
     if (input[key] === undefined) continue;
     const res = validator.safeParse(input[key]);
-    if (res.success) {
-      out[key] = res.data;
-    }
+    if (res.success) out[key] = res.data;
   }
   return out;
 }
@@ -523,53 +427,24 @@ function stripInvalidFields(
  */
 export function parseUserPreferences(raw: unknown): UserPreferences {
   const base = cloneDefaultUserPreferences();
-  if (!isPlainRecord(raw)) {
-    return base;
+  if (!isPlainRecord(raw)) return base;
+
+  const candidate: Record<string, unknown> = {};
+  for (const [section, shape] of Object.entries(SECTION_VALIDATORS)) {
+    const rawSection = raw[section];
+    if (!isPlainRecord(rawSection)) continue;
+    const stripped = stripInvalidFields(rawSection, shape);
+    if (section === "library" && isPlainRecord(rawSection.displayOptions)) {
+      stripped.displayOptions = stripInvalidFields(
+        rawSection.displayOptions,
+        libraryDisplayOptionsBaseShape,
+      );
+    }
+    candidate[section] = stripped;
   }
 
-  const parsedPatch = userPreferencesPatchSchema.safeParse({
-    tasks: isPlainRecord(raw.tasks)
-      ? stripInvalidFields(raw.tasks, tasksPreferencesSchema.shape)
-      : undefined,
-    daily: isPlainRecord(raw.daily)
-      ? stripInvalidFields(raw.daily, dailyPreferencesSchema.shape)
-      : undefined,
-    library: isPlainRecord(raw.library)
-      ? {
-          ...stripInvalidFields(raw.library, {
-            viewMode: libraryViewModeSchema,
-            sortBy: librarySortBySchema,
-            sortDir: sortDirectionSchema,
-          }),
-          displayOptions: isPlainRecord(raw.library.displayOptions)
-            ? stripInvalidFields(
-                raw.library.displayOptions,
-                libraryDisplayOptionsPrefSchema.shape,
-              )
-            : undefined,
-        }
-      : undefined,
-    threads: isPlainRecord(raw.threads)
-      ? stripInvalidFields(raw.threads, threadsPreferencesSchema.shape)
-      : undefined,
-    inbox: isPlainRecord(raw.inbox)
-      ? stripInvalidFields(raw.inbox, inboxPreferencesSchema.shape)
-      : undefined,
-    layout: isPlainRecord(raw.layout)
-      ? stripInvalidFields(raw.layout, layoutPreferencesSchema.shape)
-      : undefined,
-    reader: isPlainRecord(raw.reader)
-      ? stripInvalidFields(raw.reader, readerPreferencesSchema.shape)
-      : undefined,
-    sidebar: isPlainRecord(raw.sidebar)
-      ? stripInvalidFields(raw.sidebar, sidebarPreferencesSchema.shape)
-      : undefined,
-  });
-
-  if (!parsedPatch.success) {
-    return base;
-  }
-  return mergeUserPreferences(base, parsedPatch.data);
+  const parsedPatch = userPreferencesPatchSchema.safeParse(candidate);
+  return parsedPatch.success ? mergeUserPreferences(base, parsedPatch.data) : base;
 }
 
 function mergeDefined<T extends Record<string, unknown>>(
@@ -579,9 +454,7 @@ function mergeDefined<T extends Record<string, unknown>>(
   if (!patch) return { ...base };
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {
-    if (value !== undefined) {
-      out[key] = value;
-    }
+    if (value !== undefined) out[key] = value;
   }
   return out as T;
 }

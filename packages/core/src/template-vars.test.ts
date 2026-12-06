@@ -1,12 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { asApiTokenId, asDocumentId, asUserId } from "./ids.ts";
-import {
-  formatUtcWeekdayName,
-  parseMarkdownListToOutlineOps,
-  renderTemplateVariables,
-} from "./template-vars.ts";
+import { formatUtcWeekdayName } from "./dates.ts";
+import { renderTemplateVariables } from "./template-vars.ts";
 
-describe("template-vars: weekday formatting, placeholder interpolation, and Markdown list to outline ops", () => {
+describe("template-vars: weekday formatting and placeholder interpolation", () => {
   test("formatUtcWeekdayName returns exact English UTC weekday names for all 7 days", () => {
     const expected = [
       ["2026-11-29T00:00:00.000Z", "Sunday"],
@@ -44,91 +40,5 @@ describe("template-vars: weekday formatting, placeholder interpolation, and Mark
     expect(renderTemplateVariables("Keep {single} and {{ invalid space }}", {})).toBe(
       "Keep {single} and {{ invalid space }}",
     );
-  });
-
-  test("parseMarkdownListToOutlineOps preserves hierarchy, checklist states, and mixed list markers", () => {
-    const docId = asDocumentId("doc_tpl_1");
-    const userId = asUserId("usr_1");
-    const tokenId = asApiTokenId("tok_agent_1");
-
-    const ops = parseMarkdownListToOutlineOps(
-      docId,
-      [
-        "- Top goal",
-        "  * [ ] Open subtask",
-        "    1. [X] Nested done step",
-        "  + [x] Sibling done task",
-        "",
-        "Standalone note line",
-      ].join("\r\n"),
-      "human",
-      userId,
-    );
-
-    expect(ops).toEqual([
-      {
-        op: "create",
-        tempId: "tpl_nod_1",
-        documentId: docId,
-        parentNodeId: null,
-        contentMarkdown: "Top goal",
-        checked: null,
-        collapsed: false,
-        authorType: "human",
-        authorId: userId,
-      },
-      {
-        op: "create",
-        tempId: "tpl_nod_2",
-        documentId: docId,
-        parentNodeId: "tpl_nod_1",
-        contentMarkdown: "Open subtask",
-        checked: false,
-        collapsed: false,
-        authorType: "human",
-        authorId: userId,
-      },
-      {
-        op: "create",
-        tempId: "tpl_nod_3",
-        documentId: docId,
-        parentNodeId: "tpl_nod_2",
-        contentMarkdown: "Nested done step",
-        checked: true,
-        collapsed: false,
-        authorType: "human",
-        authorId: userId,
-      },
-      {
-        op: "create",
-        tempId: "tpl_nod_4",
-        documentId: docId,
-        parentNodeId: "tpl_nod_1",
-        contentMarkdown: "Sibling done task",
-        checked: true,
-        collapsed: false,
-        authorType: "human",
-        authorId: userId,
-      },
-      {
-        op: "create",
-        tempId: "tpl_nod_5",
-        documentId: docId,
-        parentNodeId: null,
-        contentMarkdown: "Standalone note line",
-        checked: null,
-        collapsed: false,
-        authorType: "human",
-        authorId: userId,
-      },
-    ]);
-
-    const agentOps = parseMarkdownListToOutlineOps(docId, "- [ ] Agent check", "agent", tokenId);
-    expect(agentOps).toHaveLength(1);
-    expect(agentOps[0]).toMatchObject({
-      authorType: "agent",
-      authorId: tokenId,
-      checked: false,
-    });
   });
 });

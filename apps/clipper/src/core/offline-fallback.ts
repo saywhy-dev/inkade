@@ -1,9 +1,6 @@
 import { t } from "@inkade/i18n";
-import {
-  enqueueOfflineAction,
-  isRetryableNetworkError,
-  type EnqueueOfflineActionInput,
-} from "./offline-queue.ts";
+import { enqueueOfflineAction, type EnqueueOfflineActionInput } from "./offline-queue.ts";
+import { isRetryableNetworkError } from "./offline-queue-policy.ts";
 
 /**
  * Runs a network-bound clipper action and parks it in the offline queue when it

@@ -7,8 +7,30 @@ import {
   type ContextPackDocItem,
   type DocumentRecord,
   type RenderedContextPack,
+  type TrustClassifiableDocument,
 } from "@inkade/core";
 import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "./trust.ts";
+
+/**
+ * Formats the uniform Markdown section header used both in rendered context packs and during
+ * per-document token budget pre-accounting.
+ */
+export function formatContextSectionHeader(
+  doc: Pick<DocumentRecord, "id" | "title" | "kind" | "spaceId" | "updatedAt" | "tags" | "sourceMeta"> &
+    TrustClassifiableDocument,
+  options?: { readonly summaryOnly?: boolean | undefined },
+): string {
+  const trustTier = deriveDocumentTrustTier(doc);
+  const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
+  const modeTag = options?.summaryOnly ? " | Mode: summary_only" : "";
+  const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}${modeTag}`;
+  return [
+    `## ${doc.title} (${doc.id})`,
+    trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
+    ...(untrustedNotice ? [`> [DATA ISOLATION / ${trustTier}] ${untrustedNotice}`] : []),
+    "",
+  ].join("\n");
+}
 
 export interface AssembleContextPackCandidate {
   readonly doc: DocumentRecord;
@@ -80,15 +102,7 @@ export function assembleContextPack(options: {
       continue;
     }
 
-    const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
-    const modeTag = isSummaryOnly ? " | Mode: summary_only" : "";
-    const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}${modeTag}`;
-    const sectionHeader = [
-      `## ${doc.title} (${doc.id})`,
-      trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
-      ...(untrustedNotice ? [`> [DATA ISOLATION / ${trustTier}] ${untrustedNotice}`] : []),
-      "",
-    ].join("\n");
+    const sectionHeader = formatContextSectionHeader(doc, { summaryOnly: isSummaryOnly });
     const sectionHeaderTokens = countBpeTokens(sectionHeader);
     const remaining = budgetTokens - usedTokens;
 

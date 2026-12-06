@@ -20,7 +20,7 @@ import { InkadeNodeRangeExtension } from "../extensions/node-range.ts";
 import { sanitizeSerializedMarkdown } from "../markdown-utils.ts";
 import type { TriggerMatch } from "../types.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
-import { useArticleEditorSync } from "./use-article-editor-sync.ts";
+import { useArticleEditorSync, type ArticleMarkdownEmitter } from "./use-article-editor-sync.ts";
 
 let activeEnv: EditorDomEnv | null = null;
 
@@ -160,7 +160,7 @@ describe("ArticleEditor Yjs seeding, dirty replay, and marquee 0-reflow", () => 
       const [sourceDraft, setSourceDraft] = useState(props.incomingMarkdown);
       const onChangeMarkdownRef = useRef<((md: string) => void) | undefined>(undefined);
       const lastEmittedMarkdownRef = useRef(props.incomingMarkdown);
-      const debouncedEmitRef = useRef<never>(null as never);
+      const markdownEmitterRef = useRef<ArticleMarkdownEmitter | null>(null);
       const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
       const triggerMatchRef = useRef<TriggerMatch | null>(null);
       const [, setTriggerMatch] = useState<TriggerMatch | null>(null);
@@ -181,10 +181,13 @@ describe("ArticleEditor Yjs seeding, dirty replay, and marquee 0-reflow", () => 
         editor,
         onChangeMarkdownRef,
         lastEmittedMarkdownRef,
-        debouncedEmitRef,
+        markdownEmitterRef,
         fileInsertRef,
+        clearTrigger: () => {
+          triggerMatchRef.current = null;
+          setTriggerMatch(null);
+        },
         triggerMatchRef,
-        setTriggerMatch,
         setAiSelectionRange,
       });
       return <div data-testid="draft">{sourceDraft}</div>;
@@ -379,7 +382,7 @@ describe("ArticleEditor Yjs seeding, dirty replay, and marquee 0-reflow", () => 
       const [sourceDraft, setSourceDraft] = useState("Initial");
       const onChangeMarkdownRef = useRef<((md: string) => void) | undefined>(undefined);
       const lastEmittedMarkdownRef = useRef("Initial");
-      const debouncedEmitRef = useRef(null);
+      const markdownEmitterRef = useRef<ArticleMarkdownEmitter | null>(null);
       const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
       const triggerMatchRef = useRef<TriggerMatch | null>(null);
       const [, setTriggerMatch] = useState<TriggerMatch | null>(null);
@@ -415,15 +418,18 @@ describe("ArticleEditor Yjs seeding, dirty replay, and marquee 0-reflow", () => 
         },
         onChangeMarkdownRef,
         lastEmittedMarkdownRef,
-        debouncedEmitRef,
+        markdownEmitterRef,
         fileInsertRef,
+        clearTrigger: () => {
+          triggerMatchRef.current = null;
+          setTriggerMatch(null);
+        },
         triggerMatchRef,
-        setTriggerMatch,
         setAiSelectionRange,
       });
 
       latestUploading = uploading;
-      triggerFileInsert = fileInsertRef.current;
+      triggerFileInsert = (files, pos) => fileInsertRef.current(files, pos);
       return null;
     }
 

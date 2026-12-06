@@ -21,16 +21,28 @@ import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
+import { useCopyFeedback } from "../../core/editor-formatters.ts";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import {
   exportMermaidSvg,
   MermaidZoomDialog,
   useMermaidDiagramSvg,
 } from "../../core/MermaidZoomView.tsx";
 import { SHIKI_SUPPORTED_LANGUAGES } from "../../core/shiki-highlighter.ts";
-import { useEditorSurface } from "../context.tsx";
 
 type MermaidViewMode = "preview" | "split" | "source";
+
+const MERMAID_VIEW_MODES: ReadonlyArray<{
+  readonly mode: MermaidViewMode;
+  readonly labelKey:
+    | "editor.codeMermaidPreview"
+    | "editor.codeMermaidSplit"
+    | "editor.codeMermaidSource";
+}> = [
+  { mode: "preview", labelKey: "editor.codeMermaidPreview" },
+  { mode: "split", labelKey: "editor.codeMermaidSplit" },
+  { mode: "source", labelKey: "editor.codeMermaidSource" },
+];
 
 export function CodeBlockNodeView({
   node,
@@ -42,7 +54,7 @@ export function CodeBlockNodeView({
   const isMermaid = rawLang === "mermaid";
   const codeText = node.textContent;
 
-  const [copied, setCopied] = useState(false);
+  const { copied, copyText } = useCopyFeedback(1500);
   const [langOpen, setLangOpen] = useState(false);
   const [langQuery, setLangQuery] = useState("");
   const [mermaidMode, setMermaidMode] = useState<MermaidViewMode>(() =>
@@ -64,21 +76,6 @@ export function CodeBlockNodeView({
     idPrefix: "inkade-ed-mermaid",
     errorFallback: t("reader.mermaidRenderFailed"),
   });
-
-  const [, copyToClipboard] = useCopyToClipboard();
-  const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1500);
-
-  const handleCopy = async (): Promise<void> => {
-    try {
-      const ok = await copyToClipboard(codeText);
-      if (ok) {
-        setCopied(true);
-        scheduleResetCopied();
-      }
-    } catch {
-      // Ignore clipboard failures.
-    }
-  };
 
   const displayLangLabel =
     rawLang === "plaintext" || rawLang === "text" ? t("editor.codeLanguagePlain") : rawLang;
@@ -177,24 +174,15 @@ export function CodeBlockNodeView({
 
             {isMermaid && (
               <SegmentedControl size="sm">
-                <SegmentedControlItem
-                  onClick={() => setMermaidMode("preview")}
-                  pressed={mermaidMode === "preview"}
-                >
-                  {t("editor.codeMermaidPreview")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => setMermaidMode("split")}
-                  pressed={mermaidMode === "split"}
-                >
-                  {t("editor.codeMermaidSplit")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => setMermaidMode("source")}
-                  pressed={mermaidMode === "source"}
-                >
-                  {t("editor.codeMermaidSource")}
-                </SegmentedControlItem>
+                {MERMAID_VIEW_MODES.map(({ mode, labelKey }) => (
+                  <SegmentedControlItem
+                    key={mode}
+                    onClick={() => setMermaidMode(mode)}
+                    pressed={mermaidMode === mode}
+                  >
+                    {t(labelKey)}
+                  </SegmentedControlItem>
+                ))}
               </SegmentedControl>
             )}
           </div>
@@ -217,7 +205,7 @@ export function CodeBlockNodeView({
                 </Button>
               </>
             )}
-            <Button onClick={() => void handleCopy()} size="xs" type="button" variant="ghost">
+            <Button onClick={() => void copyText(codeText)} size="xs" type="button" variant="ghost">
               {copied ? <CheckIcon className="size-3.5 text-success-text" /> : <CopyIcon className="size-3.5" />}
               {copied ? t("common.copied") : t("common.copy")}
             </Button>

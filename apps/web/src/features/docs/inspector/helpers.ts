@@ -1,19 +1,74 @@
-import type { DocumentRecord, PropertyFieldDefinition } from "@inkade/core";
+import {
+  extractWikilinks,
+  resolveDocumentDisplayTitle,
+  type DocumentId,
+  type DocumentRecord,
+  type DocumentSummary,
+  type PropertyFieldDefinition,
+} from "@inkade/core";
+import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { formatTimestamp } from "../../shell/dates.ts";
 
-export type ShareExpiryPreset = "never" | "24h" | "7d" | "30d";
-
-/** Formats attachment byte counts into human-readable units. */
-export function formatAttachmentSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  const mb = kb / 1024;
-  if (mb < 1024) return `${mb.toFixed(2)} MB`;
-  const gb = mb / 1024;
-  return `${gb.toFixed(2)} GB`;
+export interface OutboundRelationItem {
+  readonly key: string;
+  readonly targetId: DocumentId;
+  readonly title: string;
+  readonly kind: DocumentSummary["kind"];
+  readonly label?: string | undefined;
 }
+
+/** Resolves schema relations and canonical Markdown wikilinks from a document to workspace docs. */
+export function buildOutboundRelations(
+  doc: Pick<DocumentRecord, "id" | "properties" | "contentMarkdown">,
+  allDocs: readonly DocumentSummary[],
+  schemaFields: readonly PropertyFieldDefinition[],
+): readonly OutboundRelationItem[] {
+  const items: OutboundRelationItem[] = [];
+  const seenDocIds = new Set<string>();
+  const docById = new Map(allDocs.map((d) => [d.id, d]));
+
+  for (const field of schemaFields) {
+    if (field.type !== "relation_doc") continue;
+    const rawVal = doc.properties?.[field.key];
+    if (typeof rawVal !== "string" || !rawVal) continue;
+    const matched = docById.get(rawVal as DocumentId);
+    if (!matched || matched.id === doc.id) continue;
+    seenDocIds.add(matched.id);
+    items.push({
+      key: `${field.key}:${matched.id}`,
+      targetId: matched.id,
+      title: matched.title,
+      kind: matched.kind,
+      label: field.label,
+    });
+  }
+
+  const wikilinks = extractWikilinks(doc.contentMarkdown);
+  if (wikilinks.length > 0) {
+    const eligibleDocs = allDocs.filter(
+      (candidate) => candidate.trashedAt === null && candidate.id !== doc.id,
+    );
+    for (const wikilink of wikilinks) {
+      const matched = findWorkspaceDocByTarget(
+        eligibleDocs,
+        wikilink.targetSlugOrTitle,
+        (candidate) => resolveDocumentDisplayTitle(candidate),
+      );
+      if (!matched || seenDocIds.has(matched.id)) continue;
+      seenDocIds.add(matched.id);
+      items.push({
+        key: `wiki:${matched.id}`,
+        targetId: matched.id,
+        title: matched.title,
+        kind: matched.kind,
+      });
+    }
+  }
+
+  return items;
+}
+
+export type ShareExpiryPreset = "never" | "24h" | "7d" | "30d";
 
 /** Computes an ISO expiry timestamp relative to now for share links. */
 export function computeExpiryIso(preset: ShareExpiryPreset): string | null {
@@ -58,20 +113,27 @@ export function formatInspectorTimestamp(iso: string, includeYear = true): strin
   return formatTimestamp(iso, { variant: includeYear ? "iso-full" : "iso-short" });
 }
 
+/** Returns true when a Space schema field is unset/blank. */
+export function isSchemaFieldValueMissing(
+  field: Pick<PropertyFieldDefinition, "key">,
+  properties: Readonly<Record<string, unknown>> | null | undefined,
+): boolean {
+  const currentVal = properties?.[field.key];
+  return (
+    currentVal === undefined ||
+    currentVal === null ||
+    currentVal === "" ||
+    (Array.isArray(currentVal) && currentVal.length === 0)
+  );
+}
+
 /** Returns required Space schema fields that are currently unset on a document. */
 export function getMissingRequiredSchemaFields(
   doc: Pick<DocumentRecord, "properties"> | null | undefined,
   schemaFields: readonly PropertyFieldDefinition[],
 ): readonly PropertyFieldDefinition[] {
   if (!doc || schemaFields.length === 0) return [];
-  return schemaFields.filter((field) => {
-    if (!field.requiredByAgent) return false;
-    const currentVal = doc.properties?.[field.key];
-    return (
-      currentVal === undefined ||
-      currentVal === null ||
-      currentVal === "" ||
-      (Array.isArray(currentVal) && currentVal.length === 0)
-    );
-  });
+  return schemaFields.filter(
+    (field) => field.requiredByAgent && isSchemaFieldValueMissing(field, doc.properties),
+  );
 }

@@ -2,8 +2,6 @@ import type {
   DocumentId,
   DocumentRecord,
   DocumentRevision,
-  ShareLinkId,
-  SpaceId,
   ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -12,8 +10,9 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
+import { useDocumentMetaMutations } from "../useDocumentMetaMutations.ts";
 import { useLinkMentionMutation } from "../useLinkMentionMutation.ts";
-import { computeExpiryIso, type ShareExpiryPreset } from "./helpers.ts";
+import type { ShareExpiryPreset } from "./helpers.ts";
 
 export interface UseInspectorMutationsOptions {
   readonly doc: DocumentRecord | null;
@@ -36,45 +35,16 @@ export function useInspectorMutations({
   const client = useInkadeClient();
   const queryClient = useQueryClient();
 
-  const invalidateDocQueries = (updated: DocumentRecord): void => {
-    queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-    void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-  };
-
-  const updatePropsMutation = useMutation({
-    mutationFn: (properties: Record<string, unknown> | null) => {
-      if (!docId) throw new Error("Missing docId");
-      return client.documents.update(docId, { properties });
-    },
-    onSuccess: (updated) => {
-      invalidateDocQueries(updated);
-    },
-    onError: (err) => inkadeNotifier.error(t("document.saveFailed"), err),
-  });
-
-  const updateTagsMutation = useMutation({
-    mutationFn: (tags: readonly string[]) => {
-      if (!docId) throw new Error("Missing docId");
-      return client.documents.update(docId, { tags: [...tags] });
-    },
-    onSuccess: (updated) => {
-      invalidateDocQueries(updated);
-      inkadeNotifier.success(t("document.tagsUpdated"));
-    },
-    onError: (err) => inkadeNotifier.error(t("document.tagsUpdateFailed"), err),
-  });
-
-  const moveSpaceMutation = useMutation({
-    mutationFn: (spaceId: SpaceId) => {
-      if (!docId) throw new Error("Missing docId");
-      return client.documents.update(docId, { spaceId });
-    },
-    onSuccess: (updated) => {
-      invalidateDocQueries(updated);
-      inkadeNotifier.success(t("document.movedSpace"));
-    },
-    onError: (err) => inkadeNotifier.error(t("document.moveSpaceFailed"), err),
+  const {
+    updatePropsMutation,
+    updateTagsMutation,
+    moveSpaceMutation,
+    quickShareMutation: createShareMutation,
+    revokeShareLinkMutation: revokeShareMutation,
+  } = useDocumentMetaMutations({
+    t,
+    documentId: docId ?? undefined,
+    shareExpiry,
   });
 
   const markReadMutation = useMutation({
@@ -82,7 +52,7 @@ export function useInspectorMutations({
       client.threadBindings.update(bindingId, { unreadResult: false }),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
+        queryKey: inkadeQueryKeys.threadBindingsPrefix(),
       });
     },
     onError: (err) => inkadeNotifier.error(t("inspector.markReadFailed"), err),
@@ -92,7 +62,7 @@ export function useInspectorMutations({
     mutationFn: (bindingId: ThreadBindingId) => client.threadBindings.delete(bindingId),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
+        queryKey: inkadeQueryKeys.threadBindingsPrefix(),
       });
       inkadeNotifier.success(t("inspector.unboundThread"));
     },
@@ -113,7 +83,7 @@ export function useInspectorMutations({
           queryKey: inkadeQueryKeys.dailyOutline(doc.dailyDate),
         });
       }
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
       setSelectedRevision(null);
       inkadeNotifier.success(
         t("inspector.restoredToVersion", { version: restored.version }),
@@ -128,36 +98,6 @@ export function useInspectorMutations({
     docId,
     graphDepth,
     setLinkingMentionKey,
-  });
-
-  const createShareMutation = useMutation({
-    mutationFn: () => {
-      if (!docId) throw new Error("Missing docId");
-      return client.shareLinks.create({
-        documentId: docId,
-        expiresAt: computeExpiryIso(shareExpiry),
-      });
-    },
-    onSuccess: () => {
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinks(docId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "share-links"] });
-      inkadeNotifier.success(t("inspector.shareLinkCreated"));
-    },
-    onError: (err) => inkadeNotifier.error(t("inspector.shareLinkCreateFailed"), err),
-  });
-
-  const revokeShareMutation = useMutation({
-    mutationFn: (shareLinkId: ShareLinkId) => client.shareLinks.revoke(shareLinkId),
-    onSuccess: () => {
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.shareLinks(docId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "share-links"] });
-      inkadeNotifier.success(t("inspector.shareLinkRevoked"));
-    },
-    onError: (err) => inkadeNotifier.error(t("inspector.shareLinkRevokeFailed"), err),
   });
 
   return {

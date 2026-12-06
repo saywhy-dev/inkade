@@ -18,11 +18,9 @@ import {
 } from "../../test-utils/dom-env.ts";
 import { ProseMirrorOutlineEditor } from "../ProseMirrorOutlineEditor.tsx";
 import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
-import {
-  buildOutlineSlashCommands,
-  createOutlineKeymapPlugin,
-  handleOutlinePaste,
-} from "./outline-commands.tsx";
+import { createOutlineKeymapPlugin } from "./outline-commands.ts";
+import { handleOutlinePaste } from "./outline-dom-events.ts";
+import { buildOutlineSlashCommands } from "./outline-slash-registry.tsx";
 import type { OutlineLatestState } from "./types.ts";
 
 let activeEnv: EditorDomEnv | null = null;
@@ -246,10 +244,6 @@ describe("Outline editor regression guards", () => {
         focusRootId: null,
         highlightedNodeId: null,
         onBatchMutate: undefined,
-        onCreateNode: undefined,
-        onUpdateNode: undefined,
-        onMoveNode: undefined,
-        onDeleteNode: undefined,
         onDeferNode: undefined,
         onDispatchToAde: undefined,
         onPromoteToArticle: undefined,
@@ -393,10 +387,6 @@ describe("Outline editor regression guards", () => {
         focusRootId: null,
         highlightedNodeId: null,
         onBatchMutate: undefined,
-        onCreateNode: undefined,
-        onUpdateNode: undefined,
-        onMoveNode: undefined,
-        onDeleteNode: undefined,
         onDeferNode: undefined,
         onDispatchToAde: undefined,
         onPromoteToArticle: undefined,

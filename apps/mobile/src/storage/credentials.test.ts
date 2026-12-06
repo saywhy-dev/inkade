@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { normalizeServerBaseUrl } from "../lib/url.ts";
 import {
   clearCredentials,
   loadCredentials,
-  normalizeServerBaseUrl,
   saveCredentials,
   type SecureStoreLike,
 } from "./credentials.ts";

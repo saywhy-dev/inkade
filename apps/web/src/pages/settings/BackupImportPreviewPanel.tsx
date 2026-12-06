@@ -14,6 +14,7 @@ import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import type React from "react";
+import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 
 export interface BackupImportPreviewPanelProps {
   readonly previewResult: ImportPreviewResult;
@@ -35,12 +36,6 @@ export function BackupImportPreviewPanel({
     overwrite: t("importHub.actionOverwrite"),
     skip: t("importHub.actionSkip"),
     rename: t("importHub.actionRename"),
-  };
-
-  const kindLabels: Readonly<Record<string, string>> = {
-    article: t("common.kindArticle"),
-    outline: t("common.kindOutline"),
-    clip: t("common.kindClip"),
   };
 
   return (
@@ -120,9 +115,9 @@ export function BackupImportPreviewPanel({
                   {item.targetSpaceName || "/"}
                 </TableCell>
                 <TableCell className="px-3 py-1.5 text-muted-foreground">
-                  {kindLabels[item.kind] ?? item.kind}
+                  {getDocumentKindLabel(item.kind, t)}
                 </TableCell>
-                <TableCell className="px-3 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
+                <TableCell className="px-3 py-1.5 text-right font-mono text-muted-foreground tabular-nums">
                   {item.wikilinksCount}
                 </TableCell>
               </TableRow>

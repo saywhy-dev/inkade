@@ -1,24 +1,12 @@
+import { maskApiKey } from "@inkade/core";
 import { fetchJsonSafely, type ServerConnectivityOutcome } from "./server-connectivity.ts";
 import type { DoctorCheckResult, DoctorContext } from "./types.ts";
-
-/**
- * Masks a raw API token so full secrets are never emitted in doctor output.
- */
-export function maskTokenSecret(rawToken: string): string {
-  const trimmed = rawToken.trim();
-  if (!trimmed) return "";
-  if (trimmed.length <= 8) {
-    return `${trimmed.slice(0, 2)}***`;
-  }
-  const prefixLen = Math.min(10, Math.max(4, trimmed.length - 6));
-  return `${trimmed.slice(0, prefixLen)}...(${trimmed.length} chars)`;
-}
 
 export async function buildTokenScopeCheck(
   ctx: DoctorContext,
   server: ServerConnectivityOutcome,
 ): Promise<DoctorCheckResult> {
-  const maskedTokenPrefix = ctx.token ? maskTokenSecret(ctx.token) : null;
+  const maskedTokenPrefix = ctx.token ? maskApiKey(ctx.token) : null;
 
   if (!server.serverReachable) {
     return {

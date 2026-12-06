@@ -15,10 +15,8 @@ import {
   handleClipPageAction,
   handleSaveImageAction,
 } from "./handlers/clip-actions.ts";
-import {
-  handleClipSelectionOnlyAction,
-  handleHighlightMessage,
-} from "./handlers/highlight-actions.ts";
+import { handleClipSelectionOnlyAction } from "./handlers/highlight-actions.ts";
+import { dispatchBackgroundMessage } from "./router.ts";
 
 const SAMPLE_ARTICLE = makeSampleArticle({
   url: "https://example.com/actions",
@@ -193,7 +191,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     // 1. Create highlight
     const createRes = createDeferredResponse();
     expect(
-      handleHighlightMessage(
+      dispatchBackgroundMessage(
         {
           type: "INKADE_UI_CREATE_HIGHLIGHT",
           anchor: {
@@ -206,9 +204,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
           color: "amber",
           noteMarkdown: "Initial note",
         },
-        9,
-        "https://example.com/actions",
-        "Actions Spec Article",
+        { tabId: 9, tabUrl: "https://example.com/actions", tabTitle: "Actions Spec Article" },
         createRes.sendResponse,
       ),
     ).toBe(true);
@@ -222,7 +218,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     // 2. Restore highlight
     const restoreRes = createDeferredResponse();
     expect(
-      handleHighlightMessage(
+      dispatchBackgroundMessage(
         {
           type: "INKADE_UI_RESTORE_HIGHLIGHT",
           documentId: "doc_act_1",
@@ -235,9 +231,7 @@ describe("@inkade/clipper background actions & webext helpers", () => {
           },
           color: "emerald",
         },
-        9,
-        undefined,
-        undefined,
+        { tabId: 9 },
         restoreRes.sendResponse,
       ),
     ).toBe(true);
@@ -249,15 +243,13 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     // 3. Update highlight
     const updateRes = createDeferredResponse();
     expect(
-      handleHighlightMessage(
+      dispatchBackgroundMessage(
         {
           type: "INKADE_UI_UPDATE_HIGHLIGHT",
           highlightId: "hl_created",
           patch: { color: "blue", noteMarkdown: "Updated note" },
         },
-        9,
-        undefined,
-        undefined,
+        { tabId: 9 },
         updateRes.sendResponse,
       ),
     ).toBe(true);
@@ -269,16 +261,14 @@ describe("@inkade/clipper background actions & webext helpers", () => {
     // 4. Selection clip via runtime message and via context menu action
     const selMsgRes = createDeferredResponse();
     expect(
-      handleHighlightMessage(
+      dispatchBackgroundMessage(
         {
           type: "INKADE_UI_CLIP_SELECTION",
           url: "https://example.com/actions",
           title: "Selection Title",
           selectionMarkdown: "> Selected quote",
         },
-        9,
-        undefined,
-        undefined,
+        { tabId: 9 },
         selMsgRes.sendResponse,
       ),
     ).toBe(true);

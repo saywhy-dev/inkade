@@ -1,6 +1,7 @@
 import type { HighlightColor } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { useEffect, useState } from "react";
+import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
 import type { ClipperReaderTheme } from "../shared/storage/types.ts";
 import { getWebExt } from "../shared/webext.ts";
@@ -27,7 +28,7 @@ export function usePageUiSettings({
     const ext = getWebExt();
     if (!ext?.storage?.onChanged) return;
     const onChanged = (changes: Record<string, unknown>, areaName: string) => {
-      if ((areaName === "sync" || areaName === "local") && "inkade:clipper:settings" in changes) {
+      if ((areaName === "sync" || areaName === "local") && CLIPPER_STORAGE_KEY in changes) {
         void loadClipperSettings()
           .then((next) => {
             initInkadeI18n(next.locale);
@@ -36,7 +37,9 @@ export function usePageUiSettings({
             setReaderTheme(next.readerTheme);
             setReaderFontSize(next.readerFontSize);
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.warn("[Inkade Clipper] Failed to reload page-ui settings:", err);
+          });
       }
     };
     ext.storage.onChanged.addListener(onChanged);

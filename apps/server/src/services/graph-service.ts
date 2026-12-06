@@ -9,6 +9,7 @@ import {
   type DocumentGraphNode,
   type DocumentId,
   type DocumentRecord,
+  type DocumentSummary,
   type LinkId,
   type SpaceId,
   type UnlinkedMentionItem,
@@ -24,7 +25,9 @@ import type {
   RevisionLinkRepo,
   SpaceRepo,
 } from "@inkade/db";
+import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
+import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
 import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
@@ -52,6 +55,37 @@ function countOccurrences(haystack: string, needle: string): { count: number; fi
     pos = idx + lowerNeedle.length;
   }
   return { count, firstIndex };
+}
+
+function matchUnlinkedTermsInMarkdown(
+  rawMarkdown: string,
+  terms: readonly string[],
+): { readonly snippet: string; readonly matchCount: number } | null {
+  const cleaned = stripCodeAndWikilinks(rawMarkdown);
+  let bestCount = 0;
+  let bestIdx = -1;
+  let matchedLen = 0;
+  for (const term of terms) {
+    const { count, firstIndex } = countOccurrences(cleaned, term);
+    if (count > 0) {
+      bestCount += count;
+      if (bestIdx < 0 || firstIndex < bestIdx) {
+        bestIdx = firstIndex;
+        matchedLen = term.length;
+      }
+    }
+  }
+  if (bestCount === 0 || bestIdx < 0) return null;
+  const start = Math.max(0, bestIdx - 40);
+  const end = Math.min(cleaned.length, bestIdx + matchedLen + 40);
+  return {
+    snippet: cleaned.slice(start, end).replace(/\s+/g, " ").trim(),
+    matchCount: bestCount,
+  };
+}
+
+function makeUndirectedDocumentPairKey(a: DocumentId, b: DocumentId): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
 export interface GraphServiceRepos {
@@ -92,35 +126,11 @@ function dotNormalized(a: Float64Array, b: Float64Array): number {
   return dot;
 }
 
-class WorkspaceGraphCache {
-  private readonly entries = new Map<string, readonly WorkspaceGraphEdge[]>();
-
-  constructor(private readonly maxEntries = WORKSPACE_GRAPH_CACHE_MAX_ENTRIES) {}
-
-  get(key: string): readonly WorkspaceGraphEdge[] | undefined {
-    const found = this.entries.get(key);
-    if (found === undefined) return undefined;
-    // Refresh LRU order
-    this.entries.delete(key);
-    this.entries.set(key, found);
-    return found;
-  }
-
-  set(key: string, edges: readonly WorkspaceGraphEdge[]): void {
-    if (this.entries.has(key)) {
-      this.entries.delete(key);
-    } else if (this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.entries.delete(oldestKey);
-      }
-    }
-    this.entries.set(key, edges);
-  }
-}
-
 export class GraphService {
-  private readonly semanticGraphCache = new WorkspaceGraphCache();
+  private readonly semanticGraphCache = new BoundedLruCache<
+    string,
+    readonly WorkspaceGraphEdge[]
+  >({ maxEntries: WORKSPACE_GRAPH_CACHE_MAX_ENTRIES });
 
   constructor(
     private readonly repos: GraphServiceRepos,
@@ -155,34 +165,19 @@ export class GraphService {
     for (const doc of visibleDocs) {
       if (doc.kind !== "outline") {
         const fullDoc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, doc.id);
-        if (fullDoc?.contentMarkdown) {
-          const cleaned = stripCodeAndWikilinks(fullDoc.contentMarkdown);
-          let bestCount = 0;
-          let bestIdx = -1;
-          let matchedLen = 0;
-          for (const term of terms) {
-            const { count, firstIndex } = countOccurrences(cleaned, term);
-            if (count > 0) {
-              bestCount += count;
-              if (bestIdx < 0 || firstIndex < bestIdx) {
-                bestIdx = firstIndex;
-                matchedLen = term.length;
-              }
-            }
-          }
-          if (bestCount > 0 && bestIdx >= 0) {
-            const start = Math.max(0, bestIdx - 40);
-            const end = Math.min(cleaned.length, bestIdx + matchedLen + 40);
-            mentions.push({
-              documentId: doc.id,
-              documentTitle: doc.title,
-              spaceId: doc.spaceId,
-              kind: doc.kind,
-              nodeId: null,
-              snippet: cleaned.slice(start, end).replace(/\s+/g, " ").trim(),
-              matchCount: bestCount,
-            });
-          }
+        const docMatch = fullDoc?.contentMarkdown
+          ? matchUnlinkedTermsInMarkdown(fullDoc.contentMarkdown, terms)
+          : null;
+        if (docMatch) {
+          mentions.push({
+            documentId: doc.id,
+            documentTitle: doc.title,
+            spaceId: doc.spaceId,
+            kind: doc.kind,
+            nodeId: null,
+            snippet: docMatch.snippet,
+            matchCount: docMatch.matchCount,
+          });
         }
       }
 
@@ -190,31 +185,16 @@ export class GraphService {
         const nodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
         for (const node of nodes) {
           const combined = [node.contentMarkdown, node.noteMarkdown].filter(Boolean).join(" ");
-          const cleaned = stripCodeAndWikilinks(combined);
-          let bestCount = 0;
-          let bestIdx = -1;
-          let matchedLen = 0;
-          for (const term of terms) {
-            const { count, firstIndex } = countOccurrences(cleaned, term);
-            if (count > 0) {
-              bestCount += count;
-              if (bestIdx < 0 || firstIndex < bestIdx) {
-                bestIdx = firstIndex;
-                matchedLen = term.length;
-              }
-            }
-          }
-          if (bestCount > 0 && bestIdx >= 0) {
-            const start = Math.max(0, bestIdx - 40);
-            const end = Math.min(cleaned.length, bestIdx + matchedLen + 40);
+          const nodeMatch = matchUnlinkedTermsInMarkdown(combined, terms);
+          if (nodeMatch) {
             mentions.push({
               documentId: doc.id,
               documentTitle: doc.title,
               spaceId: doc.spaceId,
               kind: doc.kind,
               nodeId: node.id,
-              snippet: cleaned.slice(start, end).replace(/\s+/g, " ").trim(),
-              matchCount: bestCount,
+              snippet: nodeMatch.snippet,
+              matchCount: nodeMatch.matchCount,
             });
           }
         }
@@ -350,25 +330,7 @@ export class GraphService {
         { spaceId: query.spaceId, resourceType: "space" },
         allSpaces,
       );
-      const childrenByParent = new Map<SpaceId, SpaceId[]>();
-      for (const space of allSpaces) {
-        if (!space.parentId) continue;
-        const list = childrenByParent.get(space.parentId) ?? [];
-        list.push(space.id);
-        childrenByParent.set(space.parentId, list);
-      }
-      spaceFilterSet = new Set<SpaceId>([query.spaceId]);
-      const queue: SpaceId[] = [query.spaceId];
-      while (queue.length > 0) {
-        const cur = queue.shift();
-        if (!cur) continue;
-        for (const child of childrenByParent.get(cur) ?? []) {
-          if (!spaceFilterSet.has(child)) {
-            spaceFilterSet.add(child);
-            queue.push(child);
-          }
-        }
-      }
+      spaceFilterSet = collectSpaceSubtreeIds(query.spaceId, allSpaces);
     }
 
     const { documents: authorizedDocs } = await listAuthorizedSummaries(
@@ -421,9 +383,6 @@ export class GraphService {
     const explicitPairs = new Set<string>();
     const mirrorPairs = new Set<string>();
 
-    const makeUndirectedKey = (a: DocumentId, b: DocumentId): string =>
-      a < b ? `${a}|${b}` : `${b}|${a}`;
-
     let explicitDigest = 0x811c9dc5;
     for (const link of rawLinks) {
       if (
@@ -433,7 +392,7 @@ export class GraphService {
       ) {
         continue;
       }
-      const pairKey = makeUndirectedKey(link.sourceDocumentId, link.targetDocumentId);
+      const pairKey = makeUndirectedDocumentPairKey(link.sourceDocumentId, link.targetDocumentId);
       if (!explicitPairs.has(pairKey)) {
         explicitPairs.add(pairKey);
         explicitDigest = (explicitDigest ^ fnv1a32(pairKey)) >>> 0;
@@ -455,7 +414,7 @@ export class GraphService {
       ) {
         continue;
       }
-      const pairKey = makeUndirectedKey(mirror.mirrorDocumentId, mirror.targetDocumentId);
+      const pairKey = makeUndirectedDocumentPairKey(mirror.mirrorDocumentId, mirror.targetDocumentId);
       if (mirrorPairs.has(pairKey)) continue;
       mirrorPairs.add(pairKey);
       edges.push({
@@ -469,7 +428,6 @@ export class GraphService {
 
     if (includeSemantic && visibleDocs.length >= 2) {
       const semanticThreshold = query.semanticThreshold ?? 0.45;
-
       const cacheKey = [
         principal.workspaceId,
         visibleDocs.length,
@@ -481,141 +439,18 @@ export class GraphService {
         explicitDigest.toString(36),
       ].join("|");
 
-      const cachedSemanticEdges = this.semanticGraphCache.get(cacheKey);
-      if (cachedSemanticEdges) {
-        for (const edge of cachedSemanticEdges) {
-          edges.push(edge);
-        }
-      } else {
-        const semanticPool =
-          visibleDocs.length > SEMANTIC_GRAPH_MAX_CANDIDATES
-            ? [...visibleDocs]
-                .sort(
-                  (a, b) =>
-                    b.updatedAt.localeCompare(a.updatedAt) ||
-                    (a.pinned === b.pinned ? 0 : b.pinned ? 1 : -1) ||
-                    a.id.localeCompare(b.id),
-                )
-                .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES)
-            : visibleDocs;
-
-        const semanticPoolIds = new Set(semanticPool.map((d) => d.id));
-        const rawChunkVectors = this.repos.ragIndexRepo
-          ? await this.repos.ragIndexRepo.listDocumentChunkVectors(principal.workspaceId, {
-              docIds: [...semanticPoolIds],
-            })
-          : [];
-
-        const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
-        for (const row of rawChunkVectors) {
-          if (!semanticPoolIds.has(row.docId) || row.vector.length === 0) continue;
-          let modelMap = byModelChunks.get(row.modelKey);
-          if (!modelMap) {
-            modelMap = new Map();
-            byModelChunks.set(row.modelKey, modelMap);
-          }
-          const vecs = modelMap.get(row.docId);
-          if (vecs) vecs.push(row.vector);
-          else modelMap.set(row.docId, [row.vector]);
-        }
-
-        const byModel = new Map<string, Map<DocumentId, readonly number[]>>();
-        for (const [modelKey, docVecsMap] of byModelChunks.entries()) {
-          const centroids = new Map<DocumentId, readonly number[]>();
-          for (const [docId, vecs] of docVecsMap.entries()) {
-            const centroid = averageVectors(vecs);
-            if (centroid.length > 0) centroids.set(docId, centroid);
-          }
-          if (centroids.size > 0) byModel.set(modelKey, centroids);
-        }
-
-        let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;
-        for (const modelMap of byModel.values()) {
-          if (!primaryStoredMap || modelMap.size > primaryStoredMap.size) {
-            primaryStoredMap = modelMap;
-          }
-        }
-
-        const poolStoredVecs = new Array<Float64Array | null>(semanticPool.length);
-        const poolFallbackVecs = new Array<Float64Array | null>(semanticPool.length);
-        for (let i = 0; i < semanticPool.length; i++) {
-          const doc = semanticPool[i]!;
-          const stored = primaryStoredMap?.get(doc.id);
-          poolStoredVecs[i] = stored ? normalizeUnitVector(stored) : null;
-          poolFallbackVecs[i] = null;
-        }
-        const getPoolFallback = (idx: number): Float64Array | null => {
-          const existing = poolFallbackVecs[idx] ?? null;
-          if (existing !== null) return existing;
-          const doc = semanticPool[idx]!;
-          const computed = normalizeUnitVector(
-            computeLocalTextEmbedding(
-              `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
-              DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
-            ),
-          );
-          poolFallbackVecs[idx] = computed;
-          return computed;
-        };
-
-        const semanticCandidates = new Map<string, WorkspaceGraphEdge>();
-        const topNeighborsByDoc = new Map<
-          DocumentId,
-          Array<{ readonly targetId: DocumentId; readonly score: number }>
-        >();
-
-        for (let i = 0; i < semanticPool.length; i++) {
-          const a = semanticPool[i]!;
-          const storedA = poolStoredVecs[i] ?? null;
-          for (let j = i + 1; j < semanticPool.length; j++) {
-            const b = semanticPool[j]!;
-            const pairKey = makeUndirectedKey(a.id, b.id);
-            if (explicitPairs.has(pairKey)) continue;
-
-            const storedB = poolStoredVecs[j] ?? null;
-            let similarity = 0;
-            if (storedA && storedB && storedA.length === storedB.length) {
-              similarity = dotNormalized(storedA, storedB);
-            } else {
-              const fbA = getPoolFallback(i);
-              const fbB = getPoolFallback(j);
-              if (fbA && fbB) {
-                similarity = dotNormalized(fbA, fbB);
-              }
-            }
-
-            if (similarity < semanticThreshold) continue;
-            const listA = topNeighborsByDoc.get(a.id);
-            if (listA) listA.push({ targetId: b.id, score: similarity });
-            else topNeighborsByDoc.set(a.id, [{ targetId: b.id, score: similarity }]);
-
-            const listB = topNeighborsByDoc.get(b.id);
-            if (listB) listB.push({ targetId: a.id, score: similarity });
-            else topNeighborsByDoc.set(b.id, [{ targetId: a.id, score: similarity }]);
-          }
-        }
-
-        for (const [docId, neighbors] of topNeighborsByDoc.entries()) {
-          neighbors.sort((x, y) => y.score - x.score);
-          for (const n of neighbors.slice(0, 3)) {
-            const pairKey = makeUndirectedKey(docId, n.targetId);
-            if (semanticCandidates.has(pairKey)) continue;
-            const [source, target] = docId < n.targetId ? [docId, n.targetId] : [n.targetId, docId];
-            semanticCandidates.set(pairKey, {
-              id: `semantic:${pairKey}`,
-              source,
-              target,
-              kind: "semantic",
-              weight: Number(n.score.toFixed(4)),
-            });
-          }
-        }
-
-        const computedSemanticEdges = [...semanticCandidates.values()];
-        this.semanticGraphCache.set(cacheKey, computedSemanticEdges);
-        for (const edge of computedSemanticEdges) {
-          edges.push(edge);
-        }
+      let semanticEdges = this.semanticGraphCache.get(cacheKey);
+      if (!semanticEdges) {
+        semanticEdges = await this.computeSemanticEdges({
+          workspaceId: principal.workspaceId,
+          visibleDocs,
+          explicitPairs,
+          semanticThreshold,
+        });
+        this.semanticGraphCache.set(cacheKey, semanticEdges);
+      }
+      for (const edge of semanticEdges) {
+        edges.push(edge);
       }
     }
 
@@ -651,4 +486,145 @@ export class GraphService {
 
     return { nodes, edges };
   }
+
+  private async computeSemanticEdges(params: {
+    readonly workspaceId: Principal["workspaceId"];
+    readonly visibleDocs: readonly DocumentSummary[];
+    readonly explicitPairs: ReadonlySet<string>;
+    readonly semanticThreshold: number;
+  }): Promise<WorkspaceGraphEdge[]> {
+    const { workspaceId, visibleDocs, explicitPairs, semanticThreshold } = params;
+    const semanticPool =
+      visibleDocs.length > SEMANTIC_GRAPH_MAX_CANDIDATES
+        ? [...visibleDocs]
+            .sort(
+              (a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt) ||
+                (a.pinned === b.pinned ? 0 : b.pinned ? 1 : -1) ||
+                a.id.localeCompare(b.id),
+            )
+            .slice(0, SEMANTIC_GRAPH_MAX_CANDIDATES)
+        : visibleDocs;
+
+    const semanticPoolIds = new Set(semanticPool.map((d) => d.id));
+    const rawChunkVectors = this.repos.ragIndexRepo
+      ? await this.repos.ragIndexRepo.listDocumentChunkVectors(workspaceId, {
+          docIds: [...semanticPoolIds],
+        })
+      : [];
+
+    const primaryStoredMap = buildPrimaryDocVectorMap(rawChunkVectors, semanticPoolIds);
+    const poolStoredVecs = new Array<Float64Array | null>(semanticPool.length);
+    const poolFallbackVecs = new Array<Float64Array | null>(semanticPool.length);
+    for (let i = 0; i < semanticPool.length; i++) {
+      const doc = semanticPool[i]!;
+      const stored = primaryStoredMap?.get(doc.id);
+      poolStoredVecs[i] = stored ? normalizeUnitVector(stored) : null;
+      poolFallbackVecs[i] = null;
+    }
+
+    const getPoolFallback = (idx: number): Float64Array | null => {
+      const existing = poolFallbackVecs[idx] ?? null;
+      if (existing !== null) return existing;
+      const doc = semanticPool[idx]!;
+      const computed = normalizeUnitVector(
+        computeLocalTextEmbedding(
+          `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
+          DEFAULT_LOCAL_EMBEDDING_DIMENSIONS,
+        ),
+      );
+      poolFallbackVecs[idx] = computed;
+      return computed;
+    };
+
+    const topNeighborsByDoc = new Map<
+      DocumentId,
+      Array<{ readonly targetId: DocumentId; readonly score: number }>
+    >();
+
+    for (let i = 0; i < semanticPool.length; i++) {
+      const a = semanticPool[i]!;
+      const storedA = poolStoredVecs[i] ?? null;
+      for (let j = i + 1; j < semanticPool.length; j++) {
+        const b = semanticPool[j]!;
+        const pairKey = makeUndirectedDocumentPairKey(a.id, b.id);
+        if (explicitPairs.has(pairKey)) continue;
+
+        const storedB = poolStoredVecs[j] ?? null;
+        let similarity = 0;
+        if (storedA && storedB && storedA.length === storedB.length) {
+          similarity = dotNormalized(storedA, storedB);
+        } else {
+          const fbA = getPoolFallback(i);
+          const fbB = getPoolFallback(j);
+          if (fbA && fbB) similarity = dotNormalized(fbA, fbB);
+        }
+        if (similarity < semanticThreshold) continue;
+
+        appendTopNeighbor(topNeighborsByDoc, a.id, b.id, similarity);
+        appendTopNeighbor(topNeighborsByDoc, b.id, a.id, similarity);
+      }
+    }
+
+    const semanticCandidates = new Map<string, WorkspaceGraphEdge>();
+    for (const [docId, neighbors] of topNeighborsByDoc.entries()) {
+      neighbors.sort((x, y) => y.score - x.score);
+      for (const n of neighbors.slice(0, 3)) {
+        const pairKey = makeUndirectedDocumentPairKey(docId, n.targetId);
+        if (semanticCandidates.has(pairKey)) continue;
+        const [source, target] = docId < n.targetId ? [docId, n.targetId] : [n.targetId, docId];
+        semanticCandidates.set(pairKey, {
+          id: `semantic:${pairKey}`,
+          source,
+          target,
+          kind: "semantic",
+          weight: Number(n.score.toFixed(4)),
+        });
+      }
+    }
+
+    return [...semanticCandidates.values()];
+  }
+}
+
+function buildPrimaryDocVectorMap(
+  rawChunkVectors: readonly { readonly modelKey: string; readonly docId: DocumentId; readonly vector: readonly number[] }[],
+  semanticPoolIds: ReadonlySet<DocumentId>,
+): Map<DocumentId, readonly number[]> | null {
+  const byModelChunks = new Map<string, Map<DocumentId, Array<readonly number[]>>>();
+  for (const row of rawChunkVectors) {
+    if (!semanticPoolIds.has(row.docId) || row.vector.length === 0) continue;
+    let modelMap = byModelChunks.get(row.modelKey);
+    if (!modelMap) {
+      modelMap = new Map();
+      byModelChunks.set(row.modelKey, modelMap);
+    }
+    const vecs = modelMap.get(row.docId);
+    if (vecs) vecs.push(row.vector);
+    else modelMap.set(row.docId, [row.vector]);
+  }
+
+  let primaryStoredMap: Map<DocumentId, readonly number[]> | null = null;
+  for (const docVecsMap of byModelChunks.values()) {
+    const centroids = new Map<DocumentId, readonly number[]>();
+    for (const [docId, vecs] of docVecsMap.entries()) {
+      const centroid = averageVectors(vecs);
+      if (centroid.length > 0) centroids.set(docId, centroid);
+    }
+    if (centroids.size > (primaryStoredMap?.size ?? 0)) {
+      primaryStoredMap = centroids;
+    }
+  }
+  return primaryStoredMap;
+}
+
+function appendTopNeighbor(
+  map: Map<DocumentId, Array<{ readonly targetId: DocumentId; readonly score: number }>>,
+  fromId: DocumentId,
+  toId: DocumentId,
+  score: number,
+): void {
+  const list = map.get(fromId);
+  if (list) list.push({ targetId: toId, score });
+  else map.set(fromId, [{ targetId: toId, score }]);
 }

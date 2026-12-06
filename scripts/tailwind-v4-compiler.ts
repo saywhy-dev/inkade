@@ -201,6 +201,31 @@ export async function normalizeTailwindScannerSources(
   return normalized;
 }
 
+function resolveRawRootSources(
+  compiler: TailwindCompiledResult,
+  fallbackRootDir: string,
+): TailwindScanSource[] {
+  if (compiler.root === "none") {
+    return [];
+  }
+  if (compiler.root === null) {
+    return [{ base: fallbackRootDir, pattern: "**/*", negated: false }];
+  }
+  return [{ base: compiler.root.base, pattern: compiler.root.pattern, negated: false }];
+}
+
+async function resolveTailwindSources(
+  compiler: TailwindCompiledResult,
+  fallbackRootDir: string,
+  extraSources: readonly TailwindScanSource[] = [],
+): Promise<TailwindScanSource[]> {
+  return normalizeTailwindScannerSources([
+    ...resolveRawRootSources(compiler, fallbackRootDir),
+    ...compiler.sources,
+    ...extraSources,
+  ]);
+}
+
 /**
  * Compiles a Tailwind v4 CSS stylesheet once using injected `tailwindcss` + `@tailwindcss/oxide`
  * primitives (used directly by standalone build scripts such as `apps/clipper/scripts/build.ts`).
@@ -225,18 +250,7 @@ export async function compileTailwindV4Css(
     },
   });
 
-  const rawSources: TailwindScanSource[] =
-    compiler.root === "none"
-      ? []
-      : compiler.root === null
-        ? [{ base: options.rootDir, pattern: "**/*", negated: false }]
-        : [{ base: compiler.root.base, pattern: compiler.root.pattern, negated: false }];
-
-  const allSources = await normalizeTailwindScannerSources([
-    ...rawSources,
-    ...compiler.sources,
-    ...(options.extraSources ?? []),
-  ]);
+  const allSources = await resolveTailwindSources(compiler, options.rootDir, options.extraSources);
 
   const scanner = new options.deps.Scanner({ sources: allSources });
   const candidates = [...scanner.scan()];
@@ -318,13 +332,7 @@ export function createInkadeTailwindVitePlugin(
           return null;
         }
 
-        const rawSources: TailwindScanSource[] =
-          compiler.root === "none"
-            ? []
-            : compiler.root === null
-              ? [{ base: rootDir, pattern: "**/*", negated: false }]
-              : [{ base: compiler.root.base, pattern: compiler.root.pattern, negated: false }];
-        const allSources = await normalizeTailwindScannerSources([...rawSources, ...compiler.sources]);
+        const allSources = await resolveTailwindSources(compiler, rootDir);
         const scanner = new deps.Scanner({ sources: allSources });
         session = {
           compiler,

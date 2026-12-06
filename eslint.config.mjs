@@ -3,8 +3,8 @@ import boundaries from "eslint-plugin-boundaries";
 import i18nextPlugin from "eslint-plugin-i18next";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
-import { inkadeArchitecturePlugin } from "./scripts/eslint-plugin-inkade-architecture.mjs";
-import { inkadeI18nPlugin } from "./scripts/eslint-plugin-inkade-i18n.mjs";
+import { inkadeArchitecturePlugin } from "./scripts/eslint-plugins/architecture/index.ts";
+import { inkadeI18nPlugin } from "./scripts/eslint-plugins/i18n.ts";
 
 const WORKSPACE_TS_FILES = [
   "packages/**/*.{ts,tsx,mts,cts}",
@@ -124,6 +124,17 @@ export default [
       "inkade-arch/no-unstable-react-table-data": "error",
       "inkade-arch/no-unhandled-mutate-async": "error",
       "inkade-arch/no-native-form-controls": "error",
+      "inkade-arch/no-runtime-in-types-file": "error",
+      "inkade-arch/no-http-path-in-db": "error",
+      "inkade-arch/require-zod-route-params": "error",
+      "inkade-arch/no-render-ref-write": "error",
+      "inkade-arch/no-jsx-iife": "error",
+      "inkade-arch/no-raw-sentinel-literals": "error",
+      "inkade-arch/no-raw-storage-or-undo": "error",
+      "inkade-arch/no-inline-iso-slice": "error",
+      "inkade-arch/no-raw-clipper-keys": "error",
+      "inkade-arch/no-silent-catch": "error",
+      "inkade-arch/no-deep-ternary": "error",
       "boundaries/dependencies": [
         "error",
         {
@@ -652,6 +663,14 @@ export default [
           minimumDescriptionLength: 8,
         },
       ],
+      "no-nested-ternary": "error",
+    },
+  },
+  {
+    files: ["apps/mobile/app/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.ts", "**/*.test.tsx"],
+    rules: {
+      "no-nested-ternary": "error",
     },
   },
   {

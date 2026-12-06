@@ -6,10 +6,10 @@ import { CheckIcon } from "@solar-icons/react/linear/check";
 import { Code2Icon } from "@solar-icons/react/linear/code-2";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Textarea } from "@inkade/ui";
 import { InkadeViewBlock } from "../../core/blocks/InkadeViewBlock.tsx";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function InkadeViewNodeView({
   deleteNode,
@@ -31,10 +31,6 @@ export function InkadeViewNodeView({
   const [editingYaml, setEditingYaml] = useState(false);
   const [draftYaml, setDraftYaml] = useState(rawYaml);
 
-  useEffect(() => {
-    setDraftYaml(rawYaml);
-  }, [rawYaml]);
-
   const snapshot =
     embeddedViewSnapshots?.[rawYaml] ?? embeddedViewSnapshots?.[rawYaml.trim()] ?? undefined;
 
@@ -51,7 +47,13 @@ export function InkadeViewNodeView({
             <div className="flex items-center gap-1">
               <Button
                 aria-label={t("editor.inkadeViewEditYaml")}
-                onClick={() => setEditingYaml((prev) => !prev)}
+                onClick={() => {
+                  setEditingYaml((prev) => {
+                    const next = !prev;
+                    if (next) setDraftYaml(rawYaml);
+                    return next;
+                  });
+                }}
                 size="icon-xs"
                 title={t("editor.inkadeViewEditYaml")}
                 type="button"

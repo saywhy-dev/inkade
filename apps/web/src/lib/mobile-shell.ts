@@ -60,16 +60,11 @@ export function postToNativeShell(msg: MobileShellWebToHostMessage): boolean {
   }
 }
 
-function parseSurfaceDataset(raw: string | undefined): MobileSurfaceTheme | undefined {
-  return raw && (MOBILE_SURFACE_THEMES as readonly string[]).includes(raw)
-    ? (raw as MobileSurfaceTheme)
-    : undefined;
-}
-
-function parseAccentDataset(raw: string | undefined): MobileAccentPreset | undefined {
-  return raw && (MOBILE_ACCENT_PRESETS as readonly string[]).includes(raw)
-    ? (raw as MobileAccentPreset)
-    : undefined;
+function parseDatasetEnum<T extends string>(
+  raw: string | undefined,
+  allowed: readonly T[],
+): T | undefined {
+  return raw && (allowed as readonly string[]).includes(raw) ? (raw as T) : undefined;
 }
 
 export function notifyNativeShellTheme(): void {
@@ -81,8 +76,8 @@ export function notifyNativeShellTheme(): void {
       ? window.getComputedStyle(root).getPropertyValue("--background").trim()
       : "";
   const backgroundColor = computedBg || (isDark ? "#141517" : "#ffffff");
-  const surface = parseSurfaceDataset(root.dataset.surface);
-  const accent = parseAccentDataset(root.dataset.accent);
+  const surface = parseDatasetEnum<MobileSurfaceTheme>(root.dataset.surface, MOBILE_SURFACE_THEMES);
+  const accent = parseDatasetEnum<MobileAccentPreset>(root.dataset.accent, MOBILE_ACCENT_PRESETS);
   postToNativeShell({
     kind: "theme_sync",
     isDark,

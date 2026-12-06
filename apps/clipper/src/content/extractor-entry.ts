@@ -5,6 +5,7 @@ import {
   type ClipperFetchLike,
   type PageExtractionBundle,
 } from "@inkade/clipper-core/extractor";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { getWebExt } from "../shared/webext.ts";
 
 declare global {
@@ -13,12 +14,6 @@ declare global {
     __inkadeLastContextTarget?: Element | null;
   }
 }
-
-export const CLIPPER_EXTRACTOR_MESSAGES = {
-  extractBundle: "INKADE_EXTRACT_BUNDLE",
-  extractSelection: "INKADE_EXTRACT_SELECTION",
-  proxyFetch: "INKADE_PROXY_FETCH",
-} as const;
 
 function createBackgroundProxyFetch(): ClipperFetchLike {
   const ext = getWebExt();
@@ -37,7 +32,7 @@ function createBackgroundProxyFetch(): ClipperFetchLike {
         readonly bodyText: string;
         readonly blocked?: boolean;
       }>({
-        type: CLIPPER_EXTRACTOR_MESSAGES.proxyFetch,
+        type: CLIPPER_MESSAGES.proxyFetch,
         url,
         method: init?.method ?? "GET",
       });
@@ -95,14 +90,14 @@ function registerExtractorListener(): void {
     if (!message || typeof message !== "object") return false;
     const msg = message as { readonly type?: string; readonly usePointerTarget?: boolean };
 
-    if (msg.type === CLIPPER_EXTRACTOR_MESSAGES.extractBundle) {
+    if (msg.type === CLIPPER_MESSAGES.extractBundle) {
       void captureCurrentPageBundleAsync({ usePointerTarget: msg.usePointerTarget })
         .then((bundle) => sendResponse(bundle))
         .catch(() => sendResponse(null));
       return true;
     }
 
-    if (msg.type === CLIPPER_EXTRACTOR_MESSAGES.extractSelection) {
+    if (msg.type === CLIPPER_MESSAGES.extractSelection) {
       const anchor = extractSelectionHighlightAnchor(document, {
         pageUrl: window.location.href,
         title: document.title,

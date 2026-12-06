@@ -8,27 +8,23 @@ import {
 import {
   discardDeadLetterMutation,
   enqueueOfflineMutationWithCache,
-  formatDeadLetterAsMarkdown,
-  listDeadLetterMutations,
   retryDeadLetterMutation,
   type OfflineMutationPayload,
   type OfflineMutationQueueBackend,
-  type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
+import { router } from "expo-router";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Network from "expo-network";
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import { isLikelyNetworkError } from "../lib/text-format.ts";
+import { clearCredentials, type MobileAuthMode } from "../storage/credentials.ts";
 import { SqliteOfflineCacheBackend } from "../storage/sqlite-offline-backend.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   countOfflineMutationBuckets,
   createOfflineSyncController,
 } from "./offline-sync-controller.ts";
-
-export { countOfflineMutationBuckets, isLikelyNetworkError };
 
 export const mobileQueryClient = new QueryClient({
   defaultOptions: {
@@ -56,7 +52,7 @@ const rnFetch: FetchLike = (input, init) => {
 
 export function createConfiguredInkadeClient(
   baseUrl: string,
-  authMode: "token" | "local-auto",
+  authMode: MobileAuthMode,
   token?: string | null,
 ): InkadeClient {
   return new InkadeClient({
@@ -67,15 +63,16 @@ export function createConfiguredInkadeClient(
 }
 
 export function useInkadeClient(): InkadeClient | null {
-  const baseUrl = useAppStore((s) => s.baseUrl);
-  const authMode = useAppStore((s) => s.authMode);
-  const token = useAppStore((s) => s.token);
-  const status = useAppStore((s) => s.connectionStatus);
+  const connection = useAppStore((s) => s.connection);
+  const connected = connection.status === "connected" ? connection : null;
+  const baseUrl = connected?.baseUrl ?? null;
+  const authMode = connected?.authMode ?? null;
+  const token = connected?.token ?? null;
 
   return useMemo(() => {
-    if (!baseUrl || status !== "connected") return null;
+    if (!baseUrl || !authMode) return null;
     return createConfiguredInkadeClient(baseUrl, authMode, token);
-  }, [baseUrl, authMode, token, status]);
+  }, [baseUrl, authMode, token]);
 }
 
 let mutationCounter = 0;
@@ -98,16 +95,6 @@ export async function queueOfflineMutation(
   await refreshPendingMutationCount(mobileOfflineBackend);
 }
 
-export function listMobileDeadLetterMutations(
-  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
-): Promise<readonly OfflineQueuedMutation[]> {
-  return listDeadLetterMutations(backend);
-}
-
-export function formatMobileDeadLetterMarkdown(mutation: OfflineQueuedMutation): string {
-  return formatDeadLetterAsMarkdown(mutation);
-}
-
 export async function retryMobileDeadLetterMutation(
   mutationId: string,
   backend: OfflineMutationQueueBackend = mobileOfflineBackend,
@@ -116,8 +103,8 @@ export async function retryMobileDeadLetterMutation(
   if (!reset) return false;
   await refreshPendingMutationCount(backend);
   if (backend === mobileOfflineBackend) {
-    const { baseUrl, connectionStatus, isOnline } = useAppStore.getState();
-    if (baseUrl && connectionStatus === "connected" && isOnline) {
+    const { connection, isOnline } = useAppStore.getState();
+    if (connection.status === "connected" && isOnline) {
       void flushOfflineQueueNow(false);
     }
   }
@@ -137,7 +124,7 @@ export async function discardMobileDeadLetterMutation(
 
 const defaultOfflineSyncController = createOfflineSyncController({
   backend: mobileOfflineBackend,
-  getConnection: () => useAppStore.getState(),
+  getConnection: () => useAppStore.getState().connection,
   createClient: createConfiguredInkadeClient,
   setSyncState: (syncing, pendingCount, deadLetterCount) => {
     useAppStore.getState().setSyncState(syncing, pendingCount, deadLetterCount);
@@ -175,6 +162,23 @@ const defaultOfflineSyncController = createOfflineSyncController({
 });
 
 /**
+ * Signs out of the current mobile server session, clears stored credentials and query cache,
+ * resets store state + toast timers, and navigates back to `/connect`.
+ */
+export async function signOutMobileSession(
+  onSignedOut: () => void = () => router.replace("/connect"),
+): Promise<void> {
+  try {
+    await clearCredentials();
+  } catch {
+    // Proceed clearing session even if credential cleanup fails.
+  }
+  mobileQueryClient.clear();
+  useAppStore.getState().clearConnection();
+  onSignedOut();
+}
+
+/**
  * Flushes pending offline mutations with a module-level single-flight lock so reconnect events,
  * foreground transitions, and manual sync taps never race against duplicate replays.
  */
@@ -188,8 +192,12 @@ export function flushOfflineQueueNow(silent = false): Promise<void> {
  */
 export function useOfflineSyncController(): void {
   const client = useInkadeClient();
-  const networkState = Network.useNetworkState();
+  const clientRef = useRef(client);
+  useLayoutEffect(() => {
+    clientRef.current = client;
+  });
 
+  const networkState = Network.useNetworkState();
   const online =
     networkState.isConnected !== false && networkState.isInternetReachable !== false;
 
@@ -198,7 +206,9 @@ export function useOfflineSyncController(): void {
   }, [online]);
 
   useEffect(() => {
-    void refreshPendingMutationCount();
+    void refreshPendingMutationCount().catch((err) => {
+      console.warn("[mobile-offline] failed to refresh pending mutation count", err);
+    });
   }, []);
 
   useEffect(() => {
@@ -209,10 +219,10 @@ export function useOfflineSyncController(): void {
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active" && client) {
+      if (nextState === "active" && clientRef.current) {
         void flushOfflineQueueNow(true);
       }
     });
     return () => sub.remove();
-  }, [client]);
+  }, []);
 }

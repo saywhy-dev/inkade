@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import {
-  asDocumentArtifactId,
-  asDocumentId,
   createDocumentArtifactInputSchema,
+  documentArtifactIdParamSchema,
+  documentIdParamSchema,
   submitArtifactCommentInputSchema,
   updateDocumentArtifactInputSchema,
   validateDocumentArtifactInputSchema,
@@ -21,23 +21,24 @@ export function registerArtifactRoutes(
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
 ): void {
-  router.get("/documents/:id/artifacts", async (c) => {
+  router.get("/documents/:id/artifacts", zValidate("param", documentIdParamSchema), async (c) => {
     const artifacts = await services.artifact.listArtifacts(
       c.get("principal"),
-      asDocumentId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     return c.json({ artifacts });
   });
 
   router.post(
     "/documents/:id/artifacts",
+    zValidate("param", documentIdParamSchema),
     zValidate("json", createDocumentArtifactInputSchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "create_document_artifact",
         principal: c.get("principal"),
         input: {
-          documentId: asDocumentId(c.req.param("id")),
+          documentId: c.req.valid("param").id,
           ...c.req.valid("json"),
         },
         ctx: c.get("execCtx"),
@@ -64,23 +65,24 @@ export function registerArtifactRoutes(
     },
   );
 
-  router.get("/artifacts/:id", async (c) => {
+  router.get("/artifacts/:id", zValidate("param", documentArtifactIdParamSchema), async (c) => {
     const artifact = await services.artifact.getArtifact(
       c.get("principal"),
-      asDocumentArtifactId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     return c.json({ artifact });
   });
 
   router.patch(
     "/artifacts/:id",
+    zValidate("param", documentArtifactIdParamSchema),
     zValidate("json", updateDocumentArtifactInputSchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "update_document_artifact",
         principal: c.get("principal"),
         input: {
-          artifactId: asDocumentArtifactId(c.req.param("id")),
+          artifactId: c.req.valid("param").id,
           ...c.req.valid("json"),
         },
         ctx: c.get("execCtx"),
@@ -89,36 +91,41 @@ export function registerArtifactRoutes(
     },
   );
 
-  router.delete("/artifacts/:id", async (c) => {
+  router.delete("/artifacts/:id", zValidate("param", documentArtifactIdParamSchema), async (c) => {
     const result = await services.artifact.deleteArtifact(
       c.get("principal"),
-      asDocumentArtifactId(c.req.param("id")),
+      c.req.valid("param").id,
       c.get("execCtx"),
     );
     return c.json(result);
   });
 
-  router.post("/artifacts/:id/sandbox-ticket", async (c) => {
-    const serverOrigin = resolveForwardedOrigin(c.req.raw);
-    const clientOrigin = extractClientOriginFromHeaders(
-      c.req.header("origin"),
-      c.req.header("referer"),
-    );
-    const ticket = await services.artifact.issueSandboxTicket(
-      c.get("principal"),
-      asDocumentArtifactId(c.req.param("id")),
-      { serverOrigin, clientOrigin },
-    );
-    return c.json(ticket, 201);
-  });
+  router.post(
+    "/artifacts/:id/sandbox-ticket",
+    zValidate("param", documentArtifactIdParamSchema),
+    async (c) => {
+      const serverOrigin = resolveForwardedOrigin(c.req.raw);
+      const clientOrigin = extractClientOriginFromHeaders(
+        c.req.header("origin"),
+        c.req.header("referer"),
+      );
+      const ticket = await services.artifact.issueSandboxTicket(
+        c.get("principal"),
+        c.req.valid("param").id,
+        { serverOrigin, clientOrigin },
+      );
+      return c.json(ticket, 201);
+    },
+  );
 
   router.post(
     "/artifacts/:id/comments",
+    zValidate("param", documentArtifactIdParamSchema),
     zValidate("json", submitArtifactCommentInputSchema),
     async (c) => {
       const result = await services.artifact.submitArtifactComment(
         c.get("principal"),
-        asDocumentArtifactId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
         c.get("execCtx"),
       );

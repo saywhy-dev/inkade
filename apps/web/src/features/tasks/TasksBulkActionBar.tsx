@@ -14,13 +14,14 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@inkade/ui";
-import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../kanban/task-styles.ts";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";
 import { CheckIcon } from "@solar-icons/react/linear/check";
 import { FlagIcon } from "@solar-icons/react/linear/flag";
 import { InboxIcon } from "@solar-icons/react/linear/inbox";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
+import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
+import { buildQuickSchedulePresets } from "./schedule-presets.ts";
 
 export interface TasksBulkActionBarProps {
   readonly isPending: boolean;
@@ -31,9 +32,16 @@ export interface TasksBulkActionBarProps {
   readonly selectedCount: number;
   readonly selectedIds: readonly OutlineNodeId[];
   readonly todayStr: string;
-  readonly tomorrowStr: string;
   readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
 }
+
+const BULK_PRESET_ICONS: Readonly<
+  Record<"today" | "tomorrow" | "anytime", React.ReactElement>
+> = {
+  today: <SunIcon className="size-3.5 text-amber-500" />,
+  tomorrow: <CalendarIcon className="size-3.5 text-sky-500" />,
+  anytime: <InboxIcon className="size-3.5" />,
+};
 
 export function TasksBulkActionBar({
   isPending,
@@ -44,10 +52,12 @@ export function TasksBulkActionBar({
   selectedCount,
   selectedIds,
   todayStr,
-  tomorrowStr,
   visibleOrderedTasks,
 }: TasksBulkActionBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const quickPresets = buildQuickSchedulePresets(todayStr, null).filter(
+    (p): p is typeof p & { readonly id: "today" | "tomorrow" | "anytime" } => p.id !== "next_week",
+  );
 
   return (
     <FloatingBulkActionBar
@@ -65,73 +75,35 @@ export function TasksBulkActionBar({
 
         <Button
           disabled={isPending}
-          onClick={() =>
-            onBatchUpdate({
-              nodeIds: [...selectedIds],
-              checked: !selectedAllCompleted,
-            })
-          }
+          onClick={() => onBatchUpdate({ nodeIds: [...selectedIds], checked: !selectedAllCompleted })}
           size="xs"
           variant="secondary"
         >
           <CheckIcon className="size-3.5" />
-          <span>
-            {selectedAllCompleted ? t("tasks.batchReopen") : t("tasks.batchComplete")}
-          </span>
+          <span>{selectedAllCompleted ? t("tasks.batchReopen") : t("tasks.batchComplete")}</span>
         </Button>
 
-        <Button
-          disabled={isPending}
-          onClick={() =>
-            onBatchUpdate({
-              nodeIds: [...selectedIds],
-              scheduledDate: todayStr,
-            })
-          }
-          size="xs"
-          variant="outline"
-        >
-          <SunIcon className="size-3.5 text-amber-500" />
-          <span>{t("tasks.batchMoveToday")}</span>
-        </Button>
-
-        <Button
-          disabled={isPending}
-          onClick={() =>
-            onBatchUpdate({
-              nodeIds: [...selectedIds],
-              scheduledDate: tomorrowStr,
-            })
-          }
-          size="xs"
-          variant="outline"
-        >
-          <CalendarIcon className="size-3.5 text-sky-500" />
-          <span>{t("tasks.batchMoveTomorrow")}</span>
-        </Button>
-
-        <Button
-          disabled={isPending}
-          onClick={() =>
-            onBatchUpdate({
-              nodeIds: [...selectedIds],
-              scheduledDate: null,
-              scheduledSlot: null,
-            })
-          }
-          size="xs"
-          variant="outline"
-        >
-          <InboxIcon className="size-3.5" />
-          <span>{t("tasks.batchMoveAnytime")}</span>
-        </Button>
+        {quickPresets.map((preset) => (
+          <Button
+            disabled={isPending}
+            key={preset.id}
+            onClick={() =>
+              onBatchUpdate({
+                nodeIds: [...selectedIds],
+                scheduledDate: preset.targetDate,
+                ...(preset.id === "anytime" ? { scheduledSlot: null } : {}),
+              })
+            }
+            size="xs"
+            variant="outline"
+          >
+            {BULK_PRESET_ICONS[preset.id]}
+            <span>{t(preset.batchLabelKey)}</span>
+          </Button>
+        ))}
 
         <Menu>
-          <MenuTrigger
-            render={
-              <Button disabled={isPending} size="xs" variant="outline" />
-            }
-          >
+          <MenuTrigger render={<Button disabled={isPending} size="xs" variant="outline" />}>
             <FlagIcon className="size-3.5" />
             <span>{t("tasks.batchPriority")}</span>
           </MenuTrigger>
@@ -139,19 +111,9 @@ export function TasksBulkActionBar({
             {TASK_PRIORITIES.map((priority) => (
               <MenuItem
                 key={priority}
-                onClick={() =>
-                  onBatchUpdate({
-                    nodeIds: [...selectedIds],
-                    priority,
-                  })
-                }
+                onClick={() => onBatchUpdate({ nodeIds: [...selectedIds], priority })}
               >
-                <span
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    TASK_PRIORITY_STYLES[priority].dotClass,
-                  )}
-                />
+                <span className={cn("size-2 shrink-0 rounded-full", TASK_PRIORITY_STYLES[priority].dotClass)} />
                 <span>{t(getTaskPriorityLabelKey(priority, false))}</span>
               </MenuItem>
             ))}

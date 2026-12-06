@@ -15,6 +15,7 @@ import type React from "react";
 import { createPortal } from "react-dom";
 import { Badge } from "@inkade/ui";
 import { AdeThreadChip } from "../../core/AdeThreadChip.tsx";
+import { resolveOutlineNodeMetaViewModel } from "./outline-meta-view-model.ts";
 
 export interface OutlineMetaPortalsProps {
   readonly metaSlotEntries: ReadonlyArray<{ readonly nodeId: string; readonly el: HTMLElement }>;
@@ -50,33 +51,38 @@ export function OutlineMetaPortals({
       {metaSlotEntries.map(({ nodeId, el }) => {
         const persistedNodeId = nodeId ? asOutlineNodeId(nodeId) : null;
         const node = persistedNodeId ? activeById.get(persistedNodeId) : undefined;
-        const nodeBindings = persistedNodeId ? (bindingsByNode.get(persistedNodeId) ?? []) : [];
-        const mirroredNode = node?.mirrorOfNodeId
-          ? activeById.get(node.mirrorOfNodeId) ?? null
-          : null;
-        const rolloverDate = node?.rolledOverToDocId
-          ? rolloverDocDatesById?.get(node.rolledOverToDocId)
-          : undefined;
+        const vm = resolveOutlineNodeMetaViewModel(
+          {
+            nodeId: persistedNodeId,
+            authorType: node?.authorType ?? "human",
+            sourceBindingId: node?.sourceBindingId ?? null,
+            mirrorOfNodeId: node?.mirrorOfNodeId ?? null,
+            rolledOverToDocId: node?.rolledOverToDocId ?? null,
+          },
+          activeById,
+          bindingsByNode,
+          rolloverDocDatesById,
+        );
 
         return createPortal(
           <div
             className="my-0.5 flex flex-wrap items-center gap-1.5 select-none"
             contentEditable={false}
           >
-            {node?.authorType === "agent" && (
+            {vm.authorType === "agent" && (
               <Badge size="sm" variant="info">
                 <BotIcon className="size-3" />
                 {t("common.actorAgent")}
               </Badge>
             )}
-            {node?.mirrorOfNodeId && (
+            {vm.mirrorOfNodeId && (
               <Badge
                 className="max-w-xs cursor-pointer gap-1 border-dashed border-teal-500/55 text-teal-700 dark:text-teal-300"
                 onClick={() => {
-                  if (mirroredNode) {
-                    onFocusNode(mirroredNode.id);
-                  } else if (node.mirrorOfNodeId) {
-                    onOpenMirroredSource?.(node.mirrorOfNodeId);
+                  if (vm.mirroredNode) {
+                    onFocusNode(vm.mirroredNode.id);
+                  } else if (vm.mirrorOfNodeId) {
+                    onOpenMirroredSource?.(vm.mirrorOfNodeId);
                   }
                 }}
                 size="sm"
@@ -88,48 +94,48 @@ export function OutlineMetaPortals({
                 <span aria-hidden="true" className="opacity-50">
                   ·
                 </span>
-                {mirroredNode ? (
+                {vm.mirroredNode ? (
                   <span className="truncate opacity-80">
-                    {mirroredNode.contentText || mirroredNode.contentMarkdown}
+                    {vm.mirroredNode.contentText || vm.mirroredNode.contentMarkdown}
                   </span>
                 ) : (
                   <span className="opacity-80">{t("mirrorNode.openSourceDocLabel")}</span>
                 )}
               </Badge>
             )}
-            {(node?.mirrorCount ?? 0) > 0 && (
+            {vm.mirrorCount > 0 && (
               <Badge
                 className="font-mono text-[10.5px] tabular-nums"
                 data-slot="outline-mirror-count"
                 size="sm"
-                title={t("outline.mirrorCountTitle", { count: node?.mirrorCount ?? 0 })}
+                title={t("outline.mirrorCountTitle", { count: vm.mirrorCount })}
                 variant="outline"
               >
                 <RepeatIcon className="size-3 text-teal-600 dark:text-teal-400" />
-                <span>{t("outline.mirrorCountBadge", { count: node?.mirrorCount ?? 0 })}</span>
+                <span>{t("outline.mirrorCountBadge", { count: vm.mirrorCount })}</span>
               </Badge>
             )}
-            {node?.rolledOverToDocId && (
+            {vm.rolledOverToDocId && (
               <button
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/18 dark:text-amber-300"
                 onClick={() => {
-                  if (rolloverDate && onOpenDate) {
-                    onOpenDate(rolloverDate);
-                  } else if (node.rolledOverToDocId && onOpenDocument) {
-                    onOpenDocument(node.rolledOverToDocId);
+                  if (vm.rolloverDate && onOpenDate) {
+                    onOpenDate(vm.rolloverDate);
+                  } else if (vm.rolledOverToDocId && onOpenDocument) {
+                    onOpenDocument(vm.rolledOverToDocId);
                   }
                 }}
                 type="button"
               >
                 <CalendarAddIcon className="size-3" />
                 <span>
-                  {rolloverDate
-                    ? t("outline.deferredToDateBadge", { date: rolloverDate })
+                  {vm.rolloverDate
+                    ? t("outline.deferredToDateBadge", { date: vm.rolloverDate })
                     : t("daily.rolledOverBadge")}
                 </span>
               </button>
             )}
-            {nodeBindings.map((binding) => (
+            {vm.bindings.map((binding) => (
               <AdeThreadChip
                 binding={binding}
                 key={binding.id}

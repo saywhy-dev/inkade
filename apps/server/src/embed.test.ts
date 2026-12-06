@@ -110,8 +110,8 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
     expect(replay).toBeNull();
 
     // Session preserves exact principal & scope
-    const resolved = await manager.resolveSessionToken(exchanged!.accessToken);
-    expect(resolved?.scope).toEqual(principal.scope);
+    const resolved = await manager.resolveSessionDetails(exchanged!.accessToken);
+    expect(resolved?.principal.scope).toEqual(principal.scope);
 
     // Deterministic 0ms ticket TTL expiry
     const expiring = await manager.issueTicket(principal);
@@ -120,7 +120,7 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
 
     // Deterministic 0ms session TTL expiry
     fakeNow += 120_001;
-    expect(await manager.resolveSessionToken(exchanged!.accessToken)).toBeNull();
+    expect(await manager.resolveSessionDetails(exchanged!.accessToken)).toBeNull();
   });
 
   it("bounds in-memory ticket and session capacities and evicts oldest entries", async () => {
@@ -152,14 +152,14 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
 
     // Touch s2 so s3 becomes least-recently-used before issuing a 3rd session
     fakeNow += 10;
-    expect(await manager.resolveSessionToken(s2!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s2!.accessToken)).not.toBeNull();
     const t4 = await manager.issueTicket(principal);
     const s4 = await manager.exchangeTicket(t4.ticket);
     expect(s4).not.toBeNull();
     expect(manager.activeSessionCount).toBe(2);
-    expect(await manager.resolveSessionToken(s3!.accessToken)).toBeNull();
-    expect(await manager.resolveSessionToken(s2!.accessToken)).not.toBeNull();
-    expect(await manager.resolveSessionToken(s4!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s3!.accessToken)).toBeNull();
+    expect(await manager.resolveSessionDetails(s2!.accessToken)).not.toBeNull();
+    expect(await manager.resolveSessionDetails(s4!.accessToken)).not.toBeNull();
   });
 
   it("issues embedTicket over API, enforces single-use exchange, TTL expiry via injected clock, and scoped permissions", async () => {

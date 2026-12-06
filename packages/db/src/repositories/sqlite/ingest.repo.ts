@@ -2,16 +2,11 @@ import { and, desc, eq } from "drizzle-orm";
 import {
   asIngestWebhookId,
   asRssFeedId,
-  asSpaceId,
-  asWorkspaceId,
   createId,
   ID_PREFIXES,
   InkadeError,
-  parseJsonWithSchema,
-  stringArraySchema,
   type CreateIngestWebhookInput,
   type CreateRssFeedInput,
-  type DocumentKind,
   type IngestWebhookId,
   type IngestWebhookRecord,
   type RssFeedId,
@@ -23,38 +18,7 @@ import {
 import { ingestWebhooks, rssFeeds } from "../../schema/sqlite.ts";
 import type { IngestRepo } from "../ports/ingest.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-
-function mapRssFeedRow(row: typeof rssFeeds.$inferSelect): RssFeedRecord {
-  return {
-    id: asRssFeedId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    url: row.url,
-    title: row.title,
-    targetSpaceId: asSpaceId(row.targetSpaceId),
-    enabled: Boolean(row.enabled),
-    etag: row.etag,
-    lastModified: row.lastModified,
-    lastFetchedAt: row.lastFetchedAt,
-    lastError: row.lastError,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
-
-function mapIngestWebhookRow(row: typeof ingestWebhooks.$inferSelect): IngestWebhookRecord {
-  return {
-    id: asIngestWebhookId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    name: row.name,
-    tokenPrefix: row.tokenPrefix,
-    targetSpaceId: asSpaceId(row.targetSpaceId),
-    defaultKind: row.defaultKind as DocumentKind,
-    tags: parseJsonWithSchema(row.tagsJson, stringArraySchema, []),
-    enabled: Boolean(row.enabled),
-    lastUsedAt: row.lastUsedAt,
-    createdAt: row.createdAt,
-  };
-}
+import { mapIngestWebhookRow, mapRssFeedRow } from "./mappers/index.ts";
 
 export class SqliteIngestRepo implements IngestRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

@@ -1,0 +1,219 @@
+import type { ContextPack, DocumentId, RenderedContextPack } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, CopyButton, Textarea, cn } from "@inkade/ui";
+import type React from "react";
+
+type RenderedContextPackEntry = RenderedContextPack["breakdown"][number];
+
+function PackBudgetMeter({
+  totalTokens,
+  budgetTokens,
+  truncated,
+  omittedCount,
+}: {
+  readonly totalTokens: number;
+  readonly budgetTokens: number;
+  readonly truncated: boolean;
+  readonly omittedCount: number;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const pct = Math.min(100, Math.round((totalTokens / Math.max(1, budgetTokens)) * 100));
+
+  return (
+    <div className="flex flex-col gap-1" data-testid="context-pack-budget-meter">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn(
+            "h-full rounded-full transition-[width]",
+            pct >= 90 ? "bg-warning" : "bg-primary",
+          )}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <span>{t("connect.packBudgetPercent", { percent: pct })}</span>
+        {truncated ? (
+          <Badge size="sm" variant="warning">
+            {t("connect.previewTruncated", { omitted: omittedCount })}
+          </Badge>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function PackBreakdownList({
+  pack,
+  entries,
+  isAdmin,
+  onToggleDocMode,
+}: {
+  readonly pack: ContextPack;
+  readonly entries: readonly RenderedContextPackEntry[];
+  readonly isAdmin: boolean;
+  readonly onToggleDocMode: (
+    pack: ContextPack,
+    docId: DocumentId,
+    action: "pin" | "summary" | "exclude" | "restore",
+  ) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div
+      className="flex max-h-44 flex-col divide-y divide-border/60 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 px-2.5"
+      data-testid="context-pack-breakdown-list"
+    >
+      {entries.map((entry) => {
+        const isPinned = (pack.rules.pinnedDocIds ?? []).includes(entry.docId);
+        const isSummaryOnly = entry.status === "summary_only";
+        const isExcluded = entry.status === "excluded";
+        const isTruncated = entry.status === "truncated";
+
+        return (
+          <div
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]",
+              (isExcluded || isTruncated) && "opacity-65",
+            )}
+            key={entry.docId}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className="max-w-44 truncate font-medium text-foreground">{entry.title}</span>
+              <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                {t("connect.packTokensShort", { count: entry.tokens })}
+              </span>
+              {isPinned && <Badge size="sm" variant="default">{t("connect.previewPinnedBadge")}</Badge>}
+              {isSummaryOnly && <Badge size="sm" variant="info">{t("connect.packStatusSummaryOnly")}</Badge>}
+              {isTruncated && <Badge size="sm" variant="outline">{t("connect.previewTruncatedDocBadge")}</Badge>}
+              {isExcluded && <Badge size="sm" variant="secondary">{t("connect.packStatusExcluded")}</Badge>}
+            </div>
+
+            {isAdmin && (
+              <div className="flex shrink-0 items-center gap-1">
+                {!isExcluded ? (
+                  <>
+                    <button
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => onToggleDocMode(pack, entry.docId, "pin")}
+                      type="button"
+                    >
+                      {isPinned ? t("connect.packUnpinDoc") : t("connect.packPinDoc")}
+                    </button>
+                    <button
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => onToggleDocMode(pack, entry.docId, "summary")}
+                      type="button"
+                    >
+                      {isSummaryOnly ? t("connect.packFullDoc") : t("connect.packSummaryOnlyDoc")}
+                    </button>
+                    <button
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive-text"
+                      onClick={() => onToggleDocMode(pack, entry.docId, "exclude")}
+                      type="button"
+                    >
+                      {t("connect.packExcludeDoc")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-muted"
+                    onClick={() => onToggleDocMode(pack, entry.docId, "restore")}
+                    type="button"
+                  >
+                    {t("connect.packRestoreDoc")}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ContextPackPreviewPanel({
+  isFetching,
+  data,
+  isAdmin,
+  onToggleDocMode,
+}: {
+  readonly isFetching: boolean;
+  readonly data: RenderedContextPack | null | undefined;
+  readonly isAdmin: boolean;
+  readonly onToggleDocMode: (
+    pack: ContextPack,
+    docId: DocumentId,
+    action: "pin" | "summary" | "exclude" | "restore",
+  ) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-lg border bg-background p-3.5 lg:col-span-3"
+      data-testid="context-pack-preview"
+    >
+      {isFetching ? <p className="text-xs text-muted-foreground">{t("connect.previewLoading")}</p> : null}
+      {!isFetching && data ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-foreground tabular-nums">
+              {t("connect.previewHeading", {
+                tokens: data.totalTokens,
+                budget: data.budgetTokens,
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CopyButton
+                copiedLabel={t("connect.packCopiedMarkdownToast")}
+                data-testid="pack-copy-markdown-btn"
+                label={t("connect.packCopyMarkdownBtn")}
+                showLabel
+                size="xs"
+                value={data.renderedMarkdown}
+                variant="outline"
+              />
+              <CopyButton
+                copiedLabel={t("connect.copiedUriToast", { uri: data.uri })}
+                data-testid="pack-copy-mcp-btn"
+                label={t("connect.copyUriBtn")}
+                showLabel
+                size="xs"
+                value={data.uri}
+                variant="ghost"
+              />
+            </div>
+          </div>
+
+          <PackBudgetMeter
+            budgetTokens={data.budgetTokens}
+            omittedCount={data.omittedCount}
+            totalTokens={data.totalTokens}
+            truncated={data.truncated}
+          />
+
+          {data.breakdown.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("connect.previewEmptyDocs")}</p>
+          ) : (
+            <>
+              <PackBreakdownList
+                entries={data.breakdown}
+                isAdmin={isAdmin}
+                onToggleDocMode={onToggleDocMode}
+                pack={data.pack}
+              />
+              <Textarea
+                aria-label={t("connect.packsTitle")}
+                className="min-h-56 font-mono text-xs"
+                readOnly
+                value={data.renderedMarkdown}
+              />
+            </>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}

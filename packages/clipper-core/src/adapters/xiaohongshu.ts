@@ -1,3 +1,4 @@
+import { stripTagPrefix } from "@inkade/core";
 import { resolveAbsoluteHttpUrl } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { elementHtmlToCleanMarkdown, hostMatches, readMetaContent } from "./types.ts";
@@ -56,8 +57,8 @@ export const xiaohongshuAdapter: SiteAdapter = {
       : { html: "", markdown: "", imageUrls: [] as string[] };
 
     const tags = Array.from(doc.querySelectorAll("#hash-tag, a.tag"))
-      .map((el) => el.textContent?.trim().replace(/^#+/, ""))
-      .filter((t): t is string => Boolean(t));
+      .map((el) => stripTagPrefix(el.textContent ?? ""))
+      .filter(Boolean);
 
     const parts: string[] = [];
     if (author || dateInfo) {

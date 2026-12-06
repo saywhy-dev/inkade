@@ -12,17 +12,15 @@ import remarkGfm from "remark-gfm";
 import { InkadeCalloutExtension } from "./extensions/callout.ts";
 import { InkadeCodeBlockExtension } from "./extensions/code-block.ts";
 import { InkadeColumnExtension, InkadeColumnsExtension } from "./extensions/columns.ts";
-import { InkadeHighlightMark } from "./extensions/highlight.ts";
+import { InkadeHighlightMark } from "../core/extensions/highlight.ts";
 import { InkadeImageExtension } from "./extensions/image.ts";
 import { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./extensions/math.ts";
 import { InkadeSpeakerNoteExtension } from "./extensions/speaker-note.ts";
 import { InkadeToggleExtension } from "./extensions/toggle.ts";
 import { InkadeWikilinkExtension } from "./extensions/wikilink.ts";
-import {
-  computeMentionDateCandidates,
-  sanitizeSerializedMarkdown,
-  scoreSlashCommand,
-} from "./markdown-utils.ts";
+import { computeMentionDateCandidates } from "../core/triggers/trigger-date-items.ts";
+import { sanitizeSerializedMarkdown } from "../markdown/code-mask.ts";
+import { scoreSlashCommand } from "./markdown-utils.ts";
 import { AdeThreadChipExtension } from "./extensions/ade-thread-chip-extension.tsx";
 import { remarkInkadeHighlights } from "../core/markdown-pipeline.ts";
 

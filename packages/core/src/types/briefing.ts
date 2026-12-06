@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   apiTokenIdSchema,
   contextPackIdSchema,
+  documentIdSchema,
+  outlineNodeIdSchema,
   spaceIdSchema,
   threadBindingIdSchema,
   type ApiTokenId,
@@ -74,13 +76,11 @@ export type BriefingTargetConfigInput = z.input<typeof briefingTargetConfigSchem
 
 export const briefingCitationSchema = z.object({
   index: z.number().int().positive(),
-  docId: z.string().min(1) as unknown as z.ZodType<DocumentId, DocumentId>,
+  docId: documentIdSchema,
   title: z.string().min(1),
   kind: documentKindSchema,
   spaceId: spaceIdSchema,
-  nodeId: (z.string().min(1) as unknown as z.ZodType<OutlineNodeId, OutlineNodeId>)
-    .nullable()
-    .optional(),
+  nodeId: outlineNodeIdSchema.nullable().optional(),
   excerpt: z.string(),
   url: z.string().optional(),
 });

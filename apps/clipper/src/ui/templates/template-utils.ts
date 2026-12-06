@@ -1,4 +1,4 @@
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import { safeDomain, type ExtractedArticle } from "@inkade/clipper-core/extractor";
 import {
   clipperTemplateSchema,
   type ClipperTemplate,
@@ -74,12 +74,7 @@ export function templateToFormValues(tpl: ClipperTemplate): TemplateEditorFormVa
 }
 
 export function buildSampleArticleForUrl(rawUrl: string): ExtractedArticle {
-  let domain = "example.com";
-  try {
-    domain = new URL(rawUrl).hostname || "example.com";
-  } catch {
-    domain = "example.com";
-  }
+  const domain = safeDomain(rawUrl) || "example.com";
   return {
     url: rawUrl,
     title: `Sample Article (${domain})`,
@@ -150,18 +145,26 @@ export function buildDraftTemplateFromValues(
   });
 }
 
+const BEHAVIOR_LABEL_KEYS = {
+  create: "clipper.templateBehaviorCreate",
+  "append-existing": "clipper.templateBehaviorAppendExisting",
+  "daily-only": "clipper.templateBehaviorDailyOnly",
+} as const satisfies Record<ClipperTemplateBehavior, string>;
+
+const TRIGGER_TYPE_LABEL_KEYS = {
+  "url-prefix": "clipper.triggerTypeUrlPrefix",
+  glob: "clipper.triggerTypeGlob",
+  regex: "clipper.triggerTypeRegex",
+  "schema-type": "clipper.triggerTypeSchema",
+} as const satisfies Record<ClipperTriggerType, string>;
+
 export function getBehaviorLabel(
   t: ClipperTranslateFn,
   behavior: ClipperTemplateBehavior | undefined,
 ): string {
-  if (behavior === "append-existing") return t("clipper.templateBehaviorAppendExisting");
-  if (behavior === "daily-only") return t("clipper.templateBehaviorDailyOnly");
-  return t("clipper.templateBehaviorCreate");
+  return t(BEHAVIOR_LABEL_KEYS[behavior ?? "create"]);
 }
 
 export function getTriggerTypeLabel(t: ClipperTranslateFn, type: ClipperTriggerType): string {
-  if (type === "url-prefix") return t("clipper.triggerTypeUrlPrefix");
-  if (type === "glob") return t("clipper.triggerTypeGlob");
-  if (type === "regex") return t("clipper.triggerTypeRegex");
-  return t("clipper.triggerTypeSchema");
+  return t(TRIGGER_TYPE_LABEL_KEYS[type]);
 }

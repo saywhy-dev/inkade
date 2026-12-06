@@ -5,6 +5,7 @@ import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
+import { presentQueueItem } from "./clipper-ui-helpers.ts";
 
 export interface OfflineDeadLetterCardProps {
   readonly items: readonly ClipperOfflineQueueItem[];
@@ -40,56 +41,51 @@ export function OfflineDeadLetterCard({
         {t("clipper.offlineDeadLetterDesc")}
       </p>
       <div className="flex max-h-44 flex-col gap-2 overflow-y-auto pr-0.5">
-        {items.map((item, index) => (
-          <div className="flex flex-col gap-1.5" key={item.id}>
-            {index > 0 ? <Separator /> : null}
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-xs font-medium text-foreground">{item.label}</span>
-                {item.lastError ? (
-                  <span className="line-clamp-2 text-[11px] text-destructive-text">
-                    {item.lastErrorDetail?.status !== undefined
-                      ? `${item.lastErrorDetail.status} · ${item.lastError}`
-                      : item.lastError}
-                  </span>
-                ) : null}
+        {items.map((item, index) => {
+          const { errorText } = presentQueueItem(item, t);
+          return (
+            <div className="flex flex-col gap-1.5" key={item.id}>
+              {index > 0 ? <Separator /> : null}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-xs font-medium text-foreground">{item.label}</span>
+                  {errorText ? (
+                    <span className="line-clamp-2 text-[11px] text-destructive-text">{errorText}</span>
+                  ) : null}
+                </div>
+                <Badge className="shrink-0" size="sm" variant="secondary">
+                  {item.kind}
+                </Badge>
               </div>
-              <Badge className="shrink-0" size="sm" variant="secondary">
-                {item.kind}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  disabled={busyId === item.id || !isConfigured}
+                  onClick={() => onRetry(item.id)}
+                  size="xs"
+                  variant="outline"
+                >
+                  <RefreshIcon className="size-3" />
+                  <span>{t("common.retry")}</span>
+                </Button>
+                <Button onClick={() => onCopyMarkdown(item)} size="xs" variant="outline">
+                  <CopyIcon className="size-3" />
+                  <span>
+                    {copiedId === item.id ? t("common.copied") : t("clipper.offlineDeadLetterCopyMd")}
+                  </span>
+                </Button>
+                <HoldConfirmButton
+                  disabled={busyId === item.id}
+                  holdingLabel={t("clipper.offlineDeadLetterHolding")}
+                  onConfirm={() => onDiscard(item.id)}
+                  size="sm"
+                >
+                  <TrashBinMinimalisticIcon className="size-3" />
+                  <span>{t("clipper.offlineDeadLetterDiscard")}</span>
+                </HoldConfirmButton>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                disabled={busyId === item.id || !isConfigured}
-                onClick={() => onRetry(item.id)}
-                size="xs"
-                variant="outline"
-              >
-                <RefreshIcon className="size-3" />
-                <span>{t("common.retry")}</span>
-              </Button>
-              <Button
-                onClick={() => onCopyMarkdown(item)}
-                size="xs"
-                variant="outline"
-              >
-                <CopyIcon className="size-3" />
-                <span>
-                  {copiedId === item.id ? t("common.copied") : t("clipper.offlineDeadLetterCopyMd")}
-                </span>
-              </Button>
-              <HoldConfirmButton
-                disabled={busyId === item.id}
-                holdingLabel={t("clipper.offlineDeadLetterHolding")}
-                onConfirm={() => onDiscard(item.id)}
-                size="sm"
-              >
-                <TrashBinMinimalisticIcon className="size-3" />
-                <span>{t("clipper.offlineDeadLetterDiscard")}</span>
-              </HoldConfirmButton>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </Card>
   );

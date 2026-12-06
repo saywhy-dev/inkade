@@ -1,33 +1,38 @@
-import type {
-  AckWakeEventInput,
-  BridgeSessionRecord,
-  HeartbeatBridgeSessionInput,
-  ListBridgeSessionsInput,
-  WakeEnvelope,
+import { and, desc, eq } from "drizzle-orm";
+import {
+  createId,
+  ID_PREFIXES,
+  InkadeError,
+  type AckWakeEventInput,
+  type BridgeSessionRecord,
+  type HeartbeatBridgeSessionInput,
+  type ListBridgeSessionsInput,
+  type WakeEnvelope,
 } from "@inkade/core";
+import { bridgeSessions } from "../../schema/sqlite.ts";
 import type {
   ClaimUnownedWakeEventsInput,
   EnqueueWakeEventRepoInput,
   ListPendingWakeEventsOptions,
   WakeRepo,
 } from "../ports/wake.port.ts";
-import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { mapBridgeSessionRow } from "./mappers/index.ts";
 import {
   ackWakeEventSync,
   claimPendingWakeEventsSync,
   claimUnownedWakeEventsSync,
-  countRecentWakeEventsSync,
-  enqueueOrCoalesceWakeEventSync,
   expireStalePendingWakeEventsSync,
-  getBridgeSessionByIdSync,
-  getWakeEventByIdSync,
   hasPendingUnownedWakeEventsSync,
-  listBridgeSessionsSync,
-  listPendingWakeEventsSync,
   markWakeEventsSkippedSync,
   skipPendingWakeEventsOnTrashedDocumentsSync,
-  upsertBridgeSessionSync,
-} from "./wake-helpers.ts";
+} from "./wake-claims.ts";
+import {
+  countRecentWakeEventsSync,
+  enqueueOrCoalesceWakeEventSync,
+  getWakeEventByIdSync,
+  listPendingWakeEventsSync,
+} from "./wake-events.ts";
 
 export class SqliteWakeRepo implements WakeRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -108,20 +113,106 @@ export class SqliteWakeRepo implements WakeRepo {
     workspaceId: string,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }> {
-    return this.ctx.tx.runAtomic(() => upsertBridgeSessionSync(this.ctx, workspaceId, input));
+    return this.ctx.tx.runAtomic(() => {
+      const ts = nowIso();
+      const existing = this.ctx.db
+        .select()
+        .from(bridgeSessions)
+        .where(
+          and(
+            eq(bridgeSessions.workspaceId, workspaceId),
+            eq(bridgeSessions.harnessName, input.harnessName),
+            eq(bridgeSessions.externalThreadId, input.externalThreadId),
+          ),
+        )
+        .get();
+
+      if (existing) {
+        this.ctx.db
+          .update(bridgeSessions)
+          .set({
+            adeKind: input.adeKind,
+            workspacePath:
+              input.workspacePath !== undefined ? input.workspacePath : existing.workspacePath,
+            pid: input.pid !== undefined ? input.pid : existing.pid,
+            capabilitiesJson:
+              input.capabilities !== undefined
+                ? JSON.stringify(input.capabilities)
+                : existing.capabilitiesJson,
+            status: input.status ?? "online",
+            lastSeenAt: ts,
+          })
+          .where(eq(bridgeSessions.id, existing.id))
+          .run();
+
+        const refreshed = this.ctx.db
+          .select()
+          .from(bridgeSessions)
+          .where(eq(bridgeSessions.id, existing.id))
+          .get();
+        if (!refreshed) {
+          throw new InkadeError("INTERNAL_ERROR", "Failed to read updated bridge session");
+        }
+        return { session: mapBridgeSessionRow(refreshed), created: false };
+      }
+
+      const row: typeof bridgeSessions.$inferSelect = {
+        id: createId(ID_PREFIXES.bridgeSession),
+        workspaceId,
+        harnessName: input.harnessName,
+        adeKind: input.adeKind,
+        externalThreadId: input.externalThreadId,
+        workspacePath: input.workspacePath ?? null,
+        pid: input.pid ?? null,
+        capabilitiesJson: JSON.stringify(input.capabilities ?? {}),
+        status: input.status ?? "online",
+        lastSeenAt: ts,
+        createdAt: ts,
+      };
+      this.ctx.db.insert(bridgeSessions).values(row).run();
+      return { session: mapBridgeSessionRow(row), created: true };
+    });
   }
 
   getBridgeSessionById(
     workspaceId: string,
     sessionId: string,
   ): Promise<BridgeSessionRecord | null> {
-    return syncToPromise(() => getBridgeSessionByIdSync(this.ctx, workspaceId, sessionId));
+    return syncToPromise(() => {
+      const row = this.ctx.db
+        .select()
+        .from(bridgeSessions)
+        .where(and(eq(bridgeSessions.workspaceId, workspaceId), eq(bridgeSessions.id, sessionId)))
+        .get();
+      return row ? mapBridgeSessionRow(row) : null;
+    });
   }
 
   listBridgeSessions(
     workspaceId: string,
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]> {
-    return syncToPromise(() => listBridgeSessionsSync(this.ctx, workspaceId, options));
+    return syncToPromise(() => {
+      const conditions = [eq(bridgeSessions.workspaceId, workspaceId)];
+      if (options?.status) {
+        conditions.push(eq(bridgeSessions.status, options.status));
+      } else if (options?.includeOffline === false) {
+        conditions.push(eq(bridgeSessions.status, "online"));
+      }
+      if (options?.harnessName) {
+        conditions.push(eq(bridgeSessions.harnessName, options.harnessName));
+      }
+      if (options?.adeKind) {
+        conditions.push(eq(bridgeSessions.adeKind, options.adeKind));
+      }
+
+      return this.ctx.db
+        .select()
+        .from(bridgeSessions)
+        .where(and(...conditions))
+        .orderBy(desc(bridgeSessions.lastSeenAt))
+        .all()
+        .map(mapBridgeSessionRow);
+    });
   }
 }

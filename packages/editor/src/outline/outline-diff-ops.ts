@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
 import { buildOutlineChildrenMap, compareOrderKeys } from "./outline-helpers.ts";
-import { getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";
+import { createOutlineItemNode, getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";
 
 function buildPMTextChildren(schema: Schema, text: string): PMNode[] {
   return text.length > 0 ? [schema.text(text)] : [];
@@ -58,7 +58,7 @@ export function outlineToProseMirrorDoc(
       if (childPm) children.push(childPm);
     }
 
-    return itemType!.create(
+    return createOutlineItemNode(
       {
         nodeId: node.id,
         checked: node.checked,
@@ -69,6 +69,7 @@ export function outlineToProseMirrorDoc(
         rolledOverToDocId: node.rolledOverToDocId ?? null,
       },
       children,
+      schema,
     );
   }
 
@@ -80,18 +81,7 @@ export function outlineToProseMirrorDoc(
 
   if (rootItems.length === 0) {
     rootItems.push(
-      itemType.create(
-        {
-          nodeId: createClientTempNodeId(),
-          checked: null,
-          collapsed: false,
-          authorType: "human",
-          sourceBindingId: null,
-          mirrorOfNodeId: null,
-          rolledOverToDocId: null,
-        },
-        [paraType.create()],
-      ),
+      createOutlineItemNode({ nodeId: createClientTempNodeId() }, [paraType.create()], schema),
     );
   }
 
@@ -101,7 +91,7 @@ export function outlineToProseMirrorDoc(
 interface ExtractedPMItem {
   readonly refId: string;
   readonly persistedId: OutlineNodeId | null;
-  readonly parentRefId: OutlineNodeId | string | null;
+  readonly parentRefId: string | null;
   readonly contentMarkdown: string;
   readonly noteMarkdown: string;
   readonly checked: boolean | null;
@@ -112,7 +102,7 @@ interface ExtractedPMItem {
   readonly rolledOverToDocId: DocumentId | null;
 }
 
-function longestIncreasingSubsequenceIds(
+export function longestIncreasingSubsequenceIds(
   orderedIds: readonly OutlineNodeId[],
   rankById: ReadonlyMap<OutlineNodeId, number>,
 ): Set<OutlineNodeId> {
@@ -452,17 +442,13 @@ export function parsedEntriesToProseMirrorItems(
       paraType!.create(null, buildPMTextChildren(schema, entry.contentMarkdown)),
       ...entry.children.map(toPMItem),
     ];
-    return itemType!.create(
+    return createOutlineItemNode(
       {
         nodeId: createClientTempNodeId(),
         checked: entry.checked,
-        collapsed: false,
-        authorType: "human",
-        sourceBindingId: null,
-        mirrorOfNodeId: null,
-        rolledOverToDocId: null,
       },
       children,
+      schema,
     );
   }
 
@@ -514,6 +500,13 @@ export function createClientTempNodeId(): string {
   clientTempSeq += 1;
   return `temp_pm_${Date.now().toString(36)}_${clientTempSeq}`;
 }
+
+export function isClientTempNodeId(id: string | null | undefined): boolean {
+  return Boolean(id && id.startsWith("temp_"));
+}
+
+export const OUTLINE_INLINE_TAG_REGEX =
+  /(^|[\s(])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/g;
 
 /**
  * Detects an active `((blockRef` trigger immediately before `cursorPos`.

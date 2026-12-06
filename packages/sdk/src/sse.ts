@@ -1,7 +1,13 @@
 import type { InkadeEvent } from "@inkade/core";
 import { createParser } from "eventsource-parser";
 import { InkadeApiError } from "./errors.ts";
-import type { FetchCredentials, FetchLike } from "./http-transport.ts";
+import {
+  computeExponentialBackoffMs,
+  normalizeBaseUrl,
+  parseApiErrorFromResponse,
+  type FetchCredentials,
+  type FetchLike,
+} from "./http-transport.ts";
 
 export interface InkadeSseConfig {
   readonly baseUrl: string;
@@ -29,8 +35,20 @@ export interface InkadeSseSubscription {
   readonly lastEventId: string | null;
 }
 
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, "");
+/**
+ * Extracts raw `data:` event payloads from an SSE response string via `eventsource-parser`.
+ */
+export function parseSseDataPayloads(rawSse: string): string[] {
+  if (!rawSse.trim()) return [];
+  const payloads: string[] = [];
+  const parser = createParser({
+    onEvent(evt) {
+      payloads.push(evt.data);
+    },
+  });
+  parser.feed(rawSse.endsWith("\n\n") ? rawSse : `${rawSse}\n\n`);
+  parser.reset();
+  return payloads;
 }
 
 /** Parses an HTTP `Retry-After` header: integer seconds or an HTTP date. */
@@ -141,22 +159,10 @@ export function subscribeInkadeEvents(
         const response = await fetchFn(`${baseUrl}/api/v1/events`, fetchInit);
 
         if (!response.ok) {
-          let code = "HTTP_ERROR";
-          let message = `SSE request failed with status ${response.status}`;
-          let details: Record<string, unknown> | undefined;
-          try {
-            const errJson = (await response.json()) as {
-              error?: { code?: string; message?: string; details?: Record<string, unknown> };
-            };
-            if (errJson.error) {
-              code = errJson.error.code ?? code;
-              message = errJson.error.message ?? message;
-              details = errJson.error.details;
-            }
-          } catch {
-            // ignore non-json error body
-          }
-          const apiErr = new InkadeApiError(response.status, code, message, details);
+          const apiErr = await parseApiErrorFromResponse(
+            response,
+            `SSE request failed with status ${response.status}`,
+          );
           const retryAfter = parseSseRetryAfterMs(response.headers.get("retry-after"));
           if (retryAfter !== null) {
             retryAfterMs = Math.min(retryAfter, maxDelay);
@@ -231,8 +237,10 @@ export function subscribeInkadeEvents(
         delayMs = Math.min(retryAfterMs, maxDelay);
         retryAfterMs = null;
       } else {
-        const baseDelay = serverRetryDelayMs ?? initialDelay;
-        delayMs = Math.min(baseDelay * 2 ** attempt, maxDelay);
+        delayMs = computeExponentialBackoffMs(attempt + 1, {
+          initialDelayMs: serverRetryDelayMs ?? initialDelay,
+          maxDelayMs: maxDelay,
+        });
       }
       attempt++;
       handlers.onReconnect?.(attempt, delayMs);
@@ -253,7 +261,8 @@ export function subscribeInkadeEvents(
     const readerToCancel = activeReader;
     activeReader = null;
     if (readerToCancel) {
-      void readerToCancel.cancel().catch(() => {});
+      // Unsubscribing can race with an already-aborted response stream; safe to ignore cancel errors.
+      void readerToCancel.cancel().catch(() => undefined);
     }
     activeController?.abort("sse_unsubscribed");
     loopController.abort("sse_unsubscribed");

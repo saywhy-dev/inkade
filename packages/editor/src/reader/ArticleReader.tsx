@@ -7,7 +7,6 @@ import {
   type BridgeSessionRecord,
   type DocumentHighlight,
   type DocumentRecord,
-  extractToc,
   type HighlightComment,
   type HighlightId,
   type ReaderFontFamilyPref,
@@ -15,15 +14,11 @@ import {
   type ReaderMeasurePref,
   type ReaderTypographyPrefs,
   type Space,
-  stripLeadingDuplicateTitle,
-  stripMarkdownSpeakerNotes,
-  type ThreadBindingId,
   type TocEntry,
   type ViewQueryResponse,
 } from "@inkade/core";
 import { cn, useResolvedTheme } from "@inkade/ui";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DEFAULT_TYPOGRAPHY_PREFS } from "../core/TypographyPopover.tsx";
+import type React from "react";
 import {
   MarginaliaOverlay,
   type MarginaliaDeliveryReceipt,
@@ -36,11 +31,13 @@ import type {
   ArticleReaderHighlightActions,
   ArticleReaderNavigationActions,
 } from "./article-reader/reader-actions.ts";
-import { computeReadingStats, type ReaderWorkspaceDoc } from "./article-reader/reader-dom-helpers.ts";
+import type { ReaderWorkspaceDoc } from "./article-reader/reader-dom-helpers.ts";
+import { closestHtmlElement } from "./article-reader/reader-utils.ts";
 import { ReaderAgentUpdateBanner, ReaderHeader } from "./article-reader/ReaderHeader.tsx";
 import { ReaderSelectionToolbar } from "./article-reader/ReaderSelectionToolbar.tsx";
 import { ReaderTocRail } from "./article-reader/ReaderTocRail.tsx";
-import { useReaderInteractions } from "./article-reader/use-reader-interactions.ts";
+import type { useReaderInteractions } from "./article-reader/use-reader-interactions.ts";
+import { useArticleReaderController } from "./article-reader/useArticleReaderController.ts";
 
 export type {
   ArticleReaderAgentActions,
@@ -167,126 +164,6 @@ function ReaderMarginaliaSlot({
   );
 }
 
-function useArticleReaderController(props: ArticleReaderProps) {
-  const {
-    document: doc,
-    toc: tocProp,
-    workspaceDocs = EMPTY_WORKSPACE_DOCS,
-    spaces = EMPTY_SPACES,
-    highlights = EMPTY_HIGHLIGHTS,
-    bindings = EMPTY_BINDINGS,
-    activeHighlightId: controlledActiveHighlightId,
-    enableKeyboardNav = true,
-    showToc = true,
-    typographyPrefs: typographyPrefsProp,
-    onChangeTypographyPrefs,
-    readerFont: readerFontProp,
-    readerFontSize: readerFontSizeProp,
-    readerMeasure: readerMeasureProp,
-    highlightActions,
-    agentActions,
-    navigationActions,
-  } = props;
-
-  const rootRef = useRef<HTMLDivElement>(null);
-  const proseRef = useRef<HTMLDivElement>(null);
-  const progressBarRef = useRef<HTMLDivElement>(null);
-  const [uncontrolledPrefs, setUncontrolledPrefs] = useState<ReaderTypographyPrefs>(DEFAULT_TYPOGRAPHY_PREFS);
-  const prefs = typographyPrefsProp ?? uncontrolledPrefs;
-  const activeFontFamily = readerFontProp ?? prefs.fontFamily;
-  const activeFontSize = readerFontSizeProp ?? prefs.fontSize;
-  const activeMeasure = readerMeasureProp ?? prefs.measure;
-
-  const renderedMarkdown = useMemo(
-    () => stripLeadingDuplicateTitle(stripMarkdownSpeakerNotes(doc.contentMarkdown), doc.title),
-    [doc.contentMarkdown, doc.title],
-  );
-  const readingStats = useMemo(() => computeReadingStats(doc.contentMarkdown), [doc.contentMarkdown]);
-  const toc = useMemo(() => tocProp ?? extractToc(renderedMarkdown), [tocProp, renderedMarkdown]);
-  const docsByKey = useMemo(() => {
-    const map = new Map<string, ReaderWorkspaceDoc>();
-    for (const item of workspaceDocs) {
-      map.set(item.id.toLowerCase(), item);
-      map.set(item.slug.toLowerCase(), item);
-      map.set(item.title.toLowerCase(), item);
-    }
-    return map;
-  }, [workspaceDocs]);
-  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const bindingById = useMemo(() => new Map<ThreadBindingId, AdeThreadBinding>(bindings.map((b) => [b.id, b])), [bindings]);
-
-  const updatePrefs = (patch: Partial<ReaderTypographyPrefs>): void => {
-    const next: ReaderTypographyPrefs = {
-      fontFamily: patch.fontFamily ?? activeFontFamily,
-      measure: patch.measure ?? activeMeasure,
-      fontSize: patch.fontSize ?? prefs.fontSize,
-      paper: patch.paper ?? prefs.paper,
-    };
-    if (!typographyPrefsProp) setUncontrolledPrefs(next);
-    onChangeTypographyPrefs?.(next);
-  };
-
-  const interactions = useReaderInteractions({
-    docId: doc.id,
-    docTitle: doc.title,
-    contentMarkdown: doc.contentMarkdown,
-    renderedMarkdown,
-    toc,
-    showToc,
-    highlights,
-    bindings,
-    prefs,
-    enableKeyboardNav,
-    rootRef,
-    proseRef,
-    progressBarRef,
-    onCreateHighlight: highlightActions?.onCreate,
-    onAskAgent: agentActions?.onAskAgent,
-    onCopyQuoteLink: navigationActions?.onCopyQuoteLink,
-  });
-
-  const onSelectionQuoteChangeRef = useRef(highlightActions?.onSelectionQuoteChange);
-  onSelectionQuoteChangeRef.current = highlightActions?.onSelectionQuoteChange;
-  useEffect(() => {
-    onSelectionQuoteChangeRef.current?.(interactions.selectionState?.anchor.quote ?? null);
-  }, [interactions.selectionState?.anchor.quote]);
-
-  useEffect(() => {
-    if (controlledActiveHighlightId === undefined) return;
-    interactions.setActiveHighlightId(controlledActiveHighlightId);
-    if (controlledActiveHighlightId) interactions.handleJumpToHighlight(controlledActiveHighlightId);
-  }, [controlledActiveHighlightId, interactions]);
-
-  const bindingByIdRef = useRef(bindingById);
-  bindingByIdRef.current = bindingById;
-  const onOpenBindingRef = useRef(agentActions?.onOpenBinding);
-  onOpenBindingRef.current = agentActions?.onOpenBinding;
-  const handleOpenBindingById = useCallback((id: string) => {
-    if (!id.trim()) return;
-    const found = bindingByIdRef.current.get(asThreadBindingId(id));
-    if (found) onOpenBindingRef.current?.(found);
-  }, []);
-
-  return {
-    rootRef,
-    proseRef,
-    progressBarRef,
-    prefs,
-    activeFontFamily,
-    activeFontSize,
-    activeMeasure,
-    renderedMarkdown,
-    readingStats,
-    toc,
-    docsByKey,
-    spaceById,
-    bindingById,
-    updatePrefs,
-    interactions,
-    handleOpenBindingById,
-  };
-}
-
 export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
   const {
     document: doc,
@@ -361,7 +238,10 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
           <div
             className="relative min-w-0 max-w-full"
             onClick={(e) => {
-              const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>("mark[data-highlight-id], mark[data-binding-id]");
+              const targetEl = closestHtmlElement(
+                e.target,
+                "mark[data-highlight-id], mark[data-binding-id]",
+              );
               if (!targetEl) return;
               const hlId = targetEl.getAttribute("data-highlight-id");
               if (hlId?.trim()) {
@@ -379,9 +259,7 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
             onKeyUp={interactions.updateSelectionToolbar}
             onMouseLeave={() => interactions.setHoveredHighlightId(null)}
             onMouseOver={(e) => {
-              const targetEl = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-                "mark[data-highlight-id]",
-              );
+              const targetEl = closestHtmlElement(e.target, "mark[data-highlight-id]");
               const hlId = targetEl?.getAttribute("data-highlight-id")?.trim();
               const nextId = hlId ? asHighlightId(hlId) : null;
               interactions.setHoveredHighlightId((prev) => (prev === nextId ? prev : nextId));
@@ -389,9 +267,23 @@ export function ArticleReader(props: ArticleReaderProps): React.ReactElement {
             onMouseUp={interactions.updateSelectionToolbar}
             ref={ctrl.proseRef}
           >
-            {interactions.selectionState &&
-              (highlightActions?.onCreate || agentActions?.onAskAgent || navigationActions?.onExcerptToDaily || navigationActions?.onCopyQuoteLink) && (
-                <ReaderSelectionToolbar docTitle={doc.title} noteColor={interactions.noteColor} noteComposerOpen={interactions.noteComposerOpen} noteInput={interactions.noteInput} onAskAgent={agentActions?.onAskAgent} onClose={() => { interactions.setNoteComposerOpen(false); interactions.setSelectionState(null); }} onCopyQuote={interactions.handleCopyQuote} onCreateHighlight={highlightActions?.onCreate} onExcerptToDaily={navigationActions?.onExcerptToDaily} onNoteColorChange={interactions.setNoteColor} onNoteComposerOpenChange={interactions.setNoteComposerOpen} onNoteInputChange={interactions.setNoteInput} selectionState={interactions.selectionState} />
+            {interactions.overlayState &&
+              (highlightActions?.onCreate ||
+                agentActions?.onAskAgent ||
+                navigationActions?.onExcerptToDaily ||
+                navigationActions?.onCopyQuoteLink) && (
+                <ReaderSelectionToolbar
+                  docTitle={doc.title}
+                  onAskAgent={agentActions?.onAskAgent}
+                  onClose={interactions.closeOverlay}
+                  onCopyQuote={interactions.handleCopyQuote}
+                  onCreateHighlight={highlightActions?.onCreate}
+                  onExcerptToDaily={navigationActions?.onExcerptToDaily}
+                  onNoteColorChange={interactions.setNoteColor}
+                  onNoteInputChange={interactions.setNoteInput}
+                  onToggleComposer={interactions.toggleComposer}
+                  overlayState={interactions.overlayState}
+                />
               )}
             <div className="inkade-prose min-w-0 max-w-full" data-font={ctrl.activeFontFamily} data-measure={ctrl.activeMeasure} data-paper={paperMode === "sepia" ? "sepia" : undefined} data-size={ctrl.activeFontSize}>
               <MemoizedMarkdownProse bindings={bindings} docsByKey={ctrl.docsByKey} embeddedViewSnapshots={embeddedViewSnapshots} onCreateMissingDoc={navigationActions?.onCreateMissingDoc} onIssueArtifactTicket={artifactActions?.onIssueArtifactTicket} onOpenBinding={agentActions?.onOpenBinding} onOpenBindingById={ctrl.handleOpenBindingById} onOpenDocument={navigationActions?.onOpenDocument} onOpenSecuritySettings={navigationActions?.onOpenSecuritySettings} onOpenWikilink={navigationActions?.onOpenWikilink} onQueryInkadeView={artifactActions?.onQueryInkadeView} onSubmitArtifactComment={artifactActions?.onSubmitArtifactComment} paperMode={paperMode} renderedMarkdown={ctrl.renderedMarkdown} spaceById={ctrl.spaceById} spaces={spaces} theme={theme} workspaceDocs={workspaceDocs} />
