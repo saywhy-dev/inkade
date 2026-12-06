@@ -1,5 +1,10 @@
 import Image from "@tiptap/extension-image";
 import { ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readOptionalStringAttr,
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { ImageNodeView } from "../node-views/ImageNodeView.tsx";
 import type { ImageAlignPreset, ImageWidthPreset } from "../types.ts";
 
@@ -75,29 +80,21 @@ export const InkadeImageExtension = Image.extend({
   },
 
   parseMarkdown(token, helpers) {
-    const extra = token as {
-      href?: unknown;
-      title?: unknown;
-      text?: unknown;
-      widthPreset?: unknown;
-      align?: unknown;
-    };
-    const rawText = typeof extra.text === "string" ? extra.text : "";
-    const alt = rawText.replace(/\\([\\[\]])/g, "$1");
+    const alt = readTokenString(token, "text").replace(/\\([\\[\]])/g, "$1");
+    const rawTitle = readTokenString(token, "title");
     return helpers.createNode("image", {
-      src: typeof extra.href === "string" ? extra.href : "",
-      title: typeof extra.title === "string" ? extra.title : undefined,
+      src: readTokenString(token, "href"),
+      title: rawTitle || undefined,
       alt,
-      widthPreset: normalizeWidth(extra.widthPreset),
-      align: normalizeAlign(extra.align),
+      widthPreset: normalizeWidth(readTokenString(token, "widthPreset", "full")),
+      align: normalizeAlign(readTokenString(token, "align", "center")),
     });
   },
 
   renderMarkdown(node) {
-    const src = String(node.attrs?.src ?? "");
-    const rawAlt = String(node.attrs?.alt ?? "");
-    const escapedAlt = rawAlt.replace(/([\\[\]])/g, "\\$1");
-    const title = String(node.attrs?.title ?? "");
+    const src = readStringAttr(node.attrs, "src");
+    const escapedAlt = readStringAttr(node.attrs, "alt").replace(/([\\[\]])/g, "\\$1");
+    const title = readOptionalStringAttr(node.attrs, "title") ?? "";
     const escapedTitle = title ? ` "${title.replace(/"/g, '\\"')}"` : "";
     const widthPreset = normalizeWidth(node.attrs?.widthPreset);
     const align = normalizeAlign(node.attrs?.align);

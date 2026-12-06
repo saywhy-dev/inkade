@@ -1,33 +1,30 @@
-import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
-import FileHandler from "@tiptap/extension-file-handler";
-import Link from "@tiptap/extension-link";
-import Placeholder from "@tiptap/extension-placeholder";
+import { FileHandler } from "@tiptap/extension-file-handler";
 import { TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-table";
-import TaskList from "@tiptap/extension-task-list";
-import Typography from "@tiptap/extension-typography";
-import { Markdown } from "@tiptap/markdown";
+import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
 import type { Extensions } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import type React from "react";
 import type * as Y from "yjs";
+import {
+  ARTICLE_TYPOGRAPHY_EXTENSION,
+  createInkadeBaseExtensions,
+} from "../../core/extensions/create-base-extensions.ts";
 import { InkadeYjsCollaborationExtension } from "../../core/yjs-prosemirror.ts";
+import { WikilinkNodeView } from "../node-views/WikilinkNodeView.tsx";
 import { AdeThreadChipExtension } from "./ade-thread-chip-extension.tsx";
 import { InkadeCalloutExtension } from "./callout.ts";
 import { InkadeCodeBlockExtension } from "./code-block.ts";
 import { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
-import { InkadeHighlightMark } from "./highlight.ts";
 import { InkadeHighlightsDecorationExtension } from "./highlights-decoration.ts";
 import { InkadeImageExtension } from "./image.ts";
 import { InkadeArtifactExtension } from "./inkade-artifact.ts";
 import { InkadePendingExtension } from "./inkade-pending.ts";
 import { InkadeViewExtension } from "./inkade-view.ts";
-import { InkadeMarkdownPasteExtension } from "../../composer/InkadeSmartPasteExtension.ts";
 import { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./math.ts";
 import { InkadeNodeRangeExtension } from "./node-range.ts";
 import { InkadeSpeakerNoteExtension } from "./speaker-note.ts";
-import { InkadeTaskItem } from "./task-item.ts";
 import { InkadeToggleExtension } from "./toggle.ts";
-import { InkadeWikilinkExtension } from "./wikilink.ts";
+
+export { ARTICLE_TYPOGRAPHY_EXTENSION };
 
 class FocusableTableView extends TableView {
   constructor(
@@ -102,15 +99,6 @@ export interface CreateEditorExtensionsOptions {
   readonly onFilesDroppedOrPasted?: ((files: File[], pos?: number) => void) | undefined;
 }
 
-/**
- * Disable Tiptap's multiplication rule (`/\d+\s?([*x])\s?\d+$/`) because it lacks
- * word boundaries and corrupts alphanumeric IDs (e.g. `mx803x3l`), hex literals (`0x10`),
- * and `@` inline-creation queries into `×`.
- */
-export const ARTICLE_TYPOGRAPHY_EXTENSION = Typography.configure({
-  multiplication: false,
-});
-
 export function createArticleEditorExtensions({
   emptyDocPlaceholder,
   focusedLinePlaceholder,
@@ -125,100 +113,79 @@ export function createArticleEditorExtensions({
   onOpenWikilink,
   onFilesDroppedOrPasted,
 }: CreateEditorExtensionsOptions): Extensions {
-  return [
-    StarterKit.configure({
-      link: false,
-      codeBlock: false,
-      dropcursor: { color: "var(--primary)", width: 2 },
-      ...(yjsFragment ? { undoRedo: false } : {}),
-    }),
-    Link.configure({
-      openOnClick: false,
-      autolink: true,
-      linkOnPaste: true,
-    }),
-    ARTICLE_TYPOGRAPHY_EXTENSION,
-    Placeholder.configure({
-      showOnlyCurrent: true,
-      includeChildren: false,
-      placeholder: ({ editor, node }) => {
-        if (editor.isEmpty) return getEmptyDocPlaceholder?.() ?? emptyDocPlaceholder;
-        if (node.type.name === "paragraph") {
-          return getFocusedLinePlaceholder?.() ?? focusedLinePlaceholder;
-        }
-        return "";
-      },
-    }),
-    TaskList,
-    InkadeTaskItem.configure({
-      nested: true,
-      HTMLAttributes: {
-        "data-type": "taskItem",
-      },
-    }),
-    TableKit.configure({
-      table: {
-        resizable: true,
-        View: FocusableTableView,
-      },
-      tableCell: false,
-      tableHeader: false,
-    }),
-    InkadeTableCell,
-    InkadeTableHeader,
-    InkadeImageExtension,
-    InkadePendingExtension,
-    InkadeViewExtension,
-    InkadeArtifactExtension,
-    InkadeCodeBlockExtension,
-    InkadeNodeRangeExtension.configure({
-      key: "Mod",
-    }),
-    ...(onFilesDroppedOrPasted
-      ? [
-          FileHandler.configure({
-            consumePasteEvent: true,
-            onDrop: (_editor, files, pos) => {
-              if (files.length > 0) {
-                onFilesDroppedOrPasted(files, pos);
-              }
-            },
-            onPaste: (_editor, files) => {
-              if (files.length > 0) {
-                onFilesDroppedOrPasted(files);
-              }
-            },
-          }),
-        ]
-      : []),
-    Markdown,
-    InkadeMarkdownPasteExtension,
-    InkadeCalloutExtension,
-    InkadeToggleExtension,
-    InkadeColumnsExtension,
-    InkadeColumnExtension,
-    InkadeMathBlockExtension,
-    InkadeInlineMathExtension,
-    InkadeSpeakerNoteExtension,
-    AdeThreadChipExtension.configure({
-      onOpenBinding,
-      getBindingById,
-    }),
-    InkadeWikilinkExtension.configure({
-      onOpenWikilink,
-    }),
-    InkadeHighlightMark,
-    ...(getHighlights
-      ? [
-          InkadeHighlightsDecorationExtension.configure({
-            getHighlights,
-            getActiveHighlightId: getActiveHighlightId ?? (() => null),
-            getHoveredHighlightId: getHoveredHighlightId ?? (() => null),
-          }),
-        ]
-      : []),
-    ...(yjsFragment
-      ? [InkadeYjsCollaborationExtension.configure({ fragment: yjsFragment })]
-      : []),
-  ];
+  return createInkadeBaseExtensions({
+    preset: "full",
+    disableUndoRedo: Boolean(yjsFragment),
+    linkOnPaste: true,
+    includeTypography: true,
+    placeholder: ({ editor, node }) => {
+      if (editor.isEmpty) return getEmptyDocPlaceholder?.() ?? emptyDocPlaceholder;
+      if (node.type.name === "paragraph") {
+        return getFocusedLinePlaceholder?.() ?? focusedLinePlaceholder;
+      }
+      return "";
+    },
+    onOpenWikilink,
+    wikilinkNodeView: WikilinkNodeView,
+    extraExtensions: [
+      TableKit.configure({
+        table: {
+          resizable: true,
+          View: FocusableTableView,
+        },
+        tableCell: false,
+        tableHeader: false,
+      }),
+      InkadeTableCell,
+      InkadeTableHeader,
+      InkadeImageExtension,
+      InkadePendingExtension,
+      InkadeViewExtension,
+      InkadeArtifactExtension,
+      InkadeCodeBlockExtension,
+      InkadeNodeRangeExtension.configure({
+        key: "Mod",
+      }),
+      ...(onFilesDroppedOrPasted
+        ? [
+            FileHandler.configure({
+              consumePasteEvent: true,
+              onDrop: (_editor, files, pos) => {
+                if (files.length > 0) {
+                  onFilesDroppedOrPasted(files, pos);
+                }
+              },
+              onPaste: (_editor, files) => {
+                if (files.length > 0) {
+                  onFilesDroppedOrPasted(files);
+                }
+              },
+            }),
+          ]
+        : []),
+      InkadeCalloutExtension,
+      InkadeToggleExtension,
+      InkadeColumnsExtension,
+      InkadeColumnExtension,
+      InkadeMathBlockExtension,
+      InkadeInlineMathExtension,
+      InkadeSpeakerNoteExtension,
+      AdeThreadChipExtension.configure({
+        onOpenBinding,
+        getBindingById,
+      }),
+      ...(getHighlights
+        ? [
+            InkadeHighlightsDecorationExtension.configure({
+              getHighlights,
+              getActiveHighlightId: getActiveHighlightId ?? (() => null),
+              getHoveredHighlightId: getHoveredHighlightId ?? (() => null),
+            }),
+          ]
+        : []),
+      ...(yjsFragment
+        ? [InkadeYjsCollaborationExtension.configure({ fragment: yjsFragment })]
+        : []),
+    ],
+  });
 }

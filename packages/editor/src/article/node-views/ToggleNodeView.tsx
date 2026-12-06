@@ -5,9 +5,9 @@ import { Selection } from "@tiptap/pm/state";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import type React from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cn, GridDisclosure } from "@inkade/ui";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function ToggleNodeView({
   editor,
@@ -18,14 +18,18 @@ export function ToggleNodeView({
   const { t } = useInkadeTranslation();
   const { readOnly } = useEditorSurface();
   const attrOpen = node.attrs?.open !== false;
-  const [localOpen, setLocalOpen] = useState(attrOpen);
+  const [readOnlyOverride, setReadOnlyOverride] = useState<{
+    readonly baseOpen: boolean;
+    readonly open: boolean;
+  } | null>(null);
   const summaryInputRef = useRef<HTMLInputElement>(null);
   const didCheckAutoFocusRef = useRef(false);
 
-  useEffect(() => {
-    setLocalOpen(attrOpen);
-  }, [attrOpen]);
-  const isOpen = readOnly ? localOpen : attrOpen;
+  const isOpen = readOnly
+    ? readOnlyOverride?.baseOpen === attrOpen
+      ? readOnlyOverride.open
+      : attrOpen
+    : attrOpen;
   const summary = String(node.attrs?.summary ?? "");
 
   // Auto-focus the summary input synchronously when a fresh empty Toggle block is inserted interactively
@@ -55,7 +59,7 @@ export function ToggleNodeView({
 
   const toggleOpenState = (): void => {
     if (readOnly) {
-      setLocalOpen((prev) => !prev);
+      setReadOnlyOverride({ baseOpen: attrOpen, open: !isOpen });
       return;
     }
     updateAttributes({ open: !isOpen });

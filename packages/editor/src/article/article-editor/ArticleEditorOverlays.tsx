@@ -1,0 +1,151 @@
+"use client";
+
+import type { DocumentId, HighlightColor, SelectionAnchor } from "@inkade/core";
+import type { Editor } from "@tiptap/react";
+import type React from "react";
+import { EditorMarqueeSelection } from "../EditorMarqueeSelection.tsx";
+import {
+  AdeInlineActionMenu,
+  type AdeInlineActionMenuProps,
+  type AdeInlineActionSelection,
+} from "../menus/AdeInlineActionMenu.tsx";
+import { EditorBubbleMenu } from "../menus/EditorBubbleMenu.tsx";
+import { EditorContextMenu, type EditorContextMenuState } from "../menus/EditorContextMenu.tsx";
+import { EditorDragHandle } from "../menus/EditorDragHandle.tsx";
+import { LinkBubblePopover } from "../menus/LinkBubblePopover.tsx";
+import { TableFloatingToolbar } from "../menus/TableFloatingToolbar.tsx";
+import { TriggerCommandMenu } from "../menus/TriggerCommandMenu.tsx";
+import type { TriggerCandidate, TriggerMatch } from "../types.ts";
+
+export interface ArticleEditorOverlaysProps {
+  readonly editor: Editor;
+  readonly docTitle: string;
+  readonly editorSurfaceRef: React.RefObject<HTMLDivElement | null>;
+  readonly isMarqueeDragging: boolean;
+  readonly creatingMentionDoc: boolean;
+  readonly triggerMatch: TriggerMatch | null;
+  readonly activeTriggerItems: readonly TriggerCandidate[];
+  readonly triggerSelectedIdx: number;
+  readonly aiSelectionRange: AdeInlineActionSelection | null;
+  readonly contextMenuState: EditorContextMenuState | null;
+  readonly onDraggingChange: (dragging: boolean) => void;
+  readonly onOpenAiMenu: () => void;
+  readonly onCloseAiMenu: () => void;
+  readonly onCloseContextMenu: () => void;
+  readonly onHoverTriggerIndex: (index: number) => void;
+  readonly onSelectTriggerIndex: (index: number) => void;
+  readonly onHighlightSelection?: ((input: {
+    readonly quote: string;
+    readonly color: HighlightColor;
+  }) => void) | undefined;
+  readonly onCreateHighlight?: ((input: {
+    readonly quote: string;
+    readonly prefixContext: string;
+    readonly suffixContext: string;
+    readonly color: HighlightColor;
+    readonly noteMarkdown?: string | undefined;
+  }) => void) | undefined;
+  readonly onAskAgent?: ((anchor: SelectionAnchor) => void) | undefined;
+  readonly onExtractBlockToDocument?: ((payload: {
+    readonly markdown: string;
+    readonly titleHint: string;
+    readonly replaceRange?: { readonly from: number; readonly to: number } | undefined;
+  }) => void) | undefined;
+  readonly onDispatchAde?: ((payload: {
+    readonly anchor: SelectionAnchor;
+    readonly instruction?: string | undefined;
+  }) => void) | undefined;
+  readonly onAiRewrite?: AdeInlineActionMenuProps["onAiRewrite"] | undefined;
+  readonly onAiRewriteStream?: AdeInlineActionMenuProps["onAiRewriteStream"] | undefined;
+  readonly onOpenAiSettings?: (() => void) | undefined;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+}
+
+export function ArticleEditorOverlays({
+  editor,
+  docTitle,
+  editorSurfaceRef,
+  isMarqueeDragging,
+  creatingMentionDoc,
+  triggerMatch,
+  activeTriggerItems,
+  triggerSelectedIdx,
+  aiSelectionRange,
+  contextMenuState,
+  onDraggingChange,
+  onOpenAiMenu,
+  onCloseAiMenu,
+  onCloseContextMenu,
+  onHoverTriggerIndex,
+  onSelectTriggerIndex,
+  onHighlightSelection,
+  onCreateHighlight,
+  onAskAgent,
+  onExtractBlockToDocument,
+  onDispatchAde,
+  onAiRewrite,
+  onAiRewriteStream,
+  onOpenAiSettings,
+  onOpenDocument,
+  onOpenWikilink,
+}: ArticleEditorOverlaysProps): React.ReactElement {
+  return (
+    <>
+      <EditorMarqueeSelection
+        editor={editor}
+        onDraggingChange={onDraggingChange}
+        surfaceRef={editorSurfaceRef}
+      />
+      <EditorDragHandle
+        editor={editor}
+        onExtractBlockToDocument={onExtractBlockToDocument}
+      />
+      <EditorBubbleMenu
+        disabled={aiSelectionRange !== null || isMarqueeDragging}
+        editor={editor}
+        onAskAgent={onAskAgent}
+        onCreateHighlight={onCreateHighlight}
+        onExtractBlockToDocument={onExtractBlockToDocument}
+        onHighlightSelection={onHighlightSelection}
+        onOpenAiMenu={onOpenAiMenu}
+      />
+      <LinkBubblePopover disabled={aiSelectionRange !== null} editor={editor} />
+      <TableFloatingToolbar disabled={aiSelectionRange !== null} editor={editor} />
+
+      {triggerMatch && (
+        <TriggerCommandMenu
+          creatingMentionDoc={creatingMentionDoc}
+          editor={editor}
+          items={activeTriggerItems}
+          onHoverIndex={onHoverTriggerIndex}
+          onSelectIndex={onSelectTriggerIndex}
+          selectedIdx={triggerSelectedIdx}
+          triggerMatch={triggerMatch}
+        />
+      )}
+
+      {aiSelectionRange && (
+        <AdeInlineActionMenu
+          docTitle={docTitle}
+          editor={editor}
+          onAiRewrite={onAiRewrite}
+          onAiRewriteStream={onAiRewriteStream}
+          onClose={onCloseAiMenu}
+          onDispatchAde={onDispatchAde}
+          onOpenAiSettings={onOpenAiSettings}
+          selectionRange={aiSelectionRange}
+        />
+      )}
+
+      <EditorContextMenu
+        editor={editor}
+        menuState={contextMenuState}
+        onClose={onCloseContextMenu}
+        onExtractBlockToDocument={onExtractBlockToDocument}
+        onOpenDocument={onOpenDocument}
+        onOpenWikilink={onOpenWikilink}
+      />
+    </>
+  );
+}

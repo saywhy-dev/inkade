@@ -8,7 +8,6 @@ export const InkadeNodeRangeExtension = NodeRange.extend({
   addOptions() {
     return {
       ...this.parent?.(),
-      depth: undefined,
       key: "Mod" as const,
     };
   },

@@ -1,14 +1,15 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
-import type { GfmCalloutKind } from "../../markdown/syntax.ts";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
+import {
+  GFM_CALLOUT_BLOCK_REGEX,
+  GFM_CALLOUT_LINE_START_REGEX,
+  normalizeCalloutKind,
+  type GfmCalloutKind,
+} from "../../markdown/block-specs.ts";
 import { CalloutNodeView } from "../node-views/CalloutNodeView.tsx";
-
-function normalizeCalloutKind(raw: unknown): GfmCalloutKind {
-  const lower = (typeof raw === "string" ? raw : "note").toLowerCase();
-  if (lower === "tip" || lower === "important" || lower === "warning" || lower === "caution") {
-    return lower;
-  }
-  return "note";
-}
 
 export const InkadeCalloutExtension = Node.create({
   name: "inkadeCallout",
@@ -56,13 +57,10 @@ export const InkadeCalloutExtension = Node.create({
     name: "inkadeCallout",
     level: "block",
     start(src: string) {
-      return src.search(/^>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/im);
+      return src.search(GFM_CALLOUT_LINE_START_REGEX);
     },
     tokenize(src: string, _tokens, helpers) {
-      const match =
-        /^(>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]([^\n]*)(?:\n>[ \t]?[^\n]*)*)(?:\n+|$)/i.exec(
-          src,
-        );
+      const match = GFM_CALLOUT_BLOCK_REGEX.exec(src);
       if (!match || !match[1]) return undefined;
       const kind = normalizeCalloutKind(match[2]);
       const title = (match[3] ?? "").trim();
@@ -82,10 +80,8 @@ export const InkadeCalloutExtension = Node.create({
   },
 
   parseMarkdown(token, helpers) {
-    const kind = normalizeCalloutKind((token as { kind?: string }).kind);
-    const title = typeof (token as { title?: unknown }).title === "string"
-      ? (token as { title: string }).title
-      : "";
+    const kind = normalizeCalloutKind(readTokenString(token, "kind", "note"));
+    const title = readTokenString(token, "title");
     const parsedChildren = helpers.parseChildren(token.tokens ?? []);
     return helpers.createNode(
       "inkadeCallout",
@@ -95,8 +91,8 @@ export const InkadeCalloutExtension = Node.create({
   },
 
   renderMarkdown(node, h) {
-    const kind = normalizeCalloutKind(node.attrs?.kind).toUpperCase();
-    const title = typeof node.attrs?.title === "string" ? node.attrs.title.trim() : "";
+    const kind = normalizeCalloutKind(readStringAttr(node.attrs, "kind", "note")).toUpperCase();
+    const title = readStringAttr(node.attrs, "title").trim();
     const header = title ? `> [!${kind}] ${title}` : `> [!${kind}]`;
     const inner = h.renderChildren(node, "\n\n").trim();
     if (!inner) return header;

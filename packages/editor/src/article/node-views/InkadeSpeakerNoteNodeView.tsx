@@ -8,7 +8,7 @@ import type React from "react";
 import { Button } from "@inkade/ui";
 import { RichMarkdownComposer } from "../../composer/RichMarkdownComposer.tsx";
 import { InkadeRichText } from "../../render/InkadeRichText.tsx";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function InkadeSpeakerNoteNodeView({
   deleteNode,

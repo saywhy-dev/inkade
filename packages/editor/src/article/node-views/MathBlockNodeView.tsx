@@ -9,7 +9,7 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import { Button, cn, GridDisclosure, SigmaIcon, Textarea } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function MathBlockNodeView({
   deleteNode,

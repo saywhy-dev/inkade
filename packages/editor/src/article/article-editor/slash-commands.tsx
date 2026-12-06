@@ -1,5 +1,4 @@
 import { extractToc, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
-import type { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
@@ -27,28 +26,50 @@ import {
   Heading3Icon,
   SigmaIcon,
 } from "@inkade/ui";
-import type { GfmCalloutKind } from "../../markdown/syntax.ts";
+import type React from "react";
+import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import {
-  computeMentionDateCandidates,
-  sanitizeSerializedMarkdown,
-  scoreSlashCommand,
-} from "../markdown-utils.ts";
-import type {
-  ActiveTriggerItem,
-  BlockRefTriggerItem,
-  MentionTriggerItem,
-} from "../menus/TriggerCommandMenu.tsx";
-import type {
-  MentionDocumentCandidate,
-  SlashCommandItem,
-  TriggerMatch,
-} from "../types.ts";
+  GFM_CALLOUT_SPECS,
+  type CalloutIconId,
+  type GfmCalloutKind,
+} from "../../markdown/block-specs.ts";
+import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
+import type { SlashCommandItem } from "../types.ts";
 
-type ArticleI18nT = ReturnType<typeof useInkadeTranslation>["t"];
+export { computeArticleTriggerItems } from "./article-trigger-candidates.ts";
+
+const CALLOUT_SLASH_META: Readonly<
+  Record<
+    GfmCalloutKind,
+    {
+      readonly slashLabelKey:
+        | "editor.slashCalloutNote"
+        | "editor.slashCalloutTip"
+        | "editor.slashCalloutImportant"
+        | "editor.slashCalloutWarning"
+        | "editor.slashCalloutCaution";
+      readonly keywords: string;
+    }
+  >
+> = {
+  note: { slashLabelKey: "editor.slashCalloutNote", keywords: "callout alert note info" },
+  tip: { slashLabelKey: "editor.slashCalloutTip", keywords: "callout alert tip" },
+  important: { slashLabelKey: "editor.slashCalloutImportant", keywords: "callout alert important" },
+  warning: { slashLabelKey: "editor.slashCalloutWarning", keywords: "callout alert warning" },
+  caution: { slashLabelKey: "editor.slashCalloutCaution", keywords: "callout alert caution danger" },
+};
+
+const CALLOUT_SLASH_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
+  info: <InfoCircleIcon className="size-4 text-info-text" />,
+  lightbulb: <LightbulbIcon className="size-4 text-success-text" />,
+  "danger-circle": <DangerCircleIcon className="size-4 text-violet-600 dark:text-violet-400" />,
+  "danger-triangle": <DangerTriangleIcon className="size-4 text-warning-text" />,
+  "shield-warning": <ShieldWarningIcon className="size-4 text-destructive-text" />,
+};
 
 export interface BuildArticleSlashCommandsOptions {
   readonly editor: Editor;
-  readonly t: ArticleI18nT;
+  readonly t: InkadeTranslate;
   readonly docTitle: string;
   readonly bindings: readonly AdeThreadBinding[];
   readonly onOpenImageDialog: () => void;
@@ -69,17 +90,27 @@ export function buildArticleSlashCommands({
   onInsertBindingChip,
   onDispatchAde,
 }: BuildArticleSlashCommandsOptions): readonly SlashCommandItem[] {
-  const insertCallout = (kind: GfmCalloutKind): void => {
-    editor
-      .chain()
-      .focus()
-      .insertContent({
-        type: "inkadeCallout",
-        attrs: { kind },
-        content: [{ type: "paragraph" }],
-      })
-      .run();
-  };
+  const calloutItems: SlashCommandItem[] = GFM_CALLOUT_SPECS.map((spec) => {
+    const meta = CALLOUT_SLASH_META[spec.kind];
+    return {
+      id: `callout-${spec.kind}`,
+      category: "layout",
+      label: t(meta.slashLabelKey),
+      description: t("editor.slashCalloutDesc"),
+      keywords: meta.keywords,
+      icon: CALLOUT_SLASH_ICONS[spec.iconId],
+      run: () =>
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: "inkadeCallout",
+            attrs: { kind: spec.kind },
+            content: [{ type: "paragraph" }],
+          })
+          .run(),
+    };
+  });
 
   return [
     {
@@ -208,51 +239,7 @@ export function buildArticleSlashCommands({
       run: () =>
         editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
-    {
-      id: "callout-note",
-      category: "layout",
-      label: t("editor.slashCalloutNote"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert note info",
-      icon: <InfoCircleIcon className="size-4 text-info-text" />,
-      run: () => insertCallout("note"),
-    },
-    {
-      id: "callout-tip",
-      category: "layout",
-      label: t("editor.slashCalloutTip"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert tip",
-      icon: <LightbulbIcon className="size-4 text-success-text" />,
-      run: () => insertCallout("tip"),
-    },
-    {
-      id: "callout-important",
-      category: "layout",
-      label: t("editor.slashCalloutImportant"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert important",
-      icon: <DangerCircleIcon className="size-4 text-violet-600 dark:text-violet-400" />,
-      run: () => insertCallout("important"),
-    },
-    {
-      id: "callout-warning",
-      category: "layout",
-      label: t("editor.slashCalloutWarning"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert warning",
-      icon: <DangerTriangleIcon className="size-4 text-warning-text" />,
-      run: () => insertCallout("warning"),
-    },
-    {
-      id: "callout-caution",
-      category: "layout",
-      label: t("editor.slashCalloutCaution"),
-      description: t("editor.slashCalloutDesc"),
-      keywords: "callout alert caution danger",
-      icon: <ShieldWarningIcon className="size-4 text-destructive-text" />,
-      run: () => insertCallout("caution"),
-    },
+    ...calloutItems,
     {
       id: "toggle",
       category: "layout",
@@ -431,131 +418,4 @@ export function extractArticleDocToc(
         ? sanitizeSerializedMarkdown(editor.getMarkdown())
         : sourceDraft;
   return extractToc(currentMd);
-}
-
-export function computeArticleTriggerItems({
-  triggerMatch,
-  slashCommands,
-  mentionCandidates,
-  docId,
-  docTitle,
-  docTocEntries,
-  t,
-}: {
-  readonly triggerMatch: TriggerMatch | null;
-  readonly slashCommands: readonly SlashCommandItem[];
-  readonly mentionCandidates: readonly MentionDocumentCandidate[];
-  readonly docId: string;
-  readonly docTitle: string;
-  readonly docTocEntries: ReturnType<typeof extractToc>;
-  readonly t: ArticleI18nT;
-}): readonly ActiveTriggerItem[] {
-  if (!triggerMatch) return [];
-  const rawQuery = triggerMatch.query.trim();
-  const q = rawQuery.toLowerCase();
-
-  if (triggerMatch.kind === "slash") {
-    if (!q) return slashCommands;
-    return slashCommands
-      .map((item, idx) => ({ item, idx, score: scoreSlashCommand(item, rawQuery) }))
-      .filter((entry) => entry.score >= 0)
-      .sort((a, b) => b.score - a.score || a.idx - b.idx)
-      .map((entry) => entry.item);
-  }
-
-  if (triggerMatch.kind === "wikilink") {
-    return mentionCandidates
-      .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-      .slice(0, 12);
-  }
-
-  if (triggerMatch.kind === "mention") {
-    const effectiveTitle = rawQuery || t("common.untitled");
-    const docItems: MentionTriggerItem[] = mentionCandidates
-      .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-      .slice(0, 8)
-      .map((d) => ({
-        itemKind: "doc",
-        id: d.id,
-        title: d.title,
-        docKind: d.kind,
-      }));
-
-    const datePresets: MentionTriggerItem[] = computeMentionDateCandidates()
-      .map((entry) => {
-        if (entry.id === "date-today") {
-          return {
-            itemKind: "date" as const,
-            id: entry.id,
-            isoDate: entry.isoDate,
-            label: t("editor.mentionDateToday", { date: entry.isoDate }),
-            description: t("editor.mentionDateTodayDesc", { date: entry.isoDate }),
-            keywords: `today 今天 今日 ${entry.isoDate}`,
-          };
-        }
-        if (entry.id === "date-tomorrow") {
-          return {
-            itemKind: "date" as const,
-            id: entry.id,
-            isoDate: entry.isoDate,
-            label: t("editor.mentionDateTomorrow", { date: entry.isoDate }),
-            description: t("editor.mentionDateTomorrowDesc", { date: entry.isoDate }),
-            keywords: `tomorrow 明天 明日 ${entry.isoDate}`,
-          };
-        }
-        return {
-          itemKind: "date" as const,
-          id: entry.id,
-          isoDate: entry.isoDate,
-          label: t("editor.mentionDateNextWeek", { date: entry.isoDate }),
-          description: t("editor.mentionDateNextWeekDesc", { date: entry.isoDate }),
-          keywords: `next monday nextweek 下周一 周一 ${entry.isoDate}`,
-        };
-      })
-      .filter(
-        (item) =>
-          !q ||
-          item.label.toLowerCase().includes(q) ||
-          item.keywords.toLowerCase().includes(q),
-      );
-
-    const quickActions: MentionTriggerItem[] = [
-      {
-        itemKind: "create-doc",
-        id: "create-article",
-        docKind: "article",
-        title: effectiveTitle,
-      },
-      {
-        itemKind: "create-doc",
-        id: "create-outline",
-        docKind: "outline",
-        title: effectiveTitle,
-      },
-      {
-        itemKind: "bind-ade",
-        id: "bind-ade",
-        query: rawQuery,
-      },
-    ];
-    return [...docItems, ...datePresets, ...quickActions];
-  }
-
-  const headingItems: BlockRefTriggerItem[] = docTocEntries
-    .filter((entry) => !q || entry.text.toLowerCase().includes(q))
-    .slice(0, 6)
-    .map((entry) => ({
-      id: `heading:${entry.slug}`,
-      label: `${docTitle}#${entry.slug}`,
-      display: entry.text,
-    }));
-  const docItems: BlockRefTriggerItem[] = mentionCandidates
-    .filter((d) => d.id !== docId && (!q || d.title.toLowerCase().includes(q)))
-    .slice(0, 6)
-    .map((d) => ({
-      id: `doc:${d.id}`,
-      label: d.title,
-      display: d.title,
-    }));
-  return [...headingItems, ...docItems];
 }

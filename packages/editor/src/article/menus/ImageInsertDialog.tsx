@@ -15,7 +15,7 @@ import { GalleryIcon } from "@solar-icons/react/linear/gallery";
 import { UploadIcon } from "@solar-icons/react/linear/upload";
 import type React from "react";
 import { useRef, useState } from "react";
-import { normalizeImageUrl } from "../markdown-utils.ts";
+import { normalizeImageUrl } from "../../core/url-utils.ts";
 
 export interface ImageInsertDialogProps {
   readonly open: boolean;

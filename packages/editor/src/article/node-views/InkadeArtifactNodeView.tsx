@@ -6,7 +6,7 @@ import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-mi
 import type React from "react";
 import { Button } from "@inkade/ui";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function InkadeArtifactNodeView({
   deleteNode,

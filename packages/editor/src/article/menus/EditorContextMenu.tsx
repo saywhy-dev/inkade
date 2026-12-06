@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, safeDecodeUriComponent, type DocumentId } from "@inkade/core";
+import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { EditorPopoverSurface } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -10,7 +10,8 @@ import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
 import { useRef } from "react";
 import { useEventListener } from "usehooks-ts";
-import { normalizeExternalUrl } from "../markdown-utils.ts";
+import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
+import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-utils.ts";
 
 export interface EditorContextMenuState {
   readonly x: number;
@@ -78,13 +79,9 @@ export function EditorContextMenu({
       onClose();
       return;
     }
-    const internalMatch =
-      /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(menuState.href);
-    const internalId = internalMatch
-      ? safeDecodeUriComponent(internalMatch[1] ?? internalMatch[2] ?? "")
-      : null;
-    if (internalId && internalId !== "new" && onOpenDocument) {
-      onOpenDocument(asDocumentId(internalId));
+    const internalId = parseInternalDocumentHref(menuState.href);
+    if (internalId && onOpenDocument) {
+      onOpenDocument(internalId);
       onClose();
       return;
     }
@@ -135,10 +132,9 @@ export function EditorContextMenu({
           onClick={() => {
             const quote = editor.state.doc.textBetween(from, to, "\n").trim();
             if (quote) {
-              const firstLine = (quote.split("\n")[0] ?? "").trim().replace(/^#+\s*/, "");
               onExtractBlockToDocument({
                 markdown: quote,
-                titleHint: firstLine.slice(0, 80),
+                titleHint: deriveExtractedDocTitle(quote),
                 replaceRange: { from, to },
               });
             }

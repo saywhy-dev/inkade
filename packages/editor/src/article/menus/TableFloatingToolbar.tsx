@@ -21,8 +21,9 @@ import { SortFromTopToBottomIcon } from "@solar-icons/react/linear/sort-from-top
 import { TableCellsMergeIcon } from "@solar-icons/react/linear/table-cells-merge";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Separator, Toolbar } from "@inkade/ui";
+import { useCopyFeedback, type InkadeTranslationKey } from "../../core/editor-formatters.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
@@ -47,13 +48,115 @@ export interface TableFloatingToolbarProps {
   readonly disabled?: boolean | undefined;
 }
 
+interface TableActionButtonSpec {
+  readonly id: string;
+  readonly labelKey: InkadeTranslationKey;
+  readonly run: (editor: Editor) => void;
+  readonly icon: React.ReactElement;
+  readonly className?: string | undefined;
+}
+
+const TABLE_TOOLBAR_GROUPS: readonly (readonly TableActionButtonSpec[])[] = [
+  [
+    {
+      id: "addRowBefore",
+      labelKey: "editor.tableAddRowBefore",
+      run: (ed) => ed.chain().focus().addRowBefore().run(),
+      icon: <ArrowUpToLineIcon className="size-3.5" />,
+    },
+    {
+      id: "addRowAfter",
+      labelKey: "editor.tableAddRowAfter",
+      run: (ed) => ed.chain().focus().addRowAfter().run(),
+      icon: <ArrowDownToLineIcon className="size-3.5" />,
+    },
+    {
+      id: "deleteRow",
+      labelKey: "editor.tableDeleteRow",
+      run: (ed) => ed.chain().focus().deleteRow().run(),
+      className: "h-6 px-1.5",
+      icon: (
+        <>
+          <Rows3Icon className="size-3.5 text-muted-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
+        </>
+      ),
+    },
+  ],
+  [
+    {
+      id: "addColBefore",
+      labelKey: "editor.tableAddColBefore",
+      run: (ed) => ed.chain().focus().addColumnBefore().run(),
+      icon: <ArrowLeftToLineIcon className="size-3.5" />,
+    },
+    {
+      id: "addColAfter",
+      labelKey: "editor.tableAddColAfter",
+      run: (ed) => ed.chain().focus().addColumnAfter().run(),
+      icon: <ArrowRightToLineIcon className="size-3.5" />,
+    },
+    {
+      id: "deleteCol",
+      labelKey: "editor.tableDeleteCol",
+      run: (ed) => ed.chain().focus().deleteColumn().run(),
+      className: "px-1.5",
+      icon: (
+        <>
+          <TableCellsMergeIcon className="size-3.5 text-muted-foreground" />
+          <CloseIcon className="size-3 text-destructive-text" />
+        </>
+      ),
+    },
+  ],
+  [
+    {
+      id: "sortAsc",
+      labelKey: "editor.tableSortAsc",
+      run: (ed) => sortTableByActiveColumn(ed, "asc"),
+      icon: <SortFromBottomToTopIcon className="size-3.5" />,
+    },
+    {
+      id: "sortDesc",
+      labelKey: "editor.tableSortDesc",
+      run: (ed) => sortTableByActiveColumn(ed, "desc"),
+      icon: <SortFromTopToBottomIcon className="size-3.5" />,
+    },
+    {
+      id: "alignLeft",
+      labelKey: "editor.tableAlignLeft",
+      run: (ed) => alignActiveTableColumn(ed, "left"),
+      icon: <AlignLeftIcon className="size-3.5" />,
+    },
+    {
+      id: "alignCenter",
+      labelKey: "editor.tableAlignCenter",
+      run: (ed) => alignActiveTableColumn(ed, "center"),
+      icon: <AlignHorizontalCenterIcon className="size-3.5" />,
+    },
+    {
+      id: "alignRight",
+      labelKey: "editor.tableAlignRight",
+      run: (ed) => alignActiveTableColumn(ed, "right"),
+      icon: <AlignRightIcon className="size-3.5" />,
+    },
+    {
+      id: "rowHighlight",
+      labelKey: "editor.tableCellHighlight",
+      run: (ed) => toggleActiveRowHighlight(ed),
+      icon: <HighlighterIcon className="size-3.5" />,
+    },
+  ],
+];
+
 export function TableFloatingToolbar({
   editor,
   disabled = false,
 }: TableFloatingToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [numericStats, setNumericStats] = useState<TableNumericStats | null>(null);
-  const [copiedMode, setCopiedMode] = useState<"markdown" | "csv" | null>(null);
+  const markdownCopy = useCopyFeedback(1500);
+  const csvCopy = useCopyFeedback(1500);
   const scrollTarget = useEditorScrollTarget(editor);
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.table, scrollTarget, !disabled);
 
@@ -140,17 +243,18 @@ export function TableFloatingToolbar({
   }, [editor]);
 
   const handleCopyTable = async (format: "markdown" | "csv"): Promise<void> => {
-    const matrix = extractActiveTableMatrix(editor);
-    if (matrix.length === 0) return;
-    const text = format === "markdown" ? formatMatrixAsGfmMarkdown(matrix) : formatMatrixAsCsv(matrix);
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
+      const matrix = extractActiveTableMatrix(editor);
+      if (matrix.length === 0) return;
+      const text =
+        format === "markdown" ? formatMatrixAsGfmMarkdown(matrix) : formatMatrixAsCsv(matrix);
+      if (format === "markdown") {
+        csvCopy.reset();
+        await markdownCopy.copyText(text);
+      } else {
+        markdownCopy.reset();
+        await csvCopy.copyText(text);
       }
-      setCopiedMode(format);
-      setTimeout(() => {
-        setCopiedMode((prev) => (prev === format ? null : prev));
-      }, 1500);
     } catch {
       // Ignore clipboard failures in restricted browser contexts.
     }
@@ -176,137 +280,25 @@ export function TableFloatingToolbar({
         data-testid="editor-table-toolbar"
         onMouseDown={(e) => e.preventDefault()}
       >
-        <Button
-          aria-label={t("editor.tableAddRowBefore")}
-          onClick={() => editor.chain().focus().addRowBefore().run()}
-          size="icon-xs"
-          title={t("editor.tableAddRowBefore")}
-          type="button"
-          variant="ghost"
-        >
-          <ArrowUpToLineIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableAddRowAfter")}
-          onClick={() => editor.chain().focus().addRowAfter().run()}
-          size="icon-xs"
-          title={t("editor.tableAddRowAfter")}
-          type="button"
-          variant="ghost"
-        >
-          <ArrowDownToLineIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableDeleteRow")}
-          className="h-6 px-1.5"
-          onClick={() => editor.chain().focus().deleteRow().run()}
-          size="xs"
-          title={t("editor.tableDeleteRow")}
-          type="button"
-          variant="ghost"
-        >
-          <Rows3Icon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-text" />
-        </Button>
-
-        <Separator className="mx-0.5 h-4" orientation="vertical" />
-
-        <Button
-          aria-label={t("editor.tableAddColBefore")}
-          onClick={() => editor.chain().focus().addColumnBefore().run()}
-          size="icon-xs"
-          title={t("editor.tableAddColBefore")}
-          type="button"
-          variant="ghost"
-        >
-          <ArrowLeftToLineIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableAddColAfter")}
-          onClick={() => editor.chain().focus().addColumnAfter().run()}
-          size="icon-xs"
-          title={t("editor.tableAddColAfter")}
-          type="button"
-          variant="ghost"
-        >
-          <ArrowRightToLineIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableDeleteCol")}
-          onClick={() => editor.chain().focus().deleteColumn().run()}
-          size="xs"
-          title={t("editor.tableDeleteCol")}
-          type="button"
-          variant="ghost"
-        >
-          <TableCellsMergeIcon className="size-3.5 text-muted-foreground" />
-          <CloseIcon className="size-3 text-destructive-text" />
-        </Button>
-
-        <Separator className="mx-0.5 h-4" orientation="vertical" />
-
-        <Button
-          aria-label={t("editor.tableSortAsc")}
-          onClick={() => sortTableByActiveColumn(editor, "asc")}
-          size="icon-xs"
-          title={t("editor.tableSortAsc")}
-          type="button"
-          variant="ghost"
-        >
-          <SortFromBottomToTopIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableSortDesc")}
-          onClick={() => sortTableByActiveColumn(editor, "desc")}
-          size="icon-xs"
-          title={t("editor.tableSortDesc")}
-          type="button"
-          variant="ghost"
-        >
-          <SortFromTopToBottomIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableAlignLeft")}
-          onClick={() => alignActiveTableColumn(editor, "left")}
-          size="icon-xs"
-          title={t("editor.tableAlignLeft")}
-          type="button"
-          variant="ghost"
-        >
-          <AlignLeftIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableAlignCenter")}
-          onClick={() => alignActiveTableColumn(editor, "center")}
-          size="icon-xs"
-          title={t("editor.tableAlignCenter")}
-          type="button"
-          variant="ghost"
-        >
-          <AlignHorizontalCenterIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableAlignRight")}
-          onClick={() => alignActiveTableColumn(editor, "right")}
-          size="icon-xs"
-          title={t("editor.tableAlignRight")}
-          type="button"
-          variant="ghost"
-        >
-          <AlignRightIcon className="size-3.5" />
-        </Button>
-        <Button
-          aria-label={t("editor.tableCellHighlight")}
-          onClick={() => toggleActiveRowHighlight(editor)}
-          size="icon-xs"
-          title={t("editor.tableCellHighlight")}
-          type="button"
-          variant="ghost"
-        >
-          <HighlighterIcon className="size-3.5" />
-        </Button>
-
-        <Separator className="mx-0.5 h-4" orientation="vertical" />
+        {TABLE_TOOLBAR_GROUPS.map((group, groupIndex) => (
+          <Fragment key={group[0]?.id ?? groupIndex}>
+            {group.map((action) => (
+              <Button
+                aria-label={t(action.labelKey)}
+                className={action.className}
+                key={action.id}
+                onClick={() => action.run(editor)}
+                size={action.className ? "xs" : "icon-xs"}
+                title={t(action.labelKey)}
+                type="button"
+                variant="ghost"
+              >
+                {action.icon}
+              </Button>
+            ))}
+            <Separator className="mx-0.5 h-4" orientation="vertical" />
+          </Fragment>
+        ))}
 
         <Button
           aria-label={t("editor.tableCopyMarkdown")}
@@ -316,7 +308,7 @@ export function TableFloatingToolbar({
           type="button"
           variant="ghost"
         >
-          {copiedMode === "markdown" ? (
+          {markdownCopy.copied ? (
             <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <CopyIcon className="size-3.5" />
@@ -330,7 +322,7 @@ export function TableFloatingToolbar({
           type="button"
           variant="ghost"
         >
-          {copiedMode === "csv" ? (
+          {csvCopy.copied ? (
             <CheckIcon className="size-3.5 text-success-text" />
           ) : (
             <FileSpreadsheetIcon className="size-3.5" />

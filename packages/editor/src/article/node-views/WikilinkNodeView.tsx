@@ -10,9 +10,10 @@ import {
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
+import { findWorkspaceDocByTarget } from "../../core/editor-formatters.ts";
 import { parseWikilinkInner } from "../../markdown/syntax.ts";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
-import { useEditorSurface } from "../context.tsx";
 
 export function WikilinkNodeView({
   node,
@@ -24,17 +25,13 @@ export function WikilinkNodeView({
   const parsed = parseWikilinkInner(target);
   const cleanTarget = parsed?.target ?? (target.split("|")[0]?.split("#")[0]?.trim() ?? target);
   const displayText = parsed?.displayText ?? target;
-  const normalized = cleanTarget.toLowerCase();
 
   const matchedDoc = useMemo(
     () =>
-      workspaceDocs.find(
-        (d) =>
-          d.id.toLowerCase() === normalized ||
-          d.slug.toLowerCase() === normalized ||
-          resolveDocumentDisplayTitle(d, "").toLowerCase() === normalized,
+      findWorkspaceDocByTarget(workspaceDocs, cleanTarget, (d) =>
+        resolveDocumentDisplayTitle(d, ""),
       ),
-    [normalized, workspaceDocs],
+    [cleanTarget, workspaceDocs],
   );
 
   const matchedSpace = useMemo(

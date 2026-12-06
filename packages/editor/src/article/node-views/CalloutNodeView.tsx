@@ -12,16 +12,21 @@ import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
 import { useState } from "react";
 import { cn, GlideHighlight, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import type { GfmCalloutKind } from "../../markdown/syntax.ts";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
+import {
+  GFM_CALLOUT_SPEC_MAP,
+  GFM_CALLOUT_SPECS,
+  normalizeCalloutKind,
+  type CalloutIconId,
+} from "../../markdown/block-specs.ts";
 
-export const CALLOUT_KINDS: readonly GfmCalloutKind[] = [
-  "note",
-  "tip",
-  "important",
-  "warning",
-  "caution",
-];
+const CALLOUT_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
+  info: <InfoCircleIcon className="size-3.5 text-info-text" />,
+  lightbulb: <LightbulbIcon className="size-3.5 text-success-text" />,
+  "danger-circle": <DangerCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
+  "danger-triangle": <DangerTriangleIcon className="size-3.5 text-warning-text" />,
+  "shield-warning": <ShieldWarningIcon className="size-3.5 text-destructive-text" />,
+};
 
 export function CalloutNodeView({
   node,
@@ -30,40 +35,17 @@ export function CalloutNodeView({
   const { t } = useInkadeTranslation();
   const { readOnly } = useEditorSurface();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const kind = (node.attrs?.kind as GfmCalloutKind | undefined) ?? "note";
+  const kind = normalizeCalloutKind(node.attrs?.kind);
+  const spec = GFM_CALLOUT_SPEC_MAP[kind];
   const customTitle = String(node.attrs?.title ?? "").trim();
-
-  const labelMap: Readonly<Record<GfmCalloutKind, string>> = {
-    note: t("reader.calloutNote"),
-    tip: t("reader.calloutTip"),
-    important: t("reader.calloutImportant"),
-    warning: t("reader.calloutWarning"),
-    caution: t("reader.calloutCaution"),
-  };
-  const headingText = customTitle || labelMap[kind];
-
-  const iconMap: Readonly<Record<GfmCalloutKind, React.ReactElement>> = {
-    note: <InfoCircleIcon className="size-3.5 text-info-text" />,
-    tip: <LightbulbIcon className="size-3.5 text-success-text" />,
-    important: <DangerCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
-    warning: <DangerTriangleIcon className="size-3.5 text-warning-text" />,
-    caution: <ShieldWarningIcon className="size-3.5 text-destructive-text" />,
-  };
-
-  const titleClassMap: Readonly<Record<GfmCalloutKind, string>> = {
-    note: "text-info-text",
-    tip: "text-success-text",
-    important: "text-violet-600 dark:text-violet-400",
-    warning: "text-warning-text",
-    caution: "text-destructive-text",
-  };
+  const headingText = customTitle || t(spec.i18nKey);
 
   return (
     <NodeViewWrapper className="inkade-callout my-3" data-callout={kind}>
       <div className="mb-1.5 flex items-center justify-between gap-2" contentEditable={false}>
         {readOnly ? (
-          <div className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", titleClassMap[kind])}>
-            {iconMap[kind]}
+          <div className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", spec.titleClass)}>
+            {CALLOUT_ICONS[spec.iconId]}
             <span>{headingText}</span>
           </div>
         ) : (
@@ -74,13 +56,13 @@ export function CalloutNodeView({
                   aria-label={t("editor.calloutSwitchKindAria")}
                   className={cn(
                     "group/callout-kind inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-xs font-semibold transition-colors hover:bg-background/70",
-                    titleClassMap[kind],
+                    spec.titleClass,
                   )}
                   type="button"
                 />
               }
             >
-              {iconMap[kind]}
+              {CALLOUT_ICONS[spec.iconId]}
               <span>{headingText}</span>
               <AltArrowDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
             </PopoverTrigger>
@@ -90,27 +72,27 @@ export function CalloutNodeView({
                 highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
                 mode="pointer"
               >
-                {CALLOUT_KINDS.map((k) => (
+                {GFM_CALLOUT_SPECS.map((option) => (
                   <button
                     className={cn(
                       "relative z-10 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent/60 in-data-[glide-visible=true]:hover:bg-transparent",
-                      k === kind
+                      option.kind === kind
                         ? "bg-accent/70 text-foreground"
                         : "text-muted-foreground hover:text-foreground",
                     )}
                     data-glide-item
-                    key={k}
+                    key={option.kind}
                     onClick={() => {
-                      updateAttributes({ kind: k });
+                      updateAttributes({ kind: option.kind });
                       setPickerOpen(false);
                     }}
                     type="button"
                   >
                     <span className="inline-flex items-center gap-2">
-                      {iconMap[k]}
-                      <span>{labelMap[k]}</span>
+                      {CALLOUT_ICONS[option.iconId]}
+                      <span>{t(option.i18nKey)}</span>
                     </span>
-                    {k === kind && <CheckIcon className="size-3 text-primary" />}
+                    {option.kind === kind && <CheckIcon className="size-3 text-primary" />}
                   </button>
                 ))}
               </GlideHighlight>

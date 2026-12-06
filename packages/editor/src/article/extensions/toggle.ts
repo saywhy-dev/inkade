@@ -1,5 +1,11 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
-import { maskMarkdownCodeBlocksAndSpans } from "../../markdown/syntax.ts";
+import {
+  readBooleanAttr,
+  readStringAttr,
+  readTokenBoolean,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
+import { maskMarkdownCodeBlocksAndSpans } from "../../markdown/code-mask.ts";
 import { ToggleNodeView } from "../node-views/ToggleNodeView.tsx";
 
 function unescapeSummary(raw: string): string {
@@ -44,8 +50,8 @@ export const InkadeToggleExtension = Node.create({
       "details",
       mergeAttributes(HTMLAttributes, {
         "data-type": "inkade-toggle",
-        "data-summary": String(HTMLAttributes.summary ?? ""),
-        "data-open": HTMLAttributes.open === false ? "false" : "true",
+        "data-summary": readStringAttr(HTMLAttributes, "summary"),
+        "data-open": readBooleanAttr(HTMLAttributes, "open", true) ? "true" : "false",
       }),
       0,
     ];
@@ -108,26 +114,25 @@ export const InkadeToggleExtension = Node.create({
   },
 
   parseMarkdown(token, helpers) {
-    const t = token as { summary?: string; open?: boolean };
     const parsedChildren = helpers.parseChildren(token.tokens ?? []);
     return helpers.createNode(
       "inkadeToggle",
       {
-        summary: String(t.summary ?? ""),
-        open: t.open ?? true,
+        summary: readTokenString(token, "summary"),
+        open: readTokenBoolean(token, "open", true),
       },
       parsedChildren.length > 0 ? parsedChildren : [helpers.createNode("paragraph", {}, [])],
     );
   },
 
   renderMarkdown(node, h) {
-    const rawSummary = String(node.attrs?.summary ?? "");
+    const rawSummary = readStringAttr(node.attrs, "summary");
     const safeSummary = rawSummary
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;");
     const inner = h.renderChildren(node, "\n\n").trim();
-    const openAttr = node.attrs?.open === false ? ' data-open="false"' : "";
+    const openAttr = readBooleanAttr(node.attrs, "open", true) ? "" : ' data-open="false"';
     return `<details${openAttr}>\n<summary>${safeSummary}</summary>\n\n${inner}\n\n</details>`;
   },
 
