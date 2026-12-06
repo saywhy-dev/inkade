@@ -1,12 +1,13 @@
-import type {
-  DocumentId,
-  DocumentSummary,
-  SavedView,
-  SavedViewDisplayMode,
-  SavedViewFilter,
-  SavedViewSortRule,
-  SpaceId,
-  TaskPriority,
+import {
+  stripTagPrefix,
+  type DocumentId,
+  type DocumentSummary,
+  type SavedView,
+  type SavedViewDisplayMode,
+  type SavedViewFilter,
+  type SavedViewSortRule,
+  type SpaceId,
+  type TaskPriority,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -110,7 +111,7 @@ export function useLibraryMutations({
     mutationFn: ({ docId, pinned }: { readonly docId: DocumentId; readonly pinned: boolean }) =>
       client.documents.update(docId, { pinned }),
     onSuccess: (_updated, variables) => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      invalidateDocsQueries();
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
       notifier.success(t("library.pinUpdated"));
     },
@@ -126,7 +127,7 @@ export function useLibraryMutations({
       readonly spaceId: SpaceId;
     }) => client.documents.update(docId, { spaceId: targetSpaceId }),
     onSuccess: (_updated, variables) => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
+      invalidateDocsQueries();
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
       notifier.success(t("document.movedSpace"));
     },
@@ -194,7 +195,7 @@ export function useLibraryMutations({
 
   const bulkAddTagMutation = useMutation({
     mutationFn: async (rawTag: string) => {
-      const cleanTag = rawTag.trim().replace(/^#+/, "");
+      const cleanTag = stripTagPrefix(rawTag);
       if (!cleanTag) return { cleanTag: "", count: 0 };
       const targets = selectedDocs;
       await Promise.all(
@@ -251,7 +252,7 @@ export function useLibraryMutations({
         onClearStudioDoc();
       }
       invalidateDocsQueries();
-      notifier.withUndo?.({
+      notifier.withUndo({
         title: t("library.bulkTrashedToast", { count: ids.length }),
         onUndo: async () => {
           await Promise.all(ids.map((id) => client.documents.restore(id)));

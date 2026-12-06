@@ -7,158 +7,9 @@ import {
   useWorkspaceShellStore,
 } from "../shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
+import { useLibraryStudioNavigation } from "./hooks/useLibraryStudioNavigation.ts";
 import { processLibraryKeyDown } from "./library-keyboard.ts";
 import type { LibraryViewUrlState } from "./types.ts";
-
-function useStudioNavigation({
-  isUrlSearchControlled,
-  urlState,
-  onUrlStateChange,
-  onSelectDocument,
-  setViewMode,
-  isLgUp,
-  selectedDocId,
-  setSelectedDocId,
-  setLocalSelectedDocId,
-  setActiveCursorDocId,
-  studioDocId,
-  setStudioDocId,
-  setSplitDocId,
-}: {
-  readonly isUrlSearchControlled: boolean;
-  readonly urlState?: LibraryViewUrlState | undefined;
-  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
-  readonly onSelectDocument?: ((doc: DocumentSummary) => void) | undefined;
-  readonly setViewMode: (next: LibraryViewMode) => void;
-  readonly isLgUp: boolean;
-  readonly selectedDocId: DocumentId | null;
-  readonly setSelectedDocId: (next: DocumentId | null) => void;
-  readonly setLocalSelectedDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly setActiveCursorDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly studioDocId: DocumentId | null;
-  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly setSplitDocId: (next: DocumentId | null) => void;
-}) {
-  const requestStudioDocChange = useCallback(
-    async (nextDocId: DocumentId | null): Promise<boolean> => {
-      if (studioDocId === nextDocId) return true;
-      const blocker = getUnsavedNavigationBlocker();
-      if (studioDocId !== null && blocker.shouldBlock) {
-        if (isUrlSearchControlled && urlState?.doc !== (nextDocId ?? undefined)) {
-          onUrlStateChange?.({ doc: nextDocId ?? undefined });
-          return false;
-        }
-        if (blocker.options?.onSaveAndLeave) {
-          const saved = await blocker.options.onSaveAndLeave();
-          if (!saved) return false;
-        }
-      }
-      setStudioDocId(nextDocId);
-      setLocalSelectedDocId(nextDocId);
-      if (isUrlSearchControlled) onUrlStateChange?.({ doc: nextDocId ?? undefined });
-      return true;
-    },
-    [isUrlSearchControlled, onUrlStateChange, setLocalSelectedDocId, setStudioDocId, studioDocId, urlState?.doc],
-  );
-
-  const handleCloseStudioDoc = useCallback(() => {
-    void requestStudioDocChange(null);
-  }, [requestStudioDocChange]);
-
-  const handleViewModeChange = (next: LibraryViewMode): void => {
-    const blocker = getUnsavedNavigationBlocker();
-    if (studioDocId !== null && blocker.shouldBlock) {
-      if (isUrlSearchControlled) {
-        onUrlStateChange?.({ view: next, doc: undefined });
-        return;
-      }
-      if (blocker.options?.onSaveAndLeave) {
-        void Promise.resolve(blocker.options.onSaveAndLeave())
-          .then((ok) => {
-            if (!ok) return;
-            setViewMode(next);
-            setStudioDocId(null);
-          })
-          .catch(() => {});
-        return;
-      }
-    }
-    setViewMode(next);
-    if (next !== "list") {
-      setStudioDocId(null);
-      if (isUrlSearchControlled && urlState?.doc) {
-        onUrlStateChange?.({ view: next, doc: undefined });
-      }
-    }
-  };
-
-  const handleSplitFromStudio = useCallback(
-    (doc: DocumentSummary): void => {
-      const primaryDocId = studioDocId ?? selectedDocId;
-      if (primaryDocId && primaryDocId !== doc.id) {
-        if (studioDocId !== primaryDocId) {
-          void requestStudioDocChange(primaryDocId)
-            .then((ok) => {
-              if (ok) setSplitDocId(doc.id);
-            })
-            .catch(() => {});
-        } else {
-          setSplitDocId(doc.id);
-        }
-        return;
-      }
-      useWorkspaceShellStore.getState().openSplitDocument(doc.id);
-      void requestStudioDocChange(doc.id);
-    },
-    [requestStudioDocChange, selectedDocId, setSplitDocId, studioDocId],
-  );
-
-  const handleOpenStudioDoc = useCallback(
-    (doc: DocumentSummary, event?: React.MouseEvent<HTMLElement>): void => {
-      if (event && (event.metaKey || event.ctrlKey) && isLgUp) {
-        const primaryDocId = studioDocId ?? selectedDocId;
-        if (primaryDocId && primaryDocId !== doc.id) {
-          if (studioDocId !== primaryDocId) {
-            void requestStudioDocChange(primaryDocId)
-              .then((ok) => {
-                if (ok) setSplitDocId(doc.id);
-              })
-              .catch(() => {});
-          } else {
-            setSplitDocId(doc.id);
-          }
-          return;
-        }
-        useWorkspaceShellStore.getState().openSplitDocument(doc.id);
-      }
-      setActiveCursorDocId(doc.id);
-      if (onSelectDocument) {
-        setSelectedDocId(doc.id);
-        onSelectDocument(doc);
-        return;
-      }
-      void requestStudioDocChange(doc.id);
-    },
-    [
-      isLgUp,
-      onSelectDocument,
-      requestStudioDocChange,
-      selectedDocId,
-      setActiveCursorDocId,
-      setSelectedDocId,
-      setSplitDocId,
-      studioDocId,
-    ],
-  );
-
-  return {
-    requestStudioDocChange,
-    handleCloseStudioDoc,
-    handleViewModeChange,
-    handleSplitFromStudio,
-    handleOpenStudioDoc,
-  };
-}
 
 /** Manages library document selection, bulk selection, Studio doc-switch interception, and keyboard navigation. */
 export function useLibrarySelection({
@@ -285,7 +136,7 @@ export function useLibrarySelection({
     });
   }, [filteredDocs]);
 
-  const studioNav = useStudioNavigation({
+  const studioNav = useLibraryStudioNavigation({
     isUrlSearchControlled,
     urlState,
     onUrlStateChange,

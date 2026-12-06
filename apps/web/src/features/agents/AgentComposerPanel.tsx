@@ -1,25 +1,12 @@
 "use client";
 
-import {
-  asDocumentId,
-  DEFAULT_HOST_KIND,
-  type AdeKind,
-  type ScopeEffectiveSummary,
-  type Space,
-  normalizeHostKind,
-} from "@inkade/core";
+import { asDocumentId, DEFAULT_HOST_KIND, type AdeKind, type ScopeEffectiveSummary, type Space, normalizeHostKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  RichMarkdownComposer,
-  type RichMarkdownComposerHandle,
-} from "@inkade/editor/composer";
+import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import { useMemo, useRef, useState } from "react";
-import {
-  AgentComposerActionsBar,
-  buildDefaultComposerTemplates,
-} from "./AgentComposerActionsBar.tsx";
+import { AgentComposerActionsBar, buildDefaultComposerTemplates } from "./AgentComposerActionsBar.tsx";
 import {
   AgentComposerMentionPills,
   type AgentComposerSubmitPayload,
@@ -29,10 +16,7 @@ import {
   formatScopeBadgeSummary,
   toEditorComposerDocs,
 } from "./AgentComposerMentionPills.tsx";
-import {
-  AgentComposerCollapsedBanner,
-  AgentComposerTopBar,
-} from "./AgentComposerTopBar.tsx";
+import { AgentComposerCollapsedBanner, AgentComposerTopBar } from "./AgentComposerTopBar.tsx";
 
 export {
   formatScopeBadgeSummary,

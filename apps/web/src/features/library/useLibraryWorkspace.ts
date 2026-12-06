@@ -1,17 +1,19 @@
-import type { AdeThreadBinding, DocumentId, DocumentKind, SavedViewFilter } from "@inkade/core";
+import type { AdeThreadBinding, DocumentId, SavedViewFilter } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeThreadBindings } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
+import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { computeIsSavedViewModified } from "./hooks/saved-view-diff.ts";
 import type { DocumentListViewProps } from "./types.ts";
 import { useLibraryFilters } from "./useLibraryFilters.ts";
 import { useLibraryMutations } from "./useLibraryMutations.ts";
 import { useLibrarySelection } from "./useLibrarySelection.ts";
-import { computeIsSavedViewModified, useLibraryViewState } from "./useLibraryViewState.ts";
+import { useLibraryViewState } from "./useLibraryViewState.ts";
 
 export interface UseLibraryWorkspaceOptions extends DocumentListViewProps {
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
@@ -67,7 +69,11 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     setDisplayPopoverOpen: viewState.setDisplayPopoverOpen,
     scrollToDocIdRef: options.scrollToDocIdRef,
   });
-  resetStudioRef.current = () => selection.setStudioDocId(null);
+  const { setSelectedDocIds, setSelectedDocId, setStudioDocId } = selection;
+
+  useEffect(() => {
+    resetStudioRef.current = () => setStudioDocId(null);
+  }, [setStudioDocId]);
 
   const bindingsQuery = useInkadeThreadBindings({});
   const bindingsByDocId = useMemo(() => {
@@ -140,7 +146,6 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     ],
   );
 
-  const { setSelectedDocIds, setSelectedDocId, setStudioDocId } = selection;
   const clearSelection = useCallback(() => setSelectedDocIds(new Set()), [setSelectedDocIds]);
   const clearSelectedDoc = useCallback(() => setSelectedDocId(null), [setSelectedDocId]);
   const clearStudioDoc = useCallback(() => setStudioDocId(null), [setStudioDocId]);
@@ -169,11 +174,7 @@ export function useLibraryWorkspace(options: UseLibraryWorkspaceOptions) {
     onBulkTagApplied: handleBulkTagApplied,
   });
 
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
+  const kindLabels = useMemo(() => getDocumentKindLabels(t), [t]);
   const showEmptyDailiesPill =
     filters.hiddenEmptyDailyCount > 0 ||
     (viewState.displayOptions.showEmptyDailies && filters.hasEmptyDailyDocs);

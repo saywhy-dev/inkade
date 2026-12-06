@@ -2,9 +2,7 @@ import {
   isDocumentSavedView,
   type LibrarySortField,
   type LibraryViewMode,
-  type SavedView,
   type SavedViewDisplayMode,
-  type SavedViewFilter,
   type SavedViewId,
   type SavedViewSortRule,
   type SortDirection,
@@ -13,17 +11,12 @@ import { useInkadeSavedViews } from "@inkade/sdk/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
+import {
+  extractSavedViewOverrides,
+  type SavedViewOverrides,
+  type ViewPrefsSlice,
+} from "./hooks/saved-view-diff.ts";
 import type { LibraryDisplayOptions, LibraryViewUrlState } from "./types.ts";
-
-type ViewPrefsSlice = {
-  readonly viewMode: LibraryViewMode;
-  readonly sortBy: DocumentSortField;
-  readonly sortDir: SortDirection;
-};
-
-type SavedViewOverrides = {
-  readonly [K in keyof ViewPrefsSlice]?: ViewPrefsSlice[K] | undefined;
-};
 
 interface SavedViewLayoutState {
   readonly boardGroupByField: string | null;
@@ -38,79 +31,6 @@ const EMPTY_LAYOUT: SavedViewLayoutState = {
   tableColumnWidths: null,
   tableSortRules: null,
 };
-
-/** Checks whether the live filter/layout differs from the saved view snapshot. */
-export function computeIsSavedViewModified({
-  activeSavedView,
-  currentViewFilterSnapshot,
-  currentDisplayMode,
-  boardGroupByField,
-  tableVisibleColumns,
-  tableColumnWidths,
-  tableSortRules,
-}: {
-  readonly activeSavedView: SavedView | null;
-  readonly currentViewFilterSnapshot: SavedViewFilter;
-  readonly currentDisplayMode: SavedViewDisplayMode;
-  readonly boardGroupByField: string | null;
-  readonly tableVisibleColumns: readonly string[] | null;
-  readonly tableColumnWidths: Readonly<Record<string, number>> | null;
-  readonly tableSortRules: readonly SavedViewSortRule[] | null;
-}): boolean {
-  if (!activeSavedView) return false;
-  const saved = activeSavedView.filter;
-  return (
-    (saved.spaceId ?? undefined) !== currentViewFilterSnapshot.spaceId ||
-    (saved.kind ?? undefined) !== currentViewFilterSnapshot.kind ||
-    (saved.tag ?? undefined) !== currentViewFilterSnapshot.tag ||
-    Boolean(saved.pinnedOnly) !== Boolean(currentViewFilterSnapshot.pinnedOnly) ||
-    Boolean(saved.unreadOnly) !== Boolean(currentViewFilterSnapshot.unreadOnly) ||
-    (saved.query ?? undefined) !== currentViewFilterSnapshot.query ||
-    saved.viewMode !== currentViewFilterSnapshot.viewMode ||
-    saved.sortBy !== currentViewFilterSnapshot.sortBy ||
-    saved.sortDir !== currentViewFilterSnapshot.sortDir ||
-    activeSavedView.displayMode !== currentDisplayMode ||
-    (activeSavedView.groupByField ?? null) !== boardGroupByField ||
-    JSON.stringify(activeSavedView.visibleColumns ?? null) !==
-      JSON.stringify(tableVisibleColumns) ||
-    JSON.stringify(activeSavedView.columnWidths ?? null) !== JSON.stringify(tableColumnWidths) ||
-    JSON.stringify(activeSavedView.sortRules ?? null) !== JSON.stringify(tableSortRules)
-  );
-}
-
-function extractSavedViewOverrides(
-  activeSavedView: SavedView,
-  onResetStudioDoc?: () => void,
-): SavedViewOverrides {
-  const filter = activeSavedView.filter;
-  const resolvedViewMode = filter.viewMode ?? activeSavedView.displayMode;
-  const next: {
-    viewMode?: LibraryViewMode | undefined;
-    sortBy?: DocumentSortField | undefined;
-    sortDir?: SortDirection | undefined;
-  } = {};
-  if (
-    resolvedViewMode === "list" ||
-    resolvedViewMode === "grid" ||
-    resolvedViewMode === "table" ||
-    resolvedViewMode === "board"
-  ) {
-    next.viewMode = resolvedViewMode;
-    onResetStudioDoc?.();
-  }
-  if (
-    filter.sortBy === "updatedAt" ||
-    filter.sortBy === "createdAt" ||
-    filter.sortBy === "title" ||
-    filter.sortBy === "kind"
-  ) {
-    next.sortBy = filter.sortBy;
-  }
-  if (filter.sortDir === "asc" || filter.sortDir === "desc") {
-    next.sortDir = filter.sortDir;
-  }
-  return next;
-}
 
 /** Manages library view mode, sorting, display options, and saved-view layout overrides via unified resolve/commit. */
 export function useLibraryViewState({
@@ -130,7 +50,10 @@ export function useLibraryViewState({
   const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
   const lastAppliedViewRef = useRef<SavedViewId | null>(null);
   const onResetStudioDocRef = useRef(onResetStudioDoc);
-  onResetStudioDocRef.current = onResetStudioDoc;
+
+  useEffect(() => {
+    onResetStudioDocRef.current = onResetStudioDoc;
+  }, [onResetStudioDoc]);
 
   const isSavedViewSession = Boolean(activeViewId);
   const savedViewsQuery = useInkadeSavedViews({ enabled: isSavedViewSession });
@@ -211,15 +134,6 @@ export function useLibraryViewState({
       commit({ sortBy: field, sortDir: dir }, { sort: field, dir }),
     [commit],
   );
-  const handleToggleColumnSort = (field: DocumentSortField): void => {
-    if (sortBy === field) {
-      applyLibrarySort(field, sortDir === "asc" ? "desc" : "asc");
-      return;
-    }
-    const defaultDir: SortDirection =
-      field === "title" || field === "kind" || field === "space" ? "asc" : "desc";
-    applyLibrarySort(field, defaultDir);
-  };
 
   const updateDisplayOptions = useCallback(
     (patch: Partial<LibraryDisplayOptions>) => {
@@ -282,7 +196,6 @@ export function useLibraryViewState({
     sortDir,
     setSortDir,
     applyLibrarySort,
-    handleToggleColumnSort,
     displayOptions,
     updateDisplayOptions,
     displayPopoverOpen,

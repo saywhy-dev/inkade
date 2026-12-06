@@ -9,15 +9,11 @@ import {
   Button,
   Checkbox,
   cn,
+  OptionalSelect,
   Popover,
   PopoverPopup,
   PopoverTrigger,
   PropertyOptionPill,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
   TableCell,
   TableFooter,
   TableHead,
@@ -37,7 +33,7 @@ import {
 } from "@tanstack/react-table";
 import type React from "react";
 import { SortColumnHeader } from "../LibrarySharedControls.tsx";
-import { sumNumericField } from "../numeric.ts";
+import { sumNumericField } from "./numeric.ts";
 
 export function LibraryTableHeader({
   headerGroups,
@@ -102,30 +98,21 @@ export function LibraryTableToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex items-center gap-1.5">
           <span className="text-xs text-muted-foreground">{t("library.groupByLabel")}</span>
-          <Select<string>
-            onValueChange={(val) => onGroupingChange(!val || val === "__none__" ? [] : [val])}
-            value={grouping[0] ?? "__none__"}
-          >
-            <SelectTrigger className="min-w-24 w-auto" size="sm">
-              <SelectValue>
-                {grouping[0] === "priority"
-                  ? t("library.groupByPriority")
-                  : grouping[0]
-                    ? (groupableSelectFields.find((f) => f.key === grouping[0])?.label ??
-                      grouping[0])
-                    : t("library.groupByNone")}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="__none__">{t("library.groupByNone")}</SelectItem>
-              <SelectItem value="priority">{t("library.groupByPriority")}</SelectItem>
-              {groupableSelectFields.map((field) => (
-                <SelectItem key={field.key} value={field.key}>
-                  {field.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <OptionalSelect<string>
+            ariaLabel={t("library.groupByLabel")}
+            className="min-w-24 w-auto"
+            emptyLabel={t("library.groupByNone")}
+            onValueChange={(val) => onGroupingChange(val ? [val] : [])}
+            options={[
+              { value: "priority", label: t("library.groupByPriority") },
+              ...groupableSelectFields.map((field) => ({
+                value: field.key,
+                label: field.label,
+              })),
+            ]}
+            size="sm"
+            value={grouping[0] ?? null}
+          />
         </div>
         <Popover>
           <PopoverTrigger

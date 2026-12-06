@@ -26,10 +26,13 @@ import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
 import { PinIcon } from "@solar-icons/react/linear/pin";
 import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
 import type React from "react";
-import { TASK_PRIORITY_STYLES } from "../../kanban/task-styles.ts";
+import {
+  formatDocumentPriorityLabel,
+  extractDocPriority,
+} from "../document-presenters.ts";
+import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../../shared/task-presenters.ts";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
 import { extractDisplayProperties } from "../../shell/typed-properties.ts";
-import { DOC_PRIORITY_BADGE_LABELS, extractDocPriority } from "../types.ts";
 
 export function TitleCell({ doc }: { readonly doc: DocumentSummary }): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -144,7 +147,7 @@ export function PriorityCellEditor({
           {docPriority !== "none" && (
             <span className={cn("size-1.5 rounded-full", priorityStyle.dotClass)} />
           )}
-          <span>{DOC_PRIORITY_BADGE_LABELS[docPriority]}</span>
+          <span>{formatDocumentPriorityLabel(doc, null, t)}</span>
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-40" viewportClassName="p-1.5">
           <div className="flex flex-col gap-0.5">
@@ -166,7 +169,7 @@ export function PriorityCellEditor({
                       <span className={cn("size-2 rounded-full", pStyle.dotClass)} />
                     )}
                     <span>
-                      {p === "none" ? t("library.priorityNone") : DOC_PRIORITY_BADGE_LABELS[p]}
+                      {p === "none" ? t("library.priorityNone") : t(getTaskPriorityLabelKey(p, true))}
                     </span>
                   </span>
                   {active && <CheckIcon className="size-3.5 text-primary" />}

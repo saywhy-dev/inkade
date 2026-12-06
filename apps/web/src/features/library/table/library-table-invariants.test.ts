@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { PropertyFieldDefinition } from "@inkade/core";
-import { formatDocumentPriorityLabel } from "../types.ts";
+import { formatDocumentPriorityLabel } from "../document-presenters.ts";
 
 describe("Library table priority SSOT formatter", () => {
   const schemaPriorityField: PropertyFieldDefinition = {
