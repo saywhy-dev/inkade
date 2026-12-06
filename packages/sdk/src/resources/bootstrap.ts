@@ -46,6 +46,7 @@ export interface SetupOwnerResponse {
 
 export interface WhoAmIScopeResponse {
   readonly workspaceId: WorkspaceId;
+  readonly serverInstanceId?: string | undefined;
   readonly principalKind: "token" | "user";
   readonly tokenId: ApiTokenId | null;
   readonly tokenName: string;
