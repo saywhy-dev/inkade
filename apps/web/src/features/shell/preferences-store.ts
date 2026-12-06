@@ -208,7 +208,6 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         },
 
         setHoverPeek: (enabled: boolean) => set({ hoverPeek: enabled }),
-        setYjsOfflineEnabled: (enabled: boolean) => set({ yjsOfflineEnabled: enabled }),
 
         setPaperMode: (next: ReaderPaperModePref) => get().updatePreferences({ reader: { paper: next } }),
         setReaderFont: (next: ReaderFontFamilyPref) =>
@@ -291,7 +290,6 @@ export const usePaperMode = preferencesHooks.usePaperMode;
 export const useReaderFont = preferencesHooks.useReaderFont;
 export const useReaderMeasure = preferencesHooks.useReaderMeasure;
 export const useReaderTypography = preferencesHooks.useReaderTypography;
-export const useYjsOfflineEnabled = preferencesHooks.useYjsOfflineEnabled;
 export const useResolvedColorScheme = preferencesHooks.useResolvedColorScheme;
 export const useSidebarCollapsed = preferencesHooks.useSidebarCollapsed;
 

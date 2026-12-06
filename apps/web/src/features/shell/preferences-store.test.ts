@@ -113,14 +113,12 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(state.shellStyle).toBe(DEFAULT_APPEARANCE_PREFERENCES.shellStyle);
     expect(state.surfaceTheme).toBe(DEFAULT_APPEARANCE_PREFERENCES.surfaceTheme);
     expect(state.accentPreset).toBe(DEFAULT_APPEARANCE_PREFERENCES.accentPreset);
-    expect(state.yjsOfflineEnabled).toBe(true);
 
     state.updatePreferences({
       library: { viewMode: "grid" },
       reader: { measure: "full", paper: "sepia", fontFamily: "serif" },
     });
     state.setShellStyle("flush");
-    state.setYjsOfflineEnabled(false);
 
     const persistedRaw = store.get(USER_PREFERENCES_STORAGE_KEY);
     expect(persistedRaw).toBeDefined();
@@ -130,13 +128,11 @@ describe("apps/web unified Zustand preferences store", () => {
       readonly state?: {
         readonly preferences?: typeof DEFAULT_USER_PREFERENCES;
         readonly shellStyle?: string;
-        readonly yjsOfflineEnabled?: boolean;
       };
     };
     expect(parsed.state?.preferences?.library.viewMode).toBe("grid");
     expect(parsed.state?.preferences?.reader.measure).toBe("full");
     expect(parsed.state?.shellStyle).toBe("flush");
-    expect(parsed.state?.yjsOfflineEnabled).toBe(false);
 
     expect(dataset["shell"]).toBe("flush");
     expect(dataset["paper"]).toBe("sepia");
@@ -178,12 +174,14 @@ describe("apps/web unified Zustand preferences store", () => {
           accentPreset: "broken-accent",
           typesetPreset: "relaxed",
           motionProfile: "reduced-pulse",
+          legacyDeprecatedToggle: false,
         },
       }),
     );
 
     await usePreferencesStore.persist.rehydrate();
     const state = usePreferencesStore.getState();
+    expect(state).not.toHaveProperty("legacyDeprecatedToggle");
 
     expect(state.preferences.library.viewMode).toBe("table");
     expect(state.preferences.library.sortBy).toBe("updatedAt");

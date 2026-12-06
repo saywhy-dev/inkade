@@ -8,7 +8,6 @@ import {
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
-import type * as Y from "yjs";
 import { outlineToProseMirrorDoc, prosemirrorToOutlineBatchOps } from "../outline-diff-ops.ts";
 import { outlineSchema } from "../outline-schema.ts";
 import { reconcileExternalNodesIntoDoc } from "./outline-reconcile.ts";
@@ -37,8 +36,6 @@ export interface UseOutlineSyncCoordinatorOptions {
   readonly rolloverDocDatesById?: ReadonlyMap<DocumentId, string> | undefined;
   readonly focusRootId: OutlineNodeId | null;
   readonly highlightedNodeId?: OutlineNodeId | null | undefined;
-  readonly collaborativeDoc?: Y.Doc | undefined;
-  readonly syncFragmentName: string;
   readonly onCommitFocusRootId?: ((nextId: OutlineNodeId | null, notifyParent: boolean) => void) | undefined;
   readonly isComposingIme?: boolean | undefined;
   readonly syncDebounceMs?: number | undefined;
@@ -48,7 +45,7 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
   const {
     viewRef, editorHostRef, metaSlotsMapRef, lastSyncedNodesRef, flightSyncRef, isApplyingExternalRef,
     latestRef, nodes, bindings, rolloverDocDatesById, focusRootId, highlightedNodeId,
-    collaborativeDoc, syncFragmentName, onCommitFocusRootId, isComposingIme = false, syncDebounceMs,
+    onCommitFocusRootId, isComposingIme = false, syncDebounceMs,
   } = options;
   const scopeEpochRef = useRef<number>(0);
   const docScopeRootRef = useRef<OutlineNodeId | null>(focusRootId);
@@ -198,7 +195,6 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    if (collaborativeDoc && collaborativeDoc.getXmlFragment(syncFragmentName).length > 0) return;
 
     const nodesPropChanged = prevNodesPropRef.current !== nodes;
     prevNodesPropRef.current = nodes;
@@ -299,7 +295,6 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
     requestAnimationFrame(() => syncMetaSlotsState());
   }, [
     applyScopeDocument,
-    collaborativeDoc,
     debouncedSync,
     drainCurrentScopeOps,
     flightSyncRef,
@@ -312,7 +307,6 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
     nodes,
     onCommitFocusRootId,
     rollbackPendingFocusRoot,
-    syncFragmentName,
     syncMetaSlotsState,
     viewRef,
   ]);

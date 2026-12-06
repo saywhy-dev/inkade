@@ -11,7 +11,6 @@ function buildTestExtensions(): Extensions {
   return createArticleEditorExtensions({
     emptyDocPlaceholder: "",
     focusedLinePlaceholder: "",
-    yjsFragment: null,
     getBindingById: () => undefined,
   });
 }

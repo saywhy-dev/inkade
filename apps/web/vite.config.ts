@@ -271,9 +271,7 @@ export default defineConfig({
           }
           if (
             normalized.includes("@tiptap/") ||
-            normalized.includes("node_modules/prosemirror-") ||
-            normalized.includes("node_modules/yjs/") ||
-            normalized.includes("node_modules/y-prosemirror/")
+            normalized.includes("node_modules/prosemirror-")
           ) {
             return "vendor-tiptap";
           }

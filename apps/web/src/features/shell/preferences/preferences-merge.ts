@@ -35,7 +35,6 @@ export function extractPersistedPreferencesSlice(
     typesetPreset: state.typesetPreset,
     motionProfile: state.motionProfile,
     hoverPeek: state.hoverPeek,
-    yjsOfflineEnabled: state.yjsOfflineEnabled,
     sidebarCollapsed: state.sidebarCollapsed,
     paneWidths: state.paneWidths,
   };
@@ -151,10 +150,6 @@ export function mergePersistedPreferencesState(
       ? raw.motionProfile
       : currentState.motionProfile,
     hoverPeek: typeof raw.hoverPeek === "boolean" ? raw.hoverPeek : currentState.hoverPeek,
-    yjsOfflineEnabled:
-      typeof raw.yjsOfflineEnabled === "boolean"
-        ? raw.yjsOfflineEnabled
-        : currentState.yjsOfflineEnabled,
     sidebarCollapsed:
       typeof raw.sidebarCollapsed === "boolean"
         ? raw.sidebarCollapsed

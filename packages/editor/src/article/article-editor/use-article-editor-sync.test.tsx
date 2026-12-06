@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Markdown } from "@tiptap/markdown";
 import { Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { act, useRef } from "react";
+import { act, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import * as Y from "yjs";
 import {
   flushEditorTasks,
   installEditorDomEnv,
+  waitForCondition,
   type EditorDomEnv,
 } from "../../test-utils/dom-env.ts";
+import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
+import { sanitizeSerializedMarkdown } from "../markdown-utils.ts";
 import type { TriggerMatch } from "../types.ts";
 import { useArticleEditorSync, type ArticleMarkdownEmitter } from "./use-article-editor-sync.ts";
 
@@ -25,14 +27,13 @@ interface SyncProbeProps {
   readonly hasVersionConflict?: boolean | undefined;
   readonly isDirty?: boolean | undefined;
   readonly readOnly?: boolean | undefined;
-  readonly yjsFragment?: Y.XmlFragment | null | undefined;
   readonly editor: Editor;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
   readonly onSourceDraft?: ((next: string) => void) | undefined;
   readonly onTriggerCleared?: (() => void) | undefined;
 }
 
-describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & pagehide flush", () => {
+describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay, upload errors & pagehide flush", () => {
   beforeEach(() => {
     domEnv = installEditorDomEnv({ locale: "en-US" });
   });
@@ -92,7 +93,6 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
         mode: "rich",
         sourceDraft: props.incomingMarkdown,
         setSourceDraft: (next) => props.onSourceDraft?.(next),
-        yjsFragment: props.yjsFragment ?? null,
         editor: props.editor,
         onChangeMarkdown: props.onChangeMarkdown,
         onChangeMarkdownRef: onChangeRef,
@@ -197,29 +197,160 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, yjs guard & 
     }
   });
 
-  it("skips markdown setContent overwrites when non-empty yjsFragment owns collaborative state", async () => {
-    const editor = createLiveEditor("Collaborative Yjs text");
-    const ydoc = new Y.Doc();
-    const fragment = ydoc.getXmlFragment("default");
-    const paragraph = new Y.XmlElement("paragraph");
-    paragraph.insert(0, [new Y.XmlText("Live Yjs content")]);
-    fragment.insert(0, [paragraph]);
+  it("replays deferred remote updates with full Markdown formatting once isDirty flips back to false", () => {
+    const localMarkdown = "# Local Title\n\n**v1** local";
+    const remoteMarkdown = "# Remote Title\n\n**v2** *remote*\n\n- bullet one";
+    const editor = createLiveEditor(localMarkdown);
+    const root = createRoot(domEnv!.container);
+    activeRoot = root;
 
-    const mounted = await mountSyncHook({
-      docId: "doc_yjs",
-      docVersion: 1,
-      incomingMarkdown: "Collaborative Yjs text",
-      yjsFragment: fragment,
-      editor,
+    function Harness(props: {
+      readonly docVersion: number;
+      readonly incomingMarkdown: string;
+      readonly serverSyncToken: string;
+      readonly isDirty: boolean;
+    }) {
+      const [sourceDraft, setSourceDraft] = useState(props.incomingMarkdown);
+      const onChangeMarkdownRef = useRef<((md: string) => void) | undefined>(undefined);
+      const lastEmittedMarkdownRef = useRef(props.incomingMarkdown);
+      const markdownEmitterRef = useRef<ArticleMarkdownEmitter | null>(null);
+      const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
+      const triggerMatchRef = useRef<TriggerMatch | null>(null);
+      const [, setTriggerMatch] = useState<TriggerMatch | null>(null);
+      const [, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
+
+      useArticleEditorSync({
+        docId: "doc_1",
+        docVersion: props.docVersion,
+        incomingMarkdown: props.incomingMarkdown,
+        serverSyncToken: props.serverSyncToken,
+        hasVersionConflict: false,
+        isDirty: props.isDirty,
+        readOnly: false,
+        mode: "rich",
+        sourceDraft,
+        setSourceDraft,
+        editor,
+        onChangeMarkdownRef,
+        lastEmittedMarkdownRef,
+        markdownEmitterRef,
+        fileInsertRef,
+        clearTrigger: () => {
+          triggerMatchRef.current = null;
+          setTriggerMatch(null);
+        },
+        triggerMatchRef,
+        setAiSelectionRange,
+      });
+      return <div data-testid="draft">{sourceDraft}</div>;
+    }
+
+    act(() => {
+      root.render(
+        <Harness docVersion={1} incomingMarkdown={localMarkdown} isDirty={false} serverSyncToken="t1" />,
+      );
+    });
+    expect(sanitizeSerializedMarkdown(editor.getMarkdown())).toBe(localMarkdown);
+
+    // While user is dirty, remote v2 arrives -> must NOT overwrite yet
+    act(() => {
+      root.render(
+        <Harness docVersion={2} incomingMarkdown={remoteMarkdown} isDirty={true} serverSyncToken="t2" />,
+      );
+    });
+    expect(sanitizeSerializedMarkdown(editor.getMarkdown())).toBe(localMarkdown);
+
+    // User clears dirty state -> deferred v2 MUST replay with all Markdown structure intact
+    act(() => {
+      root.render(
+        <Harness docVersion={2} incomingMarkdown={remoteMarkdown} isDirty={false} serverSyncToken="t2" />,
+      );
+    });
+    const replayed = sanitizeSerializedMarkdown(editor.getMarkdown());
+    expect(replayed).toContain("# Remote Title");
+    expect(replayed).toContain("**v2**");
+    expect(replayed).toContain("*remote*");
+    expect(replayed).toContain("- bullet one");
+  });
+
+  it("invokes onUploadError with the thrown error and File when onUploadFile rejects", async () => {
+    const root = createRoot(domEnv!.container);
+    activeRoot = root;
+    const uploadErr = new Error("Upload quota exceeded");
+    const failedFile = new domEnv!.window.File(["binary"], "diagram.png", {
+      type: "image/png",
+    });
+    const capturedErrors: Array<{ readonly error: unknown; readonly file: File }> = [];
+    let triggerFileInsert: ((files: File[], pos?: number) => void) | null = null;
+    let latestUploading = false;
+
+    function SyncHarness() {
+      const [sourceDraft, setSourceDraft] = useState("Initial");
+      const onChangeMarkdownRef = useRef<((md: string) => void) | undefined>(undefined);
+      const lastEmittedMarkdownRef = useRef("Initial");
+      const markdownEmitterRef = useRef<ArticleMarkdownEmitter | null>(null);
+      const fileInsertRef = useRef<(files: File[], pos?: number) => void>(() => {});
+      const triggerMatchRef = useRef<TriggerMatch | null>(null);
+      const [, setTriggerMatch] = useState<TriggerMatch | null>(null);
+      const [, setAiSelectionRange] = useState<AdeInlineActionSelection | null>(null);
+
+      const editor = useMemo(() => createLiveEditor("Initial"), []);
+
+      const { uploading } = useArticleEditorSync({
+        docId: "doc_upload_err",
+        docVersion: 1,
+        incomingMarkdown: "Initial",
+        serverSyncToken: 1,
+        hasVersionConflict: false,
+        isDirty: false,
+        readOnly: false,
+        mode: "rich",
+        sourceDraft,
+        setSourceDraft,
+        editor,
+        onUploadFile: () => Promise.reject(uploadErr),
+        onUploadError: (error, file) => {
+          capturedErrors.push({ error, file });
+        },
+        onChangeMarkdownRef,
+        lastEmittedMarkdownRef,
+        markdownEmitterRef,
+        fileInsertRef,
+        clearTrigger: () => {
+          triggerMatchRef.current = null;
+          setTriggerMatch(null);
+        },
+        triggerMatchRef,
+        setAiSelectionRange,
+      });
+
+      latestUploading = uploading;
+      triggerFileInsert = (files, pos) => fileInsertRef.current(files, pos);
+      return null;
+    }
+
+    act(() => {
+      root.render(<SyncHarness />);
     });
 
-    await mounted.render({
-      docVersion: 2,
-      incomingMarkdown: "Stale HTTP markdown snapshot",
-      yjsFragment: fragment,
+    await act(async () => {
+      triggerFileInsert?.([failedFile]);
+      await flushEditorTasks();
     });
+    await waitForCondition(
+      async () => {
+        await act(async () => {
+          await flushEditorTasks();
+        });
+        return capturedErrors.length === 1 && !latestUploading;
+      },
+      { label: "upload error callback settled" },
+    );
 
-    expect(editor.getMarkdown().trim()).toBe("Collaborative Yjs text");
+    expect(capturedErrors).toHaveLength(1);
+    expect(capturedErrors[0]?.error).toBe(uploadErr);
+    expect(capturedErrors[0]?.file).toBe(failedFile);
+    expect(latestUploading).toBe(false);
   });
 
   it("flushes pending debounced edits immediately on window pagehide", async () => {

@@ -128,7 +128,6 @@ export interface AppearancePreferences {
   readonly typesetPreset: TypesetPreset;
   readonly motionProfile: MotionProfile;
   readonly hoverPeek: boolean;
-  readonly yjsOfflineEnabled: boolean;
 }
 
 export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = Object.freeze({
@@ -141,7 +140,6 @@ export const DEFAULT_APPEARANCE_PREFERENCES: AppearancePreferences = Object.free
   typesetPreset: "standard",
   motionProfile: "comfort",
   hoverPeek: true,
-  yjsOfflineEnabled: true,
 });
 
 export function cloneDefaultAppearancePreferences(): AppearancePreferences {
