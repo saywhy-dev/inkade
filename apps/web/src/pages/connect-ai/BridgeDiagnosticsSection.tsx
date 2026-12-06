@@ -6,7 +6,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBridgeSessions, useInkadeConnectStatus } from "@inkade/sdk/react";
 import { Badge, Button } from "@inkade/ui";
-import { CheckCircleIcon, PulseIcon, RefreshIcon } from "@inkade/ui/icons";
+import { PulseIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
@@ -102,63 +102,57 @@ export function BridgeDiagnosticsSection({
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)]">
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-3.5 rounded-2xl border bg-card px-5 py-4 shadow-[var(--shadow-card)] sm:px-6 sm:py-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <PulseIcon className="size-4 text-primary" />
+            <PulseIcon className="size-4 text-muted-foreground" />
             <h2 className="text-sm font-semibold text-foreground">{t("connect.telemetryTitle")}</h2>
-            {statusQuery.data?.ok ? (
-              <Badge size="sm" variant="success">
-                <CheckCircleIcon className="size-3" />
-                {t("connect.statusHealthy")}
-              </Badge>
-            ) : null}
             <Badge size="sm" variant={isLoopbackOrigin ? "secondary" : "warning"}>
               {isLoopbackOrigin ? t("connect.sandboxPostureLoopback") : t("connect.sandboxPostureRemote")}
             </Badge>
           </div>
           <Button loading={statusQuery.isFetching} onClick={() => void pingEndpoint()} size="sm" variant="outline">
-            <RefreshIcon className={statusQuery.isFetching ? "animate-spin" : undefined} />
+            <RefreshIcon className={statusQuery.isFetching ? "size-3.5 animate-spin" : "size-3.5"} />
             <span>{statusQuery.isFetching ? t("connect.pingingAction") : t("connect.pingAction")}</span>
           </Button>
         </div>
 
         {statusQuery.data ? (
-          <div className="grid gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border bg-background p-3">
+          <div className="grid divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-background/70 sm:grid-cols-6 sm:divide-x sm:divide-y-0">
+            <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-3">
               <div className="text-[11px] text-muted-foreground">{t("connect.statEndpoint")}</div>
               <div className="truncate font-mono text-xs font-medium text-foreground">
                 {statusQuery.data.mcpEndpoint}
               </div>
             </div>
-            <div className="rounded-xl border bg-background p-3">
+            <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
               <div className="text-[11px] text-muted-foreground">{t("connect.statTools")}</div>
-              <div className="font-heading text-base font-semibold tabular-nums text-foreground">
+              <div className="font-heading text-sm font-semibold tabular-nums text-foreground">
                 {statusQuery.data.totalTools}
               </div>
             </div>
-            <div className="rounded-xl border bg-background p-3">
+            <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
               <div className="text-[11px] text-muted-foreground">{t("connect.statTokens")}</div>
-              <div className="font-heading text-base font-semibold tabular-nums text-foreground">
+              <div className="font-heading text-sm font-semibold tabular-nums text-foreground">
                 {statusQuery.data.activeTokensCount}
               </div>
             </div>
-            <div className="rounded-xl border bg-background p-3">
+            <div className="flex flex-col gap-0.5 px-3.5 py-2.5 sm:col-span-1">
               <div className="text-[11px] text-muted-foreground">{t("connect.statPacks")}</div>
-              <div className="font-heading text-base font-semibold tabular-nums text-foreground">
+              <div className="font-heading text-sm font-semibold tabular-nums text-foreground">
                 {statusQuery.data.contextPacksCount}
               </div>
             </div>
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
-          {statusQuery.data && statusQuery.data.recentMcpCalls.length > 0 ? (
-            <div className="divide-y rounded-xl border bg-background">
+        {statusQuery.data && statusQuery.data.recentMcpCalls.length > 0 ? (
+          <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+            <h3 className="text-xs font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
+            <div className="divide-y divide-border/60 rounded-xl border border-border/80 bg-background/70">
               {statusQuery.data.recentMcpCalls.map((call) => (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs" key={call.id}>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs" key={call.id}>
                   <div className="flex min-w-0 items-center gap-2">
                     <Badge size="sm" variant={call.decision === "allowed" ? "success" : "destructive"}>
                       {call.decision}
@@ -173,10 +167,13 @@ export function BridgeDiagnosticsSection({
                 </div>
               ))}
             </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">{t("connect.recentCallsEmpty")}</p>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
+            <h3 className="font-medium text-muted-foreground">{t("connect.recentCallsTitle")}</h3>
+            <p className="text-muted-foreground">{t("connect.recentCallsEmpty")}</p>
+          </div>
+        )}
       </section>
 
       <BridgeSessionsSection

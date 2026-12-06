@@ -101,17 +101,18 @@ export function ContextPackSection({
 
   const { draft } = editorState;
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)]">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
+    <section className="flex flex-col gap-5 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <LayersIcon className="size-4 text-primary" />
+            <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
             <span>{t("connect.packsTitle")}</span>
           </h2>
           <p className="text-xs text-muted-foreground">{t("connect.packsDesc")}</p>
         </div>
         {isAdmin ? (
           <Button
+            className="shrink-0"
             onClick={() =>
               setEditorState({ open: true, editingPack: null, draft: EMPTY_CONTEXT_PACK_DRAFT })
             }

@@ -1,6 +1,6 @@
 import type { ContextPack, DocumentId, RenderedContextPack } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, CopyButton, Textarea, cn } from "@inkade/ui";
+import { Badge, CopyButton, cn } from "@inkade/ui";
 import type React from "react";
 
 type RenderedContextPackEntry = RenderedContextPack["breakdown"][number];
@@ -80,7 +80,7 @@ function PackBreakdownList({
           >
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <span className="max-w-44 truncate font-medium text-foreground">{entry.title}</span>
-              <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {t("connect.packTokensShort", { count: entry.tokens })}
               </span>
               {isPinned && <Badge size="sm" variant="default">{t("connect.previewPinnedBadge")}</Badge>}
@@ -94,21 +94,21 @@ function PackBreakdownList({
                 {!isExcluded ? (
                   <>
                     <button
-                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                       onClick={() => onToggleDocMode(pack, entry.docId, "pin")}
                       type="button"
                     >
                       {isPinned ? t("connect.packUnpinDoc") : t("connect.packPinDoc")}
                     </button>
                     <button
-                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                       onClick={() => onToggleDocMode(pack, entry.docId, "summary")}
                       type="button"
                     >
                       {isSummaryOnly ? t("connect.packFullDoc") : t("connect.packSummaryOnlyDoc")}
                     </button>
                     <button
-                      className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive-text"
+                      className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-destructive-text"
                       onClick={() => onToggleDocMode(pack, entry.docId, "exclude")}
                       type="button"
                     >
@@ -117,7 +117,7 @@ function PackBreakdownList({
                   </>
                 ) : (
                   <button
-                    className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-muted"
+                    className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-muted"
                     onClick={() => onToggleDocMode(pack, entry.docId, "restore")}
                     type="button"
                   >
@@ -152,7 +152,7 @@ export function ContextPackPreviewPanel({
 
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border bg-background p-3.5 lg:col-span-3"
+      className="flex flex-col gap-3 rounded-xl border border-border/80 bg-background/70 p-4 lg:col-span-3"
       data-testid="context-pack-preview"
     >
       {isFetching ? <p className="text-xs text-muted-foreground">{t("connect.previewLoading")}</p> : null}
@@ -204,12 +204,12 @@ export function ContextPackPreviewPanel({
                 onToggleDocMode={onToggleDocMode}
                 pack={data.pack}
               />
-              <Textarea
+              <pre
                 aria-label={t("connect.packsTitle")}
-                className="min-h-56 font-mono text-xs"
-                readOnly
-                value={data.renderedMarkdown}
-              />
+                className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-muted/35 px-3.5 py-3 font-mono text-[11px] leading-relaxed text-foreground"
+              >
+                {data.renderedMarkdown}
+              </pre>
             </>
           )}
         </>

@@ -371,7 +371,7 @@ export const zhCNAgent = {
     statPacks: "Context Packs",
     recentCallsTitle: "最近 MCP 活动记录",
     recentCallsEmpty: "暂无 MCP 工具或资源调用记录。",
-    packsTitle: "Context Packs（inkade://pack/{slug}）",
+    packsTitle: "上下文包",
     packsDesc:
       "将「置顶核心文档 + 最近活跃笔记」封装为可复用上下文包，在 BPE Token 预算内按调用方 Scope 实时裁剪返回。",
     newPackBtn: "新建 Context Pack",

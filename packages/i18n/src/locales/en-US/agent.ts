@@ -380,7 +380,7 @@ export const enUSAgent = {
     statPacks: "Context Packs",
     recentCallsTitle: "Recent MCP Activity",
     recentCallsEmpty: "No MCP tool or resource activity recorded yet.",
-    packsTitle: "Context Packs (inkade://pack/{slug})",
+    packsTitle: "Context Packs",
     packsDesc:
       "Bundle pinned documents and recent matching notes into reusable context resources delivered strictly within your BPE token budget and caller TokenScope.",
     newPackBtn: "New Context Pack",

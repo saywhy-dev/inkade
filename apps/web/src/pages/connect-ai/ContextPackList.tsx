@@ -8,7 +8,7 @@ import {
   slugifyContextPackName,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, CopyButton, HoldConfirmButton, cn } from "@inkade/ui";
+import { Button, HoldConfirmButton, cn } from "@inkade/ui";
 import type React from "react";
 
 export interface ContextPackDraft {
@@ -130,15 +130,17 @@ export function ContextPackList({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="flex flex-col gap-2 lg:col-span-2">
+    <div className="flex flex-col gap-2.5 lg:col-span-2">
       {packs.map((pack) => {
         const active = selectedPackSlug === pack.slug;
         const uri = `inkade://pack/${pack.slug}`;
         return (
           <div
             className={cn(
-              "flex flex-col gap-2 rounded-lg border p-3 transition-colors duration-[var(--duration-micro)]",
-              active ? "border-primary bg-primary/5" : "border-border bg-background",
+              "flex flex-col gap-2.5 rounded-xl border p-3.5 transition-[border-color,background-color,box-shadow] duration-[var(--duration-micro)]",
+              active
+                ? "border-primary bg-primary/[0.06] ring-1 ring-primary/25"
+                : "border-border/80 bg-background/70 hover:border-foreground/20 hover:bg-background",
             )}
             key={pack.id}
           >
@@ -148,38 +150,36 @@ export function ContextPackList({
                 onClick={() => onSelectPack(pack.slug)}
                 type="button"
               >
-                <div className="truncate text-xs font-semibold text-foreground">{pack.name}</div>
+                <div className="truncate text-[13px] font-semibold text-foreground">{pack.name}</div>
                 <div className="truncate font-mono text-[11px] text-muted-foreground">{uri}</div>
               </button>
-              <Badge size="sm" variant="secondary">{String(pack.maxTokens)}</Badge>
+              <span
+                className={cn(
+                  "shrink-0 font-mono text-[11px] tabular-nums",
+                  active ? "font-medium text-primary" : "text-muted-foreground",
+                )}
+              >
+                {t("connect.packTokensShort", { count: pack.maxTokens.toLocaleString() })}
+              </span>
             </div>
             {pack.description ? (
-              <p className="text-[11px] text-muted-foreground">{pack.description}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{pack.description}</p>
             ) : null}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <CopyButton
-                copiedLabel={t("connect.copiedUriToast", { uri })}
-                label={t("connect.copyUriBtn")}
-                showLabel
-                size="xs"
-                value={uri}
-                variant="outline"
-              />
-              {isAdmin ? (
-                <>
-                  <Button onClick={() => onEditPack(pack)} size="xs" type="button" variant="ghost">
-                    {t("connect.editPackBtn")}
-                  </Button>
-                  <HoldConfirmButton
-                    holdingLabel={t("connect.deletePackBtn")}
-                    onConfirm={() => onDeletePack(pack.id)}
-                    size="sm"
-                  >
-                    {t("connect.deletePackBtn")}
-                  </HoldConfirmButton>
-                </>
-              ) : null}
-            </div>
+            {isAdmin ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <Button onClick={() => onEditPack(pack)} size="xs" type="button" variant="outline">
+                  {t("connect.editPackBtn")}
+                </Button>
+                <HoldConfirmButton
+                  className="h-6 rounded-md px-2 text-xs sm:h-6"
+                  holdingLabel={t("connect.deletePackBtn")}
+                  onConfirm={() => onDeletePack(pack.id)}
+                  size="sm"
+                >
+                  {t("connect.deletePackBtn")}
+                </HoldConfirmButton>
+              </div>
+            ) : null}
           </div>
         );
       })}
