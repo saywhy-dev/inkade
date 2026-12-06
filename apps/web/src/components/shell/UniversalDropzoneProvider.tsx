@@ -1,4 +1,4 @@
-import { type DocumentId, type Space } from "@inkade/core";
+import type { DocumentId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
@@ -10,7 +10,11 @@ import { FileSendIcon } from "@solar-icons/react/linear/file-send";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import {
+  ingestDroppedFileWithHandlers,
+  resolveDefaultInboxSpaceId,
+} from "../../features/capture/quick-capture-core.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 
 export interface UniversalDropzoneProviderProps {
   readonly spaces: readonly Space[];
@@ -28,8 +32,7 @@ interface DropJobState {
 
 function hasExternalFiles(event: DragEvent): boolean {
   const types = event.dataTransfer?.types;
-  if (!types) return false;
-  return Array.from(types).includes("Files");
+  return types ? Array.from(types).includes("Files") : false;
 }
 
 export function UniversalDropzoneProvider({
@@ -42,86 +45,37 @@ export function UniversalDropzoneProvider({
   const client = useInkadeClient();
   const queryClient = useQueryClient();
   const dragDepthRef = useRef(0);
+  const dismissTimerRef = useRef<number | null>(null);
   const [draggingExternal, setDraggingExternal] = useState(false);
   const [job, setJob] = useState<DropJobState | null>(null);
 
-  const pickInboxSpaceId = useCallback(() => {
-    const active = spaces.filter((s) => s.archivedAt === null);
-    return active.find((s) => s.slug === "inbox")?.id ?? active[0]?.id;
-  }, [spaces]);
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+    };
+  }, []);
 
   const ingestDroppedFile = useCallback(
     async (file: File) => {
-      const lower = file.name.toLowerCase();
-      const mime = (file.type || "").toLowerCase();
-      const targetSpaceId = pickInboxSpaceId();
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+        dismissTimerRef.current = null;
+      }
+      const targetSpaceId = resolveDefaultInboxSpaceId(spaces);
       setJob({ filename: file.name, status: "uploading", file });
 
       try {
-        let createdDocId: DocumentId | null = null;
-        if (mime === "application/pdf" || lower.endsWith(".pdf")) {
-          const res = await client.pdf.upload({
+        const createdDocId = await ingestDroppedFileWithHandlers(
+          {
             file,
-            filename: file.name,
-            ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
-          });
-          createdDocId = res.document.id;
-        } else if (
-          mime.startsWith("audio/") ||
-          /\.(mp3|wav|m4a|webm|ogg)$/i.test(lower)
-        ) {
-          const res = await client.ingestAudio.transcribe({
-            file,
-            filename: file.name,
-            ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
-            target: "clip",
-          });
-          createdDocId = res.document?.id ?? null;
-        } else if (lower.endsWith(".docx")) {
-          const res = await client.documents.importDocx({
-            file,
-            filename: file.name,
-            ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
-          });
-          createdDocId = res.document.id;
-        } else if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|avif)$/i.test(lower)) {
-          if (!targetSpaceId) {
-            throw new Error(t("dropzone.noTargetSpaceError"));
-          }
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const uploaded = await client.attachments.upload({
-            filename: file.name,
-            mimeType: file.type || "image/png",
-            data: bytes,
-          });
-          const title = file.name.replace(/\.[^.]+$/, "").trim() || file.name;
-          const doc = await client.documents.create({
-            spaceId: targetSpaceId,
-            kind: "clip",
-            title,
-            contentMarkdown: `![${file.name}](${uploaded.downloadUrl})\n`,
-            tags: ["image"],
-          });
-          createdDocId = doc.id;
-        } else if (
-          mime.startsWith("text/") ||
-          /\.(md|markdown|txt)$/i.test(lower)
-        ) {
-          if (!targetSpaceId) {
-            throw new Error(t("dropzone.noTargetSpaceError"));
-          }
-          const rawText = await file.text();
-          const title = file.name.replace(/\.(md|markdown|txt)$/i, "").trim() || file.name;
-          const doc = await client.documents.create({
-            spaceId: targetSpaceId,
-            kind: "article",
-            title,
-            contentMarkdown: rawText,
-          });
-          createdDocId = doc.id;
-        } else {
-          throw new Error(t("dropzone.unsupportedTypeError", { filename: file.name }));
-        }
+            client,
+            targetSpaceId,
+            noTargetSpaceError: t("dropzone.noTargetSpaceError"),
+          },
+          t("dropzone.unsupportedTypeError", { filename: file.name }),
+        );
 
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
@@ -129,20 +83,21 @@ export function UniversalDropzoneProvider({
         ]);
 
         setJob({ filename: file.name, status: "done", file });
-        showSuccessToast(t("dropzone.ingestSuccessToast", { filename: file.name }));
+        inkadeNotifier.success(t("dropzone.ingestSuccessToast", { filename: file.name }));
         if (createdDocId) {
           onOpenDocument(createdDocId);
         }
-        window.setTimeout(() => {
+        dismissTimerRef.current = window.setTimeout(() => {
+          dismissTimerRef.current = null;
           setJob((cur) => (cur?.filename === file.name && cur.status === "done" ? null : cur));
         }, 2500);
       } catch (err) {
         const msg = err instanceof Error ? err.message : t("common.unknownError");
         setJob({ filename: file.name, status: "error", errorMessage: msg, file });
-        showErrorToast(t("dropzone.ingestFailedToast", { filename: file.name }), err);
+        inkadeNotifier.error(t("dropzone.ingestFailedToast", { filename: file.name }), err);
       }
     },
-    [client.attachments, client.documents, client.ingestAudio, client.pdf, onOpenDocument, pickInboxSpaceId, queryClient, t],
+    [client, onOpenDocument, queryClient, spaces, t],
   );
 
   useEffect(() => {
@@ -150,7 +105,6 @@ export function UniversalDropzoneProvider({
 
     const onDragEnter = (event: DragEvent) => {
       if (!hasExternalFiles(event)) return;
-      // Let localized dropzones inside inputs/dialogs handle their own drops when focused inside dialogs
       const targetEl = event.target as HTMLElement | null;
       if (targetEl?.closest('[data-testid="quick-capture-dialog"], [role="dialog"]')) return;
       event.preventDefault();
@@ -168,9 +122,7 @@ export function UniversalDropzoneProvider({
     const onDragLeave = (event: DragEvent) => {
       if (!hasExternalFiles(event)) return;
       dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-      if (dragDepthRef.current === 0) {
-        setDraggingExternal(false);
-      }
+      if (dragDepthRef.current === 0) setDraggingExternal(false);
     };
 
     const onDrop = (event: DragEvent) => {
@@ -187,9 +139,7 @@ export function UniversalDropzoneProvider({
       }
       event.preventDefault();
       const firstFile = event.dataTransfer?.files?.[0];
-      if (firstFile) {
-        void ingestDroppedFile(firstFile);
-      }
+      if (firstFile) void ingestDroppedFile(firstFile);
     };
 
     window.addEventListener("dragenter", onDragEnter);
@@ -203,6 +153,19 @@ export function UniversalDropzoneProvider({
       window.removeEventListener("drop", onDrop);
     };
   }, [disabled, ingestDroppedFile]);
+
+  const renderStatusIcon = (): React.ReactElement => {
+    if (job?.status === "uploading") return <Spinner className="size-3.5 shrink-0 text-primary" size="xs" />;
+    if (job?.status === "done") return <CheckCircleIcon className="size-4 shrink-0 text-success-text" />;
+    return <DangerCircleIcon className="size-4 shrink-0 text-destructive-text" />;
+  };
+
+  let statusDescription = "";
+  if (job) {
+    if (job.status === "uploading") statusDescription = t("dropzone.statusIngesting");
+    else if (job.status === "done") statusDescription = t("dropzone.statusDone");
+    else statusDescription = job.errorMessage || t("dropzone.statusFailed");
+  }
 
   return (
     <>
@@ -226,40 +189,17 @@ export function UniversalDropzoneProvider({
           data-testid="universal-dropzone-progress"
           role="status"
         >
-          {job.status === "uploading" ? (
-            <Spinner className="size-3.5 shrink-0 text-primary" size="xs" />
-          ) : job.status === "done" ? (
-            <CheckCircleIcon className="size-4 shrink-0 text-success-text" />
-          ) : (
-            <DangerCircleIcon className="size-4 shrink-0 text-destructive-text" />
-          )}
+          {renderStatusIcon()}
           <div className="min-w-0 flex-1">
             <p className="truncate font-medium text-foreground">{job.filename}</p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {job.status === "uploading"
-                ? t("dropzone.statusIngesting")
-                : job.status === "done"
-                  ? t("dropzone.statusDone")
-                  : job.errorMessage || t("dropzone.statusFailed")}
-            </p>
+            <p className="truncate text-[11px] text-muted-foreground">{statusDescription}</p>
           </div>
           {job.status === "error" && (
-            <Button
-              onClick={() => void ingestDroppedFile(job.file)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
+            <Button onClick={() => void ingestDroppedFile(job.file)} size="xs" type="button" variant="outline">
               {t("common.retry")}
             </Button>
           )}
-          <Button
-            aria-label={t("common.close")}
-            onClick={() => setJob(null)}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button aria-label={t("common.close")} onClick={() => setJob(null)} size="icon-xs" type="button" variant="ghost">
             <CloseIcon className="size-3" />
           </Button>
         </div>
