@@ -1,2 +1,14 @@
 [test]
+preload = ["./scripts/test-preload.ts"]
 pathIgnorePatterns = ["e2e/**"]
+coverageReporter = ["text", "lcov"]
+coveragePathIgnorePatterns = [
+  "**/*.test.*",
+  "**/*.spec.*",
+  "e2e/**",
+  "scripts/**",
+  "**/dist/**",
+  "**/test-utils/**",
+  "**/test-helpers/**",
+  "apps/server/src/test/**",
+]
