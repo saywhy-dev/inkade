@@ -5,7 +5,10 @@ import {
   DEFAULT_HOST_KIND,
   DEFAULT_SERVER_URL,
   type HighlightColor,
+  ICON_PACK_PREFERENCES,
+  isEnumValue,
   normalizeHostKind,
+  UI_SKIN_IDS,
 } from "@inkade/core";
 import { DEFAULT_LOCALE, normalizeInkadeLocale } from "@inkade/i18n";
 import {
@@ -68,8 +71,14 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   autoClosePopupOnClip: false,
   readerTheme: "sepia",
   readerFontSize: CLIPPER_READER_FONT_SIZE.default,
+  readerFontFamily: "sans",
+  readerWidth: "default",
   surfaceTheme: "system",
   accentPreset: "mono",
+  uiSkinId: "inkade",
+  iconPackPreference: "auto",
+  followMainAppAppearance: true,
+  disabledToolbarDomains: [],
   locale: DEFAULT_LOCALE,
   aiProvider: DEFAULT_AI_PROVIDER,
 };
@@ -239,8 +248,36 @@ function sanitizeSettings(
         : DEFAULT_CLIPPER_SETTINGS.autoClosePopupOnClip,
     readerTheme,
     readerFontSize,
+    readerFontFamily:
+      raw.readerFontFamily === "serif" || raw.readerFontFamily === "sans"
+        ? raw.readerFontFamily
+        : DEFAULT_CLIPPER_SETTINGS.readerFontFamily,
+    readerWidth:
+      raw.readerWidth === "narrow" || raw.readerWidth === "default" || raw.readerWidth === "wide"
+        ? raw.readerWidth
+        : DEFAULT_CLIPPER_SETTINGS.readerWidth,
     surfaceTheme,
     accentPreset,
+    uiSkinId: isEnumValue(UI_SKIN_IDS, raw.uiSkinId)
+      ? raw.uiSkinId
+      : DEFAULT_CLIPPER_SETTINGS.uiSkinId,
+    iconPackPreference: isEnumValue(ICON_PACK_PREFERENCES, raw.iconPackPreference)
+      ? raw.iconPackPreference
+      : DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
+    followMainAppAppearance:
+      typeof raw.followMainAppAppearance === "boolean"
+        ? raw.followMainAppAppearance
+        : DEFAULT_CLIPPER_SETTINGS.followMainAppAppearance,
+    disabledToolbarDomains: Array.isArray(raw.disabledToolbarDomains)
+      ? [
+          ...new Set(
+            raw.disabledToolbarDomains
+              .filter((d): d is string => typeof d === "string")
+              .map((d) => d.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        ]
+      : [],
     locale: normalizeInkadeLocale(raw.locale),
     aiProvider: sanitizeAiProvider(raw.aiProvider, localSecrets?.aiApiKey),
   };

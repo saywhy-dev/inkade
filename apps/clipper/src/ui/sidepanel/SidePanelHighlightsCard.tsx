@@ -1,6 +1,7 @@
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Card, Separator, Textarea } from "@inkade/ui/primitives";
+import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
 import { MapPinIcon, TrashIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
@@ -10,6 +11,7 @@ export interface SidePanelHighlightsCardProps {
   readonly highlights: readonly DocumentHighlight[];
   readonly noteDrafts: Readonly<Record<string, string>>;
   readonly noteSaveStates: Readonly<Record<string, NoteSaveState>>;
+  readonly driftedHighlightIds: readonly string[];
   readonly busyHlId: HighlightId | null;
   readonly onUpdateColor: (highlightId: HighlightId, color: HighlightColor) => void;
   readonly onLocate: (highlightId: HighlightId) => void;
@@ -22,6 +24,7 @@ export function SidePanelHighlightsCard({
   highlights,
   noteDrafts,
   noteSaveStates,
+  driftedHighlightIds,
   busyHlId,
   onUpdateColor,
   onLocate,
@@ -39,6 +42,12 @@ export function SidePanelHighlightsCard({
       {highlights.length > 0 ? (
         highlights.map((hl, index) => {
           const saveState = noteSaveStates[hl.id];
+          const isDrifted = driftedHighlightIds.includes(hl.id);
+          let saveStateLabel = "";
+          if (saveState === "saving") saveStateLabel = t("clipper.noteSaving");
+          else if (saveState === "saved") saveStateLabel = t("clipper.noteSaved");
+          else if (saveState === "dirty") saveStateLabel = t("clipper.noteDirty");
+
           return (
             <div className="flex flex-col gap-2" key={hl.id}>
               {index > 0 ? <Separator /> : null}
@@ -50,6 +59,21 @@ export function SidePanelHighlightsCard({
                 />
                 <span className="min-w-0 flex-1">{hl.quote}</span>
               </div>
+              {isDrifted ? (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1">
+                  <Badge className="ink-badge amber" size="sm" variant="outline">
+                    {t("clipper.sidePanelHighlightDriftedBadge")}
+                  </Badge>
+                  <CopyButton
+                    copiedLabel={t("clipper.sidePanelCopied")}
+                    label={t("clipper.sidePanelHighlightCopyQuoteBtn")}
+                    showLabel
+                    size="xs"
+                    value={hl.quote}
+                    variant="outline"
+                  />
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-2">
                 <HighlightColorSelector
                   disabled={busyHlId === hl.id}
@@ -58,14 +82,8 @@ export function SidePanelHighlightsCard({
                   variant="compact"
                 />
                 <div className="flex items-center gap-1.5">
-                  {saveState ? (
-                    <span className="text-[10.5px] text-muted-foreground">
-                      {saveState === "saving"
-                        ? t("clipper.noteSaving")
-                        : saveState === "saved"
-                          ? t("clipper.noteSaved")
-                          : t("clipper.noteDirty")}
-                    </span>
+                  {saveStateLabel ? (
+                    <span className="text-[10.5px] text-muted-foreground">{saveStateLabel}</span>
                   ) : null}
                   <Button
                     aria-label={t("clipper.sidePanelLocateHighlight")}
@@ -88,17 +106,15 @@ export function SidePanelHighlightsCard({
                   </Button>
                 </div>
               </div>
-              <Textarea
-                className="min-h-14"
-                onChange={(e) => onNoteChange(hl.id, e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                    e.preventDefault();
-                    onFlushNoteNow(hl.id);
-                  }
-                }}
-                placeholder={t("clipper.highlightNotePlaceholder")}
-                size="sm"
+              <RichMarkdownComposer
+                ariaLabel={t("clipper.highlightNoteLabel")}
+                maxHeightClassName="max-h-32"
+                minRows={2}
+                onBlur={() => onFlushNoteNow(hl.id)}
+                onChange={(md) => onNoteChange(hl.id, md)}
+                onSubmit={() => onFlushNoteNow(hl.id)}
+                placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
+                preset="inline"
                 value={noteDrafts[hl.id] ?? ""}
               />
             </div>

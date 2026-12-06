@@ -9,10 +9,16 @@ import {
 } from "../../core/connection.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { loadAdeDraft } from "../../shared/storage/popup-draft.ts";
 import { loadClipperSettings } from "../../shared/storage/settings.ts";
+import {
+  loadCachedWorkspaceTags,
+  saveCachedWorkspaceTags,
+} from "../../shared/storage/tag-cache.ts";
 import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
 import {
+  formatErrorMessage,
   getWebExt,
   isRestrictedTabUrl,
   resolveTargetTab,
@@ -20,8 +26,12 @@ import {
 } from "../../shared/webext.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
+import { syncAppearanceFromServer } from "../theme.ts";
 
-export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<string>>) {
+export function useSidePanelContextSync(
+  dirtyNoteIdsRef: MutableRefObject<Set<string>>,
+  flushPendingNotesRef?: MutableRefObject<(() => void) | null>,
+) {
   const { setLocale } = useInkadeLocale();
   const setSettings = useClipperSettingsStore((s) => s.setSettings);
   const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
@@ -40,26 +50,46 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
         setLocale(cfg.locale);
         setSettingsLoaded(true);
 
-        const [queue, storedTemplates] = await Promise.all([
+        const [queue, storedTemplates, cachedTags] = await Promise.all([
           loadOfflineQueueItems(),
           loadStoredClipperTemplates(),
+          loadCachedWorkspaceTags(),
         ]);
         setOfflineQueueSnapshot(queue);
+        if (cachedTags?.tags && useSidePanelStore.getState().tagSuggestions.length === 0) {
+          patch({ tagSuggestions: cachedTags.tags });
+        }
 
         const tab = await resolveTargetTab();
         const urlChanged = Boolean(tab?.url && tab.url !== activeTabUrlRef.current);
+        if (urlChanged) {
+          flushPendingNotesRef?.current?.();
+        }
         activeTabIdRef.current = tab?.id ?? null;
         activeTabUrlRef.current = tab?.url ?? "";
         patch({ activeTab: tab });
 
         if (!tab?.id || isRestrictedTabUrl(tab.url)) {
-          patch({ extracted: null, selection: null, lookup: null });
+          patch({
+            extracted: null,
+            selection: null,
+            lookup: null,
+            connectionStatus: cfg.serverUrl && cfg.token ? useSidePanelStore.getState().connectionStatus : "idle",
+          });
           return;
         }
 
         if (urlChanged) {
           dirtyNoteIdsRef.current.clear();
-          patch({ noteSaveStates: {}, relatedQueryEdited: false });
+          const restoredAdeDraft = tab.url ? await loadAdeDraft(tab.url) : "";
+          patch({
+            noteSaveStates: {},
+            driftedHighlightIds: [],
+            relatedQueryEdited: false,
+            adePrompt: restoredAdeDraft,
+            adeUndoPreviousPrompt: null,
+            selectionHighlightNote: "",
+          });
         }
 
         const templates =
@@ -87,6 +117,7 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
         }
 
         if (cfg.serverUrl && cfg.token && tab.url) {
+          patch({ connectionStatus: "connecting", connectionError: "" });
           try {
             const client = createClipperSdkClient(cfg);
             const spacesEmpty = useSidePanelStore.getState().spaces.length === 0;
@@ -118,23 +149,62 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
                   : undefined;
 
             patch({
+              connectionStatus: "connected",
+              connectionError: "",
               lookup: res,
               noteDrafts: nextDrafts,
+              ...(res.found && res.document
+                ? {
+                    clipTitleDraft: res.document.title,
+                    clipTagsDraft: [...res.document.tags],
+                  }
+                : {}),
               ...(nextSpaces ? { spaces: nextSpaces } : {}),
               ...(fallbackSpaceId ? { spaceId: fallbackSpaceId } : {}),
             });
+
+            void client.workspace
+              .summary()
+              .then((sum) =>
+                saveCachedWorkspaceTags(sum.tags).then(() => patch({ tagSuggestions: sum.tags })),
+              )
+              .catch((err) => {
+                console.warn("[Inkade Clipper] Failed to refresh workspace tags in sidepanel:", err);
+              });
+
+            if (cfg.followMainAppAppearance) {
+              void syncAppearanceFromServer(client, cfg)
+                .then((synced) => {
+                  if (synced.synced) setSettings(synced.settings);
+                })
+                .catch((err) => {
+                  console.warn("[Inkade Clipper] Failed to sync appearance in sidepanel:", err);
+                });
+            }
           } catch (err) {
             console.warn("[Inkade Clipper] Failed to lookup sidepanel URL state:", err);
-            patch({ lookup: null });
+            patch({
+              lookup: null,
+              connectionStatus: "error",
+              connectionError: formatErrorMessage(err),
+            });
           }
         } else {
-          patch({ lookup: null });
+          patch({ lookup: null, connectionStatus: "idle", connectionError: "" });
         }
       } finally {
         patch({ refreshing: false });
       }
     },
-    [dirtyNoteIdsRef, patch, setLocale, setOfflineQueueSnapshot, setSettings, setSettingsLoaded],
+    [
+      dirtyNoteIdsRef,
+      flushPendingNotesRef,
+      patch,
+      setLocale,
+      setOfflineQueueSnapshot,
+      setSettings,
+      setSettingsLoaded,
+    ],
   );
 
   useEffect(() => {
@@ -145,6 +215,7 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
         appendToDaily: cfg.defaultAppendToDaily,
         adeAppendDaily: cfg.defaultAppendToDaily,
         spaceId: cfg.defaultSpaceId,
+        selectionHighlightColor: cfg.highlightColor,
       });
       await refreshContext(cfg);
     })();
@@ -181,8 +252,7 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
         ) {
           void refreshContext(undefined, { lookupOnly: true });
         }
-      }
-      if (msg.type === CLIPPER_MESSAGES.selectionChanged) {
+      } else if (msg.type === CLIPPER_MESSAGES.selectionChanged) {
         if (msg.tabId === undefined || msg.tabId === activeTabIdRef.current) {
           patch({ selection: msg.selection ?? null });
         }
@@ -193,6 +263,7 @@ export function useSidePanelContextSync(dirtyNoteIdsRef: MutableRefObject<Set<st
     ext?.tabs?.onActivated?.addListener(onActivated);
     ext?.tabs?.onUpdated?.addListener(onUpdated);
     ext?.runtime?.onMessage?.addListener(onRuntimeMessage);
+
     return () => {
       ext?.tabs?.onActivated?.removeListener?.(onActivated);
       ext?.tabs?.onUpdated?.removeListener?.(onUpdated);

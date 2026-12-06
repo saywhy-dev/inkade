@@ -16,6 +16,9 @@ export interface TemplateEditorFormValues {
   priority: number;
   triggers: ClipperTemplateTrigger[];
   behavior: ClipperTemplateBehavior;
+  targetSpaceId: string;
+  mirrorImages: boolean;
+  saveHtmlSnapshot: boolean;
   titleTemplate: string;
   tagsTemplate: string;
   contentTemplate: string;
@@ -37,20 +40,30 @@ export function createTemplateEditorSchema(t: ClipperTranslateFn) {
       }),
     ),
     behavior: z.enum(["create", "append-existing", "daily-only"]),
+    targetSpaceId: z.string(),
+    mirrorImages: z.boolean(),
+    saveHtmlSnapshot: z.boolean(),
     titleTemplate: z.string().trim().min(1, t("validation.required")),
     tagsTemplate: z.string(),
     contentTemplate: z.string(),
-    propertiesJson: z.string().refine(
-      (val) => {
-        try {
-          const parsed = JSON.parse(val || "[]") as unknown;
-          return Array.isArray(parsed);
-        } catch {
-          return false;
+    propertiesJson: z.string().superRefine((val, ctx) => {
+      try {
+        const parsed = JSON.parse(val || "[]") as unknown;
+        if (!Array.isArray(parsed)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: t("templateEditor.propertyJsonArrayRequired"),
+          });
         }
-      },
-      { message: t("common.unknownError") },
-    ),
+      } catch (error) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: t("templateEditor.propertyJsonInvalid", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        });
+      }
+    }),
     appendToDaily: z.boolean(),
     dailyLineTemplate: z.string(),
   });
@@ -64,6 +77,9 @@ export function templateToFormValues(tpl: ClipperTemplate): TemplateEditorFormVa
     priority: tpl.priority,
     triggers: [...tpl.triggers],
     behavior: tpl.behavior,
+    targetSpaceId: tpl.targetSpaceId ?? "",
+    mirrorImages: tpl.mirrorImages ?? true,
+    saveHtmlSnapshot: tpl.saveHtmlSnapshot ?? true,
     titleTemplate: tpl.titleTemplate,
     tagsTemplate: tpl.tagsTemplate,
     contentTemplate: tpl.contentTemplate,
@@ -108,6 +124,9 @@ export interface DraftTemplateValues {
       }>
     | undefined;
   behavior?: ClipperTemplateBehavior | undefined;
+  targetSpaceId?: string | undefined;
+  mirrorImages?: boolean | undefined;
+  saveHtmlSnapshot?: boolean | undefined;
   titleTemplate?: string | undefined;
   tagsTemplate?: string | undefined;
   contentTemplate?: string | undefined;
@@ -136,6 +155,9 @@ export function buildDraftTemplateFromValues(
     priority: Number.isFinite(numericPriority) ? numericPriority : 0,
     triggers: cleanedTriggers.map((tr) => ({ type: tr.type, pattern: tr.pattern.trim() })),
     behavior: values.behavior ?? "create",
+    targetSpaceId: values.targetSpaceId?.trim() || undefined,
+    mirrorImages: values.mirrorImages ?? selected.mirrorImages ?? true,
+    saveHtmlSnapshot: values.saveHtmlSnapshot ?? selected.saveHtmlSnapshot ?? true,
     titleTemplate: values.titleTemplate ?? "{{title}}",
     tagsTemplate: values.tagsTemplate ?? "",
     contentTemplate: values.contentTemplate ?? "{{content}}",

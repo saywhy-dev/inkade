@@ -298,16 +298,39 @@ describe("@inkade/clipper shared storage", () => {
         spaceId: asSpaceId("spc_1"),
         highlightNote: "note",
         aiSummary: "summary",
+        personalNote: "my thought",
+        bodyOverride: "",
       },
       FIXED_NOW_MS,
+    );
+    await savePopupDraft(
+      {
+        url: "https://example.com/b",
+        title: "Second Tab Draft",
+        tagsCsv: "c",
+        spaceId: "",
+        highlightNote: "",
+        aiSummary: "",
+        personalNote: "",
+        bodyOverride: "",
+      },
+      FIXED_NOW_MS + 100,
     );
     expect((await loadPopupDraft("https://example.com/a", FIXED_NOW_MS + 10 * 60 * 1000 - 1))?.title).toBe(
       "Draft Title",
     );
+    expect((await loadPopupDraft("https://example.com/b", FIXED_NOW_MS + 1000))?.title).toBe(
+      "Second Tab Draft",
+    );
     expect(await loadPopupDraft("https://example.com/other", FIXED_NOW_MS)).toBeNull();
     expect(await loadPopupDraft("https://example.com/a", FIXED_NOW_MS + 10 * 60 * 1000 + 1)).toBeNull();
-    await clearPopupDraft();
+    await clearPopupDraft("https://example.com/a");
     expect(await loadPopupDraft("https://example.com/a", FIXED_NOW_MS)).toBeNull();
+    expect((await loadPopupDraft("https://example.com/b", FIXED_NOW_MS + 1000))?.title).toBe(
+      "Second Tab Draft",
+    );
+    await clearPopupDraft();
+    expect(await loadPopupDraft("https://example.com/b", FIXED_NOW_MS + 1000)).toBeNull();
 
     activeWebExt.session.store[CLIPPER_POPUP_DRAFT_KEY] = {
       url: "https://example.com/a",

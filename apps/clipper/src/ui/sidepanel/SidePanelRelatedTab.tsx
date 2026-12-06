@@ -2,9 +2,11 @@ import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   CalendarPlusIcon,
+  CloseIcon,
   CornerDownLeftIcon,
   ExternalLinkIcon,
   SearchIcon,
+  SparklesIcon,
 } from "@inkade/ui/icons";
 import {
   Badge,
@@ -51,6 +53,7 @@ export interface SidePanelRelatedTabProps {
   readonly isConfigured: boolean;
   readonly onSearchSubmit: (query: string) => void;
   readonly onAppendDaily: (hit: RelatedHitItem) => void;
+  readonly onCiteInAde: (hit: RelatedHitItem) => void;
   readonly onOpenDoc: (documentId: DocumentId) => void;
 }
 
@@ -58,6 +61,7 @@ export function SidePanelRelatedTab({
   isConfigured,
   onSearchSubmit,
   onAppendDaily,
+  onCiteInAde,
   onOpenDoc,
 }: SidePanelRelatedTabProps) {
   const { t } = useInkadeTranslation();
@@ -97,19 +101,40 @@ export function SidePanelRelatedTab({
         <Input
           className="w-full"
           endAddon={
-            <Button
-              aria-label={t("clipper.sidePanelTabRelated")}
-              disabled={relatedLoading || !isConfigured}
-              size="icon-xs"
-              title={t("clipper.sidePanelTabRelated")}
-              type="submit"
-              variant="ghost"
-            >
-              <CornerDownLeftIcon className="size-3" />
-            </Button>
+            <div className="flex items-center gap-0.5">
+              {displayQuery ? (
+                <Button
+                  aria-label={t("clipper.sidePanelSearchClearAria")}
+                  onClick={() => patch({ relatedQueryEdited: true, relatedQuery: "" })}
+                  size="icon-xs"
+                  title={t("clipper.sidePanelSearchClearAria")}
+                  type="button"
+                  variant="ghost"
+                >
+                  <CloseIcon className="size-3" />
+                </Button>
+              ) : null}
+              <Button
+                aria-label={t("clipper.sidePanelTabRelated")}
+                disabled={relatedLoading || !isConfigured}
+                size="icon-xs"
+                title={t("clipper.sidePanelTabRelated")}
+                type="submit"
+                variant="ghost"
+              >
+                <CornerDownLeftIcon className="size-3" />
+              </Button>
+            </div>
           }
           id="sp-related-query"
           onChange={(e) => patch({ relatedQueryEdited: true, relatedQuery: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              patch({ relatedQueryEdited: true, relatedQuery: "" });
+            }
+          }}
           placeholder={t("clipper.sidePanelRelatedSearchPlaceholder")}
           size="sm"
           startAddon={<SearchIcon className="size-3.5" />}
@@ -117,6 +142,10 @@ export function SidePanelRelatedTab({
           value={displayQuery}
         />
       </form>
+
+      <span className="text-[10.5px] text-muted-foreground">
+        {t("clipper.sidePanelSearchFilterHint")}
+      </span>
 
       <div className="flex flex-wrap items-center gap-1">
         {RELATED_SCOPES.map(({ scope, labelKey }) => {
@@ -172,6 +201,10 @@ export function SidePanelRelatedTab({
                 value={`[[${hit.title}]]`}
                 variant="outline"
               />
+              <Button onClick={() => onCiteInAde(hit)} size="xs" variant="outline">
+                <SparklesIcon className="size-3" />
+                <span>{t("clipper.sidePanelInsertWikilinkToAde")}</span>
+              </Button>
               <Button
                 onClick={() => onAppendDaily(hit)}
                 size="xs"

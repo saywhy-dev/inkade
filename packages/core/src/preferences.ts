@@ -54,6 +54,32 @@ export const UI_DENSITIES = ["comfortable", "compact"] as const;
 export const uiDensitySchema = z.enum(UI_DENSITIES);
 export type UiDensity = (typeof UI_DENSITIES)[number];
 
+export const UI_SKIN_IDS = [
+  "inkade",
+  "minimal",
+  "modern-apple",
+  "linear",
+  "sketch",
+  "cuicui",
+  "mastra",
+  "rig",
+  "xp",
+  "windows-98",
+] as const;
+export const uiSkinIdSchema = z.enum(UI_SKIN_IDS);
+export type UiSkinIdPref = (typeof UI_SKIN_IDS)[number];
+
+export const ICON_PACK_PREFERENCES = [
+  "auto",
+  "solar-linear",
+  "solar-duotone",
+  "lucide",
+  "phosphor",
+  "pixel",
+] as const;
+export const iconPackPreferenceSchema = z.enum(ICON_PACK_PREFERENCES);
+export type IconPackPreferencePref = (typeof ICON_PACK_PREFERENCES)[number];
+
 export interface ReaderTypographyPrefs {
   readonly fontFamily: ReaderFontFamilyPref;
   readonly fontSize: ReaderFontSizePref;
@@ -342,6 +368,21 @@ export const sidebarPreferencesSchema = z.object({
   badgeStyle: sidebarBaseShape.badgeStyle.default("count"),
 });
 
+const appearanceBaseShape = {
+  themePreference: themePreferenceSchema,
+  surfaceTheme: surfaceThemeSchema,
+  accentPreset: accentPresetSchema,
+  uiSkinId: uiSkinIdSchema,
+  iconPackPreference: iconPackPreferenceSchema,
+};
+export const appearanceSectionSchema = z.object({
+  themePreference: appearanceBaseShape.themePreference.default("system"),
+  surfaceTheme: appearanceBaseShape.surfaceTheme.default("light"),
+  accentPreset: appearanceBaseShape.accentPreset.default("mono"),
+  uiSkinId: appearanceBaseShape.uiSkinId.default("inkade"),
+  iconPackPreference: appearanceBaseShape.iconPackPreference.default("auto"),
+});
+
 export const userPreferencesSchema = z.object({
   tasks: tasksPreferencesSchema.default(() => tasksPreferencesSchema.parse({})),
   daily: dailyPreferencesSchema.default(() => dailyPreferencesSchema.parse({})),
@@ -351,6 +392,7 @@ export const userPreferencesSchema = z.object({
   layout: layoutPreferencesSchema.default(() => layoutPreferencesSchema.parse({})),
   reader: readerPreferencesSchema.default(() => readerPreferencesSchema.parse({})),
   sidebar: sidebarPreferencesSchema.default(() => sidebarPreferencesSchema.parse({})),
+  appearance: appearanceSectionSchema.default(() => appearanceSectionSchema.parse({})),
 });
 
 export type UserPreferences = z.infer<typeof userPreferencesSchema>;
@@ -371,6 +413,7 @@ export const userPreferencesPatchSchema = z.object({
   layout: z.object(layoutBaseShape).partial().optional(),
   reader: z.object(readerBaseShape).partial().optional(),
   sidebar: z.object(sidebarBaseShape).partial().optional(),
+  appearance: z.object(appearanceBaseShape).partial().optional(),
 });
 
 export type UserPreferencesPatch = z.infer<typeof userPreferencesPatchSchema>;
@@ -406,6 +449,7 @@ const SECTION_VALIDATORS: Readonly<Record<keyof UserPreferences, Record<string, 
   layout: layoutBaseShape,
   reader: readerBaseShape,
   sidebar: sidebarBaseShape,
+  appearance: appearanceBaseShape,
 };
 
 function stripInvalidFields(
@@ -486,5 +530,6 @@ export function mergeUserPreferences(
       ],
       badgeStyle: patch.sidebar?.badgeStyle ?? base.sidebar.badgeStyle,
     },
+    appearance: mergeDefined(base.appearance, patch.appearance),
   };
 }

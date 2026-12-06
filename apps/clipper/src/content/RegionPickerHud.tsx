@@ -3,6 +3,8 @@ import {
   ArrowLeftDownIcon,
   ArrowUpRightIcon,
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CloseIcon,
   RotateCcwIcon,
 } from "@inkade/ui/icons";
@@ -36,6 +38,8 @@ export function RegionPickerHud({
   hasSelection,
   onExpandParent,
   onShrinkChild,
+  onPrevSibling,
+  onNextSibling,
   onConfirm,
   onRepick,
   onCancel,
@@ -45,6 +49,8 @@ export function RegionPickerHud({
   readonly hasSelection: boolean;
   readonly onExpandParent: () => void;
   readonly onShrinkChild: () => void;
+  readonly onPrevSibling: () => void;
+  readonly onNextSibling: () => void;
   readonly onConfirm: () => void;
   readonly onRepick: () => void;
   readonly onCancel: () => void;
@@ -56,6 +62,8 @@ export function RegionPickerHud({
       {...INKADE_UI_CHROME_PROPS}
       onClick={(e) => e.stopPropagation()}
     >
+      {locked ? <span className="ink-locked-pill">{t("clipper.regionLockedBadge")}</span> : null}
+
       {box ? (
         <span>
           {t(REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ?? "clipper.regionTagBlock")}
@@ -68,6 +76,26 @@ export function RegionPickerHud({
       )}
 
       <div className="ink-toolbar-row">
+        <button
+          aria-label={t("clipper.regionPrevSiblingBtn")}
+          className="ink-btn-sm"
+          disabled={!box}
+          onClick={onPrevSibling}
+          title={t("clipper.regionPrevSiblingBtn")}
+          type="button"
+        >
+          <ChevronLeftIcon size={12} />
+        </button>
+        <button
+          aria-label={t("clipper.regionNextSiblingBtn")}
+          className="ink-btn-sm"
+          disabled={!box}
+          onClick={onNextSibling}
+          title={t("clipper.regionNextSiblingBtn")}
+          type="button"
+        >
+          <ChevronRightIcon size={12} />
+        </button>
         <button
           className="ink-btn-sm"
           disabled={!box}

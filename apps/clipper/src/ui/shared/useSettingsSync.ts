@@ -37,6 +37,12 @@ export function useClipperThemeAndStorageSync(options?: {
   );
 
   useEffect(() => {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = settings.locale;
+    }
+  }, [settings.locale]);
+
+  useEffect(() => {
     const ext = getWebExt();
     if (!ext?.storage?.onChanged) return;
     const onChanged = (changes: Record<string, unknown>, areaName: string) => {

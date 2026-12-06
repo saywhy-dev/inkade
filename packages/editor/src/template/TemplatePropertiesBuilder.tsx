@@ -1,0 +1,270 @@
+"use client";
+
+import { useInkadeTranslation } from "@inkade/i18n";
+import { AlertTriangleIcon, PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import {
+  Button,
+  Input,
+  SegmentedControl,
+  SegmentedControlItem,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  Textarea,
+} from "@inkade/ui/primitives";
+import type React from "react";
+import { useEffect, useMemo, useState } from "react";
+import { LiquidTemplateEditor } from "./LiquidTemplateEditor.tsx";
+import type { TemplateEditorPreset, TemplateVariableSpec } from "./template-catalog.ts";
+
+export type TemplatePropertyType = "text" | "number" | "boolean" | "list" | "date";
+
+export interface TemplatePropertyRow {
+  readonly key: string;
+  readonly value: string;
+  readonly type: TemplatePropertyType;
+}
+
+export interface TemplatePropertiesBuilderProps {
+  /** Serialized JSON array string (e.g. `[{"key":"author","value":"{{author}}","type":"text"}]`). */
+  readonly jsonValue: string;
+  readonly onChangeJson: (nextJson: string) => void;
+  readonly preset?: TemplateEditorPreset | undefined;
+  readonly extraVariables?: readonly TemplateVariableSpec[] | undefined;
+  readonly sampleValues?: Readonly<Record<string, string>> | undefined;
+  readonly disabled?: boolean | undefined;
+}
+
+const PROPERTY_TYPES: readonly TemplatePropertyType[] = [
+  "text",
+  "number",
+  "boolean",
+  "list",
+  "date",
+];
+
+function isValidPropertyType(raw: unknown): raw is TemplatePropertyType {
+  return (
+    raw === "text" ||
+    raw === "number" ||
+    raw === "boolean" ||
+    raw === "list" ||
+    raw === "date"
+  );
+}
+
+export function parseTemplatePropertiesJson(raw: string): {
+  readonly rows: readonly TemplatePropertyRow[];
+  readonly errorKind: "none" | "syntax" | "not-array";
+  readonly errorMessage?: string | undefined;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) return { rows: [], errorKind: "none" };
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) {
+      return { rows: [], errorKind: "not-array" };
+    }
+    const rows: TemplatePropertyRow[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as Record<string, unknown>;
+      rows.push({
+        key: typeof obj.key === "string" ? obj.key : "",
+        value: typeof obj.value === "string" ? obj.value : "",
+        type: isValidPropertyType(obj.type) ? obj.type : "text",
+      });
+    }
+    return { rows, errorKind: "none" };
+  } catch (error) {
+    return {
+      rows: [],
+      errorKind: "syntax",
+      errorMessage: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+export function serializeTemplatePropertiesJson(rows: readonly TemplatePropertyRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => ({
+      key: r.key,
+      value: r.value,
+      type: r.type,
+    })),
+    null,
+    2,
+  );
+}
+
+export function TemplatePropertiesBuilder({
+  jsonValue,
+  onChangeJson,
+  preset = "clipper",
+  extraVariables,
+  sampleValues,
+  disabled = false,
+}: TemplatePropertiesBuilderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [mode, setMode] = useState<"visual" | "json">("visual");
+  const parsed = useMemo(() => parseTemplatePropertiesJson(jsonValue), [jsonValue]);
+  const [rows, setRows] = useState<readonly TemplatePropertyRow[]>(parsed.rows);
+
+  useEffect(() => {
+    if (parsed.errorKind === "none") {
+      setRows(parsed.rows);
+    }
+  }, [parsed]);
+
+  const commitRows = (nextRows: readonly TemplatePropertyRow[]) => {
+    setRows(nextRows);
+    onChangeJson(serializeTemplatePropertiesJson(nextRows));
+  };
+
+  const typeLabel = (type: TemplatePropertyType): string => {
+    switch (type) {
+      case "text":
+        return t("templateEditor.propertyTypeText");
+      case "number":
+        return t("templateEditor.propertyTypeNumber");
+      case "boolean":
+        return t("templateEditor.propertyTypeBoolean");
+      case "list":
+        return t("templateEditor.propertyTypeList");
+      case "date":
+        return t("templateEditor.propertyTypeDate");
+    }
+  };
+
+  const jsonErrorText =
+    parsed.errorKind === "syntax"
+      ? t("templateEditor.propertyJsonInvalid", { error: parsed.errorMessage ?? "" })
+      : parsed.errorKind === "not-array"
+        ? t("templateEditor.propertyJsonArrayRequired")
+        : null;
+
+  return (
+    <div className="flex w-full flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <SegmentedControl size="sm">
+          <SegmentedControlItem
+            onClick={() => setMode("visual")}
+            pressed={mode === "visual"}
+          >
+            {t("templateEditor.propertiesVisualMode")}
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            onClick={() => setMode("json")}
+            pressed={mode === "json"}
+          >
+            {t("templateEditor.propertiesJsonMode")}
+          </SegmentedControlItem>
+        </SegmentedControl>
+
+        {mode === "visual" ? (
+          <Button
+            disabled={disabled}
+            onClick={() => commitRows([...rows, { key: "", value: "", type: "text" }])}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <PlusIcon className="size-3" />
+            <span>{t("templateEditor.propertyAddBtn")}</span>
+          </Button>
+        ) : null}
+      </div>
+
+      {jsonErrorText ? (
+        <div className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-[var(--destructive-text)]">
+          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span>{jsonErrorText}</span>
+        </div>
+      ) : null}
+
+      {mode === "json" ? (
+        <Textarea
+          className="min-h-28 font-mono text-xs"
+          disabled={disabled}
+          onChange={(e) => onChangeJson(e.target.value)}
+          size="sm"
+          value={jsonValue}
+        />
+      ) : rows.length === 0 ? (
+        <p className="rounded-md border border-dashed border-border/80 bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
+          {t("templateEditor.propertyEmptyHint")}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {rows.map((row, idx) => (
+            <div
+              className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1.6fr)_28px] items-start gap-1.5"
+              key={idx}
+            >
+              <Input
+                disabled={disabled}
+                onChange={(e) => {
+                  const key = e.target.value;
+                  commitRows(rows.map((r, i) => (i === idx ? { ...r, key } : r)));
+                }}
+                placeholder={t("templateEditor.propertyKeyPlaceholder")}
+                size="sm"
+                value={row.key}
+              />
+
+              <Select
+                disabled={disabled}
+                onValueChange={(nextType) => {
+                  if (isValidPropertyType(nextType)) {
+                    commitRows(rows.map((r, i) => (i === idx ? { ...r, type: nextType } : r)));
+                  }
+                }}
+                value={row.type}
+              >
+                <SelectTrigger className="w-full" size="sm">
+                  <SelectValue>{typeLabel(row.type)}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  {PROPERTY_TYPES.map((pt) => (
+                    <SelectItem key={pt} value={pt}>
+                      {typeLabel(pt)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+
+              <LiquidTemplateEditor
+                disabled={disabled}
+                extraVariables={extraVariables}
+                onChange={(nextVal) =>
+                  commitRows(rows.map((r, i) => (i === idx ? { ...r, value: nextVal } : r)))
+                }
+                placeholder={t("templateEditor.propertyValuePlaceholder")}
+                preset={preset}
+                sampleValues={sampleValues}
+                showModeToggle={false}
+                showToolbar={false}
+                singleLine
+                value={row.value}
+              />
+
+              <Button
+                aria-label={t("templateEditor.propertyRemoveAria")}
+                className="mt-0.5"
+                disabled={disabled}
+                onClick={() => commitRows(rows.filter((_, i) => i !== idx))}
+                size="icon-xs"
+                type="button"
+                variant="ghost"
+              >
+                <TrashIcon className="size-3.5 text-muted-foreground hover:text-[var(--destructive-text)]" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -47,11 +47,6 @@ function seedValidCssTokensRepo(root: string): void {
   );
   writeRepoFile(
     root,
-    "packages/ui/src/control-ui/control-ui-clipper.css",
-    `:root {\n  ${requiredBridges}\n}\n`,
-  );
-  writeRepoFile(
-    root,
     "packages/ui/src/vendor/skins/linear/skin.css",
     `[data-skin="linear"] {\n  --primary: #5e6ad2;\n}\n`,
   );

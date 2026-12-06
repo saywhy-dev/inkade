@@ -4,14 +4,15 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "sideEffects": ["**/*.css"],
   "exports": {
     ".": "./src/index.ts",
+    "./appearance": "./src/appearance/index.ts",
     "./icons": "./src/icons/index.ts",
     "./icons/packs": "./src/icons/packs.tsx",
     "./primitives": "./src/primitives/index.ts",
     "./styles.css": "./src/theme/tokens.css",
     "./control-ui.css": "./src/control-ui/control-ui.css",
-    "./control-ui-clipper.css": "./src/control-ui/control-ui-clipper.css",
     "./composites": "./src/composites/index.ts"
   },
   "dependencies": {

@@ -10,6 +10,7 @@ export const CLIPPER_MESSAGES = {
   proxyFetch: "INKADE_PROXY_FETCH",
   selectionChanged: "INKADE_SELECTION_CHANGED",
   uiOpenDoc: "INKADE_UI_OPEN_DOC",
+  uiExtractForReader: "INKADE_UI_EXTRACT_FOR_READER",
   completePairing: "INKADE_COMPLETE_PAIRING",
   bgClipPage: "INKADE_BG_CLIP_PAGE",
   uiClipArticle: "INKADE_UI_CLIP_ARTICLE",
@@ -97,6 +98,7 @@ export type ClipperBackgroundMessage =
       readonly method?: string | undefined;
     }
   | { readonly type: typeof CLIPPER_MESSAGES.uiOpenDoc; readonly documentId: string }
+  | { readonly type: typeof CLIPPER_MESSAGES.uiExtractForReader }
   | {
       readonly type: typeof CLIPPER_MESSAGES.completePairing;
       readonly nonce: string;

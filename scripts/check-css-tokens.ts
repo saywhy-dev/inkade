@@ -57,6 +57,7 @@ const TSX_SCAN_ROOTS = [
   "packages/editor/src",
   "packages/ui/src/primitives",
   "packages/ui/src/composites",
+  "packages/ui/src/appearance",
   "packages/ui/src/control-ui",
 ] as const;
 
@@ -129,10 +130,9 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
     }
   }
 
-  // 2. Verify inkade semantic bridges exist in both control-ui.css and control-ui-clipper.css
+  // 2. Verify inkade semantic bridges exist in the single canonical control-ui.css
   for (const cssPath of [
     "packages/ui/src/control-ui/control-ui.css",
-    "packages/ui/src/control-ui/control-ui-clipper.css",
   ]) {
     const css = readOptionalFile(path.join(repoRoot, cssPath));
     if (css === null) {

@@ -337,6 +337,7 @@ export const reactRules: Record<string, EslintRuleModule> = {
         !normalized.endsWith(".tsx") ||
         isTestFilePath(normalized) ||
         (!/(?:^|\/)apps\/web\/src\//.test(normalized) &&
+          !/(?:^|\/)apps\/clipper\/src\/ui\//.test(normalized) &&
           !/(?:^|\/)packages\/editor\/src\//.test(normalized))
       ) {
         return {};

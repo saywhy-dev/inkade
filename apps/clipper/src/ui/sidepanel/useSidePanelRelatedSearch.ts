@@ -1,4 +1,4 @@
-import { asDocumentId, type DocumentId } from "@inkade/core";
+import { asDocumentId, type DocumentId, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { appendClipToDaily, createClipperSdkClient } from "../../core/connection.ts";
@@ -23,6 +23,45 @@ export function deriveDefaultRelatedQuery(input: {
     return input.selectionQuote.slice(0, 140);
   }
   return input.extractedTitle || input.activeTabTitle || "";
+}
+
+export interface ParsedRelatedQuery {
+  readonly text: string;
+  readonly tag?: string | undefined;
+  readonly spaceId?: SpaceId | undefined;
+}
+
+export function parseRelatedSearchQuery(
+  rawQuery: string,
+  spaces: readonly Pick<Space, "id" | "name">[],
+): ParsedRelatedQuery {
+  let tag: string | undefined;
+  let spaceId: SpaceId | undefined;
+  const remaining: string[] = [];
+
+  for (const token of rawQuery.trim().split(/\s+/)) {
+    if (!token) continue;
+    if (token.startsWith("tag:") && token.length > 4) {
+      tag = token.slice(4);
+    } else if (token.startsWith("space:") && token.length > 6) {
+      const needle = token.slice(6).toLowerCase();
+      const matched = spaces.find(
+        (s) => s.name.toLowerCase() === needle || s.name.toLowerCase().includes(needle),
+      );
+      if (matched) spaceId = matched.id;
+      else remaining.push(token.slice(6));
+    } else if (token.startsWith("site:") && token.length > 5) {
+      remaining.push(token.slice(5));
+    } else {
+      remaining.push(token);
+    }
+  }
+
+  return {
+    text: remaining.join(" ").trim(),
+    tag,
+    spaceId,
+  };
 }
 
 export function useSidePanelRelatedSearch(isConfigured: boolean) {
@@ -56,7 +95,8 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       excludeDocId?: DocumentId,
       scope: RelatedScope = useSidePanelStore.getState().relatedScope,
     ) => {
-      const q = queryText.trim();
+      const parsed = parseRelatedSearchQuery(queryText, useSidePanelStore.getState().spaces);
+      const q = parsed.text || queryText.trim();
       abortRef.current?.abort();
       const seq = ++requestSeqRef.current;
 
@@ -70,9 +110,13 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       patch({ relatedLoading: true });
       try {
         const client = createClipperSdkClient(cfg);
-        if (scope !== "clips") {
+        const hasStructuredFilter = Boolean(parsed.tag || parsed.spaceId);
+        if (scope !== "clips" && !hasStructuredFilter) {
           try {
-            const sem = await client.search.semantic({ q, limit: 10, mode: "hybrid" });
+            const sem = await client.search.semantic(
+              { q, limit: 10, mode: "hybrid" },
+              { signal: controller.signal },
+            );
             if (seq !== requestSeqRef.current || controller.signal.aborted) return;
             const filtered: RelatedHitItem[] = sem.hits
               .filter((h) => !excludeDocId || h.documentId !== excludeDocId)
@@ -92,11 +136,16 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
             console.warn("[Inkade Clipper] Semantic search fallback to FTS:", err);
           }
         }
-        const fts = await client.search.query({
-          q,
-          limit: 10,
-          ...(scope === "clips" ? { kind: "clip" as const } : {}),
-        });
+        const fts = await client.search.query(
+          {
+            q: parsed.text || q,
+            limit: 10,
+            ...(scope === "clips" ? { kind: "clip" as const } : {}),
+            ...(parsed.tag ? { tag: parsed.tag } : {}),
+            ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
+          },
+          { signal: controller.signal },
+        );
         if (seq !== requestSeqRef.current || controller.signal.aborted) return;
         patch({
           relatedHits: fts
@@ -121,17 +170,27 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
     [patch],
   );
 
+  // Debounce user-typed queries by 300ms while firing immediately on tab/scope switch
   useEffect(() => {
     if (store.sectionTab !== "related") return;
     const q = effectiveRelatedQuery.trim();
-    if (!q || !isConfigured) return;
-    void loadRelatedForQuery(q, settings, store.lookup?.document?.id, store.relatedScope);
+    if (!q || !isConfigured) {
+      patch({ relatedHits: [], relatedLoading: false });
+      return;
+    }
+    const delayMs = store.relatedQueryEdited ? 300 : 0;
+    const timer = setTimeout(() => {
+      void loadRelatedForQuery(q, settings, store.lookup?.document?.id, store.relatedScope);
+    }, delayMs);
+    return () => clearTimeout(timer);
   }, [
     effectiveRelatedQuery,
     isConfigured,
     loadRelatedForQuery,
+    patch,
     settings,
     store.lookup?.document?.id,
+    store.relatedQueryEdited,
     store.relatedScope,
     store.sectionTab,
   ]);
@@ -159,9 +218,23 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
     [isConfigured, patch, settings, t],
   );
 
+  const handleCiteRelatedInAde = useCallback(
+    (hit: RelatedHitItem) => {
+      const current = useSidePanelStore.getState().adePrompt.trim();
+      const wikilink = `[[${hit.title}]]`;
+      const nextPrompt = current ? `${current} ${wikilink}` : wikilink;
+      patch({
+        adePrompt: nextPrompt,
+        sectionTab: "ade",
+      });
+    },
+    [patch],
+  );
+
   return {
     effectiveRelatedQuery,
     loadRelatedForQuery,
     handleAppendRelatedToDaily,
+    handleCiteRelatedInAde,
   };
 }

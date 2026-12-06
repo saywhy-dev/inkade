@@ -2,7 +2,7 @@ import {
   extractRegionFromElement,
   type ExtractedArticle,
   type ExtractedHighlightAnchor,
-} from "@inkade/clipper-core/extractor";
+} from "@inkade/clipper-core/dom";
 import type {
   DocumentHighlight,
   DocumentId,
@@ -10,10 +10,16 @@ import type {
   HighlightId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { saveClipperSettings } from "../shared/storage/settings.ts";
-import type { ClipperReaderTheme } from "../shared/storage/types.ts";
+import type {
+  ClipperAccentPreset,
+  ClipperReaderFontFamily,
+  ClipperReaderTheme,
+  ClipperReaderWidth,
+  ClipperSurfaceTheme,
+} from "../shared/storage/types.ts";
 import { HighlightOverlay } from "./HighlightOverlay.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { runPageAction, sendBgMessage } from "./page-actions.ts";
@@ -22,13 +28,13 @@ import { RegionPicker } from "./RegionPicker.tsx";
 import { SelectionToolbar } from "./SelectionToolbar.tsx";
 import { usePageHighlights } from "./use-page-highlights.ts";
 import { ToastCard, usePageToasts, type PushToast } from "./use-page-toasts.tsx";
-import { usePageUiSettings } from "./use-page-ui-settings.ts";
+import { isHostnameBlocked, usePageUiSettings } from "./use-page-ui-settings.ts";
 import { useReaderState } from "./use-reader-state.ts";
 
 export interface PageUiControllerHandles {
   pushToast: PushToast;
   setHighlightsState: (docId: DocumentId | undefined, items: readonly DocumentHighlight[]) => void;
-  scrollToHighlight: (highlightId: HighlightId) => void;
+  scrollToHighlight: (highlightId: HighlightId) => boolean;
   startRegionPicker: () => void;
   toggleReader: () => void;
 }
@@ -39,6 +45,11 @@ export function PageUiRoot({
   initialHighlightColor,
   initialReaderTheme,
   initialReaderFontSize,
+  initialReaderFontFamily,
+  initialReaderWidth,
+  initialSurfaceTheme,
+  initialAccentPreset,
+  initialDisabledToolbarDomains,
   onBindHandles,
 }: {
   readonly shadowRoot: ShadowRoot;
@@ -46,6 +57,11 @@ export function PageUiRoot({
   readonly initialHighlightColor: HighlightColor;
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
+  readonly initialReaderFontFamily: ClipperReaderFontFamily;
+  readonly initialReaderWidth: ClipperReaderWidth;
+  readonly initialSurfaceTheme: ClipperSurfaceTheme;
+  readonly initialAccentPreset: ClipperAccentPreset;
+  readonly initialDisabledToolbarDomains: readonly string[];
   readonly onBindHandles: (handles: PageUiControllerHandles) => void;
 }) {
   const { t } = useInkadeTranslation();
@@ -55,8 +71,14 @@ export function PageUiRoot({
     initialHighlightColor,
     initialReaderTheme,
     initialReaderFontSize,
+    initialReaderFontFamily,
+    initialReaderWidth,
+    initialSurfaceTheme,
+    initialAccentPreset,
+    initialDisabledToolbarDomains,
   });
   const [regionPickerActive, setRegionPickerActive] = useState(false);
+  const [readerScrollTick, setReaderScrollTick] = useState(0);
   const reader = useReaderState({ pushToast, t });
   const {
     documentId,
@@ -73,6 +95,35 @@ export function PageUiRoot({
     readerOpen: reader.readerOpen,
     readerArticleEl: reader.readerArticleEl,
   });
+
+  // Synchronize ShadowHost theme & accent tokens with Clipper surface/accent preferences
+  useEffect(() => {
+    const host = shadowRoot.host as HTMLElement | null;
+    if (!host) return;
+    const darkQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    const apply = () => {
+      const isDark =
+        settings.surfaceTheme === "system"
+          ? Boolean(darkQuery?.matches)
+          : settings.surfaceTheme === "dark" || settings.surfaceTheme === "dark-dimmed";
+      host.setAttribute("data-ink-theme", isDark ? "dark" : "light");
+      host.setAttribute("data-ink-accent", settings.accentPreset);
+    };
+    apply();
+    darkQuery?.addEventListener("change", apply);
+    return () => darkQuery?.removeEventListener("change", apply);
+  }, [settings.accentPreset, settings.surfaceTheme, shadowRoot]);
+
+  const hostBlocked = useMemo(
+    () =>
+      typeof window !== "undefined"
+        ? isHostnameBlocked(window.location.hostname, settings.disabledToolbarDomains)
+        : false,
+    [settings.disabledToolbarDomains],
+  );
 
   useEffect(() => {
     onBindHandles({
@@ -180,6 +231,7 @@ export function PageUiRoot({
     <>
       <ReaderOverlay
         article={reader.readerArticle}
+        fontFamily={settings.readerFontFamily}
         fontSize={settings.readerFontSize}
         loading={reader.readerLoading}
         onArticleElementChange={reader.setReaderArticleEl}
@@ -188,10 +240,14 @@ export function PageUiRoot({
         onPrefsChange={(prefs) => {
           settings.setReaderTheme(prefs.readerTheme);
           settings.setReaderFontSize(prefs.readerFontSize);
+          settings.setReaderFontFamily(prefs.readerFontFamily);
+          settings.setReaderWidth(prefs.readerWidth);
           void saveClipperSettings(prefs);
         }}
+        onScrollChange={() => setReaderScrollTick((n) => n + 1)}
         open={reader.readerOpen}
         theme={settings.readerTheme}
+        width={settings.readerWidth}
       />
 
       <HighlightOverlay
@@ -205,11 +261,17 @@ export function PageUiRoot({
         onUpdateHighlight={updateHighlight}
         pulseHighlightId={pulseId}
         rootNode={reader.readerOpen && reader.readerArticleEl ? reader.readerArticleEl : undefined}
+        scrollTick={reader.readerOpen ? readerScrollTick : undefined}
       />
 
       <SelectionToolbar
         defaultHighlightColor={settings.defaultHighlightColor}
-        enabled={settings.floatingToolbarEnabled && !regionPickerActive && !reader.readerLoading}
+        enabled={
+          settings.floatingToolbarEnabled &&
+          !hostBlocked &&
+          !regionPickerActive &&
+          !reader.readerLoading
+        }
         onAskAde={handleAskAde}
         onClipSelection={handleClipSelection}
         onCopied={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}

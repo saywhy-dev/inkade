@@ -148,6 +148,33 @@ export function handleUiOpenDocMessage(
   return true;
 }
 
+export function handleUiExtractForReaderMessage(
+  senderTabId: number | undefined,
+  sendResponse: SendRuntimeResponse,
+): boolean {
+  if (!senderTabId) {
+    sendResponse({ ok: false, error: "Missing active tab" });
+    return false;
+  }
+  void (async () => {
+    try {
+      const bundle = await sendMessageEnsuringScript<{ readonly article?: unknown } | null>(
+        senderTabId,
+        "content-extractor.js",
+        { type: CLIPPER_MESSAGES.extractBundle },
+      );
+      if (!bundle?.article) {
+        sendResponse({ ok: false, error: "Unable to extract readable content" });
+        return;
+      }
+      sendResponse({ ok: true, article: bundle.article });
+    } catch (error) {
+      sendResponse({ ok: false, error: formatErrorMessage(error) });
+    }
+  })();
+  return true;
+}
+
 export function handleCompletePairingMessage(
   msg: Extract<
     ClipperBackgroundMessage,

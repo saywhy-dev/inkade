@@ -23,6 +23,7 @@ import {
   handleCompletePairingMessage,
   handlePageReadyMessage,
   handleSelectionChangedMessage,
+  handleUiExtractForReaderMessage,
   handleUiOpenDocMessage,
 } from "./handlers/page-and-pairing.ts";
 import { handleProxyFetchMessage } from "./handlers/proxy-fetch.ts";
@@ -51,6 +52,8 @@ export const BACKGROUND_MESSAGE_ROUTES: {
     handleProxyFetchMessage(msg, sendResponse),
   [CLIPPER_MESSAGES.uiOpenDoc]: (msg, _sender, sendResponse) =>
     handleUiOpenDocMessage(msg, sendResponse),
+  [CLIPPER_MESSAGES.uiExtractForReader]: (_msg, sender, sendResponse) =>
+    handleUiExtractForReaderMessage(sender.tabId, sendResponse),
   [CLIPPER_MESSAGES.completePairing]: (msg, sender, sendResponse) =>
     handleCompletePairingMessage(msg, sender.tabUrl, sendResponse),
   [CLIPPER_MESSAGES.bgClipPage]: (msg, sender, sendResponse) =>

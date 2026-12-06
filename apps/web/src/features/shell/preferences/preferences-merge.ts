@@ -83,6 +83,8 @@ export function mergePreferencesPatches(
     ...mergeSection(current, next, "inbox"),
     ...mergeSection(current, next, "layout"),
     ...mergeSection(current, next, "reader"),
+    ...mergeSection(current, next, "sidebar"),
+    ...mergeSection(current, next, "appearance"),
     ...(current.library || next.library
       ? {
           library: {

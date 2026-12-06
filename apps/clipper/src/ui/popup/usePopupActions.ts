@@ -20,6 +20,7 @@ export function usePopupActions(deps: {
   readonly userEditedFormRef: MutableRefObject<boolean>;
   readonly markUserEdited: () => void;
   readonly discardDraft: () => void;
+  readonly flushPendingTags?: (() => string[]) | undefined;
   readonly applyTemplatePreview: (
     tpl: ClipperTemplate,
     article: ExtractedArticle,
@@ -140,6 +141,7 @@ export function usePopupActions(deps: {
   const handleClipPage = usePopupClipActions({
     discardDraft: deps.discardDraft,
     scheduleAutoCloseIfEnabled,
+    flushPendingTags: deps.flushPendingTags,
   });
   const highlightActions = usePopupHighlightActions({
     discardDraft: deps.discardDraft,

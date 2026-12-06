@@ -2,7 +2,7 @@ import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-cor
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
-import { saveBlob } from "@inkade/ui";
+import { saveBlob } from "@inkade/ui/primitives";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { pullTemplatesFromInkade, pushTemplatesToInkade } from "../../core/templates/cloud-sync.ts";
@@ -14,6 +14,11 @@ import {
   sendMessageEnsuringScript,
 } from "../../shared/webext.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+
+function downloadJsonBlob(payload: unknown, filename: string): void {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  saveBlob(blob, filename);
+}
 
 export function useTemplateCloudAndImport(options: {
   readonly client: InkadeClient | null;
@@ -39,10 +44,10 @@ export function useTemplateCloudAndImport(options: {
   } = options;
   const { t } = useInkadeTranslation();
   const [syncing, setSyncing] = useState(false);
+  const [pendingImport, setPendingImport] = useState<ClipperTemplate[] | null>(null);
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(templates, null, 2)], { type: "application/json" });
-    saveBlob(blob, "inkade-clipper-templates.json");
+    downloadJsonBlob(templates, "inkade-clipper-templates.json");
   };
 
   const handleImportJson = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -52,14 +57,41 @@ export function useTemplateCloudAndImport(options: {
       const raw = JSON.parse(await file.text()) as unknown;
       if (!Array.isArray(raw)) throw new Error("Invalid template JSON array");
       const validated = raw.map((item) => clipperTemplateSchema.parse(item));
-      await persistList(validated);
-      setSelectedId(validated[0]?.id ?? "");
-      setNotice(statusSuccess(t("clipper.templateCloudSynced", { count: validated.length })));
+      if (validated.length === 0) return;
+      setPendingImport(validated);
+      setNotice(null);
     } catch (err) {
       setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
     } finally {
       event.target.value = "";
     }
+  };
+
+  const confirmImport = async (strategy: "merge" | "replace") => {
+    if (!pendingImport || pendingImport.length === 0) return;
+    try {
+      let nextList: ClipperTemplate[];
+      if (strategy === "replace") {
+        nextList = pendingImport;
+      } else {
+        const byId = new Map(templates.map((tpl) => [tpl.id, tpl]));
+        for (const incoming of pendingImport) {
+          byId.set(incoming.id, incoming);
+        }
+        nextList = Array.from(byId.values());
+      }
+      await persistList(nextList);
+      setSelectedId(pendingImport[0]?.id ?? nextList[0]?.id ?? "");
+      setNotice(statusSuccess(t("clipper.templateImportedToast", { count: pendingImport.length })));
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    } finally {
+      setPendingImport(null);
+    }
+  };
+
+  const cancelImport = () => {
+    setPendingImport(null);
   };
 
   const runCloudSync = async (action: "push" | "pull") => {
@@ -107,8 +139,11 @@ export function useTemplateCloudAndImport(options: {
 
   return {
     syncing,
+    pendingImport,
     handleExportJson,
     handleImportJson,
+    confirmImport,
+    cancelImport,
     runCloudSync,
     handleLoadActiveTabIntoTester,
   };

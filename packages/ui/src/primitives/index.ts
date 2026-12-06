@@ -6,6 +6,7 @@ export {
   INKADE_MEDIA_QUERIES,
 } from "../lib/breakpoints.ts";
 export { clamp, cn, prefersReducedMotion } from "../lib/utils.ts";
+export { saveBlob } from "../lib/download.ts";
 export {
   Badge,
   type BadgeProps,

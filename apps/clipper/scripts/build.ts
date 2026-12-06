@@ -18,6 +18,7 @@ import { buildManifestForTarget, type ClipperBrowserTarget } from "./manifests.t
 const rootDir = resolve(import.meta.dir, "..");
 const workspaceRoot = resolve(rootDir, "../..");
 const packagesUiDir = join(workspaceRoot, "packages/ui");
+const packagesEditorDir = join(workspaceRoot, "packages/editor");
 const distDir = join(rootDir, "dist");
 const stageDir = join(rootDir, ".build-stage");
 const iconsDir = join(rootDir, "assets/icons");
@@ -187,9 +188,9 @@ async function buildClipperStyles(): Promise<void> {
     fallbackResolveFromDirs: [rootDir, packagesUiDir],
     aliases: {
       "@inkade/ui/styles.css": join(packagesUiDir, "src/theme/tokens.css"),
-      "@inkade/ui/control-ui-clipper.css": join(
+      "@inkade/ui/control-ui.css": join(
         packagesUiDir,
-        "src/control-ui/control-ui-clipper.css",
+        "src/control-ui/control-ui.css",
       ),
       "tw-animate-css": join(packagesUiDir, "node_modules/tw-animate-css/dist/tw-animate.css"),
     },
@@ -198,7 +199,12 @@ async function buildClipperStyles(): Promise<void> {
       { base: join(packagesUiDir, "src/primitives"), pattern: "*.tsx", negated: false },
       { base: join(packagesUiDir, "src/control-ui"), pattern: "**/*.{ts,tsx}", negated: false },
       { base: join(packagesUiDir, "src/composites"), pattern: "**/*.{ts,tsx}", negated: false },
+      { base: join(packagesUiDir, "src/appearance"), pattern: "**/*.{ts,tsx}", negated: false },
       { base: join(packagesUiDir, "src/lib"), pattern: "*.ts", negated: false },
+      { base: join(packagesEditorDir, "src/core"), pattern: "**/*.{ts,tsx}", negated: false },
+      { base: join(packagesEditorDir, "src/render"), pattern: "**/*.{ts,tsx}", negated: false },
+      { base: join(packagesEditorDir, "src/composer"), pattern: "**/*.{ts,tsx}", negated: false },
+      { base: join(packagesEditorDir, "src/template"), pattern: "**/*.{ts,tsx}", negated: false },
     ],
   });
 

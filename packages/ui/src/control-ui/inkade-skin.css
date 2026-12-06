@@ -181,17 +181,6 @@
     oklch(from var(--shadow-color) l c h / calc(0.5 * var(--shadow-opacity)));
 }
 
-[data-skin="inkade"] :where([data-control-family="field"][data-control="true"]:focus-within) {
-  --skin-edge: 0 0 0 var(--control-rim-width) var(--focus-rim);
-}
-
-:is(.dark [data-skin="inkade"], [data-skin="inkade"].dark) :where([data-control-family="field"][data-control="true"]:focus-within) {
-  --skin-edge:
-    inset 0 calc(1px * min(var(--shadow-size), 1)) oklch(from var(--shadow-highlight) l c h / calc(alpha * var(--shadow-opacity))),
-    inset 0 0 0 var(--control-rim-width) var(--focus-rim),
-    0 0 0 var(--control-rim-width) oklch(from var(--shadow-color) l c h / calc(0.1 * var(--ring-opacity)));
-}
-
 @layer base {
   [data-skin="inkade"],
   :root[data-skin="inkade"] body {
@@ -309,8 +298,18 @@
 
   [data-skin="inkade"] :where([data-control-family="field"][data-control="true"]) {
     --cui-field-border-color: var(--input);
-    --cui-field-border-width: 0px;
-    --cui-field-shadow: var(--skin-control-shadow);
+    --cui-field-border-width: 1px;
+    --cui-field-shadow: none;
+    --cui-field-focus-border-color: color-mix(in oklab, var(--primary) 72%, var(--foreground) 28%);
+  }
+
+  [data-skin="inkade"]
+    :where([data-control-family="field"][data-control="true"]:hover:not(:disabled, [data-disabled], [aria-disabled="true"], :focus-within)) {
+    --cui-field-border-color: color-mix(in oklab, var(--input) 72%, var(--foreground) 28%);
+  }
+
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"]:focus-within) {
+    --cui-field-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 26%, transparent);
   }
 
   [data-skin="inkade"] :where([data-control-family="code"][data-slot="root"]) {

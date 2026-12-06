@@ -38,18 +38,36 @@ export function useOptionsQueueAndAi(options: {
 
   const aiSchema = useMemo(
     () =>
-      z.object({
-        aiEnabled: z.boolean(),
-        aiKind: z.enum(["openai-compatible", "anthropic", "gemini"]),
-        aiBaseUrl: z
-          .string()
-          .refine(
-            (val) => !val.trim() || z.url().safeParse(normalizeServerUrl(val)).success,
-            { message: t("validation.urlInvalid") },
-          ),
-        aiModel: z.string(),
-        aiApiKey: z.string(),
-      }),
+      z
+        .object({
+          aiEnabled: z.boolean(),
+          aiKind: z.enum(["openai-compatible", "anthropic", "gemini"]),
+          aiBaseUrl: z
+            .string()
+            .refine(
+              (val) => !val.trim() || z.url().safeParse(normalizeServerUrl(val)).success,
+              { message: t("validation.urlInvalid") },
+            ),
+          aiModel: z.string(),
+          aiApiKey: z.string(),
+        })
+        .superRefine((values, ctx) => {
+          if (!values.aiEnabled) return;
+          if (!values.aiModel.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["aiModel"],
+              message: t("clipper.optionsAiModelRequiredError"),
+            });
+          }
+          if (!values.aiApiKey.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["aiApiKey"],
+              message: t("clipper.optionsAiKeyRequiredError"),
+            });
+          }
+        }),
     [t],
   );
 

@@ -17,7 +17,11 @@ export type OptionsCaptureSettings = Omit<
 export function pickOptionsCaptureSettings(settings: ClipperSettings): OptionsCaptureSettings {
   const { serverUrl: _serverUrl, webAppUrl: _webAppUrl, token: _token, aiProvider: _ai, ...rest } =
     settings;
-  return { ...rest, defaultTags: [...rest.defaultTags] };
+  return {
+    ...rest,
+    defaultTags: [...rest.defaultTags],
+    disabledToolbarDomains: [...rest.disabledToolbarDomains],
+  };
 }
 
 export const INITIAL_CAPTURE_SETTINGS: OptionsCaptureSettings = pickOptionsCaptureSettings(
@@ -43,6 +47,6 @@ export function createOptionsConnectionSchema(t: ClipperTranslateFn) {
         (val) => !val.trim() || z.url().safeParse(normalizeServerUrl(val)).success,
         { message: t("validation.urlInvalid") },
       ),
-    token: z.string(),
+    token: z.string().trim().min(1, t("clipper.optionsTokenRequiredError")),
   });
 }

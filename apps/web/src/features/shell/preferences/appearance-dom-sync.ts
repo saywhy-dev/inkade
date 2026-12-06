@@ -8,7 +8,7 @@ import {
   DEFAULT_INKADE_ICON_PACK_PREFERENCE,
   DEFAULT_INKADE_SKIN_ID,
 } from "@inkade/ui";
-import { freezeTransitionsForThemeSwap } from "../../../lib/theme.ts";
+import { freezeTransitionsForThemeSwap } from "@inkade/ui/appearance";
 import {
   PREFERS_DARK_QUERY,
   type AppearanceSyncSnapshot,

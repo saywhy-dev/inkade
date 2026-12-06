@@ -15,6 +15,7 @@ export interface HighlightOverlayProps {
   readonly documentId?: DocumentId | undefined;
   readonly pulseHighlightId?: HighlightId | null | undefined;
   readonly rootNode?: HTMLElement | null | undefined;
+  readonly scrollTick?: number | undefined;
   readonly onUpdateHighlight: (
     highlightId: HighlightId,
     patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
@@ -29,6 +30,7 @@ export function HighlightOverlay({
   documentId,
   pulseHighlightId,
   rootNode,
+  scrollTick,
   onUpdateHighlight,
   onDeleteHighlight,
   onAskAde,
@@ -48,6 +50,7 @@ export function HighlightOverlay({
   const geometries = useHighlightGeometries({
     highlights,
     rootNode,
+    scrollTick,
     onHitHighlight: handleHitHighlight,
     onClearActive: handleClearActive,
   });
@@ -71,7 +74,7 @@ export function HighlightOverlay({
     <div
       className="ink-overlay-layer"
       data-inkade-highlights={geometries.length}
-      style={{ zIndex: rootNode ? 2147483646 : 2147483640 }}
+      style={{ zIndex: rootNode ? 2147483643 : 2147483640 }}
     >
       {geometries.map((item, idx) => {
         const pinPos = computeOverlayPinPosition(item.anchorRect);
@@ -141,9 +144,16 @@ export function HighlightOverlay({
           <div className="ink-popover-quote">{activeGeom.highlight.quote}</div>
 
           <textarea
+            autoFocus
             className="ink-popover-textarea"
             onChange={(e) => setNoteDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Escape") {
+                e.preventDefault();
+                handleClearActive();
+                return;
+              }
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
                 void runOverlayMutation(() =>

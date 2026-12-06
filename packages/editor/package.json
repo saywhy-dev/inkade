@@ -10,6 +10,7 @@
     "./core": "./src/core/index.ts",
     "./render": "./src/render/index.ts",
     "./composer": "./src/composer/index.ts",
+    "./template": "./src/template/index.ts",
     "./article": "./src/article/index.ts",
     "./outline": "./src/outline/index.ts",
     "./reader": "./src/reader/index.ts",

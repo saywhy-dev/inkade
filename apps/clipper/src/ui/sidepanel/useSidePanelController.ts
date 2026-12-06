@@ -15,12 +15,17 @@ export function useSidePanelController() {
   useClipperThemeAndStorageSync();
 
   const dirtyNoteIdsRef = useRef<Set<string>>(new Set());
+  const flushPendingNotesRef = useRef<(() => void) | null>(null);
   const isConfigured = Boolean(settings.serverUrl && settings.token);
 
-  const { refreshContext } = useSidePanelContextSync(dirtyNoteIdsRef);
+  const { refreshContext } = useSidePanelContextSync(dirtyNoteIdsRef, flushPendingNotesRef);
   const handleFlushOffline = useFlushOfflineQueue(patch);
   const related = useSidePanelRelatedSearch(isConfigured);
-  const highlights = useSidePanelHighlights({ isConfigured, dirtyNoteIdsRef });
+  const highlights = useSidePanelHighlights({
+    isConfigured,
+    dirtyNoteIdsRef,
+    flushPendingNotesRef,
+  });
   const ade = useSidePanelAdeActions({ isConfigured, refreshContext });
 
   return {

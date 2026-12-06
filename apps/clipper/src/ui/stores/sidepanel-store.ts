@@ -5,16 +5,19 @@ import {
   type ClipLookupResult,
   type DocumentHighlight,
   type DocumentId,
+  type HighlightColor,
   type HighlightId,
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import type { TagSuggestionItem } from "@inkade/ui/composites";
 import { create } from "zustand";
 import type { WebExtTab } from "../../shared/webext.ts";
 import type { ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 
 export type SidePanelSectionTab = "capture" | "related" | "ade";
 export type RelatedScope = "title" | "selection" | "clips";
+export type SidePanelConnectionStatus = "idle" | "connecting" | "connected" | "error";
 
 export interface RelatedHitItem {
   readonly documentId: DocumentId;
@@ -28,12 +31,21 @@ export type NoteSaveState = "dirty" | "saving" | "saved";
 export interface SidePanelStoreState {
   readonly spaces: readonly Space[];
   readonly spaceId: SpaceId | "";
+  readonly tagSuggestions: readonly TagSuggestionItem[];
   readonly matchedTemplateName: string;
+  readonly connectionStatus: SidePanelConnectionStatus;
+  readonly connectionError: string;
 
   readonly activeTab: WebExtTab | null;
   readonly extracted: ExtractedArticle | null;
   readonly selection: ExtractedHighlightAnchor | null;
   readonly lookup: ClipLookupResult | null;
+
+  readonly clipTitleDraft: string;
+  readonly clipTagsDraft: string[];
+  readonly savingMeta: boolean;
+  readonly selectionHighlightColor: HighlightColor;
+  readonly selectionHighlightNote: string;
 
   readonly sectionTab: SidePanelSectionTab;
   readonly flushingOffline: boolean;
@@ -44,6 +56,7 @@ export interface SidePanelStoreState {
 
   readonly noteDrafts: Readonly<Record<string, string>>;
   readonly noteSaveStates: Readonly<Record<string, NoteSaveState>>;
+  readonly driftedHighlightIds: readonly string[];
   readonly busyHlId: HighlightId | null;
   readonly pendingDeleteHl: DocumentHighlight | null;
 
@@ -55,6 +68,7 @@ export interface SidePanelStoreState {
 
   readonly adeKind: AdeKind;
   readonly adePrompt: string;
+  readonly adeUndoPreviousPrompt: string | null;
   readonly adeIncludeSelection: boolean;
   readonly adeAppendDaily: boolean;
   readonly adeSubmitting: boolean;
@@ -70,12 +84,21 @@ type SidePanelStoreFields = Omit<SidePanelStoreState, "setField" | "patch">;
 export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
   spaces: [],
   spaceId: "",
+  tagSuggestions: [],
   matchedTemplateName: "",
+  connectionStatus: "idle",
+  connectionError: "",
 
   activeTab: null,
   extracted: null,
   selection: null,
   lookup: null,
+
+  clipTitleDraft: "",
+  clipTagsDraft: [],
+  savingMeta: false,
+  selectionHighlightColor: "amber",
+  selectionHighlightNote: "",
 
   sectionTab: "capture",
   flushingOffline: false,
@@ -86,6 +109,7 @@ export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
 
   noteDrafts: {},
   noteSaveStates: {},
+  driftedHighlightIds: [],
   busyHlId: null,
   pendingDeleteHl: null,
 
@@ -97,6 +121,7 @@ export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
 
   adeKind: DEFAULT_HOST_KIND,
   adePrompt: "",
+  adeUndoPreviousPrompt: null,
   adeIncludeSelection: true,
   adeAppendDaily: false,
   adeSubmitting: false,

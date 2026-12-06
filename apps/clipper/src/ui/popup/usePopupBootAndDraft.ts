@@ -33,6 +33,7 @@ import {
 } from "../../shared/webext.ts";
 import { usePopupStore } from "../stores/popup-store.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
+import { syncAppearanceFromServer } from "../theme.ts";
 import { usePopupDraftPersistence } from "./usePopupDraftPersistence.ts";
 
 export function usePopupBootAndDraft() {
@@ -57,6 +58,8 @@ export function usePopupBootAndDraft() {
     spaceId: store.spaceId,
     highlightNote: store.highlightNote,
     aiSummaryText: store.aiSummaryText,
+    personalNote: store.personalNote,
+    bodyOverride: store.bodyOverride,
   });
 
   const applyTemplatePreview = useCallback(
@@ -68,6 +71,8 @@ export function usePopupBootAndDraft() {
         mirrorImages: plan.mirrorImages,
         saveSnapshot: plan.saveHtmlSnapshot,
         appendToDaily: plan.appendToDaily,
+        bodyOverride: "",
+        bodyEditedManually: false,
         ...(plan.targetSpaceId ? { spaceId: plan.targetSpaceId } : {}),
       });
     },
@@ -96,13 +101,22 @@ export function usePopupBootAndDraft() {
           .summary()
           .then((sum) => saveCachedWorkspaceTags(sum.tags).then(() => patch({ tagSuggestions: sum.tags })))
           .catch((err) => console.warn("[Inkade Clipper] Failed to load workspace tags:", err));
+        if (cfg.followMainAppAppearance) {
+          void syncAppearanceFromServer(client, cfg)
+            .then((res) => {
+              if (res.synced) setSettings(res.settings);
+            })
+            .catch((err) =>
+              console.warn("[Inkade Clipper] Failed to sync main app appearance:", err),
+            );
+        }
         return client;
       } catch (err) {
         patch({ connection: { status: "error", error: formatErrorMessage(err) } });
         return null;
       }
     },
-    [patch],
+    [patch, setSettings],
   );
 
   const extractFromTab = useCallback(
@@ -160,6 +174,10 @@ export function usePopupBootAndDraft() {
             ...(draft.spaceId ? { spaceId: draft.spaceId } : {}),
             ...(draft.highlightNote ? { highlightNote: draft.highlightNote } : {}),
             ...(draft.aiSummary ? { aiSummaryText: draft.aiSummary } : {}),
+            ...(draft.personalNote ? { personalNote: draft.personalNote } : {}),
+            ...(draft.bodyOverride
+              ? { bodyOverride: draft.bodyOverride, bodyEditedManually: true }
+              : {}),
           });
         }
         return bundle;

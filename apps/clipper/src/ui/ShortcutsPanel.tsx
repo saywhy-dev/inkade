@@ -6,6 +6,27 @@ import React, { useEffect, useState } from "react";
 import { EXTENSION_COMMAND_SPECS } from "../shared/extension-manifest-meta.ts";
 import { getWebExt } from "../shared/webext.ts";
 
+function isFirefoxRuntime(): boolean {
+  try {
+    const extUrl = getWebExt()?.runtime?.getURL?.("") ?? "";
+    if (extUrl.startsWith("moz-extension://")) return true;
+  } catch {
+    // ignore
+  }
+  return typeof navigator !== "undefined" && /firefox/i.test(navigator.userAgent);
+}
+
+function isMacPlatform(): boolean {
+  return typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+}
+
+function resolveDisplayShortcut(live: string | undefined, fallback: string): string {
+  if (live !== undefined) return live;
+  if (!fallback.includes(" / ")) return fallback;
+  const [macChord, otherChord] = fallback.split(" / ");
+  return (isMacPlatform() ? macChord : otherChord)?.trim() || fallback;
+}
+
 export function ShortcutsPanel() {
   const { t } = useInkadeTranslation();
   const [liveShortcuts, setLiveShortcuts] = useState<Record<string, string>>({});
@@ -32,6 +53,10 @@ export function ShortcutsPanel() {
 
   const handleOpenBrowserShortcuts = async () => {
     setHint(null);
+    if (isFirefoxRuntime()) {
+      setHint(t("clipper.shortcutsManualHint"));
+      return;
+    }
     const ext = getWebExt();
     try {
       if (ext?.tabs?.create) {
@@ -67,8 +92,10 @@ export function ShortcutsPanel() {
 
       <div className="flex flex-col gap-1.5">
         {EXTENSION_COMMAND_SPECS.map((item, idx) => {
-          const shortcut =
-            item.name in liveShortcuts ? liveShortcuts[item.name] : item.fallbackShortcut;
+          const shortcut = resolveDisplayShortcut(
+            item.name in liveShortcuts ? liveShortcuts[item.name] : undefined,
+            item.fallbackShortcut,
+          );
           return (
             <React.Fragment key={item.name}>
               {idx > 0 ? <Separator /> : null}
@@ -87,7 +114,7 @@ export function ShortcutsPanel() {
         })}
       </div>
 
-      {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
+      {hint ? <span className="text-[11px] leading-relaxed text-muted-foreground">{hint}</span> : null}
     </Card>
   );
 }

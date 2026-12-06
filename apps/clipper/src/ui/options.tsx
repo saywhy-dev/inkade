@@ -1,33 +1,106 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
-import { InkadeSkinBoundary } from "@inkade/ui/primitives";
-import { Badge, Button, cn, GlideHighlight } from "@inkade/ui/primitives";
+import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
 import {
+  BlendIcon,
   BotIcon,
   CodeFileIcon,
+  GlobeIcon,
+  InkadeLogo,
   KeyboardIcon,
   PlugIcon,
-  ScissorsIcon,
   SlidersHorizontalIcon,
 } from "@inkade/ui/icons";
+import type { InkadeIconPackPreference } from "@inkade/ui/icons";
+import type { InkadeSkinId } from "@inkade/ui/primitives";
+import { Badge, Button, cn, GlideHighlight, ToastProvider } from "@inkade/ui/primitives";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { normalizeServerUrl } from "../shared/storage/settings.ts";
 import { OptionsAiSection } from "./options/OptionsAiSection.tsx";
+import { OptionsAppearanceSection } from "./options/OptionsAppearanceSection.tsx";
 import { OptionsCaptureSection } from "./options/OptionsCaptureSection.tsx";
 import { OptionsConnectionSection } from "./options/OptionsConnectionSection.tsx";
+import { OptionsSitesSection } from "./options/OptionsSitesSection.tsx";
 import { OptionsSystemSection } from "./options/OptionsSystemSection.tsx";
 import { useOptionsController } from "./options/useOptionsController.ts";
-import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
 import { TemplateManager } from "./templates/TemplateManager.tsx";
 
-type OptionsSectionId = "connection" | "capture" | "ai" | "templates" | "system";
+const VALID_SECTIONS = [
+  "connection",
+  "appearance",
+  "capture",
+  "sites",
+  "ai",
+  "templates",
+  "system",
+] as const;
+
+type OptionsSectionId = (typeof VALID_SECTIONS)[number];
+
+function resolveSectionFromHash(): OptionsSectionId {
+  if (typeof window === "undefined") return "connection";
+  const hash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+  if ((VALID_SECTIONS as readonly string[]).includes(hash)) {
+    return hash as OptionsSectionId;
+  }
+  const params = new URLSearchParams(window.location.search);
+  const sectionParam = params.get("section")?.trim().toLowerCase() ?? "";
+  if ((VALID_SECTIONS as readonly string[]).includes(sectionParam)) {
+    return sectionParam as OptionsSectionId;
+  }
+  return "connection";
+}
 
 function OptionsView() {
   const { t } = useInkadeTranslation();
-  const [activeSection, setActiveSection] = useState<OptionsSectionId>("connection");
+  const [activeSection, setActiveSection] = useState<OptionsSectionId>(resolveSectionFromHash);
+  const [previewSkinId, setPreviewSkinId] = useState<InkadeSkinId | null>(null);
+  const [previewIconPackPreference, setPreviewIconPackPreference] =
+    useState<InkadeIconPackPreference | null>(null);
+  const [skinMenuOpen, setSkinMenuOpen] = useState(false);
+  const contentViewportRef = useRef<HTMLDivElement | null>(null);
+
   const controller = useOptionsController();
+
+  useEffect(() => {
+    if (contentViewportRef.current) {
+      contentViewportRef.current.scrollTop = 0;
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveSection(resolveSectionFromHash());
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        if (activeSection === "connection") {
+          event.preventDefault();
+          void controller.handleConnectionSubmit();
+        } else if (activeSection === "ai") {
+          event.preventDefault();
+          void controller.handleAiSubmit();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeSection, controller]);
+
+  const handleSelectSection = (id: OptionsSectionId) => {
+    setActiveSection(id);
+    if (typeof window !== "undefined" && window.history?.replaceState) {
+      window.history.replaceState(null, "", `#${id}`);
+    }
+  };
 
   const navItems: readonly {
     readonly id: OptionsSectionId;
@@ -41,9 +114,19 @@ function OptionsView() {
       icon: <PlugIcon className="size-3.5" />,
     },
     {
+      id: "appearance",
+      label: t("clipper.optionsNavAppearance"),
+      icon: <BlendIcon className="size-3.5" />,
+    },
+    {
       id: "capture",
       label: t("clipper.optionsNavCapture"),
       icon: <SlidersHorizontalIcon className="size-3.5" />,
+    },
+    {
+      id: "sites",
+      label: t("clipper.optionsNavSites"),
+      icon: <GlobeIcon className="size-3.5" />,
     },
     {
       id: "ai",
@@ -75,124 +158,221 @@ function OptionsView() {
   );
 
   return (
-    <main className="options-shell">
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-            <ScissorsIcon className="size-4" />
-          </span>
-          <div className="flex flex-col">
-            <div className="text-sm font-semibold text-foreground">
-              {t("clipper.optionsPageTitle")}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {t("clipper.optionsPageSubtitle")}
-            </div>
-          </div>
-        </div>
-        {controller.connInfo ? (
-          <Badge className="ink-badge ok" size="sm" variant="outline">
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-            <span>{controller.connInfo.tokenName}</span>
-          </Badge>
-        ) : null}
-      </header>
-
-      <div className="flex flex-col gap-5 md:flex-row md:items-start">
-        <nav
-          aria-label={t("clipper.optionsPageTitle")}
-          className="shrink-0 md:sticky md:top-6 md:w-52"
+    <InkadeAppearanceBoundary
+      iconPackPreference={controller.capture.iconPackPreference}
+      previewIconPackPreference={previewIconPackPreference}
+      previewSkinId={previewSkinId}
+      skinId={controller.capture.uiSkinId}
+      skinMenuOpen={skinMenuOpen}
+    >
+      <ToastProvider>
+        <div
+          className="flex h-dvh min-h-dvh w-full flex-col overflow-hidden bg-background text-foreground md:flex-row"
+          data-testid="clipper-options-shell"
         >
-          <GlideHighlight
-            className="flex flex-row flex-wrap gap-1 md:flex-col"
-            highlightClassName="rounded-md bg-accent/60"
-            mode="pointer"
+          <aside
+            aria-label={t("clipper.optionsPageTitle")}
+            className="hidden w-[236px] shrink-0 flex-col border-r border-[var(--inkade-divider)] bg-sidebar/60 md:flex lg:w-[252px]"
           >
-            {navItems.map((item) => {
-              const active = activeSection === item.id;
-              return (
-                <Button
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative z-10 justify-between font-medium md:w-full",
-                    active
-                      ? "border-transparent bg-accent/85 text-foreground in-data-[glide-visible=true]:hover:bg-transparent"
-                      : "border-transparent text-muted-foreground hover:bg-accent in-data-[glide-visible=true]:hover:bg-transparent hover:text-foreground",
-                  )}
-                  data-glide-item
-                  key={item.id}
-                  onClick={() => setActiveSection(item.id)}
-                  size="sm"
-                  variant="ghost"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {item.icon}
-                    <span>{item.label}</span>
+            <div className="flex shrink-0 flex-col gap-3 border-b border-[var(--inkade-divider)] px-4 pt-5 pb-4">
+              <div className="flex items-center gap-2.5">
+                <InkadeLogo
+                  alt="Inkade"
+                  className="size-7 shrink-0 rounded-[7px] shadow-xs"
+                  data-testid="clipper-brand-logo"
+                />
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-[13.5px] font-semibold tracking-tight text-foreground">
+                    {t("clipper.optionsPageTitle")}
                   </span>
-                  {item.badge ? (
-                    <Badge className="tabular-nums" size="sm" variant="secondary">
-                      {item.badge}
-                    </Badge>
-                  ) : null}
-                </Button>
-              );
-            })}
-          </GlideHighlight>
-        </nav>
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    {t("clipper.extensionTitle")}
+                  </span>
+                </div>
+              </div>
+              <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                {t("clipper.optionsPageSubtitle")}
+              </p>
+              {controller.connInfo ? (
+                <Badge
+                  className="ink-badge ok w-fit max-w-full"
+                  size="sm"
+                  variant="outline"
+                >
+                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                  <span className="truncate">{controller.connInfo.tokenName}</span>
+                </Badge>
+              ) : null}
+            </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          {activeSection === "connection" ? (
-            <OptionsConnectionSection
-              connInfo={controller.connInfo}
-              form={controller.connectionForm}
-              onProbeLocalServer={() => void controller.handleProbeLocalServer()}
-              onSubmit={(e) => void controller.handleConnectionSubmit(e)}
-              onTestConnection={() => void controller.handleTestConnection()}
-              probing={controller.probing}
-              testing={controller.testing}
-            />
-          ) : null}
+            <nav
+              aria-label={t("clipper.optionsPageTitle")}
+              className="flex-1 overflow-y-auto px-2.5 py-3"
+            >
+              <GlideHighlight
+                className="flex flex-col gap-0.5"
+                highlightClassName="rounded-md bg-sidebar-accent"
+                mode="pointer"
+              >
+                {navItems.map((item) => {
+                  const active = activeSection === item.id;
+                  return (
+                    <Button
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "relative z-10 w-full justify-between font-medium",
+                        active
+                          ? "border-transparent bg-sidebar-accent text-foreground in-data-[glide-visible=true]:hover:bg-transparent"
+                          : "border-transparent text-muted-foreground hover:bg-sidebar-accent/70 in-data-[glide-visible=true]:hover:bg-transparent hover:text-foreground",
+                      )}
+                      data-glide-item
+                      key={item.id}
+                      onClick={() => handleSelectSection(item.id)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </span>
+                      {item.badge ? (
+                        <Badge className="tabular-nums" size="sm" variant="secondary">
+                          {item.badge}
+                        </Badge>
+                      ) : null}
+                    </Button>
+                  );
+                })}
+              </GlideHighlight>
+            </nav>
+          </aside>
 
-          {activeSection === "capture" ? (
-            <OptionsCaptureSection
-              capture={controller.capture}
-              onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
-              spaces={controller.spaces}
-              tagSuggestions={controller.tagSuggestions}
-            />
-          ) : null}
+          <header className="flex shrink-0 flex-col gap-3 border-b border-[var(--inkade-divider)] bg-sidebar/60 px-4 py-3 md:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <InkadeLogo alt="Inkade" className="size-6 shrink-0 rounded-md shadow-xs" />
+                <span className="truncate text-sm font-semibold text-foreground">
+                  {t("clipper.optionsPageTitle")}
+                </span>
+              </div>
+              {controller.connInfo ? (
+                <Badge className="ink-badge ok shrink-0" size="sm" variant="outline">
+                  <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+                  <span>{controller.connInfo.tokenName}</span>
+                </Badge>
+              ) : null}
+            </div>
+            <nav aria-label={t("clipper.optionsPageTitle")} className="flex flex-wrap gap-1">
+              {navItems.map((item) => {
+                const active = activeSection === item.id;
+                return (
+                  <Button
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "font-medium",
+                      active
+                        ? "border-transparent bg-accent/85 text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
+                    )}
+                    key={item.id}
+                    onClick={() => handleSelectSection(item.id)}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                  </Button>
+                );
+              })}
+            </nav>
+          </header>
 
-          {activeSection === "ai" ? (
-            <OptionsAiSection
-              form={controller.aiForm}
-              onProviderChange={controller.handleAiProviderChange}
-              onSubmit={(e) => void controller.handleAiSubmit(e)}
-              onTestAi={() => void controller.handleTestAi()}
-              testingAi={controller.testingAi}
-            />
-          ) : null}
+          <main
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background [scrollbar-gutter:stable]"
+            ref={contentViewportRef}
+          >
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 md:px-10 md:py-10">
+              {activeSection === "connection" ? (
+                <OptionsConnectionSection
+                  connInfo={controller.connInfo}
+                  form={controller.connectionForm}
+                  onProbeLocalServer={() => void controller.handleProbeLocalServer()}
+                  onSubmit={(e) => void controller.handleConnectionSubmit(e)}
+                  onTestConnection={() => void controller.handleTestConnection()}
+                  probing={controller.probing}
+                  testing={controller.testing}
+                />
+              ) : null}
 
-          {activeSection === "templates" ? <TemplateManager client={templateClient} /> : null}
+              {activeSection === "appearance" ? (
+                <OptionsAppearanceSection
+                  capture={controller.capture}
+                  hasValidCredentials={controller.hasValidCredentials}
+                  onPreviewIconPackChange={setPreviewIconPackPreference}
+                  onPreviewSkinChange={setPreviewSkinId}
+                  onSkinMenuOpenChange={setSkinMenuOpen}
+                  onSyncAppearanceNow={() => void controller.handleSyncAppearanceNow()}
+                  onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
+                  previewIconPackPreference={previewIconPackPreference}
+                  previewSkinId={previewSkinId}
+                  skinMenuOpen={skinMenuOpen}
+                  syncingAppearance={controller.syncingAppearance}
+                />
+              ) : null}
 
-          {activeSection === "system" ? (
-            <OptionsSystemSection
-              busyQueueId={controller.busyQueueId}
-              copiedQueueId={controller.copiedQueueId}
-              flushingQueue={controller.flushingQueue}
-              hasValidCredentials={controller.hasValidCredentials}
-              offlineQueue={controller.offlineQueue}
-              onClearQueue={() => void controller.handleClearQueue()}
-              onCopyItemMarkdown={(item) => void controller.handleCopyQueueMarkdown(item)}
-              onFlushQueue={() => void controller.handleFlushQueue()}
-              onRemoveItem={(id) => void controller.handleRemoveQueueItem(id)}
-              onRetryItem={(id) => void controller.handleRetryQueueItem(id)}
-            />
-          ) : null}
+              {activeSection === "capture" ? (
+                <OptionsCaptureSection
+                  capture={controller.capture}
+                  onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
+                  spaces={controller.spaces}
+                  tagSuggestions={controller.tagSuggestions}
+                />
+              ) : null}
 
-          <ClipperStatusBanner showSuccessIcon status={controller.status} />
+              {activeSection === "sites" ? (
+                <OptionsSitesSection
+                  capture={controller.capture}
+                  onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
+                />
+              ) : null}
+
+              {activeSection === "ai" ? (
+                <OptionsAiSection
+                  form={controller.aiForm}
+                  onProviderChange={controller.handleAiProviderChange}
+                  onSubmit={(e) => void controller.handleAiSubmit(e)}
+                  onTestAi={() => void controller.handleTestAi()}
+                  testingAi={controller.testingAi}
+                />
+              ) : null}
+
+              {activeSection === "templates" ? (
+                <TemplateManager client={templateClient} spaces={controller.spaces} />
+              ) : null}
+
+              {activeSection === "system" ? (
+                <OptionsSystemSection
+                  busyQueueId={controller.busyQueueId}
+                  copiedQueueId={controller.copiedQueueId}
+                  flushingQueue={controller.flushingQueue}
+                  hasValidCredentials={controller.hasValidCredentials}
+                  offlineQueue={controller.offlineQueue}
+                  onClearDrafts={() => void controller.handleClearDrafts()}
+                  onClearQueue={() => void controller.handleClearQueue()}
+                  onClearTagCache={() => void controller.handleClearTagCache()}
+                  onCopyItemMarkdown={(item) => void controller.handleCopyQueueMarkdown(item)}
+                  onFlushQueue={() => void controller.handleFlushQueue()}
+                  onRemoveItem={(id) => void controller.handleRemoveQueueItem(id)}
+                  onRetryItem={(id) => void controller.handleRetryQueueItem(id)}
+                />
+              ) : null}
+            </div>
+          </main>
         </div>
-      </div>
-    </main>
+      </ToastProvider>
+    </InkadeAppearanceBoundary>
   );
 }
 
@@ -200,9 +380,7 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <InkadeI18nProvider>
-      <InkadeSkinBoundary>
-        <OptionsView />
-      </InkadeSkinBoundary>
+      <OptionsView />
     </InkadeI18nProvider>,
   );
 }

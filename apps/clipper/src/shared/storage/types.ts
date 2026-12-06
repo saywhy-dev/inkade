@@ -4,13 +4,17 @@ import type {
   ClipperTemplateBehavior,
   DocumentId,
   HighlightColor,
+  IconPackPreferencePref,
   SpaceId,
+  UiSkinIdPref,
 } from "@inkade/core";
 import type { InkadeLocale } from "@inkade/i18n";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";
 export type ClipperAiProviderKind = "openai-compatible" | "anthropic" | "gemini";
 export type ClipperReaderTheme = "light" | "sepia" | "dark";
+export type ClipperReaderFontFamily = "sans" | "serif";
+export type ClipperReaderWidth = "narrow" | "default" | "wide";
 export type ClipperSurfaceTheme = "system" | "light" | "light-dimmed" | "dark" | "dark-dimmed";
 export type ClipperAccentPreset = "mono" | "indigo" | "sage" | "terracotta";
 
@@ -41,8 +45,14 @@ export interface ClipperSettings {
   readonly autoClosePopupOnClip: boolean;
   readonly readerTheme: ClipperReaderTheme;
   readonly readerFontSize: number;
+  readonly readerFontFamily: ClipperReaderFontFamily;
+  readonly readerWidth: ClipperReaderWidth;
   readonly surfaceTheme: ClipperSurfaceTheme;
   readonly accentPreset: ClipperAccentPreset;
+  readonly uiSkinId: UiSkinIdPref;
+  readonly iconPackPreference: IconPackPreferencePref;
+  readonly followMainAppAppearance: boolean;
+  readonly disabledToolbarDomains: readonly string[];
   readonly locale: InkadeLocale;
   readonly aiProvider: ClipperAiProviderConfig;
 }
@@ -169,6 +179,8 @@ export interface PopupDraft {
   readonly spaceId: SpaceId | "";
   readonly highlightNote: string;
   readonly aiSummary: string;
+  readonly personalNote: string;
+  readonly bodyOverride: string;
   readonly savedAt: number;
 }
 

@@ -1,11 +1,16 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
-@import "@inkade/ui/control-ui-clipper.css";
+@import "@inkade/ui/control-ui.css";
 
 @source "../../../../packages/ui/src/primitives/*.tsx";
 @source "../../../../packages/ui/src/control-ui/**/*.{ts,tsx}";
 @source "../../../../packages/ui/src/composites/**/*.{ts,tsx}";
+@source "../../../../packages/ui/src/appearance/**/*.{ts,tsx}";
 @source "../../../../packages/ui/src/lib/*.ts";
+@source "../../../../packages/editor/src/core/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/render/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/composer/**/*.{ts,tsx}";
+@source "../../../../packages/editor/src/template/**/*.{ts,tsx}";
 @source "./**/*.{ts,tsx}";
 
 @layer base {
@@ -17,9 +22,15 @@
     color-scheme: dark;
   }
 
-  body {
+  html,
+  body,
+  #root {
+    min-height: 100%;
     margin: 0;
-    background-color: var(--studio-ground);
+    background-color: var(--background);
+  }
+
+  body {
     color: var(--foreground);
     font-family: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
     font-size: 13px;
@@ -30,12 +41,14 @@
 
 @layer components {
   .popup-shell {
-    width: 400px;
+    width: 420px;
     min-height: 0;
     max-height: 590px;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
+    background-color: var(--background);
+    color: var(--foreground);
     padding: 0 14px 14px;
     display: flex;
     flex-direction: column;
@@ -45,19 +58,12 @@
   .sidepanel-shell {
     width: 100%;
     min-height: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
     padding: 12px 14px 20px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-
-  .options-shell {
-    max-width: 960px;
-    margin: 24px auto;
-    padding: 0 20px 48px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
   }
 
   .ink-badge.ok {

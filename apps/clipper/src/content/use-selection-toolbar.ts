@@ -2,9 +2,9 @@ import {
   extractSelectionHighlightAnchor,
   extractSelectionMarkdown,
   type ExtractedHighlightAnchor,
-} from "@inkade/clipper-core/extractor";
+} from "@inkade/clipper-core/dom";
 import type { HighlightColor } from "@inkade/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isDisallowedSelectionNode } from "./overlay-geometry.ts";
 
 export interface FloatingSelectionState {
@@ -36,6 +36,7 @@ export function useSelectionToolbarState({
   const [noteText, setNoteText] = useState("");
   const [adePrompt, setAdePrompt] = useState("");
   const [noteColor, setNoteColor] = useState<HighlightColor>(defaultHighlightColor);
+  const lastQuoteRef = useRef<string>("");
 
   useEffect(() => {
     if (activePopover === "none") {
@@ -48,6 +49,7 @@ export function useSelectionToolbarState({
     setActivePopover("none");
     setNoteText("");
     setAdePrompt("");
+    lastQuoteRef.current = "";
     onSelectionChange?.(null, "");
   }, [readerArticleEl, onSelectionChange]);
 
@@ -95,6 +97,12 @@ export function useSelectionToolbarState({
         rootNode: readerArticleEl?.contains(sel.anchorNode) ? readerArticleEl : document.body,
       });
       if (!anchor) return;
+      if (lastQuoteRef.current && lastQuoteRef.current !== anchor.quote) {
+        // User selected a genuinely different passage: reset stale drafts from previous quote
+        setNoteText("");
+        setAdePrompt("");
+      }
+      lastQuoteRef.current = anchor.quote;
       const selectionMarkdown = extractSelectionMarkdown(document, window.location.href, sel);
       onSelectionChange?.(anchor, selectionMarkdown);
       setState({
@@ -107,46 +115,54 @@ export function useSelectionToolbarState({
     };
 
     let inspectTimer = 0;
-    const scheduleInspect = () => {
+    const scheduleInspect = (delayMs = 20) => {
       if (inspectTimer !== 0) window.clearTimeout(inspectTimer);
       inspectTimer = window.setTimeout(() => {
         inspectTimer = 0;
         inspectSelection();
-      }, 20);
+      }, delayMs);
+    };
+    const onMouseUp = () => scheduleInspect(20);
+    const onSelectionChangeEvent = () => {
+      if (activePopover === "none") {
+        scheduleInspect(65);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         setActivePopover("none");
         setState(null);
         return;
       }
-      if (e.shiftKey) scheduleInspect();
+      if (e.shiftKey) scheduleInspect(20);
     };
     const onMouseDown = (e: MouseEvent) => {
       const path = typeof e.composedPath === "function" ? e.composedPath() : [];
       if (!path.some((node) => node instanceof Element && node.classList?.contains("ink-toolbar"))) {
+        // Preserve noteText / adePrompt drafts so accidental outside clicks never lose typed notes.
         setActivePopover("none");
-        setNoteText("");
-        setAdePrompt("");
       }
     };
     const onScroll = () => {
       if (activePopover === "none") inspectSelection();
     };
 
-    document.addEventListener("mouseup", scheduleInspect);
+    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("selectionchange", onSelectionChangeEvent);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("mousedown", onMouseDown);
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    readerArticleEl?.addEventListener("mouseup", scheduleInspect);
+    readerArticleEl?.addEventListener("mouseup", onMouseUp);
     readerArticleEl?.addEventListener("mousedown", onMouseDown);
     return () => {
       if (inspectTimer !== 0) window.clearTimeout(inspectTimer);
-      document.removeEventListener("mouseup", scheduleInspect);
+      document.removeEventListener("mouseup", onMouseUp);
+      document.removeEventListener("selectionchange", onSelectionChangeEvent);
       document.removeEventListener("keyup", onKeyUp);
       document.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("scroll", onScroll, true);
-      readerArticleEl?.removeEventListener("mouseup", scheduleInspect);
+      readerArticleEl?.removeEventListener("mouseup", onMouseUp);
       readerArticleEl?.removeEventListener("mousedown", onMouseDown);
     };
   }, [enabled, hiddenForSession, activePopover, readerArticleEl, shadowRoot, onSelectionChange]);

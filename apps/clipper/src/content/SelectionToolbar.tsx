@@ -1,11 +1,11 @@
 import {
   formatMarkdownBlockquote,
   type ExtractedHighlightAnchor,
-} from "@inkade/clipper-core/extractor";
+} from "@inkade/clipper-core/dom";
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "@inkade/ui/icons";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import { computeToolbarPosition, INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { SelectionToolbarPopovers } from "./SelectionToolbarPopovers.tsx";
@@ -47,6 +47,12 @@ export function SelectionToolbar({
 }: SelectionToolbarProps) {
   const { t } = useInkadeTranslation();
   const [busy, setBusy] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [measuredSize, setMeasuredSize] = useState<{
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+
   const {
     hiddenForSession,
     setHiddenForSession,
@@ -67,6 +73,24 @@ export function SelectionToolbar({
     shadowRoot,
     onSelectionChange,
   });
+
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el || !state) {
+      setMeasuredSize(null);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setMeasuredSize((prev) =>
+        prev &&
+        Math.abs(prev.width - rect.width) < 2 &&
+        Math.abs(prev.height - rect.height) < 2
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    }
+  }, [activePopover, state]);
 
   if (!enabled || hiddenForSession || !state) return null;
 
@@ -116,7 +140,14 @@ export function SelectionToolbar({
     rectTop: state.rectTop,
     rectBottom: state.rectBottom,
     popoverOpen: activePopover !== "none",
+    measuredWidth: measuredSize?.width,
+    measuredHeight: measuredSize?.height,
   });
+
+  const hasUnsavedDraft =
+    (activePopover === "none" && (noteText.trim().length > 0 || adePrompt.trim().length > 0)) ||
+    (activePopover === "note" && noteText.trim().length > 0) ||
+    (activePopover === "ade" && adePrompt.trim().length > 0);
 
   return (
     <div
@@ -124,6 +155,7 @@ export function SelectionToolbar({
       {...INKADE_UI_CHROME_PROPS}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseUp={(e) => e.stopPropagation()}
+      ref={cardRef}
       style={{ left, top }}
     >
       <div className="ink-toolbar-row">
@@ -198,6 +230,7 @@ export function SelectionToolbar({
         activePopover={activePopover}
         adePrompt={adePrompt}
         busy={busy}
+        hasUnsavedDraft={hasUnsavedDraft}
         noteColor={noteColor}
         noteText={noteText}
         onChangeAdePrompt={setAdePrompt}

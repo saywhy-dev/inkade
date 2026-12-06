@@ -484,7 +484,10 @@ export {
   type SettingsSectionHeaderProps,
   SidebarHoverPeek,
   type SidebarHoverPeekProps,
+  StepperNumberInput,
+  type StepperNumberInputProps,
   TagChipsInput,
+  type TagChipsInputHandle,
   type TagChipsInputProps,
   type TagSuggestionItem,
 } from "./composites/index.ts";

@@ -19,9 +19,10 @@ export interface PopupNoticeCardsProps {
   readonly activeTabUrl?: string | undefined;
   readonly missingHostPermission: boolean;
   readonly existingDocId?: DocumentId | undefined;
+  readonly existingDocTitle?: string | undefined;
   readonly existingHighlightsCount: number;
   readonly onOneClickPair: () => void;
-  readonly onOpenOptions: () => void;
+  readonly onOpenOptions: (section?: string) => void;
   readonly onRetryConnect: () => void;
   readonly onRetryExtract: () => void;
   readonly onGrantHostPerm: () => void;
@@ -37,6 +38,7 @@ export function PopupNoticeCards({
   activeTabUrl,
   missingHostPermission,
   existingDocId,
+  existingDocTitle,
   existingHighlightsCount,
   onOneClickPair,
   onOpenOptions,
@@ -60,7 +62,7 @@ export function PopupNoticeCards({
               <PlugIcon className="size-3.5" />
               <span>{t("clipper.oneClickPairBtn")}</span>
             </Button>
-            <Button onClick={onOpenOptions} size="sm" variant="outline">
+            <Button onClick={() => onOpenOptions("connection")} size="sm" variant="outline">
               <SettingsIcon className="size-3.5" />
               <span>{t("clipper.openSettingsBtn")}</span>
             </Button>
@@ -70,10 +72,14 @@ export function PopupNoticeCards({
 
       {isConfigured && connection.status === "error" ? (
         <Card className="gap-2 rounded-lg px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs text-destructive-text">
-              {t("clipper.connectionFailed", { error: connection.error })}
-            </span>
+          <span className="break-words text-xs leading-relaxed text-destructive-text">
+            {t("clipper.connectionFailed", { error: connection.error })}
+          </span>
+          <div className="flex items-center justify-end gap-1.5">
+            <Button onClick={() => onOpenOptions("connection")} size="xs" variant="outline">
+              <SettingsIcon className="size-3" />
+              <span>{t("clipper.openSettingsBtn")}</span>
+            </Button>
             <Button onClick={onRetryConnect} size="xs" variant="outline">
               <RefreshIcon className="size-3" />
               <span>{t("common.retry")}</span>
@@ -91,7 +97,9 @@ export function PopupNoticeCards({
       {extraction.status === "failed" && hasActiveTab ? (
         <Card className="gap-2 rounded-lg px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">{t("clipper.extractFailedRetryHint")}</span>
+            <span className="text-xs text-muted-foreground">
+              {t("clipper.extractFailedRetryHint")}
+            </span>
             <Button onClick={onRetryExtract} size="xs" variant="outline">
               <RefreshIcon className="size-3" />
               <span>{t("common.retry")}</span>
@@ -110,14 +118,19 @@ export function PopupNoticeCards({
       {existingDocId ? (
         <Card className="gap-1.5 rounded-lg px-3 py-2">
           <div className="flex items-center justify-between gap-2">
-            <Badge className="ink-badge ok tabular-nums" size="sm" variant="outline">
+            <Badge className="ink-badge ok min-w-0 max-w-[260px] tabular-nums" size="sm" variant="outline">
               <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
-              <span>
-                {t("clipper.sidePanelStatusClipped", { count: existingHighlightsCount })}
+              <span className="truncate">
+                {existingDocTitle
+                  ? t("clipper.popupExistingSummary", {
+                      title: existingDocTitle,
+                      highlights: existingHighlightsCount,
+                    })
+                  : t("clipper.sidePanelStatusClipped", { count: existingHighlightsCount })}
               </span>
             </Badge>
             <Button
-              className="h-auto px-1 py-0 text-xs"
+              className="h-auto shrink-0 px-1 py-0 text-xs"
               onClick={() => onOpenDoc(existingDocId)}
               size="xs"
               variant="link"

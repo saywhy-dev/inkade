@@ -1,4 +1,8 @@
+import type { Space } from "@inkade/core";
+import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { OptionalSelect, StepperNumberInput } from "@inkade/ui/composites";
+import { FlaskIcon, SaveIcon, TrashIcon } from "@inkade/ui/icons";
 import {
   Button,
   cn,
@@ -17,7 +21,7 @@ import {
   SelectValue,
   Separator,
 } from "@inkade/ui/primitives";
-import { FlaskIcon, SaveIcon, TrashIcon } from "@inkade/ui/icons";
+import { useEffect } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { TemplateBodyFields } from "./TemplateBodyFields.tsx";
 import { TemplateTriggersField } from "./TemplateTriggersField.tsx";
@@ -25,6 +29,10 @@ import { getBehaviorLabel, type TemplateEditorFormValues } from "./template-util
 
 export interface TemplateEditorFormProps {
   readonly form: UseFormReturn<TemplateEditorFormValues>;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly testUrl?: string | undefined;
+  readonly schemaTypes?: readonly string[] | undefined;
+  readonly sampleValues?: Readonly<Record<string, string>> | undefined;
   readonly testerOpen: boolean;
   readonly canDelete: boolean;
   readonly onSubmitSave: () => void;
@@ -34,6 +42,10 @@ export interface TemplateEditorFormProps {
 
 export function TemplateEditorForm({
   form,
+  spaces = [],
+  testUrl,
+  schemaTypes,
+  sampleValues,
   testerOpen,
   canDelete,
   onSubmitSave,
@@ -45,6 +57,20 @@ export function TemplateEditorForm({
   const watchedBehavior = useWatch({ control: form.control, name: "behavior" });
   const watchedAppendToDaily = useWatch({ control: form.control, name: "appendToDaily" });
   const behaviorLabel = getBehaviorLabel(t, watchedBehavior);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        onSubmitSave();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onSubmitSave]);
+
+  const spaceOptions = spaces.map((s) => ({ value: s.id, label: s.name }));
 
   return (
     <form
@@ -82,16 +108,14 @@ export function TemplateEditorForm({
                   {t("clipper.templatePriorityLabel")}
                 </FormLabel>
                 <FormControl>
-                  <Input
-                    className="w-full tabular-nums"
+                  <StepperNumberInput
+                    ariaLabel={t("clipper.templatePriorityLabel")}
+                    className="w-full"
                     id="tpl-priority"
-                    name={field.name}
-                    onBlur={field.onBlur}
-                    onChange={(e) => field.onChange(Number(e.target.value) || 0)}
-                    ref={field.ref}
-                    size="sm"
-                    type="number"
-                    value={String(field.value)}
+                    max={999}
+                    min={-999}
+                    onChange={(next) => field.onChange(next)}
+                    value={Number.isFinite(field.value) ? field.value : 0}
                   />
                 </FormControl>
                 <FormMessage />
@@ -142,21 +166,45 @@ export function TemplateEditorForm({
           />
         </div>
 
-        <FormField
-          control={form.control}
-          name="description"
-          render={({ field }) => (
-            <FormItem className="w-full min-w-0">
-              <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-desc">
-                {t("clipper.templateDescLabel")}
-              </FormLabel>
-              <FormControl>
-                <Input {...field} className="w-full" id="tpl-desc" size="sm" type="text" />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <FormField
+            control={form.control}
+            name="description"
+            render={({ field }) => (
+              <FormItem className="w-full min-w-0 sm:col-span-2">
+                <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-desc">
+                  {t("clipper.templateDescLabel")}
+                </FormLabel>
+                <FormControl>
+                  <Input {...field} className="w-full" id="tpl-desc" size="sm" type="text" />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="targetSpaceId"
+            render={({ field }) => (
+              <FormItem className="w-full min-w-0">
+                <FormLabel className="text-xs text-muted-foreground">
+                  {t("clipper.templateTargetSpaceLabel")}
+                </FormLabel>
+                <FormControl>
+                  <OptionalSelect
+                    emptyLabel={t("clipper.templateTargetSpaceDefault")}
+                    onValueChange={(next) => field.onChange(next ?? "")}
+                    options={spaceOptions}
+                    size="sm"
+                    value={field.value || null}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField
@@ -164,11 +212,20 @@ export function TemplateEditorForm({
             name="titleTemplate"
             render={({ field }) => (
               <FormItem className="w-full min-w-0">
-                <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-title">
+                <FormLabel className="text-xs text-muted-foreground">
                   {t("clipper.templateTitleTplLabel")}
                 </FormLabel>
                 <FormControl>
-                  <Input {...field} className="w-full" id="tpl-title" size="sm" type="text" />
+                  <LiquidTemplateEditor
+                    ariaLabel={t("clipper.templateTitleTplLabel")}
+                    onChange={field.onChange}
+                    preset="clipper"
+                    sampleValues={sampleValues}
+                    showModeToggle={false}
+                    showToolbar={false}
+                    singleLine
+                    value={field.value}
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -179,11 +236,20 @@ export function TemplateEditorForm({
             name="tagsTemplate"
             render={({ field }) => (
               <FormItem className="w-full min-w-0">
-                <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-tags">
+                <FormLabel className="text-xs text-muted-foreground">
                   {t("clipper.templateTagsTplLabel")}
                 </FormLabel>
                 <FormControl>
-                  <Input {...field} className="w-full" id="tpl-tags" size="sm" type="text" />
+                  <LiquidTemplateEditor
+                    ariaLabel={t("clipper.templateTagsTplLabel")}
+                    onChange={field.onChange}
+                    preset="clipper"
+                    sampleValues={sampleValues}
+                    showModeToggle={false}
+                    showToolbar={false}
+                    singleLine
+                    value={field.value}
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -193,10 +259,16 @@ export function TemplateEditorForm({
 
         <TemplateTriggersField
           onChangeTriggers={(next) => form.setValue("triggers", next, { shouldDirty: true })}
+          schemaTypes={schemaTypes}
+          testUrl={testUrl}
           triggers={watchedTriggers}
         />
 
-        <TemplateBodyFields control={form.control} watchedAppendToDaily={watchedAppendToDaily} />
+        <TemplateBodyFields
+          control={form.control}
+          sampleValues={sampleValues}
+          watchedAppendToDaily={watchedAppendToDaily}
+        />
 
         <Separator />
 
@@ -222,10 +294,17 @@ export function TemplateEditorForm({
               <span>{t("clipper.templateTesterToggleBtn")}</span>
             </Button>
           </div>
-          <HoldConfirmButton disabled={!canDelete} onConfirm={onDeleteSelected} size="sm">
-            <TrashIcon className="size-3.5" />
-            <span>{t("clipper.templateDeleteBtn")}</span>
-          </HoldConfirmButton>
+          {canDelete ? (
+            <HoldConfirmButton
+              className="h-7 px-2.5 text-xs"
+              holdDurationMs={1200}
+              onConfirm={onDeleteSelected}
+              size="sm"
+            >
+              <TrashIcon className="size-3.5" />
+              <span>{t("clipper.templateDeleteBtn")}</span>
+            </HoldConfirmButton>
+          ) : null}
         </div>
       </Form>
     </form>

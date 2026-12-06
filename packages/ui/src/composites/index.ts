@@ -66,7 +66,12 @@ export {
   type SidebarHoverPeekProps,
 } from "./SidebarHoverPeek.tsx";
 export {
+  StepperNumberInput,
+  type StepperNumberInputProps,
+} from "./StepperNumberInput.tsx";
+export {
   TagChipsInput,
+  type TagChipsInputHandle,
   type TagChipsInputProps,
   type TagSuggestionItem,
 } from "./TagChipsInput.tsx";

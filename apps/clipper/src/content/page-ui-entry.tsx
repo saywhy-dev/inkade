@@ -1,4 +1,4 @@
-import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 import { asDocumentId, asHighlightId, type DocumentHighlight } from "@inkade/core";
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { createRoot } from "react-dom/client";
@@ -52,10 +52,15 @@ function mountPageUi(): void {
       createRoot(container).render(
         <InkadeI18nProvider>
           <PageUiRoot
+            initialAccentPreset={initial.accentPreset}
+            initialDisabledToolbarDomains={initial.disabledToolbarDomains}
             initialFloatingToolbar={initial.showFloatingToolbar}
             initialHighlightColor={initial.highlightColor}
+            initialReaderFontFamily={initial.readerFontFamily}
             initialReaderFontSize={initial.readerFontSize}
             initialReaderTheme={initial.readerTheme}
+            initialReaderWidth={initial.readerWidth}
+            initialSurfaceTheme={initial.surfaceTheme}
             onBindHandles={(bound) => {
               handles = bound;
               while (queuedActions.length > 0) {
@@ -99,8 +104,15 @@ function mountPageUi(): void {
 
     if (msg.type === CLIPPER_MESSAGES.scrollToHighlight && msg.highlightId) {
       const hlId = asHighlightId(msg.highlightId);
-      dispatchOrQueue((h) => h.scrollToHighlight(hlId));
-      sendResponse({ ok: true });
+      if (handles) {
+        const found = handles.scrollToHighlight(hlId);
+        sendResponse({ ok: true, found });
+      } else {
+        queuedActions.push((h) => {
+          const found = h.scrollToHighlight(hlId);
+          sendResponse({ ok: true, found });
+        });
+      }
       return true;
     }
 

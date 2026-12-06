@@ -1,4 +1,10 @@
-import { CLIPPER_TAG_CACHE_KEY, getLocalOnlyArea, readStored, writeStored } from "./area.ts";
+import {
+  CLIPPER_TAG_CACHE_KEY,
+  getLocalOnlyArea,
+  readStored,
+  removeStored,
+  writeStored,
+} from "./area.ts";
 import type { CachedWorkspaceTags } from "./types.ts";
 
 function parseTagCache(raw: unknown): CachedWorkspaceTags | null {
@@ -29,4 +35,8 @@ export async function saveCachedWorkspaceTags(
 
 export async function loadCachedWorkspaceTags(): Promise<CachedWorkspaceTags | null> {
   return readStored(getLocalOnlyArea(), CLIPPER_TAG_CACHE_KEY, parseTagCache);
+}
+
+export async function clearCachedWorkspaceTags(): Promise<void> {
+  await removeStored(getLocalOnlyArea(), CLIPPER_TAG_CACHE_KEY);
 }

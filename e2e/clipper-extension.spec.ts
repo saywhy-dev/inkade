@@ -200,15 +200,29 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       });
       await optionsPage.locator("#opt-server").fill(serverBaseUrl);
       await optionsPage.locator("#opt-token").fill(rawToken);
+      await expect(optionsPage.getByTestId("clipper-brand-logo").first()).toBeVisible();
       await optionsPage.getByRole("button", { name: /测试连接|Test Connection/ }).click();
-      await expect(optionsPage.locator(".ink-status.success")).toBeVisible();
+      const optionsToast = optionsPage
+        .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
+        .first();
+      await expect(optionsToast).toBeVisible();
       await optionsPage.locator('button[type="submit"]').click();
-      await expect(optionsPage.locator(".ink-status.success")).toBeVisible();
+      await expect(optionsToast).toContainText(/已保存|Settings saved/);
 
-      // Switch to Capture & Reader nav item and verify 4-tier surface theme switching
-      await optionsPage.getByRole("button", { name: /采集与阅读|Capture & Reader/ }).click();
-      await optionsPage.locator("#opt-surface-theme").click();
-      await optionsPage.getByRole("option", { name: /柔雾石板|Dark Dimmed/ }).click();
+      // Verify full-viewport Options shell has no horizontal shift between short (Sites) and tall (System) sections
+      await optionsPage.getByRole("button", { name: /站点与规则|Sites & Rules/ }).click();
+      const shortMainBox = await optionsPage.locator("main > div").boundingBox();
+      await optionsPage.getByRole("button", { name: /队列与快捷键|Queue & Shortcuts/ }).click();
+      const tallMainBox = await optionsPage.locator("main > div").boundingBox();
+      expect(shortMainBox).not.toBeNull();
+      expect(tallMainBox).not.toBeNull();
+      expect(Math.abs((shortMainBox?.x ?? 0) - (tallMainBox?.x ?? 0))).toBeLessThanOrEqual(1);
+      // Verify macOS/Windows shortcuts render as distinct split <kbd> keycaps (at least 3 caps for ⇧⌘K / Ctrl+Shift+K)
+      await expect(optionsPage.locator('[data-control-ui="kbd"]').nth(2)).toBeVisible();
+
+      // Switch to Appearance section and verify shared 4-tier surface theme & 10-skin switching
+      await optionsPage.getByRole("button", { name: /外观与皮肤|Appearance/ }).click();
+      await optionsPage.getByRole("radio", { name: /柔雾石板|Dark Dimmed/ }).click();
       await expect
         .poll(() =>
           optionsPage.evaluate(() => ({
@@ -217,8 +231,25 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
           })),
         )
         .toEqual({ surface: "dark-dimmed", isDark: true });
-      await optionsPage.locator("#opt-surface-theme").click();
-      await optionsPage.getByRole("option", { name: /跟随系统|Follow System/ }).click();
+      await optionsPage.getByRole("radio", { name: /跟随系统|Follow System/ }).click();
+
+      // Verify shared Control UI skin switching (10 skins) on Clipper Options
+      await optionsPage.locator("#setting-ui-skin button[role='combobox']").click();
+      await optionsPage.getByRole("option", { name: /Linear/ }).click();
+      await expect(optionsPage.locator("[data-skin='linear'][data-icon-pack]")).toHaveCount(1);
+      await optionsPage.locator("#setting-ui-skin button[role='combobox']").click();
+      await optionsPage.getByRole("option", { name: /Inkade/ }).click();
+
+      // Verify multi-digit StepperNumberInput in Capture & Reader section
+      await optionsPage.getByRole("button", { name: /采集与阅读|Capture & Reader/ }).click();
+      const fontInput = optionsPage.locator("#opt-reader-font");
+      await fontInput.fill("20");
+      await fontInput.press("Enter");
+      await expect(fontInput).toHaveValue("20");
+
+      // Verify semantic LiquidTemplateEditor pills in Templates section
+      await optionsPage.getByRole("button", { name: /模板工坊|Templates/ }).click();
+      await expect(optionsPage.locator(".inkade-tpl-token").first()).toBeVisible({ timeout: 10_000 });
       await optionsPage.close();
 
       // 3. Visit live mock webpage & ensure clean zero-error loader injection
@@ -299,11 +330,18 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await sidePanelPage.goto(`chrome-extension://${extensionId}/sidepanel.html`, {
         waitUntil: "domcontentloaded",
       });
-      await expect(sidePanelPage.locator(".ink-badge.ok")).toBeVisible({ timeout: 12_000 });
+      await expect(
+        sidePanelPage.locator(".ink-badge.ok", { hasText: /已连接|Connected/ }),
+      ).toBeVisible({ timeout: 12_000 });
+      await expect(
+        sidePanelPage.locator(".ink-badge.ok", { hasText: /已入库|Saved in Inkade/ }),
+      ).toBeVisible({ timeout: 12_000 });
       await expect(sidePanelPage.locator(".ink-quote-preview")).toContainText(highlightQuote);
 
       await sidePanelPage.getByRole("tab", { name: /ADE/ }).click();
-      await sidePanelPage.locator("#sp-ade-prompt").fill(`Inspect clipped doc ${suffix}`);
+      const adeEditor = sidePanelPage.locator('[data-testid="sp-ade-prompt"] .ProseMirror');
+      await adeEditor.click();
+      await adeEditor.fill(`Inspect clipped doc ${suffix}`);
       await sidePanelPage.getByRole("button", { name: /派发到 ADE 队列|Dispatch to ADE Queue/ }).click();
       await expect(sidePanelPage.locator(".ink-status.success")).toBeVisible({ timeout: 12_000 });
 
@@ -317,7 +355,7 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toHaveCount(0);
       await sidePanelPage.close();
 
-      // 8. Reopen Popup on clipped page: verify Markdown preview & metadata-only tag update
+      // 8. Reopen Popup on clipped page: verify live Template Preview tab & uncommitted tag flush on metadata update
       const popupRevisit = await context.newPage();
       popupRevisit.on("pageerror", (err) => pageErrors.push(`popup-revisit:${err.message}`));
       await popupRevisit.goto(`chrome-extension://${extensionId}/popup.html`, {
@@ -328,10 +366,12 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       ).toBeVisible({
         timeout: 12_000,
       });
-      await popupRevisit.getByRole("button", { name: /预览|Preview/ }).click();
-      await expect(popupRevisit.locator("pre")).toContainText("defuddle/full");
+      await popupRevisit.getByRole("tab", { name: /模板预览|Template Preview/ }).click();
+      await expect(
+        popupRevisit.getByRole("tabpanel", { name: /模板预览|Template Preview/ }),
+      ).toContainText("defuddle/full");
+      // Type tag without pressing Enter to prove flushPending() commits pending tag draft on submit
       await popupRevisit.locator("#clip-tags").fill(`e2e-chip-${suffix}`);
-      await popupRevisit.locator("#clip-tags").press("Enter");
       await popupRevisit.getByRole("button", { name: /仅更新标签与标题|Update Tags & Title/ }).click();
       await expect(popupRevisit.locator(".ink-status.success")).toBeVisible({ timeout: 12_000 });
       await popupRevisit.close();
@@ -423,7 +463,7 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await pairPage.close();
 
       await expect(optionsPage.locator("#opt-token")).toHaveValue(/^ink_/, { timeout: 10_000 });
-      await expect(optionsPage.locator(".ink-badge.ok")).toBeVisible({ timeout: 10_000 });
+      await expect(optionsPage.locator("aside .ink-badge.ok")).toBeVisible({ timeout: 10_000 });
       await optionsPage.close();
 
       expect(pageErrors).toEqual([]);

@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { DOCUMENT_KINDS, type DocumentTemplate, type Space } from "@inkade/core";
-import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
 import {
@@ -19,18 +19,15 @@ import {
   FormLabel,
   FormMessage,
   Input,
-  SegmentedControl,
-  SegmentedControlItem,
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
   Switch,
-  Textarea,
 } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getDocumentKindLabel } from "../../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
@@ -62,7 +59,6 @@ export function TemplateFormDialog({
   onSubmit,
 }: TemplateFormDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const [contentEditorMode, setContentEditorMode] = useState<"visual" | "source">("visual");
   const anchorSpaceId = spaces[0]?.id;
   const templateSchemaQuery = useInkadeSpaceSchema(
     editingTemplate ? anchorSpaceId : undefined,
@@ -81,7 +77,6 @@ export function TemplateFormDialog({
 
   useEffect(() => {
     if (!open) return;
-    setContentEditorMode("visual");
     form.reset(toTemplateFormValues(editingTemplate));
   }, [editingTemplate, form, open]);
 
@@ -185,33 +180,20 @@ export function TemplateFormDialog({
                 name="contentMarkdown"
                 render={({ field }) => (
                   <FormItem>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <FormLabel>{t("settings.templateContentLabel")}</FormLabel>
-                      <SegmentedControl size="sm">
-                        <SegmentedControlItem onClick={() => setContentEditorMode("visual")} pressed={contentEditorMode === "visual"}>
-                          {t("settings.templateEditorVisual")}
-                        </SegmentedControlItem>
-                        <SegmentedControlItem onClick={() => setContentEditorMode("source")} pressed={contentEditorMode === "source"}>
-                          {t("settings.templateEditorSource")}
-                        </SegmentedControlItem>
-                      </SegmentedControl>
-                    </div>
+                    <FormLabel>{t("settings.templateContentLabel")}</FormLabel>
                     <FormControl>
-                      {contentEditorMode === "source" ? (
-                        <Textarea {...field} className="min-h-40 font-mono text-xs" placeholder={t("settings.templateContentPlaceholder")} />
-                      ) : (
-                        <RichMarkdownComposer
-                          ariaLabel={t("settings.templateContentLabel")}
-                          minRows={6}
-                          onChange={field.onChange}
-                          placeholder={t("settings.templateContentPlaceholder")}
-                          preserveTemplateMustaches
-                          preset="composer"
-                          spaces={spaces}
-                          testId="template-visual-composer"
-                          value={field.value}
-                        />
-                      )}
+                      <LiquidTemplateEditor
+                        ariaLabel={t("settings.templateContentLabel")}
+                        minHeightClassName="min-h-40"
+                        onChange={field.onChange}
+                        placeholder={t("settings.templateContentPlaceholder")}
+                        preset="document"
+                        sampleValues={{
+                          space: spaces[0]?.name ?? "Research",
+                        }}
+                        testId="template-visual-composer"
+                        value={field.value}
+                      />
                     </FormControl>
                     <p className="text-[11px] text-muted-foreground">
                       {t("settings.templateVariablesHint", { date: "{{date}}", space: "{{space}}", title: "{{title}}" })}

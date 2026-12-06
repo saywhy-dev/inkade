@@ -1,12 +1,13 @@
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import { asDocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
+import { clearAdeDraft, saveAdeDraft } from "../../shared/storage/popup-draft.ts";
 import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
@@ -31,11 +32,57 @@ export function useSidePanelAdeActions(options: {
   const { patch } = store;
 
   const docId = store.lookup?.document?.id;
+  const currentUrl = store.extracted?.url || store.activeTab?.url || "";
+  const adePrompt = store.adePrompt;
+  const latestAdeDraftRef = useRef<{ readonly url: string; readonly prompt: string } | null>(null);
+
   const hasPendingBindings = Boolean(
     store.lookup?.threadBindings.some(
       (b) => b.status === "queued" || b.status === "running" || b.status === "waiting_input",
     ),
   );
+
+  // Persist URL-scoped ADE draft with debounce + flush on unmount/pagehide
+  useEffect(() => {
+    if (!currentUrl) {
+      latestAdeDraftRef.current = null;
+      return;
+    }
+    latestAdeDraftRef.current = { url: currentUrl, prompt: adePrompt };
+    const timer = setTimeout(() => {
+      void saveAdeDraft(currentUrl, adePrompt);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [adePrompt, currentUrl]);
+
+  useEffect(() => {
+    const flushAde = () => {
+      const latest = latestAdeDraftRef.current;
+      if (latest?.url) {
+        void saveAdeDraft(latest.url, latest.prompt);
+      }
+    };
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        flushAde();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushAde);
+    }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", flushAde);
+      }
+      flushAde();
+    };
+  }, []);
 
   useEffect(() => {
     if (store.sectionTab !== "ade" || !isConfigured || !docId || !hasPendingBindings) return;
@@ -144,6 +191,44 @@ export function useSidePanelAdeActions(options: {
     }
   }, [isConfigured, patch, refreshContext, setOfflineCount, settings, t]);
 
+  const handleSaveClipMeta = useCallback(
+    async (flushedTags?: readonly string[]) => {
+      const state = useSidePanelStore.getState();
+      const targetDoc = state.lookup?.document;
+      if (!isConfigured || !targetDoc || state.savingMeta) return;
+      const nextTags = flushedTags ? [...flushedTags] : state.clipTagsDraft;
+      const nextTitle = state.clipTitleDraft.trim() || targetDoc.title;
+      patch({ savingMeta: true, status: null, clipTagsDraft: nextTags });
+      try {
+        const client = createClipperSdkClient(settings);
+        const updated = await client.documents.update(targetDoc.id, {
+          title: nextTitle,
+          tags: nextTags,
+          ...(state.spaceId ? { spaceId: state.spaceId } : {}),
+          changeSummary: "Updated clip metadata from side panel",
+        });
+        const currentLookup = useSidePanelStore.getState().lookup;
+        if (currentLookup) {
+          patch({
+            lookup: { ...currentLookup, document: updated },
+            clipTitleDraft: updated.title,
+            clipTagsDraft: [...updated.tags],
+          });
+        }
+        patch({ status: statusSuccess(t("clipper.sidePanelMetaSaved"), updated.id) });
+      } catch (err) {
+        patch({
+          status: statusError(
+            t("clipper.clipFailed", { error: formatErrorMessage(err, t("common.unknownError")) }),
+          ),
+        });
+      } finally {
+        patch({ savingMeta: false });
+      }
+    },
+    [isConfigured, patch, settings, t],
+  );
+
   const handleQuickCreateHighlight = useCallback(async () => {
     const state = useSidePanelStore.getState();
     if (!state.selection || !isConfigured || state.creatingHighlight) return;
@@ -165,14 +250,15 @@ export function useSidePanelAdeActions(options: {
           tags: [...settings.defaultTags],
           existingDocumentId: state.lookup?.document?.id,
           anchor: state.selection,
-          color: settings.highlightColor,
-          noteMarkdown: "",
+          color: state.selectionHighlightColor,
+          noteMarkdown: state.selectionHighlightNote.trim(),
         },
         t("common.unknownError"),
       );
       if (res) {
         if (res.queued) setOfflineCount((c) => c + 1);
         patch({
+          selectionHighlightNote: "",
           status: statusSuccess(
             res.message || t("clipper.highlightSuccess", { title: state.extracted?.title ?? "" }),
             res.documentId ? asDocumentId(res.documentId) : undefined,
@@ -217,8 +303,11 @@ export function useSidePanelAdeActions(options: {
       await withOfflineFallback(
         async () => {
           const res = await dispatchClipToAde(createClipperSdkClient(settings), adePayload);
+          latestAdeDraftRef.current = { url: targetUrl, prompt: "" };
+          void clearAdeDraft(targetUrl);
           patch({
             adePrompt: "",
+            adeUndoPreviousPrompt: null,
             status: statusSuccess(
               t("clipper.sidePanelAdeDispatched", { ade: getAdeHostLabel(t, state.adeKind) }),
               res.document.id,
@@ -245,6 +334,7 @@ export function useSidePanelAdeActions(options: {
 
   return {
     handleQuickClip,
+    handleSaveClipMeta,
     handleQuickCreateHighlight,
     handleDispatchAde,
   };

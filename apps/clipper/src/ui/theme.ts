@@ -1,45 +1,50 @@
-import type { ClipperAccentPreset, ClipperSurfaceTheme } from "../shared/storage/types.ts";
+import type { InkadeClient } from "@inkade/sdk";
+import { applyUiAppearanceToDocument, PREFERS_DARK_MEDIA_QUERY } from "@inkade/ui/appearance";
+import { saveClipperSettings } from "../shared/storage/settings.ts";
+import type {
+  ClipperAccentPreset,
+  ClipperSettings,
+  ClipperSurfaceTheme,
+} from "../shared/storage/types.ts";
 
 export interface ClipperThemePreferences {
   readonly surfaceTheme?: ClipperSurfaceTheme | undefined;
   readonly accentPreset?: ClipperAccentPreset | undefined;
 }
 
-// Synchronize `@inkade/ui` V4.0–V4.6 4-tier surface themes, accent presets,
-// and OS color-scheme / reduced-motion preferences with zero-flicker atomic swaps.
+/**
+ * Synchronize `@inkade/ui/appearance` 4-tier surface themes, accent presets,
+ * and OS color-scheme / reduced-motion preferences with zero-flicker atomic swaps.
+ */
 export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): () => void {
   const root = document.documentElement;
-  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const darkQuery = window.matchMedia(PREFERS_DARK_MEDIA_QUERY);
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  const applyTheme = (useSwitchingGuard: boolean): void => {
+  const applyTheme = (freezeTransitions: boolean): void => {
     const surfacePref = preferences?.surfaceTheme ?? "system";
+    const themePreference =
+      surfacePref === "system"
+        ? "system"
+        : surfacePref === "dark" || surfacePref === "dark-dimmed"
+          ? "dark"
+          : "light";
     const resolvedSurface =
       surfacePref === "system" ? (darkQuery.matches ? "dark" : "light") : surfacePref;
-    const isDark = resolvedSurface === "dark" || resolvedSurface === "dark-dimmed";
-    const resolvedAccent = preferences?.accentPreset ?? "mono";
-
-    if (useSwitchingGuard) {
-      root.classList.add("inkade-theme-switching");
-    }
-
-    root.classList.toggle("dark", isDark);
-    root.style.colorScheme = isDark ? "dark" : "light";
-    root.dataset.surface = resolvedSurface;
-    root.dataset.accent = resolvedAccent;
-    root.dataset.shell = "inset";
-    root.dataset.typeset = "standard";
-    root.dataset.motion = reducedMotionQuery.matches ? "reduced-pulse" : "comfort";
-
-    if (useSwitchingGuard && typeof window.requestAnimationFrame === "function") {
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          root.classList.remove("inkade-theme-switching");
-        });
-      });
-    } else if (useSwitchingGuard) {
-      root.classList.remove("inkade-theme-switching");
-    }
+    const effective = applyUiAppearanceToDocument(
+      {
+        themePreference,
+        surfaceTheme: resolvedSurface,
+        preferredLightSurface: surfacePref === "light-dimmed" ? "light-dimmed" : "light",
+        preferredDarkSurface: surfacePref === "dark-dimmed" ? "dark-dimmed" : "dark",
+        accentPreset: preferences?.accentPreset ?? "mono",
+        shellStyle: "inset",
+        typesetPreset: "standard",
+        motionProfile: reducedMotionQuery.matches ? "reduced-pulse" : "comfort",
+      },
+      { root, freezeTransitions },
+    );
+    root.style.colorScheme = effective;
   };
 
   applyTheme(Boolean(root.dataset.surface));
@@ -54,4 +59,47 @@ export function syncClipperSystemTheme(preferences?: ClipperThemePreferences): (
     darkQuery.removeEventListener("change", onChange);
     reducedMotionQuery.removeEventListener("change", onChange);
   };
+}
+
+export interface SyncAppearanceFromServerResult {
+  readonly synced: boolean;
+  readonly settings: ClipperSettings;
+}
+
+/**
+ * Pulls appearance settings (surface theme, accent, Control UI skin, icon pack)
+ * from the connected Inkade server when `followMainAppAppearance` is active.
+ */
+export async function syncAppearanceFromServer(
+  client: InkadeClient,
+  current: ClipperSettings,
+  options?: { readonly force?: boolean | undefined },
+): Promise<SyncAppearanceFromServerResult> {
+  if (!options?.force && !current.followMainAppAppearance) {
+    return { synced: false, settings: current };
+  }
+  const record = await client.preferences.get();
+  const appearance = record.preferences.appearance;
+  if (!appearance) {
+    return { synced: false, settings: current };
+  }
+  const nextSurfaceTheme: ClipperSurfaceTheme =
+    appearance.themePreference === "system" ? "system" : appearance.surfaceTheme;
+
+  const changed =
+    nextSurfaceTheme !== current.surfaceTheme ||
+    appearance.accentPreset !== current.accentPreset ||
+    appearance.uiSkinId !== current.uiSkinId ||
+    appearance.iconPackPreference !== current.iconPackPreference;
+
+  if (!changed) {
+    return { synced: true, settings: current };
+  }
+  const saved = await saveClipperSettings({
+    surfaceTheme: nextSurfaceTheme,
+    accentPreset: appearance.accentPreset,
+    uiSkinId: appearance.uiSkinId,
+    iconPackPreference: appearance.iconPackPreference,
+  });
+  return { synced: true, settings: saved };
 }

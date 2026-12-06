@@ -1,3 +1,5 @@
+import type { TagChipsInputHandle } from "@inkade/ui/composites";
+import { useCallback, useRef } from "react";
 import { useEventListener } from "usehooks-ts";
 import { useFlushOfflineQueue } from "../shared/useFlushOfflineQueue.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
@@ -11,11 +13,18 @@ export function usePopupController() {
   const store = usePopupStore();
   useClipperThemeAndStorageSync();
 
+  const tagsInputRef = useRef<TagChipsInputHandle | null>(null);
+  const flushPendingTags = useCallback((): string[] => {
+    const flushed = tagsInputRef.current?.flushPending();
+    return flushed ?? usePopupStore.getState().tagsList;
+  }, []);
+
   const boot = usePopupBootAndDraft();
   const actions = usePopupActions({
     userEditedFormRef: boot.userEditedFormRef,
     markUserEdited: boot.markUserEdited,
     discardDraft: boot.discardDraft,
+    flushPendingTags,
     applyTemplatePreview: boot.applyTemplatePreview,
     extractFromTab: boot.extractFromTab,
   });
@@ -24,6 +33,7 @@ export function usePopupController() {
   const isConfigured = Boolean(settings.serverUrl && settings.token);
 
   useEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       if (!isConfigured || store.extraction.status !== "ready") return;
       event.preventDefault();
@@ -38,6 +48,7 @@ export function usePopupController() {
   return {
     isConfigured,
     draftRestored: boot.draftRestored,
+    tagsInputRef,
     markUserEdited: boot.markUserEdited,
     connectToServer: boot.connectToServer,
     extractFromTab: boot.extractFromTab,

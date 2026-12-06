@@ -5,6 +5,7 @@ export {
   CopilotLogo,
   CursorLogo,
   GeminiLogo,
+  InkadeLogo,
   McpLogo,
   OpenCodeLogo,
   PiLogo,

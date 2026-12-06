@@ -1,5 +1,5 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
-import { InkadeSkinBoundary } from "@inkade/ui/primitives";
+import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
 import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
 import {
   BookmarkCheckIcon,
@@ -9,7 +9,7 @@ import {
   TranslateIcon,
 } from "@inkade/ui/icons";
 import { createRoot } from "react-dom/client";
-import { getWebExt, openClipperSidePanel } from "../shared/webext.ts";
+import { openClipperSidePanel } from "../shared/webext.ts";
 import { PopupClipForm } from "./popup/PopupClipForm.tsx";
 import { PopupHighlightForm } from "./popup/PopupHighlightForm.tsx";
 import { PopupNoticeCards } from "./popup/PopupNoticeCards.tsx";
@@ -17,7 +17,11 @@ import { usePopupController } from "./popup/usePopupController.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
 import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
-import { launchClipperPairingFlow, openDocInInkadeTab } from "./shared/clipper-ui-helpers.ts";
+import {
+  launchClipperPairingFlow,
+  openClipperOptionsPage,
+  openDocInInkadeTab,
+} from "./shared/clipper-ui-helpers.ts";
 import { useOfflineDeadLetterActions } from "./shared/useOfflineDeadLetterActions.ts";
 import { usePopupStore } from "./stores/popup-store.ts";
 import { useClipperSettingsStore } from "./stores/settings-store.ts";
@@ -38,143 +42,148 @@ function PopupView() {
     onStatus: (status) => store.patch({ status }),
   });
 
-  const openOptionsPage = () => {
-    void getWebExt()?.runtime?.openOptionsPage?.();
-  };
-
   return (
-    <div className="popup-shell">
-      <ClipperShellHeader
-        actions={
-          <>
-            <Button
-              aria-label={t("clipper.openSidePanel")}
-              onClick={() => void openClipperSidePanel(store.activeTab ?? undefined)}
-              size="icon-xs"
-              title={t("clipper.openSidePanel")}
-              variant="outline"
-            >
-              <PanelRightOpenIcon className="size-3.5" />
-            </Button>
-            <Button
-              aria-label={t("clipper.toggleLanguage")}
-              onClick={() => void controller.handleToggleLocale()}
-              size="icon-xs"
-              title={t("clipper.toggleLanguage")}
-              variant="outline"
-            >
-              <TranslateIcon className="size-3.5" />
-            </Button>
-            <Button
-              aria-label={t("clipper.openOptions")}
-              onClick={openOptionsPage}
-              size="icon-xs"
-              title={t("clipper.openOptions")}
-              variant="outline"
-            >
-              <SettingsIcon className="size-3.5" />
-            </Button>
-          </>
-        }
-        connectionBadge={{
-          connected: store.connection.status === "connected",
-          connecting: store.connection.status === "connecting",
-        }}
-        deadLetterCount={deadLetterItems.length}
-        flushingOffline={store.flushingOffline}
-        isConfigured={controller.isConfigured}
-        offlineCount={offlineCount}
-        onFlushOffline={() => void controller.handleFlushOffline()}
-        onOpenDeadLetter={openOptionsPage}
-        sticky
-      />
-
-      <OfflineDeadLetterCard
-        busyId={deadLetterActions.busyId}
-        copiedId={deadLetterActions.copiedId}
-        isConfigured={controller.isConfigured}
-        items={deadLetterItems}
-        onCopyMarkdown={(item) => void deadLetterActions.handleCopyDeadLetterMarkdown(item)}
-        onDiscard={(id) => void deadLetterActions.handleDiscardDeadLetter(id)}
-        onRetry={(id) => void deadLetterActions.handleRetryDeadLetter(id)}
-      />
-
-      <PopupNoticeCards
-        activeTabUrl={store.activeTab?.url}
-        connection={store.connection}
-        existingDocId={store.existingLookup?.found ? store.existingLookup.document?.id : undefined}
-        existingHighlightsCount={store.existingLookup?.highlights.length ?? 0}
-        extraction={store.extraction}
-        hasActiveTab={Boolean(store.activeTab)}
-        isConfigured={controller.isConfigured}
-        missingHostPermission={store.missingHostPermission}
-        onGrantHostPerm={() => void controller.handleGrantOriginPermission()}
-        onOneClickPair={() =>
-          void launchClipperPairingFlow({
-            serverUrl: settings.serverUrl,
-            webAppUrl: settings.webAppUrl,
-            probeLocal: true,
-          })
-        }
-        onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-        onOpenOptions={openOptionsPage}
-        onRetryConnect={() => void controller.connectToServer(settings)}
-        onRetryExtract={() => {
-          if (store.activeTab) {
-            void controller.extractFromTab(store.activeTab, store.templates, settings.defaultTags);
+    <InkadeAppearanceBoundary
+      iconPackPreference={settings.iconPackPreference}
+      skinId={settings.uiSkinId}
+    >
+      <div className="popup-shell">
+        <ClipperShellHeader
+          actions={
+            <>
+              <Button
+                aria-label={t("clipper.openSidePanel")}
+                onClick={() => void openClipperSidePanel(store.activeTab ?? undefined)}
+                size="icon-xs"
+                title={t("clipper.openSidePanel")}
+                variant="outline"
+              >
+                <PanelRightOpenIcon className="size-3.5" />
+              </Button>
+              <Button
+                aria-label={t("clipper.toggleLanguage")}
+                onClick={() => void controller.handleToggleLocale()}
+                size="icon-xs"
+                title={t("clipper.toggleLanguage")}
+                variant="outline"
+              >
+                <TranslateIcon className="size-3.5" />
+              </Button>
+              <Button
+                aria-label={t("clipper.openOptions")}
+                onClick={() => openClipperOptionsPage()}
+                size="icon-xs"
+                title={t("clipper.openOptions")}
+                variant="outline"
+              >
+                <SettingsIcon className="size-3.5" />
+              </Button>
+            </>
           }
-        }}
-        settingsLoaded={settingsLoaded}
-      />
+          connectionBadge={{
+            connected: store.connection.status === "connected",
+            connecting: store.connection.status === "connecting",
+          }}
+          deadLetterCount={deadLetterItems.length}
+          flushingOffline={store.flushingOffline}
+          isConfigured={controller.isConfigured}
+          offlineCount={offlineCount}
+          onFlushOffline={() => void controller.handleFlushOffline()}
+          onOpenDeadLetter={() => openClipperOptionsPage("system")}
+          sticky
+        />
 
-      {store.extraction.status === "ready" ? (
-        <>
-          {store.selection && store.selection.quote.trim().length >= 2 ? (
-            <SegmentedControl className="grid w-full grid-cols-2" size="sm">
-              <SegmentedControlItem
-                className="w-full justify-center text-xs"
-                onClick={() => store.setField("activeMode", "clip")}
-                pressed={store.activeMode === "clip"}
-              >
-                <BookmarkCheckIcon className="size-3.5" />
-                <span>{t("clipper.modeClipPage")}</span>
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                className="w-full justify-center text-xs"
-                onClick={() => store.setField("activeMode", "highlight")}
-                pressed={store.activeMode === "highlight"}
-              >
-                <HighlighterIcon className="size-3.5" />
-                <span>{t("clipper.modeSelectionHighlight")}</span>
-              </SegmentedControlItem>
-            </SegmentedControl>
-          ) : null}
+        <OfflineDeadLetterCard
+          busyId={deadLetterActions.busyId}
+          copiedId={deadLetterActions.copiedId}
+          isConfigured={controller.isConfigured}
+          items={deadLetterItems}
+          onCopyMarkdown={(item) => void deadLetterActions.handleCopyDeadLetterMarkdown(item)}
+          onDiscard={(id) => void deadLetterActions.handleDiscardDeadLetter(id)}
+          onRetry={(id) => void deadLetterActions.handleRetryDeadLetter(id)}
+        />
 
-          {store.activeMode === "clip" ? (
-            <PopupClipForm
-              draftRestored={controller.draftRestored}
-              isConfigured={controller.isConfigured}
-              onClipPage={(action) => void controller.handleClipPage(action)}
-              onMarkEdited={controller.markUserEdited}
-              onRunAiEnrich={() => void controller.handleRunAiEnrich()}
-              onSelectTemplate={controller.handleSelectTemplate}
-              onTriggerTabUi={(msgType) => void controller.handleTriggerTabUi(msgType)}
-            />
-          ) : (
-            <PopupHighlightForm
-              isConfigured={controller.isConfigured}
-              onClipSelectionOnly={() => void controller.handleClipSelectionOnly()}
-              onSyncHighlight={() => void controller.handleSyncHighlight()}
-            />
-          )}
-        </>
-      ) : null}
+        <PopupNoticeCards
+          activeTabUrl={store.activeTab?.url}
+          connection={store.connection}
+          existingDocId={store.existingLookup?.found ? store.existingLookup.document?.id : undefined}
+          existingDocTitle={
+            store.existingLookup?.found ? store.existingLookup.document?.title : undefined
+          }
+          existingHighlightsCount={store.existingLookup?.highlights.length ?? 0}
+          extraction={store.extraction}
+          hasActiveTab={Boolean(store.activeTab)}
+          isConfigured={controller.isConfigured}
+          missingHostPermission={store.missingHostPermission}
+          onGrantHostPerm={() => void controller.handleGrantOriginPermission()}
+          onOneClickPair={() =>
+            void launchClipperPairingFlow({
+              serverUrl: settings.serverUrl,
+              webAppUrl: settings.webAppUrl,
+              probeLocal: true,
+            })
+          }
+          onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
+          onOpenOptions={openClipperOptionsPage}
+          onRetryConnect={() => void controller.connectToServer(settings)}
+          onRetryExtract={() => {
+            if (store.activeTab) {
+              void controller.extractFromTab(store.activeTab, store.templates, settings.defaultTags);
+            }
+          }}
+          settingsLoaded={settingsLoaded}
+        />
 
-      <ClipperStatusBanner
-        onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-        status={store.status}
-      />
-    </div>
+        {store.extraction.status === "ready" ? (
+          <>
+            {store.selection && store.selection.quote.trim().length >= 2 ? (
+              <SegmentedControl className="grid w-full grid-cols-2" size="sm">
+                <SegmentedControlItem
+                  className="w-full justify-center text-xs"
+                  onClick={() => store.setField("activeMode", "clip")}
+                  pressed={store.activeMode === "clip"}
+                >
+                  <BookmarkCheckIcon className="size-3.5" />
+                  <span>{t("clipper.modeClipPage")}</span>
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  className="w-full justify-center text-xs"
+                  onClick={() => store.setField("activeMode", "highlight")}
+                  pressed={store.activeMode === "highlight"}
+                >
+                  <HighlighterIcon className="size-3.5" />
+                  <span>{t("clipper.modeSelectionHighlight")}</span>
+                </SegmentedControlItem>
+              </SegmentedControl>
+            ) : null}
+
+            {store.activeMode === "clip" ? (
+              <PopupClipForm
+                draftRestored={controller.draftRestored}
+                isConfigured={controller.isConfigured}
+                onClipPage={(action) => void controller.handleClipPage(action)}
+                onMarkEdited={controller.markUserEdited}
+                onRunAiEnrich={() => void controller.handleRunAiEnrich()}
+                onSelectTemplate={controller.handleSelectTemplate}
+                onTriggerTabUi={(msgType) => void controller.handleTriggerTabUi(msgType)}
+                tagsInputRef={controller.tagsInputRef}
+              />
+            ) : (
+              <PopupHighlightForm
+                isConfigured={controller.isConfigured}
+                onClipSelectionOnly={() => void controller.handleClipSelectionOnly()}
+                onSyncHighlight={() => void controller.handleSyncHighlight()}
+              />
+            )}
+          </>
+        ) : null}
+
+        <ClipperStatusBanner
+          onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
+          status={store.status}
+        />
+      </div>
+    </InkadeAppearanceBoundary>
   );
 }
 
@@ -182,9 +191,7 @@ const rootEl = document.getElementById("root");
 if (rootEl) {
   createRoot(rootEl).render(
     <InkadeI18nProvider>
-      <InkadeSkinBoundary>
-        <PopupView />
-      </InkadeSkinBoundary>
+      <PopupView />
     </InkadeI18nProvider>,
   );
 }

@@ -1,5 +1,6 @@
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, Card, Field, FieldLabel, Kbd, Separator, Textarea } from "@inkade/ui/primitives";
+import { Button, Card, Field, FieldLabel, Kbd, Separator } from "@inkade/ui/primitives";
 import { HighlighterIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
@@ -57,13 +58,15 @@ export function PopupHighlightForm({
         <FieldLabel className="text-[11.5px] text-muted-foreground" htmlFor="highlight-note">
           {t("clipper.highlightNoteLabel")}
         </FieldLabel>
-        <Textarea
+        <RichMarkdownComposer
+          ariaLabel={t("clipper.highlightNoteLabel")}
           autoFocus
-          className="min-h-14 w-full"
-          id="highlight-note"
-          onChange={(e) => setField("highlightNote", e.target.value)}
+          maxHeightClassName="max-h-36"
+          minRows={2}
+          onChange={(md) => setField("highlightNote", md)}
+          onSubmit={onSyncHighlight}
           placeholder={t("clipper.highlightNotePlaceholder")}
-          size="sm"
+          preset="inline"
           value={highlightNote}
         />
       </Field>

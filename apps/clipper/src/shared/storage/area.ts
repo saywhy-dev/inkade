@@ -7,6 +7,7 @@ export const CLIPPER_OFFLINE_QUEUE_KEY = "inkade:clipper:offline-queue";
 export const CLIPPER_PENDING_PAIRING_KEY = "inkade:clipper:pending-pairing";
 export const CLIPPER_TAG_CACHE_KEY = "inkade:clipper:tag-cache";
 export const CLIPPER_POPUP_DRAFT_KEY = "inkade:clipper:popup-draft";
+export const CLIPPER_ADE_DRAFT_KEY = "inkade:clipper:ade-draft";
 
 export function getSyncOrLocalArea(): WebExtStorageArea | null {
   const ext = getWebExt();

@@ -62,6 +62,8 @@ describe("@inkade/clipper usePopupDraftPersistence debounce cancellation", () =>
         spaceId: "",
         highlightNote: "",
         aiSummaryText: "",
+        personalNote: "",
+        bodyOverride: "",
         saveDraft: (draft) => {
           saved.push(draft);
           return Promise.resolve();
@@ -98,7 +100,7 @@ describe("@inkade/clipper usePopupDraftPersistence debounce cancellation", () =>
     expect(saved[0]?.title).toBe("Draft v2");
   });
 
-  test("unmounting cancels pending debounced draft save", async () => {
+  test("unmounting flushes pending unsaved draft immediately without data loss", async () => {
     const env = setupDom();
     restoreDom = env.restore;
     const saved: Array<Omit<PopupDraft, "savedAt">> = [];
@@ -112,6 +114,8 @@ describe("@inkade/clipper usePopupDraftPersistence debounce cancellation", () =>
         spaceId: "",
         highlightNote: "",
         aiSummaryText: "",
+        personalNote: "Unsaved note before close",
+        bodyOverride: "",
         saveDraft: (draft) => {
           saved.push(draft);
           return Promise.resolve();
@@ -131,6 +135,8 @@ describe("@inkade/clipper usePopupDraftPersistence debounce cancellation", () =>
     root = null;
 
     await new Promise((resolve) => setTimeout(resolve, 420));
-    expect(saved).toHaveLength(0);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.title).toBe("Unsaved before unmount");
+    expect(saved[0]?.personalNote).toBe("Unsaved note before close");
   });
 });

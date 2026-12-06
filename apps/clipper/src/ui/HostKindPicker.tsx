@@ -6,7 +6,9 @@ import {
   normalizeHostKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CheckIcon } from "@inkade/ui/icons";
 import {
+  Button,
   GridDisclosure,
   Input,
   Select,
@@ -15,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inkade/ui/primitives";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 const SUGGESTED_HOST_KINDS: readonly string[] = [
   "cursor",
@@ -47,6 +49,13 @@ export function HostKindPicker({
   const { t } = useInkadeTranslation();
   const [customEditing, setCustomEditing] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (customEditing) {
+      inputRef.current?.focus();
+    }
+  }, [customEditing]);
 
   const normalizedValue = isNeutralHostKind(value) ? DEFAULT_HOST_KIND : value;
   const displayLabel = isNeutralHostKind(normalizedValue)
@@ -107,25 +116,38 @@ export function HostKindPicker({
       </Select>
 
       <GridDisclosure open={customEditing}>
-        <Input
-          aria-label={t("common.customHostLabel")}
-          className="mt-1.5 w-full"
-          id={customInputId}
-          onBlur={commitCustomHost}
-          onChange={(e) => setCustomDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitCustomHost();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              setCustomEditing(false);
-            }
-          }}
-          placeholder={t("clipper.adeCustomPlaceholder")}
-          size="sm"
-          value={customDraft}
-        />
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <Input
+            aria-label={t("common.customHostLabel")}
+            className="min-w-0 flex-1"
+            id={customInputId}
+            onChange={(e) => setCustomDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitCustomHost();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setCustomEditing(false);
+              }
+            }}
+            placeholder={t("clipper.adeCustomPlaceholder")}
+            ref={inputRef}
+            size="sm"
+            value={customDraft}
+          />
+          <Button
+            aria-label={t("common.confirm")}
+            onClick={commitCustomHost}
+            size="icon-sm"
+            title={t("common.confirm")}
+            type="button"
+            variant="outline"
+          >
+            <CheckIcon className="size-3.5" />
+          </Button>
+        </div>
       </GridDisclosure>
     </div>
   );

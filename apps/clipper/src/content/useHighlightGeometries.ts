@@ -1,4 +1,4 @@
-import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 import type { DocumentHighlight } from "@inkade/core";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -18,11 +18,13 @@ interface PageSpaceGeometry {
 export function useHighlightGeometries({
   highlights,
   rootNode,
+  scrollTick,
   onHitHighlight,
   onClearActive,
 }: {
   readonly highlights: readonly DocumentHighlight[];
   readonly rootNode?: HTMLElement | null | undefined;
+  readonly scrollTick?: number | undefined;
   readonly onHitHighlight: (highlight: DocumentHighlight) => void;
   readonly onClearActive: () => void;
 }): readonly HighlightOverlayGeometry[] {
@@ -121,7 +123,7 @@ export function useHighlightGeometries({
       window.removeEventListener("resize", scheduleMeasure);
       observer.disconnect();
     };
-  }, [highlights, rootNode]);
+  }, [highlights, rootNode, scrollTick]);
 
   const geometries = useMemo<readonly HighlightOverlayGeometry[]>(
     () =>

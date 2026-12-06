@@ -13,10 +13,10 @@ export function scrollToHighlightInPage(params: {
   readonly readerOpen: boolean;
   readonly readerArticleEl: HTMLElement | null;
   readonly onPulse: (highlightId: HighlightId) => void;
-}): void {
+}): boolean {
   const { highlights, highlightId, readerOpen, readerArticleEl, onPulse } = params;
   const target = highlights.find((h) => h.id === highlightId);
-  if (!target) return;
+  if (!target) return false;
   const scopeRoot = readerOpen && readerArticleEl ? readerArticleEl : document.body;
   const located = locateHighlightRange(
     document,
@@ -28,7 +28,7 @@ export function scrollToHighlightInPage(params: {
     undefined,
     scopeRoot,
   );
-  if (!located) return;
+  if (!located) return false;
 
   const rect = located.range.getBoundingClientRect();
   if (readerOpen && readerArticleEl?.parentElement) {
@@ -43,6 +43,7 @@ export function scrollToHighlightInPage(params: {
     });
   }
   onPulse(highlightId);
+  return true;
 }
 
 /**

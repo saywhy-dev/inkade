@@ -60,15 +60,16 @@ flowchart TB
     ExtensionCore --> SDK
 ```
 
-### 2.1 运行时打包铁律
+### 2.1 运行时打包铁律（Runtime Split：宿主注入脚本与扩展本地页解耦）
 
 1. **Content Scripts（`content-loader.js`、`content-extractor.js`、`content-page-ui.js`）必须打包为 `format: "iife"`**：
    - MV3 声明式 `content_scripts` 与 `chrome.scripting.executeScript` 以 classic script 语义加载文件，禁止顶层 `export`/`import` 语句。
    - `scripts/verify-bundles.ts` 在每次构建后使用语法校验与特征检测强制验证所有 content script 产物的 classic script 合法性。
-2. **UI 与抓取彻底解耦**：
-   - `content-loader.js` 不包含 React、Defuddle、Turndown，体积压制在 `< 10KB`，未命中的网页零额外内存开销。
+2. **宿主注入脚本极简隔离，扩展本地页共享旗舰能力**：
+   - `content-loader.js` 不包含 React、Defuddle、Turndown，体积压制在 `<= 15 KB`，未命中的网页零额外内存开销。
    - `content-extractor.js` 不加载 React，专注 DOM 克隆、站点适配、Defuddle 解析与 W3C `TextQuoteSelector` 上下文提取。
-   - `content-page-ui.js` 全部样式和 DOM 封装在 `#inkade-clipper-root` 的 ShadowRoot 中，绝不污染宿主页面样式或破坏 React/Vue 水合。
+   - `content-page-ui.js` 通过 `@inkade/clipper-core/dom` 彻底与 `defuddle`、`@inkade/editor`、懒加载多图标包解耦，全部样式和 DOM 封装在 `#inkade-clipper-root` 的 ShadowRoot 中（同步扩展明暗/强调色令牌，支持域名屏蔽表与无障碍高对比 Reader），绝不污染宿主页面。
+   - **扩展本地页（`popup.html`、`sidepanel.html`、`options.html`）** 直接从本地磁盘加载，共享主应用同一套 `@inkade/ui/appearance`（10 套 Control UI 皮肤 + 5 套语义图标包 + 跟随主应用外观自动同步）、`@inkade/ui/composites`（`TagChipsInput`、`StepperNumberInput`、`SettingsGroup`）及按需子路径 `@inkade/editor/{render,composer,template}`（文档优先富文本剪藏画布与语义 Liquid 模板编辑器）。
 3. **Chrome/Edge 与 Firefox 分端生成 Manifest**：
    - `dist/chrome/`（同步至 `dist/`）：`background.service_worker` + `side_panel` + `permissions: ["activeTab", "storage", "contextMenus", "scripting", "sidePanel", "declarativeNetRequestWithHostAccess"]`（无 Firefox 专属字段，`commands` 中带 `suggested_key` 严格 ≤ 4 个）。
    - `dist/firefox/`：`background.scripts` + `sidebar_action` + `browser_specific_settings.gecko`（无 Chrome 专属 `sidePanel` 权限）。

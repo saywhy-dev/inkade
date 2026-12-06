@@ -29,7 +29,7 @@ packages/clipper-core (extractor + markdown + liquidjs templates; shared by clip
         ├── apps/server    (core + clipper-core + db)
         ├── apps/web       (core + desktop + editor + i18n + sdk + ui + ade-kit)
         ├── apps/desktop   (core; Tauri v2 thin shell + bridge)
-        ├── apps/clipper   (core + clipper-core + i18n + sdk + ui)
+        ├── apps/clipper   (core + clipper-core + editor subpaths + i18n + sdk + ui)
         ├── apps/mobile    (core + i18n + sdk)
         └── external hosts (consume /mcp, Web embed + inkade.embed.v1, or @inkade/ade-kit + @inkade/sdk/react)
 ```
@@ -40,16 +40,11 @@ Never import `apps/*` from `packages/*`.
 
 `@inkade/ui` is the single UI source of truth and mixes three layers:
 
-- `src/control-ui/` — Control UI integration facade: `control-ui.css` / `control-ui-clipper.css`
-  (on-demand recipe closure, never `styles/index.css`), `skin.tsx` (`InkadeSkinBoundary`,
-  `INKADE_SKIN_IDS`), `labels.ts`, and `adapters/` (Inkade→Control UI prop mapping).
-  High-level adapters (`CodeDiff`, `Resizable*`, `Timeline*`) are exported only from the main
-  `@inkade/ui` entry, never from `primitives`/`composites`, so clipper stays lean.
-- `src/primitives/` — the lightweight single barrel (`@inkade/ui/primitives`) for extensions and
-  thin hosts. It must stay free of editor/heavy dependencies.
-- `src/composites/` — 13 zero-business pure UI composites (`@inkade/ui/composites`, including `BoardLane`/`BoardTrack` and `EditorPopoverSurface`). Forbidden
-  imports: `@inkade/core`, `@inkade/sdk`, `@tanstack/react-router`; all user-facing copy must go
-  through `@inkade/i18n`.
+- `src/control-ui/` — Control UI integration facade: `control-ui.css` (single canonical on-demand recipe closure shared by Web, Desktop, and Clipper extension pages; never `styles/index.css`), `skin.tsx` (`InkadeSkinBoundary`, `INKADE_SKIN_IDS`), `labels.ts`, and `adapters/` (Inkade→Control UI prop mapping).
+  High-level adapters (`CodeDiff`, `Resizable*`, `Timeline*`) are exported only from the main `@inkade/ui` entry, never from `primitives`/`composites`, so extension bundles stay lean.
+- `src/appearance/` — shared multi-surface appearance engine (`@inkade/ui/appearance`): `InkadeAppearanceBoundary`, `applyUiAppearanceToDocument`, `SurfaceThemeControl`, `AccentPresetControl`, `SkinSelectControl`, and `IconPackSelectControl` shared across Web, Desktop, and Clipper extension pages (with server-synced "Follow Main App Appearance" + independent override).
+- `src/primitives/` — the lightweight single barrel (`@inkade/ui/primitives`) for extensions and thin hosts. It must stay free of editor/heavy dependencies.
+- `src/composites/` — 14 zero-business pure UI composites (`@inkade/ui/composites`, including `BoardLane`/`BoardTrack`, `EditorPopoverSurface`, `TagChipsInput`, and `StepperNumberInput`). Forbidden imports: `@inkade/core`, `@inkade/sdk`, `@tanstack/react-router`; all user-facing copy must go through `@inkade/i18n`.
 - `src/vendor/skins/` — vendored pure-CSS skins (`minimal`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`); the default `inkade` skin lives in `src/control-ui/inkade-skin.css` (adapted from `@ctrl-ui/react` MIT refined geometry). `data-skin` is applied only to the app content subtree by
   `<InkadeSkinBoundary>`, never to `<html>`, and the skin object never carries `colorScheme` or
   `motion`.
@@ -69,7 +64,7 @@ Never import `apps/*` from `packages/*`.
 | React / state / storage hygiene (no render ref writes, no JSX IIFE, no magic sentinels, no raw `localStorage`/`clipper` keys, no inline `.slice(0,10)`, no silent catch, no deep/nested ternaries) | `packages/ui/src/composites/optional-select.tsx`, `apps/web/src/lib/storage.ts`, `apps/clipper/src/shared/storage/area.ts`, `features/shell/dates.ts` | ESLint `inkade-arch/*` + `no-nested-ternary` (`scripts/**`, `apps/mobile/**`) |
 | Single responsive breakpoint & `<1440px` split-pane / right-rail exclusivity | `INKADE_BREAKPOINTS` (`packages/ui/src/lib/breakpoints.ts`) + `WorkspaceLayout.tsx` | E2E `layout-craft-gates.spec.ts` |
 | Web bundle & PWA precache stay observable without blocking high-impact features (dynamic advisory baseline + accident guardrail) | `scripts/check-web-bundle-budget.ts` + `apps/web/vite.config.ts` (`CacheFirst` runtime caching) | `bun run scripts/check-web-bundle-budget.ts` (`[WARN]` advisory, `[FAIL]` accident guardrail only) |
-| Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`, browser-extension scope only) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
+| Clipper Runtime Split: injected content scripts stay strictly lean (`content-loader.js <= 15 KB`, `content-page-ui.js` decoupled from `defuddle`/editor/icon packs), while extension-owned local pages (`popup`/`sidepanel`/`options`) share `@inkade/ui/appearance`, canonical `control-ui.css` (10 skins + 5 icon packs), and lightweight `@inkade/editor/{render,composer,template}` subpaths | `packages/ui/src/control-ui/control-ui.css` + `packages/ui/src/appearance/` + `packages/editor/src/template/` | `apps/clipper/scripts/verify-bundles.ts` |
 | Zero unresolved/unlisted deps, runtime cycles, or cross-layer dependency leaks; unused files/deps stay observable (`warn`, non-blocking) | `knip.json` + `.dependency-cruiser.cjs` | `bun run check:knip` (`unlisted`/`unresolved`/`binaries` `[FAIL]`, `files`/`dependencies`/`devDependencies` `[WARN]`) + `bun run check:deps` (CI blocking) |
 | WCAG 2.1 AA contrast & ARIA anti-rot gates across core routes and Control UI skins | `e2e/a11y-contrast-gates.spec.ts` (`@axe-core/playwright`, E2E-only) | `bun run test:e2e:a11y` (part of `bun run test:e2e` CI) |
 
@@ -80,8 +75,8 @@ Never import `apps/*` from `packages/*`.
 - **Accident Guardrails Only (`[FAIL]`)**: Hard failures are reserved strictly for build/bundling accidents:
   1. Purely on-demand heavy route-only engines (`vendor-mermaid`, `vendor-katex`, `vendor-pdf` / `pdf.worker`, `vendor-graph`, `vendor-tokenizer`, `vendor-shiki-*`) accidentally leaking statically into `index.html` or `sw.js` precache instead of staying lazy-loaded and cached on demand.
   2. Runaway build-config explosions (default hard ceiling: initial JS `<= 6 MiB raw / 2 MiB gzip`, SW precache `<= 12 MiB raw / 4 MiB gzip` / `<= 60` entries) — and even these ceilings are **explicitly adjustable** when intentional architectural upgrades require them.
-- **Sub-Path Imports Stay Good Hygiene**: Prefer `@inkade/editor/*` sub-paths (`/core`, `/article`, `/outline`, `/reader`, and `/composer`) plus lazy loading where natural, so non-writing pages boot fast while rich surfaces still load instantaneously from local cache.
-- **Clipper Extension Is Separate**: `apps/clipper` keeps its `<= 480 KB` CSS limit because browser extension popups/content scripts execute on arbitrary third-party web pages; that limit does **not** apply to `apps/web` or `apps/desktop`.
+- **Sub-Path Imports Stay Good Hygiene**: Prefer `@inkade/editor/*` sub-paths (`/core`, `/article`, `/outline`, `/reader`, `/composer`, and `/template`) plus lazy loading where natural, so non-writing pages boot fast while rich surfaces still load instantaneously from local cache.
+- **Clipper Extension Runtime Split**: `apps/clipper` strictly separates third-party injected content scripts (`content-loader.js <= 15 KB`, `content-page-ui.js` free of `defuddle`/TipTap/multi-icon-packs) from extension-owned local pages (`popup.html`, `sidepanel.html`, `options.html`), which load instantaneously from local disk and share the canonical `@inkade/ui/appearance`, 10 Control UI skins, 5 semantic icon packs, and lightweight `@inkade/editor/{render,composer,template}` subpaths.
 
 ## Commands
 

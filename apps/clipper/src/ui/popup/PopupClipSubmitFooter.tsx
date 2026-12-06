@@ -46,6 +46,9 @@ export function PopupClipSubmitFooter({
         </span>
         {!submittingClip ? <Kbd aria-hidden="true">⌘⏎</Kbd> : null}
       </Button>
+      <span className="text-[10.5px] leading-snug text-muted-foreground">
+        {t("clipper.popupOverwriteWarning")}
+      </span>
       <div className="grid grid-cols-2 gap-1.5">
         <Button
           disabled={!isConfigured || submittingClip}

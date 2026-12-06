@@ -189,13 +189,18 @@ describe("InlineCallout", () => {
 });
 
 describe("KbdChordGroup", () => {
-  it("renders key caps from an array or a raw chord", () => {
+  it("renders key caps from an array, explicit '+' chord, or compact macOS modifier chord", () => {
     const arrayHtml = renderToStaticMarkup(<KbdChordGroup keys={["⌘", "K"]} />);
     expect(arrayHtml).toContain('data-control-ui="kbd"');
     expect(arrayHtml.match(/data-control-ui="kbd"/g)?.length).toBe(2);
 
     const chordHtml = renderToStaticMarkup(<KbdChordGroup chord="⌘+⇧+K" />);
     expect(chordHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
+
+    const compactMacHtml = renderToStaticMarkup(<KbdChordGroup chord="⇧⌘K" size="sm" />);
+    expect(compactMacHtml.match(/data-control-ui="kbd"/g)?.length).toBe(3);
+    expect(compactMacHtml).not.toContain(">+<");
+    expect(compactMacHtml).not.toContain("font-mono");
   });
 });
 

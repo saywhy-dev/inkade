@@ -107,14 +107,34 @@ export function openDocInInkadeTab(
   openClipperExternalUrl(resolveWebAppDocUrl(settings, docId));
 }
 
+export function openClipperOptionsPage(section?: string): void {
+  const ext = getWebExt();
+  if (section && ext?.runtime?.getURL && ext?.tabs?.create) {
+    const url = `${ext.runtime.getURL("options.html")}#${encodeURIComponent(section)}`;
+    void ext.tabs.create({ url });
+    return;
+  }
+  if (ext?.runtime?.openOptionsPage) {
+    void ext.runtime.openOptionsPage();
+    return;
+  }
+  if (typeof window !== "undefined") {
+    const hash = section ? `#${encodeURIComponent(section)}` : "";
+    window.open(`options.html${hash}`, "_blank", "noopener,noreferrer");
+  }
+}
+
 export async function launchClipperPairingFlow(options: {
   readonly serverUrl: string;
   readonly webAppUrl: string;
   readonly probeLocal?: boolean | undefined;
 }): Promise<void> {
-  let targetServer =
-    normalizeServerUrl(options.serverUrl) || DEFAULT_CLIPPER_SETTINGS.serverUrl;
-  if (options.probeLocal) {
+  const explicitServer = normalizeServerUrl(options.serverUrl);
+  let targetServer = explicitServer || DEFAULT_CLIPPER_SETTINGS.serverUrl;
+  if (
+    options.probeLocal &&
+    (!explicitServer || explicitServer === DEFAULT_CLIPPER_SETTINGS.serverUrl)
+  ) {
     const probed = await probeLocalInkadeServers();
     if (probed) {
       targetServer = probed.serverUrl;

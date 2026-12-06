@@ -907,3 +907,49 @@
     break-inside: avoid;
   }
 }
+
+/* Semantic Liquid template inline pills shared by Web & Clipper template editors */
+@layer components {
+  .inkade-tpl-token {
+    display: inline;
+    padding: 0.0625rem 0.3125rem;
+    margin: 0 0.0625rem;
+    border-radius: var(--radius-sm, 0.3125rem);
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    font-weight: 500;
+    line-height: 1.4;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    transition: background-color var(--duration-micro, 80ms) ease-out,
+      border-color var(--duration-micro, 80ms) ease-out;
+  }
+
+  .inkade-tpl-var {
+    cursor: pointer;
+    border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+    background: color-mix(in srgb, var(--primary) 11%, transparent);
+    color: var(--info-text);
+  }
+
+  .inkade-tpl-var:hover {
+    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+
+  .inkade-tpl-var-filtered {
+    border-style: dashed;
+  }
+
+  .inkade-tpl-prompt {
+    border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+    background: color-mix(in srgb, var(--warning) 13%, transparent);
+    color: var(--warning-text);
+  }
+
+  .inkade-tpl-control {
+    border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+    background: color-mix(in srgb, var(--success) 11%, transparent);
+    color: var(--success-text);
+  }
+}

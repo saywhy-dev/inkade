@@ -1,4 +1,9 @@
-import type { MotionProfile } from "@inkade/core";
+import {
+  getSystemPrefersDark,
+  resolveUiEffectiveSurface,
+  type UiAppearanceDocumentSnapshot,
+  type UiMotionProfile,
+} from "./appearance-types.ts";
 
 export interface RippleOrigin {
   readonly clientX: number;
@@ -43,9 +48,12 @@ export function freezeTransitionsForThemeSwap(root?: HTMLElement): void {
   }
 }
 
-export function isReducedMotionForRipple(motionProfile?: MotionProfile): boolean {
+export function isReducedMotionForRipple(motionProfile?: UiMotionProfile): boolean {
   if (motionProfile === "reduced-pulse") return true;
-  if (typeof document !== "undefined" && document.documentElement.dataset?.motion === "reduced-pulse") {
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement.dataset?.motion === "reduced-pulse"
+  ) {
     return true;
   }
   return (
@@ -61,7 +69,7 @@ export function isReducedMotionForRipple(motionProfile?: MotionProfile): boolean
 export function runWithThemeRipple(
   applyTheme: () => void,
   origin?: RippleOrigin,
-  options?: { readonly motionProfile?: MotionProfile | undefined },
+  options?: { readonly motionProfile?: UiMotionProfile | undefined },
 ): void {
   if (typeof document === "undefined" || isReducedMotionForRipple(options?.motionProfile)) {
     applyTheme();
@@ -111,4 +119,40 @@ export function runWithThemeRipple(
         // Ignore aborted ViewTransitions
       });
   }
+}
+
+/**
+ * Shared DOM appearance synchronizer consumed by Web, Desktop, and Clipper extension pages.
+ */
+export function applyUiAppearanceToDocument(
+  snapshot: UiAppearanceDocumentSnapshot,
+  options?: {
+    readonly root?: HTMLElement | undefined;
+    readonly freezeTransitions?: boolean | undefined;
+  },
+): "light" | "dark" {
+  const systemIsDark = getSystemPrefersDark();
+  const { effectiveTheme, surface } = resolveUiEffectiveSurface(snapshot, systemIsDark);
+
+  if (typeof document !== "undefined") {
+    const root = options?.root ?? document.documentElement;
+    if (root) {
+      if (options?.freezeTransitions) {
+        freezeTransitionsForThemeSwap(root);
+      }
+      root.classList?.toggle?.("dark", effectiveTheme === "dark");
+      if (root.dataset) {
+        root.dataset.surface = surface;
+        root.dataset.accent = snapshot.accentPreset;
+        if (snapshot.shellStyle) root.dataset.shell = snapshot.shellStyle;
+        if (snapshot.typesetPreset) root.dataset.typeset = snapshot.typesetPreset;
+        if (snapshot.motionProfile) root.dataset.motion = snapshot.motionProfile;
+        if (snapshot.readerPaper) root.dataset.paper = snapshot.readerPaper;
+        if (snapshot.readerFontFamily) root.dataset.readerFont = snapshot.readerFontFamily;
+        if (snapshot.readerMeasure) root.dataset.readerMeasure = snapshot.readerMeasure;
+      }
+    }
+  }
+
+  return effectiveTheme;
 }

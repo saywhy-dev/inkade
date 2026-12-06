@@ -1,4 +1,4 @@
-import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 import { useEffect, useRef, useState } from "react";
 import { RegionPickerHud, type RegionHighlightBox } from "./RegionPickerHud.tsx";
 import {
@@ -21,11 +21,14 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
   const historyStackRef = useRef<Element[]>([]);
   const lockedRef = useRef(false);
 
-  const syncBoxFromElement = (el: Element | null) => {
+  const syncBoxFromElement = (el: Element | null, scrollIntoView = false) => {
     currentElRef.current = el;
     if (!el) {
       setBox(null);
       return;
+    }
+    if (scrollIntoView) {
+      el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     }
     const rect = el.getBoundingClientRect();
     setBox({
@@ -99,29 +102,28 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
         return;
       }
 
-      if (event.key === "ArrowLeft") {
+      if (event.key === "ArrowUp") {
         event.preventDefault();
         const expanded = expandRegionToParent(curr, historyStackRef.current);
         historyStackRef.current = expanded.stack;
-        syncBoxFromElement(expanded.next);
+        syncBoxFromElement(expanded.next, true);
         return;
       }
 
-      if (event.key === "ArrowRight") {
+      if (event.key === "ArrowDown") {
         event.preventDefault();
         const shrunk = shrinkRegionToChild(curr, historyStackRef.current);
         historyStackRef.current = shrunk.stack;
-        syncBoxFromElement(shrunk.next);
+        syncBoxFromElement(shrunk.next, true);
         return;
       }
 
-      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
-        const sibling = moveRegionToSibling(curr, event.key === "ArrowUp" ? -1 : 1);
+        const sibling = moveRegionToSibling(curr, event.key === "ArrowLeft" ? -1 : 1);
         if (sibling) {
           historyStackRef.current = [];
-          syncBoxFromElement(sibling);
-          sibling.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+          syncBoxFromElement(sibling, true);
         }
       }
     };
@@ -152,7 +154,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
     if (!curr) return;
     const expanded = expandRegionToParent(curr, historyStackRef.current);
     historyStackRef.current = expanded.stack;
-    syncBoxFromElement(expanded.next);
+    syncBoxFromElement(expanded.next, true);
   };
 
   const handleShrinkChild = () => {
@@ -160,7 +162,17 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
     if (!curr) return;
     const shrunk = shrinkRegionToChild(curr, historyStackRef.current);
     historyStackRef.current = shrunk.stack;
-    syncBoxFromElement(shrunk.next);
+    syncBoxFromElement(shrunk.next, true);
+  };
+
+  const handleMoveSibling = (direction: -1 | 1) => {
+    const curr = currentElRef.current;
+    if (!curr) return;
+    const sibling = moveRegionToSibling(curr, direction);
+    if (sibling) {
+      historyStackRef.current = [];
+      syncBoxFromElement(sibling, true);
+    }
   };
 
   return (
@@ -180,6 +192,8 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
           if (currentElRef.current) onSelectElement(currentElRef.current);
         }}
         onExpandParent={handleExpandParent}
+        onNextSibling={() => handleMoveSibling(1)}
+        onPrevSibling={() => handleMoveSibling(-1)}
         onRepick={() => {
           lockedRef.current = false;
           setLocked(false);

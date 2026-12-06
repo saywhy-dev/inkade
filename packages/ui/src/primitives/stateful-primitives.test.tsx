@@ -511,4 +511,163 @@ describe("@inkade/ui stateful primitives & composites DOM behavior", () => {
     });
     expect(confirms).toBe(1);
   });
+
+  it("TagChipsInput guards IME composition, navigates suggestions via ArrowDown+Enter, and flushes pending tags", async () => {
+    const { TagChipsInput } = await import("../composites/TagChipsInput.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let latestTags: string[] = [];
+    const handleRef: { current: { flushPending: () => string[]; focus: () => void } | null } = {
+      current: null,
+    };
+    function Wrapper() {
+      const [tags, setTags] = useState<string[]>([]);
+      return (
+        <InkadeI18nProvider locale="en-US">
+          <TagChipsInput
+            onChange={(next) => {
+              latestTags = next;
+              setTags(next);
+            }}
+            ref={handleRef}
+            suggestions={[
+              { tag: "research", count: 12 },
+              { tag: "reading", count: 4 },
+            ]}
+            tags={tags}
+          />
+        </InkadeI18nProvider>
+      );
+    }
+
+    act(() => {
+      root.render(<Wrapper />);
+    });
+
+    const input = document.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      input.focus();
+    });
+
+    // Simulate IME composition: Enter while composing must NOT commit partial text
+    act(() => {
+      setNativeInputValue(input, "zhongwen");
+    });
+    act(() => {
+      input.dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          bubbles: true,
+          key: "Enter",
+          isComposing: true,
+          keyCode: 229,
+        }),
+      );
+    });
+    expect(latestTags).toEqual([]);
+    act(() => {
+      setNativeInputValue(input, "re");
+    });
+
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    // Keyboard suggestion pick: ArrowDown highlights first suggestion, Enter selects "research"
+    const downEvent = new window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "ArrowDown",
+    });
+    act(() => {
+      input.dispatchEvent(downEvent);
+    });
+    expect(downEvent.defaultPrevented).toBe(true);
+    expect(input.outerHTML).toContain("-opt-0");
+    act(() => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    });
+    expect(latestTags).toEqual(["research"]);
+
+    // Uncommitted draft is synchronously flushed before Cmd+Enter submit
+    act(() => {
+      setNativeInputValue(input, "pending-tag");
+    });
+    let flushed: string[] = [];
+    act(() => {
+      flushed = handleRef.current!.flushPending();
+    });
+    expect(flushed).toEqual(["research", "pending-tag"]);
+    expect(latestTags).toEqual(["research", "pending-tag"]);
+
+    // Blur defers draft commit past mousedown->blur->mouseup so clicking a submit button below never layout-shifts mid-click
+    act(() => {
+      input.focus();
+      setNativeInputValue(input, "deferred-blur-tag");
+    });
+    act(() => {
+      input.blur();
+    });
+    expect(latestTags).toEqual(["research", "pending-tag"]);
+    // Calling flushPending() right after blur (e.g. button onClick) commits synchronously
+    act(() => {
+      flushed = handleRef.current!.flushPending();
+    });
+    expect(flushed).toEqual(["research", "pending-tag", "deferred-blur-tag"]);
+    expect(latestTags).toEqual(["research", "pending-tag", "deferred-blur-tag"]);
+  });
+
+  it("StepperNumberInput allows typing multi-digit numbers without mid-keystroke clamping and clamps on blur", async () => {
+    const { StepperNumberInput } = await import("../composites/StepperNumberInput.tsx");
+    const root = getCreateRoot()(document.getElementById("root")!);
+    activeRoot = root;
+
+    let committed = 16;
+    function Wrapper() {
+      const [val, setVal] = useState(16);
+      return (
+        <StepperNumberInput
+          ariaLabel="Font size"
+          max={24}
+          min={13}
+          onChange={(next) => {
+            committed = next;
+            setVal(next);
+          }}
+          unit="px"
+          value={val}
+        />
+      );
+    }
+
+    act(() => {
+      root.render(<Wrapper />);
+    });
+
+    const input = document.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      input.focus();
+      setNativeInputValue(input, "2");
+    });
+    // Mid-keystroke "2" must stay "2" and not snap to 13
+    expect(input.value).toBe("2");
+    expect(committed).toBe(16);
+
+    act(() => {
+      setNativeInputValue(input, "20");
+    });
+    act(() => {
+      input.blur();
+    });
+    expect(committed).toBe(20);
+    expect(input.value).toBe("20");
+
+    // Out-of-range value clamps on Enter
+    act(() => {
+      input.focus();
+      setNativeInputValue(input, "99");
+    });
+    act(() => {
+      input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+    });
+    expect(committed).toBe(24);
+    expect(input.value).toBe("24");
+  });
 });

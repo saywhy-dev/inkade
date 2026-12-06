@@ -83,71 +83,55 @@ function readResolvedStylesheet(file: string): string {
   );
 }
 
-describe("Control UI closed stylesheets", () => {
-  for (const file of ["control-ui.css", "control-ui-clipper.css"]) {
-    it(`${file} imports no full bundle and carries the Inkade token bridge`, () => {
-      const rawCss = readFileSync(join(controlUiDir, file), "utf8");
-      const css = readResolvedStylesheet(file);
-      // Split so the Wave 1 static gate (which forbids the literal) stays at 0 hits.
-      expect(css).not.toContain(["styles", "index.css"].join("/"));
-      expect(rawCss).toContain('@import "./inkade-skin.css"');
-      expect(rawCss).toContain('@import "./control-ui-base.css"');
-      expect(rawCss.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
-        rawCss.indexOf('"@ctrl-ui/react/styles/'),
-      );
-      const skinBlock = css.slice(css.indexOf('[data-skin="inkade"][data-skin] {'));
-      expect(skinBlock).toContain("--radius: 0.625rem");
-      expect(skinBlock).toContain("--radius-control: var(--radius)");
-      expect(skinBlock).toContain("--primary: var(--inkade-accent-primary)");
-      expect(skinBlock).toContain("--control-rim-width: 0.5px");
-      expect(skinBlock).toContain("--shadow-size: 1");
-      expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
-      expect(skinBlock).toContain("--muted-foreground: var(--inkade-surface-muted-foreground)");
-      expect(skinBlock).toContain("--sidebar: var(--inkade-surface-sidebar)");
-      expect(skinBlock).toContain("--border: var(--inkade-surface-border)");
-      const zTokens = [
-        "--z-raised: 10",
-        "--z-sticky: 20",
-        "--z-nav: 30",
-        "--z-overlay: 70",
-        "--z-modal: calc(var(--z-overlay) + 1)",
-        "--z-popup: 80",
-        "--z-toast: 90",
-        "--z-tooltip: 95",
-      ];
-      if (file === "control-ui-clipper.css") {
-        // Clipper intentionally omits tokens.css, so its standalone stylesheet owns its --z-* stack.
-        for (const z of zTokens) {
-          expect(css).toContain(z);
-        }
-      } else {
-        // Web delegates all L1 --z-* tokens exclusively to theme/tokens.css so control-ui.css never shadows them.
-        const tokensCss = readFileSync(join(controlUiDir, "..", "theme", "tokens.css"), "utf8");
-        for (const z of [...zTokens, "--z-rail: 25", "--z-float-bar: 35", "--z-graph-legend: 38"]) {
-          expect(tokensCss).toContain(z);
-        }
-        for (const z of zTokens) {
-          expect(css).not.toContain(z);
-        }
-      }
-    });
-  }
+describe("Control UI closed stylesheet", () => {
+  it("control-ui.css imports no full bundle, delegates L1 z-index to tokens.css, and carries all 10 skins", () => {
+    const rawCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
+    const css = readResolvedStylesheet("control-ui.css");
+    // Split so the Wave 1 static gate (which forbids the literal) stays at 0 hits.
+    expect(css).not.toContain(["styles", "index.css"].join("/"));
+    expect(rawCss).toContain('@import "./inkade-skin.css"');
+    expect(rawCss).toContain('@import "./control-ui-base.css"');
+    expect(rawCss.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
+      rawCss.indexOf('"@ctrl-ui/react/styles/'),
+    );
+    const skinBlock = css.slice(css.indexOf('[data-skin="inkade"][data-skin] {'));
+    expect(skinBlock).toContain("--radius: 0.625rem");
+    expect(skinBlock).toContain("--radius-control: var(--radius)");
+    expect(skinBlock).toContain("--primary: var(--inkade-accent-primary)");
+    expect(skinBlock).toContain("--control-rim-width: 0.5px");
+    expect(skinBlock).toContain("--shadow-size: 1");
+    expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
+    expect(skinBlock).toContain("--muted-foreground: var(--inkade-surface-muted-foreground)");
+    expect(skinBlock).toContain("--sidebar: var(--inkade-surface-sidebar)");
+    expect(skinBlock).toContain("--border: var(--inkade-surface-border)");
 
-  it("keeps the 6 expressive/retro skins out of control-ui-clipper.css", () => {
-    const webCss = readResolvedStylesheet("control-ui.css");
-    const clipperCss = readResolvedStylesheet("control-ui-clipper.css");
+    const zTokens = [
+      "--z-raised: 10",
+      "--z-sticky: 20",
+      "--z-nav: 30",
+      "--z-overlay: 70",
+      "--z-modal: calc(var(--z-overlay) + 1)",
+      "--z-popup: 80",
+      "--z-toast: 90",
+      "--z-tooltip: 95",
+    ];
+    // All L1 --z-* tokens belong exclusively to theme/tokens.css so control-ui.css never shadows them.
+    const tokensCss = readFileSync(join(controlUiDir, "..", "theme", "tokens.css"), "utf8");
+    for (const z of [...zTokens, "--z-rail: 25", "--z-float-bar: 35", "--z-graph-legend: 38"]) {
+      expect(tokensCss).toContain(z);
+    }
+    for (const z of zTokens) {
+      expect(css).not.toContain(z);
+    }
+
     for (const skin of ["sketch", "cuicui", "mastra", "rig", "xp", "windows-98"]) {
-      expect(webCss).toContain(`../vendor/skins/${skin}/theme.css`);
-      expect(clipperCss).not.toContain(`vendor/skins/${skin}`);
+      expect(css).toContain(`../vendor/skins/${skin}/theme.css`);
     }
-    for (const css of [webCss, clipperCss]) {
-      expect(css).toContain('pointer-events: none');
-      expect(css).toContain('[data-ending-style]');
-    }
-    expect(webCss).toContain("../vendor/skins/minimal/theme.css");
-    expect(webCss).toContain('[data-skin="cuicui"][data-skin]');
-    expect(webCss).toContain('[data-skin="modern-apple"][data-skin]');
-    expect(clipperCss).not.toContain('[data-skin="cuicui"][data-skin]');
+    expect(css).toContain("pointer-events: none");
+    expect(css).toContain("[data-ending-style]");
+    expect(css).toContain("../vendor/skins/minimal/theme.css");
+    expect(css).toContain('[data-skin="cuicui"][data-skin]');
+    expect(css).toContain('[data-skin="modern-apple"][data-skin]');
   });
 });
 

@@ -3,8 +3,32 @@ import { initInkadeI18n } from "@inkade/i18n";
 import { useEffect, useState } from "react";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
-import type { ClipperReaderTheme } from "../shared/storage/types.ts";
+import type {
+  ClipperAccentPreset,
+  ClipperReaderFontFamily,
+  ClipperReaderTheme,
+  ClipperReaderWidth,
+  ClipperSurfaceTheme,
+} from "../shared/storage/types.ts";
 import { getWebExt } from "../shared/webext.ts";
+
+export function isHostnameBlocked(hostname: string, patterns: readonly string[]): boolean {
+  const normalizedHost = hostname.trim().toLowerCase();
+  if (!normalizedHost || patterns.length === 0) return false;
+  for (const raw of patterns) {
+    const pattern = raw.trim().toLowerCase();
+    if (!pattern) continue;
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(2);
+      if (normalizedHost === suffix || normalizedHost.endsWith(`.${suffix}`)) {
+        return true;
+      }
+    } else if (normalizedHost === pattern) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Settings seeded from the mount-time snapshot, then kept live across open tabs. */
 export function usePageUiSettings({
@@ -12,17 +36,35 @@ export function usePageUiSettings({
   initialHighlightColor,
   initialReaderTheme,
   initialReaderFontSize,
+  initialReaderFontFamily,
+  initialReaderWidth,
+  initialSurfaceTheme,
+  initialAccentPreset,
+  initialDisabledToolbarDomains,
 }: {
   readonly initialFloatingToolbar: boolean;
   readonly initialHighlightColor: HighlightColor;
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
+  readonly initialReaderFontFamily: ClipperReaderFontFamily;
+  readonly initialReaderWidth: ClipperReaderWidth;
+  readonly initialSurfaceTheme: ClipperSurfaceTheme;
+  readonly initialAccentPreset: ClipperAccentPreset;
+  readonly initialDisabledToolbarDomains: readonly string[];
 }) {
   const [floatingToolbarEnabled, setFloatingToolbarEnabled] = useState(initialFloatingToolbar);
   const [defaultHighlightColor, setDefaultHighlightColor] =
     useState<HighlightColor>(initialHighlightColor);
   const [readerTheme, setReaderTheme] = useState<ClipperReaderTheme>(initialReaderTheme);
   const [readerFontSize, setReaderFontSize] = useState<number>(initialReaderFontSize);
+  const [readerFontFamily, setReaderFontFamily] =
+    useState<ClipperReaderFontFamily>(initialReaderFontFamily);
+  const [readerWidth, setReaderWidth] = useState<ClipperReaderWidth>(initialReaderWidth);
+  const [surfaceTheme, setSurfaceTheme] = useState<ClipperSurfaceTheme>(initialSurfaceTheme);
+  const [accentPreset, setAccentPreset] = useState<ClipperAccentPreset>(initialAccentPreset);
+  const [disabledToolbarDomains, setDisabledToolbarDomains] = useState<readonly string[]>(
+    initialDisabledToolbarDomains,
+  );
 
   useEffect(() => {
     const ext = getWebExt();
@@ -36,6 +78,11 @@ export function usePageUiSettings({
             setDefaultHighlightColor(next.highlightColor);
             setReaderTheme(next.readerTheme);
             setReaderFontSize(next.readerFontSize);
+            setReaderFontFamily(next.readerFontFamily);
+            setReaderWidth(next.readerWidth);
+            setSurfaceTheme(next.surfaceTheme);
+            setAccentPreset(next.accentPreset);
+            setDisabledToolbarDomains(next.disabledToolbarDomains);
           })
           .catch((err) => {
             console.warn("[Inkade Clipper] Failed to reload page-ui settings:", err);
@@ -51,7 +98,14 @@ export function usePageUiSettings({
     defaultHighlightColor,
     readerTheme,
     readerFontSize,
+    readerFontFamily,
+    readerWidth,
+    surfaceTheme,
+    accentPreset,
+    disabledToolbarDomains,
     setReaderTheme,
     setReaderFontSize,
+    setReaderFontFamily,
+    setReaderWidth,
   };
 }

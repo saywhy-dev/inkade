@@ -30,12 +30,15 @@ export interface PopupStoreState {
   readonly missingHostPermission: boolean;
 
   readonly activeMode: "clip" | "highlight";
-  readonly showMarkdownPreview: boolean;
+  readonly activeContentTab: "note" | "preview" | "edit";
   readonly showAdvanced: boolean;
 
   readonly title: string;
   readonly spaceId: SpaceId | "";
   readonly tagsList: string[];
+  readonly personalNote: string;
+  readonly bodyOverride: string;
+  readonly bodyEditedManually: boolean;
   readonly clipMode: ClipExtractionMode;
   readonly mirrorImages: boolean;
   readonly saveSnapshot: boolean;
@@ -73,12 +76,15 @@ export const usePopupStore = create<PopupStoreState>((set) => ({
   missingHostPermission: false,
 
   activeMode: "clip",
-  showMarkdownPreview: false,
+  activeContentTab: "note",
   showAdvanced: false,
 
   title: "",
   spaceId: "",
   tagsList: [],
+  personalNote: "",
+  bodyOverride: "",
+  bodyEditedManually: false,
   clipMode: "client-dom",
   mirrorImages: true,
   saveSnapshot: true,

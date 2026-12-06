@@ -6,6 +6,7 @@ import { HighlightColorDots } from "./HighlightColorDots.tsx";
 export interface SelectionToolbarPopoversProps {
   readonly activePopover: "none" | "note" | "ade";
   readonly busy: boolean;
+  readonly hasUnsavedDraft?: boolean | undefined;
   readonly noteColor: HighlightColor;
   readonly noteText: string;
   readonly adePrompt: string;
@@ -20,6 +21,7 @@ export interface SelectionToolbarPopoversProps {
 export function SelectionToolbarPopovers({
   activePopover,
   busy,
+  hasUnsavedDraft = false,
   noteColor,
   noteText,
   adePrompt,
@@ -34,12 +36,38 @@ export function SelectionToolbarPopovers({
 
   if (activePopover === "note") {
     return (
-      <div className="ink-popover" style={{ width: 274, padding: "4px 2px 2px" }}>
+      <div className="ink-popover" style={{ width: 282, padding: "4px 2px 2px" }}>
+        <div className="ink-popover-actions">
+          <div className="ink-toolbar-row">
+            <HighlightColorDots
+              activeColor={noteColor}
+              markPressed
+              onSelect={onSelectNoteColor}
+            />
+            {hasUnsavedDraft ? (
+              <span className="ink-draft-pill">{t("clipper.toolbarUnsavedDraftNotice")}</span>
+            ) : null}
+          </div>
+          <button
+            aria-label={t("common.close")}
+            className="ink-icon-btn"
+            onClick={onClose}
+            type="button"
+          >
+            <CloseIcon size={12} />
+          </button>
+        </div>
         <textarea
           autoFocus
           className="ink-popover-textarea"
           onChange={(e) => onChangeNoteText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onClose();
+              return;
+            }
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
               onSaveNote();
@@ -49,13 +77,9 @@ export function SelectionToolbarPopovers({
           value={noteText}
         />
         <div className="ink-popover-actions">
-          <div className="ink-toolbar-row">
-            <HighlightColorDots
-              activeColor={noteColor}
-              markPressed
-              onSelect={onSelectNoteColor}
-            />
-          </div>
+          <span style={{ fontSize: "11px", opacity: 0.72 }}>
+            {t("clipper.toolbarNoteCmdEnterHint")}
+          </span>
           <button
             className="ink-btn-sm primary"
             disabled={busy}
@@ -75,8 +99,16 @@ export function SelectionToolbarPopovers({
       t("clipper.adePresetFactCheck"),
       t("clipper.adePresetArchitecture"),
     ];
+    const applyPreset = (preset: string) => {
+      const trimmed = adePrompt.trim();
+      if (!trimmed || adePresets.includes(trimmed)) {
+        onChangeAdePrompt(preset);
+      } else if (!trimmed.includes(preset)) {
+        onChangeAdePrompt(`${trimmed}\n${preset}`);
+      }
+    };
     return (
-      <div className="ink-popover" style={{ width: 282, padding: "4px 2px 2px" }}>
+      <div className="ink-popover" style={{ width: 290, padding: "4px 2px 2px" }}>
         <div className="ink-popover-actions">
           <div className="ink-toolbar-row" style={{ flexWrap: "wrap" }}>
             {adePresets.map((preset) => (
@@ -84,7 +116,7 @@ export function SelectionToolbarPopovers({
                 className="ink-btn-sm"
                 disabled={busy}
                 key={preset}
-                onClick={() => onChangeAdePrompt(preset)}
+                onClick={() => applyPreset(preset)}
                 type="button"
               >
                 {preset}
@@ -105,6 +137,12 @@ export function SelectionToolbarPopovers({
           className="ink-popover-textarea"
           onChange={(e) => onChangeAdePrompt(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              onClose();
+              return;
+            }
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
               onSubmitAde();
@@ -114,7 +152,9 @@ export function SelectionToolbarPopovers({
           value={adePrompt}
         />
         <div className="ink-popover-actions">
-          <span style={{ fontSize: "11px", opacity: 0.72 }}>{t("clipper.toolbarAdeCmdEnterHint")}</span>
+          <span style={{ fontSize: "11px", opacity: 0.72 }}>
+            {t("clipper.toolbarAdeCmdEnterHint")}
+          </span>
           <button
             className="ink-btn-sm primary"
             disabled={busy}

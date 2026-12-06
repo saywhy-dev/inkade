@@ -1,36 +1,29 @@
-import type { ClipperTemplateTrigger, ClipperTriggerType } from "@inkade/core";
+import type { ClipperTemplateTrigger } from "@inkade/core";
+import { TriggerRuleRowInput, type TriggerRuleType } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  Button,
-  Input,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@inkade/ui/primitives";
-import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
+import { PlusIcon } from "@inkade/ui/icons";
+import { Button } from "@inkade/ui/primitives";
 import { getTriggerTypeLabel } from "./template-utils.ts";
-
-const TRIGGER_TYPES: ReadonlyArray<ClipperTriggerType> = [
-  "url-prefix",
-  "glob",
-  "regex",
-  "schema-type",
-];
-
-function isTriggerType(val: string | null): val is ClipperTriggerType {
-  return val === "url-prefix" || val === "glob" || val === "regex" || val === "schema-type";
-}
 
 export function TemplateTriggersField({
   triggers,
+  testUrl,
+  schemaTypes,
   onChangeTriggers,
 }: {
   readonly triggers: readonly ClipperTemplateTrigger[];
+  readonly testUrl?: string | undefined;
+  readonly schemaTypes?: readonly string[] | undefined;
   readonly onChangeTriggers: (next: ClipperTemplateTrigger[]) => void;
 }) {
   const { t } = useInkadeTranslation();
+
+  const typeLabels: Readonly<Record<TriggerRuleType, string>> = {
+    "url-prefix": getTriggerTypeLabel(t, "url-prefix"),
+    glob: getTriggerTypeLabel(t, "glob"),
+    regex: getTriggerTypeLabel(t, "regex"),
+    "schema-type": getTriggerTypeLabel(t, "schema-type"),
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
@@ -51,50 +44,19 @@ export function TemplateTriggersField({
       {triggers.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {triggers.map((trigger, idx) => (
-            <div className="flex items-center gap-1.5" key={idx}>
-              <Select
-                onValueChange={(value) => {
-                  if (!isTriggerType(value)) return;
-                  onChangeTriggers(
-                    triggers.map((item, i) => (i === idx ? { ...item, type: value } : item)),
-                  );
-                }}
-                value={trigger.type}
-              >
-                <SelectTrigger className="w-36 shrink-0" size="sm">
-                  <SelectValue>{getTriggerTypeLabel(t, trigger.type)}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  {TRIGGER_TYPES.map((typeOption) => (
-                    <SelectItem key={typeOption} value={typeOption}>
-                      {getTriggerTypeLabel(t, typeOption)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-              <Input
-                className="flex-1 font-mono text-xs"
-                onChange={(e) => {
-                  const val = e.target.value;
-                  onChangeTriggers(
-                    triggers.map((item, i) => (i === idx ? { ...item, pattern: val } : item)),
-                  );
-                }}
-                placeholder={t("clipper.triggerPatternPlaceholder")}
-                size="sm"
-                type="text"
-                value={trigger.pattern}
-              />
-              <Button
-                aria-label={t("common.remove")}
-                onClick={() => onChangeTriggers(triggers.filter((_item, i) => i !== idx))}
-                size="icon-xs"
-                type="button"
-                variant="outline"
-              >
-                <TrashIcon className="size-3" />
-              </Button>
-            </div>
+            <TriggerRuleRowInput
+              key={idx}
+              onChange={(nextRule) =>
+                onChangeTriggers(triggers.map((item, i) => (i === idx ? nextRule : item)))
+              }
+              onRemove={() => onChangeTriggers(triggers.filter((_item, i) => i !== idx))}
+              placeholder={t("clipper.triggerPatternPlaceholder")}
+              removeAriaLabel={t("common.remove")}
+              schemaTypes={schemaTypes}
+              testUrl={testUrl}
+              typeLabels={typeLabels}
+              value={trigger}
+            />
           ))}
         </div>
       ) : (

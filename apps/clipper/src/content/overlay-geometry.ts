@@ -1,7 +1,7 @@
 import {
   CLIPPER_ROOT_ELEMENT_ID,
   CLIPPER_UI_CHROME_ATTR,
-} from "@inkade/clipper-core/extractor";
+} from "@inkade/clipper-core/dom";
 import type { ViewportRect } from "./highlight-renderer.ts";
 
 export const CHROME_ATTR_SELECTOR = `[${CLIPPER_UI_CHROME_ATTR}='true']`;
@@ -37,9 +37,15 @@ export function computeToolbarPosition(params: {
   readonly rectTop: number;
   readonly rectBottom: number;
   readonly popoverOpen: boolean;
+  readonly measuredWidth?: number | undefined;
+  readonly measuredHeight?: number | undefined;
 }): { readonly left: number; readonly top: number } {
-  const estimatedWidth = params.popoverOpen ? 300 : 286;
-  const estimatedHeight = params.popoverOpen ? 176 : 44;
+  const fallbackWidth = params.popoverOpen ? 304 : 286;
+  const fallbackHeight = params.popoverOpen ? 210 : 44;
+  const estimatedWidth =
+    params.measuredWidth && params.measuredWidth > 40 ? params.measuredWidth : fallbackWidth;
+  const estimatedHeight =
+    params.measuredHeight && params.measuredHeight > 24 ? params.measuredHeight : fallbackHeight;
   const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
 

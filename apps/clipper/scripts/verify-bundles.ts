@@ -7,10 +7,13 @@ const rootDir = resolve(import.meta.dir, "..");
 const distDir = join(rootDir, "dist");
 
 const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
-const MAX_STYLES_CSS_BYTES = 480 * 1024;
-// content-loader.js is injected into every page so it stays tiny; styles.css stays capped
-// at 480 KB so expressive web skins or the full Control UI stylesheet can never leak into Clipper.
-const FORBIDDEN_BUNDLE_MARKERS = [
+const MAX_CONTENT_PAGE_UI_BYTES = 1600 * 1024;
+// Runtime Split guardrail:
+// - Injected third-party webpage scripts (content-loader.js, content-page-ui.js) stay strictly
+//   lean and isolated from heavy extractors, tokenizers, editors, and lazy icon packs.
+// - Extension-owned local UI pages (popup/sidepanel/options) share @inkade/ui (all 10 skins +
+//   5 lazy icon packs) and tree-shaken @inkade/editor/{composer,render,template} via ESM splitting.
+const FORBIDDEN_INJECTED_MARKERS = [
   "useVirtualizer",
   "virtual-core",
   "react-resizable-panels",
@@ -20,6 +23,21 @@ const FORBIDDEN_BUNDLE_MARKERS = [
   "inkade-icon--phosphor",
   "inkade-icon--pixel",
   "PixelBoldGlyph",
+  "cl100k_base",
+  "tiptap-editor",
+  "prosemirror-view",
+] as const;
+const FORBIDDEN_PAGE_UI_MARKERS = [
+  ...FORBIDDEN_INJECTED_MARKERS,
+  "findMainContent",
+  "standardizeContent",
+] as const;
+const FORBIDDEN_EXTENSION_PAGE_MARKERS = [
+  "useVirtualizer",
+  "virtual-core",
+  "react-resizable-panels",
+  "getPanelGroupElement",
+  "diffArrays",
 ] as const;
 const CLASSIC_CONTENT_SCRIPTS = [
   "content-loader.js",
@@ -142,8 +160,9 @@ function assertNoForbiddenMarker(
   targetName: string,
   label: string,
   code: string,
+  markers: readonly string[],
 ): void {
-  for (const marker of FORBIDDEN_BUNDLE_MARKERS) {
+  for (const marker of markers) {
     assertCondition(
       !code.includes(marker),
       `${targetName}/${label} contains forbidden heavy dependency marker "${marker}"`,
@@ -247,6 +266,11 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
     loaderBytes <= MAX_CONTENT_LOADER_BYTES,
     `${targetName}: content-loader.js (${loaderBytes} B) exceeds ${MAX_CONTENT_LOADER_BYTES} B budget`,
   );
+  const pageUiBytes = sizes["content-page-ui.js"] ?? 0;
+  assertCondition(
+    pageUiBytes <= MAX_CONTENT_PAGE_UI_BYTES,
+    `${targetName}: content-page-ui.js (${(pageUiBytes / 1024).toFixed(1)} KB) exceeds ${(MAX_CONTENT_PAGE_UI_BYTES / 1024).toFixed(0)} KB budget — keep defuddle/tokenizers/editors out of injected page UI`,
+  );
 
   for (const pageScript of ["background.js", "popup.js", "sidepanel.js", "options.js"] as const) {
     const abs = join(targetDir, pageScript);
@@ -258,16 +282,19 @@ function verifyTargetBundle(targetName: string, targetDir: string): void {
   assertCondition(existsSync(stylesPath), `${targetName}: missing styles.css`);
   const stylesCode = readFileSync(stylesPath, "utf8");
   sizes["styles.css"] = statSync(stylesPath).size;
-  assertCondition(
-    sizes["styles.css"] <= MAX_STYLES_CSS_BYTES,
-    `${targetName}: styles.css (${(sizes["styles.css"] / 1024).toFixed(1)} KB) exceeds ${(MAX_STYLES_CSS_BYTES / 1024).toFixed(0)} KB budget — ensure expressive skins and full Control UI index.css stay out of control-ui-clipper.css`,
-  );
-  assertNoForbiddenMarker(targetName, "styles.css", stylesCode);
+  assertNoForbiddenMarker(targetName, "styles.css", stylesCode, FORBIDDEN_EXTENSION_PAGE_MARKERS);
 
-  // Recurse: service-worker chunks and nested bundles must satisfy the same marker/UTF-8 rules.
+  // Recurse: enforce strict injected-script caps on content scripts, and heavy-adapter bans on extension pages.
   for (const abs of collectFiles(targetDir, (filename) => filename.endsWith(".js"))) {
     const rel = relative(targetDir, abs);
-    assertNoForbiddenMarker(targetName, rel, readFileSync(abs, "utf8"));
+    const code = readFileSync(abs, "utf8");
+    const markers =
+      rel === "content-page-ui.js"
+        ? FORBIDDEN_PAGE_UI_MARKERS
+        : rel === "content-loader.js" || rel === "content-extractor.js"
+          ? FORBIDDEN_INJECTED_MARKERS
+          : FORBIDDEN_EXTENSION_PAGE_MARKERS;
+    assertNoForbiddenMarker(targetName, rel, code, markers);
     assertChromeSafeUtf8Script(targetName, rel, abs);
   }
 

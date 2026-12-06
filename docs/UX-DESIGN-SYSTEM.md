@@ -117,16 +117,17 @@
 ```text
 packages/ui/src/
 ├── control-ui/                  # Control UI 接入门面（唯一组件实现源 = @ctrl-ui/react）
-│   ├── control-ui.css           # Web 按需 recipe 闭包（theme.css 首位，永不 styles/index.css）
-│   ├── control-ui-clipper.css   # Clipper 轻量按需集（~23 recipe）
+│   ├── control-ui.css           # Web/Desktop/Clipper 共用唯一按需 recipe 闭包（theme.css 首位，永不 styles/index.css）
 │   ├── skin.tsx                 # InkadeSkinBoundary / INKADE_SKIN_IDS / INKADE_SKIN_ICONS
 │   ├── labels.ts                # controlUi.* i18n 槽位
 │   └── adapters/                # Inkade → Control UI 无缝适配器（props/命名兼容）
-├── primitives/                  # 轻量单一 Barrel（@inkade/ui/primitives，Clipper 入口）
-├── composites/                  # 13 组零业务纯 UI 组合件（@inkade/ui/composites）
+├── appearance/                  # 跨端共享外观引擎（@inkade/ui/appearance：InkadeAppearanceBoundary / SurfaceThemeControl / AccentPresetControl / SkinSelectControl / IconPackSelectControl / applyUiAppearanceToDocument）
+├── primitives/                  # 轻量单一 Barrel（@inkade/ui/primitives，Clipper/薄宿主入口）
+├── composites/                  # 14 组零业务纯 UI 组合件（@inkade/ui/composites）
 │   ├── BoardLane.tsx            # BoardTrack / BoardLane 统一看板泳道
 │   ├── EditorPopoverSurface.tsx # 编辑器与阅读器浮层统一视觉壳（4 档密度）
-│   ├── TagChipsInput.tsx        # renderTag 注入，默认纯 Badge chip
+│   ├── TagChipsInput.tsx        # 单框芯片流 + CJK IME 安全 + WAI-ARIA Combobox + flushPending()
+│   ├── StepperNumberInput.tsx   # 非抢焦点步进数值输入（失焦/Enter 时夹紧，支持单位）
 │   ├── SettingRow.tsx           # SettingsGroup / SettingRow / DangerZone / SectionHeader
 │   ├── FloatingBulkActionBar.tsx
 │   ├── EmptyState.tsx           # EmptyState + SettingsEmptyCard
@@ -150,7 +151,7 @@ packages/ui/src/
   - 90% 界面保持中性灰阶与清晰留白：亮色背景 `#ffffff`、侧栏 `neutral-50`，边框使用极细半透明 `--alpha(var(--color-black) / 8%)`；引入语义选中底色 `--surface-active` 区分柔和选中态与悬浮高亮态；
   - 统一 `1x` 圆角收敛策略：卡片与面板收敛至 `rounded-lg`，列表行、按钮与命令项收敛至 `rounded-md`；`Card` 与 `Empty` 原语默认保持扁平无强阴影，禁用多套嵌套双框与重装饰外框；
   - `Badge` 与 `TagPill` 默认采用无边框轻底色样式（仅按需传递语义变体），任务行与卡片避免重装饰左侧彩条，顶栏与导航铬保持静态可读计数；
-  - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；Clipper CSS 体积上限 `<= 480 KB`（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
+  - 静态结构守卫：L1 `--inkade-*` 布局令牌隔离由 `bun run check:css-tokens` 强制校验（禁止皮肤覆写壳层几何）；`SegmentedControlItem` 禁止传无效 `data-checked`（由 `inkade-arch/no-segmented-data-checked` 守卫）；split-pane 禁止消费 `workspaceCanvasWidth`（由 `inkade-arch/no-canvas-width-on-split` 守卫）；Clipper 按 Runtime Split 隔离宿主注入脚本与扩展本地页（由 `apps/clipper/scripts/verify-bundles.ts` 守卫）。
   - 暗色模式绝不使用刺眼纯黑 `#000`，采用 `coss` 柔暖炭灰（`color-mix(in srgb, neutral-950 95%, white)`）配 `--alpha(white / 6%)` 边框，保护长时间代码与长文阅读体验。
 - **语义色克制（仅用于状态与信号）**：
   - `queued` → Neutral 灰；
@@ -195,7 +196,7 @@ packages/ui/src/
    89/89）；对比 `dist/styles/theme.css` 与新增 recipe（新的 `--z-*`/单提供者变量/默认英文 prop）→ 更新
    `control-ui.css` 与 `labels.ts`；若皮肤 registry 更新，核对 `vendor/skins/*` 的 knob 变量名。
 3. **门禁全跑**：`bun install --frozen-lockfile` + `check:licenses/i18n/motion/lint/typecheck/test/build`
-   + `apps/clipper` 的 `verify`（styles ≤ 500 KB、page scripts 预算、重依赖黑名单）。
+   + `apps/clipper` 的 `verify`（Runtime Split 注入脚本隔离、重依赖黑名单、双端 Manifest 校验）。
 4. **实浏览器抽样**：跑全量 15 个 E2E，并按 Wave 6 六维探针抽样多皮肤 / 中文 / z-index / 圆角。
 5. **锁定基线**：在提交信息与本文件记录新的 `@ctrl-ui/react` 版本号，保持通道 3（npm 唯一组件源 +
    薄门面 + 按需皮肤）不变。

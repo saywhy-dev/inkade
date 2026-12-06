@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
-import { CopyIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
+import { CopyIcon, DatabaseIcon, EraserIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import { countClipperQueueBuckets } from "../../core/offline-queue-policy.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { presentQueueItem } from "../shared/clipper-ui-helpers.ts";
@@ -17,6 +17,8 @@ export interface OptionsSystemSectionProps {
   readonly onRetryItem: (id: string) => void;
   readonly onCopyItemMarkdown: (item: ClipperOfflineQueueItem) => void;
   readonly onRemoveItem: (id: string) => void;
+  readonly onClearTagCache: () => void;
+  readonly onClearDrafts: () => void;
 }
 
 export function OptionsSystemSection({
@@ -30,6 +32,8 @@ export function OptionsSystemSection({
   onRetryItem,
   onCopyItemMarkdown,
   onRemoveItem,
+  onClearTagCache,
+  onClearDrafts,
 }: OptionsSystemSectionProps) {
   const { t } = useInkadeTranslation();
   const { deadLetterCount } = countClipperQueueBuckets(offlineQueue);
@@ -144,6 +148,25 @@ export function OptionsSystemSection({
         ) : (
           <span className="text-xs text-muted-foreground">{t("clipper.offlineQueueEmpty")}</span>
         )}
+      </Card>
+
+      <Card className="gap-3 rounded-lg px-4 py-4">
+        <div className="flex items-center gap-1.5">
+          <DatabaseIcon className="size-3.5 text-muted-foreground" />
+          <h2 className="m-0 text-[13px] font-semibold text-foreground">
+            {t("clipper.optionsDiagnosticsTitle")}
+          </h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onClearTagCache} size="xs" type="button" variant="outline">
+            <EraserIcon className="size-3" />
+            <span>{t("clipper.optionsClearTagCacheBtn")}</span>
+          </Button>
+          <Button onClick={onClearDrafts} size="xs" type="button" variant="outline">
+            <EraserIcon className="size-3" />
+            <span>{t("clipper.optionsClearDraftsBtn")}</span>
+          </Button>
+        </div>
       </Card>
 
       <ShortcutsPanel />

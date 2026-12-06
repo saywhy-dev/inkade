@@ -1,3 +1,7 @@
+import {
+  LiquidTemplateEditor,
+  TemplatePropertiesBuilder,
+} from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   FormControl,
@@ -6,9 +10,7 @@ import {
   FormLabel,
   FormMessage,
   GridDisclosure,
-  Input,
   Switch,
-  Textarea,
 } from "@inkade/ui/primitives";
 import type { Control } from "react-hook-form";
 import type { TemplateEditorFormValues } from "./template-utils.ts";
@@ -16,9 +18,11 @@ import type { TemplateEditorFormValues } from "./template-utils.ts";
 export function TemplateBodyFields({
   control,
   watchedAppendToDaily,
+  sampleValues,
 }: {
   readonly control: Control<TemplateEditorFormValues>;
   readonly watchedAppendToDaily: boolean;
+  readonly sampleValues?: Readonly<Record<string, string>> | undefined;
 }) {
   const { t } = useInkadeTranslation();
 
@@ -33,16 +37,16 @@ export function TemplateBodyFields({
               {t("clipper.templateContentTplLabel")}
             </FormLabel>
             <FormControl>
-              <Textarea
-                {...field}
-                className="min-h-24 w-full font-mono text-xs"
-                id="tpl-content"
-                size="sm"
+              <LiquidTemplateEditor
+                ariaLabel={t("clipper.templateContentTplLabel")}
+                minHeightClassName="min-h-36"
+                onChange={field.onChange}
+                preset="clipper"
+                sampleValues={sampleValues}
+                testId="clipper-template-body-editor"
+                value={field.value}
               />
             </FormControl>
-            <span className="text-[11px] leading-relaxed text-muted-foreground">
-              {t("clipper.templateVarCheatsheet")}
-            </span>
             <FormMessage />
           </FormItem>
         )}
@@ -53,15 +57,15 @@ export function TemplateBodyFields({
         name="propertiesJson"
         render={({ field }) => (
           <FormItem className="w-full min-w-0">
-            <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-props">
+            <FormLabel className="text-xs text-muted-foreground">
               {t("clipper.templatePropsLabel")}
             </FormLabel>
             <FormControl>
-              <Textarea
-                {...field}
-                className="min-h-18 w-full font-mono text-xs"
-                id="tpl-props"
-                size="sm"
+              <TemplatePropertiesBuilder
+                jsonValue={field.value}
+                onChangeJson={field.onChange}
+                preset="clipper"
+                sampleValues={sampleValues}
               />
             </FormControl>
             <FormMessage />
@@ -70,6 +74,52 @@ export function TemplateBodyFields({
       />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <FormField
+          control={control}
+          name="mirrorImages"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
+                <FormLabel
+                  className="flex-1 cursor-pointer text-xs font-medium text-foreground"
+                  htmlFor="tpl-mirror-images"
+                >
+                  {t("clipper.templateMirrorImagesLabel")}
+                </FormLabel>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    id="tpl-mirror-images"
+                    onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                  />
+                </FormControl>
+              </div>
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={control}
+          name="saveHtmlSnapshot"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
+                <FormLabel
+                  className="flex-1 cursor-pointer text-xs font-medium text-foreground"
+                  htmlFor="tpl-save-snapshot"
+                >
+                  {t("clipper.templateSaveSnapshotLabel")}
+                </FormLabel>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    id="tpl-save-snapshot"
+                    onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                  />
+                </FormControl>
+              </div>
+            </FormItem>
+          )}
+        />
         <FormField
           control={control}
           name="appendToDaily"
@@ -124,11 +174,20 @@ export function TemplateBodyFields({
           name="dailyLineTemplate"
           render={({ field }) => (
             <FormItem className="w-full min-w-0">
-              <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-daily-line">
+              <FormLabel className="text-xs text-muted-foreground">
                 {t("clipper.templateDailyTplLabel")}
               </FormLabel>
               <FormControl>
-                <Input {...field} className="w-full" id="tpl-daily-line" size="sm" type="text" />
+                <LiquidTemplateEditor
+                  ariaLabel={t("clipper.templateDailyTplLabel")}
+                  onChange={field.onChange}
+                  preset="clipper"
+                  sampleValues={sampleValues}
+                  showModeToggle={false}
+                  showToolbar={false}
+                  singleLine
+                  value={field.value}
+                />
               </FormControl>
               <FormMessage />
             </FormItem>

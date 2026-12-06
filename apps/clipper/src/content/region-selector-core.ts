@@ -1,4 +1,4 @@
-import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
 
 const SKIP_REGION_TAGS = new Set([
   "SCRIPT",

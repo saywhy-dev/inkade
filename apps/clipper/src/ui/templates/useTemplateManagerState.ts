@@ -8,7 +8,8 @@ import {
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
-import { useEffect, useMemo, useState } from "react";
+import { toastManager } from "@inkade/ui/primitives";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
   loadStoredClipperTemplates,
@@ -31,7 +32,19 @@ export function useTemplateManagerState(client: InkadeClient | null) {
   const [templates, setTemplates] = useState<ClipperTemplate[]>([...BUILTIN_CLIPPER_TEMPLATES]);
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_CLIPPER_TEMPLATES[0]?.id ?? "");
   const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<ClipperUiStatus | null>(null);
+  const lastToastIdRef = useRef<string | null>(null);
+  const setNotice = useCallback((next: ClipperUiStatus | null) => {
+    if (!next) return;
+    if (lastToastIdRef.current) {
+      toastManager.close(lastToastIdRef.current);
+      lastToastIdRef.current = null;
+    }
+    lastToastIdRef.current = toastManager.add({
+      title: next.text,
+      type: next.kind === "error" ? "error" : "success",
+      timeout: next.kind === "error" ? 5000 : 2800,
+    });
+  }, []);
   const [testerOpen, setTesterOpen] = useState(false);
   const [testUrl, setTestUrl] = useState("https://github.com/saywhy-dev/inkade");
   const [testArticle, setTestArticle] = useState<ExtractedArticle | null>(null);
@@ -48,6 +61,9 @@ export function useTemplateManagerState(client: InkadeClient | null) {
       priority: 0,
       triggers: [],
       behavior: "create",
+      targetSpaceId: "",
+      mirrorImages: true,
+      saveHtmlSnapshot: true,
       titleTemplate: "{{title}}",
       tagsTemplate: "",
       contentTemplate: "{{content}}",
@@ -71,7 +87,7 @@ export function useTemplateManagerState(client: InkadeClient | null) {
         console.warn("[Inkade Clipper] Failed to load stored templates:", err);
         setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
       });
-  }, [t]);
+  }, [setNotice, t]);
 
   useEffect(() => {
     if (!selected) return;
@@ -203,6 +219,22 @@ export function useTemplateManagerState(client: InkadeClient | null) {
     }
   }, [testerOpen, selected, watchedValues, testArticle, testUrl, templates, t]);
 
+  const sampleValues = useMemo<Readonly<Record<string, string>>>(() => {
+    const art = testArticle ?? buildSampleArticleForUrl(testUrl || "https://example.com");
+    return {
+      title: art.title,
+      url: art.url,
+      domain: art.meta.domain ?? "",
+      site: art.meta.site ?? art.meta.domain ?? "",
+      author: art.meta.author ?? "",
+      published: art.meta.published ?? "",
+      wordCount: String(art.meta.wordCount ?? 0),
+      excerpt: art.excerpt,
+    };
+  }, [testArticle, testUrl]);
+
+  const sampleSchemaTypes = testArticle?.meta.schemaTypes ?? [];
+
   return {
     form,
     templates,
@@ -211,11 +243,12 @@ export function useTemplateManagerState(client: InkadeClient | null) {
     setPendingSwitchId,
     setSelectedId,
     isDirty: form.formState.isDirty,
-    notice,
     testerOpen,
     setTesterOpen,
     testUrl,
     setTestUrl,
+    sampleValues,
+    sampleSchemaTypes,
     dryRunPreview,
     handleSaveSelected,
     handleSelectTemplateTab,

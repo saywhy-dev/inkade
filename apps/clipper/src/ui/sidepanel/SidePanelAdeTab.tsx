@@ -1,3 +1,5 @@
+import { RichMarkdownComposer } from "@inkade/editor/composer";
+import type { EditorWorkspaceDocSummary } from "@inkade/editor/core";
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -11,9 +13,9 @@ import {
   FieldLabel,
   Kbd,
   Separator,
-  Textarea,
 } from "@inkade/ui/primitives";
-import { SendIcon } from "@inkade/ui/icons";
+import { SendIcon, UndoIcon } from "@inkade/ui/icons";
+import { useEffect, useMemo } from "react";
 import { HostKindPicker } from "../HostKindPicker.tsx";
 import { getAdeHostLabel, getThreadStatusLabel } from "../shared/clipper-ui-helpers.ts";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
@@ -33,6 +35,7 @@ export function SidePanelAdeTab({
   const {
     adeKind,
     adePrompt,
+    adeUndoPreviousPrompt,
     adeIncludeSelection,
     adeAppendDaily,
     adeSubmitting,
@@ -40,15 +43,71 @@ export function SidePanelAdeTab({
     extracted,
     activeTab,
     lookup,
+    relatedHits,
+    spaces,
     setField,
+    patch,
   } = useSidePanelStore();
 
-  const presetPrompts: readonly string[] = [
-    t("clipper.adePresetSummarize"),
-    t("clipper.adePresetFactCheck"),
-    t("clipper.adePresetArchitecture"),
-    t("clipper.adePresetCompare"),
-  ];
+  const presetPrompts = useMemo<readonly string[]>(
+    () => [
+      t("clipper.adePresetSummarize"),
+      t("clipper.adePresetFactCheck"),
+      t("clipper.adePresetArchitecture"),
+      t("clipper.adePresetCompare"),
+    ],
+    [t],
+  );
+
+  useEffect(() => {
+    if (adeUndoPreviousPrompt === null) return;
+    const timer = setTimeout(() => {
+      patch({ adeUndoPreviousPrompt: null });
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [adeUndoPreviousPrompt, patch]);
+
+  const workspaceDocs = useMemo<readonly EditorWorkspaceDocSummary[]>(() => {
+    const out: EditorWorkspaceDocSummary[] = [];
+    const seen = new Set<string>();
+    if (lookup?.document) {
+      seen.add(lookup.document.id);
+      out.push({
+        id: lookup.document.id,
+        title: lookup.document.title,
+        slug: lookup.document.slug,
+        kind: lookup.document.kind,
+        excerpt: lookup.document.excerpt,
+        spaceId: lookup.document.spaceId,
+        tags: lookup.document.tags,
+      });
+    }
+    for (const hit of relatedHits) {
+      if (seen.has(hit.documentId)) continue;
+      seen.add(hit.documentId);
+      out.push({
+        id: hit.documentId,
+        title: hit.title,
+        slug: hit.documentId,
+        kind: "clip",
+        excerpt: hit.snippet.replace(/<\/?mark>/gi, ""),
+      });
+    }
+    return out;
+  }, [lookup?.document, relatedHits]);
+
+  const handleApplyPreset = (preset: string) => {
+    const trimmed = adePrompt.trim();
+    if (!trimmed || presetPrompts.includes(trimmed)) {
+      patch({ adePrompt: preset, adeUndoPreviousPrompt: null });
+      return;
+    }
+    if (trimmed.includes(preset)) return;
+    patch({
+      adeUndoPreviousPrompt: adePrompt,
+      adePrompt: `${trimmed}\n\n${preset}`,
+    });
+  };
 
   const adeKindLabel = getAdeHostLabel(t, adeKind);
 
@@ -85,7 +144,7 @@ export function SidePanelAdeTab({
                     : "text-muted-foreground hover:text-foreground",
                 )}
                 key={preset}
-                onClick={() => setField("adePrompt", preset)}
+                onClick={() => handleApplyPreset(preset)}
                 size="xs"
                 variant="outline"
               >
@@ -95,23 +154,38 @@ export function SidePanelAdeTab({
           })}
         </div>
 
+        {adeUndoPreviousPrompt !== null ? (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground">
+            <span className="truncate">{t("clipper.sidePanelAdePresetAppended")}</span>
+            <Button
+              onClick={() =>
+                patch({ adePrompt: adeUndoPreviousPrompt, adeUndoPreviousPrompt: null })
+              }
+              size="xs"
+              variant="outline"
+            >
+              <UndoIcon className="size-3" />
+              <span>{t("clipper.sidePanelAdeUndoPreset")}</span>
+            </Button>
+          </div>
+        ) : null}
+
         <Field className="w-full min-w-0">
           <FieldLabel className="text-[11.5px] text-muted-foreground" htmlFor="sp-ade-prompt">
             {t("clipper.sidePanelAdePromptLabel")}
           </FieldLabel>
-          <Textarea
-            className="min-h-16 w-full"
-            id="sp-ade-prompt"
-            onChange={(e) => setField("adePrompt", e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                onDispatchAde();
-              }
-            }}
+          <RichMarkdownComposer
+            ariaLabel={t("clipper.sidePanelAdePromptLabel")}
+            maxHeightClassName="max-h-40"
+            minRows={3}
+            onChange={(md) => setField("adePrompt", md)}
+            onSubmit={onDispatchAde}
             placeholder={t("clipper.sidePanelAdePromptPlaceholder")}
-            size="sm"
+            preset="inline"
+            spaces={spaces}
+            testId="sp-ade-prompt"
             value={adePrompt}
+            workspaceDocs={workspaceDocs}
           />
         </Field>
 

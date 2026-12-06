@@ -362,6 +362,7 @@ export default [
                       "@inkade/sdk/*",
                       "@inkade/ui",
                       "@inkade/ui/*",
+                      "@inkade/editor/*",
                     ],
                   },
                 },
@@ -492,7 +493,10 @@ export default [
     },
   },
   {
-    files: ["apps/web/src/**/*.{ts,tsx,mts,cts}"],
+    files: [
+      "apps/web/src/**/*.{ts,tsx,mts,cts}",
+      "apps/clipper/src/**/*.{ts,tsx,mts,cts}",
+    ],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -502,7 +506,7 @@ export default [
               name: "@inkade/editor",
               allowTypeImports: true,
               message:
-                "Do not import runtime values from the @inkade/editor barrel in apps/web/src; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
+                "Do not import runtime values from the @inkade/editor barrel; use @inkade/editor/core, @inkade/editor/render, @inkade/editor/composer, @inkade/editor/template, @inkade/editor/article, @inkade/editor/outline, or @inkade/editor/reader.",
             },
           ],
         },

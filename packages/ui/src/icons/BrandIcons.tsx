@@ -409,3 +409,96 @@ export const McpLogo = forwardRef<SVGSVGElement, BrandIconProps>(
     );
   },
 );
+
+/** Official Inkade project brand mark (matches apps/web/public/icon.svg). */
+export const InkadeLogo = forwardRef<SVGSVGElement, Omit<BrandIconProps, "variant">>(
+  function InkadeLogo({ alt, className, ...rest }, ref) {
+    const uid = useId();
+    const squircleId = `${uid}-inkade-squircle`;
+    const bgId = `${uid}-inkade-bg`;
+    const glowId = `${uid}-inkade-glow`;
+    const catId = `${uid}-inkade-cat`;
+    const earId = `${uid}-inkade-ear`;
+    const irisId = `${uid}-inkade-iris`;
+    return (
+      <svg
+        ref={ref}
+        fill="none"
+        viewBox="0 0 512 512"
+        width="1em"
+        height="1em"
+        {...getAccessibilityProps(alt, rest)}
+        className={className}
+        {...rest}
+      >
+        {alt ? <title>{alt}</title> : null}
+        <defs>
+          <clipPath id={squircleId}>
+            <rect height="512" rx="115" width="512" />
+          </clipPath>
+          <linearGradient gradientUnits="userSpaceOnUse" id={bgId} x1="40" x2="460" y1="480" y2="30">
+            <stop offset="0%" stopColor="#2E2A7C" />
+            <stop offset="55%" stopColor="#4338CA" />
+            <stop offset="100%" stopColor="#5B54F5" />
+          </linearGradient>
+          <radialGradient cx="390" cy="126" gradientUnits="userSpaceOnUse" id={glowId} r="142">
+            <stop offset="0%" stopColor="#E0E7FF" stopOpacity="0.65" />
+            <stop offset="40%" stopColor="#818CF8" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#4F46E5" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient gradientUnits="userSpaceOnUse" id={catId} x1="80" x2="360" y1="500" y2="210">
+            <stop offset="0%" stopColor="#0D0F18" />
+            <stop offset="68%" stopColor="#151826" />
+            <stop offset="100%" stopColor="#252840" />
+          </linearGradient>
+          <linearGradient id={earId} x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stopColor="#9692FF" />
+            <stop offset="100%" stopColor="#6366F1" />
+          </linearGradient>
+          <radialGradient cx="45%" cy="40%" id={irisId} r="60%">
+            <stop offset="0%" stopColor="#4338CA" />
+            <stop offset="65%" stopColor="#1E1B6E" />
+            <stop offset="100%" stopColor="#110E40" />
+          </radialGradient>
+        </defs>
+        <g clipPath={`url(#${squircleId})`}>
+          <rect fill={`url(#${bgId})`} height="512" width="512" />
+          <circle cx="390" cy="126" fill={`url(#${glowId})`} r="142" />
+          <path
+            d="M -20 530 L -20 315 C -2 248 48 166 86 149 C 110 138 148 188 176 245 C 218 242 254 252 282 280 C 330 258 380 245 400 256 C 420 268 410 342 387 408 C 402 454 405 495 402 530 Z"
+            fill={`url(#${catId})`}
+            stroke="#313554"
+            strokeWidth="4"
+          />
+          <path
+            d="M 28 282 C 42 224 68 184 88 172 C 106 168 128 206 144 246 C 102 252 60 264 28 282 Z"
+            fill={`url(#${earId})`}
+          />
+          <path
+            d="M 310 293 C 344 278 370 272 384 276 C 394 286 388 334 374 376 C 358 340 336 312 310 293 Z"
+            fill={`url(#${earId})`}
+          />
+          <ellipse cx="116" cy="346" fill="#FEF8EC" rx="55" ry="50" transform="rotate(-10 116 346)" />
+          <circle cx="131" cy="340" fill={`url(#${irisId})`} r="34" />
+          <circle cx="136" cy="336" fill="#090A1A" r="22" />
+          <circle cx="147" cy="322" fill="#FFFFFF" r="9.5" />
+          <ellipse cx="292" cy="392" fill="#FEF8EC" rx="46" ry="44" transform="rotate(8 292 392)" />
+          <circle cx="305" cy="385" fill={`url(#${irisId})`} r="29" />
+          <circle cx="309" cy="381" fill="#090A1A" r="18.5" />
+          <circle cx="318" cy="369" fill="#FFFFFF" r="8" />
+          <path
+            d="M 186 392 C 186 388 214 388 214 392 C 214 398 205 410 200 410 C 195 410 186 398 186 392 Z"
+            fill="#6366D9"
+          />
+          <g transform="translate(390, 126) rotate(222)">
+            <rect fill="#FFFFFF" height="20" rx="6" width="56" x="-28" y="48" />
+            <path
+              d="M -2.8 -75 L -2.8 -19.6 A 10 10 0 1 0 2.8 -19.6 L 2.8 -75 C 14 -45 27 -31 43 -16 L 26 40 L -26 40 L -43 -16 C -27 -31 -14 -45 -2.8 -75 Z"
+              fill="#FFFFFF"
+            />
+          </g>
+        </g>
+      </svg>
+    );
+  },
+);

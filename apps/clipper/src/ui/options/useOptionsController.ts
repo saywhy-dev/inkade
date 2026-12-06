@@ -2,7 +2,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { Space } from "@inkade/core";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import type { TagSuggestionItem } from "@inkade/ui/composites";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { toastManager } from "@inkade/ui/primitives";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
   createClipperSdkClient,
@@ -11,17 +12,22 @@ import {
 } from "../../core/connection.ts";
 import { probeLocalInkadeServers } from "../../core/local-probe.ts";
 import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { clearAllPopupDrafts } from "../../shared/storage/popup-draft.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
   normalizeServerUrl,
   saveClipperSettings,
 } from "../../shared/storage/settings.ts";
-import { loadCachedWorkspaceTags } from "../../shared/storage/tag-cache.ts";
+import {
+  clearCachedWorkspaceTags,
+  loadCachedWorkspaceTags,
+} from "../../shared/storage/tag-cache.ts";
 import type { ClipperSettings } from "../../shared/storage/types.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import { useClipperThemeAndStorageSync } from "../shared/useSettingsSync.ts";
+import { syncAppearanceFromServer } from "../theme.ts";
 import {
   createOptionsConnectionSchema,
   INITIAL_CAPTURE_SETTINGS,
@@ -61,7 +67,21 @@ export function useOptionsController() {
   const [connInfo, setConnInfo] = useState<ClipperConnectionInfo | null>(null);
   const [testing, setTesting] = useState(false);
   const [probing, setProbing] = useState(false);
-  const [status, setStatus] = useState<ClipperUiStatus | null>(null);
+  const [syncingAppearance, setSyncingAppearance] = useState(false);
+  const lastToastIdRef = useRef<string | null>(null);
+
+  const setStatus = useCallback((next: ClipperUiStatus | null) => {
+    if (!next) return;
+    if (lastToastIdRef.current) {
+      toastManager.close(lastToastIdRef.current);
+      lastToastIdRef.current = null;
+    }
+    lastToastIdRef.current = toastManager.add({
+      title: next.text,
+      type: next.kind === "error" ? "error" : "success",
+      timeout: next.kind === "error" ? 5000 : 2800,
+    });
+  }, []);
 
   const queueAndAi = useOptionsQueueAndAi({
     getCredentials: () => {
@@ -96,6 +116,12 @@ export function useOptionsController() {
           const conn = await resolveClipperConnection(client);
           setConnInfo(conn);
           setSpaces(conn.visibleSpaces.filter((s) => s.archivedAt === null));
+          if (loaded.followMainAppAppearance) {
+            const synced = await syncAppearanceFromServer(client, loaded).catch(() => null);
+            if (synced?.synced) {
+              setCapture(pickOptionsCaptureSettings(synced.settings));
+            }
+          }
         } catch (err) {
           console.warn("[Inkade Clipper] Failed to refresh connection on options load:", err);
         }
@@ -156,7 +182,7 @@ export function useOptionsController() {
     } finally {
       setTesting(false);
     }
-  }, [capture.defaultSpaceId, queueAndAi, t]);
+  }, [capture.defaultSpaceId, queueAndAi, setStatus, t]);
 
   const handleProbeLocalServer = useCallback(async () => {
     setProbing(true);
@@ -175,16 +201,26 @@ export function useOptionsController() {
     } finally {
       setProbing(false);
     }
-  }, [setConnectionValue, t]);
+  }, [setConnectionValue, setStatus, t]);
 
-  const saveAllSettings = useCallback(async () => {
+  const saveConnectionSettings = useCallback(async () => {
     const connValues = getConnectionValues();
-    const aiValues = getAiValues();
     const saved = await saveClipperSettings({
-      ...capture,
       serverUrl: normalizeServerUrl(connValues.serverUrl),
       webAppUrl: normalizeServerUrl(connValues.webAppUrl),
       token: connValues.token.trim(),
+    });
+    resetConnectionForm({
+      serverUrl: saved.serverUrl,
+      webAppUrl: saved.webAppUrl,
+      token: saved.token,
+    });
+    setStatus(statusSuccess(t("clipper.settingsSavedToast")));
+  }, [getConnectionValues, resetConnectionForm, setStatus, t]);
+
+  const saveAiSettings = useCallback(async () => {
+    const aiValues = getAiValues();
+    const saved = await saveClipperSettings({
       aiProvider: {
         enabled: aiValues.aiEnabled,
         kind: aiValues.aiKind,
@@ -193,20 +229,52 @@ export function useOptionsController() {
         apiKey: aiValues.aiApiKey.trim(),
       },
     });
-    setInkadeLocale(saved.locale);
-    setLocale(saved.locale);
+    resetAiForm({
+      aiEnabled: saved.aiProvider.enabled,
+      aiKind: saved.aiProvider.kind,
+      aiBaseUrl: saved.aiProvider.baseUrl,
+      aiModel: saved.aiProvider.model,
+      aiApiKey: saved.aiProvider.apiKey,
+    });
     setStatus(statusSuccess(t("clipper.settingsSavedToast")));
-  }, [capture, getAiValues, getConnectionValues, setLocale, t]);
+  }, [getAiValues, resetAiForm, setStatus, t]);
 
   const handleConnectionSubmit = useMemo(
-    () => connectionForm.handleSubmit(saveAllSettings),
-    [connectionForm, saveAllSettings],
+    () => connectionForm.handleSubmit(saveConnectionSettings),
+    [connectionForm, saveConnectionSettings],
   );
 
   const handleAiSubmit = useMemo(
-    () => aiForm.handleSubmit(saveAllSettings),
-    [aiForm, saveAllSettings],
+    () => aiForm.handleSubmit(saveAiSettings),
+    [aiForm, saveAiSettings],
   );
+
+  const handleSyncAppearanceNow = useCallback(async () => {
+    const { serverUrl, token } = getConnectionValues();
+    if (!serverUrl.trim() || !token.trim()) {
+      setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
+      return;
+    }
+    setSyncingAppearance(true);
+    try {
+      const current = await loadClipperSettings();
+      const client = createClipperSdkClient({
+        serverUrl: normalizeServerUrl(serverUrl),
+        token: token.trim(),
+      });
+      const res = await syncAppearanceFromServer(client, current, { force: true });
+      if (res.synced) {
+        setCapture(pickOptionsCaptureSettings(res.settings));
+        setStatus(statusSuccess(t("clipper.appearanceSyncedToast")));
+      } else {
+        setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
+      }
+    } catch {
+      setStatus(statusError(t("clipper.appearanceSyncFailedToast")));
+    } finally {
+      setSyncingAppearance(false);
+    }
+  }, [getConnectionValues, setStatus, t]);
 
   const updateCapturePatch = useCallback(
     async (nextPatch: Partial<OptionsCaptureSettings>) => {
@@ -214,10 +282,28 @@ export function useOptionsController() {
       const saved = await saveClipperSettings(nextPatch);
       setInkadeLocale(saved.locale);
       setLocale(saved.locale);
+      if (nextPatch.followMainAppAppearance === true) {
+        const { serverUrl, token } = getConnectionValues();
+        if (serverUrl.trim() && token.trim()) {
+          void handleSyncAppearanceNow();
+          return;
+        }
+      }
       setStatus(statusSuccess(t("clipper.settingsAutoSavedToast")));
     },
-    [setLocale, t],
+    [getConnectionValues, handleSyncAppearanceNow, setLocale, setStatus, t],
   );
+
+  const handleClearTagCache = useCallback(async () => {
+    await clearCachedWorkspaceTags();
+    setTagSuggestions([]);
+    setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+  }, [setStatus, t]);
+
+  const handleClearDrafts = useCallback(async () => {
+    await clearAllPopupDrafts();
+    setStatus(statusSuccess(t("clipper.optionsCacheClearedToast")));
+  }, [setStatus, t]);
 
   return {
     connectionForm,
@@ -230,12 +316,15 @@ export function useOptionsController() {
     connInfo,
     testing,
     probing,
-    status,
+    syncingAppearance,
     getConnectionValues,
     handleTestConnection,
     handleProbeLocalServer,
     handleConnectionSubmit,
     handleAiSubmit,
+    handleSyncAppearanceNow,
+    handleClearTagCache,
+    handleClearDrafts,
     updateCapturePatch,
     ...queueAndAi,
   };

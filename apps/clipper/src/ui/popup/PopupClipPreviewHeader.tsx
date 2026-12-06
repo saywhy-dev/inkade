@@ -1,71 +1,51 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button, cn, GridDisclosure } from "@inkade/ui/primitives";
-import { BookOpenIcon, CropIcon, EyeIcon } from "@inkade/ui/icons";
+import { Badge, Button } from "@inkade/ui/primitives";
+import { BookOpenIcon, CropIcon } from "@inkade/ui/icons";
 import { CLIPPER_MESSAGES, type TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
 
 export function PopupClipPreviewHeader({
   metaSummary,
-  showMarkdownPreview,
-  markdownSnippet,
-  onTogglePreview,
+  adapterName,
   onTriggerTabUi,
 }: {
   readonly metaSummary: string;
-  readonly showMarkdownPreview: boolean;
-  readonly markdownSnippet: string;
-  readonly onTogglePreview: () => void;
+  readonly adapterName?: string | null | undefined;
   readonly onTriggerTabUi: (messageType: TabUiTriggerMessageType) => void;
 }) {
   const { t } = useInkadeTranslation();
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {adapterName ? (
+          <Badge className="shrink-0" size="sm" variant="secondary">
+            {t("clipper.popupAdapterDetected", { adapter: adapterName })}
+          </Badge>
+        ) : null}
         <span className="truncate text-[11px] text-muted-foreground tabular-nums">
           {metaSummary}
         </span>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            aria-label={t("clipper.previewMarkdownBtn")}
-            aria-pressed={showMarkdownPreview}
-            className={cn(
-              showMarkdownPreview
-                ? "border-foreground/30 bg-foreground/8 text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-            onClick={onTogglePreview}
-            size="xs"
-            variant="outline"
-          >
-            <EyeIcon className="size-3" />
-            <span>{t("clipper.previewMarkdownBtn")}</span>
-          </Button>
-          <Button
-            aria-label={t("clipper.regionPickerBtn")}
-            onClick={() => onTriggerTabUi(CLIPPER_MESSAGES.startRegionPicker)}
-            size="icon-xs"
-            title={t("clipper.regionPickerBtn")}
-            variant="outline"
-          >
-            <CropIcon className="size-3" />
-          </Button>
-          <Button
-            aria-label={t("clipper.readerViewBtn")}
-            onClick={() => onTriggerTabUi(CLIPPER_MESSAGES.toggleReader)}
-            size="icon-xs"
-            title={t("clipper.readerViewBtn")}
-            variant="outline"
-          >
-            <BookOpenIcon className="size-3" />
-          </Button>
-        </div>
       </div>
-
-      <GridDisclosure open={showMarkdownPreview}>
-        <pre className="m-0 max-h-28 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-muted/45 p-2 font-mono text-[11px] leading-relaxed text-foreground [scrollbar-gutter:stable]">
-          {markdownSnippet}
-        </pre>
-      </GridDisclosure>
-    </>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          aria-label={t("clipper.regionPickerBtn")}
+          onClick={() => onTriggerTabUi(CLIPPER_MESSAGES.startRegionPicker)}
+          size="icon-xs"
+          title={t("clipper.regionPickerBtn")}
+          variant="outline"
+        >
+          <CropIcon className="size-3" />
+        </Button>
+        <Button
+          aria-label={t("clipper.readerViewBtn")}
+          onClick={() => onTriggerTabUi(CLIPPER_MESSAGES.toggleReader)}
+          size="icon-xs"
+          title={t("clipper.readerViewBtn")}
+          variant="outline"
+        >
+          <BookOpenIcon className="size-3" />
+        </Button>
+      </div>
+    </div>
   );
 }

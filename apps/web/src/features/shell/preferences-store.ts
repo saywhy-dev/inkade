@@ -50,12 +50,28 @@ export type {
 export const usePreferencesStore = create<InkadePreferencesStoreState>()(
   persist(
     (set, get) => {
+      const withAppearanceServerPatch = (
+        state: InkadePreferencesStoreState,
+        appearancePatch: NonNullable<UserPreferencesPatch["appearance"]>,
+      ): Pick<InkadePreferencesStoreState, "preferences" | "updatedAt" | "pendingServerPatch"> => {
+        const patch: UserPreferencesPatch = { appearance: appearancePatch };
+        return {
+          preferences: mergeUserPreferences(state.preferences, patch),
+          updatedAt: new Date().toISOString(),
+          pendingServerPatch: mergePreferencesPatches(state.pendingServerPatch, patch),
+        };
+      };
+
       const setAppearanceField = <K extends AppearanceSyncFieldKey>(
         key: K,
         next: InkadePreferencesStoreState[K],
       ) => {
         set((state) => {
-          const nextState: InkadePreferencesStoreState = { ...state, [key]: next };
+          const serverSync =
+            key === "accentPreset"
+              ? withAppearanceServerPatch(state, { accentPreset: next as AccentPreset })
+              : {};
+          const nextState: InkadePreferencesStoreState = { ...state, ...serverSync, [key]: next };
           syncAppearanceSnapshotToDocument(nextState);
           return nextState;
         });
@@ -113,6 +129,10 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
             });
             const nextState: InkadePreferencesStoreState = {
               ...state,
+              ...withAppearanceServerPatch(state, {
+                themePreference: next,
+                surfaceTheme: syncedSurface,
+              }),
               themePreference: next,
               surfaceTheme: syncedSurface,
             };
@@ -129,6 +149,10 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
             const isDark = next === "dark" || next === "dark-dimmed";
             const nextState: InkadePreferencesStoreState = {
               ...state,
+              ...withAppearanceServerPatch(state, {
+                themePreference: isDark ? "dark" : "light",
+                surfaceTheme: next,
+              }),
               surfaceTheme: next,
               themePreference: isDark ? "dark" : "light",
               preferredLightSurface: isDark ? state.preferredLightSurface : next,
@@ -151,6 +175,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
           set((state) => {
             const nextState: InkadePreferencesStoreState = {
               ...state,
+              ...withAppearanceServerPatch(state, { uiSkinId: next }),
               uiSkinId: next,
               previewUiSkinId: null,
             };
@@ -168,6 +193,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
         setIconPackPreference: (next: InkadeIconPackPreference) => {
           set((state) => ({
             ...state,
+            ...withAppearanceServerPatch(state, { iconPackPreference: next }),
             iconPackPreference: next,
             previewIconPackPreference: null,
           }));
@@ -194,10 +220,20 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
 
         applyServerRecord: (record: UserPreferencesRecord) => {
           set((state) => {
+            const serverAppearance = record.preferences.appearance;
             const nextState: InkadePreferencesStoreState = {
               ...state,
               preferences: record.preferences,
               updatedAt: record.updatedAt,
+              ...(record.updatedAt && serverAppearance
+                ? {
+                    themePreference: serverAppearance.themePreference,
+                    surfaceTheme: serverAppearance.surfaceTheme,
+                    accentPreset: serverAppearance.accentPreset,
+                    uiSkinId: serverAppearance.uiSkinId,
+                    iconPackPreference: serverAppearance.iconPackPreference,
+                  }
+                : {}),
             };
             syncAppearanceSnapshotToDocument(nextState);
             return nextState;

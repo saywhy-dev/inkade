@@ -1,4 +1,4 @@
-import type { ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
+import type { ExtractedHighlightAnchor } from "@inkade/clipper-core/dom";
 import {
   asDocumentId,
   type DocumentHighlight,
@@ -49,16 +49,20 @@ export function usePageHighlights({
   );
 
   const scrollToHighlight = useCallback(
-    (highlightId: HighlightId) => {
-      scrollToHighlightInPage({
+    (highlightId: HighlightId): boolean => {
+      const found = scrollToHighlightInPage({
         highlights,
         highlightId,
         readerOpen,
         readerArticleEl,
         onPulse: triggerPulse,
       });
+      if (!found) {
+        pushToast({ kind: "error", text: t("clipper.sidePanelHighlightDriftedToast") });
+      }
+      return found;
     },
-    [highlights, readerOpen, readerArticleEl, triggerPulse],
+    [highlights, pushToast, readerOpen, readerArticleEl, t, triggerPulse],
   );
 
   const createHighlight = useCallback(

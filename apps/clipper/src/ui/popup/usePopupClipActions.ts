@@ -28,8 +28,9 @@ function buildUpdatedLookup(
 export function usePopupClipActions(options: {
   readonly discardDraft: () => void;
   readonly scheduleAutoCloseIfEnabled: () => void;
+  readonly flushPendingTags?: (() => string[]) | undefined;
 }) {
-  const { discardDraft, scheduleAutoCloseIfEnabled } = options;
+  const { discardDraft, scheduleAutoCloseIfEnabled, flushPendingTags } = options;
   const { t } = useInkadeTranslation();
   const settings = useClipperSettingsStore((s) => s.settings);
   const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
@@ -37,10 +38,12 @@ export function usePopupClipActions(options: {
 
   return useCallback(
     async (action: "create-new" | "update-body" | "update-meta") => {
+      const flushedTags = flushPendingTags?.();
       const state = usePopupStore.getState();
       if (state.extraction.status !== "ready" || state.submittingClip) return;
+      const effectiveTags = flushedTags ?? state.tagsList;
       const article = state.extraction.article;
-      patch({ submittingClip: true, status: null });
+      patch({ submittingClip: true, status: null, tagsList: effectiveTags });
 
       const updateExisting = action !== "create-new";
       const updateMetadataOnly = action === "update-meta";
@@ -64,13 +67,20 @@ export function usePopupClipActions(options: {
             templateIdOverride: state.selectedTemplateId || undefined,
           });
 
+      const notePrefix = state.personalNote.trim();
       const callout = formatSummaryAsCallout(state.aiSummaryText);
-      const bodyBase = resolved.plan?.contentMarkdown ?? article.markdown;
+      const bodyBase =
+        state.bodyEditedManually && state.bodyOverride.trim()
+          ? state.bodyOverride
+          : (resolved.plan?.contentMarkdown ?? article.markdown);
+      const composedPrefix = [notePrefix, callout].filter(Boolean).join("\n\n");
       const finalMarkdown = updateMetadataOnly
         ? undefined
-        : callout
-          ? `${callout}\n\n${bodyBase}`
-          : resolved.plan?.contentMarkdown;
+        : composedPrefix
+          ? `${composedPrefix}\n\n${bodyBase}`
+          : state.bodyEditedManually && state.bodyOverride.trim()
+            ? state.bodyOverride
+            : resolved.plan?.contentMarkdown;
 
       const clipPayload = {
         extracted: article,
@@ -78,7 +88,7 @@ export function usePopupClipActions(options: {
         spaceId: state.spaceId || undefined,
         title: state.title.trim() || resolved.plan?.title || article.title,
         markdownOverride: finalMarkdown,
-        tags: state.tagsList,
+        tags: effectiveTags,
         properties: resolved.plan?.properties,
         existingDocumentId: updateExisting ? state.existingLookup?.document?.id : undefined,
         updateMetadataOnly,
@@ -156,6 +166,6 @@ export function usePopupClipActions(options: {
         patch({ submittingClip: false });
       }
     },
-    [discardDraft, patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t],
+    [discardDraft, flushPendingTags, patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t],
   );
 }

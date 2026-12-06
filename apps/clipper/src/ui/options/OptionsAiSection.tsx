@@ -1,7 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { SettingsGroup, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
+  Badge,
   Button,
-  Card,
   Form,
   FormControl,
   FormField,
@@ -10,6 +11,7 @@ import {
   FormMessage,
   GridDisclosure,
   Input,
+  Kbd,
   Select,
   SelectItem,
   SelectPopup,
@@ -54,167 +56,176 @@ export function OptionsAiSection({
   const aiKindLabel = t(AI_PROVIDER_REGISTRY[watchedAiKind].labelKey);
 
   return (
-    <Card className="gap-4 rounded-lg px-4 py-4">
-      <form className="flex flex-col gap-3.5" noValidate onSubmit={onSubmit}>
-        <Form {...form}>
-          <h2 className="m-0 text-[13px] font-semibold text-foreground">
-            {t("clipper.optionsSectionAi")}
-          </h2>
+    <div className="flex flex-col gap-5">
+      <SettingsSectionHeader
+        actions={
+          form.formState.isDirty ? (
+            <Badge className="ink-badge amber" size="sm" variant="outline">
+              {t("clipper.unsavedChangesBadge")}
+            </Badge>
+          ) : null
+        }
+        description={t("clipper.aiNotConfiguredHint")}
+        title={t("clipper.optionsSectionAi")}
+      />
 
-          <FormField
-            control={form.control}
-            name="aiEnabled"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
-                  <FormLabel
-                    className="flex-1 cursor-pointer text-xs font-medium text-foreground"
-                    htmlFor="opt-ai-enabled"
-                  >
-                    {t("clipper.aiEnabledToggle")}
-                  </FormLabel>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      id="opt-ai-enabled"
-                      onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                    />
-                  </FormControl>
+      <SettingsGroup className="p-4 sm:p-5">
+        <form className="flex flex-col gap-3.5" noValidate onSubmit={onSubmit}>
+          <Form {...form}>
+            <FormField
+              control={form.control}
+              name="aiEnabled"
+              render={({ field }) => (
+                <FormItem>
+                  <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
+                    <FormLabel
+                      className="flex-1 cursor-pointer text-xs font-medium text-foreground"
+                      htmlFor="opt-ai-enabled"
+                    >
+                      {t("clipper.aiEnabledToggle")}
+                    </FormLabel>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        id="opt-ai-enabled"
+                        onCheckedChange={(checked) => field.onChange(Boolean(checked))}
+                      />
+                    </FormControl>
+                  </div>
+                </FormItem>
+              )}
+            />
+
+            <GridDisclosure open={watchedAiEnabled}>
+              <div className="flex flex-col gap-3.5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <FormField
+                    control={form.control}
+                    name="aiKind"
+                    render={({ field }) => (
+                      <FormItem className="w-full min-w-0">
+                        <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-kind">
+                          {t("clipper.aiProviderLabel")}
+                        </FormLabel>
+                        <FormControl>
+                          <Select
+                            onValueChange={(value) => {
+                              if (isAiProviderKind(value)) onProviderChange(value);
+                            }}
+                            value={field.value}
+                          >
+                            <SelectTrigger className="w-full min-w-0" id="opt-ai-kind" size="sm">
+                              <SelectValue className="min-w-0 truncate">{aiKindLabel}</SelectValue>
+                            </SelectTrigger>
+                            <SelectPopup>
+                              {AI_PROVIDERS.map((provider) => (
+                                <SelectItem key={provider.id} value={provider.id}>
+                                  {t(provider.labelKey)}
+                                </SelectItem>
+                              ))}
+                            </SelectPopup>
+                          </Select>
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="aiBaseUrl"
+                    render={({ field }) => (
+                      <FormItem className="w-full min-w-0 sm:col-span-2">
+                        <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-base">
+                          {t("clipper.aiBaseUrlLabel")}
+                        </FormLabel>
+                        <FormControl>
+                          <Input {...field} className="w-full" id="opt-ai-base" size="sm" type="url" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="aiModel"
+                    render={({ field }) => (
+                      <FormItem className="w-full min-w-0">
+                        <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-model">
+                          {t("clipper.aiModelLabel")}
+                        </FormLabel>
+                        <FormControl>
+                          <Input {...field} className="w-full" id="opt-ai-model" size="sm" type="text" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                 </div>
-              </FormItem>
-            )}
-          />
 
-          <GridDisclosure open={watchedAiEnabled}>
-            <div className="flex flex-col gap-3.5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <FormField
                   control={form.control}
-                  name="aiKind"
+                  name="aiApiKey"
                   render={({ field }) => (
                     <FormItem className="w-full min-w-0">
-                      <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-kind">
-                        {t("clipper.aiProviderLabel")}
+                      <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-key">
+                        {t("clipper.aiApiKeyLabel")}
                       </FormLabel>
                       <FormControl>
-                        <Select
-                          onValueChange={(value) => {
-                            if (isAiProviderKind(value)) onProviderChange(value);
-                          }}
-                          value={field.value}
-                        >
-                          <SelectTrigger className="w-full min-w-0" id="opt-ai-kind" size="sm">
-                            <SelectValue className="min-w-0 truncate">{aiKindLabel}</SelectValue>
-                          </SelectTrigger>
-                          <SelectPopup>
-                            {AI_PROVIDERS.map((provider) => (
-                              <SelectItem key={provider.id} value={provider.id}>
-                                {t(provider.labelKey)}
-                              </SelectItem>
-                            ))}
-                          </SelectPopup>
-                        </Select>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="aiBaseUrl"
-                  render={({ field }) => (
-                    <FormItem className="w-full min-w-0 sm:col-span-2">
-                      <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-base">
-                        {t("clipper.aiBaseUrlLabel")}
-                      </FormLabel>
-                      <FormControl>
-                        <Input {...field} className="w-full" id="opt-ai-base" size="sm" type="url" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="aiModel"
-                  render={({ field }) => (
-                    <FormItem className="w-full min-w-0">
-                      <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-model">
-                        {t("clipper.aiModelLabel")}
-                      </FormLabel>
-                      <FormControl>
-                        <Input {...field} className="w-full" id="opt-ai-model" size="sm" type="text" />
+                        <Input
+                          {...field}
+                          className="w-full"
+                          endAddon={
+                            <Button
+                              aria-label={t("clipper.toggleSecretVisibility")}
+                              onClick={() => setShowAiKey((v) => !v)}
+                              size="icon-xs"
+                              type="button"
+                              variant="ghost"
+                            >
+                              {showAiKey ? (
+                                <EyeOffIcon className="size-3.5" />
+                              ) : (
+                                <EyeIcon className="size-3.5" />
+                              )}
+                            </Button>
+                          }
+                          id="opt-ai-key"
+                          placeholder={t("clipper.aiApiKeyPlaceholder")}
+                          size="sm"
+                          type={showAiKey ? "text" : "password"}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
               </div>
+            </GridDisclosure>
 
-              <FormField
-                control={form.control}
-                name="aiApiKey"
-                render={({ field }) => (
-                  <FormItem className="w-full min-w-0">
-                    <FormLabel className="text-xs text-muted-foreground" htmlFor="opt-ai-key">
-                      {t("clipper.aiApiKeyLabel")}
-                    </FormLabel>
-                    <FormControl>
-                      <Input
-                        {...field}
-                        className="w-full"
-                        endAddon={
-                          <Button
-                            aria-label={t("clipper.toggleSecretVisibility")}
-                            onClick={() => setShowAiKey((v) => !v)}
-                            size="icon-xs"
-                            type="button"
-                            variant="ghost"
-                          >
-                            {showAiKey ? (
-                              <EyeOffIcon className="size-3.5" />
-                            ) : (
-                              <EyeIcon className="size-3.5" />
-                            )}
-                          </Button>
-                        }
-                        id="opt-ai-key"
-                        placeholder={t("clipper.aiApiKeyPlaceholder")}
-                        size="sm"
-                        type={showAiKey ? "text" : "password"}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-          </GridDisclosure>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {watchedAiEnabled ? (
-              <Button
-                disabled={testingAi || !watchedAiApiKey.trim() || !watchedAiModel.trim()}
-                onClick={onTestAi}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <PlugIcon className="size-3.5" />
-                <span>
-                  {testingAi ? t("clipper.testingConnection") : t("clipper.aiTestBtn")}
-                </span>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {watchedAiEnabled ? (
+                <Button
+                  disabled={testingAi || !watchedAiApiKey.trim() || !watchedAiModel.trim()}
+                  onClick={onTestAi}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <PlugIcon className="size-3.5" />
+                  <span>{testingAi ? t("clipper.testingConnection") : t("clipper.aiTestBtn")}</span>
+                </Button>
+              ) : null}
+              <Button className="flex-1" size="sm" type="submit">
+                <SaveIcon className="size-3.5" />
+                <span>{t("clipper.saveSettingsBtn")}</span>
+                <Kbd aria-hidden="true">⌘S</Kbd>
               </Button>
-            ) : null}
-            <Button className="flex-1" size="sm" type="submit">
-              <SaveIcon className="size-3.5" />
-              <span>{t("clipper.saveSettingsBtn")}</span>
-            </Button>
-          </div>
-        </Form>
-      </form>
-    </Card>
+            </div>
+          </Form>
+        </form>
+      </SettingsGroup>
+    </div>
   );
 }

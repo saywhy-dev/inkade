@@ -10,9 +10,16 @@ import type {
 } from "@inkade/core";
 import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 
+export interface SearchRequestOptions {
+  readonly signal?: AbortSignal | undefined;
+}
+
 export interface SearchResource {
-  query(input: SearchQueryInput): Promise<readonly SearchHit[]>;
-  semantic(input: SemanticSearchRequestInput): Promise<SemanticSearchResult>;
+  query(input: SearchQueryInput, options?: SearchRequestOptions): Promise<readonly SearchHit[]>;
+  semantic(
+    input: SemanticSearchRequestInput,
+    options?: SearchRequestOptions,
+  ): Promise<SemanticSearchResult>;
   contextualRelated(input: ContextualRelatedInput): Promise<ContextualRelatedResponse>;
   indexStatus(): Promise<SearchIndexStatus>;
   reindex(): Promise<ReindexSearchResult>;
@@ -20,7 +27,7 @@ export interface SearchResource {
 
 export function createSearchResource(transport: InkadeHttpTransport): SearchResource {
   return {
-    async query(input) {
+    async query(input, options) {
       const query = buildQuery({
         q: input.q,
         spaceId: input.spaceId,
@@ -30,14 +37,16 @@ export function createSearchResource(transport: InkadeHttpTransport): SearchReso
       });
       const res = await transport.requestJson<{ readonly hits: readonly SearchHit[] }>(
         `/api/v1/search${query}`,
+        options?.signal ? { signal: options.signal } : undefined,
       );
       return res.hits;
     },
 
-    semantic(input) {
+    semantic(input, options) {
       return transport.requestJson<SemanticSearchResult>("/api/v1/search/semantic", {
         method: "POST",
         body: JSON.stringify(input),
+        ...(options?.signal ? { signal: options.signal } : {}),
       });
     },
 

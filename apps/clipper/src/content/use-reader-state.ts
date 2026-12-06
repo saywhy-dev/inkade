@@ -1,21 +1,56 @@
-import {
-  extractArticleFromDocumentAsync,
-  type ExtractedArticle,
-} from "@inkade/clipper-core/extractor";
+import type { ExtractedArticle } from "@inkade/clipper-core/dom";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { formatErrorMessage } from "../shared/webext.ts";
-import type { PageTranslate } from "./page-actions.ts";
+import { sendBgMessage, type PageTranslate } from "./page-actions.ts";
 import type { PushToast } from "./use-page-toasts.tsx";
 
-/** Reader Mode open/extract state for the page UI without triggering async extraction inside React state updaters. */
+export type ReaderArticleExtractor = (doc: Document, url: string) => Promise<ExtractedArticle>;
+
+async function extractReaderArticleViaBackground(
+  doc: Document,
+  url: string,
+): Promise<ExtractedArticle> {
+  const res = await sendBgMessage<{
+    readonly ok?: boolean;
+    readonly article?: ExtractedArticle;
+    readonly error?: string;
+  }>({ type: CLIPPER_MESSAGES.uiExtractForReader });
+
+  if (res?.ok && res.article) {
+    return res.article;
+  }
+
+  // Fallback when running in standalone preview/test harness without background extractor
+  const fallbackBody = doc.querySelector("article, main") ?? doc.body;
+  const fallbackHtml = fallbackBody?.innerHTML ?? "";
+  const fallbackText = fallbackBody?.textContent?.trim() ?? "";
+  if (fallbackHtml.trim()) {
+    return {
+      url,
+      title: doc.title?.trim() || url,
+      markdown: fallbackText,
+      excerpt: fallbackText.slice(0, 220),
+      htmlSnapshot: fallbackHtml,
+      cleanHtml: fallbackHtml,
+      imageUrls: [],
+      meta: { domain: doc.location?.hostname ?? "" },
+      variables: {},
+      extractor: "reader-fallback",
+    };
+  }
+  throw new Error(res?.error || "Unable to extract readable content");
+}
+
+/** Reader Mode open/extract state for the page UI without bundling defuddle into content-page-ui.js. */
 export function useReaderState({
   pushToast,
   t,
-  extractArticle = extractArticleFromDocumentAsync,
+  extractArticle = extractReaderArticleViaBackground,
 }: {
   readonly pushToast: PushToast;
   readonly t: PageTranslate;
-  readonly extractArticle?: typeof extractArticleFromDocumentAsync | undefined;
+  readonly extractArticle?: ReaderArticleExtractor | undefined;
 }) {
   const [readerOpen, setReaderOpen] = useState(false);
   const [readerLoading, setReaderLoading] = useState(false);

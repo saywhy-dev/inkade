@@ -1,7 +1,29 @@
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, Card, Checkbox } from "@inkade/ui/primitives";
-import { BookmarkCheckIcon, ExternalLinkIcon, HighlighterIcon, UndoIcon } from "@inkade/ui/icons";
+import { TagChipsInput, type TagChipsInputHandle } from "@inkade/ui/composites";
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  FieldLabel,
+  Input,
+  Separator,
+} from "@inkade/ui/primitives";
+import {
+  BookmarkCheckIcon,
+  ExternalLinkIcon,
+  HighlighterIcon,
+  RefreshIcon,
+  SaveIcon,
+  SettingsIcon,
+  UndoIcon,
+} from "@inkade/ui/icons";
+import { useRef } from "react";
+import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
+import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
@@ -9,7 +31,10 @@ import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
 export interface SidePanelCaptureTabProps {
   readonly isConfigured: boolean;
   readonly onOpenDoc: (docId: DocumentId) => void;
+  readonly onOpenOptions: (section?: string) => void;
+  readonly onRetryConnect: () => void;
   readonly onQuickClip: () => void;
+  readonly onSaveClipMeta: (flushedTags?: readonly string[]) => void;
   readonly onQuickCreateHighlight: () => void;
   readonly onUndoDeleteHighlight: () => void;
   readonly onUpdateHighlightColor: (highlightId: HighlightId, color: HighlightColor) => void;
@@ -22,7 +47,10 @@ export interface SidePanelCaptureTabProps {
 export function SidePanelCaptureTab({
   isConfigured,
   onOpenDoc,
+  onOpenOptions,
+  onRetryConnect,
   onQuickClip,
+  onSaveClipMeta,
   onQuickCreateHighlight,
   onUndoDeleteHighlight,
   onUpdateHighlightColor,
@@ -32,26 +60,63 @@ export function SidePanelCaptureTab({
   onFlushNoteNow,
 }: SidePanelCaptureTabProps) {
   const { t } = useInkadeTranslation();
+  const metaTagsInputRef = useRef<TagChipsInputHandle | null>(null);
   const {
+    connectionStatus,
+    connectionError,
     lookup,
     extracted,
     activeTab,
     matchedTemplateName,
     spaces,
     spaceId,
+    tagSuggestions,
+    clipTitleDraft,
+    clipTagsDraft,
+    savingMeta,
     appendToDaily,
     clipping,
     selection,
+    selectionHighlightColor,
+    selectionHighlightNote,
     creatingHighlight,
     pendingDeleteHl,
     noteDrafts,
     noteSaveStates,
+    driftedHighlightIds,
     busyHlId,
     setField,
   } = useSidePanelStore();
 
+  const clipBtnLabel = clipping
+    ? t("clipper.clippingPage")
+    : lookup?.found
+      ? t("clipper.updateExistingClipBtn")
+      : t("clipper.clipPageBtn");
+
   return (
     <>
+      {isConfigured && connectionStatus === "error" ? (
+        <Card className="gap-2 rounded-lg px-3 py-3">
+          <strong className="text-[12.5px] font-semibold text-destructive-text">
+            {t("clipper.sidePanelDisconnectedTitle")}
+          </strong>
+          <span className="break-words text-xs leading-relaxed text-muted-foreground">
+            {connectionError || t("clipper.sidePanelDisconnectedDesc")}
+          </span>
+          <div className="flex items-center gap-2 pt-0.5">
+            <Button className="flex-1" onClick={onRetryConnect} size="xs" variant="outline">
+              <RefreshIcon className="size-3" />
+              <span>{t("clipper.sidePanelRetryConnectBtn")}</span>
+            </Button>
+            <Button onClick={() => onOpenOptions("connection")} size="xs" variant="outline">
+              <SettingsIcon className="size-3" />
+              <span>{t("clipper.openSettingsBtn")}</span>
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
       <Card className="gap-2.5 rounded-lg px-3 py-3">
         <div className="flex items-center justify-between gap-2">
           <Badge
@@ -123,14 +188,55 @@ export function SidePanelCaptureTab({
               size="sm"
             >
               <BookmarkCheckIcon className="size-3.5" />
-              <span>
-                {clipping
-                  ? t("clipper.clippingPage")
-                  : lookup?.found
-                    ? t("clipper.updateExistingClipBtn")
-                    : t("clipper.clipPageBtn")}
-              </span>
+              <span>{clipBtnLabel}</span>
             </Button>
+
+            {lookup?.found && lookup.document ? (
+              <>
+                <Separator />
+                <div className="flex flex-col gap-2">
+                  <span className="text-[11.5px] font-medium text-muted-foreground">
+                    {t("clipper.sidePanelEditClipTitle")}
+                  </span>
+                  <Field className="w-full min-w-0">
+                    <FieldLabel className="text-[11px] text-muted-foreground" htmlFor="sp-meta-title">
+                      {t("clipper.titleLabel")}
+                    </FieldLabel>
+                    <Input
+                      className="w-full"
+                      id="sp-meta-title"
+                      onChange={(e) => setField("clipTitleDraft", e.target.value)}
+                      placeholder={t("clipper.titlePlaceholder")}
+                      size="sm"
+                      type="text"
+                      value={clipTitleDraft}
+                    />
+                  </Field>
+                  <Field className="w-full min-w-0">
+                    <FieldLabel className="text-[11px] text-muted-foreground" htmlFor="sp-meta-tags">
+                      {t("clipper.tagsLabel")}
+                    </FieldLabel>
+                    <TagChipsInput
+                      id="sp-meta-tags"
+                      onChange={(next) => setField("clipTagsDraft", next)}
+                      placeholder={t("clipper.tagsPlaceholder")}
+                      ref={metaTagsInputRef}
+                      suggestions={tagSuggestions}
+                      tags={clipTagsDraft}
+                    />
+                  </Field>
+                  <Button
+                    disabled={!isConfigured || savingMeta}
+                    onClick={() => onSaveClipMeta(metaTagsInputRef.current?.flushPending())}
+                    size="xs"
+                    variant="outline"
+                  >
+                    <SaveIcon className="size-3" />
+                    <span>{t("clipper.sidePanelSaveMetaBtn")}</span>
+                  </Button>
+                </div>
+              </>
+            ) : null}
           </>
         ) : (
           <span className="text-xs text-muted-foreground">{t("clipper.noActiveTab")}</span>
@@ -159,10 +265,31 @@ export function SidePanelCaptureTab({
           <div className="ink-quote-preview">
             <span
               aria-hidden="true"
-              className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+              className="mt-1.5 size-1.5 shrink-0 rounded-full"
+              style={{ background: HIGHLIGHT_SWATCH_CSS[selectionHighlightColor] }}
             />
             <span className="min-w-0 flex-1">{selection.quote}</span>
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              {t("clipper.sidePanelHighlightColorLabel")}
+            </span>
+            <HighlightColorSelector
+              onChange={(color) => setField("selectionHighlightColor", color)}
+              value={selectionHighlightColor}
+              variant="compact"
+            />
+          </div>
+          <RichMarkdownComposer
+            ariaLabel={t("clipper.highlightNoteLabel")}
+            maxHeightClassName="max-h-28"
+            minRows={1}
+            onChange={(md) => setField("selectionHighlightNote", md)}
+            onSubmit={onQuickCreateHighlight}
+            placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
+            preset="inline"
+            value={selectionHighlightNote}
+          />
         </Card>
       ) : null}
 
@@ -178,6 +305,7 @@ export function SidePanelCaptureTab({
 
       <SidePanelHighlightsCard
         busyHlId={busyHlId}
+        driftedHighlightIds={driftedHighlightIds}
         highlights={lookup?.highlights ?? []}
         noteDrafts={noteDrafts}
         noteSaveStates={noteSaveStates}
