@@ -5,6 +5,7 @@ import { zhCNControlUi } from "./control-ui.ts";
 import { zhCNEditor } from "./editor.ts";
 import { mobileZhCN } from "./mobile.ts";
 import { zhCNSettings } from "./settings.ts";
+import { zhCNSync } from "./sync.ts";
 import { zhCNWorkspace } from "./workspace.ts";
 
 export const zhCN = {
@@ -12,6 +13,7 @@ export const zhCN = {
   ...zhCNWorkspace,
   ...zhCNEditor,
   ...zhCNSettings,
+  ...zhCNSync,
   ...zhCNAgent,
   ...zhCNClipper,
   ...zhCNControlUi,
