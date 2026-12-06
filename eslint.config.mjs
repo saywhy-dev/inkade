@@ -3,8 +3,8 @@ import boundaries from "eslint-plugin-boundaries";
 import i18nextPlugin from "eslint-plugin-i18next";
 import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
-import { inkadeArchitecturePlugin } from "./scripts/eslint-plugin-inkade-architecture.mjs";
-import { inkadeI18nPlugin } from "./scripts/eslint-plugin-inkade-i18n.mjs";
+import { inkadeArchitecturePlugin } from "./scripts/eslint-plugins/architecture/index.ts";
+import { inkadeI18nPlugin } from "./scripts/eslint-plugins/i18n.ts";
 
 const WORKSPACE_TS_FILES = [
   "packages/**/*.{ts,tsx,mts,cts}",

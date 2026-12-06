@@ -1,7 +1,7 @@
 import tsParser from "@typescript-eslint/parser";
 import { describe, expect, it } from "bun:test";
 import { ESLint } from "eslint";
-import { inkadeArchitecturePlugin } from "./eslint-plugin-inkade-architecture.mjs";
+import { inkadeArchitecturePlugin } from "./eslint-plugins/architecture/index.ts";
 
 function createTestLinter(ruleName: string): ESLint {
   return new ESLint({

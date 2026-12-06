@@ -23,7 +23,7 @@
     "test:seq": "bun test",
     "test:mutation": "bun run scripts/run-mutation-tests.ts",
     "build": "bun run --filter '*' build",
-    "build:plugins": "bun run scripts/build-ade-plugins.mjs",
+    "build:plugins": "bun run scripts/build-ade-plugins.ts",
     "build:web": "bun run --filter @inkade/web build",
     "lint": "bun run scripts/run-lint.ts",
     "lint:fast": "bun run scripts/run-lint.ts --fast",

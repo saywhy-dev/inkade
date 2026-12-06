@@ -1,5 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import * as ts from "typescript";
+import { walkFiles } from "./lib/fs-walk.ts";
 
 const TARGET_DIRS = [
   "packages/ui/src",
@@ -8,8 +10,6 @@ const TARGET_DIRS = [
   "apps/clipper/src",
   "apps/desktop/src",
 ] as const;
-const SOURCE_EXTS = new Set([".ts", ".tsx", ".css"]);
-const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx)$/;
 
 const APPROVED_VAR_DURATION = /^var\(--duration-[a-z0-9-]+\)$/;
 const APPROVED_CALC_DURATION = /^calc\(.*var\(--duration-[a-z0-9-]+\).*\)$/;
@@ -28,23 +28,6 @@ export interface MotionAuditResult {
   readonly violations: readonly MotionViolation[];
 }
 
-function collectSourceFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist") continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectSourceFiles(full, out);
-      continue;
-    }
-    if (TEST_FILE_PATTERN.test(entry.name)) continue;
-    const dot = entry.name.lastIndexOf(".");
-    if (dot !== -1 && SOURCE_EXTS.has(entry.name.slice(dot))) {
-      out.push(full);
-    }
-  }
-}
-
 /**
  * Replaces comment characters with spaces while preserving newline counts for exact line reporting.
  */
@@ -52,6 +35,35 @@ function maskBlockComments(content: string): string {
   return content.replace(/\/\*[\s\S]*?\*\//g, (match) =>
     match.replace(/[^\n]/g, " "),
   );
+}
+
+/**
+ * Masks both block comments and single-line `//` comments (including trailing comments)
+ * in TS/TSX sources via TypeScript's scanner so URLs, regexes, and string literals stay intact.
+ */
+function maskComments(content: string, isCss: boolean): string {
+  if (isCss) {
+    return maskBlockComments(content);
+  }
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.JSX, content);
+  const chars = content.split("");
+  while (true) {
+    const token = scanner.scan();
+    if (token === ts.SyntaxKind.EndOfFileToken) break;
+    if (
+      token === ts.SyntaxKind.SingleLineCommentTrivia ||
+      token === ts.SyntaxKind.MultiLineCommentTrivia
+    ) {
+      const start = scanner.getTokenStart();
+      const end = scanner.getTextPos();
+      for (let i = start; i < end; i += 1) {
+        if (chars[i] !== "\n") {
+          chars[i] = " ";
+        }
+      }
+    }
+  }
+  return chars.join("");
 }
 
 function isApprovedDurationExpr(expr: string): boolean {
@@ -63,7 +75,13 @@ function isApprovedDurationExpr(expr: string): boolean {
   return false;
 }
 
-function extractBraceBlock(css: string, openBraceIndex: number): string {
+interface BraceBlockRange {
+  readonly start: number;
+  readonly end: number;
+  readonly body: string;
+}
+
+function extractBraceBlock(css: string, openBraceIndex: number): BraceBlockRange {
   let depth = 0;
   for (let i = openBraceIndex; i < css.length; i += 1) {
     const ch = css[i];
@@ -71,15 +89,23 @@ function extractBraceBlock(css: string, openBraceIndex: number): string {
     else if (ch === "}") {
       depth -= 1;
       if (depth === 0) {
-        return css.slice(openBraceIndex + 1, i);
+        return {
+          start: openBraceIndex + 1,
+          end: i,
+          body: css.slice(openBraceIndex + 1, i),
+        };
       }
     }
   }
-  return css.slice(openBraceIndex + 1);
+  return {
+    start: openBraceIndex + 1,
+    end: css.length,
+    body: css.slice(openBraceIndex + 1),
+  };
 }
 
-function findMatchingBlockBodies(css: string, headerPattern: RegExp): string[] {
-  const bodies: string[] = [];
+function findMatchingBlocks(css: string, headerPattern: RegExp): BraceBlockRange[] {
+  const blocks: BraceBlockRange[] = [];
   const flags = headerPattern.flags.includes("g")
     ? headerPattern.flags
     : `${headerPattern.flags}g`;
@@ -88,10 +114,10 @@ function findMatchingBlockBodies(css: string, headerPattern: RegExp): string[] {
   while ((match = regex.exec(css)) !== null) {
     const braceIdx = css.indexOf("{", match.index + match[0].length - 1);
     if (braceIdx !== -1) {
-      bodies.push(extractBraceBlock(css, braceIdx));
+      blocks.push(extractBraceBlock(css, braceIdx));
     }
   }
-  return bodies;
+  return blocks;
 }
 
 function verifyReducedMotionCoverage(
@@ -111,15 +137,15 @@ function verifyReducedMotionCoverage(
   }
 
   const tokensCss = maskBlockComments(readFileSync(tokensPath, "utf8"));
-  const mediaBlocks = findMatchingBlockBodies(
+  const mediaBlocks = findMatchingBlocks(
     tokensCss,
-    /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/,
+    /@media\s*(?:[^{]*\bprefers-reduced-motion\s*:\s*reduce\b[^{]*)\{/,
   );
   const hasMediaSuppression = mediaBlocks.some(
     (block) =>
-      block.includes("animation-duration") &&
-      block.includes("transition-duration") &&
-      block.includes('data-motion-essential="pulse"'),
+      block.body.includes("animation-duration") &&
+      block.body.includes("transition-duration") &&
+      block.body.includes('data-motion-essential="pulse"'),
   );
   if (!hasMediaSuppression) {
     violations.push({
@@ -159,24 +185,24 @@ function verifyReducedMotionCoverage(
     });
 
     // Guard against unlayered !important animation declarations outside reduced-motion blocks.
-    const reducedBodies = [
-      ...findMatchingBlockBodies(masked, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{/),
-      ...findMatchingBlockBodies(masked, /html\[data-motion="reduced-pulse"\][^{]*\{/),
-    ].join("\n");
+    const reducedBlocks = [
+      ...findMatchingBlocks(masked, /@media\s*(?:[^{]*\bprefers-reduced-motion\s*:\s*reduce\b[^{]*)\{/),
+      ...findMatchingBlocks(masked, /html\[data-motion="reduced-pulse"\][^{]*\{/),
+    ];
 
-    lines.forEach((lineText, idx) => {
-      if (
-        /animation(?:-duration)?\s*:[^;]*!important/i.test(lineText) &&
-        !reducedBodies.includes(lineText.trim())
-      ) {
+    for (const match of masked.matchAll(/animation(?:-duration)?\s*:[^;]*!important/gi)) {
+      const offset = match.index ?? 0;
+      const inReducedGuard = reducedBlocks.some((b) => offset >= b.start && offset <= b.end);
+      if (!inReducedGuard) {
+        const lineNo = masked.slice(0, offset).split("\n").length;
         violations.push({
           file: rel,
-          line: idx + 1,
+          line: lineNo,
           rule: "unguarded-important-animation",
-          detail: `Animation uses !important outside reduced-motion guard: ${lineText.trim()}`,
+          detail: `Animation uses !important outside reduced-motion guard: ${match[0].trim()}`,
         });
       }
-    });
+    }
   }
 
   for (const kf of keyframeNames) {
@@ -207,29 +233,28 @@ function verifyReducedMotionCoverage(
 }
 
 export function auditMotion(repoRoot: string): MotionAuditResult {
-  const files: string[] = [];
-  for (const relDir of TARGET_DIRS) {
-    collectSourceFiles(resolve(repoRoot, relDir), files);
-  }
-  files.sort();
+  const files = walkFiles(TARGET_DIRS, {
+    rootDir: repoRoot,
+    extensions: [".ts", ".tsx", ".css"],
+    excludeTestFiles: true,
+  });
 
   const violations: MotionViolation[] = [];
   const cssFiles: string[] = [];
 
   for (const filePath of files) {
     const rel = relative(repoRoot, filePath);
-    if (filePath.endsWith(".css")) {
+    const isCss = filePath.endsWith(".css");
+    if (isCss) {
       cssFiles.push(filePath);
     }
 
     const raw = readFileSync(filePath, "utf8");
-    const masked = maskBlockComments(raw);
+    const masked = maskComments(raw, isCss);
     const lines = masked.split("\n");
 
     lines.forEach((lineText, idx) => {
       const lineNo = idx + 1;
-      const trimmed = lineText.trim();
-      if (trimmed.startsWith("//")) return;
 
       if (/\btransition-all\b/.test(lineText) || /\btransition\s*:\s*all\b/i.test(lineText)) {
         violations.push({

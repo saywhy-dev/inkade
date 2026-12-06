@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { TEST_FILE_SUFFIX_RE, walkFiles } from "./lib/fs-walk.ts";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 
 export interface TestHygieneViolation {
@@ -8,35 +9,11 @@ export interface TestHygieneViolation {
   readonly detail: string;
 }
 
-const IGNORED_DIRS = new Set([
-  "node_modules",
-  "dist",
-  "build",
-  ".git",
-  ".next",
-  "coverage",
-  "test-results",
-  "playwright-report",
-]);
-
 const ARCHAEOLOGY_TEST_NAME_RE =
   /(?:^|\/)(?:(?:pr|phase)\d+[-_].*|.*-v\d+)\.(?:test|spec)\.tsx?$/i;
 
 const E2E_WAIT_FOR_TIMEOUT_RE = /\bwaitForTimeout\s*\(/;
 const BUN_E_SUBPROCESS_RE = /Bun\.spawnSync\s*\(\s*\[\s*["']bun["']\s*,\s*["']-e["']/;
-
-function walkFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkFiles(full, out);
-    } else if (entry.isFile() && /\.(?:test|spec)\.tsx?$/.test(entry.name)) {
-      out.push(full);
-    }
-  }
-}
 
 function stripLineAndBlockComments(code: string): string {
   return code
@@ -50,15 +27,14 @@ function stripLineAndBlockComments(code: string): string {
  */
 export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
   const violations: TestHygieneViolation[] = [];
-  const roots = ["packages", "apps", "scripts", "e2e"];
-  const files: string[] = [];
-  for (const r of roots) {
-    walkFiles(resolve(rootDir, r), files);
-  }
-  files.sort();
+  const files = walkFiles(["packages", "apps", "scripts", "e2e"], {
+    rootDir,
+    extensions: [".ts", ".tsx"],
+    filePattern: TEST_FILE_SUFFIX_RE,
+    relativePaths: true,
+  });
 
-  for (const absPath of files) {
-    const rel = relative(rootDir, absPath).replace(/\\/g, "/");
+  for (const rel of files) {
 
     if (ARCHAEOLOGY_TEST_NAME_RE.test(rel)) {
       violations.push({
@@ -69,7 +45,7 @@ export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
       });
     }
 
-    const stripped = stripLineAndBlockComments(readFileSync(absPath, "utf8"));
+    const stripped = stripLineAndBlockComments(readFileSync(resolve(rootDir, rel), "utf8"));
 
     if (rel.startsWith("e2e/") && E2E_WAIT_FOR_TIMEOUT_RE.test(stripped)) {
       violations.push({
