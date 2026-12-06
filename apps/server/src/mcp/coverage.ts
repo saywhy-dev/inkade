@@ -145,6 +145,7 @@ export const REST_OP_MCP_COVERAGE = {
 export const REST_ROUTE_MCP_COVERAGE = {
   // Public & bootstrap transport endpoints
   "GET /api/v1/health": { status: "rest_only", reason: "Infrastructure readiness probe" },
+  "POST /internal/shutdown": { status: "rest_only", reason: "Tauri desktop sidecar graceful shutdown endpoint" },
   "GET /api/v1/bootstrap": { status: "rest_only", reason: "Owner onboarding status for Web/Desktop UI" },
   "POST /api/v1/bootstrap/setup": { status: "rest_only", reason: "One-time owner registration endpoint" },
   "GET /api/v1/public/shares/:token": { status: "rest_only", reason: "Public unauthenticated share-link viewer" },

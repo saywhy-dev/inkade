@@ -1,0 +1,443 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
+import { createSqliteDatabase, DEFAULT_SPACE_IDS } from "@inkade/db";
+import {
+  acquireSidecarLock,
+  bindSidecarServer,
+  detectCloudSyncedPath,
+  removeLocalServerDiscoveryFile,
+  runStartupHotBackup,
+  SidecarLockError,
+  startStdinEofWatchdog,
+  writeLocalServerDiscoveryFile,
+} from "./sidecar-runtime.ts";
+import { cleanupAllTestServers, makeOwnerPrincipal, startTestServer } from "./test/harness.ts";
+
+afterEach(cleanupAllTestServers);
+
+const REPO_ROOT = resolve(import.meta.dir, "../../..");
+
+describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
+  test("detectCloudSyncedPath catches iCloud, OneDrive, Dropbox, Google Drive, Syncthing, and symlinks", () => {
+    expect(
+      detectCloudSyncedPath("/Users/alice/Library/Mobile Documents/com~apple~CloudDocs/Inkade"),
+    ).toMatchObject({ isCloudSynced: true, provider: "iCloud" });
+
+    expect(detectCloudSyncedPath("/Users/alice/iCloud Drive/Inkade")).toMatchObject({
+      isCloudSynced: true,
+      provider: "iCloud",
+    });
+
+    expect(detectCloudSyncedPath("/Users/alice/OneDrive - Contoso/Inkade")).toMatchObject({
+      isCloudSynced: true,
+      provider: "OneDrive",
+    });
+
+    expect(detectCloudSyncedPath("/Users/alice/Dropbox/Inkade")).toMatchObject({
+      isCloudSynced: true,
+      provider: "Dropbox",
+    });
+
+    expect(
+      detectCloudSyncedPath("/Users/alice/Library/CloudStorage/GoogleDrive-a@b.com/My Drive/Inkade"),
+    ).toMatchObject({ isCloudSynced: true, provider: "Google Drive" });
+
+    const dir = mkdtempSync(join(tmpdir(), "inkade-cloud-detect-"));
+    try {
+      const syncthingRoot = join(dir, "synced-notes");
+      mkdirSync(join(syncthingRoot, ".stfolder"), { recursive: true });
+      const nested = join(syncthingRoot, "sub/inkade");
+      expect(detectCloudSyncedPath(nested)).toMatchObject({
+        isCloudSynced: true,
+        provider: "Syncthing",
+      });
+
+      const dropboxDir = join(dir, "Dropbox/inkade-vault");
+      mkdirSync(dropboxDir, { recursive: true });
+      const localLink = join(dir, "safe-looking-link");
+      symlinkSync(dropboxDir, localLink);
+
+      const symResult = detectCloudSyncedPath(join(localLink, "nested-new"));
+      expect(symResult.isCloudSynced).toBe(true);
+      expect(symResult.provider).toBe("Dropbox");
+      expect(symResult.resolvedPath).toContain("Dropbox");
+
+      const safeLocal = join(dir, "plain-local/data");
+      mkdirSync(safeLocal, { recursive: true });
+      expect(detectCloudSyncedPath(safeLocal).isCloudSynced).toBe(false);
+      expect(detectCloudSyncedPath(safeLocal).provider).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("acquireSidecarLock enforces mutual exclusion, cleans up on release, and recovers stale dead-PID locks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-sidecar-lock-"));
+    try {
+      const handle = acquireSidecarLock(dir);
+      expect(existsSync(handle.lockPath)).toBe(true);
+
+      let lockError: unknown;
+      try {
+        acquireSidecarLock(dir);
+      } catch (err) {
+        lockError = err;
+      }
+      expect(lockError).toBeInstanceOf(SidecarLockError);
+      expect((lockError as SidecarLockError).holderPid).toBe(process.pid);
+
+      handle.release();
+      expect(existsSync(handle.lockPath)).toBe(false);
+
+      // Simulate stale lock from an exited process (spawn a short-lived `true` or dead pid)
+      const deadProc = Bun.spawnSync(["true"]);
+      expect(deadProc.exitCode).toBe(0);
+      writeFileSync(
+        join(dir, "sidecar.lock"),
+        JSON.stringify({ pid: 999_999_999, lockToken: "dead-token", createdAt: "2020-01-01T00:00:00Z" }),
+        "utf8",
+      );
+
+      const recovered = acquireSidecarLock(dir);
+      expect(existsSync(recovered.lockPath)).toBe(true);
+      const content = JSON.parse(await readFile(recovered.lockPath, "utf8")) as { pid: number };
+      expect(content.pid).toBe(process.pid);
+      recovered.release();
+      expect(existsSync(recovered.lockPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("bindSidecarServer binds strictly to 127.0.0.1 and falls back from preferred port on EADDRINUSE", async () => {
+    const blocker = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("blocker"),
+    });
+    const busyPort = blocker.port!;
+    let serverA: ReturnType<typeof bindSidecarServer> | null = null;
+    let serverB: ReturnType<typeof bindSidecarServer> | null = null;
+
+    try {
+      // Occupied preferredPort falls back cleanly to ephemeral :0 on 127.0.0.1
+      serverA = bindSidecarServer(() => new Response("fallback-ok"), undefined, busyPort);
+      expect(serverA.hostname).toBe("127.0.0.1");
+      expect(serverA.port).not.toBe(busyPort);
+      const resA = await fetch(`http://127.0.0.1:${serverA.port}/`);
+      expect(await resA.text()).toBe("fallback-ok");
+
+      // Free preferredPort binds to that exact port on 127.0.0.1
+      await blocker.stop(true);
+      serverB = bindSidecarServer(() => new Response("preferred-ok"), undefined, busyPort);
+      expect(serverB.hostname).toBe("127.0.0.1");
+      expect(serverB.port).toBe(busyPort);
+      const resB = await fetch(`http://127.0.0.1:${busyPort}/`);
+      expect(await resB.text()).toBe("preferred-ok");
+    } finally {
+      await blocker.stop(true);
+      await serverA?.stop(true);
+      await serverB?.stop(true);
+    }
+  });
+
+  test("writeLocalServerDiscoveryFile uses 0600 permissions and removeLocalServerDiscoveryFile checks pid ownership", () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-discovery-"));
+    try {
+      const configDir = join(dir, "config");
+      const filePath = writeLocalServerDiscoveryFile(
+        {
+          url: "http://127.0.0.1:3456",
+          port: 3456,
+          pid: process.pid,
+          serverInstanceId: "srv_test_discovery",
+          dataDir: join(dir, "data"),
+          updatedAt: new Date().toISOString(),
+        },
+        configDir,
+      );
+
+      expect(existsSync(filePath)).toBe(true);
+      if (process.platform !== "win32") {
+        expect(statSync(configDir).mode & 0o777).toBe(0o700);
+        expect(statSync(filePath).mode & 0o777).toBe(0o600);
+      }
+
+      // Mismatched PID must not delete another instance's discovery file.
+      removeLocalServerDiscoveryFile(process.pid + 12345, configDir);
+      expect(existsSync(filePath)).toBe(true);
+
+      removeLocalServerDiscoveryFile(process.pid, configDir);
+      expect(existsSync(filePath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("startStdinEofWatchdog fires exactly once on EOF and runStartupHotBackup rotates to 3 backups", async () => {
+    const stream = new PassThrough();
+    let eofCalls = 0;
+    let resolveEof!: () => void;
+    const eofFired = new Promise<void>((resolve) => {
+      resolveEof = resolve;
+    });
+    const stop = startStdinEofWatchdog(() => {
+      eofCalls += 1;
+      resolveEof();
+    }, stream);
+    stream.write("ping\n");
+    stream.end();
+    await Promise.race([
+      eofFired,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("EOF watchdog did not fire")), 1000)),
+    ]);
+    expect(eofCalls).toBe(1);
+    stop();
+
+    const dir = mkdtempSync(join(tmpdir(), "inkade-startup-backup-"));
+    try {
+      const bundle = createSqliteDatabase(join(dir, "inkade.db"), { useInlineMigrations: true });
+      for (let i = 0; i < 4; i += 1) {
+        runStartupHotBackup(bundle.sqlite, dir);
+      }
+      const backups = readdirSync(join(dir, "backups")).filter((n) => n.startsWith("startup-"));
+      expect(backups).toHaveLength(3);
+      bundle.sqlite.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("enforces X-Inkade-Sidecar-Secret CSRF defense while preserving /health, scoped Bearer tokens, and /internal/shutdown", async () => {
+    const secret = "f".repeat(64);
+    let shutdownRequested = 0;
+    const { baseUrl, instance } = await startTestServer({
+      prefix: "inkade-sidecar-sec-",
+      localAutoAuth: true,
+      sandboxSameSite: true,
+      sidecarSecret: secret,
+      onShutdownRequest: () => {
+        shutdownRequested += 1;
+      },
+    });
+
+    // Seed allowed & secret spaces + scoped API token
+    const owner = makeOwnerPrincipal();
+    const spcSecret = await instance.services.space.createSpace(owner, {
+      name: "Private Vault",
+      slug: "private-vault",
+    });
+    const secretDoc = await instance.services.document.createDocument(owner, {
+      spaceId: spcSecret.id,
+      kind: "article",
+      title: "Secret Doc",
+      contentMarkdown: "Confidential",
+    });
+    const allowedDoc = await instance.services.document.createDocument(owner, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Research Doc",
+      contentMarkdown: "Public research",
+    });
+
+    const issued = await instance.services.token.createToken(owner, {
+      name: "clipper-scoped",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    });
+
+    // 1. GET /api/v1/health stays public for local-probe discovery
+    const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+    expect(healthRes.status).toBe(200);
+
+    // 2. Random webpage CSRF/SSRF without secret (even with localAutoAuth=true) is blocked 403
+    const noSecretWhoami = await fetch(`${baseUrl}/api/v1/whoami`);
+    expect(noSecretWhoami.status).toBe(403);
+    const wrongSecretWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {
+      headers: { "x-inkade-sidecar-secret": "0".repeat(64) },
+    });
+    expect(wrongSecretWhoami.status).toBe(403);
+
+    const noSecretMcp = await fetch(`${baseUrl}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+    });
+    expect(noSecretMcp.status).toBe(403);
+
+    // Invalid Bearer token must NOT bypass sidecar gate on public /api/v1/* endpoints
+    const bogusBearerBootstrap = await fetch(`${baseUrl}/api/v1/bootstrap`, {
+      headers: { authorization: "Bearer ink_invalid_bogus" },
+    });
+    expect(bogusBearerBootstrap.status).toBe(401);
+
+    // 3. Valid X-Inkade-Sidecar-Secret grants Tauri WebView access
+    const okWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {
+      headers: { "x-inkade-sidecar-secret": secret },
+    });
+    expect(okWhoami.status).toBe(200);
+    const okBody = (await okWhoami.json()) as { serverInstanceId?: string };
+    expect(okBody.serverInstanceId).toBe(instance.services.serverInstanceId);
+
+    // 4. CORS preflight advertises X-Inkade-Sidecar-Secret
+    const corsRes = await fetch(`${baseUrl}/api/v1/whoami`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "tauri://localhost",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "x-inkade-sidecar-secret",
+      },
+    });
+    expect(corsRes.status).toBe(204);
+    expect(corsRes.headers.get("access-control-allow-headers")?.toLowerCase()).toContain(
+      "x-inkade-sidecar-secret",
+    );
+
+    // 5. Scoped Bearer token passes through WITHOUT X-Inkade-Sidecar-Secret and enforces TokenScope
+    const bearerWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+    });
+    expect(bearerWhoami.status).toBe(200);
+
+    const bearerAllowedDoc = await fetch(`${baseUrl}/api/v1/documents/${allowedDoc.id}`, {
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+    });
+    expect(bearerAllowedDoc.status).toBe(200);
+
+    const bearerForbiddenDoc = await fetch(`${baseUrl}/api/v1/documents/${secretDoc.id}`, {
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+    });
+    expect(bearerForbiddenDoc.status).toBe(403);
+
+    // 6. POST /internal/shutdown requires X-Inkade-Sidecar-Secret (never Bearer token)
+    const shutdownNoAuth = await fetch(`${baseUrl}/internal/shutdown`, { method: "POST" });
+    expect(shutdownNoAuth.status).toBe(401);
+
+    const shutdownBearerOnly = await fetch(`${baseUrl}/internal/shutdown`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${issued.rawToken}` },
+    });
+    expect(shutdownBearerOnly.status).toBe(401);
+
+    const shutdownWrong = await fetch(`${baseUrl}/internal/shutdown`, {
+      method: "POST",
+      headers: { "x-inkade-sidecar-secret": "wrong" },
+    });
+    expect(shutdownWrong.status).toBe(403);
+
+    const shutdownOk = await fetch(`${baseUrl}/internal/shutdown`, {
+      method: "POST",
+      headers: { "x-inkade-sidecar-secret": secret },
+    });
+    expect(shutdownOk.status).toBe(200);
+    expect(await shutdownOk.json()).toEqual({ ok: true, status: "shutting_down" });
+    expect(shutdownRequested).toBe(1);
+  });
+
+  test("sidecar entrypoint refuses cloud-synced dataDir with exit code 22 and shuts down cleanly on stdin EOF", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-sidecar-proc-"));
+    try {
+      const dropboxDir = join(dir, "Dropbox/inkade");
+      mkdirSync(dropboxDir, { recursive: true });
+      const symlinkDir = join(dir, "linked-vault");
+      symlinkSync(dropboxDir, symlinkDir);
+
+      const blockedProc = Bun.spawn(["bun", "run", "apps/server/src/index.ts"], {
+        cwd: REPO_ROOT,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {
+          ...process.env,
+          INKADE_SIDECAR_MODE: "true",
+          INKADE_SIDECAR_SECRET: "b".repeat(64),
+          INKADE_DATA_DIR: symlinkDir,
+          INKADE_DB_PATH: join(symlinkDir, "inkade.db"),
+          INKADE_CONFIG_DIR: join(dir, "config-blocked"),
+        },
+      });
+      const blockedCode = await blockedProc.exited;
+      const blockedErr = await new Response(blockedProc.stderr).text();
+      expect(blockedCode).toBe(22);
+      expect(blockedErr).toContain("Dropbox");
+
+      // Normal local dir + stdin EOF clean exit + WAL checkpoint + lock removal
+      const safeDataDir = join(dir, "local-data");
+      const safeConfigDir = join(dir, "local-config");
+      const eofProc = Bun.spawn(["bun", "run", "apps/server/src/index.ts"], {
+        cwd: REPO_ROOT,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {
+          ...process.env,
+          INKADE_SIDECAR_MODE: "true",
+          INKADE_SIDECAR_SECRET: "c".repeat(64),
+          INKADE_DATA_DIR: safeDataDir,
+          INKADE_DB_PATH: join(safeDataDir, "inkade.db"),
+          INKADE_CONFIG_DIR: safeConfigDir,
+          INKADE_LOCAL_AUTO_AUTH: "true",
+          INKADE_SIDECAR_PORT: "0",
+        },
+      });
+
+      const reader = eofProc.stdout.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      let readyLine: { type?: string; url?: string; port?: number } | null = null;
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline && !readyLine) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buf += decoder.decode(chunk.value, { stream: true });
+        for (const line of buf.split("\n")) {
+          if (line.trim().startsWith("{")) {
+            try {
+              const parsed = JSON.parse(line) as { type?: string; url?: string; port?: number };
+              if (parsed.type === "sidecar_ready") {
+                readyLine = parsed;
+                break;
+              }
+            } catch {
+              /* ignore partial line */
+            }
+          }
+        }
+      }
+      reader.releaseLock();
+
+      expect(readyLine?.type).toBe("sidecar_ready");
+      expect(readyLine?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(true);
+      expect(existsSync(join(safeConfigDir, "local-server.json"))).toBe(true);
+
+      // Close stdin to trigger stdin EOF watchdog
+      await eofProc.stdin.end();
+      const exitCode = await Promise.race([
+        eofProc.exited,
+        Bun.sleep(4_000).then(() => -1),
+      ]);
+      expect(exitCode).toBe(0);
+      expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(false);
+      expect(existsSync(join(safeConfigDir, "local-server.json"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,8 +1,10 @@
+mod sidecar;
+
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, Runtime, State,
+    AppHandle, Emitter, Manager, RunEvent, Runtime, State,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -221,7 +223,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
             TRAY_MENU_CAPTURE => {
                 toggle_quick_capture_inner(app, Some(true));
             }
-            TRAY_MENU_QUIT => app.exit(0),
+            TRAY_MENU_QUIT => {
+                sidecar::shutdown_on_exit(app);
+                app.exit(0);
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -245,8 +250,10 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(DesktopShellState::default())
+        .manage(sidecar::SidecarState::default())
+        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             focus_main_window(app);
             for arg in argv {
@@ -303,7 +310,17 @@ pub fn run() {
             update_tray_attention,
             send_desktop_notification,
             register_quick_capture_shortcut,
+            sidecar::get_sidecar_status,
+            sidecar::start_local_sidecar,
+            sidecar::stop_local_sidecar,
+            sidecar::check_data_dir_cloud_sync,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Inkade desktop shell");
+        .build(tauri::generate_context!())
+        .expect("error while building Inkade desktop shell");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            sidecar::shutdown_on_exit(app_handle);
+        }
+    });
 }
