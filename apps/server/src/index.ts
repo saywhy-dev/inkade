@@ -48,9 +48,9 @@ if (isMainModule) {
       // Ignore server stop errors during teardown
     }
     try {
-      await instance.yjsHub.flushAllRooms();
+      await instance.yjsHub.close();
     } catch {
-      // Best-effort Yjs persistence flush
+      // Best-effort Yjs persistence flush and teardown
     }
     instance.close();
     process.exit(0);
