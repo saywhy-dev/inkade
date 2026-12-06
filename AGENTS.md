@@ -63,7 +63,9 @@ Never import `apps/*` from `packages/*`.
 | :--- | :--- | :--- |
 | Split-pane views never wrap in `workspaceCanvasWidth` or show fake width toggles | `WidthScope` + `resolveWidthContainerClass` (`apps/web/src/features/shell/geometry.ts`) & `ViewDisplayWidthControl` | ESLint `inkade-arch/no-canvas-width-on-split` + E2E `layout-craft-gates.spec.ts` |
 | L1 shell geometry tokens (`--inkade-*`, `--z-graph-legend`) locked against skin overrides | `packages/ui/src/theme/tokens.css` | `bun run check:css-tokens` |
-| `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
+| `SegmentedControlItem` uses `pressed={boolean}` (auto-syncing `data-pressed` & `aria-pressed`), never dead `data-checked` or raw `data-pressed` | `packages/ui/src/primitives/segmented-control.tsx` | ESLint `inkade-arch/no-segmented-data-checked` + `controls-hygiene.test.ts` |
+| Pure boundary contracts (`types/` no runtime fns, `db/` no `/api/v1/`, REST `:id` Zod params, `mcp` SSOT parity) | `packages/core/src/mcp/tools/*`, `ID_PREFIXES`, `routes/v1/**` | ESLint `inkade-arch/{no-runtime-in-types-file,no-http-path-in-db,require-zod-route-params}` + `bun run check:mcp-ssot` |
+| React / state / storage hygiene (no render ref writes, no JSX IIFE, no magic sentinels, no raw `localStorage`/`clipper` keys, no inline `.slice(0,10)`, no silent catch, no deep/nested ternaries) | `packages/ui/src/composites/optional-select.tsx`, `apps/web/src/lib/storage.ts`, `apps/clipper/src/shared/storage/area.ts`, `features/shell/dates.ts` | ESLint `inkade-arch/*` + `no-nested-ternary` (`scripts/**`, `apps/mobile/**`) |
 | Single responsive breakpoint & `<1440px` split-pane / right-rail exclusivity | `INKADE_BREAKPOINTS` (`packages/ui/src/lib/breakpoints.ts`) + `WorkspaceLayout.tsx` | E2E `layout-craft-gates.spec.ts` |
 | Web bundle & PWA precache stay observable without blocking high-impact features (dynamic advisory baseline + accident guardrail) | `scripts/check-web-bundle-budget.ts` + `apps/web/vite.config.ts` (`CacheFirst` runtime caching) | `bun run scripts/check-web-bundle-budget.ts` (`[WARN]` advisory, `[FAIL]` accident guardrail only) |
 | Clipper CSS stays lean without Web-only skins/recipes (`<= 480 KB`, browser-extension scope only) | `packages/ui/src/control-ui/control-ui-clipper.css` | `apps/clipper/scripts/verify-bundles.ts` |
@@ -84,19 +86,24 @@ Never import `apps/*` from `packages/*`.
 
 ```bash
 bun install             # Install workspace dependencies
-bun run check:static    # Run licenses, i18n, motion, css-tokens, knip & deps concurrently (~4.8s)
+bun run check:static    # Run 8 static gates concurrently (licenses, i18n, motion, css-tokens, test-hygiene, mcp-ssot, knip & deps)
 bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage
 bun run check:css-tokens # Verify CSS token contracts and skin namespace isolation
+bun run check:test-hygiene # Enforce test naming & ban E2E waitForTimeout / bun -e subproc tests
+bun run check:mcp-ssot  # Verify 1:1 MCP tool/handler parity, parameter .describe(), & ID_PREFIXES consistency
 bun run check:knip      # Tiered Knip gate: error on unlisted/unresolved/binaries; warn (exit 0) on unused files/deps
 bun run check:deps      # Enforce zero runtime cycles, layer boundaries, and MPL-2.0 isolation
+bun run check:coverage  # Enforce 7 core LCOV coverage ratchet baselines
+bun run check:health    # Report AST codebase health metrics (files/functions/hooks/raw primitives)
 bun run lint            # Full uncached ESLint across workspace (adaptive concurrency; supports `-- <paths/flags>`)
 bun run lint:fast       # Cached ESLint for rapid local iteration (`-- <paths>`; re-run `bun run lint` before handoff)
 bun run lint:changed    # Lint only git-modified and untracked JS/TS files
 bun run typecheck       # Incremental TS check across workspaces, scripts, and e2e concurrently
 bun run test            # Sharded parallel test runner + isolated CPU-sensitive perf suite
 bun test                # Direct single-process Bun test runner (or pass specific files)
+bun run test:mutation   # Run AST mutation testing across 11 core/security targets (>= 85% kill rate)
 bun run test:e2e        # Parallel Playwright E2E with per-worker isolated servers (INKADE_E2E_WORKERS)
 bun run test:e2e:a11y   # Run @axe-core/playwright WCAG AA contrast & ARIA gates
 bun run build:plugins   # Build multi-ADE plugin bundles (dist/ade-plugins)
@@ -115,7 +122,9 @@ bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 
 ## Documentation Discipline
 
+- Development & anti-rot engineering standards: `docs/DEVELOPMENT-STANDARDS.md`
 - Architecture blueprint: `docs/ARCHITECTURE.md`
+- Code hygiene & architecture living spec: `docs/CODE-HYGIENE-LIVING-SPEC.md`
 - Technology ADRs: `docs/TECH-STACK.md`
 - Self-hosting & deployment runbook: `docs/DEPLOYMENT.md`
 - Open host integration guide: `docs/INTEGRATION-GUIDE.md`

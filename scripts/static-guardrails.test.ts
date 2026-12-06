@@ -2,10 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildHealthReport } from "./check-code-health.ts";
+import { buildHealthReport, SIZE_EXEMPT_FILES } from "./check-code-health.ts";
 import { auditLcovRatchet, DEFAULT_COVERAGE_THRESHOLDS } from "./check-coverage-ratchet.ts";
 import { auditCssTokens } from "./check-css-tokens.ts";
 import { auditLicenses } from "./check-licenses.ts";
+import { auditMcpSsot } from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
 import { auditTestHygiene } from "./check-test-hygiene.ts";
 import { applyMutantToSource, collectAstMutants } from "./run-mutation-tests.ts";
@@ -371,5 +372,126 @@ export function check(a: number, b: number, items: number[]): boolean {
     const firstPatched = applyMutantToSource(sampleSource, mutants[0]!);
     expect(firstPatched).toContain("items[i]! >= 10 || !Number.isNaN(a)");
     expect(firstPatched).not.toContain("items[i]! >= 10 && !Number.isNaN(a)");
+  });
+
+  test("auditMcpSsot detects missing tool descriptions, handler drift, prefix mismatch, and duplicate ID_PREFIXES", () => {
+    const baseInput = {
+      tools: [
+        {
+          mcpName: "inkade_ping",
+          description: "Ping",
+          toolset: "core",
+          requiredPermission: "read",
+          actionCategory: "read",
+          inputShape: { bindingId: { description: "Binding ID (bnd_*)" } },
+          outputSchema: { ok: true },
+        },
+      ],
+      handlerNames: ["inkade_ping"],
+      idPrefixes: { document: "doc", space: "spc", threadBinding: "bnd" },
+      skillTemplateText: "Total {{TOOL_COUNT}} tools:\n{{TOOL_CATALOG_LIST}}",
+      manifestHarnessProfiles: ["claude-code"],
+    };
+    expect(auditMcpSsot(baseInput).errors).toEqual([]);
+
+    const broken = auditMcpSsot({
+      ...baseInput,
+      tools: [
+        {
+          mcpName: "inkade_ping",
+          description: "Ping",
+          toolset: "core",
+          requiredPermission: "read",
+          actionCategory: "read",
+          inputShape: {
+            query: {},
+            bindingId: { description: "Stale thread prefix (thr_*)" },
+          },
+          outputSchema: { ok: true },
+        },
+      ],
+      handlerNames: ["inkade_ping", "inkade_orphan"],
+      idPrefixes: { document: "doc", dup: "doc", threadBinding: "bnd" },
+      skillTemplateText: "No placeholders",
+      manifestHarnessProfiles: ["nonexistent-harness-xyz"],
+    });
+    expect(broken.errors.some((e) => e.includes('Duplicate ID_PREFIXES prefix "doc"'))).toBe(true);
+    expect(broken.errors.some((e) => e.includes('parameter "query" is missing .describe'))).toBe(true);
+    expect(broken.errors.some((e) => e.includes('unknown ID prefix "thr_*"'))).toBe(true);
+    expect(broken.errors.some((e) => e.includes('parameter "bindingId"'))).toBe(true);
+    expect(broken.errors.some((e) => e.includes('Orphan MCP handler "inkade_orphan"'))).toBe(true);
+    expect(broken.errors.some((e) => e.includes("{{TOOL_COUNT}}"))).toBe(true);
+    expect(broken.errors.some((e) => e.includes("nonexistent-harness-xyz"))).toBe(true);
+  });
+
+  test("check-test-hygiene blocks w4-* and hygiene-* campaign filenames", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/server/src/w4-smoke.test.ts", "export const a = 1;\n");
+    writeRepoFile(repo, "scripts/hygiene-regression.test.ts", "export const b = 1;\n");
+    writeRepoFile(repo, "scripts/static-guardrails.test.ts", "export const c = 1;\n");
+    const violations = auditTestHygiene(repo);
+    expect(violations.map((v) => v.file)).toEqual([
+      "apps/server/src/w4-smoke.test.ts",
+      "scripts/hygiene-regression.test.ts",
+    ]);
+  });
+
+  test("check-css-tokens supports fallback var() tokens and root-local setProperty declarations", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "apps/web/src/components/GoodTokens.tsx",
+      `el.style.setProperty("--inkade-dynamic-row", "12px");\nexport const cls = "gap-[var(--inkade-pad-pane,12px)] m-[var(--inkade-dynamic-row,8px)]";\n`,
+    );
+    expect(auditCssTokens(repo).errors).toEqual([]);
+
+    writeRepoFile(
+      repo,
+      "apps/web/src/components/BadFallbackToken.tsx",
+      `export const badCls = "gap-[var(--inkade-missing-fallback,12px)]";\n`,
+    );
+    const failed = auditCssTokens(repo).errors;
+    expect(failed.some((e) => e.includes("--inkade-missing-fallback"))).toBe(true);
+  });
+
+  test("check-motion ignores trailing inline // comments in TS/TSX while catching real violations", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+    writeRepoFile(
+      repo,
+      "apps/web/src/components/MotionComment.tsx",
+      `export const ok = "duration-[var(--duration-fast)]"; // ignore transition-all duration-[999ms]\n`,
+    );
+    expect(auditMotion(repo).violations).toEqual([]);
+
+    writeRepoFile(
+      repo,
+      "apps/web/src/components/BadMotion.tsx",
+      `export const bad = "transition-all duration-[250ms]";\n`,
+    );
+    expect(auditMotion(repo).violations.map((v) => v.rule)).toEqual([
+      "no-transition-all",
+      "no-raw-arbitrary-duration",
+    ]);
+  });
+
+  test("check-licenses supports SPDX WITH exceptions while rejecting copyleft exceptions and copyleft bases", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "node_modules/llvm-pkg/package.json", JSON.stringify({ name: "llvm-pkg", version: "1.0.0", license: "Apache-2.0 WITH LLVM-exception" }));
+    expect(auditLicenses(repo).violations).toEqual([]);
+
+    writeRepoFile(repo, "node_modules/copyleft-with/package.json", JSON.stringify({ name: "copyleft-with", version: "1.0.0", license: "GPL-2.0 WITH Classpath-exception-2.0" }));
+    writeRepoFile(repo, "node_modules/copyleft-exc/package.json", JSON.stringify({ name: "copyleft-exc", version: "1.0.0", license: "MIT WITH GPL-3.0" }));
+    const violations = auditLicenses(repo).violations;
+    expect(violations.map((v) => v.id).sort()).toEqual(["copyleft-exc@1.0.0", "copyleft-with@1.0.0"]);
+  });
+
+  test("check-code-health verifies SIZE_EXEMPT_FILES exist on disk and reports stale entries", () => {
+    const liveReport = buildHealthReport(undefined, SIZE_EXEMPT_FILES);
+    expect(liveReport.staleExemptFiles).toEqual([]);
+
+    const staleReport = buildHealthReport(undefined, new Set(["packages/core/src/does-not-exist.ts"]));
+    expect(staleReport.staleExemptFiles).toEqual(["packages/core/src/does-not-exist.ts"]);
   });
 });

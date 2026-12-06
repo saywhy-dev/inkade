@@ -56,7 +56,7 @@ export function useConnectForm() {
           token: creds.token ?? prev.token,
         }));
       })
-      .catch(() => {});
+      .catch(() => { /* optional credential prefill failure stays recoverable */ });
     return () => {
       active = false;
     };

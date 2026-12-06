@@ -51,7 +51,7 @@ export function broadcastClipperStateChanged(payload: {
         type: CLIPPER_MESSAGES.clipperStateChanged,
         ...payload,
       }),
-    ).catch(() => {});
+    ).catch(() => { /* content script may not be injected on this tab */ });
   } catch {
     // ignore when no UI surface is listening
   }

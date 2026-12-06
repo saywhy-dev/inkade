@@ -667,7 +667,7 @@ export class AskService {
           decision: "allowed",
           summary: `Ask Inkade (${citations.length} citations): ${validated.input.question.slice(0, 80)}`,
         })
-        .catch(() => {});
+        .catch(() => { /* citation link persistence failure must not break stream answer */ });
     }
 
     return { citations, evidencePrompt };

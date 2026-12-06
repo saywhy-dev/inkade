@@ -107,7 +107,7 @@ function bootstrapLoader(): void {
           type: CLIPPER_MESSAGES.pageReady,
           url: window.location.href,
         }),
-      ).catch(() => {});
+      ).catch(() => { /* extension context invalidated on unload */ });
     } catch {
       // ignore if extension context invalidated
     }

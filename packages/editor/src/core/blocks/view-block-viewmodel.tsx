@@ -15,7 +15,7 @@ import { formatDocumentKindLabel } from "../document-kind-labels.ts";
 import { formatIsoDatePrefix, type InkadeTranslate } from "../editor-formatters.ts";
 import type { EditorWorkspaceDocSummary } from "../editor-surface-context.tsx";
 
-export const UNASSIGNED_VIEW_GROUP_KEY = "__unassigned__" as const;
+export const UNASSIGNED_VIEW_GROUP_KEY = "inkade:unassigned" as const;
 
 export interface BuiltinViewColumnSpec {
   readonly key: "title" | "kind" | "updatedAt" | "createdAt" | "tags";

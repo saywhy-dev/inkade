@@ -3,7 +3,7 @@ import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeRealtimeSync, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBlocker, useRouter, useRouterState } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData } from "../../features/shell/route-meta.ts";
 import {
@@ -128,7 +128,9 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     waitingCount,
     unreadDocsCount,
   });
-  shellEventHandlerRef.current = handleServerShellEvent;
+  useLayoutEffect(() => {
+    shellEventHandlerRef.current = handleServerShellEvent;
+  });
 
   useAppShellPlatformSync({
     embedConfig,

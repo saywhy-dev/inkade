@@ -140,6 +140,79 @@ function OutlineMirrorDialogBody({
     });
   };
 
+  const renderPickerList = (): React.ReactNode => {
+    if (state.mode === "push") {
+      if (outlineDocs.length === 0) {
+        return (
+          <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+            {t("mirrorNode.mirrorPickerEmpty")}
+          </p>
+        );
+      }
+      return outlineDocs.map((doc, idx) => (
+        <button
+          className={cn(
+            "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
+            idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+          )}
+          data-active={idx === clampedSelectedIdx ? "true" : undefined}
+          disabled={submitting}
+          key={doc.id}
+          onClick={() => confirmSelectedIndex(idx)}
+          onMouseEnter={() => setSelectedIndex(idx)}
+          type="button"
+        >
+          <span className="truncate font-medium text-foreground">{doc.title}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+            {doc.slug}
+          </span>
+        </button>
+      ));
+    }
+    if (searching) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("mirrorNode.mirrorPickerCreating")}
+        </p>
+      );
+    }
+    if (searchError) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-destructive-text">
+          {t("common.errorTitle")} · {t("common.pleaseRetry")}
+        </p>
+      );
+    }
+    if (matches.length === 0) {
+      return (
+        <p className="px-3 py-4 text-center text-xs text-muted-foreground">
+          {t("mirrorNode.mirrorPickerEmpty")}
+        </p>
+      );
+    }
+    return matches.map((m, idx) => (
+      <button
+        className={cn(
+          "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
+          idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
+        )}
+        data-active={idx === clampedSelectedIdx ? "true" : undefined}
+        disabled={submitting}
+        key={m.node.id}
+        onClick={() => confirmSelectedIndex(idx)}
+        onMouseEnter={() => setSelectedIndex(idx)}
+        type="button"
+      >
+        <span className="truncate font-medium text-foreground">
+          {m.node.contentText || m.node.contentMarkdown}
+        </span>
+        <span className="truncate text-[11px] text-muted-foreground">
+          {m.documentTitle}
+        </span>
+      </button>
+    ));
+  };
+
   return (
     <Dialog onOpenChange={(open) => !open && onClose()} open>
       <DialogPopup className="max-w-lg">
@@ -195,67 +268,7 @@ function OutlineMirrorDialogBody({
 
           <ScrollArea className="max-h-64 rounded-lg border border-border/70">
             <div className="flex flex-col divide-y divide-border/50 p-1">
-              {state.mode === "push" ? (
-                outlineDocs.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                    {t("mirrorNode.mirrorPickerEmpty")}
-                  </p>
-                ) : (
-                  outlineDocs.map((doc, idx) => (
-                    <button
-                      className={cn(
-                        "flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-xs transition-colors",
-                        idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                      )}
-                      data-active={idx === clampedSelectedIdx ? "true" : undefined}
-                      disabled={submitting}
-                      key={doc.id}
-                      onClick={() => confirmSelectedIndex(idx)}
-                      onMouseEnter={() => setSelectedIndex(idx)}
-                      type="button"
-                    >
-                      <span className="truncate font-medium text-foreground">{doc.title}</span>
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                        {doc.slug}
-                      </span>
-                    </button>
-                  ))
-                )
-              ) : searching ? (
-                <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("mirrorNode.mirrorPickerCreating")}
-                </p>
-              ) : searchError ? (
-                <p className="px-3 py-4 text-center text-xs text-destructive-text">
-                  {t("common.errorTitle")} · {t("common.pleaseRetry")}
-                </p>
-              ) : matches.length === 0 ? (
-                <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                  {t("mirrorNode.mirrorPickerEmpty")}
-                </p>
-              ) : (
-                matches.map((m, idx) => (
-                  <button
-                    className={cn(
-                      "flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-left text-xs transition-colors",
-                      idx === clampedSelectedIdx ? "bg-accent text-accent-foreground" : "hover:bg-accent/70",
-                    )}
-                    data-active={idx === clampedSelectedIdx ? "true" : undefined}
-                    disabled={submitting}
-                    key={m.node.id}
-                    onClick={() => confirmSelectedIndex(idx)}
-                    onMouseEnter={() => setSelectedIndex(idx)}
-                    type="button"
-                  >
-                    <span className="truncate font-medium text-foreground">
-                      {m.node.contentText || m.node.contentMarkdown}
-                    </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
-                      {m.documentTitle}
-                    </span>
-                  </button>
-                ))
-              )}
+              {renderPickerList()}
             </div>
           </ScrollArea>
         </DialogPanel>

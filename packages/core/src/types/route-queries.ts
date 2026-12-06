@@ -19,19 +19,17 @@ import {
   rssFeedIdSchema,
   savedViewIdSchema,
   shareLinkIdSchema,
+  singleIdParamSchema,
   spaceIdSchema,
   templateIdSchema,
   threadBindingIdSchema,
   wakeEventIdSchema,
 } from "../ids.ts";
-import { coercedBooleanSchema } from "../normalizers.ts";
+import { coercedBooleanSchema, emptyStringToUndefined } from "../normalizers.ts";
 import { bridgeSessionStatusSchema } from "../wake.ts";
 import { briefingRunStatusSchema } from "./briefing.ts";
 import { adeKindSchema, adeThreadStatusSchema, documentKindSchema } from "./common.ts";
 import { searchQueryInputSchema } from "./search.ts";
-
-const emptyStringToUndefined = (val: unknown) =>
-  typeof val === "string" && val.trim().length === 0 ? undefined : val;
 
 export const optionalBooleanQuerySchema = z.preprocess(
   emptyStringToUndefined,
@@ -188,10 +186,6 @@ export const listBriefingRunsQuerySchema = z.object({
   limit: z.preprocess(emptyStringToUndefined, z.coerce.number().int().positive().max(200).optional()),
   offset: z.preprocess(emptyStringToUndefined, z.coerce.number().int().min(0).optional()),
 });
-
-function singleIdParamSchema<T extends z.ZodType>(idSchema: T) {
-  return z.object({ id: idSchema });
-}
 
 export const documentIdParamSchema = singleIdParamSchema(documentIdSchema);
 export const docIdParamSchema = z.object({ docId: documentIdSchema });

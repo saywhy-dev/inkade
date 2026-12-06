@@ -1,11 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import * as ts from "typescript";
 import { enUS, zhCN } from "../packages/i18n/src/index.ts";
+import { walkFiles } from "./lib/fs-walk.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SCAN_DIRS = ["packages", "apps", "scripts"] as const;
-const SOURCE_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
-const SKIP_DIRS = new Set(["node_modules", "dist", "build", ".next", ".turbo", "coverage"]);
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"] as const;
 const LOCALE_DIR = join("packages", "i18n", "src", "locales");
 // The checker quotes key shapes in its own docs; never let that count as usage.
 const SELF_FILE = join("scripts", "check-i18n.ts");
@@ -42,27 +43,28 @@ export interface I18nReferenceIndex {
   readonly dynamicPrefixes: Set<string>;
 }
 
-function collectSourceFiles(dir: string, rootDir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    const rel = relative(rootDir, full);
-    if (entry.isDirectory()) {
-      if (rel === LOCALE_DIR) continue;
-      collectSourceFiles(full, rootDir, out);
-      continue;
+function extractStringRefsFromAst(
+  filePath: string,
+  text: string,
+  literals: Set<string>,
+  dynamicPrefixes: Set<string>,
+): void {
+  const scriptKind =
+    filePath.endsWith(".tsx") || filePath.endsWith(".jsx") ? ts.ScriptKind.TSX : undefined;
+  const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, false, scriptKind);
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      literals.add(node.text);
+    } else if (
+      (ts.isTemplateExpression(node) || ts.isTemplateLiteralTypeNode(node)) &&
+      node.head.text.length > 0
+    ) {
+      dynamicPrefixes.add(node.head.text);
     }
-    const dot = entry.name.lastIndexOf(".");
-    if (dot !== -1 && SOURCE_EXTS.has(entry.name.slice(dot)) && rel !== SELF_FILE) {
-      out.push(full);
-    }
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
 }
-
-const DOUBLE_QUOTED = /"(?:[^"\\\n]|\\.)*"/g;
-const SINGLE_QUOTED = /'(?:[^'\\\n]|\\.)*'/g;
-const TEMPLATE_LITERAL = /`(?:[^`\\]|\\.)*`/g;
 
 /**
  * Collect every string and template literal in the given sources, then decide
@@ -91,29 +93,18 @@ export function findUnusedKeys(
 }
 
 export function buildReferenceIndex(rootDir: string): I18nReferenceIndex {
-  const files: string[] = [];
-  for (const dir of SCAN_DIRS) collectSourceFiles(join(rootDir, dir), rootDir, files);
+  const files = walkFiles(SCAN_DIRS, {
+    rootDir,
+    extensions: SOURCE_EXTENSIONS,
+    excludeRelDirs: [LOCALE_DIR],
+    excludeRelFiles: [SELF_FILE],
+    excludeDeclarations: true,
+  });
   const literals = new Set<string>();
   const dynamicPrefixes = new Set<string>();
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    for (const match of text.match(DOUBLE_QUOTED) ?? []) {
-      literals.add(match.slice(1, -1));
-    }
-    for (const match of text.match(SINGLE_QUOTED) ?? []) {
-      literals.add(match.slice(1, -1));
-    }
-    for (const match of text.match(TEMPLATE_LITERAL) ?? []) {
-      const body = match.slice(1, -1);
-      const subst = body.indexOf("${");
-      if (subst === -1) {
-        // A static template literal is just a plain string.
-        literals.add(body);
-        continue;
-      }
-      const prefix = body.slice(0, subst);
-      if (prefix) dynamicPrefixes.add(prefix);
-    }
+    extractStringRefsFromAst(file, text, literals, dynamicPrefixes);
   }
   return { literals, dynamicPrefixes };
 }

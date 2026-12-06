@@ -200,7 +200,7 @@ export function useDocumentTocAndScroll({
 
   const viewerContextWasSharedRef = useRef(false);
   const sendViewerContext = useDebounceCallback((payload: UpdateViewerContextInput) => {
-    void client.documents.updateViewerContext(payload).catch(() => {});
+    void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
   }, 500);
 
   useEffect(() => {
@@ -210,7 +210,7 @@ export function useDocumentTocAndScroll({
         viewerContextWasSharedRef.current = false;
         void client.documents
           .updateViewerContext({ documentId: null, viewMode: "reader" })
-          .catch(() => {});
+          .catch(() => { /* best-effort cleanup on unmount */ });
       }
       return;
     }
@@ -237,7 +237,7 @@ export function useDocumentTocAndScroll({
     sendViewerContext(payload);
 
     const keepAliveTimer = window.setInterval(() => {
-      void client.documents.updateViewerContext(payload).catch(() => {});
+      void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
     }, 15_000);
     return () => {
       window.clearInterval(keepAliveTimer);
@@ -263,7 +263,7 @@ export function useDocumentTocAndScroll({
         viewerContextWasSharedRef.current = false;
         void client.documents
           .updateViewerContext({ documentId: null, viewMode: "reader" })
-          .catch(() => {});
+          .catch(() => { /* best-effort cleanup on unmount */ });
       }
     };
   }, [client.documents, sendViewerContext]);

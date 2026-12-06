@@ -1,7 +1,7 @@
 import { asSpaceId, DEFAULT_SERVER_URL, normalizeBaseUrl, type Space, type SpaceId } from "@inkade/core";
 import { toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { createInkadeClient } from "@inkade/sdk";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getStoredBearerToken, TOKEN_STORAGE_KEY } from "../../lib/api.ts";
 import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import { readStorageString } from "../../lib/storage.ts";
@@ -23,7 +23,9 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
     return { ...initial, showSettings: !initial.token };
   });
   const spaceIdRef = useRef(connState.spaceId);
-  spaceIdRef.current = connState.spaceId;
+  useLayoutEffect(() => {
+    spaceIdRef.current = connState.spaceId;
+  });
 
   const [spacesState, setSpacesState] = useState<{
     readonly spaces: readonly Space[];

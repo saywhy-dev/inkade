@@ -84,7 +84,7 @@ export default function WebWorkspaceScreen(): React.ReactElement {
             const policy = classifyWebViewNavigation(req.url, connected.baseUrl);
             if (policy === "allow_in_webview") return true;
             if (policy === "open_external") {
-              void Linking.openURL(req.url).catch(() => {});
+              void Linking.openURL(req.url).catch(() => { /* unsupported external URL scheme */ });
             }
             return false;
           }}

@@ -4,100 +4,159 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { zipSync } from "fflate";
+import { zipSync, type Zippable } from "fflate";
 import {
   INKADE_TOOL_DEFINITIONS,
   SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME,
 } from "../packages/core/src/index.ts";
+import { walkFiles } from "./lib/fs-walk.ts";
+
+export type McpFormat = "mcpServers" | "opencode";
+export type HooksFormat = "claude-code" | "cursor" | "copilot" | "antigravity";
+
+export interface HarnessManifestEntry {
+  readonly id: string;
+  readonly profileName: string;
+  readonly displayName: string;
+  readonly description: string;
+  readonly manifestPath: string;
+  readonly mcpConfigPath: string;
+  readonly mcpFormat: McpFormat;
+  readonly hooksConfigPath?: string;
+  readonly hooksFormat?: HooksFormat;
+  readonly hookEvents: readonly string[];
+  readonly monitorsConfigPath?: string;
+  readonly extensionPath?: string;
+  readonly commandPrefix: string;
+}
+
+export interface MarketplaceEntry {
+  readonly path: string;
+  readonly schema: string;
+  readonly pluginIds: readonly string[];
+}
+
+export interface AdePluginManifestSpec {
+  readonly name: string;
+  readonly version: string;
+  readonly license: string;
+  readonly description: string;
+  readonly repository: string;
+  readonly binarySource: string;
+  readonly binaryTargetRelPath: string;
+  readonly harnesses: readonly HarnessManifestEntry[];
+  readonly marketplaces: readonly MarketplaceEntry[];
+}
+
+export interface BuildAdePluginsResult {
+  readonly distRoot: string;
+  readonly zipPath: string;
+  readonly harnesses: readonly string[];
+  readonly marketplaces: readonly string[];
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
 const TEMPLATE_DIR = join(REPO_ROOT, "packaging", "ade-plugins");
 const DIST_ROOT = join(REPO_ROOT, "dist", "ade-plugins");
 
-function writeJson(filePath, data) {
+function writeJson(filePath: string, data: unknown): void {
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
 }
 
-function writeText(filePath, content) {
+function writeText(filePath: string, content: string): void {
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, content, "utf8");
 }
 
-function buildMcpConfig(harness, binaryRef) {
-  if (harness.mcpFormat === "opencode") {
-    return {
-      $schema: "https://opencode.ai/config.json",
-      mcp: {
-        inkade: {
-          type: "local",
-          command: ["node", binaryRef, "mcp", "--harness", harness.profileName],
-        },
+const MCP_FORMAT_BUILDERS: Record<
+  McpFormat,
+  (harness: HarnessManifestEntry, binaryRef: string) => Record<string, unknown>
+> = {
+  opencode: (harness, binaryRef) => ({
+    $schema: "https://opencode.ai/config.json",
+    mcp: {
+      inkade: {
+        type: "local",
+        command: ["node", binaryRef, "mcp", "--harness", harness.profileName],
       },
-    };
-  }
-
-  return {
+    },
+  }),
+  mcpServers: (harness, binaryRef) => ({
     mcpServers: {
       inkade: {
         command: "node",
         args: [binaryRef, "mcp", "--harness", harness.profileName],
       },
     },
-  };
+  }),
+};
+
+function buildMcpConfig(harness: HarnessManifestEntry, binaryRef: string): Record<string, unknown> {
+  return MCP_FORMAT_BUILDERS[harness.mcpFormat](harness, binaryRef);
 }
 
-function buildHooksConfig(harness, binaryRef) {
-  const hookCommand = (eventName) =>
-    `node "${binaryRef}" hook ${eventName} --harness ${harness.profileName}`;
+const buildFlatTypedHooks = (
+  events: readonly string[],
+  hookCommand: (eventName: string) => string,
+): Record<string, unknown> => ({
+  hooks: Object.fromEntries(
+    events.map((eventName) => [
+      eventName,
+      [{ type: "command", command: hookCommand(eventName) }],
+    ]),
+  ),
+});
 
-  if (harness.hooksFormat === "cursor") {
-    const hooks = {};
-    for (const eventName of harness.hookEvents) {
-      hooks[eventName] = [{ command: hookCommand(eventName) }];
-    }
-    return {
-      version: 1,
-      hooks,
-    };
-  }
-
-  if (harness.hooksFormat === "copilot" || harness.hooksFormat === "antigravity") {
-    const hooks = {};
-    for (const eventName of harness.hookEvents) {
-      hooks[eventName] = [{ type: "command", command: hookCommand(eventName) }];
-    }
-    return { hooks };
-  }
-
-  // Claude Code / Codex / OpenCode standard matcher hook structure
-  const hooks = {};
-  for (const eventName of harness.hookEvents) {
-    hooks[eventName] = [
-      {
-        matcher: "*",
-        hooks: [
+const HOOK_FORMAT_BUILDERS: Record<
+  HooksFormat,
+  (events: readonly string[], hookCommand: (eventName: string) => string) => Record<string, unknown>
+> = {
+  cursor: (events, hookCommand) => ({
+    version: 1,
+    hooks: Object.fromEntries(
+      events.map((eventName) => [eventName, [{ command: hookCommand(eventName) }]]),
+    ),
+  }),
+  copilot: buildFlatTypedHooks,
+  antigravity: buildFlatTypedHooks,
+  "claude-code": (events, hookCommand) => ({
+    hooks: Object.fromEntries(
+      events.map((eventName) => [
+        eventName,
+        [
           {
-            type: "command",
-            command: hookCommand(eventName),
+            matcher: "*",
+            hooks: [{ type: "command", command: hookCommand(eventName) }],
           },
         ],
-      },
-    ];
-  }
-  return { hooks };
+      ]),
+    ),
+  }),
+};
+
+function buildHooksConfig(
+  harness: HarnessManifestEntry,
+  binaryRef: string,
+): Record<string, unknown> {
+  const format = harness.hooksFormat ?? "claude-code";
+  const hookCommand = (eventName: string) =>
+    `node "${binaryRef}" hook ${eventName} --harness ${harness.profileName}`;
+  return HOOK_FORMAT_BUILDERS[format](harness.hookEvents, hookCommand);
 }
 
-function buildMonitorsConfig(harness, binaryRef) {
+function buildMonitorsConfig(
+  harness: HarnessManifestEntry,
+  binaryRef: string,
+): Record<string, unknown> {
   return {
     monitors: [
       {
@@ -111,17 +170,28 @@ function buildMonitorsConfig(harness, binaryRef) {
   };
 }
 
-function buildPluginManifest(manifest, harness) {
-  const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[harness.profileName];
+function requireWakeProfile(profileName: string) {
+  const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[profileName];
+  if (!profile) {
+    throw new Error(`Harness "${profileName}" not found in SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.`);
+  }
+  return profile;
+}
+
+function buildPluginManifest(
+  manifest: AdePluginManifestSpec,
+  harness: HarnessManifestEntry,
+): Record<string, unknown> {
+  const profile = requireWakeProfile(harness.profileName);
   return {
     name: manifest.name,
     version: manifest.version,
     license: manifest.license,
     description: harness.description,
     harness: harness.profileName,
-    wakeLevel: profile?.level ?? "L2",
-    wakesIdle: profile?.wakesIdle ?? false,
-    ...(profile?.hookDialect ? { hookDialect: profile.hookDialect } : {}),
+    wakeLevel: profile.level,
+    wakesIdle: profile.wakesIdle,
+    ...(profile.hookDialect ? { hookDialect: profile.hookDialect } : {}),
     mcpServers: `./${harness.mcpConfigPath}`,
     ...(harness.hooksConfigPath ? { hooks: `./${harness.hooksConfigPath}` } : {}),
     ...(harness.monitorsConfigPath ? { monitors: `./${harness.monitorsConfigPath}` } : {}),
@@ -130,7 +200,10 @@ function buildPluginManifest(manifest, harness) {
   };
 }
 
-function buildPiExtensionSource(manifest, harness) {
+function buildPiExtensionSource(
+  manifest: AdePluginManifestSpec,
+  harness: HarnessManifestEntry,
+): string {
   return `export const inkadePluginMetadata = ${JSON.stringify(
     {
       name: manifest.name,
@@ -156,8 +229,8 @@ export default function registerInkadeExtension() {
 `;
 }
 
-function renderSkillMarkdown(template, harness) {
-  const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[harness.profileName];
+function renderSkillMarkdown(template: string, harness: HarnessManifestEntry): string {
+  const profile = requireWakeProfile(harness.profileName);
   const toolLines = INKADE_TOOL_DEFINITIONS.map(
     (tool) =>
       `- \`${tool.mcpName}\` (\`${tool.toolset}\`, \`${tool.requiredPermission}\`, \`${tool.actionCategory}\`): ${tool.description}`,
@@ -166,7 +239,7 @@ function renderSkillMarkdown(template, harness) {
   return template
     .replaceAll("{{HARNESS_NAME}}", harness.profileName)
     .replaceAll("{{HARNESS_TITLE}}", harness.displayName)
-    .replaceAll("{{WAKE_LEVEL}}", profile?.level ?? "L2")
+    .replaceAll("{{WAKE_LEVEL}}", profile.level)
     .replaceAll("{{TOOL_COUNT}}", String(INKADE_TOOL_DEFINITIONS.length))
     .replaceAll("{{TOOL_CATALOG_LIST}}", toolLines)
     .replaceAll(
@@ -175,17 +248,24 @@ function renderSkillMarkdown(template, harness) {
     );
 }
 
-function buildMarketplaceJson(manifest, marketplaceEntry, harnessById) {
+function buildMarketplaceJson(
+  manifest: AdePluginManifestSpec,
+  marketplaceEntry: MarketplaceEntry,
+  harnessById: ReadonlyMap<string, HarnessManifestEntry>,
+): Record<string, unknown> {
   const plugins = marketplaceEntry.pluginIds.map((id) => {
-    const h = harnessById.get(id);
+    const harness = harnessById.get(id);
+    if (!harness) {
+      throw new Error(`Marketplace "${marketplaceEntry.path}" references unknown plugin id "${id}".`);
+    }
     return {
-      name: `inkade-${h.id}`,
-      displayName: `Inkade for ${h.displayName}`,
+      name: `inkade-${harness.id}`,
+      displayName: `Inkade for ${harness.displayName}`,
       version: manifest.version,
-      description: h.description,
-      source: `./${h.id}`,
-      manifest: `./${h.id}/${h.manifestPath}`,
-      harness: h.profileName,
+      description: harness.description,
+      source: `./${harness.id}`,
+      manifest: `./${harness.id}/${harness.manifestPath}`,
+      harness: harness.profileName,
     };
   });
 
@@ -201,28 +281,20 @@ function buildMarketplaceJson(manifest, marketplaceEntry, harnessById) {
   };
 }
 
-// --- Deterministic ZIP writer via fflate ---
+function createZipBuffer(
+  sourceDir: string,
+  skipRelPaths: ReadonlySet<string> = new Set(),
+): Buffer {
+  const relFiles = walkFiles(sourceDir, {
+    rootDir: sourceDir,
+    ignoreDirs: new Set(),
+    relativePaths: true,
+  });
+  const entries: Zippable = {};
 
-function collectFilesRecursive(dir, out = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectFilesRecursive(full, out);
-    } else if (entry.isFile()) {
-      out.push(full);
-    }
-  }
-  return out.sort();
-}
-
-function createZipBuffer(sourceDir, skipRelPaths = new Set()) {
-  const files = collectFilesRecursive(sourceDir);
-  const entries = {};
-
-  for (const filePath of files) {
-    const relPath = relative(sourceDir, filePath).replaceAll("\\", "/");
+  for (const relPath of relFiles) {
     if (skipRelPaths.has(relPath)) continue;
-
+    const filePath = join(sourceDir, relPath);
     const rawData = readFileSync(filePath);
     const st = statSync(filePath);
     const attrs = (st.mode & 0o111) !== 0 ? (0o100755 << 16) >>> 0 : (0o100644 << 16) >>> 0;
@@ -232,10 +304,10 @@ function createZipBuffer(sourceDir, skipRelPaths = new Set()) {
   return Buffer.from(zipSync(entries));
 }
 
-export function buildAdePlugins() {
+export function buildAdePlugins(): BuildAdePluginsResult {
   const manifestPath = join(TEMPLATE_DIR, "manifest.json");
   const skillTemplatePath = join(TEMPLATE_DIR, "SKILL.template.md");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AdePluginManifestSpec;
   const skillTemplate = readFileSync(skillTemplatePath, "utf8");
 
   // Step 1: Build @inkade/cli into packages/cli/dist/inkade-bridge.mjs
@@ -254,11 +326,13 @@ export function buildAdePlugins() {
   rmSync(DIST_ROOT, { recursive: true, force: true });
   mkdirSync(DIST_ROOT, { recursive: true });
 
-  const harnessById = new Map();
+  const harnessById = new Map<string, HarnessManifestEntry>();
   for (const harness of manifest.harnesses) {
     harnessById.set(harness.id, harness);
-    if (!SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[harness.profileName]) {
-      throw new Error(`Manifest harness "${harness.profileName}" not found in SHIPPED_HARNESS_WAKE_PROFILES`);
+    if (!(harness.profileName in SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME)) {
+      throw new Error(
+        `Manifest harness "${harness.profileName}" not found in SHIPPED_HARNESS_WAKE_PROFILES`,
+      );
     }
 
     const bundleDir = join(DIST_ROOT, harness.id);
@@ -270,28 +344,19 @@ export function buildAdePlugins() {
       chmodSync(binaryDestPath, 0o755);
     }
 
-    // Plugin manifest
     writeJson(join(bundleDir, harness.manifestPath), buildPluginManifest(manifest, harness));
-
-    // MCP configuration
     writeJson(join(bundleDir, harness.mcpConfigPath), buildMcpConfig(harness, binaryRef));
 
-    // Hooks configuration (when supported by harness)
     if (harness.hooksConfigPath) {
       writeJson(join(bundleDir, harness.hooksConfigPath), buildHooksConfig(harness, binaryRef));
     }
-
-    // Monitors configuration (Claude Code)
     if (harness.monitorsConfigPath) {
       writeJson(join(bundleDir, harness.monitorsConfigPath), buildMonitorsConfig(harness, binaryRef));
     }
-
-    // Extension script (Pi)
     if (harness.extensionPath) {
       writeText(join(bundleDir, harness.extensionPath), buildPiExtensionSource(manifest, harness));
     }
 
-    // Rendered SKILL.md
     writeText(
       join(bundleDir, "skills", "inkade", "SKILL.md"),
       renderSkillMarkdown(skillTemplate, harness),

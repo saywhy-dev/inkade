@@ -136,7 +136,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
         if (!active || !rec) return;
         setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
       })
-      .catch(() => {});
+      .catch(() => { /* audio recorder teardown */ });
     return () => {
       active = false;
     };
@@ -154,7 +154,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
+      void audioCtxRef.current.close().catch(() => { /* best-effort AudioContext close */ });
       audioCtxRef.current = null;
     }
     setAudioLevel(0);

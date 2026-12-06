@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Scope & Sandbox Telemetry Simulator</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 10px 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: var(--inkade-bg, #ffffff);
+    color: var(--inkade-fg, #171717);
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 7px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 240px;
+  }
+  .controls label {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  input[type=range] {
+    flex: 1;
+    min-width: 110px;
+    accent-color: #2563eb;
+    cursor: pointer;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--inkade-border, rgba(0,0,0,0.1));
+    background: var(--inkade-surface, #f5f5f5);
+    color: var(--inkade-fg, #171717);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: #10b981;
+  }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 7px;
+  }
+  .card {
+    background: var(--inkade-surface, #f6f7f9);
+    border: 1px solid var(--inkade-border, rgba(0,0,0,0.08));
+    border-radius: 10px;
+    padding: 7px 10px;
+  }
+  .k { font-size: 11px; color: var(--inkade-muted, #6b6f76); margin-bottom: 2px; }
+  .v { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .sub { font-size: 10px; color: var(--inkade-muted, #6b6f76); margin-top: 1px; }
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    align-items: end;
+    gap: 8px;
+    height: 38px;
+    padding: 5px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--inkade-border, rgba(0,0,0,0.08));
+    background: var(--inkade-code-bg, #fafafa);
+  }
+  .bar-col { display: flex; flex-direction: column; align-items: center; gap: 2px; height: 100%; justify-content: flex-end; }
+  .bar { width: 100%; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #3b82f6, #1d4ed8); transition: height 160ms ease; }
+  .bar-lbl { font-size: 10px; color: var(--inkade-muted, #6b6f76); font-variant-numeric: tabular-nums; }
+  .foot {
+    margin-top: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--inkade-muted, #6b6f76);
+  }
+  button {
+    padding: 5px 11px;
+    border-radius: 7px;
+    border: 1px solid var(--inkade-border, rgba(0,0,0,0.14));
+    background: var(--inkade-accent, #171717);
+    color: var(--inkade-bg, #ffffff);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="controls">
+      <label>Concurrent MCP Agents: <span id="agentsVal">6</span></label>
+      <input id="agentsRange" type="range" min="1" max="16" value="6" />
+    </div>
+    <span class="pill"><span class="dot"></span><span id="cookieBadge">Zero Cookie Access</span></span>
+  </div>
+
+  <div class="kpis">
+    <div class="card">
+      <div class="k">FTS5 Scope Pushdown</div>
+      <div class="v" id="ftsLatency">11 ms</div>
+      <div class="sub">SQLite WAL · P95</div>
+    </div>
+    <div class="card">
+      <div class="k">Coalesced Wake Batch</div>
+      <div class="v" id="wakeRate">14 req/m</div>
+      <div class="sub">1.5s debounce window</div>
+    </div>
+    <div class="card">
+      <div class="k">Sandbox Origin</div>
+      <div class="v" id="isolationMode" style="font-size:15px;padding-top:3px;">Cross-Origin</div>
+      <div class="sub" id="sourcesMeta">2 bound source specs</div>
+    </div>
+  </div>
+
+  <div class="bars" id="chartBars"></div>
+
+  <div class="foot">
+    <span id="themeSyncLine">Synced with host theme tokens</span>
+    <button id="sendReportBtn" type="button">Post Check to Thread</button>
+  </div>
+
+  <script>
+    (async function() {
+      var range = document.getElementById("agentsRange");
+      var agentsVal = document.getElementById("agentsVal");
+      var ftsLatency = document.getElementById("ftsLatency");
+      var wakeRate = document.getElementById("wakeRate");
+      var cookieBadge = document.getElementById("cookieBadge");
+      var sourcesMeta = document.getElementById("sourcesMeta");
+      var themeSyncLine = document.getElementById("themeSyncLine");
+      var barsEl = document.getElementById("chartBars");
+
+      cookieBadge.textContent = document.cookie ? "Cookie Exposed" : "Zero Cookie Access";
+
+      function renderMetrics() {
+        var n = Number(range.value);
+        agentsVal.textContent = String(n);
+        ftsLatency.textContent = String(7 + Math.round(n * 0.7)) + " ms";
+        wakeRate.textContent = String(Math.min(20, n * 2 + 2)) + " req/m";
+
+        var heights = [38, 52, 44, 68, 76, 92].map(function(base, idx) {
+          return Math.min(100, Math.max(18, Math.round(base * (0.45 + n / 18) - idx * 2)));
+        });
+        var labels = ["1k", "5k", "10k", "25k", "50k", "100k"];
+        barsEl.innerHTML = heights.map(function(h, idx) {
+          return '<div class="bar-col"><div class="bar" style="height:' + h + '%"></div><span class="bar-lbl">' + labels[idx] + '</span></div>';
+        }).join("");
+      }
+
+      range.addEventListener("input", renderMetrics);
+      renderMetrics();
+
+      if (window.inkade && typeof window.inkade.use === "function") {
+        try {
+          var theme = await window.inkade.use("theme");
+          theme.subscribe(function(next) {
+            themeSyncLine.textContent = "Host theme synced: " + next.mode + " · " + next.paper;
+          });
+        } catch (_err) {}
+
+        try {
+          var srcs = await window.inkade.use("sources");
+          if (srcs && Array.isArray(srcs.sources)) {
+            sourcesMeta.textContent = srcs.sources.length + " bound source specs";
+          }
+        } catch (_err) {}
+
+        try {
+          var commentApi = await window.inkade.use("comment");
+          document.getElementById("sendReportBtn").addEventListener("click", async function() {
+            await commentApi.submit({
+              handoffNote: "Simulated " + agentsVal.textContent + " concurrent agents -> FTS5 P95 " + ftsLatency.textContent
+            });
+            themeSyncLine.textContent = "Posted simulation snapshot to review thread";
+          });
+        } catch (_err) {}
+      }
+    })();
+  </script>
+</body>
+</html>

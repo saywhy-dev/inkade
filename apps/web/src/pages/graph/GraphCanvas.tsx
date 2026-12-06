@@ -26,7 +26,7 @@ import { StructureIcon } from "@solar-icons/react/linear/structure";
 import { MultiUndirectedGraph } from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import type React from "react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import {
   buildGraphologyInstance,
   type GraphEdgeAttr,
@@ -162,7 +162,9 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { isPending, isError, nodes, palette, hasSelectedNode } = props;
   const paletteRef = useRef(palette);
-  paletteRef.current = palette;
+  useLayoutEffect(() => {
+    paletteRef.current = palette;
+  });
   const sigmaOptions = useMemo(() => buildGraphSigmaOptions(paletteRef), []);
 
   const renderStage = (): React.ReactElement => {

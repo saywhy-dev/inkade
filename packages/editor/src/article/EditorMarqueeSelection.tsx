@@ -4,7 +4,7 @@ import { NodeRangeSelection } from "@tiptap/extension-node-range";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export interface EditorMarqueeSelectionProps {
@@ -122,7 +122,9 @@ export function EditorMarqueeSelection({
 }: EditorMarqueeSelectionProps): React.ReactElement | null {
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
   const onDraggingChangeRef = useRef(onDraggingChange);
-  onDraggingChangeRef.current = onDraggingChange;
+  useLayoutEffect(() => {
+    onDraggingChangeRef.current = onDraggingChange;
+  });
 
   useEffect(() => {
     const surfaceEl = surfaceRef.current;

@@ -272,6 +272,10 @@ export function asActorId(value: string): UserId | ApiTokenId {
   return isPrefixedId(ID_PREFIXES.apiToken, value) ? value : asUserId(value);
 }
 
+export function singleIdParamSchema<T extends z.ZodType>(idSchema: T) {
+  return z.object({ id: idSchema });
+}
+
 const DAILY_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**

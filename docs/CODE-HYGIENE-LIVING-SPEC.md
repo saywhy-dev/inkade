@@ -60,7 +60,8 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 
 1. **Stage 1 Review (Spec & Zero-Shim Fidelity)**: Confirm zero legacy shims, zero dead tombstones, zero out-of-scope file edits, and all slice acceptance criteria + behavior tests present.
 2. **Stage 2 Anti-Rot Gates** (all must exit `0`):
-   - `bun run check:static` (`licenses`, `i18n`, `motion`, `css-tokens`, `knip`, `deps`, plus new `check:mcp-ssot` in Wave 4)
+   - `bun run check:static`（8 项并发：`licenses`, `i18n`, `motion`, `css-tokens`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`）
+   - `bun run check:coverage`（7 核心目录 LCOV 棘轮）与 `bun run test:mutation`（11 核心/安全目标 AST 变异击杀率 `>= 85%`）
    - `bun run lint` (uncached full workspace)
    - `bun run typecheck` (all packages + scripts + e2e)
    - `bun run test` (unit/integration + isolated perf)
@@ -86,4 +87,4 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 | Batch 3B · `W3-Web-TLAK` | `refactor/hyg-w3-web-tlak` (merged `b1a7c16`) | `apps/web/src/features/{tasks,library,agents,threads,kanban,shared}/**` | `done` | Shared `features/shared/`, decomposed `TaskDetailDrawer`/`useTasksWorkspace`/`DocumentListView`/`AgentComposerPanel`/`ThreadsView`, `PROPERTY_FIELD_STRATEGIES`, 8 `data-pressed` & `ApprovalCard` interval fixes |
 | Batch 3B · `W3-Web-CP` | `refactor/hyg-w3-web-cp` (merged `d90532c`) | `apps/web/src/{components,pages,features/capture,App.tsx}` (excl. `pages/settings`) | `done` | `WORKSPACE_NAV_ITEMS`/`WORKSPACE_SHORTCUT_SPECS`, `ShellDialogsRegistry` 34->1 prop, `features/capture/` unified offline queue, decomposed `GraphPage`/`CommandPalette`/`AuthGate` |
 | Post-3B Cleanup | `refactor/full-repo-hygiene` | Full-repo zero-shim atomic deletion + E2E sync | `done` | Deleted `lib/undo.ts`, `kanban/{task-styles,pragmatic-dnd}.ts`, `acknowledgeSilent` (server+SDK), outline 4-callback fallback, `usePaperMode` aliases, dead i18n key; `1341/1341` tests, `check:coverage` 7/7, E2E 5/5 PASS |
-| Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `in_progress` | — |
+| Batch 4 · `W4-Gates-Docs` | `refactor/hyg-w4-gates-docs` | `scripts/**`, `.dependency-cruiser.cjs`, `eslint.config.*`, `knip.json`, `tsconfig.scripts.json`, `docs/**`, `AGENTS.md` | `done` | 统一 `scripts/lib/fs-walk.ts`、`eslint-plugins/architecture/*` (19 rules) + `i18n.ts`、`build-ade-plugins.ts`（零 `.mjs` 垫片）、`seed-showcase.ts` 991L→223L、`check-web-bundle-budget.ts` 498L→358L；`.dependency-cruiser.cjs` 19 条边界；第 8 项并发门禁 `check:mcp-ssot`（36 tools/39 prefixes）；11 目标 `test:mutation` 378/417 (`90.65%` ≥ 85%)；发布 `docs/DEVELOPMENT-STANDARDS.md` 并同步 `AGENTS.md`/`ARCHITECTURE.md` |

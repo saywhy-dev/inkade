@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import * as ts from "typescript";
+import { walkFiles } from "./lib/fs-walk.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 
@@ -58,19 +60,38 @@ const TSX_SCAN_ROOTS = [
   "packages/ui/src/control-ui",
 ] as const;
 
-function walkFiles(repoRoot: string, dir: string): string[] {
-  const full = path.join(repoRoot, dir);
-  if (!fs.existsSync(full)) return [];
-  const results: string[] = [];
-  for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
-    const rel = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkFiles(repoRoot, rel));
-    } else if (/\.(tsx?|css)$/.test(entry.name)) {
-      results.push(rel);
+function listAssetFiles(repoRoot: string, dir: string, excludeTests = false): string[] {
+  return walkFiles(dir, {
+    rootDir: repoRoot,
+    extensions: [".ts", ".tsx", ".css"],
+    excludeTestFiles: excludeTests,
+    relativePaths: true,
+  });
+}
+
+function parseSkinIdsFromSource(skinTsx: string): string[] | null {
+  const sourceFile = ts.createSourceFile("skin.tsx", skinTsx, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let found: string[] | null = null;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "INKADE_SKIN_IDS" && node.initializer) {
+      let expr: ts.Expression = node.initializer;
+      while (ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr) || ts.isParenthesizedExpression(expr)) {
+        expr = expr.expression;
+      }
+      if (ts.isArrayLiteralExpression(expr)) {
+        found = expr.elements
+          .filter((el): el is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
+            ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el),
+          )
+          .map((el) => el.text);
+      }
+      return;
     }
-  }
-  return results;
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
 }
 
 function readOptionalFile(fullPath: string): string | null {
@@ -94,12 +115,11 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   } else if (controlUiCss === null) {
     errors.push("Missing packages/ui/src/control-ui/control-ui.css");
   } else {
-    const skinIdsMatch = skinTsx.match(/export const INKADE_SKIN_IDS\s*=\s*\[([\s\S]*?)\]\s*as const/);
-    if (!skinIdsMatch) {
+    const skinIds = parseSkinIdsFromSource(skinTsx);
+    if (!skinIds || skinIds.length === 0) {
       errors.push("Could not parse INKADE_SKIN_IDS in packages/ui/src/control-ui/skin.tsx");
     } else {
-      const ids = [...skinIdsMatch[1]!.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]!);
-      for (const id of ids) {
+      for (const id of skinIds) {
         if (id === "inkade") continue;
         if (!controlUiCss.includes(`skins/${id}/`)) {
           errors.push(`Skin "${id}" is registered in INKADE_SKIN_IDS but missing @import in control-ui.css`);
@@ -128,7 +148,7 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   // 3. Forbid semantic *-foreground misuse on non-solid text/icons in app/editor/ui sources
   const FORBIDDEN_RE = /\b(text-|hover:text-|var\(--)(destructive|info|success|warning)-foreground\b/;
   for (const root of TSX_SCAN_ROOTS) {
-    for (const file of walkFiles(repoRoot, root)) {
+    for (const file of listAssetFiles(repoRoot, root, true)) {
       const lines = fs.readFileSync(path.join(repoRoot, file), "utf8").split("\n");
       lines.forEach((line, idx) => {
         if (FORBIDDEN_RE.test(line)) {
@@ -154,7 +174,7 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
 
   // 5. Forbid skin stylesheets from declaring/overriding --inkade-* or --z-* L1 tokens
   const SKIN_L1_DECL_RE = /(--inkade-[a-z0-9-]+|--z-[a-z0-9-]+)\s*:/i;
-  for (const skinFile of walkFiles(repoRoot, "packages/ui/src/vendor/skins")) {
+  for (const skinFile of listAssetFiles(repoRoot, "packages/ui/src/vendor/skins")) {
     if (!skinFile.endsWith(".css")) continue;
     const lines = fs.readFileSync(path.join(repoRoot, skinFile), "utf8").split("\n");
     lines.forEach((line, idx) => {
@@ -187,8 +207,8 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
 
   // 7. Verify all referenced --radius-*, --shadow-*, --z-*, --duration-*, --ease-*, --inkade-* tokens are declared
   const TOKEN_AUTHORITY_FILES = [
-    ...walkFiles(repoRoot, "packages/ui/src/theme").filter((f) => f.endsWith(".css")),
-    ...walkFiles(repoRoot, "packages/ui/src/control-ui").filter((f) => f.endsWith(".css")),
+    ...listAssetFiles(repoRoot, "packages/ui/src/theme").filter((f) => f.endsWith(".css")),
+    ...listAssetFiles(repoRoot, "packages/ui/src/control-ui").filter((f) => f.endsWith(".css")),
     "apps/web/src/index.css",
   ];
   const declaredTokens = new Set<string>();
@@ -214,12 +234,21 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   }
 
   const GUARDED_TOKEN_REF_RE =
-    /var\(\s*(--(?:radius|shadow|z|duration|ease|inkade)-[a-z0-9-]+)\s*\)/g;
+    /var\(\s*(--(?:radius|shadow|z|duration|ease|inkade)-[a-z0-9-]+)\s*(?:,|\))/g;
+  const SET_PROPERTY_DECL_RE = /setProperty\(\s*["'](--[a-z0-9-]+)["']/gi;
   for (const root of TSX_SCAN_ROOTS) {
-    for (const file of walkFiles(repoRoot, root)) {
-      if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
+    const rootFiles = listAssetFiles(repoRoot, root, true);
+    const rootSetPropertyDecls = new Set<string>();
+    const fileContents = new Map<string, string>();
+    for (const file of rootFiles) {
       const rawContent = fs.readFileSync(path.join(repoRoot, file), "utf8");
-      const fileLocalDecls = new Set<string>();
+      fileContents.set(file, rawContent);
+      for (const m of rawContent.matchAll(SET_PROPERTY_DECL_RE)) {
+        if (m[1]) rootSetPropertyDecls.add(m[1]);
+      }
+    }
+    for (const [file, rawContent] of fileContents) {
+      const fileLocalDecls = new Set<string>(rootSetPropertyDecls);
       for (const m of rawContent.matchAll(DECL_RE)) {
         fileLocalDecls.add(m[1]!);
       }
@@ -241,8 +270,7 @@ export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   const FORBIDDEN_LEFT_STRIPE_RE =
     /\b(?:border-l-[348]|border-l-(?:amber|emerald|sky|blue|rose|red|green|yellow|orange|purple|violet|teal|cyan|pink|primary|warning|success|destructive|info)(?:-[0-9]+|\/[0-9]+)?)\b|border-left:\s*[3-9]px\s+solid\s+var\(--accent/;
   for (const root of ["apps/web/src", "packages/editor/src"] as const) {
-    for (const file of walkFiles(repoRoot, root)) {
-      if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
+    for (const file of listAssetFiles(repoRoot, root, true)) {
       const lines = fs.readFileSync(path.join(repoRoot, file), "utf8").split("\n");
       lines.forEach((line, idx) => {
         const m = line.match(FORBIDDEN_LEFT_STRIPE_RE);

@@ -88,7 +88,7 @@ export class YjsRoomStore {
   enqueueRoomBroadcast(room: YjsRoom, task: () => Promise<void>): Promise<void> {
     const prev = this.roomBroadcastQueues.get(room) ?? Promise.resolve();
     const next = prev
-      .catch(() => {})
+      .catch(() => { /* keep persistence chain alive after prior flush failure */ })
       .then(async () => {
         if (room.lifecycle !== "active") return;
         await task();

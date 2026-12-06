@@ -104,6 +104,27 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85,
     sampleLimit: 40,
   },
+  {
+    file: "apps/clipper/src/core/offline-queue-policy.ts",
+    tests: [
+      "apps/clipper/src/core/offline-queue.test.ts",
+      "apps/clipper/src/core/clipper-security.property.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 40,
+  },
+  {
+    file: "apps/server/src/auth/embed-ticket.ts",
+    tests: ["apps/server/src/auth/embed-ticket.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 40,
+  },
+  {
+    file: "packages/ade-kit/src/steering.ts",
+    tests: ["packages/ade-kit/src/ade-kit.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 40,
+  },
 ];
 
 const BINARY_MUTATIONS: Readonly<Partial<Record<ts.SyntaxKind, { readonly mutator: string; readonly op: string }>>> = {

@@ -127,11 +127,12 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
       cleanup();
       const stdout = Buffer.concat(outChunks).toString("utf8");
       const stderr = Buffer.concat(errChunks).toString("utf8");
-      const suffix = timedOut
-        ? `[timed out after ${spec.timeoutMs}ms]`
-        : signal
-          ? `[killed by signal ${signal}]`
-          : "";
+      let suffix = "";
+      if (timedOut) {
+        suffix = `[timed out after ${spec.timeoutMs}ms]`;
+      } else if (signal) {
+        suffix = `[killed by signal ${signal}]`;
+      }
       resolveResult({
         label: spec.label,
         exitCode: timedOut ? 124 : (code ?? (signal ? 1 : 0)),

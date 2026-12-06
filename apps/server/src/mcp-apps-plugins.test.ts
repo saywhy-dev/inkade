@@ -250,17 +250,21 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
     const repoRoot = resolve(import.meta.dir, "../../..");
     const tempBuildRoot = realpathSync(mkdtempSync(join(tmpdir(), "inkade-plugins-build-test-")));
     try {
-      mkdirSync(join(tempBuildRoot, "scripts"), { recursive: true });
+      mkdirSync(join(tempBuildRoot, "scripts", "lib"), { recursive: true });
       copyFileSync(
-        join(repoRoot, "scripts", "build-ade-plugins.mjs"),
-        join(tempBuildRoot, "scripts", "build-ade-plugins.mjs"),
+        join(repoRoot, "scripts", "build-ade-plugins.ts"),
+        join(tempBuildRoot, "scripts", "build-ade-plugins.ts"),
+      );
+      copyFileSync(
+        join(repoRoot, "scripts", "lib", "fs-walk.ts"),
+        join(tempBuildRoot, "scripts", "lib", "fs-walk.ts"),
       );
       for (const entry of ["package.json", "packages", "packaging", "node_modules"]) {
         symlinkSync(join(repoRoot, entry), join(tempBuildRoot, entry));
       }
 
       const isolatedScriptUrl = pathToFileURL(
-        join(tempBuildRoot, "scripts", "build-ade-plugins.mjs"),
+        join(tempBuildRoot, "scripts", "build-ade-plugins.ts"),
       ).href;
       const mod = (await import(isolatedScriptUrl)) as {
         buildAdePlugins: () => {

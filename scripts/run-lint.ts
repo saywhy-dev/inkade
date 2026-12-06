@@ -2,13 +2,16 @@ import { existsSync, statSync } from "node:fs";
 import { availableParallelism, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { REPO_ROOT, runCommandStep } from "./lib/exec-parallel.ts";
+import { walkFiles } from "./lib/fs-walk.ts";
 
 const ESLINT_BIN = resolve(REPO_ROOT, "node_modules/eslint/bin/eslint.js");
 const CACHE_LOCATION = resolve(REPO_ROOT, "node_modules/.cache/eslint/.eslintcache");
 const ESLINT_CONFIG_PATHS = [
   resolve(REPO_ROOT, "eslint.config.mjs"),
-  resolve(REPO_ROOT, "scripts/eslint-plugin-inkade-architecture.mjs"),
-  resolve(REPO_ROOT, "scripts/eslint-plugin-inkade-i18n.mjs"),
+  ...walkFiles("scripts/eslint-plugins", {
+    rootDir: REPO_ROOT,
+    extensions: [".ts", ".mjs"],
+  }),
 ] as const;
 
 function isLintCacheValid(): boolean {
@@ -72,12 +75,12 @@ if (changedOnly) {
   }
 }
 
-const concurrency =
-  changedOnly && targets.length < 8
-    ? 1
-    : useFastCache && isLintCacheValid()
-      ? 1
-      : resolveLintConcurrency();
+let concurrency = resolveLintConcurrency();
+if (changedOnly && targets.length < 8) {
+  concurrency = 1;
+} else if (useFastCache && isLintCacheValid()) {
+  concurrency = 1;
+}
 
 const cmd: string[] = [
   "node",

@@ -62,7 +62,7 @@ export function useWebShellController() {
   const effectiveBg = webSurfaceBg ?? theme.colors.background;
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(effectiveBg).catch(() => {});
+    void SystemUI.setBackgroundColorAsync(effectiveBg).catch(() => { /* native root background sync is best-effort */ });
   }, [effectiveBg]);
 
   useEffect(() => {

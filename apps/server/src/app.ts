@@ -283,20 +283,15 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
 
     if (err instanceof HTTPException) {
-      const code: InkadeErrorCode =
-        err.status === 400
-          ? "VALIDATION_ERROR"
-          : err.status === 401
-            ? "UNAUTHORIZED"
-            : err.status === 403
-              ? "FORBIDDEN"
-              : err.status === 404
-                ? "NOT_FOUND"
-                : err.status === 409
-                  ? "CONFLICT"
-                  : err.status === 429
-                    ? "RATE_LIMITED"
-                    : "INTERNAL_ERROR";
+      const HTTP_STATUS_CODES: Readonly<Record<number, InkadeErrorCode>> = {
+        400: "VALIDATION_ERROR",
+        401: "UNAUTHORIZED",
+        403: "FORBIDDEN",
+        404: "NOT_FOUND",
+        409: "CONFLICT",
+        429: "RATE_LIMITED",
+      };
+      const code: InkadeErrorCode = HTTP_STATUS_CODES[err.status] ?? "INTERNAL_ERROR";
       return c.json(
         {
           error: {

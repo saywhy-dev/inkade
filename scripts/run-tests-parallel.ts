@@ -2,18 +2,17 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { REPO_ROOT, reportAndExitIfFailed, runCommandStep, runParallelSteps } from "./lib/exec-parallel.ts";
+import { walkFiles } from "./lib/fs-walk.ts";
 
 const TEST_ROOTS = ["packages", "apps", "scripts"] as const;
 const TEST_FILE_RE = /\.test\.(?:ts|tsx)$/;
-const IGNORED_DIRS = new Set(["node_modules", "dist", ".git", "test-results", ".next", "build", "coverage"]);
 const TIMINGS_CACHE_PATH = resolve(REPO_ROOT, "node_modules/.cache/inkade-test-timings.json");
 const COVERAGE_OUTPUT_DIR = resolve(REPO_ROOT, "coverage");
 const EMA_ALPHA = 0.35;
@@ -65,19 +64,6 @@ function estimateWeightMs(file: string, timingCache: Readonly<Record<string, num
   if (file.startsWith("apps/web/") || file.startsWith("packages/db/")) return 900;
   if (file.startsWith("packages/editor/")) return 800;
   return 250;
-}
-
-function collectTestFiles(dir: string, out: string[]): void {
-  if (!existsSync(dir)) return;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
-    const full = resolve(dir, entry.name);
-    if (entry.isDirectory()) {
-      collectTestFiles(full, out);
-    } else if (entry.isFile() && TEST_FILE_RE.test(entry.name)) {
-      out.push(relative(REPO_ROOT, full).replace(/\\/g, "/"));
-    }
-  }
 }
 
 const ANSI_ESCAPE_RE = /\x1B\[[0-?]*[ -/]*[@-~]/g;
@@ -359,11 +345,11 @@ if (cli.sequential || cli.hasPositionalTargets) {
   process.exit(res.exitCode);
 }
 
-const allFiles: string[] = [];
-for (const rootDir of TEST_ROOTS) {
-  collectTestFiles(resolve(REPO_ROOT, rootDir), allFiles);
-}
-allFiles.sort();
+const allFiles = walkFiles(TEST_ROOTS, {
+  rootDir: REPO_ROOT,
+  filePattern: TEST_FILE_RE,
+  relativePaths: true,
+});
 
 const isolatedFiles = allFiles.filter((file) => isIsolatedCpuSensitiveTest(file));
 const parallelFiles = allFiles.filter((file) => !isIsolatedCpuSensitiveTest(file));

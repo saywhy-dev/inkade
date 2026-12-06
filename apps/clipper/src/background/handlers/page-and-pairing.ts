@@ -76,7 +76,7 @@ export async function handlePageReady(tabId: number | undefined, pageUrl: string
             documentId: lookup.document?.id,
             highlights: [],
           })
-          .catch(() => {});
+          .catch(() => { /* tab may have navigated or closed before message landed */ });
         if (settings.showFloatingToolbar) {
           await ensureScriptInjected(tabId, "content-page-ui.js");
         }
@@ -118,7 +118,7 @@ export function handleSelectionChangedMessage(
         selection: msg.selection ?? null,
         selectionMarkdown: msg.selectionMarkdown ?? "",
       }),
-    ).catch(() => {});
+    ).catch(() => { /* active tab may not host a clipper content script */ });
   } catch {
     // ignore
   }

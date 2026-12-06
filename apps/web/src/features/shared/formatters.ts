@@ -68,7 +68,7 @@ export function roundToTwoDecimals(value: number): number {
 export function formatIsoFullTimestamp(iso: string): string {
   if (!iso) return "";
   const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso.slice(0, 10);
+  if (Number.isNaN(parsed.getTime())) return /^\d{4}-\d{2}-\d{2}/.exec(iso)?.[0] ?? iso;
   return parsed.toISOString().slice(0, 16).replace("T", " ");
 }
 
