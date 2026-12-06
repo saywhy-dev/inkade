@@ -6,21 +6,33 @@ import {
   type FetchLike,
 } from "@inkade/sdk";
 import {
-  discardDeadLetterMutation,
-  enqueueOfflineMutationWithCache,
-  retryDeadLetterMutation,
-  type OfflineMutationPayload,
-  type OfflineMutationQueueBackend,
-} from "@inkade/sdk/offline";
+  computeSyncNamespace,
+  SingleTabLeaderElector,
+  SyncEngine,
+} from "@inkade/sync-engine";
 import { router } from "expo-router";
 import { fetch as expoFetch } from "expo/fetch";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import { clearCredentials, type MobileAuthMode } from "../storage/credentials.ts";
-import { SqliteOfflineCacheBackend } from "../storage/sqlite-offline-backend.ts";
+import {
+  clearCredentials,
+  loadCredentials,
+  type MobileAuthMode,
+} from "../storage/credentials.ts";
+import {
+  captureOfflineNoteToSharedOutbox,
+  getSharedMobileSyncStores,
+  type CaptureOfflineNoteInput,
+  type CaptureOfflineNoteResult,
+  type MobileSharedSyncStores,
+} from "../storage/sync-sqlite-store.ts";
 import { useAppStore } from "../store/app-store.ts";
+import {
+  createMobileNativeSyncTransport,
+  type MobileNativeSyncTransport,
+} from "./native-http-bridge.ts";
 import {
   countOfflineMutationBuckets,
   createOfflineSyncController,
@@ -39,8 +51,6 @@ export const mobileQueryClient = new QueryClient({
     },
   },
 });
-
-export const mobileOfflineBackend = new SqliteOfflineCacheBackend();
 
 const rnFetch: FetchLike = (input, init) => {
   if (typeof expoFetch === "function") {
@@ -75,81 +85,197 @@ export function useInkadeClient(): InkadeClient | null {
   }, [baseUrl, authMode, token]);
 }
 
-let mutationCounter = 0;
+export function resolveMobileSyncNamespace(): string {
+  const state = useAppStore.getState();
+  if (state.connection.status !== "connected") {
+    return "default";
+  }
+  const { baseUrl, whoami } = state.connection;
+  const principalId =
+    whoami.principalKind === "user"
+      ? `user:${whoami.userId ?? ""}`
+      : `token:${whoami.tokenId ?? ""}`;
+  return computeSyncNamespace({
+    serverOrigin: baseUrl,
+    serverInstanceId: whoami.serverInstanceId ?? null,
+    workspaceId: whoami.workspaceId,
+    principalId,
+  });
+}
+
+export function getActiveMobileSyncStores(): Promise<MobileSharedSyncStores> {
+  return getSharedMobileSyncStores(resolveMobileSyncNamespace());
+}
+
+/**
+ * Creates a Native HTTP `SyncTransport` reading Bearer tokens directly from Keychain/SecureStore
+ * (`loadCredentials`) rather than JS `localStorage` and syncing `fetchStatus` into `useAppStore`.
+ */
+export function createActiveMobileNativeTransport(
+  explicitBaseUrl?: string,
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+): MobileNativeSyncTransport {
+  return createMobileNativeSyncTransport({
+    getServerBaseUrl: () => {
+      if (explicitBaseUrl) return explicitBaseUrl;
+      const conn = useAppStore.getState().connection;
+      if (conn.status === "connected" || conn.status === "connecting") {
+        return conn.baseUrl;
+      }
+      return null;
+    },
+    getSecureToken: async () => {
+      const creds = await loadCredentials().catch(() => null);
+      if (creds?.authMode === "token" && creds.token) {
+        return creds.token;
+      }
+      if (explicitAuthMode === "token" && explicitToken) {
+        return explicitToken;
+      }
+      const conn = useAppStore.getState().connection;
+      if (
+        (conn.status === "connected" || conn.status === "connecting") &&
+        conn.authMode === "token"
+      ) {
+        return conn.token;
+      }
+      return null;
+    },
+    isOnline: () => useAppStore.getState().isOnline,
+    onFetchStatusChange: (status) => {
+      useAppStore.getState().setFetchStatus(status);
+    },
+    onAuthError: (authErr) => {
+      useAppStore.getState().showToast({
+        message:
+          authErr.kind === "token_revoked"
+            ? inkadeT("sync.authRevokedTitle")
+            : inkadeT("sync.authExpiredTitle"),
+        tone: "error",
+      });
+    },
+  });
+}
 
 export async function refreshPendingMutationCount(
-  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<number> {
-  const all = await backend.listMutations();
-  const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(all);
+  const stores = await storesProvider();
+  const [mutations, deadLetters] = await Promise.all([
+    stores.outboxStore.listMutations(),
+    stores.outboxStore.listDeadLetters(),
+  ]);
+  const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(mutations, deadLetters);
   useAppStore.getState().setPendingMutationCount(pendingCount);
   useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
   return pendingCount;
 }
 
-export async function queueOfflineMutation(
-  payload: OfflineMutationPayload,
-): Promise<void> {
-  const id = `mob_mut_${Date.now()}_${++mutationCounter}`;
-  await enqueueOfflineMutationWithCache(mobileOfflineBackend, payload, id);
-  await refreshPendingMutationCount(mobileOfflineBackend);
+export async function captureOfflineNote(
+  input: CaptureOfflineNoteInput,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
+): Promise<CaptureOfflineNoteResult> {
+  const stores = await storesProvider();
+  const result = await captureOfflineNoteToSharedOutbox(stores, input);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+  return result;
 }
 
 export async function retryMobileDeadLetterMutation(
   mutationId: string,
-  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<boolean> {
-  const reset = await retryDeadLetterMutation(backend, mutationId);
-  if (!reset) return false;
-  await refreshPendingMutationCount(backend);
-  if (backend === mobileOfflineBackend) {
-    const { connection, isOnline } = useAppStore.getState();
-    if (connection.status === "connected" && isOnline) {
-      void flushOfflineQueueNow(false);
-    }
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return false;
+  }
+
+  const engine = new SyncEngine({
+    namespace: stores.namespace,
+    replicaStore: stores.replicaStore,
+    outboxStore: stores.outboxStore,
+    searchIndex: stores.searchIndex,
+    transport: createActiveMobileNativeTransport(),
+    leaderElector: new SingleTabLeaderElector(),
+    initialOnline: useAppStore.getState().isOnline,
+    fallbackPullIntervalMs: 0,
+  });
+  await engine.retryDeadLetter(mutationId);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+
+  const { connection, isOnline } = useAppStore.getState();
+  if (connection.status === "connected" && isOnline) {
+    void flushOfflineQueueNow(false);
   }
   return true;
 }
 
 export async function discardMobileDeadLetterMutation(
   mutationId: string,
-  backend: OfflineMutationQueueBackend = mobileOfflineBackend,
+  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
 ): Promise<boolean> {
-  const removed = await discardDeadLetterMutation(backend, mutationId);
-  if (removed) {
-    await refreshPendingMutationCount(backend);
+  const stores = await storesProvider();
+  const deadLetters = await stores.outboxStore.listDeadLetters();
+  if (!deadLetters.some((d) => d.mutationId === mutationId)) {
+    return false;
   }
-  return removed;
+
+  const engine = new SyncEngine({
+    namespace: stores.namespace,
+    replicaStore: stores.replicaStore,
+    outboxStore: stores.outboxStore,
+    searchIndex: stores.searchIndex,
+    transport: createActiveMobileNativeTransport(),
+    leaderElector: new SingleTabLeaderElector(),
+    initialOnline: useAppStore.getState().isOnline,
+    fallbackPullIntervalMs: 0,
+  });
+  await engine.discardDeadLetter(mutationId);
+  await refreshPendingMutationCount(() => Promise.resolve(stores));
+  return true;
 }
 
 const defaultOfflineSyncController = createOfflineSyncController({
-  backend: mobileOfflineBackend,
+  getStores: getActiveMobileSyncStores,
   getConnection: () => useAppStore.getState().connection,
-  createClient: createConfiguredInkadeClient,
+  getIsOnline: () => useAppStore.getState().isOnline,
+  createTransport: (baseUrl, authMode, token) =>
+    createActiveMobileNativeTransport(baseUrl, authMode, token),
   setSyncState: (syncing, pendingCount, deadLetterCount) => {
     useAppStore.getState().setSyncState(syncing, pendingCount, deadLetterCount);
   },
-  onApplied: async (res, { silent }) => {
+  onApplied: async (_state, { silent }) => {
     await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
     useAppStore.getState().bumpWebRefresh();
     if (!silent) {
       void triggerOutcomeHaptic(useAppStore.getState().hapticsEnabled, "success");
       useAppStore.getState().showToast({
-        message: inkadeT("mobile.offline.flushedToast", { applied: res.applied.length }),
+        message: inkadeT("mobile.offline.flushedToast", { applied: 1 }),
         tone: "success",
       });
     }
   },
-  onConflicts: async (res) => {
+  onConflicts: async (conflictCount) => {
     await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
     useAppStore.getState().showToast({
-      message: inkadeT("mobile.offline.conflictToast", { count: res.conflicts.length }),
+      message: inkadeT("mobile.offline.conflictToast", { count: conflictCount }),
       tone: "warning",
     });
   },
-  onDeadLetters: (nonConflictDeadCount) => {
+  onDeadLetters: (newDeadCount) => {
     useAppStore.getState().showToast({
-      message: inkadeT("mobile.offline.deadLetterToast", { count: nonConflictDeadCount }),
+      message: inkadeT("mobile.offline.deadLetterToast", { count: newDeadCount }),
+      tone: "error",
+    });
+  },
+  onAuthAction: (action) => {
+    useAppStore.getState().showToast({
+      message:
+        action.kind === "token_revoked"
+          ? inkadeT("sync.authRevokedTitle")
+          : inkadeT("sync.authExpiredTitle"),
       tone: "error",
     });
   },

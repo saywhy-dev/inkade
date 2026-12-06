@@ -1,0 +1,391 @@
+import ExpoModulesCore
+import Foundation
+import SQLite3
+import WebKit
+
+private let inkadeOfflineScheme = "inkade-app"
+private let inkadeOfflineHost = "localhost"
+private let attachmentDownloadRegex = try? NSRegularExpression(
+  pattern: "^/api/v1/attachments/([A-Za-z0-9_-]+)/download$",
+  options: []
+)
+
+private func mimeTypeForPath(_ path: String) -> String {
+  let ext = (path as NSString).pathExtension.lowercased()
+  switch ext {
+  case "html", "htm":
+    return "text/html; charset=utf-8"
+  case "js", "mjs":
+    return "application/javascript; charset=utf-8"
+  case "css":
+    return "text/css; charset=utf-8"
+  case "json", "webmanifest":
+    return "application/json; charset=utf-8"
+  case "svg":
+    return "image/svg+xml"
+  case "png":
+    return "image/png"
+  case "jpg", "jpeg":
+    return "image/jpeg"
+  case "webp":
+    return "image/webp"
+  case "gif":
+    return "image/gif"
+  case "ico":
+    return "image/x-icon"
+  case "woff2":
+    return "font/woff2"
+  case "woff":
+    return "font/woff"
+  case "pdf":
+    return "application/pdf"
+  default:
+    return "application/octet-stream"
+  }
+}
+
+private func isAllowedOfflinePath(_ rawPath: String) -> Bool {
+  if rawPath.isEmpty || rawPath.contains("\\") || rawPath.contains("\0") {
+    return false
+  }
+  guard rawPath.hasPrefix("/"), !rawPath.hasPrefix("//") else {
+    return false
+  }
+  for segment in rawPath.split(separator: "/", omittingEmptySubsequences: false) {
+    let decoded = String(segment).removingPercentEncoding ?? ""
+    let decodedTwice = decoded.removingPercentEncoding ?? decoded
+    if segment == "." || segment == ".." ||
+       decoded == "." || decoded == ".." ||
+       decodedTwice == "." || decodedTwice == ".." ||
+       decoded.contains("/") || decoded.contains("\\") ||
+       decodedTwice.contains("/") || decodedTwice.contains("\\") {
+      return false
+    }
+  }
+  let decodedPath = (rawPath.removingPercentEncoding ?? rawPath)
+  if decodedPath == "/api" || decodedPath.hasPrefix("/api/") {
+    guard let regex = attachmentDownloadRegex else { return false }
+    let range = NSRange(location: 0, length: decodedPath.utf16.count)
+    return regex.firstMatch(in: decodedPath, options: [], range: range) != nil
+  }
+  return true
+}
+
+private func extractAttachmentId(from path: String) -> String? {
+  guard let regex = attachmentDownloadRegex else { return nil }
+  let range = NSRange(location: 0, length: path.utf16.count)
+  guard let match = regex.firstMatch(in: path, options: [], range: range),
+        let idRange = Range(match.range(at: 1), in: path) else {
+    return nil
+  }
+  return String(path[idRange])
+}
+
+public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
+  public static let shared = InkadeOfflineSchemeHandler()
+
+  private let lock = NSLock()
+  private var attachmentsDir: URL?
+  private var sqliteDbPath: String?
+
+  public func configure(attachmentsDirPath: String?, sqliteDbPath: String?) {
+    lock.lock()
+    defer { lock.unlock() }
+    if let dir = attachmentsDirPath, !dir.isEmpty {
+      self.attachmentsDir = URL(fileURLWithPath: dir, isDirectory: true)
+    }
+    if let db = sqliteDbPath, !db.isEmpty {
+      self.sqliteDbPath = db
+    }
+  }
+
+  public func webDistRootURL() -> URL? {
+    if let resourceURL = Bundle.main.resourceURL {
+      let bundled = resourceURL.appendingPathComponent("web-dist", isDirectory: true)
+      if FileManager.default.fileExists(atPath: bundled.appendingPathComponent("index.html").path) {
+        return bundled
+      }
+    }
+    return nil
+  }
+
+  public func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+    let request = urlSchemeTask.request
+    guard let url = request.url,
+          url.scheme?.lowercased() == inkadeOfflineScheme,
+          url.host?.lowercased() == inkadeOfflineHost else {
+      finishWithErrorResponse(task: urlSchemeTask, url: request.url, status: 403, message: "Forbidden origin")
+      return
+    }
+
+    let method = (request.httpMethod ?? "GET").uppercased()
+    guard method == "GET" || method == "HEAD" else {
+      finishWithErrorResponse(task: urlSchemeTask, url: url, status: 405, message: "Method Not Allowed")
+      return
+    }
+
+    let rawPath = url.path.isEmpty ? "/index.html" : url.path
+    guard isAllowedOfflinePath(rawPath) else {
+      finishWithErrorResponse(task: urlSchemeTask, url: url, status: 403, message: "Forbidden path")
+      return
+    }
+
+    if let attachmentId = extractAttachmentId(from: rawPath) {
+      serveAttachment(attachmentId: attachmentId, headOnly: method == "HEAD", url: url, task: urlSchemeTask)
+      return
+    }
+
+    serveBundledStaticAsset(rawPath: rawPath, headOnly: method == "HEAD", url: url, task: urlSchemeTask)
+  }
+
+  public func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+    // Synchronous local bundle & cache reads complete within webView(_:start:).
+  }
+
+  private func serveBundledStaticAsset(
+    rawPath: String,
+    headOnly: Bool,
+    url: URL,
+    task: WKURLSchemeTask
+  ) {
+    guard let rootURL = webDistRootURL() else {
+      finishWithErrorResponse(task: task, url: url, status: 404, message: "Bundled web-dist missing")
+      return
+    }
+
+    let canonicalRoot = rootURL.standardizedFileURL.path
+    let trimmed = rawPath == "/" ? "index.html" : String(rawPath.dropFirst())
+    let candidateURL = rootURL.appendingPathComponent(trimmed).standardizedFileURL
+    guard candidateURL.path == canonicalRoot || candidateURL.path.hasPrefix(canonicalRoot + "/") else {
+      finishWithErrorResponse(task: task, url: url, status: 403, message: "Path traversal blocked")
+      return
+    }
+
+    var targetURL = candidateURL
+    var isDir: ObjCBool = false
+    if !FileManager.default.fileExists(atPath: targetURL.path, isDirectory: &isDir) || isDir.boolValue {
+      if !(trimmed as NSString).pathExtension.isEmpty {
+        finishWithErrorResponse(task: task, url: url, status: 404, message: "Static asset not found")
+        return
+      }
+      targetURL = rootURL.appendingPathComponent("index.html").standardizedFileURL
+    }
+
+    guard let data = try? Data(contentsOf: targetURL) else {
+      finishWithErrorResponse(task: task, url: url, status: 404, message: "Failed to read bundled asset")
+      return
+    }
+
+    let mimeType = mimeTypeForPath(targetURL.path)
+    let headers: [String: String] = [
+      "Content-Type": mimeType,
+      "Content-Length": "\(data.count)",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": targetURL.lastPathComponent == "index.html" ? "no-cache" : "public, max-age=31536000, immutable"
+    ]
+    finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : data)
+  }
+
+  private func serveAttachment(
+    attachmentId: String,
+    headOnly: Bool,
+    url: URL,
+    task: WKURLSchemeTask
+  ) {
+    lock.lock()
+    let cachedDir = attachmentsDir
+    let dbPath = sqliteDbPath
+    lock.unlock()
+
+    if let dir = cachedDir {
+      let cachedFile = dir.appendingPathComponent(attachmentId).standardizedFileURL
+      let canonicalDir = dir.standardizedFileURL.path
+      if cachedFile.path.hasPrefix(canonicalDir + "/"),
+         let data = try? Data(contentsOf: cachedFile) {
+        let headers: [String: String] = [
+          "Content-Type": "application/octet-stream",
+          "Content-Length": "\(data.count)",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Cache-Control": "no-store"
+        ]
+        finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : data)
+        return
+      }
+    }
+
+    if let dbPath = dbPath, let blob = readPendingBlobFromSqlite(dbPath: dbPath, attachmentId: attachmentId) {
+      let headers: [String: String] = [
+        "Content-Type": blob.mimeType,
+        "Content-Length": "\(blob.data.count)",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "no-store"
+      ]
+      finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : blob.data)
+      return
+    }
+
+    finishWithErrorResponse(task: task, url: url, status: 404, message: "Attachment not cached locally")
+  }
+
+  private func readPendingBlobFromSqlite(dbPath: String, attachmentId: String) -> (mimeType: String, data: Data)? {
+    var db: OpaquePointer?
+    guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let handle = db else {
+      return nil
+    }
+    defer { sqlite3_close(handle) }
+
+    var stmt: OpaquePointer?
+    let sql = "SELECT mime_type, bytes_blob FROM local_pending_blobs WHERE attachment_id = ? LIMIT 1"
+    guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let query = stmt else {
+      return nil
+    }
+    defer { sqlite3_finalize(query) }
+
+    sqlite3_bind_text(query, 1, (attachmentId as NSString).utf8String, -1, nil)
+    guard sqlite3_step(query) == SQLITE_ROW else {
+      return nil
+    }
+
+    let mimePtr = sqlite3_column_text(query, 0)
+    let mimeType = mimePtr != nil ? String(cString: mimePtr!) : "application/octet-stream"
+    guard let blobPtr = sqlite3_column_blob(query, 1) else {
+      return nil
+    }
+    let byteCount = Int(sqlite3_column_bytes(query, 1))
+    let data = Data(bytes: blobPtr, count: max(0, byteCount))
+    return (mimeType, data)
+  }
+
+  private func finishWithDataResponse(
+    task: WKURLSchemeTask,
+    url: URL,
+    status: Int,
+    headers: [String: String],
+    data: Data
+  ) {
+    guard let response = HTTPURLResponse(
+      url: url,
+      statusCode: status,
+      httpVersion: "HTTP/1.1",
+      headerFields: headers
+    ) else {
+      task.didFailWithError(NSError(domain: "InkadeOfflineShell", code: status))
+      return
+    }
+    task.didReceive(response)
+    if !data.isEmpty {
+      task.didReceive(data)
+    }
+    task.didFinish()
+  }
+
+  private func finishWithErrorResponse(
+    task: WKURLSchemeTask,
+    url: URL?,
+    status: Int,
+    message: String
+  ) {
+    let targetURL = url ?? URL(string: "\(inkadeOfflineScheme)://\(inkadeOfflineHost)/")!
+    let data = Data(message.utf8)
+    let headers: [String: String] = [
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Length": "\(data.count)",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": "no-store"
+    ]
+    finishWithDataResponse(task: task, url: targetURL, status: status, headers: headers, data: data)
+  }
+
+  public static func createConfiguredWebViewConfiguration() -> WKWebViewConfiguration {
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = WKWebsiteDataStore.default()
+    config.setURLSchemeHandler(InkadeOfflineSchemeHandler.shared, forURLScheme: inkadeOfflineScheme)
+    return config
+  }
+
+  public static func loadBundledShell(into webView: WKWebView, path: String = "/index.html") {
+    let safePath = path.hasPrefix("/") ? path : "/\(path)"
+    if let url = URL(string: "\(inkadeOfflineScheme)://\(inkadeOfflineHost)\(safePath)") {
+      webView.load(URLRequest(url: url))
+    }
+  }
+}
+
+public class InkadeOfflineShellModule: Module {
+  public func definition() -> ModuleDefinition {
+    Name("InkadeOfflineShellModule")
+
+    AsyncFunction("hasBundledWebDist") { () -> Bool in
+      return InkadeOfflineSchemeHandler.shared.webDistRootURL() != nil
+    }
+
+    AsyncFunction("configure") { (config: [String: Any]) in
+      let attachmentsDir = config["attachmentsDir"] as? String
+      let sqliteDbPath = config["sqliteDbPath"] as? String
+      InkadeOfflineSchemeHandler.shared.configure(
+        attachmentsDirPath: attachmentsDir,
+        sqliteDbPath: sqliteDbPath
+      )
+    }
+
+    AsyncFunction("performHttpRequest") { (input: [String: Any], promise: Promise) in
+      guard let urlString = input["url"] as? String,
+            let url = URL(string: urlString),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https" else {
+        promise.reject("ERR_INVALID_URL", "Expected http:// or https:// URL")
+        return
+      }
+
+      let method = (input["method"] as? String ?? "GET").uppercased()
+      let timeoutMs = (input["timeoutMs"] as? Double) ?? 8000.0
+      var request = URLRequest(url: url)
+      request.httpMethod = method
+      request.timeoutInterval = max(1.0, timeoutMs / 1000.0)
+
+      if let headers = input["headers"] as? [String: String] {
+        for (key, value) in headers {
+          request.setValue(value, forHTTPHeaderField: key)
+        }
+      }
+
+      // Attach request body directly as Data (never httpBodyStream) to avoid body drops.
+      if let bodyBase64 = input["bodyBase64"] as? String, !bodyBase64.isEmpty {
+        guard let bodyData = Data(base64Encoded: bodyBase64) else {
+          promise.reject("ERR_INVALID_BODY", "Invalid base64 request body")
+          return
+        }
+        request.httpBody = bodyData
+      }
+
+      let task = URLSession.shared.dataTask(with: request) { data, response, error in
+        if let error = error {
+          promise.reject("ERR_NETWORK", error.localizedDescription, error)
+          return
+        }
+        guard let httpResponse = response as? HTTPURLResponse else {
+          promise.reject("ERR_INVALID_RESPONSE", "Expected HTTPURLResponse")
+          return
+        }
+
+        var normalizedHeaders: [String: String] = [:]
+        for (k, v) in httpResponse.allHeaderFields {
+          if let keyStr = k as? String, let valStr = v as? String {
+            normalizedHeaders[keyStr.lowercased()] = valStr
+          }
+        }
+
+        let responseBase64 = (data ?? Data()).base64EncodedString()
+        promise.resolve([
+          "status": httpResponse.statusCode,
+          "headers": normalizedHeaders,
+          "bodyBase64": responseBase64
+        ])
+      }
+      task.resume()
+    }
+  }
+}

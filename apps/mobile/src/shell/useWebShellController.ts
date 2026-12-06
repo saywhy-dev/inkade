@@ -6,16 +6,30 @@ import { BackHandler, Keyboard, Linking, Platform } from "react-native";
 import type { WebView, WebViewMessageEvent } from "react-native-webview";
 import {
   createConfiguredInkadeClient,
+  createActiveMobileNativeTransport,
   flushOfflineQueueNow,
+  getActiveMobileSyncStores,
   mobileQueryClient,
+  refreshPendingMutationCount,
 } from "../api/client.ts";
+import {
+  handleWebViewBridgeRequest,
+  isWebViewBridgeRequest,
+} from "../api/native-http-bridge.ts";
+import {
+  hasBundledWebDist,
+  resolveOfflineShellOrigin,
+} from "../../modules/inkade-offline-shell/index.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { resolveWebFallbackViewState, type WebLoadError } from "../lib/view-models.ts";
 import { clearCredentials } from "../storage/credentials.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { handleMobileWebShellMessage } from "./bootstrap-logic.ts";
-import { buildWebShellBootstrapScript, resolveShellRouteUrl } from "./web-shell-bridge.ts";
+import {
+  buildWebShellBootstrapScript,
+  resolveWebViewShellEntry,
+} from "./web-shell-bridge.ts";
 
 export type WebViewInstance = WebView<object>;
 
@@ -26,6 +40,8 @@ export function useWebShellController() {
 
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
+  const bundledShellOrigin = useAppStore((s) => s.bundledShellOrigin);
+  const setBundledShellOrigin = useAppStore((s) => s.setBundledShellOrigin);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const webSurfaceBg = useAppStore((s) => s.webSurfaceBg);
   const webSurfaceIsDark = useAppStore((s) => s.webSurfaceIsDark);
@@ -90,6 +106,23 @@ export function useWebShellController() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    void hasBundledWebDist()
+      .then((available) => {
+        if (!active) return;
+        setBundledShellOrigin(available ? resolveOfflineShellOrigin(Platform.OS) : null);
+      })
+      .catch(() => {
+        if (active) {
+          setBundledShellOrigin(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [setBundledShellOrigin]);
+
+  useEffect(() => {
     if (connection.status !== "booting" && connection.status !== "connected") {
       router.replace("/connect");
     }
@@ -123,6 +156,19 @@ export function useWebShellController() {
   const connectedToken = connected?.token;
   const connectedBaseUrl = connected?.baseUrl;
 
+  const shellEntry = useMemo(
+    () =>
+      connectedBaseUrl
+        ? resolveWebViewShellEntry({
+            serverBaseUrl: connectedBaseUrl,
+            platform: Platform.OS,
+            bundledShellOrigin,
+            initialPath: shellUi.initialPath,
+          })
+        : null,
+    [connectedBaseUrl, bundledShellOrigin, shellUi.initialPath],
+  );
+
   const bootstrapScript = useMemo(() => {
     if (!connectedAuthMode) return "";
     return buildWebShellBootstrapScript({
@@ -130,17 +176,40 @@ export function useWebShellController() {
       token: connectedToken,
       platform: Platform.OS,
       locale,
+      enableNativeRpcBridge: shellEntry?.isBundledOffline ?? false,
+      offlineShellOrigin: shellEntry?.bundledOrigin ?? null,
     });
-  }, [connectedAuthMode, connectedToken, locale]);
+  }, [
+    connectedAuthMode,
+    connectedToken,
+    locale,
+    shellEntry?.isBundledOffline,
+    shellEntry?.bundledOrigin,
+  ]);
 
-  const targetUrl = useMemo(
-    () => (connectedBaseUrl ? resolveShellRouteUrl(connectedBaseUrl, shellUi.initialPath) : null),
-    [connectedBaseUrl, shellUi.initialPath],
-  );
+  const targetUrl = shellEntry?.uri ?? null;
 
   const handleWebMessage = useCallback(
     async (event: WebViewMessageEvent): Promise<void> => {
       try {
+        if (isWebViewBridgeRequest(event.nativeEvent.data)) {
+          const bridgeResponse = await handleWebViewBridgeRequest(event.nativeEvent.data, {
+            transport: createActiveMobileNativeTransport(),
+            getStores: getActiveMobileSyncStores,
+            onOutboxChanged: async () => {
+              await refreshPendingMutationCount();
+            },
+          });
+          if (bridgeResponse && webViewRef.current) {
+            const safeDetail = JSON.stringify(bridgeResponse)
+              .replace(/</g, "\\u003c")
+              .replace(/>/g, "\\u003e");
+            webViewRef.current.injectJavaScript(
+              `window.dispatchEvent(new CustomEvent("inkade:mobile-bridge-response", { detail: ${safeDetail} })); true;`,
+            );
+          }
+          return;
+        }
         await handleMobileWebShellMessage(event.nativeEvent.data, {
           onReady: () => {
             setLoadState((prev) => ({ ...prev, webReady: true, webError: null }));
@@ -229,9 +298,12 @@ export function useWebShellController() {
     }
   }, [connected, loadState.retrying, t]);
 
+  const isBundledOffline = shellEntry?.isBundledOffline ?? false;
+  const bundledOrigin = shellEntry?.bundledOrigin ?? null;
+
   const fallbackView = resolveWebFallbackViewState(
     loadState.webError,
-    isOnline,
+    isOnline || isBundledOffline,
     loadState.webReady,
     t("mobile.offline.bannerOffline"),
   );
@@ -239,6 +311,8 @@ export function useWebShellController() {
   return {
     connected,
     targetUrl,
+    isBundledOffline,
+    bundledOrigin,
     bootstrapScript,
     effectiveIsDark,
     effectiveBg,

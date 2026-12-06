@@ -20,6 +20,8 @@ export default function WebWorkspaceScreen(): React.ReactElement {
   const {
     connected,
     targetUrl,
+    isBundledOffline,
+    bundledOrigin,
     bootstrapScript,
     effectiveIsDark,
     effectiveBg,
@@ -58,11 +60,11 @@ export default function WebWorkspaceScreen(): React.ReactElement {
 
       <View style={styles.webWrap}>
         <WebView<object>
-          key={`${connected.baseUrl}:${reloadNonce}`}
+          key={`${bundledOrigin ?? connected.baseUrl}:${reloadNonce}`}
           ref={webViewRef}
           source={{
             uri: targetUrl,
-            ...(connected.authMode === "token" && connected.token
+            ...(!isBundledOffline && connected.authMode === "token" && connected.token
               ? { headers: { Authorization: `Bearer ${connected.token}` } }
               : {}),
           }}
@@ -81,7 +83,9 @@ export default function WebWorkspaceScreen(): React.ReactElement {
           startInLoadingState
           onNavigationStateChange={(navState) => setCanGoBack(navState.canGoBack)}
           onShouldStartLoadWithRequest={(req) => {
-            const policy = classifyWebViewNavigation(req.url, connected.baseUrl);
+            const policy = classifyWebViewNavigation(req.url, connected.baseUrl, {
+              bundledOrigin,
+            });
             if (policy === "allow_in_webview") return true;
             if (policy === "open_external") {
               void Linking.openURL(req.url).catch(() => { /* unsupported external URL scheme */ });

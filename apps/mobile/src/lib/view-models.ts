@@ -1,6 +1,7 @@
-import type { Space, SpaceId } from "@inkade/core";
+import type { Space, SpaceId, SyncMutationOp } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import type { OfflineQueuedMutation } from "@inkade/sdk/offline";
+import type { DeadLetterRecord } from "@inkade/sync-engine";
+import type { MobileFetchStatus } from "../api/native-http-bridge.ts";
 import type { MobileToastItem } from "../store/app-store.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
 
@@ -105,35 +106,61 @@ export function formatPrincipalDisplayName(
 export interface DeadLetterItemViewModel {
   readonly id: string;
   readonly title: string;
-  readonly kind: OfflineQueuedMutation["kind"];
+  readonly kind: SyncMutationOp["kind"];
   readonly errorText: string;
 }
 
-function summarizeMutationTitle(mutation: OfflineQueuedMutation): string {
-  switch (mutation.kind) {
-    case "create_document":
-      return mutation.input.title?.trim() || mutation.id;
-    case "update_document":
-      return mutation.input.title ?? mutation.documentId;
-    case "daily_append":
-      return `Daily · ${mutation.date}`;
-    case "batch_outline":
-      return mutation.documentId;
+function summarizeMutationTitle(record: DeadLetterRecord): string {
+  const { op } = record;
+  switch (op.kind) {
+    case "document.create":
+      return op.input.title?.trim() || op.entityId;
+    case "daily.append":
+      return `Daily · ${op.date}`;
+    default:
+      return op.entityId;
   }
 }
 
 export function formatDeadLetterItemViewModel(
-  item: OfflineQueuedMutation,
+  item: DeadLetterRecord,
   unknownErrorLabel: string,
 ): DeadLetterItemViewModel {
-  const statusPrefix =
-    item.lastError?.status !== undefined ? `HTTP ${item.lastError.status} · ` : "";
+  const codePrefix = item.errorCode ? `${item.errorCode} · ` : "";
   return {
-    id: item.id,
+    id: item.mutationId,
     title: summarizeMutationTitle(item),
-    kind: item.kind,
-    errorText: `${statusPrefix}${item.lastError?.message ?? unknownErrorLabel}`,
+    kind: item.op.kind,
+    errorText: `${codePrefix}${item.errorMessage || unknownErrorLabel}`,
   };
+}
+
+export type FetchStatusTranslationKey =
+  | "sync.statusIdle"
+  | "sync.statusSyncing"
+  | "sync.statusOffline"
+  | "sync.statusSessionExpired"
+  | "sync.statusRevoked";
+
+/**
+ * Maps `MobileFetchStatus` to an existing `@inkade/i18n` status label key.
+ */
+export function resolveFetchStatusTranslationKey(
+  status: MobileFetchStatus,
+): FetchStatusTranslationKey {
+  switch (status) {
+    case "fetching":
+    case "retrying":
+      return "sync.statusSyncing";
+    case "offline_paused":
+      return "sync.statusOffline";
+    case "session_expired":
+      return "sync.statusSessionExpired";
+    case "revoked":
+      return "sync.statusRevoked";
+    case "idle":
+      return "sync.statusIdle";
+  }
 }
 
 export interface WebLoadError {

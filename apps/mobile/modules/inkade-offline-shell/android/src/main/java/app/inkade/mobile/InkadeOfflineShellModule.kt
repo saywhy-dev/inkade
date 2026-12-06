@@ -1,0 +1,307 @@
+package app.inkade.mobile
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.net.Uri
+import android.util.Base64
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import androidx.webkit.WebViewAssetLoader
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
+
+private const val OFFLINE_SHELL_ANDROID_HOST = "appassets.androidplatform.net"
+private val ATTACHMENT_DOWNLOAD_REGEX = Regex("^/api/v1/attachments/([A-Za-z0-9_-]+)/download$")
+
+private fun mimeTypeForPath(path: String): String {
+  val lower = path.lowercase()
+  return when {
+    lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html; charset=utf-8"
+    lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript; charset=utf-8"
+    lower.endsWith(".css") -> "text/css; charset=utf-8"
+    lower.endsWith(".json") || lower.endsWith(".webmanifest") -> "application/json; charset=utf-8"
+    lower.endsWith(".svg") -> "image/svg+xml"
+    lower.endsWith(".png") -> "image/png"
+    lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+    lower.endsWith(".webp") -> "image/webp"
+    lower.endsWith(".gif") -> "image/gif"
+    lower.endsWith(".ico") -> "image/x-icon"
+    lower.endsWith(".woff2") -> "font/woff2"
+    lower.endsWith(".woff") -> "font/woff"
+    lower.endsWith(".pdf") -> "application/pdf"
+    else -> "application/octet-stream"
+  }
+}
+
+private fun isAllowedOfflinePath(rawPath: String): Boolean {
+  if (rawPath.isEmpty() || rawPath.contains("\\") || rawPath.contains("\u0000")) {
+    return false
+  }
+  if (!rawPath.startsWith("/") || rawPath.startsWith("//")) {
+    return false
+  }
+  for (seg in rawPath.split('/')) {
+    val decoded = runCatching { URLDecoder.decode(seg, "UTF-8") }.getOrNull() ?: return false
+    val decodedTwice = runCatching { URLDecoder.decode(decoded, "UTF-8") }.getOrNull() ?: return false
+    if (
+      seg == "." || seg == ".." ||
+      decoded == "." || decoded == ".." ||
+      decodedTwice == "." || decodedTwice == ".." ||
+      decoded.contains('/') || decoded.contains('\\') ||
+      decodedTwice.contains('/') || decodedTwice.contains('\\')
+    ) {
+      return false
+    }
+  }
+  val decodedPath = runCatching { URLDecoder.decode(rawPath, "UTF-8") }.getOrElse { rawPath }
+  if (decodedPath == "/api" || decodedPath.startsWith("/api/")) {
+    return ATTACHMENT_DOWNLOAD_REGEX.matches(decodedPath)
+  }
+  return true
+}
+
+class InkadeOfflineAssetHandler(private val context: Context) {
+  @Volatile private var attachmentsDir: File? = null
+  @Volatile private var sqliteDbPath: String? = null
+
+  private val assetLoader = WebViewAssetLoader.Builder()
+    .setDomain(OFFLINE_SHELL_ANDROID_HOST)
+    .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(context))
+    .build()
+
+  fun configure(attachmentsDirPath: String?, sqliteDbPathValue: String?) {
+    if (!attachmentsDirPath.isNullOrBlank()) {
+      attachmentsDir = File(attachmentsDirPath)
+    }
+    if (!sqliteDbPathValue.isNullOrBlank()) {
+      sqliteDbPath = sqliteDbPathValue
+    }
+  }
+
+  fun hasBundledWebDist(): Boolean {
+    return runCatching {
+      context.assets.open("web-dist/index.html").use { true }
+    }.getOrDefault(false)
+  }
+
+  fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+    val url = request.url
+    if (url.scheme?.lowercase() != "https" || url.host?.lowercase() != OFFLINE_SHELL_ANDROID_HOST) {
+      return null
+    }
+
+    val method = request.method.uppercase()
+    if (method != "GET" && method != "HEAD") {
+      return buildErrorResponse(405, "Method Not Allowed", "Method Not Allowed")
+    }
+
+    val rawPath = url.path ?: "/index.html"
+    if (!isAllowedOfflinePath(rawPath)) {
+      return buildErrorResponse(403, "Forbidden", "Forbidden offline shell path")
+    }
+
+    val attachmentMatch = ATTACHMENT_DOWNLOAD_REGEX.matchEntire(rawPath)
+    if (attachmentMatch != null) {
+      val attachmentId = attachmentMatch.groupValues[1]
+      return serveAttachment(attachmentId, method == "HEAD")
+    }
+
+    val trimmed = if (rawPath == "/") "index.html" else rawPath.removePrefix("/")
+    val mappedUri = Uri.parse("https://$OFFLINE_SHELL_ANDROID_HOST/web-dist/$trimmed")
+    val direct = assetLoader.shouldInterceptRequest(mappedUri)
+    if (direct != null) {
+      return withHardenedHeaders(direct, mimeTypeForPath(trimmed), isIndex = trimmed == "index.html", headOnly = method == "HEAD")
+    }
+
+    val hasExtension = trimmed.substringAfterLast('/', "").contains('.')
+    if (hasExtension) {
+      return buildErrorResponse(404, "Not Found", "Static asset not found")
+    }
+
+    val fallbackUri = Uri.parse("https://$OFFLINE_SHELL_ANDROID_HOST/web-dist/index.html")
+    val indexResponse = assetLoader.shouldInterceptRequest(fallbackUri)
+      ?: return buildErrorResponse(404, "Not Found", "Bundled web-dist missing")
+    return withHardenedHeaders(indexResponse, "text/html; charset=utf-8", isIndex = true, headOnly = method == "HEAD")
+  }
+
+  private fun serveAttachment(attachmentId: String, headOnly: Boolean): WebResourceResponse {
+    val dir = attachmentsDir
+    if (dir != null) {
+      val canonicalRoot = dir.canonicalFile
+      val target = File(dir, attachmentId).canonicalFile
+      if (target.path.startsWith(canonicalRoot.path + File.separator) && target.isFile) {
+        val bytes = target.readBytes()
+        return buildAttachmentResponse("application/octet-stream", bytes, headOnly)
+      }
+    }
+
+    val dbPath = sqliteDbPath
+    if (!dbPath.isNullOrBlank()) {
+      val blob = readPendingBlobFromSqlite(dbPath, attachmentId)
+      if (blob != null) {
+        return buildAttachmentResponse(blob.first, blob.second, headOnly)
+      }
+    }
+
+    return buildErrorResponse(404, "Not Found", "Attachment not cached locally")
+  }
+
+  private fun readPendingBlobFromSqlite(dbPath: String, attachmentId: String): Pair<String, ByteArray>? {
+    return runCatching {
+      SQLiteDatabase.openDatabase(dbPath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery(
+          "SELECT mime_type, bytes_blob FROM local_pending_blobs WHERE attachment_id = ? LIMIT 1",
+          arrayOf(attachmentId)
+        ).use { cursor ->
+          if (!cursor.moveToFirst()) return@use null
+          val mimeType = cursor.getString(0) ?: "application/octet-stream"
+          val bytes = cursor.getBlob(1) ?: ByteArray(0)
+          Pair(mimeType, bytes)
+        }
+      }
+    }.getOrNull()
+  }
+
+  private fun withHardenedHeaders(
+    upstream: WebResourceResponse,
+    fallbackMime: String,
+    isIndex: Boolean,
+    headOnly: Boolean
+  ): WebResourceResponse {
+    val headers = (upstream.responseHeaders ?: emptyMap()).toMutableMap()
+    headers["X-Content-Type-Options"] = "nosniff"
+    headers["Cache-Control"] = if (isIndex) "no-cache" else "public, max-age=31536000, immutable"
+    val mime = (upstream.mimeType ?: fallbackMime).substringBefore(';').trim()
+    val encoding = upstream.encoding ?: "utf-8"
+    val bodyStream = if (headOnly) ByteArrayInputStream(ByteArray(0)) else upstream.data
+    return WebResourceResponse(mime, encoding, 200, "OK", headers, bodyStream)
+  }
+
+  private fun buildAttachmentResponse(mimeType: String, bytes: ByteArray, headOnly: Boolean): WebResourceResponse {
+    val headers = mapOf(
+      "X-Content-Type-Options" to "nosniff",
+      "Content-Security-Policy" to "default-src 'none'; sandbox",
+      "Cache-Control" to "no-store",
+      "Content-Length" to bytes.size.toString()
+    )
+    val baseMime = mimeType.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
+    val bodyStream = ByteArrayInputStream(if (headOnly) ByteArray(0) else bytes)
+    return WebResourceResponse(baseMime, null, 200, "OK", headers, bodyStream)
+  }
+
+  private fun buildErrorResponse(status: Int, reason: String, message: String): WebResourceResponse {
+    val bytes = message.toByteArray(Charsets.UTF_8)
+    val headers = mapOf(
+      "X-Content-Type-Options" to "nosniff",
+      "Content-Security-Policy" to "default-src 'none'; sandbox",
+      "Cache-Control" to "no-store"
+    )
+    return WebResourceResponse("text/plain", "utf-8", status, reason, headers, ByteArrayInputStream(bytes))
+  }
+}
+
+class InkadeOfflineShellModule : Module() {
+  @Volatile private var assetHandler: InkadeOfflineAssetHandler? = null
+  private val sharedHttpClient: OkHttpClient by lazy { OkHttpClient() }
+
+  private fun getOrCreateHandler(): InkadeOfflineAssetHandler {
+    val current = assetHandler
+    if (current != null) return current
+    val ctx = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
+    return InkadeOfflineAssetHandler(ctx.applicationContext).also { assetHandler = it }
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("InkadeOfflineShellModule")
+
+    AsyncFunction("hasBundledWebDist") {
+      getOrCreateHandler().hasBundledWebDist()
+    }
+
+    AsyncFunction("configure") { config: Map<String, Any?> ->
+      getOrCreateHandler().configure(
+        config["attachmentsDir"] as? String,
+        config["sqliteDbPath"] as? String
+      )
+    }
+
+    AsyncFunction("performHttpRequest") { input: Map<String, Any?>, promise: Promise ->
+      val url = input["url"] as? String
+      if (url.isNullOrBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+        promise.reject("ERR_INVALID_URL", "Expected http:// or https:// URL", null)
+        return@AsyncFunction
+      }
+
+      val method = (input["method"] as? String ?: "GET").uppercase()
+      val timeoutMs = ((input["timeoutMs"] as? Number)?.toLong() ?: 8000L).coerceAtLeast(1000L)
+      val rawHeaders = input["headers"] as? Map<*, *>
+      val headerMap = buildMap<String, String> {
+        rawHeaders?.forEach { (k, v) ->
+          if (k is String && v is String) put(k, v)
+        }
+      }
+
+      val bodyBase64 = input["bodyBase64"] as? String
+      val requestBody = if (!bodyBase64.isNullOrEmpty()) {
+        val decoded = runCatching { Base64.decode(bodyBase64, Base64.DEFAULT) }.getOrNull()
+        if (decoded == null) {
+          promise.reject("ERR_INVALID_BODY", "Invalid base64 request body", null)
+          return@AsyncFunction
+        }
+        val contentType = headerMap.entries
+          .firstOrNull { it.key.equals("content-type", ignoreCase = true) }
+          ?.value
+          ?.toMediaTypeOrNull()
+        decoded.toRequestBody(contentType)
+      } else if (method == "POST" || method == "PUT" || method == "PATCH") {
+        ByteArray(0).toRequestBody(null)
+      } else {
+        null
+      }
+
+      val client = sharedHttpClient.newBuilder()
+        .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+        .build()
+
+      val req = Request.Builder()
+        .url(url)
+        .headers(headerMap.toHeaders())
+        .method(method, requestBody)
+        .build()
+
+      Thread {
+        try {
+          client.newCall(req).execute().use { resp ->
+            val respBytes = resp.body?.bytes() ?: ByteArray(0)
+            val respHeaders = buildMap<String, String> {
+              for (i in 0 until resp.headers.size) {
+                put(resp.headers.name(i).lowercase(), resp.headers.value(i))
+              }
+            }
+            promise.resolve(
+              mapOf(
+                "status" to resp.code,
+                "headers" to respHeaders,
+                "bodyBase64" to Base64.encodeToString(respBytes, Base64.NO_WRAP)
+              )
+            )
+          }
+        } catch (err: Throwable) {
+          promise.reject("ERR_NETWORK", err.message ?: "Native HTTP request failed", err)
+        }
+      }.start()
+    }
+  }
+}
