@@ -63,6 +63,10 @@ export interface CreateInkadeAppOptions {
   readonly sandboxOrigin?: string | undefined;
   readonly sandboxSameSite?: boolean | undefined;
   readonly sandboxAllowedNetworkOrigins?: readonly string[] | undefined;
+  readonly useInlineMigrations?: boolean | undefined;
+  readonly backupBeforeMigration?: boolean | undefined;
+  readonly sidecarSecret?: string | undefined;
+  readonly onShutdownRequest?: (() => void) | undefined;
   readonly now?: (() => number) | undefined;
 }
 

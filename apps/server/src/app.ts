@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -23,7 +24,11 @@ import {
   isAllowedCorsOrigin,
   isSameWebSocketOrigin,
 } from "./auth/origin-policy.ts";
-import { createPrincipalMiddleware } from "./auth/principal.ts";
+import {
+  createPrincipalMiddleware,
+  parseBearerHeader,
+  resolvePrincipalContextFromRequest,
+} from "./auth/principal.ts";
 import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
@@ -34,6 +39,10 @@ import {
   type BunWebSocketUpgradeServer,
 } from "./realtime/yjs-sync.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import {
+  constantTimeSecretMatch,
+  registerInternalShutdownRoutes,
+} from "./routes/internal-shutdown.ts";
 import {
   createSandboxIsolationMiddleware,
   registerSandboxHostRoutes,
@@ -51,6 +60,7 @@ export interface InkadeAppFetch {
 
 export interface InkadeAppInstance {
   readonly app: Hono<InkadeAppEnv>;
+  readonly sqlite: Database;
   readonly repos: InkadeRepositories;
   readonly auth: InkadeAuth;
   readonly sseHub: SseHub;
@@ -104,8 +114,19 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     );
   }
 
+  const sidecarSecret =
+    options.sidecarSecret === undefined ? undefined : options.sidecarSecret.trim();
+  if (sidecarSecret !== undefined && sidecarSecret.length === 0) {
+    throw new Error("sidecarSecret must be a non-empty string when configured");
+  }
+
   const ownsSqlite = options.dbBundle === undefined;
-  const bundle = options.dbBundle ?? createSqliteDatabase(dbPath);
+  const bundle =
+    options.dbBundle ??
+    createSqliteDatabase(dbPath, {
+      useInlineMigrations: options.useInlineMigrations,
+      backupBeforeMigration: options.backupBeforeMigration,
+    });
   const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
 
   const auth = createInkadeAuth({
@@ -241,6 +262,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       "X-Inkade-Host",
       "X-Inkade-Mcp-Ui",
       "X-Inkade-Session-Id",
+      "X-Inkade-Sidecar-Secret",
       "X-Inkade-Workspace",
     ],
     exposeHeaders: ["Mcp-Session-Id"],
@@ -320,6 +342,66 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     await ready;
     await next();
   });
+
+  if (sidecarSecret) {
+    app.use("*", async (c, next) => {
+      if (c.req.method.toUpperCase() === "OPTIONS") {
+        await next();
+        return;
+      }
+
+      const rawPath = c.req.path;
+      const reqPath =
+        configuredBasePath &&
+        (rawPath === configuredBasePath || rawPath.startsWith(`${configuredBasePath}/`))
+          ? rawPath.slice(configuredBasePath.length) || "/"
+          : rawPath;
+
+      const isProtectedSidecarSurface =
+        reqPath === "/api/v1" ||
+        reqPath.startsWith("/api/v1/") ||
+        reqPath === "/mcp" ||
+        reqPath.startsWith("/mcp/");
+
+      if (!isProtectedSidecarSurface) {
+        await next();
+        return;
+      }
+
+      if (c.req.method.toUpperCase() === "GET" && reqPath === "/api/v1/health") {
+        await next();
+        return;
+      }
+
+      const providedSecret = c.req.header("x-inkade-sidecar-secret");
+      if (providedSecret && constantTimeSecretMatch(providedSecret, sidecarSecret)) {
+        await next();
+        return;
+      }
+
+      const bearerToken = parseBearerHeader(c.req.header("authorization"));
+      if (bearerToken !== null) {
+        await resolvePrincipalContextFromRequest(c.req.raw, principalDeps);
+        await next();
+        return;
+      }
+
+      return c.json(
+        {
+          error: {
+            code: "FORBIDDEN",
+            message: "Missing or invalid X-Inkade-Sidecar-Secret header for local sidecar access",
+          },
+        },
+        403,
+      );
+    });
+
+    registerInternalShutdownRoutes(app, {
+      sidecarSecret,
+      onShutdownRequest: options.onShutdownRequest,
+    });
+  }
 
   // Guard public sign-up once an owner exists unless INKADE_ALLOW_SIGNUP=true.
   app.post("/api/auth/sign-up/*", async (c, next) => {
@@ -417,6 +499,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   return {
     app,
+    sqlite: bundle.sqlite,
     repos,
     auth,
     sseHub,
