@@ -9,7 +9,7 @@ Isolated inside `*.sandbox.localhost` with Zero Cookie Access, strict CSP header
 
 ```inkade-artifact
 id: {{ARTIFACT_ID}}
-title: Latency & Scope Isolation Budget Simulator
+title: Scope & Latency Sandbox Simulator
 kind: interactive_simulator
 height: 212
 fallbackMarkdown: |

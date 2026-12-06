@@ -27,6 +27,14 @@ interface ShowcaseManifest {
   readonly bridgeSessions: ReadonlyArray<{ readonly harnessName: "claude-code" | "codex"; readonly adeKind: "claude-code" | "codex"; readonly externalThreadId: string; readonly capabilities: { readonly wake: boolean; readonly nudge: boolean; readonly monitor: boolean } }>;
   readonly documents: ReadonlyArray<{ readonly key: string; readonly spaceKey: string; readonly kind: DocumentKind; readonly title: string; readonly tags: string[]; readonly pinned?: boolean; readonly sourceUrl?: string; readonly contentLines: readonly string[] }>;
   readonly heroHighlights: ReadonlyArray<{ readonly quote: string; readonly color: "amber" | "emerald"; readonly noteMarkdown: string; readonly commentMarkdown?: string }>;
+  readonly heroBindings?: ReadonlyArray<{
+    readonly adeKind: "claude-code" | "codex";
+    readonly externalThreadId: string;
+    readonly title: string;
+    readonly status: "completed" | "running";
+    readonly selectionAnchor?: { readonly quote: string };
+    readonly lastSummary: string;
+  }>;
   readonly dailySections: ReadonlyArray<{
     readonly heading: string;
     readonly items: ReadonlyArray<{
@@ -69,6 +77,29 @@ async function ensureDocument(
   return created;
 }
 
+async function ensureHeroBindings(
+  client: InkadeClient,
+  documentId: DocumentSummary["id"],
+  bindings: ShowcaseManifest["heroBindings"],
+): Promise<void> {
+  if (!bindings || bindings.length === 0) return;
+  const existing = await client.threadBindings.list({ documentId });
+  const existingExternalIds = new Set(existing.map((b) => b.externalThreadId));
+  for (const spec of bindings) {
+    if (existingExternalIds.has(spec.externalThreadId)) continue;
+    await client.threadBindings.upsert({
+      documentId,
+      adeKind: spec.adeKind,
+      externalThreadId: spec.externalThreadId,
+      title: spec.title,
+      status: spec.status,
+      ...(spec.selectionAnchor ? { selectionAnchor: spec.selectionAnchor } : {}),
+      lastSummary: spec.lastSummary,
+      unreadResult: false,
+    });
+  }
+}
+
 async function seedHeroDoc(
   client: InkadeClient,
   existingDocs: DocumentSummary[],
@@ -78,7 +109,10 @@ async function seedHeroDoc(
 ): Promise<DocumentSummary> {
   const title = "Dual-Origin Agent Workspace Architecture";
   let heroDoc = existingDocs.find((d) => d.title === title);
-  if (heroDoc && (await client.artifacts.list(heroDoc.id)).length > 0) return heroDoc;
+  if (heroDoc && (await client.artifacts.list(heroDoc.id)).length > 0) {
+    await ensureHeroBindings(client, heroDoc.id, manifest.heroBindings);
+    return heroDoc;
+  }
 
   heroDoc = await ensureDocument(client, existingDocs, {
     spaceId,
@@ -92,7 +126,7 @@ async function seedHeroDoc(
   const artifactHtml = readFileSync(join(FIXTURES_DIR, "sandbox-simulator.html"), "utf8");
   const heroTemplate = readFileSync(join(FIXTURES_DIR, "hero-architecture.md"), "utf8");
   const artRes = await client.artifacts.create(fullDoc.id, {
-    title: "Latency & Scope Isolation Budget Simulator",
+    title: "Scope & Latency Sandbox Simulator",
     htmlSource: artifactHtml,
     heightPx: 212,
     capabilities: { theme: true, sources: true, comment: true, network: "none" },
@@ -110,6 +144,7 @@ async function seedHeroDoc(
     const hl = await client.highlights.create(updated.id, { quote: hlSpec.quote, color: hlSpec.color, noteMarkdown: hlSpec.noteMarkdown });
     if (hlSpec.commentMarkdown) await client.highlights.addComment(hl.id, { bodyMarkdown: hlSpec.commentMarkdown });
   }
+  await ensureHeroBindings(client, updated.id, manifest.heroBindings);
   return updated;
 }
 

@@ -77,18 +77,18 @@
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     align-items: end;
-    gap: 8px;
-    height: 38px;
-    padding: 5px 10px;
+    gap: 10px;
+    height: 68px;
+    padding: 8px 12px 6px;
     border-radius: 10px;
     border: 1px solid var(--inkade-border, rgba(0,0,0,0.08));
     background: var(--inkade-code-bg, #fafafa);
   }
-  .bar-col { display: flex; flex-direction: column; align-items: center; gap: 2px; height: 100%; justify-content: flex-end; }
-  .bar { width: 100%; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #3b82f6, #1d4ed8); transition: height 160ms ease; }
+  .bar-col { display: flex; flex-direction: column; align-items: center; gap: 3px; height: 100%; justify-content: flex-end; }
+  .bar { width: 100%; border-radius: 5px 5px 2px 2px; background: linear-gradient(180deg, #6366f1, #3b82f6); transition: height 160ms ease; }
   .bar-lbl { font-size: 10px; color: var(--inkade-muted, #6b6f76); font-variant-numeric: tabular-nums; }
   .foot {
-    margin-top: 6px;
+    margin-top: 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -96,11 +96,11 @@
     color: var(--inkade-muted, #6b6f76);
   }
   button {
-    padding: 5px 11px;
+    padding: 5px 12px;
     border-radius: 7px;
-    border: 1px solid var(--inkade-border, rgba(0,0,0,0.14));
-    background: var(--inkade-accent, #171717);
-    color: var(--inkade-bg, #ffffff);
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    background: #4f46e5;
+    color: #ffffff;
     font-size: 11px;
     font-weight: 600;
     cursor: pointer;
@@ -160,8 +160,8 @@
         ftsLatency.textContent = String(7 + Math.round(n * 0.7)) + " ms";
         wakeRate.textContent = String(Math.min(20, n * 2 + 2)) + " req/m";
 
-        var heights = [38, 52, 44, 68, 76, 92].map(function(base, idx) {
-          return Math.min(100, Math.max(18, Math.round(base * (0.45 + n / 18) - idx * 2)));
+        var heights = [28, 44, 38, 62, 78, 96].map(function(base, idx) {
+          return Math.min(100, Math.max(20, Math.round(base * (0.58 + n / 16) - idx * 1.5)));
         });
         var labels = ["1k", "5k", "10k", "25k", "50k", "100k"];
         barsEl.innerHTML = heights.map(function(h, idx) {

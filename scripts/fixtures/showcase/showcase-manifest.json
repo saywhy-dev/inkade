@@ -12,10 +12,22 @@
       "capabilities": { "wake": true, "nudge": false, "monitor": true }
     },
     {
+      "harnessName": "claude-code",
+      "adeKind": "claude-code",
+      "externalThreadId": "claude_code_scope_audit_04",
+      "capabilities": { "wake": true, "nudge": true, "monitor": true }
+    },
+    {
       "harnessName": "codex",
       "adeKind": "codex",
       "externalThreadId": "codex_proxy_audit_02",
       "capabilities": { "wake": true, "nudge": true, "monitor": false }
+    },
+    {
+      "harnessName": "codex",
+      "adeKind": "codex",
+      "externalThreadId": "codex_sandbox_audit_03",
+      "capabilities": { "wake": true, "nudge": true, "monitor": true }
     }
   ],
   "documents": [
@@ -101,7 +113,7 @@
         "",
         "Related: [[Dual-Origin Agent Workspace Architecture]], [[Agent Wake & Coalescing Protocol]], [[Release v1.0 Readiness]].",
         "",
-        "<!-- notes: Remind viewers that <!-- notes: ... --> blocks stay isolated inside the Presenter drawer and never appear in DOCX exports. -->"
+        "<!-- notes: Remind viewers that speaker note blocks stay isolated inside the Presenter drawer and never appear in DOCX exports. -->"
       ]
     },
     {
@@ -169,6 +181,28 @@
       "quote": "dual-origin Artifact sandboxes",
       "color": "emerald",
       "noteMarkdown": "Map `*.sandbox.dev` subdomains to the single container in reverse-proxy setups."
+    }
+  ],
+  "heroBindings": [
+    {
+      "adeKind": "codex",
+      "externalThreadId": "codex_sandbox_audit_03",
+      "title": "Codex · Interactive Sandbox Benchmark",
+      "status": "completed",
+      "selectionAnchor": {
+        "quote": "dual-origin Artifact sandboxes"
+      },
+      "lastSummary": "Verified 11 ms P95 FTS5 latency under 6 concurrent agents and attached the live telemetry simulator."
+    },
+    {
+      "adeKind": "claude-code",
+      "externalThreadId": "claude_code_scope_audit_04",
+      "title": "Claude Code · Scope Pushdown & CSP Audit",
+      "status": "running",
+      "selectionAnchor": {
+        "quote": "SQL-enforced MCP scope boundaries"
+      },
+      "lastSummary": "Auditing SQLite FTS5 scope pushdown and `*.sandbox` zero-cookie CSP headers across `/mcp` tool calls."
     }
   ],
   "dailySections": [

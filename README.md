@@ -1,30 +1,36 @@
 <div align="center">
 
+<img src="./apps/web/public/icon.svg" width="68" height="68" alt="Inkade" />
+
 <h1>Inkade</h1>
 
-<p><strong>Local-first, MIT-licensed knowledge hub built for humans and autonomous coding agents.</strong></p>
+<p><strong>The open-source knowledge hub built for humans and autonomous coding agents.</strong></p>
 
-<p>
-  <a href="./README.md"><strong>English</strong></a>
-  &nbsp;·&nbsp;
-  <a href="./README.zh-CN.md">简体中文</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/ARCHITECTURE.md">Architecture</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/DEPLOYMENT.md">Deployment Guide</a>
-  &nbsp;·&nbsp;
-  <a href="./docs/INTEGRATION-GUIDE.md">Integration Guide</a>
-  &nbsp;·&nbsp;
-  <a href="./SECURITY.md">Security</a>
-</p>
+<p>Write long-form articles &amp; daily outlines, connect Claude Code / Cursor / Codex with server-enforced permissions, and review live interactive sandboxes — 100% self-hosted &amp; MIT.</p>
 
 <p>
   <a href="https://github.com/saywhy-dev/inkade/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/saywhy-dev/inkade/actions/workflows/ci.yml/badge.svg" /></a>
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" />
-  <img alt="TypeScript Strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6.svg" />
-  <img alt="MCP V2 Streamable HTTP" src="https://img.shields.io/badge/MCP%20V2-36%20Tools%20%2B%20Resources-10b981.svg" />
-  <img alt="Dual Engine: Outline + Markdown" src="https://img.shields.io/badge/Engines-Outline%20%2B%20Markdown-171717.svg" />
-  <img alt="SQLite WAL + FTS5" src="https://img.shields.io/badge/Storage-SQLite%20WAL%20%2B%20FTS5-0f766e.svg" />
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
+  <img alt="MCP V2: 36 Tools" src="https://img.shields.io/badge/MCP%20V2-36%20Tools%20%2B%20Resources-10b981?style=flat-square" />
+  <img alt="Self-Hosted SQLite" src="https://img.shields.io/badge/Self--Hosted-SQLite%20WAL%20%2B%20FTS5-0f766e?style=flat-square" />
+</p>
+
+<p>
+  <strong>English</strong>
+  &nbsp;·&nbsp;
+  <a href="./README.zh-CN.md">简体中文</a>
+  &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a>
+  &nbsp;·&nbsp;
+  <a href="#feature-showcase">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#connect-any-mcp-agent">Connect AI</a>
+  &nbsp;·&nbsp;
+  <a href="#multi-surface-ecosystem">Ecosystem</a>
+  &nbsp;·&nbsp;
+  <a href="#comparison">Comparison</a>
+  &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a>
 </p>
 
 <br />
@@ -32,8 +38,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/showcase/hero-article-sandbox-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/showcase/hero-article-sandbox-light.png" />
-  <img alt="Inkade Document Studio with Dual-Origin Interactive Sandbox Artifact and Marginalia Review Threads" src="./docs/assets/showcase/hero-article-sandbox-light.png" width="100%" />
+  <img alt="Inkade 3-Pane Workspace: Spaces navigation, Article Studio with Dual-Origin Interactive Sandbox, and live Agent Threads Inspector" src="./docs/assets/showcase/hero-article-sandbox-light.png" width="100%" />
 </picture>
+
+<sub><em>3-pane workspace (auto-adapts to GitHub Light/Dark): Left Spaces &amp; Pinned · Center Article Studio with cookie-stripped Interactive Sandbox · Right Inspector with live Claude Code &amp; Codex threads.</em></sub>
 
 </div>
 
@@ -41,175 +49,56 @@
 
 ## Why Inkade?
 
-AI-assisted research and engineering workflows currently live in two disconnected worlds:
+AI-assisted research and engineering work is split between IDE scratchpads locked to one vendor and traditional note apps that treat AI as an unmanaged file dump. **Inkade** bridges both in a single self-hosted, **100% MIT** workspace:
 
-- **Built-in IDE / ADE scratchpads** sit close to coding sessions, but trap knowledge inside one proprietary host without web clipping, structured long-form reading, task scheduling, or cross-agent memory.
-- **Traditional note apps** (Notion, Obsidian, Logseq, Outline, Memos) either carry restrictive licenses (AGPL/BSL/proprietary) or treat AI as a passive file dump without node-stable thread bindings, SQL-enforced permission boundaries, reversible agent ledgers, or isolated interactive Artifacts.
-
-**Inkade** closes that gap with a **100% permissive (MIT)** TypeScript stack built around **universal knowledge primitives** and **host-neutral open protocols**:
-
-1. **Dual-Engine Content Model**: A **node-stable Daily Outliner** (`fractional-indexing`) + **canonical Markdown Articles & Web Clips** (`remark` AST section patches, revision snapshots, and inline Track Changes) so human and agent edits never clobber each other or break thread references.
-2. **Server-Enforced Scoped Security**: Least-privilege `TokenScope` rules (`spaceIds` inheritance, `tagAllowlist`, `allowedKinds`, `permission`, `denyHardDelete: true`) enforced identically across REST, **Streamable HTTP `/mcp`**, SQLite FTS5 pushdown, SSE streams, Embed channels, and bounded-frame Yjs WebSocket sync — paired with a reversible **Quiet Autonomy Audit Ledger (`rollbackBatch`)**.
-3. **Host-Neutral Collaboration & Interactive Sandboxes**: Native **MCP V2** (36 high-cohesion tools across 7 toolsets / 4 profiles + projected Resources), `?embed=1` iframe bridge (`inkade.embed.v1`), zero-DOM `@inkade/sdk/react`, and **Dual-Origin Interactive Artifacts** rendered inside cookie-stripped sandbox subdomains synced live with your workspace Light/Dark theme.
-4. **Customizable Calm UI**: Built on Control UI + Base UI + Tailwind v4 and a switchable semantic icon engine featuring **10 pure-CSS skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`), **5 open-licensed icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` with skin-linked `Auto` defaults and manual overrides), and full `en-US` / `zh-CN` i18n parity.
-
----
-
-## Feature Showcase
-
-### 1. Document Studio, Dual-Origin Interactive Artifacts & Batch Marginalia
-Read and co-author long-form research in a calm studio featuring flicker-free lazy drafts (`/docs/new`), split-pane editing, inline metadata strip, a 3-tab right-rail Inspector (`Properties` · `Relations` · `Activity`), inline Track Changes diffing, and PDF viewer/annotations. Agents can publish interactive HTML/JS simulators and telemetry widgets inside **`*.sandbox` cookie-stripped origins** with strict CSP, live theme sync, and `sources` provenance — alongside batch Marginalia review threads that dispatch anchored feedback back to bound agent sessions.
-
-<details>
-<summary>View Dark Mode Interactive Sandbox & Marginalia Screenshot</summary>
-<br />
-<img alt="Inkade Dark Mode Interactive Sandbox Artifact and Marginalia" src="./docs/assets/showcase/hero-article-sandbox-dark.png" width="100%" />
-</details>
-
----
-
-### 2. Daily Outliner, Live ADE Thread Bindings & Focus Rail
-Organize daily priorities on a stable `nodeId` tree with the companion **Focus Rail**, pull-based contextual related surfacing, and voice-to-skeleton quick capture. Dispatch any outline node directly to external agents (**Claude Code**, **Cursor**, **Codex**, **Antigravity**, **GitHub Copilot**, **OpenCode**, **Pi**, **BB / Paseo**, or any custom slug), track live status pills (`Running` / `Done` / `Waiting`), and receive structured conclusions back as child nodes without line-number drift.
-
-<img alt="Inkade Daily Outliner with Live ADE Thread Bindings and Focus Rail" src="./docs/assets/showcase/daily-outline-threads.png" width="100%" />
-
----
-
-### 3. Structured Library PowerTable, Typed Space Properties & Multi-View Knowledge Base
-Browse any Space or the full workspace across **5 view modes**: **List**, **PowerTable** (TanStack Table with typed Space Property Schemas, inline editing, and footer aggregates), **Grid**, **Board**, and **Global Highlights Feed**. Embed live `inkade-view` query blocks directly inside articles, select multiple documents for strict **closed-book cited Ask AI** synthesis, save reusable filtered views, and run on-demand **Knowledge Health Audits**.
-
-<img alt="Inkade Library PowerTable with Typed Space Properties" src="./docs/assets/showcase/library-powertable.png" width="100%" />
-
----
-
-### 4. Unified Tasks: List, Kanban Board & FullCalendar Agenda
-Unify outline todos (`outline_nodes`) and Markdown `- [ ]` checkboxes (`document_tasks`) into one workspace with **List**, **Kanban Board** (grouped by **Schedule**: `Overdue`, `Today`, `Upcoming`, `Anytime` — or by **Priority**: `P1`–`P4`), and **Agenda** (FullCalendar timeline with read-only external ICS calendar subscriptions). Includes natural-language quick syntax, duration estimates, Saved Views, source document jump pills, and agent badges.
-
-<img alt="Inkade Unified Tasks Kanban Board" src="./docs/assets/showcase/tasks-kanban.png" width="100%" />
-
----
-
-### 5. Interactive WebGL Knowledge Graph
-Explore explicit `[[wikilink]]` edges, green cross-outline `Outline Mirror` links, and dashed `@orama/orama` hybrid semantic relationships on a Sigma WebGL canvas with instant filtering by Space, document kind, tag, and isolation state.
-
-<img alt="Inkade WebGL Knowledge Graph" src="./docs/assets/showcase/knowledge-graph.png" width="100%" />
-
----
-
-### 6. 16:9 Presentation Mode, DOCX Round-Trip & Public Digital Garden
-Turn any structured Markdown document (`---` slide separators) into a 16:9 presentation deck supporting GFM tables, Shiki syntax highlighting, Mermaid diagrams, and isolated `<!-- notes: ... -->` speaker cue drawers that stay excluded from pure-TypeScript `.docx` exports. Publish scoped read-only **Public Shares (`/share/$token`)** or structured **Digital Garden sites (`/site/$slug`)** with sanitized embedded views.
-
-<img alt="Inkade 16:9 Presentation Mode with Mermaid Topology and Speaker Notes" src="./docs/assets/showcase/presentation-mode.png" width="100%" />
-
----
-
-### 7. Connect AI (`/connect`), MCP V2 Guardrails & Token-Metered Context Packs
-Mint least-privilege tokens (`read` / `append` / `write` / `admin`) scoped by Space tree, tags, and document kind (`denyHardDelete: true` by default), copy ready-to-use MCP configs for **9 hosts** (`Claude Code`, `Cursor`, `Codex`, `Antigravity`, `GitHub Copilot`, `OpenCode`, `Pi`, `BB / Paseo`, and generic Streamable HTTP), assemble **transparent BPE token-budgeted Context Packs** exposed via `inkade://pack/{slug}`, and inspect companion CLI health (`inkade doctor`).
-
-<img alt="Inkade Connect AI, Scoped MCP Guardrails, and Host Presets" src="./docs/assets/showcase/connect-mcp-scopes.png" width="100%" />
-
----
-
-### 8. Composable Multi-Theme Engine, 10 Pure-CSS Skins & 5 Switchable Icon Packs
-Adapt Inkade's visual identity without breaking layout invariants or triggering reloads. Compose **10 switchable pure-CSS Control UI skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) and **5 open-licensed semantic icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` — 242 key-symmetric semantic glyphs, lazy-loaded non-default packs with `CacheFirst` caching, skin-linked `Auto` defaults, and manual overrides) independently with **4 surface modes** (`Light`, `Light Dimmed`, `Dark`, `Dark Dimmed`), **4 accent presets** (`Ink Indigo`, `Sage Forest`, `Terracotta`, `Mono Graphite`), warm **Sepia Paper** reading mode, and `Inset` / `Flush` shell styles — with live hover-and-arrow preview inside **Settings → Appearance (`/settings/appearance`)**.
-
-<img alt="Inkade 2x2 Multi-Skin & Auto Icon Pack Showcase: Modern Apple + Solar Duotone, Linear Dark + Lucide, Sketch + Phosphor, and Windows 98 + Pixelarticons" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
-
-<img alt="Inkade 5 Switchable Semantic Icon Packs & Live Hover Preview Showcase: Solar Linear, Solar Duotone, Lucide, Phosphor, and Pixelarticons" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
-
----
-
-## Comparison with Similar Open-Source Knowledge Hubs
-
-| Capability | **Inkade** | Outline / AFFiNE / Memos | Obsidian (Local Vault) |
-| :--- | :--- | :--- | :--- |
-| **Core License** | **100% MIT / Permissive** | BSL-1.1 / AGPL / Fair-Source (varies) | Proprietary app |
-| **Data Engines** | **Stable Outline Tree + Canonical Markdown** | Single block/JSON or Markdown model | Local Markdown files |
-| **Native MCP Server** | **Built-in Streamable HTTP `/mcp` (36 tools + toolsets + Resources)** | External community wrappers | Community plugins |
-| **Scope Enforcement** | **SQL-level pushdown (`spaceIds`, tags, kinds) + reversible ledger** | Often workspace-wide or prompt-based | Full vault filesystem access |
-| **Interactive Sandbox** | **Dual-origin cookie-stripped iframe + CSP + theme bridge** | None or same-origin | Limited local scripts |
-| **Agent Thread Sync** | **Node-bound `AdeThreadBinding` + wake coalescing + Context Packs** | Not native | Not native |
-| **Web Clipper** | **First-party MIT MV3 extension (Chrome / Edge / Firefox) + Referer-safe image mirroring** | Varies / partial | Community / proprietary |
-| **Theming & Skins** | **10 pure-CSS skins × 5 semantic icon packs (Auto sync) × 4 surfaces × 4 accents + live preview** | Light / Dark only | Community themes / CSS snippets |
-
----
-
-## Architecture Overview
-
-Inkade separates pure domain rules, repository ports, Hono transport handlers, and host-neutral UI modules across a strict-DAG Bun TypeScript monorepo:
-
-```text
-packages/core          Zero-IO domain schemas (Zod v4), TokenScope SQL predicates, MCP V2 SSOT (36 tools / 7 toolsets), AST & diffing
-packages/i18n          100% key-symmetric zh-CN & en-US catalogs enforced by ESLint & CI gate
-packages/clipper-core  Shared web extractor (defuddle + 8 site adapters) & Markdown/Liquid template engine
-packages/db            Drizzle SQLite (WAL + FTS5) behind 23 narrow Repository Ports + migrations (0000_init.sql .. 0004_universal_primitives.sql, 42 tables)
-packages/sdk           Typed client across 5 subpaths (./, ./offline, ./sync, ./embed, ./react)
-packages/ade-kit       Host-neutral project→Space routing, thread state sync & steering helpers
-packages/cli           Companion CLI (inkade mcp | hook | watch | profile | doctor)
-packages/ui            Control UI (Channel 3) + Base UI + Tailwind v4 + Solar Icons + 10 pure-CSS skins (@inkade/ui/primitives, 13 @inkade/ui/composites; zero core/sdk deps)
-packages/editor        5-layer DAG Tiptap/ProseMirror suite (/core, /article, /outline, /reader, /composer, /render), Shiki, Mermaid, KaTeX & PDF viewer
-
-apps/server            Single-process Hono API (19 REST domains + /mcp + SSE + bounded Yjs WS + Dual-Origin Sandbox Host; default :3456)
-apps/web               React 19 + Vite + TanStack Router/Query workspace, responsive PWA, /quick-capture, /share/$token & /site/$slug
-apps/clipper           MIT Manifest V3 Chrome/Edge/Firefox web clipper with W3C highlights, side panel & dynamic session DNR Referer mirroring
-apps/desktop           Tauri v2 light desktop shell + @inkade/desktop/bridge + global Quick Capture shortcut
-apps/mobile            Expo React Native thin shell + queue-only SQLite offline mutation sync
-```
+- **Humans and agents never overwrite each other**: Pairs a node-stable **Daily Outliner** with canonical **Markdown articles & web clips**, revision snapshots, and inline Track Changes — so live agent updates and human writing coexist cleanly.
+- **Real server-enforced permissions, not prompt-only trust**: Every agent token is scoped by Space tree, tags, document kind, and permission level (`deny hard delete` by default) enforced at the SQL query boundary across REST, `/mcp`, FTS5 search, SSE, and Yjs sync — backed by a 1-click batch rollback audit ledger.
+- **Host-neutral protocols & isolated interactive sandboxes**: Native **Streamable HTTP `/mcp`**, `?embed=1` iframe bridge, and headless React SDK work with any coding agent or IDE; agents can embed live HTML/JS simulators inside zero-cookie `*.sandbox` origins synced live with your workspace theme.
+- **Customizable calm UI, zero lock-in**: Switch across **10 pure-CSS skins × 5 open-licensed icon packs** (auto-matched with live hover preview), 4 surface modes, and full `en-US` / `zh-CN` parity — with zero AGPL, GPL, or BSL code anywhere in the dependency tree.
 
 ---
 
 ## Quick Start
 
-### Option A · Local Development (Bun)
+### 1. Self-Host with Docker Compose (Recommended)
 
-Prerequisites: [Bun `>= 1.3`](https://bun.sh)
-
-```bash
-git clone https://github.com/saywhy-dev/inkade.git
-cd inkade
-bun install
-```
-
-Run backend + frontend with hot reload:
+One container runs the API, native `/mcp`, SSE, Yjs WebSocket sync, Web PWA, Dual-Origin Sandbox host, and persistent SQLite WAL storage:
 
 ```bash
-# Terminal 1 — API, /mcp, SSE, Yjs WebSocket & Sandbox Host (http://localhost:3456)
-INKADE_LOCAL_AUTO_AUTH=true bun run dev:server
-
-# Terminal 2 — React + Vite Web Workspace (http://localhost:5173)
-bun run dev:web
-```
-
-> Never set `INKADE_LOCAL_AUTO_AUTH=true` on network-exposed hosts. Keep Better Auth enabled and set a strong `INKADE_AUTH_SECRET` in production.
-
-Optional: load reproducible demo workspace data (Spaces, interactive sandbox article, Daily outline with Codex/Claude bindings, Kanban tasks, and Knowledge Graph):
-
-```bash
-bun run scripts/seed-showcase.ts --url http://localhost:3456
-```
-
----
-
-### Option B · Single-Container Docker Compose (Recommended for Self-Hosting)
-
-The production `Dockerfile` builds the Web PWA and prunes unused monorepo/optional-peer modules from the Bun runtime layer automatically:
-
-```bash
+git clone https://github.com/saywhy-dev/inkade.git && cd inkade
 cp .env.example .env
-# Generate a strong secret and update INKADE_AUTH_SECRET + INKADE_BASE_URL in .env:
+# Generate a 32-byte secret and set INKADE_AUTH_SECRET + INKADE_BASE_URL in .env
 openssl rand -hex 32
 
 docker compose up -d --build
 curl -fsS http://127.0.0.1:3456/api/v1/health
 ```
 
-Visit your instance to create the **initial owner account** — public registration automatically locks afterward (`403 SIGNUP_DISABLED` unless `INKADE_ALLOW_SIGNUP=true` is explicitly set).
+Open your instance to create the **initial owner account** — public sign-up automatically locks afterward (`403 SIGNUP_DISABLED` unless `INKADE_ALLOW_SIGNUP=true`).
 
----
+### 2. Run Locally for Development (`Bun >= 1.3`)
 
-### Option C · Connect Any MCP Agent (`POST /mcp`)
+```bash
+bun install
 
-Generate a scoped Bearer token inside **Connect AI (`/connect`)** or **Settings → Scoped Tokens (`/settings/tokens`)**, then add Inkade to your MCP client (optionally slice visible tools with `?toolsets=knowledge|daily|ade|all`):
+# Terminal 1 — Server, /mcp, SSE, Yjs WS & Sandbox Host (http://localhost:3456)
+INKADE_LOCAL_AUTO_AUTH=true bun run dev:server
+
+# Terminal 2 — React + Vite Web Workspace (http://localhost:5173)
+bun run dev:web
+
+# Optional — Seed realistic Spaces, interactive sandbox doc, agent threads, Kanban & Graph
+bun run scripts/seed-showcase.ts --url http://localhost:3456
+```
+
+> [!CAUTION]
+> Never enable `INKADE_LOCAL_AUTO_AUTH=true` on network-exposed hosts. Keep Better Auth enabled with a strong `INKADE_AUTH_SECRET` in production.
+
+### 3. Connect Any MCP Agent
+
+<a id="connect-any-mcp-agent"></a>
+
+Mint a least-privilege token in **Connect AI (`/connect`)** or **Settings → Scoped Tokens**, then add Inkade to Claude Code, Cursor, Codex, Antigravity, Copilot, OpenCode, Pi, BB / Paseo, or any MCP client (optionally slice tools with `?toolsets=knowledge|daily|ade|all`):
 
 ```json
 {
@@ -225,39 +114,147 @@ Generate a scoped Bearer token inside **Connect AI (`/connect`)** or **Settings 
 }
 ```
 
-See [`docs/INTEGRATION-GUIDE.md`](./docs/INTEGRATION-GUIDE.md) for **Mode A (Pure MCP + SSE + CLI)**, **Mode B (`iframe` embed `?embed=1` + `inkade.embed.v1` + `@inkade/sdk/embed`)**, and **Mode C (zero-DOM `@inkade/sdk/react` + `@inkade/ade-kit`)**.
+---
+
+## Feature Showcase
+
+### Daily Outliner, Live Agent Dispatch & Focus Rail
+Organize daily work on a node-stable outline paired with the right **Focus Rail**. Dispatch any item to external coding agents, monitor live `Running` / `Done` / `Waiting` pills, send steering notes, and receive structured conclusions back as child nodes without line drift.
+
+<img alt="Inkade Daily Outliner with live Claude Code and Codex thread bindings and Focus Rail" src="./docs/assets/showcase/daily-outline-threads.png" width="100%" />
+
+### Connect AI (`/connect`), Scoped Guardrails & Context Packs
+Issue least-privilege tokens (`read` / `append` / `write` / `admin`) scoped by Space, tag, and kind; copy 1-click configs for **9 AI hosts**; and assemble transparent token-budgeted **Context Packs** (`inkade://pack/{slug}`) backed by 36 cohesive MCP V2 tools.
+
+<img alt="Inkade Connect AI console with scoped MCP guardrails and 9 host presets" src="./docs/assets/showcase/connect-mcp-scopes.png" width="100%" />
+
+### 10 Pure-CSS Skins × 5 Switchable Semantic Icon Packs
+Adapt Inkade's visual language without layout drift or page reloads. Combine **10 pure-CSS skins** (`inkade`, `minimal`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) with **5 open-licensed icon packs** (`Solar Linear`, `Solar Duotone`, `Lucide`, `Phosphor`, `Pixelarticons` — 242 symmetric glyphs, skin-linked `Auto` defaults, lazy-loaded chunks, and live hover preview).
+
+<img alt="Inkade 2x2 Multi-Skin and Auto Icon Pack Showcase" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+
+<img alt="Inkade 5 Switchable Semantic Icon Packs and Live Hover Preview Showcase" src="./docs/assets/showcase/icon-packs-showcase.png" width="100%" />
+
+### Complete Knowledge Workspace at a Glance
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/showcase/library-powertable.png"><img alt="Structured Library PowerTable" src="./docs/assets/showcase/library-powertable.png" width="100%" /></a>
+      <br /><strong>Structured Library &amp; PowerTable</strong> — 5 views (List, PowerTable, Grid, Board, Highlights), typed Space properties, live embedded <code>inkade-view</code> blocks, and closed-book cited Ask AI.
+    </td>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/showcase/tasks-kanban.png"><img alt="Unified Tasks Kanban and Agenda" src="./docs/assets/showcase/tasks-kanban.png" width="100%" /></a>
+      <br /><strong>Unified Tasks &amp; Agenda</strong> — Merges outline todos and Markdown <code>- [ ]</code> checkboxes into List, Schedule/Priority Kanban, and FullCalendar timeline with external ICS subscriptions.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/showcase/knowledge-graph.png"><img alt="WebGL Knowledge Graph" src="./docs/assets/showcase/knowledge-graph.png" width="100%" /></a>
+      <br /><strong>WebGL Knowledge Graph</strong> — Visualizes explicit <code>[[wikilinks]]</code>, cross-outline mirrors, and hybrid semantic links with instant filtering by Space, kind, and tag.
+    </td>
+    <td width="50%" valign="top">
+      <a href="./docs/assets/showcase/presentation-mode.png"><img alt="16:9 Presentation Mode and Digital Garden" src="./docs/assets/showcase/presentation-mode.png" width="100%" /></a>
+      <br /><strong>16:9 Presentation, DOCX &amp; Digital Garden</strong> — Instant Markdown slides with Shiki/Mermaid, isolated speaker cues, pure-TS <code>.docx</code> round-trip, and public <code>/share</code> &amp; <code>/site</code> publishing.
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>View Dark Mode 3-Pane Hero Screenshot</summary>
+<br />
+<img alt="Inkade Dark Mode 3-Pane Workspace with Interactive Sandbox and Agent Inspector" src="./docs/assets/showcase/hero-article-sandbox-dark.png" width="100%" />
+</details>
 
 ---
 
-## Deployment Architecture & Cloudflare Compatibility
+## Multi-Surface Ecosystem
 
-- **Single VPS + Docker Compose + Caddy / Nginx (Recommended)**: One container serves 19-domain REST, `/mcp`, long-lived SSE (`/api/v1/events`), Yjs WebSockets (`/api/v1/sync/:docId`), static PWA assets, Dual-Origin Sandbox Host, and persistent SQLite WAL + attachments. Disable proxy response buffering on SSE routes.
-- **Home Server / VPS + Cloudflare Tunnel (`cloudflared`) + R2 Backups**: Zero open inbound firewall ports. Put Docker Compose or `bun apps/server/src/index.ts` behind `cloudflared`, bypass Cloudflare caching on `/api/*` and `/mcp`, and stream SQLite snapshots to R2 via Litestream or `sqlite3 .backup`. Note that Cloudflare Free Universal SSL covers first-level wildcards (`https://{id}.inkade-sandbox.example`), not second-level wildcards (`*.sandbox.example.com`).
-- **Pure Cloudflare Workers + D1 + Pages**: Not drop-in compatible today because the runtime relies directly on `bun:sqlite` WAL/FTS5 pushdown, stateful `Bun.serve` Yjs WebSocket rooms, local `INKADE_DATA_DIR` storage, in-memory `@orama/orama` indexing, and `croner` job scheduling.
-
-Read the complete production runbook (Caddy/Nginx templates, Cloudflare Tunnel caveats, security checklist, online backup & restore): **[`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)**.
+| Surface / Protocol | Package | Highlights |
+| :--- | :--- | :--- |
+| **Web Workspace & PWA** | `apps/web` | 3-pane studio, offline-cached PWA, `/quick-capture`, `/share/$token`, `/site/$slug` |
+| **Desktop Shell** | `apps/desktop` | Lightweight Tauri v2 shell with global Quick Capture shortcut & native bridge |
+| **Web Clipper** | `apps/clipper` | Official MIT MV3 extension (Chrome / Edge / Firefox), W3C highlights & Referer-safe image mirroring |
+| **Companion CLI** | `packages/cli` | `inkade mcp \| hook \| watch \| profile \| doctor` for local agent workflows |
+| **Mobile Shell** | `apps/mobile` | Expo React Native thin client with SQLite offline mutation queue sync |
+| **Open Host Protocols** | `packages/sdk`, `packages/ade-kit` | Streamable HTTP `/mcp`, `?embed=1` iframe bridge (`inkade.embed.v1`), and headless `@inkade/sdk/react` ([Integration Guide](./docs/INTEGRATION-GUIDE.md)) |
 
 ---
 
-## Verification & Anti-Rot Quality Gates
+## Comparison
 
-Inkade enforces strict architecture, license, i18n, mutation, accessibility, and end-to-end gates in CI:
+| Capability | **Inkade** | Notion / AFFiNE / Outline | Obsidian |
+| :--- | :--- | :--- | :--- |
+| **License** | **100% MIT (zero GPL/AGPL/BSL)** | Proprietary / AGPL / BSL-1.1 | Proprietary app |
+| **Content Engines** | **Node-stable Outline + Canonical Markdown** | Single block/JSON or Markdown | Local Markdown files |
+| **Native MCP Server** | **Built-in Streamable HTTP `/mcp` (36 tools)** | External / community wrappers | Community plugins |
+| **Agent Permissions** | **SQL-enforced Space/Tag/Kind + 1-click rollback** | Workspace-wide or prompt-only | Full local filesystem |
+| **Interactive Artifacts** | **Zero-cookie `*.sandbox` origin + CSP + theme sync** | None or same-origin | Local scripts |
+| **Agent Thread Sync** | **Native node/doc bindings + Focus Rail steering** | Not native | Not native |
+| **Web Clipper** | **First-party MIT MV3 extension + image mirroring** | Varies / proprietary | Community / official |
+| **Themes & Icons** | **10 CSS skins × 5 icon packs (Auto + live preview)** | Light / Dark | Community CSS themes |
+
+---
+
+<a id="architecture"></a>
+
+## Architecture & Deployment
+
+```mermaid
+flowchart LR
+  Clients["Web PWA · Tauri Desktop<br/>MV3 Clipper · Mobile · CLI"] --> Server["Single-Process Hono Server (:3456)<br/>REST · /mcp · SSE · Yjs WS"]
+  Agents["Claude Code · Cursor · Codex<br/>Antigravity · OpenCode · Any MCP"] -->|Scoped Bearer /mcp| Server
+  Server -->|SQL Scope Pushdown| DB[("SQLite WAL + FTS5<br/>42 Tables · 23 Ports")]
+  Server -->|Cookie-Stripped Ticket| Sandbox["Dual-Origin *.sandbox Host<br/>Strict CSP · Live Theme Bridge"]
+```
+
+- **Production Self-Hosting**: Deploy on a single VPS via Docker Compose + Caddy/Nginx (disable proxy buffering on `/api/v1/events` SSE), or behind **Cloudflare Tunnel (`cloudflared`)** with zero open inbound ports and R2/Litestream SQLite backups. Pure Cloudflare Workers/D1 is not drop-in compatible because Inkade relies on `bun:sqlite` WAL/FTS5 and stateful Yjs rooms. See **[`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)**.
+
+<details>
+<summary>Monorepo Package Structure (9 packages · 5 apps)</summary>
+
+```text
+packages/core          Zero-IO domain schemas (Zod v4), TokenScope SQL predicates, MCP V2 SSOT (36 tools / 7 toolsets), AST & diffing
+packages/i18n          100% key-symmetric zh-CN & en-US catalogs enforced by ESLint & CI gate
+packages/clipper-core  Shared web extractor (defuddle + 8 site adapters) & Markdown/Liquid template engine
+packages/db            Drizzle SQLite (WAL + FTS5) behind 23 narrow Repository Ports + single-source migrations (42 tables)
+packages/sdk           Typed client across 5 subpaths (./, ./offline, ./sync, ./embed, ./react)
+packages/ade-kit       Host-neutral project→Space routing, thread state sync & steering helpers
+packages/cli           Companion CLI (inkade mcp | hook | watch | profile | doctor)
+packages/ui            Control UI (Channel 3) + Base UI + Tailwind v4 + 10 CSS skins + 5 semantic icon packs (zero core/sdk deps)
+packages/editor        5-layer DAG Tiptap/ProseMirror suite (/core, /article, /outline, /reader, /composer, /render), Shiki, Mermaid, KaTeX & PDF
+
+apps/server            Single-process Hono API (19 REST domains + /mcp + SSE + bounded Yjs WS + Dual-Origin Sandbox Host)
+apps/web               React 19 + Vite + TanStack Router/Query workspace, responsive PWA, /quick-capture, /share & /site
+apps/clipper           MIT Manifest V3 Chrome/Edge/Firefox web clipper with W3C highlights & Referer-safe image mirroring
+apps/desktop           Tauri v2 light desktop shell + global Quick Capture shortcut
+apps/mobile            Expo React Native thin shell + SQLite offline mutation sync
+```
+
+</details>
+
+<details>
+<summary>Verification &amp; Anti-Rot CI Gates (10 automated checks)</summary>
 
 ```bash
 bun run check:static       # 9 concurrent static gates: licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip & deps
 bun run lint               # Full workspace ESLint (custom inkade-arch/* rules & zero hardcoded UI strings)
 bun run typecheck          # Incremental TypeScript checks across workspaces, scripts & e2e
-bun run test               # Sharded parallel unit/integration suite + 4 isolated performance benchmarks
-bun run check:coverage     # Enforce 7 core LCOV coverage ratchet baselines
+bun run test               # Sharded parallel unit/integration suite + isolated performance benchmarks
+bun run check:coverage     # 7 core LCOV coverage ratchet baselines
 bun run test:mutation      # AST mutation testing across 16 core/security targets (>= 85% kill rate)
 bun run build:web && bun run scripts/check-web-bundle-budget.ts
 bun run --filter @inkade/clipper build && bun run --filter @inkade/clipper verify
 bun run verify:e2e         # Live HTTP + /mcp + SSE + PWA smoke verification
-bun run test:e2e           # Parallel Playwright E2E suite (incl. WCAG 2.1 AA contrast & ARIA gates via test:e2e:a11y)
+bun run test:e2e           # Parallel Playwright E2E suite (incl. WCAG 2.1 AA contrast & ARIA gates)
 ```
+
+</details>
 
 ---
 
-## License
+## Documentation & License
 
-Licensed under the **[MIT License](./LICENSE)** — zero AGPL/GPL/BSL code anywhere in the dependency tree.
+- [Architecture Blueprint](./docs/ARCHITECTURE.md) · [Deployment Runbook](./docs/DEPLOYMENT.md) · [Host Integration Guide](./docs/INTEGRATION-GUIDE.md) · [UX Design System](./docs/UX-DESIGN-SYSTEM.md) · [Engineering Standards](./docs/DEVELOPMENT-STANDARDS.md) · [Security Policy](./SECURITY.md)
+
+Licensed under the **[MIT License](./LICENSE)** — zero AGPL, GPL, or BSL code anywhere in the dependency tree.
