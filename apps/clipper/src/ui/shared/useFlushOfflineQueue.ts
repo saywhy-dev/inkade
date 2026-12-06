@@ -1,10 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback } from "react";
-import { flushOfflineQueue } from "../../core/offline-queue.ts";
 import { createClipperSdkClient } from "../../core/connection.ts";
+import { flushOfflineQueue } from "../../core/offline-queue.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
-import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
-import { statusError, statusSuccess } from "./clipper-status.ts";
+import { statusError, statusSuccess, type ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
 /**
  * Shared "flush the offline queue" action for the Popup and SidePanel controllers.

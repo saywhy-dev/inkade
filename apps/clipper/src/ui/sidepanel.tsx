@@ -135,9 +135,9 @@ function SidePanelView() {
             isConfigured={controller.isConfigured}
             onAppendDaily={(hit) => void controller.handleAppendRelatedToDaily(hit)}
             onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-            onSearchSubmit={() =>
+            onSearchSubmit={(query) =>
               void controller.loadRelatedForQuery(
-                store.relatedQuery,
+                query,
                 settings,
                 store.lookup?.document?.id,
                 store.relatedScope,

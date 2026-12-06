@@ -1,16 +1,17 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useState } from "react";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { formatClipperQueueItemAsMarkdown } from "../../core/offline-action-registry.ts";
 import {
   discardClipperDeadLetterItem,
-  formatClipperQueueItemAsMarkdown,
   retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "../../core/offline-queue.ts";
-import { createClipperSdkClient } from "../../core/connection.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
+import { useTransientFlag } from "../../shared/useTransientFlag.ts";
+import { formatErrorMessage } from "../../shared/webext.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
-import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
-import { statusError, statusSuccess } from "./clipper-status.ts";
+import { statusError, statusSuccess, type ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
 export function useOfflineDeadLetterActions(options: {
   readonly serverUrl: string;
@@ -21,7 +22,7 @@ export function useOfflineDeadLetterActions(options: {
   const { t } = useInkadeTranslation();
   const refreshOfflineCount = useClipperSettingsStore((s) => s.refreshOfflineCount);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copiedFlag = useTransientFlag<string>(1600);
 
   const handleRetryDeadLetter = useCallback(
     async (id: string) => {
@@ -43,9 +44,7 @@ export function useOfflineDeadLetterActions(options: {
           await refreshOfflineCount();
         }
       } catch (err) {
-        options.onStatus(
-          statusError(err instanceof Error ? err.message : t("common.unknownError")),
-        );
+        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
       } finally {
         setBusyId(null);
       }
@@ -58,17 +57,12 @@ export function useOfflineDeadLetterActions(options: {
       const markdown = formatClipperQueueItemAsMarkdown(item);
       try {
         await navigator.clipboard.writeText(markdown);
-        setCopiedId(item.id);
-        setTimeout(() => {
-          setCopiedId((prev) => (prev === item.id ? null : prev));
-        }, 1600);
+        copiedFlag.trigger(item.id);
       } catch (err) {
-        options.onStatus(
-          statusError(err instanceof Error ? err.message : t("common.unknownError")),
-        );
+        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
       }
     },
-    [options, t],
+    [copiedFlag, options, t],
   );
 
   const handleDiscardDeadLetter = useCallback(
@@ -78,9 +72,7 @@ export function useOfflineDeadLetterActions(options: {
         await discardClipperDeadLetterItem(id);
         await refreshOfflineCount();
       } catch (err) {
-        options.onStatus(
-          statusError(err instanceof Error ? err.message : t("common.unknownError")),
-        );
+        options.onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
       } finally {
         setBusyId(null);
       }
@@ -90,7 +82,7 @@ export function useOfflineDeadLetterActions(options: {
 
   return {
     busyId,
-    copiedId,
+    copiedId: copiedFlag.value,
     handleRetryDeadLetter,
     handleCopyDeadLetterMarkdown,
     handleDiscardDeadLetter,

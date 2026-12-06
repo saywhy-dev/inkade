@@ -1,4 +1,6 @@
+import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CornerDownLeftIcon } from "@inkade/ui/icons";
 import {
   Badge,
   Button,
@@ -12,9 +14,25 @@ import {
 import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { CornerDownLeftIcon } from "@inkade/ui/icons";
 import React from "react";
-import { useSidePanelStore, type RelatedHitItem } from "../stores/sidepanel-store.ts";
+import {
+  useSidePanelStore,
+  type RelatedHitItem,
+  type RelatedScope,
+} from "../stores/sidepanel-store.ts";
+import { deriveDefaultRelatedQuery } from "./useSidePanelRelatedSearch.ts";
+
+const RELATED_SCOPES: ReadonlyArray<{
+  readonly scope: RelatedScope;
+  readonly labelKey:
+    | "clipper.relatedScopeTitle"
+    | "clipper.relatedScopeSelection"
+    | "clipper.relatedScopeClips";
+}> = [
+  { scope: "title", labelKey: "clipper.relatedScopeTitle" },
+  { scope: "selection", labelKey: "clipper.relatedScopeSelection" },
+  { scope: "clips", labelKey: "clipper.relatedScopeClips" },
+];
 
 function renderHighlightedSnippet(snippet: string): React.ReactNode {
   const parts = snippet.split(/(<mark>[\s\S]*?<\/mark>)/gi);
@@ -29,9 +47,9 @@ function renderHighlightedSnippet(snippet: string): React.ReactNode {
 
 export interface SidePanelRelatedTabProps {
   readonly isConfigured: boolean;
-  readonly onSearchSubmit: () => void;
+  readonly onSearchSubmit: (query: string) => void;
   readonly onAppendDaily: (hit: RelatedHitItem) => void;
-  readonly onOpenDoc: (documentId: string) => void;
+  readonly onOpenDoc: (documentId: DocumentId) => void;
 }
 
 export function SidePanelRelatedTab({
@@ -43,12 +61,24 @@ export function SidePanelRelatedTab({
   const { t } = useInkadeTranslation();
   const {
     relatedQuery,
+    relatedQueryEdited,
     relatedScope,
     relatedLoading,
     relatedHits,
     selection,
+    extracted,
+    activeTab,
     patch,
   } = useSidePanelStore();
+
+  const displayQuery = relatedQueryEdited
+    ? relatedQuery
+    : deriveDefaultRelatedQuery({
+        relatedScope,
+        selectionQuote: selection?.quote,
+        extractedTitle: extracted?.title,
+        activeTabTitle: activeTab?.title,
+      });
 
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
@@ -59,7 +89,7 @@ export function SidePanelRelatedTab({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSearchSubmit();
+          onSearchSubmit(displayQuery);
         }}
       >
         <Input
@@ -82,12 +112,12 @@ export function SidePanelRelatedTab({
           size="sm"
           startAddon={<MagnifierIcon className="size-3.5" />}
           type="text"
-          value={relatedQuery}
+          value={displayQuery}
         />
       </form>
 
       <div className="flex flex-wrap items-center gap-1">
-        {(["title", "selection", "clips"] as const).map((scope) => {
+        {RELATED_SCOPES.map(({ scope, labelKey }) => {
           const isSelected = relatedScope === scope;
           return (
             <Button
@@ -104,13 +134,7 @@ export function SidePanelRelatedTab({
               size="xs"
               variant="outline"
             >
-              <span>
-                {scope === "title"
-                  ? t("clipper.relatedScopeTitle")
-                  : scope === "selection"
-                    ? t("clipper.relatedScopeSelection")
-                    : t("clipper.relatedScopeClips")}
-              </span>
+              <span>{t(labelKey)}</span>
             </Button>
           );
         })}

@@ -1,20 +1,20 @@
 import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core";
 import type { Dispatch, SetStateAction } from "react";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
+import { formatErrorMessage } from "../shared/webext.ts";
 import { locateHighlightRange } from "./highlight-renderer.ts";
-import { errorMessage, sendBgMessage, type PageTranslate } from "./page-actions.ts";
+import { sendBgMessage, type PageTranslate } from "./page-actions.ts";
 import type { PushToast } from "./use-page-toasts.tsx";
 
-/**
- * Scrolls the page (or the Reader article pane) to a highlight and pulses it briefly.
- */
+/** Scrolls the page (or the Reader article pane) to a highlight and invokes `onPulse` briefly. */
 export function scrollToHighlightInPage(params: {
   readonly highlights: readonly DocumentHighlight[];
   readonly highlightId: HighlightId;
   readonly readerOpen: boolean;
   readonly readerArticleEl: HTMLElement | null;
-  readonly setPulseId: Dispatch<SetStateAction<HighlightId | null>>;
+  readonly onPulse: (highlightId: HighlightId) => void;
 }): void {
-  const { highlights, highlightId, readerOpen, readerArticleEl, setPulseId } = params;
+  const { highlights, highlightId, readerOpen, readerArticleEl, onPulse } = params;
   const target = highlights.find((h) => h.id === highlightId);
   if (!target) return;
   const scopeRoot = readerOpen && readerArticleEl ? readerArticleEl : document.body;
@@ -42,8 +42,7 @@ export function scrollToHighlightInPage(params: {
       behavior: "smooth",
     });
   }
-  setPulseId(highlightId);
-  setTimeout(() => setPulseId((curr) => (curr === highlightId ? null : curr)), 2000);
+  onPulse(highlightId);
 }
 
 /**
@@ -52,7 +51,7 @@ export function scrollToHighlightInPage(params: {
 export function deleteHighlightWithUndo(params: {
   readonly highlight: DocumentHighlight;
   readonly documentId: DocumentId | undefined;
-  readonly pendingDeleteTimers: Map<HighlightId, number>;
+  readonly pendingDeleteTimers: Map<HighlightId, ReturnType<typeof setTimeout>>;
   readonly setHighlights: Dispatch<SetStateAction<readonly DocumentHighlight[]>>;
   readonly pushToast: PushToast;
   readonly t: PageTranslate;
@@ -60,17 +59,17 @@ export function deleteHighlightWithUndo(params: {
   const { highlight, documentId, pendingDeleteTimers, setHighlights, pushToast, t } = params;
   setHighlights((prev) => prev.filter((h) => h.id !== highlight.id));
 
-  const timer = window.setTimeout(() => {
+  const timer = setTimeout(() => {
     pendingDeleteTimers.delete(highlight.id);
     void sendBgMessage<{ readonly ok: boolean; readonly error?: string }>({
-      type: "INKADE_UI_DELETE_HIGHLIGHT",
+      type: CLIPPER_MESSAGES.uiDeleteHighlight,
       highlightId: highlight.id,
       documentId,
     }).catch((err) => {
       setHighlights((prev) => [highlight, ...prev]);
       pushToast({
         kind: "error",
-        text: t("clipper.highlightFailed", { error: errorMessage(err) }),
+        text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
       });
     });
   }, 5000);
@@ -84,12 +83,12 @@ export function deleteHighlightWithUndo(params: {
     onAction: () => {
       const pending = pendingDeleteTimers.get(highlight.id);
       if (pending !== undefined) {
-        window.clearTimeout(pending);
+        clearTimeout(pending);
         pendingDeleteTimers.delete(highlight.id);
         setHighlights((prev) => [highlight, ...prev]);
       } else if (documentId) {
         void sendBgMessage({
-          type: "INKADE_UI_RESTORE_HIGHLIGHT",
+          type: CLIPPER_MESSAGES.uiRestoreHighlight,
           documentId,
           anchor: {
             quote: highlight.quote,
@@ -98,6 +97,11 @@ export function deleteHighlightWithUndo(params: {
           },
           color: highlight.color,
           noteMarkdown: highlight.noteMarkdown,
+        }).catch((err) => {
+          pushToast({
+            kind: "error",
+            text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
+          });
         });
       }
     },

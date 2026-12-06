@@ -1,3 +1,5 @@
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+
 const SKIP_REGION_TAGS = new Set([
   "SCRIPT",
   "STYLE",
@@ -31,7 +33,7 @@ const INLINE_DECORATIVE_TAGS = new Set([
 
 function isExcludedElement(el: Element | null): boolean {
   if (!el) return true;
-  if (el.id === "inkade-clipper-root" || el.closest?.("#inkade-clipper-root")) {
+  if (el.id === CLIPPER_ROOT_ELEMENT_ID || el.closest?.(`#${CLIPPER_ROOT_ELEMENT_ID}`)) {
     return true;
   }
   return SKIP_REGION_TAGS.has(el.tagName.toUpperCase());

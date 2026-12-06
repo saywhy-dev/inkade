@@ -1,3 +1,7 @@
+import {
+  CLIPPER_ROOT_ELEMENT_ID,
+  CLIPPER_UI_CHROME_ATTR,
+} from "@inkade/clipper-core/extractor";
 import { matchHighlightAnchor, type AnchorSpec, type DocumentHighlight } from "@inkade/core";
 
 export interface TextNodeSegment {
@@ -37,8 +41,8 @@ const IGNORED_TAGS = new Set([
 ]);
 
 function isExcludedUiChrome(el: Element, allowInsideShadow: boolean): boolean {
-  if (!allowInsideShadow && el.id === "inkade-clipper-root") return true;
-  if (el.getAttribute?.("data-inkade-ui-chrome") === "true") return true;
+  if (!allowInsideShadow && el.id === CLIPPER_ROOT_ELEMENT_ID) return true;
+  if (el.getAttribute?.(CLIPPER_UI_CHROME_ATTR) === "true") return true;
   return false;
 }
 
@@ -66,7 +70,7 @@ export function buildDocumentTextIndex(
 ): DocumentTextIndex {
   const allowInsideShadow =
     options?.allowInsideShadow ??
-    Boolean(root.nodeType === 1 && (root as Element).closest?.("#inkade-clipper-root"));
+    Boolean(root.nodeType === 1 && (root as Element).closest?.(`#${CLIPPER_ROOT_ELEMENT_ID}`));
   const segments: TextNodeSegment[] = [];
   const parts: string[] = [];
   let cursor = 0;

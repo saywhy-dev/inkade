@@ -3,8 +3,9 @@ import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/pr
 import { CopyIcon } from "@solar-icons/react/linear/copy";
 import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import { countClipperQueueBuckets } from "../../core/offline-queue.ts";
+import { countClipperQueueBuckets } from "../../core/offline-queue-policy.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
+import { presentQueueItem } from "../shared/clipper-ui-helpers.ts";
 import { ShortcutsPanel } from "../ShortcutsPanel.tsx";
 
 export interface OptionsSystemSectionProps {
@@ -70,14 +71,7 @@ export function OptionsSystemSection({
         ) : null}
         {offlineQueue.length > 0 ? (
           offlineQueue.map((item, index) => {
-            const isDead = item.status === "dead_letter" || item.status === "evicted";
-            const isRetryWait = item.status === "retry_wait";
-            const statusLabel = isDead
-              ? t("clipper.offlineStatusDeadLetter")
-              : isRetryWait
-                ? t("clipper.offlineStatusRetryWait", { attempts: item.attempts })
-                : t("clipper.offlineStatusPending");
-
+            const { isDead, badgeClassName, statusLabel, errorText } = presentQueueItem(item, t);
             return (
               <div className="flex flex-col gap-1.5" key={item.id}>
                 {index > 0 ? <Separator /> : null}
@@ -87,20 +81,12 @@ export function OptionsSystemSection({
                       <strong className="truncate text-xs font-medium text-foreground">
                         {item.label}
                       </strong>
-                      <Badge
-                        className={isDead ? "ink-badge warn" : isRetryWait ? "ink-badge amber" : ""}
-                        size="sm"
-                        variant="outline"
-                      >
+                      <Badge className={badgeClassName} size="sm" variant="outline">
                         {statusLabel}
                       </Badge>
                     </div>
-                    {item.lastError ? (
-                      <span className="text-[11px] text-muted-foreground">
-                        {item.lastErrorDetail?.status !== undefined
-                          ? `${item.lastErrorDetail.status} · ${item.lastError}`
-                          : item.lastError}
-                      </span>
+                    {errorText ? (
+                      <span className="text-[11px] text-muted-foreground">{errorText}</span>
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

@@ -1,0 +1,228 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
+import {
+  BUILTIN_CLIPPER_TEMPLATES,
+  matchTemplateForPage,
+  renderClipTemplate,
+} from "@inkade/clipper-core/templates";
+import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type { InkadeClient } from "@inkade/sdk";
+import { useEffect, useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import {
+  loadStoredClipperTemplates,
+  saveStoredClipperTemplates,
+} from "../../shared/storage/templates.ts";
+import { formatErrorMessage } from "../../shared/webext.ts";
+import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+import type { TemplateDryRunPreview } from "./TemplateDryRunTester.tsx";
+import {
+  buildDraftTemplateFromValues,
+  buildSampleArticleForUrl,
+  createTemplateEditorSchema,
+  templateToFormValues,
+  type TemplateEditorFormValues,
+} from "./template-utils.ts";
+import { useTemplateCloudAndImport } from "./useTemplateCloudAndImport.ts";
+
+export function useTemplateManagerState(client: InkadeClient | null) {
+  const { t } = useInkadeTranslation();
+  const [templates, setTemplates] = useState<ClipperTemplate[]>([...BUILTIN_CLIPPER_TEMPLATES]);
+  const [selectedId, setSelectedId] = useState<string>(BUILTIN_CLIPPER_TEMPLATES[0]?.id ?? "");
+  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ClipperUiStatus | null>(null);
+  const [testerOpen, setTesterOpen] = useState(false);
+  const [testUrl, setTestUrl] = useState("https://github.com/saywhy-dev/inkade");
+  const [testArticle, setTestArticle] = useState<ExtractedArticle | null>(null);
+
+  const selected = templates.find((tpl) => tpl.id === selectedId) ?? templates[0] ?? null;
+  const schema = useMemo(() => createTemplateEditorSchema(t), [t]);
+
+  const form = useForm<TemplateEditorFormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: {
+      name: "",
+      description: "",
+      enabled: true,
+      priority: 0,
+      triggers: [],
+      behavior: "create",
+      titleTemplate: "{{title}}",
+      tagsTemplate: "",
+      contentTemplate: "{{content}}",
+      propertiesJson: "[]",
+      appendToDaily: false,
+      dailyLineTemplate: "",
+    },
+  });
+  const { reset: resetForm, getValues: getFormValues } = form;
+  const watchedValues = useWatch({ control: form.control });
+
+  useEffect(() => {
+    void loadStoredClipperTemplates()
+      .then((stored) => {
+        if (stored && stored.length > 0) {
+          setTemplates(stored);
+          setSelectedId(stored[0]!.id);
+        }
+      })
+      .catch((err) => {
+        console.warn("[Inkade Clipper] Failed to load stored templates:", err);
+        setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      });
+  }, [t]);
+
+  useEffect(() => {
+    if (!selected) return;
+    resetForm(templateToFormValues(selected));
+    setPendingSwitchId(null);
+  }, [selected, resetForm]);
+
+  const persistList = async (next: ClipperTemplate[]) => {
+    setTemplates(next);
+    await saveStoredClipperTemplates(next);
+  };
+
+  const handleSaveSelected = async (): Promise<boolean> => {
+    if (!selected) return false;
+    try {
+      if (!(await form.trigger())) return false;
+      const updated = buildDraftTemplateFromValues(selected, getFormValues());
+      if (!updated) return false;
+      await persistList(templates.map((item) => (item.id === updated.id ? updated : item)));
+      resetForm(templateToFormValues(updated));
+      setNotice(statusSuccess(t("clipper.settingsSavedToast")));
+      return true;
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      return false;
+    }
+  };
+
+  const handleSelectTemplateTab = (nextId: string) => {
+    if (nextId === selected?.id) return;
+    if (form.formState.isDirty) {
+      setPendingSwitchId(nextId);
+      return;
+    }
+    setSelectedId(nextId);
+  };
+
+  const handleConfirmSaveAndSwitch = () => {
+    void handleSaveSelected()
+      .then((ok) => {
+        if (ok && pendingSwitchId) {
+          setSelectedId(pendingSwitchId);
+          setPendingSwitchId(null);
+        }
+      })
+      .catch((err) => {
+        setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      });
+  };
+
+  const handleCreateTemplate = async () => {
+    try {
+      const newTpl = clipperTemplateSchema.parse({
+        id: `tpl_custom_${Date.now().toString(36)}`,
+        name: t("clipper.templateNewBtn"),
+        description: "",
+        enabled: true,
+        priority: 10,
+        triggers: [],
+        behavior: "create",
+        titleTemplate: "{{title}}",
+        contentTemplate: "{{content}}",
+        tagsTemplate: "clip",
+        properties: [],
+        appendToDaily: false,
+        dailyLineTemplate: "- [[{{title}}]] ({{url}})",
+      });
+      await persistList([...templates, newTpl]);
+      setSelectedId(newTpl.id);
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  };
+
+  const handleDeleteSelected = async () => {
+    if (!selected || templates.length <= 1) return;
+    try {
+      const next = templates.filter((tpl) => tpl.id !== selected.id);
+      await persistList(next);
+      setSelectedId(next[0]?.id ?? "");
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  };
+
+  const handleResetBuiltins = async () => {
+    try {
+      const defaults = BUILTIN_CLIPPER_TEMPLATES.map((tpl) => ({ ...tpl }));
+      await persistList(defaults);
+      setSelectedId(defaults[0]?.id ?? "");
+      setNotice(statusSuccess(t("clipper.templateResetSuccess")));
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  };
+
+  const cloudAndImport = useTemplateCloudAndImport({
+    client,
+    templates,
+    persistList,
+    setSelectedId,
+    setNotice,
+    setTestUrl,
+    setTestArticle,
+    setTesterOpen,
+    testUrl,
+  });
+
+  const dryRunPreview: TemplateDryRunPreview | null = useMemo(() => {
+    if (!testerOpen || !selected) return null;
+    try {
+      const draftTpl = buildDraftTemplateFromValues(selected, watchedValues);
+      if (!draftTpl) return null;
+      const article =
+        testArticle && testArticle.url === testUrl
+          ? testArticle
+          : buildSampleArticleForUrl(testUrl.trim() || "https://example.com/article");
+      const matched = matchTemplateForPage(
+        templates.map((item) => (item.id === draftTpl.id ? draftTpl : item)),
+        { url: article.url, schemaTypes: article.meta.schemaTypes },
+      );
+      return { matched, plan: renderClipTemplate(draftTpl, { article }), error: null };
+    } catch (err) {
+      return {
+        matched: null,
+        plan: null,
+        error: formatErrorMessage(err, t("common.unknownError")),
+      };
+    }
+  }, [testerOpen, selected, watchedValues, testArticle, testUrl, templates, t]);
+
+  return {
+    form,
+    templates,
+    selected,
+    pendingSwitchId,
+    setPendingSwitchId,
+    setSelectedId,
+    isDirty: form.formState.isDirty,
+    notice,
+    testerOpen,
+    setTesterOpen,
+    testUrl,
+    setTestUrl,
+    dryRunPreview,
+    handleSaveSelected,
+    handleSelectTemplateTab,
+    handleConfirmSaveAndSwitch,
+    handleCreateTemplate,
+    handleDeleteSelected,
+    handleResetBuiltins,
+    ...cloudAndImport,
+  };
+}

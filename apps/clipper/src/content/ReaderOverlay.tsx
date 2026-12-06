@@ -5,15 +5,21 @@ import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import { MinusIcon } from "@solar-icons/react/linear/minus";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CLIPPER_READER_FONT_SIZE,
+  clampReaderFontSize,
+  READER_THEMES,
+} from "../shared/clipper-catalog.ts";
 import type { ClipperReaderTheme } from "../shared/storage/types.ts";
+import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import { sanitizeReaderHtml } from "./reader-sanitizer.ts";
 
 export interface ReaderOverlayProps {
   readonly open: boolean;
   readonly article: ExtractedArticle | null;
   readonly loading?: boolean | undefined;
-  readonly initialTheme?: ClipperReaderTheme | undefined;
-  readonly initialFontSize?: number | undefined;
+  readonly theme?: ClipperReaderTheme | undefined;
+  readonly fontSize?: number | undefined;
   readonly onPrefsChange?:
     | ((prefs: { readonly readerTheme: ClipperReaderTheme; readonly readerFontSize: number }) => void)
     | undefined;
@@ -27,8 +33,8 @@ export function ReaderOverlay({
   open,
   article,
   loading = false,
-  initialTheme = "sepia",
-  initialFontSize = 17,
+  theme = "sepia",
+  fontSize = CLIPPER_READER_FONT_SIZE.default,
   onPrefsChange,
   onArticleElementChange,
   onScrollChange,
@@ -36,19 +42,10 @@ export function ReaderOverlay({
   onClose,
 }: ReaderOverlayProps) {
   const { t } = useInkadeTranslation();
-  const [theme, setTheme] = useState<ClipperReaderTheme>(initialTheme);
-  const [fontSize, setFontSize] = useState(initialFontSize);
   const [saving, setSaving] = useState(false);
   const [progressPercent, setProgressPercent] = useState(0);
   const backdropRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setTheme(initialTheme);
-  }, [initialTheme]);
-
-  useEffect(() => {
-    setFontSize(initialFontSize);
-  }, [initialFontSize]);
+  const safeFontSize = clampReaderFontSize(fontSize);
 
   // Lock background page scroll while Reader Mode is open and support Escape to close
   useEffect(() => {
@@ -82,17 +79,6 @@ export function ReaderOverlay({
 
   if (!open) return null;
 
-  const updateTheme = (nextTheme: ClipperReaderTheme) => {
-    setTheme(nextTheme);
-    onPrefsChange?.({ readerTheme: nextTheme, readerFontSize: fontSize });
-  };
-
-  const updateFontSize = (nextSize: number) => {
-    const clamped = Math.max(13, Math.min(24, nextSize));
-    setFontSize(clamped);
-    onPrefsChange?.({ readerTheme: theme, readerFontSize: clamped });
-  };
-
   const handleBackdropScroll = () => {
     const el = backdropRef.current;
     if (el) {
@@ -121,43 +107,49 @@ export function ReaderOverlay({
       onScroll={handleBackdropScroll}
       ref={backdropRef}
     >
-      <div className="ink-reader-bar" data-inkade-ui-chrome="true">
+      <div className="ink-reader-bar" {...INKADE_UI_CHROME_PROPS}>
         <div
           aria-hidden="true"
           className="ink-reader-progress"
           style={{ width: `${progressPercent}%` }}
         />
         <div className="ink-toolbar-row">
-          {(["light", "sepia", "dark"] as const).map((mode) => (
+          {READER_THEMES.map((mode) => (
             <button
-              className={`ink-btn-sm ${theme === mode ? "primary" : ""}`}
-              key={mode}
-              onClick={() => updateTheme(mode)}
+              className={`ink-btn-sm ${theme === mode.id ? "primary" : ""}`}
+              key={mode.id}
+              onClick={() => onPrefsChange?.({ readerTheme: mode.id, readerFontSize: safeFontSize })}
               type="button"
             >
-              {mode === "light"
-                ? t("clipper.readerThemeLight")
-                : mode === "sepia"
-                  ? t("clipper.readerThemeSepia")
-                  : t("clipper.readerThemeDark")}
+              {t(mode.labelKey)}
             </button>
           ))}
           <button
             aria-label={t("clipper.readerDecreaseFont")}
             className="ink-btn-sm"
-            onClick={() => updateFontSize(fontSize - 1)}
+            onClick={() =>
+              onPrefsChange?.({
+                readerTheme: theme,
+                readerFontSize: clampReaderFontSize(safeFontSize - 1),
+              })
+            }
             title={t("clipper.readerDecreaseFont")}
             type="button"
           >
             <MinusIcon size={12} />
           </button>
           <span className="ink-reader-fontsize">
-            {t("clipper.fontSizePx", { count: fontSize })}
+            {t("clipper.fontSizePx", { count: safeFontSize })}
           </span>
           <button
             aria-label={t("clipper.readerIncreaseFont")}
             className="ink-btn-sm"
-            onClick={() => updateFontSize(fontSize + 1)}
+            onClick={() =>
+              onPrefsChange?.({
+                readerTheme: theme,
+                readerFontSize: clampReaderFontSize(safeFontSize + 1),
+              })
+            }
             title={t("clipper.readerIncreaseFont")}
             type="button"
           >
@@ -190,7 +182,7 @@ export function ReaderOverlay({
           ref={(node) => {
             onArticleElementChange?.(node);
           }}
-          style={{ maxWidth: "70ch", fontSize: `${fontSize}px` }}
+          style={{ maxWidth: "70ch", fontSize: `${safeFontSize}px` }}
         >
           <h1>{article.title}</h1>
           {article.meta.author || article.meta.domain ? (

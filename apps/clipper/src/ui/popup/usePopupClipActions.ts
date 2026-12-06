@@ -1,0 +1,161 @@
+import type { ClipLookupResult } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useCallback } from "react";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { executeUnifiedClip, resolveTemplatePlanForArticle } from "../../core/unified-clip.ts";
+import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
+import { formatErrorMessage } from "../../shared/webext.ts";
+import { formatSummaryAsCallout, statusError, statusSuccess } from "../shared/clipper-ui-helpers.ts";
+import { runClipperBgOrDirect } from "../shared/runClipperBgOrDirect.ts";
+import { usePopupStore } from "../stores/popup-store.ts";
+import { useClipperSettingsStore } from "../stores/settings-store.ts";
+
+function buildUpdatedLookup(
+  prev: ClipLookupResult | null,
+  fallbackUrl: string,
+  document: NonNullable<ClipLookupResult["document"]>,
+): ClipLookupResult {
+  return {
+    found: true,
+    normalizedUrl: prev?.normalizedUrl ?? fallbackUrl,
+    document,
+    highlights: prev?.highlights ?? [],
+    threadBindings: prev?.threadBindings ?? [],
+  };
+}
+
+export function usePopupClipActions(options: {
+  readonly discardDraft: () => void;
+  readonly scheduleAutoCloseIfEnabled: () => void;
+}) {
+  const { discardDraft, scheduleAutoCloseIfEnabled } = options;
+  const { t } = useInkadeTranslation();
+  const settings = useClipperSettingsStore((s) => s.settings);
+  const setOfflineCount = useClipperSettingsStore((s) => s.setOfflineCount);
+  const patch = usePopupStore((s) => s.patch);
+
+  return useCallback(
+    async (action: "create-new" | "update-body" | "update-meta") => {
+      const state = usePopupStore.getState();
+      if (state.extraction.status !== "ready" || state.submittingClip) return;
+      const article = state.extraction.article;
+      patch({ submittingClip: true, status: null });
+
+      const updateExisting = action !== "create-new";
+      const updateMetadataOnly = action === "update-meta";
+      const sdkClient =
+        settings.serverUrl.trim() && settings.token.trim()
+          ? createClipperSdkClient({
+              serverUrl: settings.serverUrl.trim(),
+              token: settings.token.trim(),
+            })
+          : undefined;
+      const resolved = updateMetadataOnly
+        ? { plan: null, template: null }
+        : await resolveTemplatePlanForArticle({
+            article,
+            templates: state.templates,
+            aiProvider: settings.aiProvider,
+            client: sdkClient,
+            selection: state.selection,
+            selectionMarkdown: state.selectionMarkdown,
+            highlights: state.existingLookup?.highlights,
+            templateIdOverride: state.selectedTemplateId || undefined,
+          });
+
+      const callout = formatSummaryAsCallout(state.aiSummaryText);
+      const bodyBase = resolved.plan?.contentMarkdown ?? article.markdown;
+      const finalMarkdown = updateMetadataOnly
+        ? undefined
+        : callout
+          ? `${callout}\n\n${bodyBase}`
+          : resolved.plan?.contentMarkdown;
+
+      const clipPayload = {
+        extracted: article,
+        tabId: state.activeTab?.id,
+        spaceId: state.spaceId || undefined,
+        title: state.title.trim() || resolved.plan?.title || article.title,
+        markdownOverride: finalMarkdown,
+        tags: state.tagsList,
+        properties: resolved.plan?.properties,
+        existingDocumentId: updateExisting ? state.existingLookup?.document?.id : undefined,
+        updateMetadataOnly,
+        mode: state.clipMode,
+        mirrorImages: state.mirrorImages,
+        saveHtmlSnapshot: state.saveSnapshot,
+        appendToDaily: state.appendToDaily,
+        dailyLineOverride: resolved.plan?.dailyLine,
+        templateBehavior: updateExisting ? "append-existing" : resolved.template?.behavior,
+      };
+
+      const finishClip = (
+        doc: ClipLookupResult["document"] | undefined,
+        images: number,
+        messageOverride?: string,
+      ) => {
+        patch({
+          ...(doc
+            ? { existingLookup: buildUpdatedLookup(state.existingLookup, article.url, doc) }
+            : {}),
+          status: statusSuccess(
+            messageOverride ||
+              t("clipper.clipSuccess", { title: doc?.title ?? clipPayload.title, images }),
+            doc?.id,
+          ),
+        });
+        discardDraft();
+        scheduleAutoCloseIfEnabled();
+      };
+
+      try {
+        await withOfflineFallback(
+          () =>
+            runClipperBgOrDirect<
+              {
+                readonly ok: boolean;
+                readonly document?: ClipLookupResult["document"];
+                readonly mirroredImages?: number;
+                readonly queued?: boolean;
+                readonly message?: string;
+                readonly error?: string;
+              },
+              Awaited<ReturnType<typeof executeUnifiedClip>>
+            >({
+              message: { type: CLIPPER_MESSAGES.bgClipPage, ...clipPayload },
+              fallbackError: t("common.unknownError"),
+              onBgSuccess: (res) => {
+                if (res.queued) {
+                  setOfflineCount((c) => c + 1);
+                  patch({
+                    status: statusSuccess(
+                      res.message || t("clipper.clipQueuedOffline", { title: clipPayload.title }),
+                    ),
+                  });
+                } else {
+                  finishClip(res.document, res.mirroredImages ?? 0, res.message);
+                }
+              },
+              runDirect: () => executeUnifiedClip(createClipperSdkClient(settings), clipPayload),
+              onDirectSuccess: (result) => finishClip(result.document, result.mirroredImages),
+            }),
+          { kind: "clip-page", label: clipPayload.title, payload: clipPayload },
+          (message) => {
+            setOfflineCount((c) => c + 1);
+            patch({ status: statusSuccess(message) });
+          },
+        );
+      } catch (error) {
+        patch({
+          status: statusError(
+            t("clipper.clipFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+          ),
+        });
+      } finally {
+        patch({ submittingClip: false });
+      }
+    },
+    [discardDraft, patch, scheduleAutoCloseIfEnabled, setOfflineCount, settings, t],
+  );
+}

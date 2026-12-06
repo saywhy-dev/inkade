@@ -1,3 +1,4 @@
+import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
 import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
@@ -5,38 +6,31 @@ import { RefreshIcon } from "@solar-icons/react/linear/refresh";
 import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import type { PopupConnectionState, PopupExtractionState } from "../stores/popup-store.ts";
 
 export interface PopupNoticeCardsProps {
   readonly settingsLoaded: boolean;
   readonly isConfigured: boolean;
-  readonly connecting: boolean;
-  readonly connectionError: string | null;
-  readonly tabRestricted: boolean;
-  readonly extractFailed: boolean;
-  readonly extracting: boolean;
-  readonly hasExtracted: boolean;
+  readonly connection: PopupConnectionState;
+  readonly extraction: PopupExtractionState;
   readonly hasActiveTab: boolean;
   readonly activeTabUrl?: string | undefined;
   readonly missingHostPermission: boolean;
-  readonly existingDocId?: string | undefined;
+  readonly existingDocId?: DocumentId | undefined;
   readonly existingHighlightsCount: number;
   readonly onOneClickPair: () => void;
   readonly onOpenOptions: () => void;
   readonly onRetryConnect: () => void;
   readonly onRetryExtract: () => void;
   readonly onGrantHostPerm: () => void;
-  readonly onOpenDoc: (docId: string) => void;
+  readonly onOpenDoc: (docId: DocumentId) => void;
 }
 
 export function PopupNoticeCards({
   settingsLoaded,
   isConfigured,
-  connecting,
-  connectionError,
-  tabRestricted,
-  extractFailed,
-  extracting,
-  hasExtracted,
+  connection,
+  extraction,
   hasActiveTab,
   activeTabUrl,
   missingHostPermission,
@@ -72,11 +66,11 @@ export function PopupNoticeCards({
         </Card>
       ) : null}
 
-      {isConfigured && connectionError && !connecting ? (
+      {isConfigured && connection.status === "error" ? (
         <Card className="gap-2 rounded-lg px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs text-destructive-text">
-              {t("clipper.connectionFailed", { error: connectionError })}
+              {t("clipper.connectionFailed", { error: connection.error })}
             </span>
             <Button onClick={onRetryConnect} size="xs" variant="outline">
               <RefreshIcon className="size-3" />
@@ -86,13 +80,13 @@ export function PopupNoticeCards({
         </Card>
       ) : null}
 
-      {tabRestricted ? (
+      {extraction.status === "restricted" ? (
         <Card className="gap-1.5 rounded-lg px-3 py-2.5">
           <span className="text-xs text-muted-foreground">{t("clipper.noActiveTab")}</span>
         </Card>
       ) : null}
 
-      {extractFailed && !tabRestricted && hasActiveTab ? (
+      {extraction.status === "failed" && hasActiveTab ? (
         <Card className="gap-2 rounded-lg px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">{t("clipper.extractFailedRetryHint")}</span>
@@ -133,7 +127,7 @@ export function PopupNoticeCards({
         </Card>
       ) : null}
 
-      {extracting && !hasExtracted && !tabRestricted && !extractFailed ? (
+      {extraction.status === "extracting" ? (
         <Card className="gap-2.5 rounded-lg px-3 py-3">
           <Skeleton className="h-4 w-3/4 rounded-md" />
           <Skeleton className="h-7 w-full rounded-md" />

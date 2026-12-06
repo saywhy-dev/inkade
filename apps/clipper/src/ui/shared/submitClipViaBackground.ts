@@ -1,3 +1,4 @@
+import type { ClipperBackgroundMessage } from "../../shared/runtime-protocol.ts";
 import { getWebExt } from "../../shared/webext.ts";
 
 /** Minimal shape of a background `sendResponse` acknowledgement. */
@@ -14,7 +15,7 @@ export interface BackgroundAck {
  * the direct SDK path) and throws the reported error otherwise.
  */
 export async function submitClipViaBackground<Res extends BackgroundAck>(
-  message: Record<string, unknown>,
+  message: ClipperBackgroundMessage,
   fallbackError: string,
 ): Promise<Res | null> {
   const ext = getWebExt();

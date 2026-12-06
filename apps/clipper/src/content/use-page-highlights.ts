@@ -7,6 +7,8 @@ import {
   type HighlightId,
 } from "@inkade/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
+import { useTransientFlag } from "../shared/useTransientFlag.ts";
 import {
   deleteHighlightWithUndo,
   scrollToHighlightInPage,
@@ -27,13 +29,14 @@ export function usePageHighlights({
 }) {
   const [documentId, setDocumentId] = useState<DocumentId | undefined>(undefined);
   const [highlights, setHighlights] = useState<readonly DocumentHighlight[]>([]);
-  const [pulseId, setPulseId] = useState<HighlightId | null>(null);
-  const pendingDeleteTimersRef = useRef<Map<HighlightId, number>>(new Map());
+  const { value: pulseId, trigger: triggerPulse } = useTransientFlag<HighlightId>(2000);
+  const pendingDeleteTimersRef = useRef<Map<HighlightId, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
     const timers = pendingDeleteTimersRef.current;
     return () => {
       for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
     };
   }, []);
 
@@ -52,10 +55,10 @@ export function usePageHighlights({
         highlightId,
         readerOpen,
         readerArticleEl,
-        setPulseId,
+        onPulse: triggerPulse,
       });
     },
-    [highlights, readerOpen, readerArticleEl],
+    [highlights, readerOpen, readerArticleEl, triggerPulse],
   );
 
   const createHighlight = useCallback(
@@ -69,7 +72,7 @@ export function usePageHighlights({
         readonly documentId?: string;
         readonly highlights?: readonly DocumentHighlight[];
       }>({
-        message: { type: "INKADE_UI_CREATE_HIGHLIGHT", anchor, color, noteMarkdown },
+        message: { type: CLIPPER_MESSAGES.uiCreateHighlight, anchor, color, noteMarkdown },
         errorKey: "clipper.highlightFailed",
         t,
         pushToast,
@@ -92,7 +95,7 @@ export function usePageHighlights({
         readonly highlight?: DocumentHighlight;
         readonly error?: string;
       }>({
-        message: { type: "INKADE_UI_UPDATE_HIGHLIGHT", highlightId, patch },
+        message: { type: CLIPPER_MESSAGES.uiUpdateHighlight, highlightId, patch },
         errorKey: "clipper.highlightFailed",
         t,
         pushToast,
