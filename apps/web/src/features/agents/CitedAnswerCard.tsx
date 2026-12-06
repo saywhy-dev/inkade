@@ -15,6 +15,17 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn, GridDisclosure } from "@inkade/ui";
 
+import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
+
+export function formatCitationHeading(headingPath: string, t: SharedI18nTranslateFn): string {
+  const rawHeading = headingPath.trim();
+  const pageMatch = /^Page\s+(\d+)$/i.exec(rawHeading);
+  if (pageMatch) {
+    return t("agentControl.citationAnchorPage", { page: pageMatch[1] ?? "1" });
+  }
+  return t("agentControl.citationAnchorSection", { heading: rawHeading });
+}
+
 export interface CitedSourceItem {
   readonly id?: string | undefined;
   readonly index?: number | undefined;
@@ -269,14 +280,7 @@ export function CitedAnswerCard({
                 renderedCitation.headingPath.trim().toLowerCase() !==
                   renderedCitation.documentTitle.trim().toLowerCase() ? (
                   <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {(() => {
-                      const rawHeading = renderedCitation.headingPath.trim();
-                      const pageMatch = /^Page\s+(\d+)$/i.exec(rawHeading);
-                      if (pageMatch) {
-                        return t("agentControl.citationAnchorPage", { page: pageMatch[1] ?? "1" });
-                      }
-                      return t("agentControl.citationAnchorSection", { heading: rawHeading });
-                    })()}
+                    {formatCitationHeading(renderedCitation.headingPath, t)}
                   </span>
                 ) : null}
                 {renderedCitation.nodeId ? (

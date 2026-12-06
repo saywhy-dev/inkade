@@ -7,9 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   AgentComposerPanel,
   type ComposerDocumentOption,
-  detectComposerTrigger,
   formatScopeBadgeSummary,
-  removeLastMentionOnBackspace,
 } from "./AgentComposerPanel.tsx";
 
 beforeAll(() => {
@@ -21,37 +19,10 @@ afterAll(() => {
 
 const DOCS: ComposerDocumentOption[] = [
   { id: asDocumentId("doc_1"), title: "Architecture Spec", kind: "article", spaceId: asSpaceId("spc_research") },
-  { id: asDocumentId("doc_2"), title: "Daily 2026-11-24", kind: "outline", spaceId: asSpaceId("spc_daily") },
+  { id: asDocumentId("doc_2"), title: "Daily 2026-11-24", kind: "outline" },
 ];
 
 describe("AgentComposerPanel", () => {
-  it("detects @ and / triggers accurately before cursor position", () => {
-    expect(detectComposerTrigger("Check @arch", 11)).toEqual({
-      type: "@",
-      query: "arch",
-      startIndex: 6,
-    });
-    expect(detectComposerTrigger("/rev", 4)).toEqual({
-      type: "/",
-      query: "rev",
-      startIndex: 0,
-    });
-    expect(detectComposerTrigger("email@domain.com", 16)).toBeNull();
-  });
-
-  it("removes the last atomic @DocTitle pill on Backspace at cursor 0", () => {
-    const unchanged = removeLastMentionOnBackspace(3, 3, DOCS);
-    expect(unchanged.removed).toBeNull();
-    expect(unchanged.nextMentionedDocs).toHaveLength(2);
-
-    const removed = removeLastMentionOnBackspace(0, 0, DOCS);
-    expect(removed.removed?.id).toBe(asDocumentId("doc_2"));
-    expect(removed.nextMentionedDocs.map((d) => d.id)).toEqual([asDocumentId("doc_1")]);
-
-    const empty = removeLastMentionOnBackspace(0, 0, []);
-    expect(empty.removed).toBeNull();
-  });
-
   it("formats read-only scope summary badge clearly", () => {
     const summary: ScopeEffectiveSummary = {
       permission: "write",

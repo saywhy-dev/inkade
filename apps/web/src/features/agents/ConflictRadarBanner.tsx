@@ -3,9 +3,11 @@
 import {
   type AdeKind,
   type AdeThreadBinding,
+  type ThreadBindingId,
   type ThreadConflictItem,
   getHostInitials,
 } from "@inkade/core";
+import { CONFLICT_SCOPE_LABEL_KEYS } from "../shared/conflict-presenters.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
 import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
@@ -13,7 +15,7 @@ import type React from "react";
 import { Badge, Button, cn, getHostToneStyle } from "@inkade/ui";
 
 export interface ConflictHostBadge {
-  readonly id: string;
+  readonly id: ThreadBindingId;
   readonly adeKind: AdeKind;
   readonly initials: string;
   readonly title: string;
@@ -60,7 +62,7 @@ export interface ConflictRadarBannerProps {
   readonly conflicts: readonly ThreadConflictItem[];
   readonly documentTitlesById?: ReadonlyMap<string, string> | Readonly<Record<string, string>> | undefined;
   readonly onCompare?: ((conflict: ThreadConflictItem) => void) | undefined;
-  readonly onSelectBinding?: ((bindingId: string, conflict: ThreadConflictItem) => void) | undefined;
+  readonly onSelectBinding?: ((bindingId: ThreadBindingId, conflict: ThreadConflictItem) => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -101,12 +103,6 @@ export function ConflictRadarBanner({
   const allBindings = conflicts.flatMap((c) => c.bindings);
   const { visible, overflowCount } = summarizeConflictHosts(allBindings, 4);
 
-  const scopeLabels: Readonly<Record<ThreadConflictItem["scope"], string>> = {
-    node: t("agentControl.conflictScopeNode"),
-    selection: t("agentControl.conflictScopeSelection"),
-    document: t("agentControl.conflictScopeDocument"),
-  };
-
   const targetName = resolveDocTitle(primary.documentId, documentTitlesById);
   const summaryText =
     conflicts.length === 1
@@ -140,7 +136,7 @@ export function ConflictRadarBanner({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-xs font-medium text-foreground">{summaryText}</span>
           <Badge size="sm" variant="warning">
-            {scopeLabels[primary.scope]}
+            {t(CONFLICT_SCOPE_LABEL_KEYS[primary.scope])}
           </Badge>
         </div>
       </div>

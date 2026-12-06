@@ -7,6 +7,7 @@ import { CheckIcon } from "@solar-icons/react/linear/check";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn, GridDisclosure, ThinkingIndicator } from "@inkade/ui";
+import { formatElapsedDuration } from "../shared/formatters.ts";
 
 const MAX_VISIBLE_SOURCE_PILLS = 3;
 
@@ -15,6 +16,20 @@ const STEP_DOT_CLASS: Readonly<Record<AgentStepStatus, string>> = {
   running: "bg-info animate-pulse",
   completed: "bg-success",
   failed: "bg-destructive",
+};
+
+const STEP_LABEL_CLASS: Readonly<Record<AgentStepStatus, string>> = {
+  pending: "text-muted-foreground",
+  running: "inkade-shimmer-text font-medium",
+  completed: "text-foreground/90",
+  failed: "font-medium text-destructive-text",
+};
+
+const STEP_DURATION_CLASS: Readonly<Record<AgentStepStatus, string>> = {
+  pending: "text-muted-foreground",
+  running: "font-medium text-info-text",
+  completed: "text-muted-foreground",
+  failed: "text-destructive-text",
 };
 
 /**
@@ -128,18 +143,12 @@ export function AgentStepsLog({
       return t("agentControl.stepStatusFailed");
     }
     if (step.durationMs == null) return t("agentControl.stepStatusPending");
-    if (step.durationMs >= 1000) {
-      const sec = (step.durationMs / 1000).toFixed(1);
-      return t("agentControl.stepDurationSec", { sec });
-    }
-    return t("agentControl.stepDurationMs", { ms: step.durationMs });
+    return formatElapsedDuration(step.durationMs, t);
   };
 
   const formattedTotalDuration =
     elapsedMs !== undefined && Number.isFinite(elapsedMs)
-      ? elapsedMs >= 1000
-        ? t("agentControl.stepDurationSec", { sec: (elapsedMs / 1000).toFixed(1) })
-        : t("agentControl.stepDurationMs", { ms: Math.max(0, Math.round(elapsedMs)) })
+      ? formatElapsedDuration(elapsedMs, t)
       : null;
 
   return (
@@ -237,18 +246,7 @@ export function AgentStepsLog({
                   className={cn("size-1.5 shrink-0 rounded-full ring-2 ring-card", STEP_DOT_CLASS[step.status])}
                   data-motion-essential={step.status === "running" ? "pulse" : undefined}
                 />
-                <span
-                  className={cn(
-                    "truncate",
-                    step.status === "pending"
-                      ? "text-muted-foreground"
-                      : step.status === "running"
-                        ? "inkade-shimmer-text font-medium"
-                        : step.status === "failed"
-                          ? "font-medium text-destructive-text"
-                          : "text-foreground/90",
-                  )}
-                >
+                <span className={cn("truncate", STEP_LABEL_CLASS[step.status])}>
                   {step.label}
                 </span>
               </div>
@@ -256,11 +254,7 @@ export function AgentStepsLog({
               <span
                 className={cn(
                   "shrink-0 font-mono text-[11px] tabular-nums",
-                  step.status === "running"
-                    ? "font-medium text-info-text"
-                    : step.status === "failed"
-                      ? "text-destructive-text"
-                      : "text-muted-foreground",
+                  STEP_DURATION_CLASS[step.status],
                 )}
                 style={{ fontVariantNumeric: "tabular-nums" }}
               >

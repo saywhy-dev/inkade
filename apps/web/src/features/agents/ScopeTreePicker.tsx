@@ -6,10 +6,11 @@ import {
   resolveAllowedSpaceIds,
   type Space,
   type SpaceId,
+  stripTagPrefix,
   summarizeEffectiveScope,
-  type TokenPermission,
   type TokenScope,
 } from "@inkade/core";
+import { getDocumentKindLabelMap } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
@@ -31,6 +32,10 @@ import {
   Separator,
   Switch,
 } from "@inkade/ui";
+import {
+  getPermissionLabels,
+  listPermissionOptions,
+} from "../shared/scope-labels.ts";
 import { ScopeSentence } from "./ScopeSentence.tsx";
 
 export interface SpaceSelectionNode {
@@ -112,25 +117,9 @@ export function ScopeTreePicker({
   const [tagDraft, setTagDraft] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
-  const permissionOptions: readonly { readonly value: TokenPermission; readonly label: string }[] = [
-    { value: "read", label: t("common.permissionRead") },
-    { value: "append", label: t("common.permissionAppend") },
-    { value: "write", label: t("common.permissionWrite") },
-    { value: "admin", label: t("common.permissionAdmin") },
-  ];
-
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
-
-  const permissionLabelMap: Readonly<Record<TokenPermission, string>> = {
-    read: t("common.permissionRead"),
-    append: t("common.permissionAppend"),
-    write: t("common.permissionWrite"),
-    admin: t("common.permissionAdmin"),
-  };
+  const permissionOptions = listPermissionOptions(t);
+  const kindLabels = getDocumentKindLabelMap(t);
+  const permissionLabelMap = getPermissionLabels(t);
 
   const treeNodes = useMemo(
     () => buildSpaceSelectionTree(spaces, value),
@@ -199,7 +188,7 @@ export function ScopeTreePicker({
   };
 
   const addTag = (raw: string): void => {
-    const clean = raw.trim().replace(/^#/, "");
+    const clean = stripTagPrefix(raw);
     if (!clean) return;
     const existing = value.tagAllowlist ? [...value.tagAllowlist] : [];
     if (existing.includes(clean)) {
@@ -258,9 +247,9 @@ export function ScopeTreePicker({
           {permissionOptions.map((opt) => (
             <SegmentedControlItem
               className="flex-1"
-              data-pressed={value.permission === opt.value ? "" : undefined}
               key={opt.value}
               onClick={() => onChange({ ...value, permission: opt.value })}
+              pressed={value.permission === opt.value}
             >
               {opt.label}
             </SegmentedControlItem>

@@ -26,11 +26,8 @@ export function ClipFavicon({
   domain,
   className,
 }: ClipFaviconProps): React.ReactElement {
-  const [failed, setFailed] = React.useState(false);
-
-  React.useEffect(() => {
-    setFailed(false);
-  }, [faviconUrl]);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const failed = Boolean(faviconUrl) && failedUrl === faviconUrl;
 
   if (faviconUrl && !failed) {
     return (
@@ -40,7 +37,7 @@ export function ClipFavicon({
         className={cn("size-4 shrink-0 rounded-sm bg-muted/40 object-contain", className)}
         data-slot="clip-favicon"
         loading="lazy"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(faviconUrl)}
         referrerPolicy="no-referrer"
         src={faviconUrl}
       />
@@ -85,11 +82,8 @@ export function ClipCoverThumbnail({
   coverImageUrl,
   className,
 }: ClipCoverThumbnailProps): React.ReactElement | null {
-  const [failed, setFailed] = React.useState(false);
-
-  React.useEffect(() => {
-    setFailed(false);
-  }, [coverImageUrl]);
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const failed = Boolean(coverImageUrl) && failedUrl === coverImageUrl;
 
   if (!coverImageUrl || failed) {
     return null;
@@ -108,7 +102,7 @@ export function ClipCoverThumbnail({
         aria-hidden="true"
         className="size-full object-cover"
         loading="lazy"
-        onError={() => setFailed(true)}
+        onError={() => setFailedUrl(coverImageUrl)}
         referrerPolicy="no-referrer"
         src={coverImageUrl}
       />

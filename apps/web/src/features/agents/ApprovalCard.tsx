@@ -1,81 +1,25 @@
 "use client";
 
-import { formatAdeKindLabel } from "@inkade/editor/core";
-import {
-  Badge,
-  Button,
-  cn,
-  getHostToneStyle,
-  GridDisclosure,
-  Input,
-  Kbd,
-} from "@inkade/ui";
+import { cn } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
 import {
   type AdeKind,
   type AgentApprovalDecision,
-  type AgentApprovalRisk,
   type AgentPendingApproval,
   DEFAULT_HOST_KIND,
 } from "@inkade/core";
 import { hasActiveOverlayInDom } from "../../lib/shortcuts.ts";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { CloseCircleIcon } from "@solar-icons/react/linear/close-circle";
-import { PauseIcon } from "@solar-icons/react/linear/pause";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import { ApprovalAdjustSection } from "./ApprovalAdjustSection.tsx";
+import {
+  ApprovalCardHeader,
+  ApprovalResolvedRow,
+  computeRemainingApprovalMs,
+  stepApprovalCountdown,
+} from "./ApprovalResolvedRow.tsx";
 
-const RISK_BADGE_VARIANT: Readonly<Record<AgentApprovalRisk, "secondary" | "warning" | "error">> = {
-  low: "secondary",
-  medium: "warning",
-  high: "error",
-};
-
-/**
- * Computes initial remaining milliseconds until `expiresAt`, returning `null` if invalid or absent.
- */
-export function computeRemainingApprovalMs(
-  expiresAt: string | null | undefined,
-  nowMs: number = Date.now(),
-): number | null {
-  if (!expiresAt) return null;
-  const target = Date.parse(expiresAt);
-  if (!Number.isFinite(target)) return null;
-  return Math.max(0, target - nowMs);
-}
-
-/**
- * Advances countdown state by `deltaMs` only when not paused.
- */
-export function stepApprovalCountdown(
-  state: { readonly remainingMs: number; readonly paused: boolean },
-  deltaMs: number,
-): { readonly remainingMs: number; readonly expired: boolean } {
-  if (state.paused) {
-    const safe = Math.max(0, state.remainingMs);
-    return { remainingMs: safe, expired: safe === 0 };
-  }
-  const next = Math.max(0, state.remainingMs - Math.max(0, deltaMs));
-  return { remainingMs: next, expired: next === 0 };
-}
-
-/**
- * Formats remaining milliseconds as `MM:SS` for tabular-nums display.
- */
-export function formatCountdownMmSs(remainingMs: number): string {
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
-    return "00:00";
-  }
-  const totalSeconds = Math.ceil(remainingMs / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
+export { computeRemainingApprovalMs, stepApprovalCountdown };
 
 export interface ApprovalCardProps {
   readonly approval: AgentPendingApproval;
@@ -106,7 +50,6 @@ export function ApprovalCard({
   variant = "card",
   className,
 }: ApprovalCardProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const [adjusting, setAdjusting] = useState(false);
   const adjustInputRef = useRef<HTMLInputElement | null>(null);
   const [adjustNote, setAdjustNote] = useState("");
@@ -127,10 +70,33 @@ export function ApprovalCard({
 
   const isPaused = isHovered || isFocusedWithin;
   const expired = remainingMs === 0;
+  const hasExpiry = remainingMs !== null && remainingMs > 0;
   const resolvedDecision = approval.decision ?? localDecision;
   const resolvedNote = approval.decisionNote ?? localNote;
 
+  const syncedSnapshotRef = useRef({
+    id: approval.id,
+    expiresAt: approval.expiresAt,
+    decision: approval.decision,
+    decisionNote: approval.decisionNote,
+  });
+
   useEffect(() => {
+    const prev = syncedSnapshotRef.current;
+    if (
+      prev.id === approval.id &&
+      prev.expiresAt === approval.expiresAt &&
+      prev.decision === approval.decision &&
+      prev.decisionNote === approval.decisionNote
+    ) {
+      return;
+    }
+    syncedSnapshotRef.current = {
+      id: approval.id,
+      expiresAt: approval.expiresAt,
+      decision: approval.decision,
+      decisionNote: approval.decisionNote,
+    };
     setRemainingMs(computeRemainingApprovalMs(approval.expiresAt));
     if (approval.decision !== undefined) {
       setLocalDecision(approval.decision ?? null);
@@ -139,7 +105,7 @@ export function ApprovalCard({
   }, [approval.id, approval.expiresAt, approval.decision, approval.decisionNote]);
 
   useEffect(() => {
-    if (remainingMs === null || remainingMs <= 0 || isPaused || resolvedDecision) {
+    if (!hasExpiry || isPaused || resolvedDecision) {
       return;
     }
     const timer = setInterval(() => {
@@ -149,7 +115,7 @@ export function ApprovalCard({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [isPaused, remainingMs, resolvedDecision]);
+  }, [hasExpiry, isPaused, resolvedDecision]);
 
   const commitDecision = useCallback(
     (decision: AgentApprovalDecision, note?: string) => {
@@ -159,7 +125,7 @@ export function ApprovalCard({
       setAdjusting(false);
       setAdjustNote("");
       setAdjustError(null);
-      void Promise.resolve(onDecision(decision, note)).catch(() => {
+      void Promise.resolve(onDecision(decision, note)).catch((_err: unknown) => {
         setLocalDecision(null);
         setLocalNote(null);
       });
@@ -174,97 +140,66 @@ export function ApprovalCard({
     void onUndo?.();
   }, [onUndo, pending]);
 
+  const handleApprovalKeyDown = useCallback(
+    (
+      event: {
+        readonly key: string;
+        readonly metaKey: boolean;
+        readonly ctrlKey: boolean;
+        readonly isComposing?: boolean;
+        readonly defaultPrevented: boolean;
+        readonly target: EventTarget | null;
+        preventDefault: () => void;
+      },
+      isGlobalListener: boolean,
+    ) => {
+      if (resolvedDecision) return;
+      if (event.isComposing) return;
+      if (isGlobalListener && !autoFocusShortcuts) return;
+      if (!isGlobalListener && autoFocusShortcuts) return;
+
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        const noteValue = adjustNote.trim();
+        commitDecision(adjusting && noteValue ? "adjusted" : "approved", adjusting && noteValue ? noteValue : undefined);
+        return;
+      }
+
+      if (event.key === "Escape") {
+        if (isGlobalListener) {
+          const target = event.target as HTMLElement | null;
+          const isInput =
+            target instanceof HTMLInputElement ||
+            target instanceof HTMLTextAreaElement ||
+            target?.isContentEditable;
+          if (isInput || event.defaultPrevented || hasActiveOverlayInDom()) return;
+        }
+        event.preventDefault();
+        if (adjusting) {
+          setAdjusting(false);
+        } else {
+          commitDecision("denied");
+        }
+      }
+    },
+    [adjustNote, adjusting, autoFocusShortcuts, commitDecision, resolvedDecision],
+  );
+
   useEventListener("keydown", (event: KeyboardEvent) => {
-    if (!autoFocusShortcuts || resolvedDecision) return;
-    if (event.isComposing) return;
-    const target = event.target as HTMLElement | null;
-    const isInput =
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target?.isContentEditable;
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-      event.preventDefault();
-      const noteValue = adjustNote.trim();
-      if (adjusting && noteValue) {
-        commitDecision("adjusted", noteValue);
-      } else {
-        commitDecision("approved");
-      }
-      return;
-    }
-    if (event.key === "Escape" && !isInput) {
-      if (event.defaultPrevented || hasActiveOverlayInDom()) return;
-      event.preventDefault();
-      if (adjusting) {
-        setAdjusting(false);
-      } else {
-        commitDecision("denied");
-      }
-    }
+    handleApprovalKeyDown(event, true);
   });
 
-  const kindLabel = formatAdeKindLabel(adeKind, t);
-  const dotClass = getHostToneStyle(adeKind).dotClass;
-
-  const riskLabels: Readonly<Record<AgentApprovalRisk, string>> = {
-    low: t("agentControl.riskLow"),
-    medium: t("agentControl.riskMedium"),
-    high: t("agentControl.riskHigh"),
-  };
-
   if (resolvedDecision) {
-    const decisionText =
-      resolvedDecision === "approved"
-        ? t("agentControl.resolvedApproved")
-        : resolvedDecision === "denied"
-          ? t("agentControl.resolvedDenied")
-          : t("agentControl.resolvedAdjusted");
-
     return (
-      <div
-        className={cn(
-          variant === "card"
-            ? "flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-[var(--radius-panel)] border border-border bg-card px-3 py-2.5 shadow-[var(--shadow-card)] transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]"
-            : "flex min-h-[52px] flex-wrap items-center justify-between gap-2 rounded-md bg-muted/35 px-3 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
-          className,
-        )}
-        data-approval-decision={resolvedDecision}
-        data-slot="approval-card"
-        style={{
-          animation: "inkade-pop-in var(--duration-fast) var(--ease-out-strong) both",
-        }}
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          {resolvedDecision === "approved" ? (
-            <CheckCircleIcon className="size-4 shrink-0 text-success-text" />
-          ) : resolvedDecision === "denied" ? (
-            <CloseCircleIcon className="size-4 shrink-0 text-destructive-text" />
-          ) : (
-            <SliderHorizontalIcon className="size-4 shrink-0 text-warning-text" />
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-foreground">
-              {title || approval.action} · {decisionText}
-            </p>
-            {resolvedNote ? (
-              <p className="truncate text-[11px] text-muted-foreground">{resolvedNote}</p>
-            ) : null}
-          </div>
-        </div>
-
-        {onUndo ? (
-          <Button
-            disabled={pending}
-            onClick={handleUndo}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
-            <RotateAnticlockwiseIcon className="size-3" />
-            <span>{t("agentControl.undoDecision")}</span>
-          </Button>
-        ) : null}
-      </div>
+      <ApprovalResolvedRow
+        actionTitle={title || approval.action}
+        className={className}
+        decision={resolvedDecision}
+        onUndo={onUndo ? handleUndo : undefined}
+        pending={pending}
+        resolvedNote={resolvedNote}
+        variant={variant}
+      />
     );
   }
 
@@ -284,239 +219,33 @@ export function ApprovalCard({
         }
       }}
       onFocus={() => setIsFocusedWithin(true)}
-      onKeyDown={(e) => {
-        if (autoFocusShortcuts) return;
-        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-          e.preventDefault();
-          const noteValue = adjustNote.trim();
-          if (adjusting && noteValue) {
-            commitDecision("adjusted", noteValue);
-          } else {
-            commitDecision("approved");
-          }
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          if (adjusting) {
-            setAdjusting(false);
-          } else {
-            commitDecision("denied");
-          }
-        }
-      }}
+      onKeyDown={(e) => handleApprovalKeyDown(e, false)}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-warning/10 text-warning-text dark:bg-warning/15 dark:text-warning"
-            >
-              <ShieldWarningIcon className="size-3.5" />
-            </span>
+      <ApprovalCardHeader
+        adeKind={adeKind}
+        approval={approval}
+        createdAt={createdAt}
+        isPaused={isPaused}
+        remainingMs={remainingMs}
+        title={title}
+      />
 
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className={cn("size-1.5 shrink-0 rounded-full", dotClass)}
-              />
-              <span className="truncate text-[11px] font-medium text-muted-foreground">
-                {kindLabel}
-              </span>
-              {createdAt ? (
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/75">
-                  {createdAt.slice(11, 16)}
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Badge size="sm" variant={RISK_BADGE_VARIANT[approval.risk]}>
-              {riskLabels[approval.risk]}
-            </Badge>
-            {remainingMs !== null ? (
-              <span
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
-                data-slot="approval-countdown"
-                style={{ fontVariantNumeric: "tabular-nums" }}
-                title={isPaused && remainingMs > 0 ? t("agentControl.countdownPaused") : undefined}
-              >
-                {isPaused && remainingMs > 0 ? (
-                  <PauseIcon className="size-3 text-amber-600 dark:text-warning" />
-                ) : (
-                  <ClockCircleIcon className="size-3" />
-                )}
-                <span>
-                  {remainingMs === 0
-                    ? t("agentControl.countdownExpired")
-                    : formatCountdownMmSs(remainingMs)}
-                </span>
-                {isPaused && remainingMs > 0 ? (
-                  <span className="sr-only">{t("agentControl.countdownPaused")}</span>
-                ) : null}
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="min-w-0">
-          <p className="text-xs font-semibold leading-snug text-foreground break-words">
-            {approval.question || title || approval.action || t("agentControl.approvalTitleFallback")}
-          </p>
-          {approval.question && (title || approval.action) ? (
-            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
-              {title || approval.action}
-            </p>
-          ) : title && approval.action && title !== approval.action ? (
-            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground break-words">
-              {approval.action}
-            </p>
-          ) : null}
-        </div>
-      </div>
-
-      {approval.options && approval.options.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5" data-slot="approval-options">
-          {approval.options.map((option, index) => (
-            <Button
-              disabled={pending || expired}
-              key={option}
-              onClick={() => commitDecision("approved", option)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <Kbd>{index + 1}</Kbd>
-              <span>{option}</span>
-            </Button>
-          ))}
-        </div>
-      ) : null}
-
-      {approval.diffPreview ? (
-        <div
-          className="flex flex-col gap-1 rounded-md bg-muted/45 px-2.5 py-2 font-mono text-[11px] leading-relaxed"
-          data-slot="approval-diff-preview"
-        >
-          {approval.diffPreview.oldSnippet ? (
-            <div className="flex items-start gap-1.5 text-rose-700 dark:text-rose-300">
-              <span aria-hidden="true" className="select-none opacity-75">
-                -
-              </span>
-              <span className="line-clamp-2 whitespace-pre-wrap break-words">
-                {approval.diffPreview.oldSnippet}
-              </span>
-            </div>
-          ) : null}
-          {approval.diffPreview.newSnippet ? (
-            <div className="flex items-start gap-1.5 text-emerald-700 dark:text-emerald-300">
-              <span aria-hidden="true" className="select-none opacity-75">
-                +
-              </span>
-              <span className="line-clamp-2 whitespace-pre-wrap break-words">
-                {approval.diffPreview.newSnippet}
-              </span>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      <GridDisclosure open={adjusting}>
-        <form
-          className="flex flex-col gap-1 pt-0.5"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = adjustNote.trim();
-            if (!trimmed) {
-              setAdjustError(t("validation.required"));
-              return;
-            }
-            setAdjustError(null);
-            commitDecision("adjusted", trimmed);
-          }}
-        >
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5">
-              <Input
-                aria-invalid={adjustError ? true : undefined}
-                className="flex-1"
-                onChange={(e) => {
-                  setAdjustNote(e.target.value);
-                  if (adjustError) setAdjustError(null);
-                }}
-                placeholder={t("agentControl.adjustPlaceholder")}
-                ref={adjustInputRef}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                value={adjustNote}
-              />
-              <Button
-                disabled={pending || !adjustNote.trim()}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                type="submit"
-                variant="default"
-              >
-                {t("agentControl.submitAdjust")}
-              </Button>
-              <Button
-                onClick={() => {
-                  setAdjustError(null);
-                  setAdjusting(false);
-                }}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                type="button"
-                variant="ghost"
-              >
-                {t("agentControl.cancelAdjust")}
-              </Button>
-            </div>
-            {adjustError ? (
-              <p className="text-destructive-text text-xs">{adjustError}</p>
-            ) : null}
-          </div>
-        </form>
-      </GridDisclosure>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            className="border-foreground bg-foreground text-background hover:bg-foreground/90"
-            disabled={pending || expired}
-            onClick={() => commitDecision("approved")}
-            size="xs"
-            type="button"
-            variant="default"
-          >
-            <span>{t("agentControl.approveAction")}</span>
-            <Kbd>⌘⏎</Kbd>
-          </Button>
-          <Button
-            disabled={pending}
-            onClick={() => setAdjusting((prev) => !prev)}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            <span>{t("agentControl.adjustAction")}</span>
-          </Button>
-        </div>
-
-        <Button
-          disabled={pending || expired}
-          onClick={() => commitDecision("denied")}
-          size="xs"
-          type="button"
-          variant="ghost"
-        >
-          <span>{t("agentControl.denyAction")}</span>
-          <Kbd>Esc</Kbd>
-        </Button>
-      </div>
+      <ApprovalAdjustSection
+        adjustError={adjustError}
+        adjustInputRef={adjustInputRef}
+        adjustNote={adjustNote}
+        adjusting={adjusting}
+        approval={approval}
+        expired={expired}
+        onAdjustNoteChange={setAdjustNote}
+        onCancelAdjusting={() => setAdjusting(false)}
+        onCommitDecision={commitDecision}
+        onSetAdjustError={setAdjustError}
+        onToggleAdjusting={() => setAdjusting((prev) => !prev)}
+        pending={pending}
+      />
     </div>
   );
 }

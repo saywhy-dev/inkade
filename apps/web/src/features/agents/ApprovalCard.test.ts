@@ -7,9 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   ApprovalCard,
   computeRemainingApprovalMs,
-  formatCountdownMmSs,
   stepApprovalCountdown,
 } from "./ApprovalCard.tsx";
+import { formatCountdownMmSs } from "../shared/formatters.ts";
 
 beforeAll(() => {
   initInkadeI18n("en-US");
