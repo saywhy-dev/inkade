@@ -1,0 +1,196 @@
+import type { Space, WorkspaceTaskItem } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  DrawerHeader,
+  DrawerTitle,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+  SpaceIcon,
+} from "@inkade/ui";
+import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import type React from "react";
+import { getTaskSourceEngineBadgeKey } from "../../shared/task-presenters.ts";
+
+export interface TaskDetailHeaderProps {
+  readonly item: WorkspaceTaskItem;
+  readonly space?: Space | undefined;
+  readonly readonly: boolean;
+  readonly isMarkdownEngine: boolean;
+  readonly pending: boolean;
+  readonly saveIndicator: "idle" | "saving" | "saved";
+  readonly canConvertNote: boolean;
+  readonly convertingNoteToDoc: boolean;
+  readonly confirmingDelete: boolean;
+  readonly deleting: boolean;
+  readonly onToggleComplete?: ((item: WorkspaceTaskItem, nextChecked: boolean) => void) | undefined;
+  readonly onJumpToContext?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onBeforeNavigate: () => void;
+  readonly onConvertNoteToDoc?: (() => void) | undefined;
+  readonly onDispatchAde?: ((item: WorkspaceTaskItem) => void) | undefined;
+  readonly onRequestDelete?: (() => void) | undefined;
+  readonly onCancelDelete: () => void;
+  readonly onConfirmDelete: () => void;
+}
+
+export function TaskDetailHeader({
+  item,
+  space,
+  readonly,
+  isMarkdownEngine,
+  pending,
+  saveIndicator,
+  canConvertNote,
+  convertingNoteToDoc,
+  confirmingDelete,
+  deleting,
+  onToggleComplete,
+  onJumpToContext,
+  onBeforeNavigate,
+  onConvertNoteToDoc,
+  onDispatchAde,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: TaskDetailHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
+
+  return (
+    <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
+      <div className="flex min-w-0 items-center justify-between gap-2 pr-7">
+        <div className="flex min-w-0 items-center gap-2">
+          {onToggleComplete ? (
+            <Checkbox
+              aria-label={t("tasks.detailTitle")}
+              checked={item.node.checked === true}
+              disabled={readonly}
+              onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))}
+            />
+          ) : null}
+          <DrawerTitle className="sr-only">{t("tasks.detailTitle")}</DrawerTitle>
+          <Badge size="sm" variant="secondary">
+            {t(sourceBadgeKey)}
+          </Badge>
+          {space ? (
+            <span className="hidden min-w-0 items-center gap-1 text-xs text-muted-foreground sm:inline-flex">
+              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+              <span className="max-w-20 truncate">{space.name}</span>
+            </span>
+          ) : null}
+          {onJumpToContext ? (
+            <button
+              className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              onClick={() => {
+                onBeforeNavigate();
+                onJumpToContext(item);
+              }}
+              title={t("tasks.jumpToContext")}
+              type="button"
+            >
+              <FileTextIcon className="size-3 shrink-0" />
+              <span className="max-w-36 truncate">{item.document.title}</span>
+              <ArrowRightIcon className="size-3 shrink-0 opacity-70" />
+            </button>
+          ) : (
+            <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              <FileTextIcon className="size-3 shrink-0" />
+              <span className="max-w-36 truncate">{item.document.title}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {pending || saveIndicator === "saving" ? (
+            <span className="text-[11px] text-muted-foreground" data-testid="task-detail-save-indicator">
+              {t("tasks.detailAutoSaving")}
+            </span>
+          ) : saveIndicator === "saved" ? (
+            <span className="text-[11px] text-success-text" data-testid="task-detail-save-indicator">
+              {t("tasks.detailAutoSaved")}
+            </span>
+          ) : null}
+
+          {!readonly && (canConvertNote || onDispatchAde || (!isMarkdownEngine && onRequestDelete)) ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    aria-label={t("tasks.detailMoreActionsAria")}
+                    size="icon-xs"
+                    type="button"
+                    variant="ghost"
+                  />
+                }
+              >
+                <MenuDotsIcon className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {!isMarkdownEngine && canConvertNote && onConvertNoteToDoc ? (
+                  <MenuItem
+                    data-testid="task-convert-note-to-doc-btn"
+                    disabled={convertingNoteToDoc}
+                    onClick={onConvertNoteToDoc}
+                  >
+                    <FileTextIcon />
+                    <span>{t("tasks.convertNoteToDoc")}</span>
+                  </MenuItem>
+                ) : null}
+                {onDispatchAde ? (
+                  <MenuItem onClick={() => onDispatchAde(item)}>
+                    <PlaneIcon />
+                    <span>{t("document.dispatchAde")}</span>
+                  </MenuItem>
+                ) : null}
+                {!isMarkdownEngine && onRequestDelete ? (
+                  <>
+                    {onDispatchAde || canConvertNote ? <MenuSeparator /> : null}
+                    <MenuItem
+                      data-testid="task-detail-delete-btn"
+                      onClick={onRequestDelete}
+                      variant="destructive"
+                    >
+                      <TrashBinMinimalisticIcon />
+                      <span>{t("tasks.deleteTask")}</span>
+                    </MenuItem>
+                  </>
+                ) : null}
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </div>
+      </div>
+
+      {confirmingDelete && !readonly && !isMarkdownEngine ? (
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs">
+          <span className="font-medium text-destructive-text">{t("tasks.deleteTask")}</span>
+          <div className="flex items-center gap-1.5">
+            <Button disabled={deleting} onClick={onCancelDelete} size="xs" type="button" variant="ghost">
+              {t("common.cancel")}
+            </Button>
+            <Button
+              data-testid="task-detail-delete-confirm-btn"
+              disabled={deleting}
+              loading={deleting}
+              onClick={onConfirmDelete}
+              size="xs"
+              type="button"
+              variant="destructive"
+            >
+              {t("tasks.deleteTaskConfirm")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </DrawerHeader>
+  );
+}

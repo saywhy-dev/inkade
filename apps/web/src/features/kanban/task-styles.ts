@@ -3,8 +3,6 @@ import type { OutlineNode, OutlineNodeId, TaskPriority } from "@inkade/core";
 export {
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
-  getTaskSlotLabelKey,
-  getTaskSourceEngineBadgeKey,
   TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 export { formatTaskDurationLabel } from "../shared/formatters.ts";
