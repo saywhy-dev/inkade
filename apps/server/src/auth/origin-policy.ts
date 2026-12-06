@@ -1,5 +1,14 @@
 import { resolveForwardedOrigin } from "../lib/forwarded-origin.ts";
 
+export const TRUSTED_NATIVE_SHELL_ORIGINS = [
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://appassets.androidplatform.net",
+  "inkade-app://localhost",
+] as const;
+
+const TRUSTED_NATIVE_SHELL_ORIGIN_SET = new Set<string>(TRUSTED_NATIVE_SHELL_ORIGINS);
+
 export const DEFAULT_LOOPBACK_CORS_ORIGINS: readonly string[] = [
   "http://localhost",
   "http://localhost:*",
@@ -13,6 +22,7 @@ export const DEFAULT_LOOPBACK_CORS_ORIGINS: readonly string[] = [
   "http://[::1]:*",
   "https://[::1]",
   "https://[::1]:*",
+  ...TRUSTED_NATIVE_SHELL_ORIGINS,
 ];
 
 export function parseOriginList(raw?: string): string[] {
@@ -52,7 +62,40 @@ function canonicalOriginOf(parsed: URL): string | null {
     }
     return `${parsed.protocol}//${parsed.hostname.toLowerCase()}`;
   }
+  if (parsed.protocol === "tauri:" || parsed.protocol === "inkade-app:") {
+    if (
+      parsed.hostname.toLowerCase() !== "localhost" ||
+      parsed.port ||
+      (parsed.pathname !== "" && parsed.pathname !== "/") ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return null;
+    }
+    return `${parsed.protocol}//localhost`;
+  }
   return null;
+}
+
+export function isTrustedNativeShellOrigin(rawOrigin: string | null | undefined): boolean {
+  const trimmed = rawOrigin?.trim();
+  if (!trimmed || trimmed.toLowerCase() === "null") {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  const canonical = canonicalOriginOf(parsed);
+  if (!canonical) {
+    return false;
+  }
+  return (
+    trimmed.toLowerCase() === canonical.toLowerCase() &&
+    TRUSTED_NATIVE_SHELL_ORIGIN_SET.has(canonical)
+  );
 }
 
 function matchesSingleOriginPattern(

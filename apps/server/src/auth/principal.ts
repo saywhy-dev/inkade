@@ -98,7 +98,7 @@ export async function resolvePrincipalContextFromRequest(
     }
     const { token } = found;
     if (token.revokedAt !== null) {
-      throw new InkadeError("UNAUTHORIZED", "API token has been revoked");
+      throw new InkadeError("TOKEN_REVOKED", "API token has been revoked");
     }
     if (token.expiresAt !== null && Date.parse(token.expiresAt) <= Date.now()) {
       throw new InkadeError("UNAUTHORIZED", "API token has expired");
@@ -175,6 +175,11 @@ export async function resolvePrincipalContextFromRequest(
         actorId: ownerId,
       },
     };
+  }
+
+  const rawCookieHeader = req.headers.get("cookie");
+  if (rawCookieHeader && rawCookieHeader.replace(/[;\s]+/g, "").length > 0) {
+    throw new InkadeError("SESSION_EXPIRED", "Session has expired");
   }
 
   throw new InkadeError("UNAUTHORIZED", "Authentication required");

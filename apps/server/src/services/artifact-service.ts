@@ -14,6 +14,7 @@ import type {
   SubmitArtifactCommentInput,
 } from "@inkade/core";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { TRUSTED_NATIVE_SHELL_ORIGINS } from "../auth/origin-policy.ts";
 import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
 import type { Principal } from "../types.ts";
 import {
@@ -57,6 +58,30 @@ export {
   type ResolveSandboxRuntimeConfigOptions,
   type SandboxRuntimeConfig,
 };
+
+function appendTrustedNativeShellFrameAncestors(cspHeader: string): string {
+  const directives = cspHeader
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  let hasFrameAncestors = false;
+  const nextDirectives = directives.map((directive) => {
+    if (!directive.toLowerCase().startsWith("frame-ancestors")) {
+      return directive;
+    }
+    hasFrameAncestors = true;
+    const tokens = directive.split(/\s+/).slice(1);
+    const merged = new Set<string>(tokens);
+    for (const origin of TRUSTED_NATIVE_SHELL_ORIGINS) {
+      merged.add(origin);
+    }
+    return `frame-ancestors ${[...merged].join(" ")}`;
+  });
+  if (!hasFrameAncestors) {
+    nextDirectives.push(`frame-ancestors ${TRUSTED_NATIVE_SHELL_ORIGINS.join(" ")}`);
+  }
+  return nextDirectives.join("; ");
+}
 
 export class ArtifactService {
   private readonly tickets: EphemeralTicketStore<SandboxTicketEntry>;
@@ -161,15 +186,22 @@ export class ArtifactService {
     });
   }
 
-  resolveArtifactSandboxRenderData(
+  async resolveArtifactSandboxRenderData(
     rawTicket: string,
   ): Promise<ArtifactSandboxResolvedPayload | null> {
-    return resolveArtifactSandboxRenderDataOp({
+    const payload = await resolveArtifactSandboxRenderDataOp({
       repos: this.repos,
       deps: this.deps,
       tickets: this.tickets,
       rawTicket,
     });
+    if (!payload) {
+      return null;
+    }
+    return {
+      ...payload,
+      cspHeader: appendTrustedNativeShellFrameAncestors(payload.cspHeader),
+    };
   }
 
   submitArtifactComment(
