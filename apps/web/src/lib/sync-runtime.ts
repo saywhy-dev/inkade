@@ -449,16 +449,34 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
         },
       });
 
-  const getSnapshot = (): WebSyncRuntimeSnapshot => ({
-    syncState: engine.getState(),
-    authAction,
-    domainMigration,
-    quotaDegradedLevel,
-    safariItpRisk,
-    persistentStorage,
-  });
+  let cachedSnapshot: WebSyncRuntimeSnapshot | null = null;
+  const getSnapshot = (): WebSyncRuntimeSnapshot => {
+    const syncState = engine.getState();
+    if (
+      cachedSnapshot !== null &&
+      cachedSnapshot.syncState === syncState &&
+      cachedSnapshot.authAction === authAction &&
+      cachedSnapshot.domainMigration === domainMigration &&
+      cachedSnapshot.quotaDegradedLevel === quotaDegradedLevel &&
+      cachedSnapshot.safariItpRisk === safariItpRisk &&
+      cachedSnapshot.persistentStorage === persistentStorage
+    ) {
+      return cachedSnapshot;
+    }
+    cachedSnapshot = {
+      syncState,
+      authAction,
+      domainMigration,
+      quotaDegradedLevel,
+      safariItpRisk,
+      persistentStorage,
+    };
+    return cachedSnapshot;
+  };
   const emitSnapshot = (): void => {
+    const prev = cachedSnapshot;
     const snap = getSnapshot();
+    if (snap === prev) return;
     for (const listener of runtimeListeners) listener(snap);
   };
 

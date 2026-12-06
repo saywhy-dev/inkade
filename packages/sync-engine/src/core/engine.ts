@@ -346,6 +346,7 @@ export class SyncEngine {
   private quotaDegradedLevel: 0 | 1 | 2 | 3 = 0;
 
   private cachedMeta: ReplicaSyncMeta | null = null;
+  private cachedStateSnapshot: SyncEngineState | null = null;
   private cachedCounts = {
     pendingCount: 0,
     inFlightCount: 0,
@@ -474,19 +475,47 @@ export class SyncEngine {
   }
 
   /**
-   * Returns an immutable snapshot of the current `SyncEngineState`.
+   * Returns a referentially stable immutable snapshot of the current `SyncEngineState`.
    */
   getState(): SyncEngineState {
-    return {
+    const serverInstanceId = this.cachedMeta?.serverInstanceId ?? null;
+    const syncEpoch = this.cachedMeta?.syncEpoch ?? null;
+    const lastSeq = this.cachedMeta?.lastSeq ?? 0;
+    const bootstrapComplete = this.cachedMeta?.bootstrapComplete ?? false;
+    const prev = this.cachedStateSnapshot;
+    if (
+      prev !== null &&
+      prev.phase === this.phase &&
+      prev.online === this.online &&
+      prev.isLeader === this.isLeader &&
+      prev.namespace === this.namespace &&
+      prev.clientId === this.clientId &&
+      prev.serverInstanceId === serverInstanceId &&
+      prev.syncEpoch === syncEpoch &&
+      prev.lastSeq === lastSeq &&
+      prev.bootstrapComplete === bootstrapComplete &&
+      prev.pendingCount === this.cachedCounts.pendingCount &&
+      prev.inFlightCount === this.cachedCounts.inFlightCount &&
+      prev.conflictCount === this.cachedCounts.conflictCount &&
+      prev.deadLetterCount === this.cachedCounts.deadLetterCount &&
+      prev.pendingBlobCount === this.cachedCounts.pendingBlobCount &&
+      prev.mergeReviewCount === this.cachedCounts.mergeReviewCount &&
+      prev.lastSyncAt === this.lastSyncAt &&
+      prev.lastError === this.lastError &&
+      prev.quotaDegradedLevel === this.quotaDegradedLevel
+    ) {
+      return prev;
+    }
+    const next: SyncEngineState = {
       phase: this.phase,
       online: this.online,
       isLeader: this.isLeader,
       namespace: this.namespace,
       clientId: this.clientId,
-      serverInstanceId: this.cachedMeta?.serverInstanceId ?? null,
-      syncEpoch: this.cachedMeta?.syncEpoch ?? null,
-      lastSeq: this.cachedMeta?.lastSeq ?? 0,
-      bootstrapComplete: this.cachedMeta?.bootstrapComplete ?? false,
+      serverInstanceId,
+      syncEpoch,
+      lastSeq,
+      bootstrapComplete,
       pendingCount: this.cachedCounts.pendingCount,
       inFlightCount: this.cachedCounts.inFlightCount,
       conflictCount: this.cachedCounts.conflictCount,
@@ -497,6 +526,8 @@ export class SyncEngine {
       lastError: this.lastError,
       quotaDegradedLevel: this.quotaDegradedLevel,
     };
+    this.cachedStateSnapshot = next;
+    return next;
   }
 
   /**

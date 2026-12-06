@@ -9,6 +9,7 @@ import type {
   SyncDiagnosticEntry,
   SyncEngineState,
 } from "@inkade/sync-engine";
+import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { OfflineSyncSettings } from "../../pages/settings/OfflineSyncSettings.tsx";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
@@ -25,6 +26,8 @@ import {
   QuotaDegradedBanner,
   SafariItpNoticeBanner,
   SyncStatusPill,
+  useOptionalWebSyncContext,
+  WebSyncProvider,
 } from "./index.ts";
 
 async function flushUi(rounds = 6): Promise<void> {
@@ -786,5 +789,49 @@ describe("Wave 3C Sync UI Components", () => {
     await triggerHoldConfirm(holdRebuildBtn!);
     await flushUi(4);
     expect(rebuiltReplica).toBe(1);
+  });
+
+  it("WebSyncProvider mounts with referentially stable snapshots without React #185 update loops", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const client = createTestInkadeClient();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let snapshotRefsMatch = false;
+    let engineStateRefsMatch = false;
+    let renderCount = 0;
+
+    function Probe() {
+      const ctx = useOptionalWebSyncContext();
+      renderCount += 1;
+      if (ctx) {
+        const s1 = ctx.runtime.getSnapshot();
+        const s2 = ctx.runtime.getSnapshot();
+        snapshotRefsMatch = Object.is(s1, s2);
+        const e1 = ctx.runtime.engine.getState();
+        const e2 = ctx.runtime.engine.getState();
+        engineStateRefsMatch = Object.is(e1, e2);
+      }
+      return (
+        <div data-testid="web-sync-probe">
+          {ctx?.snapshot.syncState.phase ?? "missing"}
+        </div>
+      );
+    }
+
+    mounted = await renderWithApp(
+      <WebSyncProvider client={client} queryClient={queryClient}>
+        <Probe />
+      </WebSyncProvider>,
+      { container, client },
+    );
+    await flushUi(6);
+
+    expect(snapshotRefsMatch).toBe(true);
+    expect(engineStateRefsMatch).toBe(true);
+    expect(renderCount).toBeLessThan(10);
+    expect(container.querySelector('[data-testid="web-sync-probe"]')?.textContent).toBeTruthy();
   });
 });
