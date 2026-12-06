@@ -13,7 +13,16 @@ import type {
 } from "@inkade/core";
 import type { BootstrapResponse, InkadeClient, WhoAmIScopeResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { useInkadeClient } from "../provider.tsx";
+import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
+import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import {
+  executeQueryWithReplicaFallback,
+  readReplicaSavedViews,
+  readReplicaSpaces,
+  readReplicaTemplates,
+  requireInkadeClient,
+  usePrimeQueryFromReplica,
+} from "../sync-query-bridge.ts";
 import { applyBaseOptions, nullableStringKey, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const workspaceQueryOptions = {
@@ -97,9 +106,33 @@ export function useInkadeWhoami(options?: BaseQueryOptions): UseQueryResult<WhoA
 export function useInkadeSpaces(
   options?: BaseQueryOptions & { readonly includeArchived?: boolean | undefined },
 ): UseQueryResult<readonly Space[]> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const includeArchived = options?.includeArchived ?? false;
+  const queryKey = inkadeQueryKeys.spaces(includeArchived);
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaSpaces(replicaStore, { includeArchived }),
+    shouldSeed: (spaces, hasBootstrap) => hasBootstrap || spaces.length > 0,
+  });
+
   return useQuery({
-    ...workspaceQueryOptions.spaces(client, options?.includeArchived ?? false),
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly Space[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).spaces.list({ includeArchived }),
+        readReplica: (replicaStore) => readReplicaSpaces(replicaStore, { includeArchived }),
+      }),
     ...applyBaseOptions(options),
   });
 }
@@ -140,16 +173,68 @@ export function useInkadeWorkspaceSummary(
 }
 
 export function useInkadeSavedViews(options?: BaseQueryOptions): UseQueryResult<readonly SavedView[]> {
-  const client = useInkadeClient();
-  return useQuery({ ...workspaceQueryOptions.savedViews(client), ...applyBaseOptions(options) });
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.savedViews();
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaSavedViews(replicaStore),
+    shouldSeed: (views, hasBootstrap) => hasBootstrap || views.length > 0,
+  });
+
+  return useQuery({
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly SavedView[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).savedViews.list(),
+        readReplica: (replicaStore) => readReplicaSavedViews(replicaStore),
+      }),
+    ...applyBaseOptions(options),
+  });
 }
 
 export function useInkadeTemplates(
   kind?: DocumentKind,
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly DocumentTemplate[]> {
-  const client = useInkadeClient();
-  return useQuery({ ...workspaceQueryOptions.templates(client, kind), ...applyBaseOptions(options) });
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.templates(kind);
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaTemplates(replicaStore, kind),
+    shouldSeed: (templates, hasBootstrap) => hasBootstrap || templates.length > 0,
+  });
+
+  return useQuery({
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly DocumentTemplate[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).templates.list(kind),
+        readReplica: (replicaStore) => readReplicaTemplates(replicaStore, kind),
+      }),
+    ...applyBaseOptions(options),
+  });
 }
 
 export function useInkadeStorageBuckets(
