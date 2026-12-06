@@ -5,7 +5,6 @@ import {
   formatUtcWeekdayName,
   InkadeError,
   isValidDailyDate,
-  parseMarkdownListToOutlineOps,
   renderTemplateVariables,
   resolveAllowedSpaceIds,
   todayLocalDateString,
@@ -27,19 +26,20 @@ import {
   type UpdateOutlineNodeResult,
   type WorkspaceId,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type DocumentRepo,
-  type OutlineRepo,
-  type OutlineRevisionRestoreResult,
-  type RevisionLinkRepo,
-  type SearchFtsRepo,
-  type SpaceRepo,
-  type TransactionRunner,
-  type WorkspaceOutlineNodeMatch,
-  type WorkspaceRepo,
+import type {
+  DocumentRepo,
+  OutlineRepo,
+  OutlineRevisionRestoreResult,
+  RevisionLinkRepo,
+  SearchFtsRepo,
+  SpaceRepo,
+  TransactionRunner,
+  WorkspaceOutlineNodeMatch,
+  WorkspaceRepo,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
+import { buildTemplateOutlineCreateOps } from "../lib/outline-markdown.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -151,14 +151,12 @@ export class OutlineService {
       this.repos.spaceRepo,
       principal.workspaceId,
     );
-    const dailySpace =
-      allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.daily && s.archivedAt === null) ??
-      allSpaces.find((s) => s.slug === "daily" && s.archivedAt === null) ??
-      allSpaces.find((s) => s.defaultKind === "outline" && s.archivedAt === null);
-
-    if (!dailySpace) {
-      throw new InkadeError("NOT_FOUND", "Daily outline space not found");
-    }
+    const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
+      preferredPresets: ["daily"],
+      fallbackKind: "outline",
+      allowFirstActiveFallback: false,
+      notFoundMessage: "Daily outline space not found",
+    });
 
     const existingDocId = await this.repos.documentRepo.findActiveDailyDocumentId(
       principal.workspaceId,
@@ -208,7 +206,7 @@ export class OutlineService {
           space: dailySpace.name,
           title: document.title,
         });
-        const ops = parseMarkdownListToOutlineOps(
+        const ops = buildTemplateOutlineCreateOps(
           document.id,
           rendered,
           principal.actorType === "agent" ? "agent" : "human",

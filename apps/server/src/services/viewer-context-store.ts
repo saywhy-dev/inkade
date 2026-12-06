@@ -6,6 +6,7 @@ import {
   type WorkspaceId,
 } from "@inkade/core";
 import type { DocumentRepo, SpaceRepo } from "@inkade/db";
+import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import type { Principal } from "../types.ts";
 import {
   getAllWorkspaceSpaces,
@@ -37,15 +38,19 @@ export interface ViewerContextStoreDeps {
  * Strictly enforces TokenScope visibility without persisting transient view state.
  */
 export class ViewerContextStore {
-  private readonly entries = new Map<string, StoredViewerContextEntry>();
-  private readonly ttlMs: number;
-  private readonly maxEntries: number;
+  private readonly cache: BoundedLruCache<string, StoredViewerContextEntry>;
   private readonly now: () => number;
 
   constructor(private readonly deps: ViewerContextStoreDeps) {
-    this.ttlMs = Math.max(100, deps.ttlMs ?? DEFAULT_VIEWER_CONTEXT_TTL_MS);
-    this.maxEntries = Math.max(1, deps.maxEntries ?? DEFAULT_MAX_VIEWER_CONTEXT_ENTRIES);
+    const ttlMs = Math.max(100, deps.ttlMs ?? DEFAULT_VIEWER_CONTEXT_TTL_MS);
+    const maxEntries = Math.max(1, deps.maxEntries ?? DEFAULT_MAX_VIEWER_CONTEXT_ENTRIES);
     this.now = deps.now ?? (() => Date.now());
+    this.cache = new BoundedLruCache<string, StoredViewerContextEntry>({
+      ttlMs,
+      maxEntries,
+      pruneThrottleMs: 0,
+      now: this.now,
+    });
   }
 
   private buildEntryKey(principal: Principal): string {
@@ -54,15 +59,13 @@ export class ViewerContextStore {
 
   private findLatestUserEntryForWorkspace(
     workspaceId: WorkspaceId,
-    nowMs: number,
   ): { readonly key: string; readonly entry: StoredViewerContextEntry } | null {
     const userKeyPrefix = `${workspaceId}::user:`;
     let latest: { readonly key: string; readonly entry: StoredViewerContextEntry } | null = null;
-    for (const [key, entry] of this.entries) {
+    for (const [key, entry] of this.cache.entries()) {
       if (
         key.startsWith(userKeyPrefix) &&
         entry.actorKind === "user" &&
-        entry.expiresAtMs > nowMs &&
         (!latest || entry.updatedAtMs >= latest.entry.updatedAtMs)
       ) {
         latest = { key, entry };
@@ -71,32 +74,15 @@ export class ViewerContextStore {
     return latest;
   }
 
-  private pruneExpired(nowMs: number): void {
-    for (const [entryKey, entry] of this.entries) {
-      if (entry.expiresAtMs <= nowMs) {
-        this.entries.delete(entryKey);
-      }
-    }
-  }
-
-  private enforceCapacity(): void {
-    while (this.entries.size >= this.maxEntries) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
-  }
-
   async updateContext(
     principal: Principal,
     input: ParsedUpdateViewerContextInput,
   ): Promise<{ readonly cleared: boolean; readonly context: ViewerContextSnapshot | null }> {
     const nowMs = this.now();
-    this.pruneExpired(nowMs);
     const entryKey = this.buildEntryKey(principal);
 
     if (input.documentId === null) {
-      this.entries.delete(entryKey);
+      this.cache.delete(entryKey);
       return { cleared: true, context: null };
     }
 
@@ -106,9 +92,6 @@ export class ViewerContextStore {
       input.documentId,
       "read",
     );
-
-    this.entries.delete(entryKey);
-    this.enforceCapacity();
 
     const snapshot: ViewerContextSnapshot = {
       workspaceId: principal.workspaceId,
@@ -123,11 +106,11 @@ export class ViewerContextStore {
       updatedAt: new Date(nowMs).toISOString(),
     };
 
-    this.entries.set(entryKey, {
+    this.cache.set(entryKey, {
       workspaceId: principal.workspaceId,
       actorKind: principal.kind,
       snapshot,
-      expiresAtMs: nowMs + this.ttlMs,
+      expiresAtMs: nowMs,
       updatedAtMs: nowMs,
     });
 
@@ -135,25 +118,20 @@ export class ViewerContextStore {
   }
 
   async getContext(principal: Principal): Promise<GetViewerContextResult> {
-    const nowMs = this.now();
-    this.pruneExpired(nowMs);
-
+    this.cache.prune(true);
     const entryKey = this.buildEntryKey(principal);
     let resolvedKey = entryKey;
-    let entry = this.entries.get(entryKey);
+    let entry = this.cache.get(entryKey, { touchLru: false });
 
     if (!entry && principal.kind === "token") {
-      const userEntry = this.findLatestUserEntryForWorkspace(principal.workspaceId, nowMs);
+      const userEntry = this.findLatestUserEntryForWorkspace(principal.workspaceId);
       if (userEntry) {
         resolvedKey = userEntry.key;
         entry = userEntry.entry;
       }
     }
 
-    if (!entry || entry.expiresAtMs <= nowMs) {
-      if (entry) {
-        this.entries.delete(resolvedKey);
-      }
+    if (!entry) {
       return { visible: false, reason: "unavailable" };
     }
 
@@ -162,7 +140,7 @@ export class ViewerContextStore {
       getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     if (!doc || doc.trashedAt !== null) {
-      this.entries.delete(resolvedKey);
+      this.cache.delete(resolvedKey);
       return { visible: false, reason: "unavailable" };
     }
 

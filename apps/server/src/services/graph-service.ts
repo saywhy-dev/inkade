@@ -24,7 +24,9 @@ import type {
   RevisionLinkRepo,
   SpaceRepo,
 } from "@inkade/db";
+import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
+import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
 import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
@@ -92,35 +94,11 @@ function dotNormalized(a: Float64Array, b: Float64Array): number {
   return dot;
 }
 
-class WorkspaceGraphCache {
-  private readonly entries = new Map<string, readonly WorkspaceGraphEdge[]>();
-
-  constructor(private readonly maxEntries = WORKSPACE_GRAPH_CACHE_MAX_ENTRIES) {}
-
-  get(key: string): readonly WorkspaceGraphEdge[] | undefined {
-    const found = this.entries.get(key);
-    if (found === undefined) return undefined;
-    // Refresh LRU order
-    this.entries.delete(key);
-    this.entries.set(key, found);
-    return found;
-  }
-
-  set(key: string, edges: readonly WorkspaceGraphEdge[]): void {
-    if (this.entries.has(key)) {
-      this.entries.delete(key);
-    } else if (this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.entries.delete(oldestKey);
-      }
-    }
-    this.entries.set(key, edges);
-  }
-}
-
 export class GraphService {
-  private readonly semanticGraphCache = new WorkspaceGraphCache();
+  private readonly semanticGraphCache = new BoundedLruCache<
+    string,
+    readonly WorkspaceGraphEdge[]
+  >({ maxEntries: WORKSPACE_GRAPH_CACHE_MAX_ENTRIES });
 
   constructor(
     private readonly repos: GraphServiceRepos,
@@ -350,25 +328,7 @@ export class GraphService {
         { spaceId: query.spaceId, resourceType: "space" },
         allSpaces,
       );
-      const childrenByParent = new Map<SpaceId, SpaceId[]>();
-      for (const space of allSpaces) {
-        if (!space.parentId) continue;
-        const list = childrenByParent.get(space.parentId) ?? [];
-        list.push(space.id);
-        childrenByParent.set(space.parentId, list);
-      }
-      spaceFilterSet = new Set<SpaceId>([query.spaceId]);
-      const queue: SpaceId[] = [query.spaceId];
-      while (queue.length > 0) {
-        const cur = queue.shift();
-        if (!cur) continue;
-        for (const child of childrenByParent.get(cur) ?? []) {
-          if (!spaceFilterSet.has(child)) {
-            spaceFilterSet.add(child);
-            queue.push(child);
-          }
-        }
-      }
+      spaceFilterSet = collectSpaceSubtreeIds(query.spaceId, allSpaces);
     }
 
     const { documents: authorizedDocs } = await listAuthorizedSummaries(

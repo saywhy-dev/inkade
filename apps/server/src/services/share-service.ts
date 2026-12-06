@@ -2,20 +2,13 @@ import { randomBytes } from "node:crypto";
 import {
   assertGovernanceAllowed,
   evaluateScopeAccess,
-  evaluateViewQueryOnDocuments,
-  extractArtifactBlocks,
-  extractInkadeViewBlocks,
   InkadeError,
-  INTERNAL_HIDDEN_PROPERTY_KEYS,
   isSystemInternalDocument,
-  replaceInkadeArtifactFencesWithFallback,
   resolveDocumentDisplayTitle,
   type CreateShareLinkInput,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
-  type InkadeViewSpec,
-  type PropertyFieldDefinition,
   type PublicSharedDocument,
   type ShareLink,
   type ShareLinkId,
@@ -32,6 +25,14 @@ import type {
 } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
+import {
+  degradeArtifactBlocksInMarkdown,
+  evaluateEmbeddedInkadeViews,
+  extractValidInkadeViewBlocks,
+  indexSpaceSchemaFields,
+  mergeSpacePropertySchemaFields,
+  sanitizePublicDocumentProperties,
+} from "./public-view-renderer.ts";
 import {
   getAllWorkspaceSpaces,
   iterateDocumentSummaryBatches,
@@ -188,22 +189,15 @@ export class ShareService {
           }))
         : undefined;
 
-    const [embeddedViews, docArtifacts] = await Promise.all([
+    const [embeddedViews, safeContentMarkdown] = await Promise.all([
       this.resolvePublicEmbeddedViews(shareLink.workspaceId, doc),
-      this.attachmentRepo && extractArtifactBlocks(doc.contentMarkdown).length > 0
-        ? this.attachmentRepo.listDocumentArtifactsByDocument(shareLink.workspaceId, doc.id)
-        : Promise.resolve([]),
+      degradeArtifactBlocksInMarkdown(
+        this.attachmentRepo,
+        shareLink.workspaceId,
+        doc.id,
+        doc.contentMarkdown,
+      ),
     ]);
-    const artifactsById = new Map(
-      docArtifacts.map((item) => [
-        item.id,
-        { title: item.title, fallbackMarkdown: item.fallbackMarkdown },
-      ]),
-    );
-    const safeContentMarkdown = replaceInkadeArtifactFencesWithFallback(
-      doc.contentMarkdown,
-      artifactsById,
-    );
 
     return {
       document: {
@@ -233,13 +227,7 @@ export class ShareService {
     workspaceId: DocumentRecord["workspaceId"],
     doc: DocumentRecord,
   ): Promise<Record<string, ViewQueryResponse> | undefined> {
-    const extracted = extractInkadeViewBlocks(doc.contentMarkdown);
-    const validBlocks = extracted.filter(
-      (b): b is {
-        readonly raw: string;
-        readonly parsed: { readonly ok: true; readonly spec: InkadeViewSpec };
-      } => b.parsed.ok,
-    );
+    const validBlocks = extractValidInkadeViewBlocks(doc.contentMarkdown);
     if (validBlocks.length === 0) return undefined;
 
     const [activeLinks, schemas] = await Promise.all([
@@ -270,16 +258,11 @@ export class ShareService {
             continue;
           }
           matchedDocIds.add(candidate.id);
-          const safeProperties: Record<string, unknown> = {};
-          for (const [key, val] of Object.entries(candidate.properties ?? {})) {
-            if (INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || key.startsWith("_")) continue;
-            safeProperties[key] = val;
-          }
           const { triage: _omitTriage, ...candidateWithoutTriage } = candidate;
           publicDocs.push({
             ...candidateWithoutTriage,
             title: resolveDocumentDisplayTitle(candidate),
-            properties: safeProperties,
+            properties: sanitizePublicDocumentProperties(candidate.properties),
           });
         }
         if (matchedDocIds.size >= tokenByDocId.size) {
@@ -288,47 +271,27 @@ export class ShareService {
       }
     }
 
-    const schemaBySpaceId = new Map<string, readonly PropertyFieldDefinition[]>();
-    for (const schema of schemas) {
-      if (schema.spaceId) {
-        schemaBySpaceId.set(schema.spaceId, schema.fields);
-      }
-    }
+    const schemaBySpaceId = indexSpaceSchemaFields(schemas);
+    const allowedSpaceIds = new Set(publicDocs.map((d) => d.spaceId));
 
-    const result: Record<string, ViewQueryResponse> = {};
-    for (const block of validBlocks) {
-      const { spec } = block.parsed;
-      const schemaFields: PropertyFieldDefinition[] = [];
-      if (spec.spaceId) {
-        schemaFields.push(...(schemaBySpaceId.get(spec.spaceId) ?? []));
-      } else {
-        const seen = new Set<string>();
-        const allowedSpaceIds = new Set(publicDocs.map((d) => d.spaceId));
-        for (const spaceId of allowedSpaceIds) {
-          for (const field of schemaBySpaceId.get(spaceId) ?? []) {
-            if (seen.has(field.key)) continue;
-            seen.add(field.key);
-            schemaFields.push(field);
-          }
-        }
-      }
-
-      const evaluated = evaluateViewQueryOnDocuments(publicDocs, schemaFields, spec);
-      const docsWithShareToken: ViewQueryDocumentItem[] = evaluated.documents.map((item) => ({
-        ...item,
-        publicShareToken: tokenByDocId.get(item.id) ?? null,
-      }));
-      const snapshot: ViewQueryResponse = {
-        ...evaluated,
-        documents: docsWithShareToken,
-      };
-      result[block.raw] = snapshot;
-      const trimmed = block.raw.trim();
-      if (trimmed !== block.raw) {
-        result[trimmed] = snapshot;
-      }
-    }
-
-    return result;
+    return evaluateEmbeddedInkadeViews({
+      blocks: validBlocks,
+      docs: publicDocs,
+      resolveSchemaFields: (spec) =>
+        mergeSpacePropertySchemaFields(
+          schemaBySpaceId,
+          spec.spaceId ? [spec.spaceId] : allowedSpaceIds,
+        ),
+      postProcessSnapshot: (evaluated) => {
+        const docsWithShareToken: ViewQueryDocumentItem[] = evaluated.documents.map((item) => ({
+          ...item,
+          publicShareToken: tokenByDocId.get(item.id) ?? null,
+        }));
+        return {
+          ...evaluated,
+          documents: docsWithShareToken,
+        };
+      },
+    });
   }
 }

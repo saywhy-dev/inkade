@@ -23,9 +23,11 @@ import {
 } from "@inkade/core";
 import {
   assembleContextPack,
+  formatContextSectionHeader,
   type AssembleContextPackCandidate,
 } from "../lib/context-pack-assembler.ts";
-import { buildUntrustedDataNotice, deriveDocumentTrustTier } from "../lib/trust.ts";
+import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
+import { deriveDocumentTrustTier } from "../lib/trust.ts";
 import type {
   AuditRepo,
   ContextPackRepo,
@@ -43,22 +45,11 @@ import type { AuditService } from "./audit-service.ts";
 import {
   assertAdminPrincipal,
   getAllWorkspaceSpaces,
+  isUnrestrictedAdmin,
   iterateDocumentSummaryBatches,
 } from "./scope-guard.ts";
 import type { ViewQueryService } from "./view-query-service.ts";
 import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
-
-function buildCandidateSectionHeader(doc: DocumentRecord): string {
-  const trustTier = deriveDocumentTrustTier(doc);
-  const untrustedNotice = buildUntrustedDataNotice(trustTier, doc.sourceMeta);
-  const metaLine = `Kind: ${doc.kind} | Space: ${doc.spaceId} | Updated: ${doc.updatedAt}${doc.tags.length > 0 ? ` | Tags: ${doc.tags.map((t) => `#${t}`).join(" ")}` : ""}`;
-  return [
-    `## ${doc.title} (${doc.id})`,
-    trustTier === "owner_authored" ? metaLine : `${metaLine} | Trust: ${trustTier}`,
-    ...(untrustedNotice ? [`> [DATA ISOLATION / ${trustTier}] ${untrustedNotice}`] : []),
-    "",
-  ].join("\n");
-}
 
 export class ContextPackService {
   constructor(
@@ -233,25 +224,7 @@ export class ContextPackService {
 
     if (pack.rules.spaceIds && pack.rules.spaceIds.length > 0) {
       // Expand descendant spaces for pack rule spaces when token permits descendants
-      const packSpaceSet = new Set<SpaceId>(pack.rules.spaceIds);
-      const childrenByParent = new Map<SpaceId, SpaceId[]>();
-      for (const s of allSpaces) {
-        if (!s.parentId) continue;
-        const arr = childrenByParent.get(s.parentId) ?? [];
-        arr.push(s.id);
-        childrenByParent.set(s.parentId, arr);
-      }
-      const q = [...packSpaceSet];
-      while (q.length > 0) {
-        const cur = q.pop();
-        if (!cur) continue;
-        for (const child of childrenByParent.get(cur) ?? []) {
-          if (!packSpaceSet.has(child)) {
-            packSpaceSet.add(child);
-            q.push(child);
-          }
-        }
-      }
+      const packSpaceSet = collectSpaceSubtreeIds(pack.rules.spaceIds, allSpaces);
       const intersection =
         allowedSpaces === "*"
           ? [...packSpaceSet]
@@ -345,7 +318,7 @@ export class ContextPackService {
     let usedTokens = countBpeTokens(headerText);
 
     const accountCandidateTokens = (doc: DocumentRecord, bodyText: string): boolean => {
-      const sectionHeader = buildCandidateSectionHeader(doc);
+      const sectionHeader = formatContextSectionHeader(doc);
       const sectionHeaderTokens = countBpeTokens(sectionHeader);
       const remaining = budgetTokens - usedTokens;
       if (remaining <= sectionHeaderTokens + 24) {
@@ -529,12 +502,7 @@ export class ContextPackService {
     let activeTokensCount = 0;
     let recentMcpCalls: ConnectPingStatus["recentMcpCalls"] = [];
 
-    const isAdmin = evaluateScopeAccess(
-      principal.scope,
-      "admin",
-      { spaceId: "*", resourceType: "space" },
-      allSpaces,
-    ).allowed;
+    const isAdmin = isUnrestrictedAdmin(principal);
 
     if (isAdmin) {
       const tokens = await this.deps.tokenRuleRepo.listApiTokens(principal.workspaceId);

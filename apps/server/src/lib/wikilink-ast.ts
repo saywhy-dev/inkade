@@ -57,6 +57,59 @@ function collectTextSpans(
   }
 }
 
+export type ObsidianWikiLinkSegment =
+  | { readonly kind: "text"; readonly value: string }
+  | { readonly kind: "wikilink"; readonly link: ParsedObsidianWikiLink };
+
+function parseWikiLinkInner(
+  raw: string,
+  isEmbed: boolean,
+  inner: string,
+  startOffset: number,
+): ParsedObsidianWikiLink | null {
+  const trimmedInner = inner.trim();
+  const pipeIdx = trimmedInner.indexOf("|");
+  const targetPart = (pipeIdx >= 0 ? trimmedInner.slice(0, pipeIdx) : trimmedInner).trim();
+  const aliasRaw = pipeIdx >= 0 ? trimmedInner.slice(pipeIdx + 1).trim() : "";
+  const { target, anchor } = splitTargetAndAnchor(targetPart);
+  if (!target && !anchor) return null;
+  return {
+    startOffset,
+    endOffset: startOffset + raw.length,
+    isEmbed,
+    target,
+    anchor,
+    alias: aliasRaw.length > 0 ? aliasRaw : null,
+    raw,
+  };
+}
+
+/**
+ * Splits a single Markdown text node into alternating plain text and parsed Obsidian `[[...]]` tokens.
+ * Intended for Remark text visitors inside AST transforms where fenced/inline code has already been excluded.
+ */
+export function splitObsidianWikiLinkTokens(text: string): readonly ObsidianWikiLinkSegment[] | null {
+  if (!text || !text.includes("[[")) return null;
+  const pattern = /(!?)\[\[([^[\]\n]+)\]\]/g;
+  const segments: ObsidianWikiLinkSegment[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const parsed = parseWikiLinkInner(match[0], match[1] === "!", match[2] ?? "", match.index);
+    if (!parsed) continue;
+    if (match.index > lastIndex) {
+      segments.push({ kind: "text", value: text.slice(lastIndex, match.index) });
+    }
+    segments.push({ kind: "wikilink", link: parsed });
+    lastIndex = match.index + match[0].length;
+  }
+  if (segments.length === 0) return null;
+  if (lastIndex < text.length) {
+    segments.push({ kind: "text", value: text.slice(lastIndex) });
+  }
+  return segments;
+}
+
 /**
  * Parses Obsidian `[[target#anchor|alias]]` and `![[asset]]` tokens directly from Remark AST text spans
  * while excluding code fences, inline code, HTML comments, and YAML frontmatter.
@@ -71,32 +124,18 @@ export function parseObsidianWikiLinks(markdown: string): ParsedObsidianWikiLink
   collectTextSpans(tree, spans);
 
   const byStartOffset = new Map<number, ParsedObsidianWikiLink>();
-  const pattern = /(!?)\[\[([^[\]\n]+)\]\]/g;
 
   for (const span of spans) {
     const segment = markdown.slice(span.startOffset, span.endOffset);
-    pattern.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(segment)) !== null) {
-      const startOffset = span.startOffset + match.index;
-      const raw = match[0];
-      const endOffset = startOffset + raw.length;
-      const isEmbed = match[1] === "!";
-      const inner = (match[2] ?? "").trim();
-      const pipeIdx = inner.indexOf("|");
-      const targetPart = (pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner).trim();
-      const aliasRaw = pipeIdx >= 0 ? inner.slice(pipeIdx + 1).trim() : "";
-      const { target, anchor } = splitTargetAndAnchor(targetPart);
-      if (!target && !anchor) continue;
-
+    const tokens = splitObsidianWikiLinkTokens(segment);
+    if (!tokens) continue;
+    for (const token of tokens) {
+      if (token.kind !== "wikilink") continue;
+      const startOffset = span.startOffset + token.link.startOffset;
       byStartOffset.set(startOffset, {
+        ...token.link,
         startOffset,
-        endOffset,
-        isEmbed,
-        target,
-        anchor,
-        alias: aliasRaw.length > 0 ? aliasRaw : null,
-        raw,
+        endOffset: span.startOffset + token.link.endOffset,
       });
     }
   }

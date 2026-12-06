@@ -8,6 +8,10 @@ import {
 import type { DocumentRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import {
+  indexSpaceSchemaFields,
+  mergeSpacePropertySchemaFields,
+} from "./public-view-renderer.ts";
+import {
   assertScope,
   getAllWorkspaceSpaces,
   scanAuthorizedSummaries,
@@ -65,32 +69,31 @@ export class ViewQueryService {
       },
     );
 
-    const schemaFields: PropertyFieldDefinition[] = [];
+    let schemaFields: PropertyFieldDefinition[] = [];
     if (input.spaceId) {
       const schema = await this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, {
         spaceId: input.spaceId,
       });
       if (schema) {
-        schemaFields.push(...schema.fields);
+        schemaFields = [...schema.fields];
       }
     } else {
       const allSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
-      const seenKeys = new Set<string>();
-      for (const schema of allSchemas) {
-        if (!schema.spaceId) continue;
-        const spaceAllowed = evaluateScopeAccess(
-          principal.scope,
-          "read",
-          { spaceId: schema.spaceId, resourceType: "space" },
-          allSpaces,
-        ).allowed;
-        if (!spaceAllowed) continue;
-        for (const field of schema.fields) {
-          if (seenKeys.has(field.key)) continue;
-          seenKeys.add(field.key);
-          schemaFields.push(field);
-        }
-      }
+      const schemaBySpaceId = indexSpaceSchemaFields(allSchemas);
+      const allowedSpaceIds = allSchemas
+        .map((schema) => schema.spaceId)
+        .filter((spaceId): spaceId is NonNullable<typeof spaceId> =>
+          Boolean(
+            spaceId &&
+              evaluateScopeAccess(
+                principal.scope,
+                "read",
+                { spaceId, resourceType: "space" },
+                allSpaces,
+              ).allowed,
+          ),
+        );
+      schemaFields = mergeSpacePropertySchemaFields(schemaBySpaceId, allowedSpaceIds);
     }
 
     const evaluated = evaluateViewQueryOnDocuments(authorizedDocs, schemaFields, input);

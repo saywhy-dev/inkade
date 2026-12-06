@@ -69,6 +69,38 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   );
 }
 
+export function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]): {
+  readonly spaceIds: SpaceId[] | undefined;
+  readonly allowedKinds: readonly DocumentKind[] | undefined;
+  readonly tagAllowlist: readonly string[] | undefined;
+  readonly isEmpty: boolean;
+} {
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
+  const allowedKinds = principal.scope.allowedKinds;
+  const tagAllowlist = principal.scope.tagAllowlist;
+  const isEmpty =
+    (spaceIds !== undefined && spaceIds.length === 0) ||
+    (allowedKinds !== undefined && allowedKinds.length === 0);
+  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
+}
+
+export async function loadDocumentMapByIds(
+  documentRepo: DocumentRepo,
+  workspaceId: WorkspaceId,
+  rawDocIds: readonly (DocumentId | null | undefined)[],
+): Promise<Map<DocumentId, DocumentRecord | null>> {
+  const uniqueIds = [...new Set(rawDocIds.filter((id): id is DocumentId => Boolean(id)))];
+  const map = new Map<DocumentId, DocumentRecord | null>();
+  if (uniqueIds.length === 0) return map;
+  await Promise.all(
+    uniqueIds.map(async (docId) => {
+      map.set(docId, await documentRepo.getDocumentById(workspaceId, docId));
+    }),
+  );
+  return map;
+}
+
 export function hasScopeAccess(
   scope: TokenScope,
   action: ScopeAction,
@@ -291,6 +323,7 @@ async function prepareAuthorizedSummaryQuery(
     query.allSpaces ??
     (await getAllWorkspaceSpaces(deps.spaceRepo, principal.workspaceId));
 
+  const scopeFilter = buildScopeFilter(principal, allSpaces);
   const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
   let resolvedSpaceIds: readonly SpaceId[] | undefined;
   if (query.spaceIds !== undefined) {
@@ -302,20 +335,18 @@ async function prepareAuthorizedSummaryQuery(
     resolvedSpaceIds =
       allowedSpaces === "*" || allowedSpaces.has(query.spaceId) ? [query.spaceId] : [];
   } else {
-    resolvedSpaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
+    resolvedSpaceIds = scopeFilter.spaceIds;
   }
 
-  const allowedKinds = principal.scope.allowedKinds;
-  const tagAllowlist = principal.scope.tagAllowlist;
   const isEmpty =
     (resolvedSpaceIds !== undefined && resolvedSpaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
+    scopeFilter.isEmpty;
 
   return {
     allSpaces,
     resolvedSpaceIds,
-    allowedKinds,
-    tagAllowlist,
+    allowedKinds: scopeFilter.allowedKinds,
+    tagAllowlist: scopeFilter.tagAllowlist,
     isEmpty,
   };
 }
@@ -338,13 +369,16 @@ function filterAuthorizedBatch(
   });
 }
 
-export async function scanAuthorizedSummaries(
+async function collectAuthorizedSummaries(
   deps: ListAuthorizedSummariesDeps,
   principal: Principal,
-  query: Omit<ListAuthorizedSummariesQuery, "limit"> = {},
+  query: ListAuthorizedSummariesQuery,
+  options: { readonly detectTruncation: boolean },
 ): Promise<ScanAuthorizedSummariesResult> {
   const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
-  if (prepared.isEmpty) {
+  const explicitLimit =
+    query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
+  if (prepared.isEmpty || explicitLimit === 0) {
     return {
       allSpaces: prepared.allSpaces,
       spaceIds: prepared.resolvedSpaceIds,
@@ -368,15 +402,30 @@ export async function scanAuthorizedSummaries(
       includeTrashed: query.includeTrashed ?? false,
       includeSystem: query.includeSystem ?? false,
       ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
-      ...(query.batchSize !== undefined ? { batchSize: query.batchSize } : {}),
+      batchSize:
+        explicitLimit !== undefined
+          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
+          : query.batchSize,
       ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
-      onTruncated: () => {
-        truncated = true;
-      },
+      ...(options.detectTruncation
+        ? {
+            onTruncated: () => {
+              truncated = true;
+            },
+          }
+        : {}),
     },
   )) {
     const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
     documents.push(...authorized);
+    if (explicitLimit !== undefined && documents.length >= explicitLimit) {
+      return {
+        allSpaces: prepared.allSpaces,
+        spaceIds: prepared.resolvedSpaceIds,
+        documents: documents.slice(0, explicitLimit),
+        truncated,
+      };
+    }
   }
 
   return {
@@ -387,58 +436,24 @@ export async function scanAuthorizedSummaries(
   };
 }
 
+export async function scanAuthorizedSummaries(
+  deps: ListAuthorizedSummariesDeps,
+  principal: Principal,
+  query: Omit<ListAuthorizedSummariesQuery, "limit"> = {},
+): Promise<ScanAuthorizedSummariesResult> {
+  return collectAuthorizedSummaries(deps, principal, query, { detectTruncation: true });
+}
+
 export async function listAuthorizedSummaries(
   deps: ListAuthorizedSummariesDeps,
   principal: Principal,
   query: ListAuthorizedSummariesQuery = {},
 ): Promise<ListAuthorizedSummariesResult> {
-  const prepared = await prepareAuthorizedSummaryQuery(deps, principal, query);
-  if (prepared.isEmpty || query.limit === 0) {
-    return {
-      allSpaces: prepared.allSpaces,
-      spaceIds: prepared.resolvedSpaceIds,
-      documents: [],
-    };
-  }
-
-  const explicitLimit =
-    query.limit !== undefined && query.limit !== null ? Math.max(0, query.limit) : undefined;
-  const documents: DocumentSummary[] = [];
-
-  for await (const batch of iterateDocumentSummaryBatches(
-    deps.documentRepo,
-    principal.workspaceId,
-    {
-      spaceIds: prepared.resolvedSpaceIds,
-      ...(query.kind !== undefined ? { kind: query.kind } : {}),
-      allowedKinds: prepared.allowedKinds,
-      ...(query.tag !== undefined ? { tag: query.tag } : {}),
-      tagAllowlist: prepared.tagAllowlist,
-      ...(query.pinnedOnly !== undefined ? { pinnedOnly: query.pinnedOnly } : {}),
-      includeTrashed: query.includeTrashed ?? false,
-      includeSystem: query.includeSystem ?? false,
-      ...(query.offset !== undefined ? { startOffset: query.offset } : {}),
-      batchSize:
-        explicitLimit !== undefined
-          ? Math.max(1, Math.min(explicitLimit, query.batchSize ?? DEFAULT_SUMMARY_BATCH_SIZE))
-          : query.batchSize,
-      ...(query.maxDocuments !== undefined ? { maxDocuments: query.maxDocuments } : {}),
-    },
-  )) {
-    const authorized = filterAuthorizedBatch(batch, principal, prepared.allSpaces, query);
-    documents.push(...authorized);
-    if (explicitLimit !== undefined && documents.length >= explicitLimit) {
-      return {
-        allSpaces: prepared.allSpaces,
-        spaceIds: prepared.resolvedSpaceIds,
-        documents: documents.slice(0, explicitLimit),
-      };
-    }
-  }
-
-  return {
-    allSpaces: prepared.allSpaces,
-    spaceIds: prepared.resolvedSpaceIds,
-    documents,
-  };
+  const { allSpaces, spaceIds, documents } = await collectAuthorizedSummaries(
+    deps,
+    principal,
+    query,
+    { detectTruncation: false },
+  );
+  return { allSpaces, spaceIds, documents };
 }

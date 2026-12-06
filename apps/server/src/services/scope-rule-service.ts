@@ -90,9 +90,21 @@ export class ScopeRuleService {
       principal.workspaceId,
     );
     assertAdminPrincipal(principal, allSpaces);
-    const cleaned = Object.fromEntries(
-      Object.entries(input).filter(([, value]) => value !== undefined),
-    ) as Partial<ProjectScopeRuleInput>;
+    const cleaned: Partial<ProjectScopeRuleInput> = {};
+    if (input.matchType !== undefined) cleaned.matchType = input.matchType;
+    if (input.pattern !== undefined) cleaned.pattern = input.pattern;
+    if (input.writableSpaceIds !== undefined) cleaned.writableSpaceIds = input.writableSpaceIds;
+    if (input.readonlySpaceIds !== undefined) cleaned.readonlySpaceIds = input.readonlySpaceIds;
+    if (input.defaultInboxSpaceId !== undefined) {
+      cleaned.defaultInboxSpaceId = input.defaultInboxSpaceId;
+    }
+    if (input.defaultResearchSpaceId !== undefined) {
+      cleaned.defaultResearchSpaceId = input.defaultResearchSpaceId;
+    }
+    if (input.extraInstructions !== undefined) {
+      cleaned.extraInstructions = input.extraInstructions;
+    }
+    if (input.priority !== undefined) cleaned.priority = input.priority;
     return this.tokenRuleRepo.updateProjectScopeRule(principal.workspaceId, ruleId, cleaned);
   }
 

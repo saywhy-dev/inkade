@@ -26,7 +26,10 @@ export function parseDocxPackageFiles(
     throw new InkadeError("VALIDATION_ERROR", "Invalid DOCX archive: missing word/document.xml");
   }
 
-  const root = parseOrderedXmlRoot(documentXmlBytes, true)!;
+  const root = parseOrderedXmlRoot(documentXmlBytes, true);
+  if (!root) {
+    throw new InkadeError("VALIDATION_ERROR", "Invalid DOCX archive: malformed word/document.xml");
+  }
   const bodyEl = findFirstChild(root, "body");
   if (!bodyEl) {
     throw new InkadeError("VALIDATION_ERROR", "Invalid DOCX archive: missing w:body element");

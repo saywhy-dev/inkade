@@ -1,6 +1,8 @@
 import {
   asAgentStepId,
+  asSpaceId,
   cleanDisplaySnippet,
+  containsCjk,
   countBpeTokens,
   InkadeError,
   isDocumentSavedView,
@@ -20,14 +22,9 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, RevisionLinkRepo, SpaceRepo } from "@inkade/db";
-import { streamText } from "ai";
+import { streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
-import {
-  createChatLanguageModel,
-  extractUpstreamErrorMessage,
-  isStreamEndedWithoutFinishReason,
-  validateAiEndpointUrl,
-} from "./ai-provider-factory.ts";
+import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   applySafeFetchTransport,
@@ -143,7 +140,7 @@ function buildOfflineEvidenceAnswer(
 ): string {
   const isZh =
     targetLanguage === "zh-CN" ||
-    (targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(question));
+    (targetLanguage !== "en-US" && containsCjk(question));
 
   if (citations.length === 0) {
     if (strictGrounded) {
@@ -293,7 +290,7 @@ export class AskService {
         propertyFilter?: Record<string, unknown>;
       };
       const queryResult = await this.deps.viewQuery.queryView(principal, {
-        ...(filterObj.spaceId ? { spaceId: filterObj.spaceId as never } : {}),
+        ...(filterObj.spaceId ? { spaceId: asSpaceId(filterObj.spaceId) } : {}),
         ...(filterObj.kind ? { kind: filterObj.kind } : {}),
         ...(filterObj.tag ? { tag: filterObj.tag } : {}),
         ...(filterObj.pinnedOnly !== undefined ? { pinnedOnly: filterObj.pinnedOnly } : {}),
@@ -634,7 +631,7 @@ export class AskService {
   ): AsyncGenerator<AskStreamEvent, void, void> {
     const isZh =
       validated.input.targetLanguage === "zh-CN" ||
-      (validated.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(validated.input.question));
+      (validated.input.targetLanguage !== "en-US" && containsCjk(validated.input.question));
 
     yield {
       type: "stage",
@@ -706,7 +703,7 @@ export class AskService {
     const activeModel = prepared.fallbackMode ? "evidence-summary" : prepared.settings.model;
     const isZh =
       prepared.input.targetLanguage === "zh-CN" ||
-      (prepared.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(prepared.input.question));
+      (prepared.input.targetLanguage !== "en-US" && containsCjk(prepared.input.question));
 
     yield {
       type: "meta",
@@ -762,79 +759,64 @@ export class AskService {
       return;
     }
 
-    try {
-      const model = createChatLanguageModel({
-        provider: prepared.settings.provider,
-        baseUrl: prepared.settings.baseUrl,
-        model: prepared.settings.model,
-        apiKey: prepared.settings.apiKey,
-        fetchFn: this.transport.fetchFn,
-      });
+    const model = createChatLanguageModel({
+      provider: prepared.settings.provider,
+      baseUrl: prepared.settings.baseUrl,
+      model: prepared.settings.model,
+      apiKey: prepared.settings.apiKey,
+      fetchFn: this.transport.fetchFn,
+    });
 
-      const result = streamText({
-        model,
-        system: buildAskSystemPrompt(prepared.input.targetLanguage, {
-          strictGrounded: prepared.input.strictGrounded,
-          depth: prepared.input.depth,
-        }),
-        prompt: prepared.evidencePrompt,
-        temperature: prepared.settings.temperature,
-        maxRetries: 0,
-        ...(signal ? { abortSignal: signal } : {}),
-      });
-
-      let fullText = "";
-      for await (const part of result.stream) {
-        if (signal?.aborted) return;
-        if (part.type === "text-delta") {
-          fullText += part.text;
-          yield { type: "delta", text: part.text };
-        } else if (part.type === "error") {
-          if (fullText.length > 0 && isStreamEndedWithoutFinishReason(part.error)) {
-            break;
-          }
-          const message = extractUpstreamErrorMessage(part.error, "AI provider stream error");
-          yield {
-            type: "stage",
-            step: {
-              ...synthesizeRunningStep,
-              status: "failed",
-              durationMs: Math.max(0, Date.now() - synthesizeStart),
-            },
-          };
-          yield { type: "error", message, code: "UPSTREAM_ERROR" };
-          return;
-        }
+    let fullText = "";
+    for await (const event of streamAiModelText({
+      model,
+      system: buildAskSystemPrompt(prepared.input.targetLanguage, {
+        strictGrounded: prepared.input.strictGrounded,
+        depth: prepared.input.depth,
+      }),
+      prompt: prepared.evidencePrompt,
+      temperature: prepared.settings.temperature,
+      signal,
+      fallbackStreamErrorMessage: "AI provider stream error",
+      fallbackFetchErrorMessage: "Failed to stream Ask response",
+    })) {
+      if (event.type === "aborted") {
+        return;
       }
-
-      yield {
-        type: "stage",
-        step: {
-          ...synthesizeRunningStep,
-          status: "completed",
-          durationMs: Math.max(0, Date.now() - synthesizeStart),
-        },
-      };
-      yield {
-        type: "done",
-        fullText,
-        citations: prepared.citations,
-        fallbackMode: false,
-        provider: activeProvider,
-        model: activeModel,
-      };
-    } catch (err) {
-      if (signal?.aborted) return;
-      const msg = extractUpstreamErrorMessage(err, "Failed to stream Ask response");
-      yield {
-        type: "stage",
-        step: {
-          ...synthesizeRunningStep,
-          status: "failed",
-          durationMs: Math.max(0, Date.now() - synthesizeStart),
-        },
-      };
-      yield { type: "error", message: msg, code: "UPSTREAM_FETCH_ERROR" };
+      if (event.type === "delta") {
+        fullText = `${fullText}${event.text}`;
+        yield event;
+      } else if (event.type === "done") {
+        fullText = event.fullText;
+      } else {
+        yield {
+          type: "stage",
+          step: {
+            ...synthesizeRunningStep,
+            status: "failed",
+            durationMs: Math.max(0, Date.now() - synthesizeStart),
+          },
+        };
+        yield event;
+        return;
+      }
     }
+
+    yield {
+      type: "stage",
+      step: {
+        ...synthesizeRunningStep,
+        status: "completed",
+        durationMs: Math.max(0, Date.now() - synthesizeStart),
+      },
+    };
+    yield {
+      type: "done",
+      fullText,
+      citations: prepared.citations,
+      fallbackMode: false,
+      provider: activeProvider,
+      model: activeModel,
+    };
   }
 }

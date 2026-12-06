@@ -37,19 +37,18 @@ import {
   type UpdateDocumentInput,
   type WorkspaceId,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type AttachmentRepo,
-  type DocumentRepo,
-  type ListDocumentsOptions,
-  type OutlineRepo,
-  type OutlineRevisionRestoreResult,
-  type PropertySchemaRepo,
-  type RagIndexRepo,
-  type RevisionLinkRepo,
-  type SearchFtsRepo,
-  type SpaceRepo,
-  type TransactionRunner,
+import type {
+  AttachmentRepo,
+  DocumentRepo,
+  ListDocumentsOptions,
+  OutlineRepo,
+  OutlineRevisionRestoreResult,
+  PropertySchemaRepo,
+  RagIndexRepo,
+  RevisionLinkRepo,
+  SearchFtsRepo,
+  SpaceRepo,
+  TransactionRunner,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -61,11 +60,14 @@ import type { OramaIndexService } from "./orama-index-service.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  isUnrestrictedAdmin as checkUnrestrictedAdmin,
+  loadAuthorizedDocument,
   resolveOutlineNodeDocumentId,
+  type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
 import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
-import { loadAuthorizedDocument, type LoadAuthorizedDocumentDeps } from "./scope-guard.ts";
+import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
 
 export interface DocumentServiceRepos {
   readonly tx: TransactionRunner;
@@ -380,15 +382,9 @@ export class DocumentService {
       return existingInbox;
     }
 
-    const candidateSpaces = requestedSpaceId
-      ? activeSpaces.filter((s) => s.id === requestedSpaceId)
-      : [
-          ...activeSpaces.filter((s) => s.id === DEFAULT_SPACE_IDS.inbox),
-          ...activeSpaces.filter((s) => s.id === DEFAULT_SPACE_IDS.daily),
-          ...activeSpaces,
-        ];
-    const targetSpace = candidateSpaces.find(
+    const writablePool = activeSpaces.filter(
       (s) =>
+        (!requestedSpaceId || s.id === requestedSpaceId) &&
         evaluateScopeAccess(
           principal.scope,
           "append",
@@ -396,6 +392,10 @@ export class DocumentService {
           allSpaces,
         ).allowed,
     );
+    const targetSpace = resolveFallbackSpace(writablePool, {
+      preferredSpaceId: requestedSpaceId,
+      preferredPresets: requestedSpaceId ? [] : ["inbox", "daily"],
+    });
     if (!targetSpace) {
       throw new InkadeError("FORBIDDEN", "No writable space available for tasks inbox");
     }
@@ -575,11 +575,7 @@ export class DocumentService {
       current.title,
     );
     const now = new Date().toISOString();
-    const isUnrestrictedAdmin =
-      principal.scope.permission === "admin" &&
-      principal.scope.spaceIds === "*" &&
-      (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
-      principal.scope.allowedKinds === undefined;
+    const isUnrestrictedAdmin = checkUnrestrictedAdmin(principal);
 
     const touchedSources: DocumentRecord[] = [];
     for (const srcId of candidateSrcIds) {

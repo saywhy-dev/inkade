@@ -22,35 +22,6 @@ interface ZipExtractionBudget {
   readonly maxNestingDepth: number;
 }
 
-export function guessMimeType(filename: string): string {
-  const ext = extname(filename).toLowerCase();
-  switch (ext) {
-    case ".png":
-      return "image/png";
-    case ".jpg":
-    case ".jpeg":
-      return "image/jpeg";
-    case ".webp":
-      return "image/webp";
-    case ".gif":
-      return "image/gif";
-    case ".svg":
-      return "image/svg+xml";
-    case ".pdf":
-      return "application/pdf";
-    case ".mp3":
-      return "audio/mpeg";
-    case ".wav":
-      return "audio/wav";
-    case ".m4a":
-      return "audio/mp4";
-    case ".webm":
-      return "audio/webm";
-    default:
-      return "application/octet-stream";
-  }
-}
-
 export function isZipBytes(bytes: Uint8Array, filename?: string): boolean {
   if (bytes.byteLength >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b) {
     return true;

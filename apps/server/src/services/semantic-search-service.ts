@@ -105,7 +105,7 @@ export class SemanticSearchService {
     this.injectedProvider = options?.embeddingProvider;
     this.transport = createSafeFetchTransport(options);
     const fetchFn = this.transport.fetchFn;
-    this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn as EmbeddingFetchFn);
+    this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();

@@ -2,24 +2,27 @@ import {
   DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES,
   evaluateScopeAccess,
   formatLocalIsoDate,
-  resolveAllowedSpaceIds,
   shiftLocalCalendarDate,
   type DocumentId,
-  type Space,
   type StorageBucketsResponse,
   type WorkspaceSummary,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type BriefingRepo,
-  type DocumentRepo,
-  type SpaceRepo,
-  type StorageStatsRepo,
-  type ThreadBindingRepo,
-  type WorkspaceSummaryDocRow,
+import type {
+  BriefingRepo,
+  DocumentRepo,
+  SpaceRepo,
+  StorageStatsRepo,
+  ThreadBindingRepo,
+  WorkspaceSummaryDocRow,
 } from "@inkade/db";
+import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
 import type { Principal } from "../types.ts";
-import { getAllWorkspaceSpaces, iterateDocumentSummaryBatches } from "./scope-guard.ts";
+import {
+  buildScopeFilter,
+  getAllWorkspaceSpaces,
+  isUnrestrictedAdmin as checkUnrestrictedAdmin,
+  iterateDocumentSummaryBatches,
+} from "./scope-guard.ts";
 
 export function buildRecentDateKeys(days = 90, now: Date = new Date()): string[] {
   const result: string[] = [];
@@ -27,17 +30,6 @@ export function buildRecentDateKeys(days = 90, now: Date = new Date()): string[]
     result.push(formatLocalIsoDate(shiftLocalCalendarDate(now, -i)));
   }
   return result;
-}
-
-function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]) {
-  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
-  const allowedKinds = principal.scope.allowedKinds;
-  const tagAllowlist = principal.scope.tagAllowlist;
-  const isEmpty =
-    (spaceIds !== undefined && spaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
-  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
 }
 
 export interface WorkspaceStatsServiceRepos {
@@ -105,9 +97,10 @@ export class WorkspaceStatsService {
       }
     }
 
-    const inboxSpace =
-      visibleActiveSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.inbox) ??
-      visibleActiveSpaces.find((s) => s.slug === "inbox");
+    const inboxSpace = resolveFallbackSpace(visibleActiveSpaces, {
+      preferredPresets: ["inbox"],
+      allowFirstActiveFallback: false,
+    });
     const inboxCount = inboxSpace ? (countBySpace.get(inboxSpace.id) ?? 0) : 0;
 
     let attentionThreadsCount = 0;
@@ -195,11 +188,7 @@ export class WorkspaceStatsService {
         ? Math.floor(parsedQuota)
         : DEFAULT_WORKSPACE_STORAGE_QUOTA_BYTES;
 
-    const isUnrestrictedAdmin =
-      principal.scope.permission === "admin" &&
-      principal.scope.spaceIds === "*" &&
-      !principal.scope.allowedKinds &&
-      (!principal.scope.tagAllowlist || principal.scope.tagAllowlist.length === 0);
+    const isUnrestrictedAdmin = checkUnrestrictedAdmin(principal);
 
     if (isUnrestrictedAdmin) {
       return this.repos.storageStatsRepo.getStorageBuckets(principal.workspaceId, {

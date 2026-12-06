@@ -1,10 +1,12 @@
-import { basename, extname } from "node:path";
+import { extname } from "node:path";
 import { extractText } from "unpdf";
 import { generateText } from "ai";
 import {
   buildPdfCitationUri,
+  containsCjk,
   createId,
   evaluateScopeAccess,
+  ID_PREFIXES,
   InkadeError,
   type CreatePdfAnnotationInput,
   type DocumentAsset,
@@ -21,16 +23,17 @@ import {
   type UpdatePdfAnnotationInput,
   type UploadPdfWorkspaceResult,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type AiConfigRepo,
-  type AttachmentRepo,
-  type DocumentRepo,
-  type OutlineRepo,
-  type SearchFtsRepo,
-  type SpaceRepo,
+import type {
+  AiConfigRepo,
+  AttachmentRepo,
+  DocumentRepo,
+  OutlineRepo,
+  SearchFtsRepo,
+  SpaceRepo,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
+import { buildPdfAssetFileUrl, normalizeAttachmentFilename } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
@@ -42,10 +45,17 @@ import {
   type SafeFetchTestTransport,
   type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
-import { loadAuthorizedActiveDocument, type LoadAuthorizedDocumentDeps } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertScope,
+  getAllWorkspaceSpaces,
+  isUnrestrictedAdmin,
+  loadAuthorizedActiveDocument,
+  loadDocumentMapByIds,
+  type LoadAuthorizedDocumentDeps,
+} from "./scope-guard.ts";
 import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
-import { assertAdminPrincipal, assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
 import {
   publishDocumentEntityChanged,
   publishWorkspaceEntityChanged,
@@ -66,7 +76,7 @@ function buildFallbackPageDistillation(
     .map((s) => s.trim())
     .filter((s) => s.length > 0)
     .slice(0, 4);
-  const isZh = targetLanguage === "zh-CN" || (targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(clean));
+  const isZh = targetLanguage === "zh-CN" || (targetLanguage !== "en-US" && containsCjk(clean));
   if (sentences.length === 0) {
     return isZh ? `第 ${page} 页未提取到可提炼文本。` : `Page ${page} has no extractable text.`;
   }
@@ -168,10 +178,10 @@ export class PdfService {
       throw new InkadeError("VALIDATION_ERROR", `PDF exceeds maximum ${MAX_PDF_BYTES} bytes`);
     }
 
-    const cleanFilename = basename(input.filename.trim() || "document.pdf");
+    const cleanFilename = normalizeAttachmentFilename(input.filename, "document.pdf");
     const defaultTitle =
       input.title?.trim() ||
-      basename(cleanFilename, extname(cleanFilename)).trim() ||
+      cleanFilename.replace(new RegExp(`${extname(cleanFilename).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "").trim() ||
       "PDF Study";
 
     const allSpaces = await getAllWorkspaceSpaces(
@@ -187,15 +197,11 @@ export class PdfService {
         })
       ).doc;
     } else {
-      const activeSpaces = allSpaces.filter((s) => s.archivedAt === null);
-      const targetSpace =
-        (input.spaceId ? activeSpaces.find((s) => s.id === input.spaceId) : undefined) ??
-        activeSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.research) ??
-        activeSpaces.find((s) => s.slug === "research") ??
-        activeSpaces[0];
-      if (!targetSpace) {
-        throw new InkadeError("NOT_FOUND", "No target space available for PDF workspace");
-      }
+      const targetSpace = resolveTargetSpaceOrThrow(allSpaces, {
+        preferredSpaceId: input.spaceId,
+        preferredPresets: ["research"],
+        notFoundMessage: "No target space available for PDF workspace",
+      });
       companionDoc = await this.deps.documentService.createDocument(
         principal,
         {
@@ -285,7 +291,7 @@ export class PdfService {
       asset,
       document: updatedDoc,
       nodes,
-      downloadUrl: `/api/v1/pdf-assets/${asset.id}/file`,
+      downloadUrl: buildPdfAssetFileUrl(asset.id),
     };
   }
 
@@ -325,21 +331,22 @@ export class PdfService {
       getAllWorkspaceSpaces(this.deps.spaceRepo, principal.workspaceId),
     ]);
     const isAdmin =
-      principal.scope.permission === "admin" &&
-      principal.scope.spaceIds === "*" &&
+      isUnrestrictedAdmin(principal) &&
       evaluateScopeAccess(
         principal.scope,
         "admin",
         { spaceId: "*", resourceType: "space" },
         allSpaces,
       ).allowed;
+    const docMap = await loadDocumentMapByIds(
+      this.deps.documentRepo,
+      principal.workspaceId,
+      assets.map((a) => a.companionDocumentId),
+    );
     const results: DocumentAsset[] = [];
     for (const asset of assets) {
       if (asset.companionDocumentId) {
-        const doc = await this.deps.documentRepo.getDocumentById(
-          principal.workspaceId,
-          asset.companionDocumentId,
-        );
+        const doc = docMap.get(asset.companionDocumentId) ?? null;
         if (!doc) {
           if (!isAdmin) continue;
         } else if (doc.trashedAt !== null) {
@@ -359,7 +366,7 @@ export class PdfService {
       }
       results.push({
         ...asset,
-        downloadUrl: `/api/v1/pdf-assets/${asset.id}/file`,
+        downloadUrl: buildPdfAssetFileUrl(asset.id),
       });
     }
     return results;
@@ -376,7 +383,7 @@ export class PdfService {
     await this.assertAssetAccess(principal, asset, "read");
     return {
       ...asset,
-      downloadUrl: `/api/v1/pdf-assets/${asset.id}/file`,
+      downloadUrl: buildPdfAssetFileUrl(asset.id),
     };
   }
 
@@ -392,7 +399,7 @@ export class PdfService {
     if (!asset || asset.assetKind !== "pdf") return null;
     return {
       ...asset,
-      downloadUrl: `/api/v1/pdf-assets/${asset.id}/file`,
+      downloadUrl: buildPdfAssetFileUrl(asset.id),
     };
   }
 
@@ -418,7 +425,7 @@ export class PdfService {
     await this.assertAssetAccess(principal, asset, "write");
 
     const ts = new Date().toISOString();
-    const annotationId = createId("ann" as never) as string;
+    const annotationId = createId(ID_PREFIXES.pdfAnnotation);
     let createdNode: OutlineNode | null = null;
 
     if (input.createCompanionNode !== false && asset.companionDocumentId) {
@@ -467,7 +474,7 @@ export class PdfService {
     });
 
     return {
-      asset: { ...updatedAsset, downloadUrl: `/api/v1/pdf-assets/${updatedAsset.id}/file` },
+      asset: { ...updatedAsset, downloadUrl: buildPdfAssetFileUrl(updatedAsset.id) },
       annotation,
       createdNode,
     };
@@ -502,7 +509,7 @@ export class PdfService {
       asset.id,
       { annotations: nextAnnotations },
     );
-    return { ...updated, downloadUrl: `/api/v1/pdf-assets/${updated.id}/file` };
+    return { ...updated, downloadUrl: buildPdfAssetFileUrl(updated.id) };
   }
 
   async deleteAnnotation(
@@ -521,7 +528,7 @@ export class PdfService {
       asset.id,
       { annotations: nextAnnotations },
     );
-    return { ...updated, downloadUrl: `/api/v1/pdf-assets/${updated.id}/file` };
+    return { ...updated, downloadUrl: buildPdfAssetFileUrl(updated.id) };
   }
 
   async distillPage(

@@ -1,5 +1,6 @@
 import type { DocxExportMediaAsset } from "@inkade/core";
 import type { ISectionOptions } from "docx";
+import { buildAttachmentDownloadUrl, parseAttachmentDownloadUrl } from "../internal-asset-urls.ts";
 import { toDocxRasterImageType, type RasterDocxImageType } from "./images.ts";
 
 export type DocxDocChild = NonNullable<ISectionOptions["children"]>[number];
@@ -24,11 +25,8 @@ export interface DocxBuildState {
 /** Attachment URLs are stored with query strings/signatures; match them on the stable path only. */
 export function normalizeMediaLookupKey(url: string): string {
   const trimmed = url.trim();
-  const attMatch = /\/api\/v1\/attachments\/([^/?#]+)\/download/i.exec(trimmed);
-  if (attMatch?.[1]) {
-    return `/api/v1/attachments/${attMatch[1]}/download`;
-  }
-  return trimmed;
+  const attId = parseAttachmentDownloadUrl(trimmed);
+  return attId ? buildAttachmentDownloadUrl(attId) : trimmed;
 }
 
 export function createDocxBuildState(

@@ -5,6 +5,7 @@ import type {
   WorkspaceId,
 } from "@inkade/core";
 import type { RagIndexRepo } from "@inkade/db";
+import { BoundedLruCache } from "../../lib/bounded-cache.ts";
 import { averageVectors, cosineSimilarity } from "../../lib/rag.ts";
 import type { CachedDocCentroid } from "./types.ts";
 
@@ -14,26 +15,25 @@ export const MAX_RELATED_CANDIDATES = 1500;
 const DOC_VECTOR_QUERY_BATCH_SIZE = 500;
 
 export class CentroidLruCache {
-  private readonly buckets = new Map<string, Map<DocumentId, CachedDocCentroid>>();
+  private readonly buckets = new BoundedLruCache<
+    string,
+    BoundedLruCache<DocumentId, CachedDocCentroid>
+  >({
+    maxEntries: MAX_CENTROID_BUCKETS,
+  });
 
   getOrCreateBucket(
     workspaceId: WorkspaceId,
     modelKey: string,
-  ): Map<DocumentId, CachedDocCentroid> {
+  ): BoundedLruCache<DocumentId, CachedDocCentroid> {
     const bucketKey = `${workspaceId}:${modelKey}`;
     const existing = this.buckets.get(bucketKey);
     if (existing) {
-      this.buckets.delete(bucketKey);
-      this.buckets.set(bucketKey, existing);
       return existing;
     }
-    if (this.buckets.size >= MAX_CENTROID_BUCKETS) {
-      const oldestKey = this.buckets.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.buckets.delete(oldestKey);
-      }
-    }
-    const created = new Map<DocumentId, CachedDocCentroid>();
+    const created = new BoundedLruCache<DocumentId, CachedDocCentroid>({
+      maxEntries: MAX_CENTROID_DOCS_PER_BUCKET,
+    });
     this.buckets.set(bucketKey, created);
     return created;
   }
@@ -44,16 +44,7 @@ export class CentroidLruCache {
     docId: DocumentId,
     entry: CachedDocCentroid,
   ): void {
-    const bucket = this.getOrCreateBucket(workspaceId, modelKey);
-    if (bucket.has(docId)) {
-      bucket.delete(docId);
-    } else if (bucket.size >= MAX_CENTROID_DOCS_PER_BUCKET) {
-      const oldestDocId = bucket.keys().next().value;
-      if (oldestDocId !== undefined) {
-        bucket.delete(oldestDocId);
-      }
-    }
-    bucket.set(docId, entry);
+    this.getOrCreateBucket(workspaceId, modelKey).set(docId, entry);
   }
 
   evictDocument(workspaceId: WorkspaceId, docId: DocumentId): void {
@@ -73,7 +64,7 @@ export async function hydrateDocCentroids(params: {
   readonly modelKey: string;
   readonly candidateDocs: readonly DocumentSummary[];
   readonly sourceDoc: { readonly id: DocumentId; readonly updatedAt: string };
-}): Promise<Map<DocumentId, CachedDocCentroid>> {
+}): Promise<BoundedLruCache<DocumentId, CachedDocCentroid>> {
   const { ragIndexRepo, cache, workspaceId, modelKey, candidateDocs, sourceDoc } = params;
   const bucket = cache.getOrCreateBucket(workspaceId, modelKey);
   const docsToHydrate: Array<{ readonly id: DocumentId; readonly updatedAt: string }> = [];
@@ -125,7 +116,7 @@ export async function hydrateDocCentroids(params: {
 }
 
 export function rankRelatedDocuments(params: {
-  readonly bucket: ReadonlyMap<DocumentId, CachedDocCentroid>;
+  readonly bucket: Pick<ReadonlyMap<DocumentId, CachedDocCentroid>, "get">;
   readonly candidateDocs: readonly DocumentSummary[];
   readonly sourceDocId: DocumentId;
   readonly sourceCentroid: readonly number[];

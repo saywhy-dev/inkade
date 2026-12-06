@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { basename } from "node:path";
 import { parseFeed } from "feedsmith";
 import {
+  asApiTokenId,
+  containsCjk,
   createId,
   ID_PREFIXES,
   InkadeError,
@@ -27,19 +28,20 @@ import {
   type UpdateIngestWebhookInput,
   type UpdateRssFeedInput,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type AiConfigRepo,
-  type AttachmentRepo,
-  type DocumentRepo,
-  type IngestRepo,
-  type SpaceRepo,
+import type {
+  AiConfigRepo,
+  AttachmentRepo,
+  DocumentRepo,
+  IngestRepo,
+  SpaceRepo,
 } from "@inkade/db";
 import {
   createExecutionContext,
   type ExecutionContext,
 } from "../application/execution-context.ts";
 import { sha256Hex } from "../auth/tokens.ts";
+import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
+import { normalizeAttachmentFilename } from "../lib/internal-asset-urls.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import { validateAiEndpointUrl } from "./ai-provider-factory.ts";
@@ -238,15 +240,11 @@ export class IngestService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const active = allSpaces.filter((s) => s.archivedAt === null);
-    const space =
-      (requestedSpaceId ? active.find((s) => s.id === requestedSpaceId) : undefined) ??
-      active.find((s) => s.id === DEFAULT_SPACE_IDS.inbox) ??
-      active.find((s) => s.slug === "inbox") ??
-      active[0];
-    if (!space) {
-      throw new InkadeError("NOT_FOUND", "Target capture space not found");
-    }
+    const space = resolveTargetSpaceOrThrow(allSpaces, {
+      preferredSpaceId: requestedSpaceId,
+      preferredPresets: ["inbox"],
+      notFoundMessage: "Target capture space not found",
+    });
     assertScope(
       principal.scope,
       "write",
@@ -372,9 +370,9 @@ export class IngestService {
     const scopedPrincipal: Principal = {
       kind: "token",
       actorType: "agent",
-      actorId: `whk_${webhook.id}` as never,
+      actorId: asApiTokenId(`whk_${webhook.id}`),
       workspaceId: webhook.workspaceId,
-      tokenId: `tok_${webhook.id}` as never,
+      tokenId: asApiTokenId(`tok_${webhook.id}`),
       tokenName: `Webhook:${webhook.name}`,
       scope: {
         permission: "write",
@@ -905,7 +903,7 @@ export class IngestService {
       allowLocalForTest: this.transport.allowLocalForTest,
     });
 
-    const cleanFilename = basename(input.filename.trim() || "voice-memo.webm");
+    const cleanFilename = normalizeAttachmentFilename(input.filename, "voice-memo.webm");
     const uploadRes = await this.deps.attachmentService.uploadAttachment(principal, {
       documentId: effectiveDocumentId ?? null,
       filename: cleanFilename,
@@ -984,7 +982,7 @@ export class IngestService {
     const isZh =
       input.languageHint === "zh" ||
       input.languageHint === "zh-en" ||
-      /[\u4e00-\u9fff]/.test(`${transcript} ${userNotes}`);
+      containsCjk(`${transcript} ${userNotes}`);
     const suggestedActionItems = this.extractSuggestedActionItems(transcript);
 
     let mergedNotesMarkdown: string | undefined;

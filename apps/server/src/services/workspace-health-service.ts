@@ -2,6 +2,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  normalizeClipUrl,
   type DocumentId,
   type DocumentSummary,
   type ParsedWorkspaceHealthApplyInput,
@@ -25,25 +26,6 @@ import type { DocumentService } from "./document-service.ts";
 const MIN_TOPIC_CLUSTER_SIZE = 5;
 const MAX_SCAN_DOCS = 500;
 const ARCHIVED_MARKER = "<!-- inkade:health-archived -->";
-
-function normalizeSourceUrl(raw: string | undefined): string | null {
-  if (!raw?.trim()) return null;
-  try {
-    const parsed = new URL(raw.trim());
-    parsed.hash = "";
-    const keepParams = new URLSearchParams();
-    for (const [k, v] of parsed.searchParams.entries()) {
-      if (!/^utm_/i.test(k) && k.toLowerCase() !== "ref") {
-        keepParams.append(k, v);
-      }
-    }
-    const query = keepParams.toString();
-    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
-    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}${query ? `?${query}` : ""}`;
-  } catch {
-    return raw.trim().toLowerCase().replace(/\/+$/, "");
-  }
-}
 
 function normalizeTitle(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, " ");
@@ -104,7 +86,7 @@ export class WorkspaceHealthService {
     const byUrl = new Map<string, DocumentSummary[]>();
     const byTitle = new Map<string, DocumentSummary[]>();
     for (const doc of activeDocs) {
-      const normUrl = normalizeSourceUrl(doc.sourceUrl);
+      const normUrl = doc.sourceUrl ? normalizeClipUrl(doc.sourceUrl) : null;
       if (normUrl) {
         const key = `${doc.spaceId}::url::${normUrl}`;
         const list = byUrl.get(key) ?? [];

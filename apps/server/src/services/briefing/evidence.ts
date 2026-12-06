@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   cleanDisplaySnippet,
+  containsCjk,
   InkadeError,
   resolveAllowedSpaceIds,
   type AgentBriefingJobRecord,
@@ -203,7 +204,7 @@ async function collectOpenTaskEvidence(
       docSpaceId = doc?.spaceId ?? row.task.spaceId;
       taskDocCache.set(row.task.docId, docSpaceId);
     }
-    const isZhTask = /[\u4e00-\u9fff]/.test(job.name + row.task.title);
+    const isZhTask = containsCjk(job.name + row.task.title);
     citations.push({
       docId: row.task.docId,
       title: row.documentTitle,

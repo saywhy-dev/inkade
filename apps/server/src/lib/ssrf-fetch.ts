@@ -1,3 +1,4 @@
+import type { LookupAddress, LookupOptions } from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
@@ -340,23 +341,25 @@ export async function pinnedNodeFetch(
 
   const pinnedLookup = (
     _hostname: string,
-    opts: unknown,
-    callback: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+    opts: LookupOptions | number | undefined,
+    callback: (
+      err: NodeJS.ErrnoException | null,
+      address: string | LookupAddress[],
+      family?: number,
+    ) => void,
   ) => {
-    const options =
-      typeof opts === "object" && opts !== null
-        ? (opts as { readonly all?: boolean | undefined; readonly family?: number | undefined })
-        : {};
+    const options: LookupOptions = typeof opts === "object" && opts !== null ? opts : {};
     const requestedFamily = options.family === 4 || options.family === 6 ? options.family : 0;
     const matching = requestedFamily
       ? pinnedEntries.filter((entry) => entry.family === requestedFamily)
       : pinnedEntries;
     const candidates = matching.length > 0 ? matching : pinnedEntries;
     if (options.all) {
-      callback(
-        null,
-        candidates.map((entry) => ({ address: entry.address, family: entry.family })),
-      );
+      const addresses: LookupAddress[] = candidates.map((entry) => ({
+        address: entry.address,
+        family: entry.family,
+      }));
+      callback(null, addresses);
       return;
     }
     const first = candidates[0]!;
@@ -386,7 +389,9 @@ export async function pinnedNodeFetch(
         method,
         headers: nodeHeaders,
         agent: false,
-        lookup: pinnedLookup as never,
+        // @types/node types ClientRequestArgs['lookup'] with single-address LookupOneOptions
+        // even though Node's http runtime supports `{ all: true }` returning LookupAddress[].
+        lookup: pinnedLookup as unknown as NonNullable<http.RequestOptions["lookup"]>,
         ...(url.protocol === "https:" && !ipaddr.isValid(bareHostname)
           ? { servername: bareHostname }
           : {}),

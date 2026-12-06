@@ -13,9 +13,10 @@ import {
   type UpdateBriefingJobInput,
   type WorkspaceId,
 } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, type ListBriefingRunsOptions } from "@inkade/db";
+import type { ListBriefingRunsOptions } from "@inkade/db";
 import type { Cron } from "croner";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { resolveFallbackSpace } from "../lib/default-space-resolver.ts";
 import { applySafeFetchTransport, createSafeFetchTransport } from "../lib/ssrf-fetch.ts";
 import type { Principal } from "../types.ts";
 import { executeBriefingJob } from "./briefing/execution.ts";
@@ -284,7 +285,12 @@ export class BriefingService {
       principal.workspaceId,
       existing.jobId,
     );
-    const spaceId = job ? resolveTargetSpaceId(job, allSpaces) : DEFAULT_SPACE_IDS.inbox;
+    const spaceId = job
+      ? resolveTargetSpaceId(job, allSpaces)
+      : (resolveFallbackSpace(allSpaces, { preferredPresets: ["inbox"] })?.id ?? allSpaces[0]?.id);
+    if (!spaceId) {
+      throw new InkadeError("NOT_FOUND", "No workspace space available for briefing run");
+    }
     assertScope(principal.scope, "append", { spaceId, resourceType: "space" }, allSpaces);
 
     const updated = await this.deps.briefingRepo.dismissBriefingRun(

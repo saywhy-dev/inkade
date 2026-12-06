@@ -4,8 +4,6 @@ import {
   asSpaceId,
   assertGovernanceAllowed,
   evaluateViewQueryOnDocuments,
-  extractArtifactBlocks,
-  extractInkadeViewBlocks,
   fnv1a32,
   InkadeError,
   INTERNAL_HIDDEN_PROPERTY_KEYS,
@@ -13,14 +11,11 @@ import {
   isSystemInternalDocument,
   parseMarkdownWithFrontmatter,
   publicSiteSlugSchema,
-  renderOutlineNodesToMarkdown,
-  replaceInkadeArtifactFencesWithFallback,
   resolveDocumentDisplayTitle,
   slugifyTitle,
   type CreatePublicSiteInput,
   type DocumentId,
   type DocumentSummary,
-  type InkadeViewSpec,
   type OutlineNode,
   type PropertyFieldDefinition,
   type PublicSite,
@@ -34,9 +29,7 @@ import {
   type PublicSiteSpaceInfo,
   type SavedViewFilter,
   type Space,
-  type SpaceId,
   type UpdatePublicSiteInput,
-  type ViewQueryResponse,
   type WorkspaceId,
 } from "@inkade/core";
 import type {
@@ -51,7 +44,18 @@ import type {
 } from "@inkade/db";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { buildStaticGardenZip, renderGardenMarkdownToHtml } from "./garden-export.ts";
+import { BoundedLruCache } from "../lib/bounded-cache.ts";
+import { buildStaticGardenZip, renderGardenMarkdownToHtml } from "../lib/garden-export/index.ts";
+import { buildOutlineDocumentMarkdown } from "../lib/outline-markdown.ts";
+import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
+import {
+  degradeArtifactBlocksInMarkdown,
+  evaluateEmbeddedInkadeViews,
+  extractValidInkadeViewBlocks,
+  indexSpaceSchemaFields,
+  mergeSpacePropertySchemaFields,
+  sanitizePublicDocumentProperties,
+} from "./public-view-renderer.ts";
 import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
 
 export interface PublicSiteServiceRepos {
@@ -63,28 +67,6 @@ export interface PublicSiteServiceRepos {
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly attachmentRepo?: AttachmentRepo | undefined;
-}
-
-function collectSpaceSubtreeIds(rootId: SpaceId, allSpaces: readonly Space[]): Set<SpaceId> {
-  const childrenByParent = new Map<SpaceId, SpaceId[]>();
-  for (const space of allSpaces) {
-    if (space.archivedAt !== null || !space.parentId) continue;
-    const list = childrenByParent.get(space.parentId) ?? [];
-    list.push(space.id);
-    childrenByParent.set(space.parentId, list);
-  }
-  const result = new Set<SpaceId>([rootId]);
-  const queue: SpaceId[] = [rootId];
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current) continue;
-    for (const childId of childrenByParent.get(current) ?? []) {
-      if (result.has(childId)) continue;
-      result.add(childId);
-      queue.push(childId);
-    }
-  }
-  return result;
 }
 
 function sanitizeExposedFieldKeys(keys: readonly string[]): string[] {
@@ -99,20 +81,6 @@ function sanitizeExposedFieldKeys(keys: readonly string[]): string[] {
     clean.push(key);
   }
   return clean;
-}
-
-function sanitizeProperties(
-  rawProps: Readonly<Record<string, unknown>> | null | undefined,
-  allowedFieldSet: ReadonlySet<string>,
-): Record<string, unknown> {
-  const safe: Record<string, unknown> = {};
-  if (!rawProps) return safe;
-  for (const [key, value] of Object.entries(rawProps)) {
-    if (!allowedFieldSet.has(key)) continue;
-    if (INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || key.startsWith("_")) continue;
-    safe[key] = value;
-  }
-  return safe;
 }
 
 function toPublicMeta(site: PublicSite): PublicSiteMeta {
@@ -137,7 +105,7 @@ function matchesSavedViewFilter(
   allSchemaFields: readonly PropertyFieldDefinition[],
 ): boolean {
   const matchingSpaceIds = filter.spaceId
-    ? collectSpaceSubtreeIds(filter.spaceId, allSpaces)
+    ? collectSpaceSubtreeIds(filter.spaceId, allSpaces, { excludeArchived: true })
     : null;
   const evaluated = evaluateViewQueryOnDocuments(
     [doc],
@@ -196,40 +164,6 @@ function buildStrongEtag(content: string): string {
   return `"${hash}"`;
 }
 
-class PublicSiteLruCache<V> {
-  private readonly entries = new Map<string, { readonly siteId: string; readonly value: V }>();
-
-  constructor(private readonly maxEntries = PUBLIC_SITE_CACHE_MAX_ENTRIES) {}
-
-  get(key: string): V | undefined {
-    const found = this.entries.get(key);
-    if (!found) return undefined;
-    this.entries.delete(key);
-    this.entries.set(key, found);
-    return found.value;
-  }
-
-  set(key: string, siteId: string, value: V): void {
-    if (this.entries.has(key)) {
-      this.entries.delete(key);
-    } else if (this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey !== undefined) {
-        this.entries.delete(oldestKey);
-      }
-    }
-    this.entries.set(key, { siteId, value });
-  }
-
-  invalidateSite(siteId: string): void {
-    for (const [key, entry] of this.entries.entries()) {
-      if (entry.siteId === siteId) {
-        this.entries.delete(key);
-      }
-    }
-  }
-}
-
 interface GardenDocsSelection {
   readonly activeSpaces: readonly Space[];
   readonly schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null;
@@ -237,21 +171,42 @@ interface GardenDocsSelection {
   readonly docsWatermark: string;
 }
 
+interface CachedSiteValue<V> {
+  readonly siteId: string;
+  readonly value: V;
+}
+
 export class PublicSiteService {
-  private readonly siteIndexCache = new PublicSiteLruCache<{
-    readonly payload: PublicSitePayload;
-    readonly jsonBody: string;
-    readonly etag: string;
-  }>();
-  private readonly siteDocCache = new PublicSiteLruCache<{
-    readonly payload: PublicSiteDocumentPayload;
-    readonly jsonBody: string;
-    readonly etag: string;
-  }>();
-  private readonly feedCache = new PublicSiteLruCache<{
-    readonly xml: string;
-    readonly etag: string;
-  }>();
+  private readonly siteIndexCache = new BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly payload: PublicSitePayload;
+      readonly jsonBody: string;
+      readonly etag: string;
+    }>
+  >({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES });
+  private readonly siteDocCache = new BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly payload: PublicSiteDocumentPayload;
+      readonly jsonBody: string;
+      readonly etag: string;
+    }>
+  >({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES });
+  private readonly feedCache = new BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly xml: string;
+      readonly etag: string;
+    }>
+  >({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES });
+
+  private invalidateSiteCaches(siteId: string): void {
+    const isTargetSite = (_k: string, entry: CachedSiteValue<unknown>) => entry.siteId === siteId;
+    this.siteIndexCache.deleteWhere(isTargetSite);
+    this.siteDocCache.deleteWhere(isTargetSite);
+    this.feedCache.deleteWhere(isTargetSite);
+  }
 
   constructor(
     private readonly repos: PublicSiteServiceRepos,
@@ -359,9 +314,7 @@ export class PublicSiteService {
       ...(nextSlug !== undefined ? { slug: nextSlug } : {}),
       ...(nextExposedFields !== undefined ? { exposedFields: nextExposedFields } : {}),
     });
-    this.siteIndexCache.invalidateSite(siteId);
-    this.siteDocCache.invalidateSite(siteId);
-    this.feedCache.invalidateSite(siteId);
+    this.invalidateSiteCaches(siteId);
     return updated;
   }
 
@@ -373,9 +326,7 @@ export class PublicSiteService {
     );
     assertAdminPrincipal(principal, allSpaces);
     await this.repos.publicSiteRepo.deletePublicSite(principal.workspaceId, siteId);
-    this.siteIndexCache.invalidateSite(siteId);
-    this.siteDocCache.invalidateSite(siteId);
-    this.feedCache.invalidateSite(siteId);
+    this.invalidateSiteCaches(siteId);
   }
 
   private async selectGardenDocs(site: PublicSite): Promise<GardenDocsSelection> {
@@ -390,7 +341,9 @@ export class PublicSiteService {
     if (site.sourceType === "space") {
       const targetSpaceExists = activeSpaces.some((s) => s.id === site.sourceId);
       if (targetSpaceExists) {
-        const spaceIds = collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces);
+        const spaceIds = collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
+          excludeArchived: true,
+        });
         const spaceDocs = await this.repos.documentRepo.listDocumentSummaries(site.workspaceId, {
           spaceIds: [...spaceIds],
           includeTrashed: false,
@@ -467,16 +420,13 @@ export class PublicSiteService {
       (await this.repos.propertySchemaRepo.listSpacePropertySchemas(site.workspaceId));
     const matchingDocs = selection.matchingDocs;
 
-    const schemaBySpaceId = new Map<SpaceId, readonly PropertyFieldDefinition[]>();
-    for (const schema of schemas) {
-      if (schema.spaceId) {
-        schemaBySpaceId.set(schema.spaceId, schema.fields);
-      }
-    }
+    const schemaBySpaceId = indexSpaceSchemaFields(schemas);
 
     const visibleSpaceIds = new Set(matchingDocs.map((d) => d.spaceId));
     if (site.sourceType === "space") {
-      for (const sid of collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces)) {
+      for (const sid of collectSpaceSubtreeIds(asSpaceId(site.sourceId), activeSpaces, {
+        excludeArchived: true,
+      })) {
         visibleSpaceIds.add(sid);
       }
     }
@@ -489,19 +439,15 @@ export class PublicSiteService {
         slug: space.slug,
       }));
 
-    const seenSchemaKeys = new Set<string>();
-    const schemaFields: PropertyFieldDefinition[] = [];
-    for (const spaceId of visibleSpaceIds) {
-      for (const field of schemaBySpaceId.get(spaceId) ?? []) {
-        if (!allowedFieldSet.has(field.key) || seenSchemaKeys.has(field.key)) continue;
-        seenSchemaKeys.add(field.key);
-        schemaFields.push(field);
-      }
-    }
+    const schemaFields = mergeSpacePropertySchemaFields(
+      schemaBySpaceId,
+      visibleSpaceIds,
+      allowedFieldSet,
+    );
 
     const sanitizedSummaryDocs: DocumentSummary[] = [];
     const visibleSummaries: PublicSiteDocSummary[] = matchingDocs.map((doc) => {
-      const safeProps = sanitizeProperties(doc.properties, allowedFieldSet);
+      const safeProps = sanitizePublicDocumentProperties(doc.properties, allowedFieldSet);
       const { triage: _omitTriage, ...docWithoutTriage } = doc;
       const resolvedTitle = resolveDocumentDisplayTitle(doc);
       sanitizedSummaryDocs.push({
@@ -537,26 +483,6 @@ export class PublicSiteService {
     };
   }
 
-  private async sanitizePublicArtifactMarkdown(
-    workspaceId: WorkspaceId,
-    documentId: DocumentId,
-    markdown: string,
-  ): Promise<string> {
-    if (extractArtifactBlocks(markdown).length === 0) {
-      return markdown;
-    }
-    const summaries = this.repos.attachmentRepo
-      ? await this.repos.attachmentRepo.listDocumentArtifactsByDocument(workspaceId, documentId)
-      : [];
-    const artifactsById = new Map(
-      summaries.map((item) => [
-        item.id,
-        { title: item.title, fallbackMarkdown: item.fallbackMarkdown },
-      ]),
-    );
-    return replaceInkadeArtifactFencesWithFallback(markdown, artifactsById);
-  }
-
   private async resolveDocDetail(
     ctx: ResolvedGardenContext,
     docSummary: DocumentSummary,
@@ -571,7 +497,8 @@ export class PublicSiteService {
     const visibleById = new Map(ctx.visibleSummaries.map((d) => [d.id, d]));
     const allowedFieldSet = new Set(ctx.meta.exposedFields);
     const { bodyMarkdown: rawBodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
-    const bodyMarkdown = await this.sanitizePublicArtifactMarkdown(
+    const bodyMarkdown = await degradeArtifactBlocksInMarkdown(
+      this.repos.attachmentRepo,
       ctx.site.workspaceId,
       doc.id,
       rawBodyMarkdown,
@@ -598,30 +525,12 @@ export class PublicSiteService {
       });
     }
 
-    const extracted = extractInkadeViewBlocks(bodyMarkdown);
-    const validBlocks = extracted.filter(
-      (b): b is {
-        readonly raw: string;
-        readonly parsed: { readonly ok: true; readonly spec: InkadeViewSpec };
-      } => b.parsed.ok,
-    );
-
-    let embeddedViews: Record<string, ViewQueryResponse> | undefined;
-    if (validBlocks.length > 0) {
-      embeddedViews = {};
-      for (const block of validBlocks) {
-        const snapshot = evaluateViewQueryOnDocuments(
-          ctx.sanitizedSummaryDocs,
-          ctx.schemaFields,
-          block.parsed.spec,
-        );
-        embeddedViews[block.raw] = snapshot;
-        const trimmed = block.raw.trim();
-        if (trimmed !== block.raw) {
-          embeddedViews[trimmed] = snapshot;
-        }
-      }
-    }
+    const validBlocks = extractValidInkadeViewBlocks(bodyMarkdown);
+    const embeddedViews = evaluateEmbeddedInkadeViews({
+      blocks: validBlocks,
+      docs: ctx.sanitizedSummaryDocs,
+      resolveSchemaFields: () => ctx.schemaFields,
+    });
 
     const detail: PublicSiteDocDetail = {
       id: doc.id,
@@ -632,7 +541,7 @@ export class PublicSiteService {
       tags: doc.tags,
       excerpt: doc.excerpt,
       sourceUrl: doc.sourceUrl,
-      properties: sanitizeProperties(doc.properties, allowedFieldSet),
+      properties: sanitizePublicDocumentProperties(doc.properties, allowedFieldSet),
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
       contentMarkdown: bodyMarkdown,
@@ -659,7 +568,7 @@ export class PublicSiteService {
     const docVersionKey = `${selection.docsWatermark}:first=${firstDoc?.id ?? "none"}:${firstDoc?.version ?? 0}`;
     const cacheKey = `site:${site.id}:${site.slug}:${site.updatedAt}:${docVersionKey}`;
 
-    const cached = this.siteIndexCache.get(cacheKey);
+    const cached = this.siteIndexCache.get(cacheKey)?.value;
     if (cached) {
       return {
         payload: cached.payload,
@@ -680,7 +589,7 @@ export class PublicSiteService {
     };
     const jsonBody = JSON.stringify(payload);
     const etag = buildStrongEtag(jsonBody);
-    this.siteIndexCache.set(cacheKey, site.id, { payload, jsonBody, etag });
+    this.siteIndexCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
 
     return {
       payload,
@@ -712,7 +621,7 @@ export class PublicSiteService {
 
     const docVersionKey = `${selection.docsWatermark}:doc=${doc.id}:${doc.version}`;
     const cacheKey = `doc:${site.id}:${site.slug}:${site.updatedAt}:${docSlug}:${docVersionKey}`;
-    const cached = this.siteDocCache.get(cacheKey);
+    const cached = this.siteDocCache.get(cacheKey)?.value;
     if (cached) {
       return {
         payload: cached.payload,
@@ -733,7 +642,7 @@ export class PublicSiteService {
     };
     const jsonBody = JSON.stringify(payload);
     const etag = buildStrongEtag(jsonBody);
-    this.siteDocCache.set(cacheKey, site.id, { payload, jsonBody, etag });
+    this.siteDocCache.set(cacheKey, { siteId: site.id, value: { payload, jsonBody, etag } });
 
     return {
       payload,
@@ -777,9 +686,10 @@ export class PublicSiteService {
       const { bodyMarkdown } = parseMarkdownWithFrontmatter(doc.contentMarkdown);
       const rawMdSource =
         doc.kind === "outline"
-          ? renderOutlineNodesToMarkdown(await this.repos.outlineRepo.listOutlineNodes(doc.id))
+          ? buildOutlineDocumentMarkdown("", await this.repos.outlineRepo.listOutlineNodes(doc.id))
           : bodyMarkdown;
-      const mdSource = await this.sanitizePublicArtifactMarkdown(
+      const mdSource = await degradeArtifactBlocksInMarkdown(
+        this.repos.attachmentRepo,
         ctx.site.workspaceId,
         doc.id,
         rawMdSource,
@@ -815,7 +725,7 @@ export class PublicSiteService {
     const format = options?.format ?? "rss";
     const selection = await this.selectGardenDocs(site);
     const cacheKey = `feed:${site.id}:${site.slug}:${site.updatedAt}:${origin}:${format}:${selection.docsWatermark}`;
-    const cached = this.feedCache.get(cacheKey);
+    const cached = this.feedCache.get(cacheKey)?.value;
     if (cached) {
       return {
         xml: cached.xml,
@@ -827,7 +737,7 @@ export class PublicSiteService {
     const ctx = await this.resolveGardenContext(site, selection);
     const xml = await this.buildFeedXmlFromContext(ctx, origin, format);
     const etag = buildStrongEtag(xml);
-    this.feedCache.set(cacheKey, site.id, { xml, etag });
+    this.feedCache.set(cacheKey, { siteId: site.id, value: { xml, etag } });
     return {
       xml,
       etag,

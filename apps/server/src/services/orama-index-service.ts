@@ -3,8 +3,8 @@ import {
   insertMultiple,
   removeMultiple,
   search,
-  type AnyOrama,
   type Tokenizer,
+  type WhereCondition,
 } from "@orama/orama";
 import {
   tokenizeForSearch,
@@ -42,6 +42,32 @@ export interface OramaChunkHit {
   readonly score: number;
 }
 
+function createChunkOramaDb(dimensions: number) {
+  const vectorType: `vector[${number}]` = `vector[${dimensions}]`;
+  return create({
+    schema: {
+      chunkId: "string",
+      docId: "enum",
+      spaceId: "enum",
+      kind: "enum",
+      tags: "enum[]",
+      title: "string",
+      headingPath: "string",
+      nodeId: "string",
+      snippet: "string",
+      contentText: "string",
+      updatedAt: "string",
+      embedding: vectorType,
+    } as const,
+    components: {
+      tokenizer: createCjkTokenizer(),
+    },
+  });
+}
+
+type OramaChunkDb = ReturnType<typeof createChunkOramaDb>;
+type OramaChunkSchema = OramaChunkDb["schema"];
+
 interface OramaDocShape {
   readonly id: string;
   readonly chunkId: string;
@@ -63,7 +89,7 @@ interface OramaBucket {
   readonly workspaceId: WorkspaceId;
   readonly modelKey: string;
   readonly dimensions: number;
-  readonly db: AnyOrama;
+  readonly db: OramaChunkDb;
   readonly docChunkIds: Map<string, string[]>;
   hydrated: boolean;
 }
@@ -133,26 +159,7 @@ export class OramaIndexService {
     dimensions: number,
   ): OramaBucket {
     const dim = Math.max(1, Math.floor(dimensions));
-    const vectorType: `vector[${number}]` = `vector[${dim}]`;
-    const db = create({
-      schema: {
-        chunkId: "string",
-        docId: "enum",
-        spaceId: "enum",
-        kind: "enum",
-        tags: "enum[]",
-        title: "string",
-        headingPath: "string",
-        nodeId: "string",
-        snippet: "string",
-        contentText: "string",
-        updatedAt: "string",
-        embedding: vectorType,
-      } as const,
-      components: {
-        tokenizer: createCjkTokenizer(),
-      },
-    });
+    const db = createChunkOramaDb(dim);
     const key = this.bucketKey(workspaceId, modelKey, dim);
     return {
       key,
@@ -386,18 +393,14 @@ export class OramaIndexService {
       if (!bucket || bucket.docChunkIds.size === 0) {
         return [];
       }
-      const where: Record<string, unknown> = {
+      const where: WhereCondition<OramaChunkSchema> = {
         docId: { in: [...params.authorizedDocIds] },
+        ...(params.spaceIds && params.spaceIds.length > 0
+          ? { spaceId: { in: [...params.spaceIds] } }
+          : {}),
+        ...(params.kind ? { kind: { eq: params.kind } } : {}),
+        ...(params.tag ? { tags: { containsAny: [params.tag] } } : {}),
       };
-      if (params.spaceIds && params.spaceIds.length > 0) {
-        where.spaceId = { in: [...params.spaceIds] };
-      }
-      if (params.kind) {
-        where.kind = { eq: params.kind };
-      }
-      if (params.tag) {
-        where.tags = { containsAny: [params.tag] };
-      }
 
       const hasTokens = tokenizeForSearch(params.queryText).length > 0;
       const effectiveMode: SemanticSearchMode =
@@ -418,7 +421,7 @@ export class OramaIndexService {
             value: [...params.queryVector],
             property: "embedding",
           },
-          where: where as never,
+          where,
           limit,
           similarity: 0.01,
           threshold: 0,
@@ -435,7 +438,7 @@ export class OramaIndexService {
             value: [...params.queryVector],
             property: "embedding",
           },
-          where: where as never,
+          where,
           limit,
           similarity: 0.01,
         });
@@ -443,7 +446,7 @@ export class OramaIndexService {
         result = await search(bucket.db, {
           mode: "fulltext",
           term: params.queryText,
-          where: where as never,
+          where,
           limit,
           threshold: 0,
           boost: {

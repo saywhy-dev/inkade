@@ -1,4 +1,5 @@
 import {
+  containsCjk,
   createId,
   formatHighlightsReviewMarkdown,
   ID_PREFIXES,
@@ -605,7 +606,7 @@ export class HighlightService {
       contentMarkdown: doc.contentMarkdown,
       items: matchedItems,
       instruction: input.instruction,
-      locale: /[\u4e00-\u9fff]/.test(doc.title + doc.contentMarkdown) ? "zh-CN" : "en-US",
+      locale: containsCjk(doc.title + doc.contentMarkdown) ? "zh-CN" : "en-US",
     });
     const matchedHighlightIds = matchedItems.map((item) => item.highlight.id);
 

@@ -4,7 +4,6 @@ import {
   buildDocumentExportFrontmatter,
   formatUtcIsoDate,
   parseMarkdownWithFrontmatter,
-  renderOutlineNodesToMarkdown,
   resolveDocumentDisplayTitle,
   serializeMarkdownWithFrontmatter,
   stripMarkdownSpeakerNotes,
@@ -13,43 +12,18 @@ import {
   type DocumentRecord,
   type OutlineNode,
   type PropertyFieldDefinition,
-  type Space,
-  type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { extractAttachmentDownloadRefsFromMarkdown } from "../lib/internal-asset-urls.ts";
+import { buildOutlineDocumentMarkdown } from "../lib/outline-markdown.ts";
+import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
 import type { AttachmentService } from "./attachment-service.ts";
 import type { AuditService } from "./audit-service.ts";
-import { buildDocxBytesFromMarkdown } from "./docx-codec.ts";
+import { buildDocxBytesFromMarkdown } from "../lib/docx/index.ts";
 import type { DocumentService } from "./document-service.ts";
 import { getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
-
-function buildSpacePathMap(spaces: readonly Space[]): Map<SpaceId, string> {
-  const byId = new Map(spaces.map((s) => [s.id, s]));
-  const memo = new Map<SpaceId, string>();
-
-  const resolvePath = (spaceId: SpaceId, visited = new Set<SpaceId>()): string => {
-    const cached = memo.get(spaceId);
-    if (cached !== undefined) return cached;
-    const space = byId.get(spaceId);
-    if (!space) return "uncategorized";
-    if (visited.has(spaceId)) return space.slug;
-    visited.add(spaceId);
-
-    const path =
-      space.parentId && byId.has(space.parentId)
-        ? `${resolvePath(space.parentId, visited)}/${space.slug}`
-        : space.slug;
-    memo.set(spaceId, path);
-    return path;
-  };
-
-  for (const space of spaces) {
-    resolvePath(space.id);
-  }
-  return memo;
-}
 
 /**
  * DOCX parsing uses `remark-frontmatter`, so a leading `---` thematic break
@@ -71,13 +45,10 @@ function formatDocumentWithFrontmatter(
   const { frontmatter, keyOrder } = buildDocumentExportFrontmatter(doc, spacePath, schemaFields);
   const parsedExisting = parseMarkdownWithFrontmatter(doc.contentMarkdown);
 
-  let body = parsedExisting.bodyMarkdown.trimEnd();
-  if (doc.kind === "outline") {
-    const renderedOutline = renderOutlineNodesToMarkdown(outlineNodes);
-    if (renderedOutline) {
-      body = body ? `${body}\n\n${renderedOutline}` : renderedOutline;
-    }
-  }
+  const body =
+    doc.kind === "outline"
+      ? buildOutlineDocumentMarkdown(parsedExisting.bodyMarkdown, outlineNodes)
+      : parsedExisting.bodyMarkdown.trimEnd();
 
   return serializeMarkdownWithFrontmatter({
     bodyMarkdown: body,
@@ -110,32 +81,23 @@ export class ExportService {
     const outlineNodes =
       doc.kind === "outline" ? await this.outlineRepo.listOutlineNodes(doc.id) : [];
 
-    let body = parseMarkdownWithFrontmatter(doc.contentMarkdown).bodyMarkdown.trimEnd();
-    if (doc.kind === "outline") {
-      const renderedOutline = renderOutlineNodesToMarkdown(outlineNodes);
-      if (renderedOutline) {
-        body = body ? `${body}\n\n${renderedOutline}` : renderedOutline;
-      }
-    }
+    const parsedBody = parseMarkdownWithFrontmatter(doc.contentMarkdown).bodyMarkdown.trimEnd();
+    const body =
+      doc.kind === "outline"
+        ? buildOutlineDocumentMarkdown(parsedBody, outlineNodes)
+        : parsedBody;
     const docxMarkdown = prepareMarkdownForDocx(body);
 
     const media: DocxExportMediaAsset[] = [];
-    if (this.attachmentService && docxMarkdown.includes("/api/v1/attachments/")) {
-      const seenUrls = new Set<string>();
-      const attUrlRegex =
-        /(?:https?:\/\/[^/\s)"']+)?(\/api\/v1\/attachments\/([a-zA-Z0-9_-]+)\/download)/g;
-      for (const match of docxMarkdown.matchAll(attUrlRegex)) {
-        const fullOrPathUrl = match[0];
-        const rawAttId = match[2];
-        if (!fullOrPathUrl || !rawAttId || seenUrls.has(fullOrPathUrl)) continue;
-        seenUrls.add(fullOrPathUrl);
+    if (this.attachmentService) {
+      for (const ref of extractAttachmentDownloadRefsFromMarkdown(docxMarkdown)) {
         try {
           const { attachment, bytes } = await this.attachmentService.downloadAttachment(
             principal,
-            asAttachmentId(rawAttId),
+            asAttachmentId(ref.attachmentId),
           );
           media.push({
-            url: fullOrPathUrl,
+            url: ref.rawUrl,
             bytes,
             mimeType: attachment.mimeType,
             filename: attachment.filename,
@@ -187,7 +149,7 @@ export class ExportService {
       getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId),
       this.propertySchemaRepo.getSpacePropertySchema(principal.workspaceId, { spaceId: doc.spaceId }),
     ]);
-    const spacePaths = buildSpacePathMap(allSpaces);
+    const spacePaths = buildSpacePathIndex(allSpaces);
     const outlineNodes =
       doc.kind === "outline" ? await this.outlineRepo.listOutlineNodes(doc.id) : [];
     const markdown = formatDocumentWithFrontmatter(
@@ -229,7 +191,7 @@ export class ExportService {
       principal,
     );
 
-    const spacePaths = buildSpacePathMap(allSpaces);
+    const spacePaths = buildSpacePathIndex(allSpaces);
     const spaceSchemas = await this.propertySchemaRepo.listSpacePropertySchemas(principal.workspaceId);
     const schemaBySpaceId = new Map<string, readonly PropertyFieldDefinition[]>();
     for (const schema of spaceSchemas) {

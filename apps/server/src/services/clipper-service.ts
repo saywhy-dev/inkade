@@ -8,14 +8,14 @@ import {
   type DocumentRecord,
   type IngestClipUrlInput,
 } from "@inkade/core";
-import {
-  DEFAULT_SPACE_IDS,
-  type DocumentRepo,
-  type RevisionLinkRepo,
-  type SpaceRepo,
-  type ThreadBindingRepo,
+import type {
+  DocumentRepo,
+  RevisionLinkRepo,
+  SpaceRepo,
+  ThreadBindingRepo,
 } from "@inkade/db";
 import { parseClipHtmlAsync } from "../lib/clip-html-parser.ts";
+import { resolveTargetSpaceOrThrow } from "../lib/default-space-resolver.ts";
 import {
   assertSafeExternalUrl,
   defaultDnsResolver,
@@ -178,15 +178,12 @@ export class ClipperService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
-    const targetSpace =
-      (input.spaceId ? allSpaces.find((s) => s.id === input.spaceId) : undefined) ??
-      allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.inbox && s.archivedAt === null) ??
-      allSpaces.find((s) => s.slug === "inbox" && s.archivedAt === null) ??
-      allSpaces.find((s) => s.archivedAt === null);
-
-    if (!targetSpace) {
-      throw new InkadeError("NOT_FOUND", "Target space for web clip not found");
-    }
+    const targetSpace = resolveTargetSpaceOrThrow(allSpaces, {
+      preferredSpaceId: input.spaceId,
+      allowArchivedPreferred: true,
+      preferredPresets: ["inbox"],
+      notFoundMessage: "Target space for web clip not found",
+    });
 
     const tags = input.tags ?? [];
     assertScope(

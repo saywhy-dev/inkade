@@ -1,5 +1,6 @@
 import {
   cleanDisplaySnippet,
+  containsCjk,
   todayLocalDateString,
   type AgentBriefingJobRecord,
   type AuditBatchId,
@@ -34,14 +35,13 @@ export function isChineseBriefingContext(
   job: Pick<AgentBriefingJobRecord, "name" | "description" | "promptTemplate">,
   evidence?: Pick<GatheredBriefingEvidence, "citations" | "openTasks">,
 ): boolean {
-  const cjkRe = /[\u4e00-\u9fff]/;
-  if (cjkRe.test(job.name) || cjkRe.test(job.description) || cjkRe.test(job.promptTemplate)) {
+  if (containsCjk(job.name) || containsCjk(job.description) || containsCjk(job.promptTemplate)) {
     return true;
   }
-  if (evidence?.citations.some((c) => cjkRe.test(c.title) || cjkRe.test(c.excerpt))) {
+  if (evidence?.citations.some((c) => containsCjk(c.title) || containsCjk(c.excerpt))) {
     return true;
   }
-  if (evidence?.openTasks.some((t) => cjkRe.test(t.title))) {
+  if (evidence?.openTasks.some((t) => containsCjk(t.title))) {
     return true;
   }
   return false;

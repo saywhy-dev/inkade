@@ -12,7 +12,6 @@ import {
   parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
   removeMarkdownTaskLine,
-  resolveAllowedSpaceIds,
   slotForScheduledStartMin,
   todayLocalDateString,
   updateMarkdownTaskLine,
@@ -28,7 +27,6 @@ import {
   type PaginatedTaskListResponse,
   type ParsedListTasksQuery,
   type RescheduleTaskInput,
-  type Space,
   type TaskTargetId,
   type UpdateOutlineNodeInput,
   type UpdateTaskInput,
@@ -48,6 +46,7 @@ import type { DocumentService } from "./document-service.ts";
 import type { OutlineService } from "./outline-service.ts";
 import {
   assertScope,
+  buildScopeFilter,
   getAllWorkspaceSpaces,
   loadAuthorizedDocument,
   resolveOutlineNodeDocumentId,
@@ -72,17 +71,6 @@ export interface TaskMutationResult {
   readonly task?: DocumentTaskRecord | undefined;
   readonly spawnedNextNode?: OutlineNode | null | undefined;
   readonly deletedSpawnedNodeId?: OutlineNodeId | null | undefined;
-}
-
-function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]) {
-  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-  const spaceIds = allowedSpaces === "*" ? undefined : [...allowedSpaces];
-  const allowedKinds = principal.scope.allowedKinds;
-  const tagAllowlist = principal.scope.tagAllowlist;
-  const isEmpty =
-    (spaceIds !== undefined && spaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
-  return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
 }
 
 function toMarkdownOutlineNode(
